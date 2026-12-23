@@ -22,15 +22,17 @@ import (
 
 // mainRan takes that a pipeline that is of no pull request ended, or is deleted.
 // Of the default branch or a cron, how that is broken is judged at once: it is
-// told with the event of the end. The pull requests that wait for the branch are
-// judged by Run.
+// told with the event of the end. What else the end of one of the branch changes,
+// what the pull requests wait for and who is to repair the crons, is judged by Run.
 func (s *Reader) mainRan(repo *model.Repo, p *model.Pipeline) {
 	if !ofMain(repo, p) && p.Event != model.EventCron {
 		return
 	}
-	_, err := s.judgeMain(repo)
+	unlock := s.judging(repo.ID)
+	err := s.store.PullMainJudgeOf(repo, p)
+	unlock()
 	if err != nil {
-		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write how the default branch or the crons of a repo are broken")
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("pulls: cannot write how the default branch or a cron of a repo is broken")
 	}
 	if err != nil || ofMain(repo, p) {
 		s.mainEnded(repo.ID)

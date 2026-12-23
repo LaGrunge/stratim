@@ -79,14 +79,15 @@ func mainOwner(sess *xorm.Session, repo *model.Repo, row *model.Pull) (string, e
 	return b.OwnerFor(row, failed[row.HeadPipelineID]), nil
 }
 
-// mainRuns are the last runs of the default branch of the repo that ended so,
-// the newest first, limit at most.
-func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusValue) ([]*model.Pipeline, error) {
+// mainPushes are the last pipelines of pushes to the default branch of the repo
+// of which the condition is true, the newest first, limit at most; on Postgres in
+// the order given.
+func (s storage) mainPushes(repo *model.Repo, limit int, postgresOrder string, cond builder.Cond, cols ...string) ([]*model.Pipeline, error) {
 	if repo.Branch == "" {
 		return nil, nil
 	}
-	sess := s.engine.Cols(breakRunCols...).
-		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(builder.In("status", statuses)))
+	sess := s.engine.Cols(cols...).
+		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(cond))
 	order := "id DESC"
 	switch s.engine.Dialect().URI().DBType {
 	case schemas.MYSQL:
@@ -97,7 +98,7 @@ func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusV
 	case schemas.POSTGRES:
 		// so would it, whose index has no order by id: all of the branch are
 		// read then, and sorted
-		order = anyID + " DESC"
+		order = postgresOrder
 	}
 	var runs []*model.Pipeline
 	return runs, sess.OrderBy(order).Limit(limit).Find(&runs)
@@ -160,7 +161,7 @@ func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, e
 				counts = append(slices.Clone(counts), step.PipelineID)
 			}
 			for _, id := range counts {
-				failed.Add(&model.FailedStep{PipelineID: id, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
+				failed.Add(&model.FailedStep{PipelineID: id, WorkflowID: w.ID, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
 			}
 		}
 	}

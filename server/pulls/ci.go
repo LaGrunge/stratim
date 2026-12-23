@@ -53,19 +53,27 @@ type HeadObserver struct {
 	mu sync.Mutex
 	// status are the pipelines that did not end, as last written
 	status map[int64]model.StatusValue
+	// ran are the last runs of the default branches and the crons taken as ended,
+	// at most ranKept, ended their ids, the oldest first
+	ran   map[int64]model.StatusValue
+	ended []int64
 }
+
+// ranKept are the runs known to have ended: those stopped have their steps told
+// one after another after that.
+const ranKept = 1000
 
 // NewHeadObserver makes a HeadObserver that writes as reader does, and tells it
 // what else the end of a pipeline changes.
 func NewHeadObserver(reader *Reader) *HeadObserver {
-	return &HeadObserver{reader: reader, status: make(map[int64]model.StatusValue)}
+	return &HeadObserver{reader: reader, status: make(map[int64]model.StatusValue), ran: make(map[int64]model.StatusValue)}
 }
 
 // Observe takes the next snapshot of a pipeline, stored already.
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	number := pipeline.PullNumber()
 	if number == 0 {
-		if pipeline.Status.IsDone() {
+		if pipeline.Status.IsDone() && (pipeline.Event == model.EventCron || ofMain(repo, pipeline)) && o.firstEnd(pipeline) {
 			o.reader.mainRan(repo, pipeline)
 		}
 		return
@@ -93,6 +101,24 @@ func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	}
 }
 
+// firstEnd tells whether the pipeline was not taken as ended so yet.
+func (o *HeadObserver) firstEnd(p *model.Pipeline) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	was, known := o.ran[p.ID]
+	if known && was == p.Status {
+		return false
+	}
+	if !known {
+		if o.ended = append(o.ended, p.ID); len(o.ended) > ranKept {
+			delete(o.ran, o.ended[0])
+			o.ended = o.ended[1:]
+		}
+	}
+	o.ran[p.ID] = p.Status
+	return true
+}
+
 // refoldAll writes the CI of the open pull requests of the active repos, and what
 // they wait for, where the rows have another.
 func (s *Reader) refoldAll(ctx context.Context) {
@@ -111,8 +137,9 @@ func (s *Reader) refoldAll(ctx context.Context) {
 	}
 }
 
-// refold is refoldAll of one repo, in six reads and one for each cron when all rows
-// are right and neither its default branch nor a cron is red. A row that fails does not stop the others.
+// refold is refoldAll of one repo, in a few reads and one or two for each cron
+// when all rows are right and neither its default branch nor a cron is red. A row that
+// fails does not stop the others.
 func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 	broken, err := s.judgeMain(repo)
 	if err != nil {

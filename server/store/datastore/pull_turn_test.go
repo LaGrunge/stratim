@@ -160,7 +160,7 @@ func TestPullFailedStepsOfRestart(t *testing.T) {
 	}
 	key := func(name string) string { return (&model.FailedStep{Workflow: name, Step: "run"}).Key() }
 	first := pipeline()
-	failing(first, 1, "again")
+	again := failing(first, 1, "again")
 	taken := failing(first, 3, "taken")
 	waiting := failing(first, 5, "waiting")
 	restart := pipeline(&model.ReusedWorkflow{WorkflowID: taken.ID}, &model.ReusedWorkflow{WorkflowID: waiting.ID, AwaitsRerun: true})
@@ -168,19 +168,19 @@ func TestPullFailedStepsOfRestart(t *testing.T) {
 	// all of its own passed
 	failed, err := store.PullFailedSteps(restart.ID)
 	require.NoError(t, err)
-	assert.Equal(t, model.FailedSteps{restart.ID: {key("taken"): true}}, failed)
+	assert.Equal(t, model.FailedSteps{restart.ID: {key("taken"): taken.ID}}, failed)
 
-	failing(restart, 1, "own")
+	own := failing(restart, 1, "own")
 	failed, err = store.PullFailedSteps(first.ID, restart.ID)
 	require.NoError(t, err)
 	assert.Equal(t, model.FailedSteps{
-		first.ID:   {key("again"): true, key("taken"): true, key("waiting"): true},
-		restart.ID: {key("taken"): true, key("own"): true},
+		first.ID:   {key("again"): again.ID, key("taken"): taken.ID, key("waiting"): waiting.ID},
+		restart.ID: {key("taken"): taken.ID, key("own"): own.ID},
 	}, failed)
 }
 
 // TestPullMainGreenAt: the last green run is looked for in the last
-// MainGreenRuns: with none there, the branch is broken since the oldest of them,
+// MainGreenRuns pipelines: with none there, the branch is broken since the oldest of them,
 // at least.
 func TestPullMainGreenAt(t *testing.T) {
 	store, repo := newPullStore(t)
@@ -224,7 +224,7 @@ func TestPullMainGreenAt(t *testing.T) {
 	assert.EqualValues(t, 2, greenAt(), "the oldest looked at")
 	main(1, model.StatusKilled)
 	broken()
-	assert.EqualValues(t, number-model.MainGreenRuns, greenAt(), "none is green, and the killed one is not looked at")
+	assert.EqualValues(t, number-model.MainGreenRuns+1, greenAt(), "none is green")
 
 	_, err := store.engine.Exec("DELETE FROM pipelines WHERE number <= 100")
 	require.NoError(t, err)
@@ -258,7 +258,7 @@ func TestPullMainPlan(t *testing.T) {
 			p.Status = model.StatusKilled
 		}
 		if i%6 == 5 {
-			p.Event, p.Cron = model.EventCron, "nightly"
+			p.Event, p.Cron, p.Branch = model.EventCron, "nightly", "main"
 		}
 		runs = append(runs, p)
 		workflows = append(workflows, &model.Workflow{PipelineID: i + 1, PID: 1, Name: "test", State: model.StatusFailure})
@@ -300,8 +300,10 @@ func TestPullMainPlan(t *testing.T) {
 		assert.NotContains(t, plan[0]["Extra"], "filesort", query.sql)
 	}
 	failed := []string{"pipelines", "steps", "workflows"}
-	branch := slices.Concat([]string{"pipelines", "pipelines"}, failed, failed, []string{"pipelines", "pipelines"})
-	assert.Equal(t, branch, read[:min(len(branch), len(read))], "its last runs, more of them, what they failed and the suspects")
+	judged := append([]string{"pipelines"}, failed...)
+	// then the last green push, what it is looked for in, restarts since, the suspects and their count
+	branch := slices.Concat(judged, judged, slices.Repeat([]string{"pipelines"}, 5))
+	assert.Equal(t, branch, read[:min(len(branch), len(read))], "its last runs and what they failed, more of them, and the rest")
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its

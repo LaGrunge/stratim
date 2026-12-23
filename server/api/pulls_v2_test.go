@@ -824,6 +824,66 @@ func TestHeadsV2Break(t *testing.T) {
 	assert.Nil(t, nightly.Break)
 }
 
+// TestHeadsV2OldRestart: a restart of an old push is as old as that: it neither
+// makes a repaired branch red nor hides what broke since. A cron named as the
+// branch is not mistaken for it.
+func TestHeadsV2OldRestart(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	run := func(commit string, status model.StatusValue, parent *model.Pipeline) *model.Pipeline {
+		p := model.Pipeline{Event: model.EventPush, Branch: "main", Commit: commit, Status: status, Author: "anna", Sender: "anna"}
+		if parent != nil {
+			p.Parent = parent.Number
+		}
+		return env.makePipeline(t, env.mine, p, wf{"build", status})
+	}
+	heads := func() map[string]view.HeadView {
+		_, err := env.store.PullMainJudge(env.mine)
+		require.NoError(t, err)
+		of := make(map[string]view.HeadView)
+		for _, h := range fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items {
+			of[h.Kind] = h
+		}
+		return of
+	}
+	run("a1", ok, nil)
+	a2 := run("a2", fail, nil)
+	a3 := run("a3", ok, nil)
+	run("a2", fail, a2)
+	main := heads()[view.HeadBranch]
+	assert.Equal(t, []any{view.HeadGreen, "a3"}, []any{main.State, main.Commit.SHA})
+	assert.Nil(t, main.RedSince)
+	assert.Equal(t, a3.ID, main.Runs[len(main.Runs)-1].ID)
+
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "main", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "main", Branch: "main", Commit: "a3", Status: ok}, wf{"build", ok})
+	a4 := run("a4", fail, nil)
+	run("a2", ok, a2)
+	of := heads()
+	main = of[view.HeadBranch]
+	assert.Equal(t, []any{view.HeadRed, a4.ID, a3.ID}, []any{main.State, main.RedSince.ID, main.LastGreen.ID})
+	require.NotNil(t, main.Break)
+	assert.Equal(t, "a4", main.Break.RedSince.Commit)
+	assert.Equal(t, view.HeadGreen, of[view.HeadCron].State)
+	assert.Nil(t, of[view.HeadCron].Break)
+
+	// the red ones are more than are read, and the last green run is a restart
+	a5 := run("a5", fail, nil)
+	a6 := run("a6", fail, nil)
+	for range 60 {
+		run("b", fail, nil)
+	}
+	green := run("a5", ok, a5)
+	run("a2", fail, a2)
+	for range 60 {
+		run("c", fail, nil)
+	}
+	main = heads()[view.HeadBranch]
+	assert.Equal(t, []any{a6.ID, green.ID, a6.ID}, []any{main.RedSince.ID, main.LastGreen.ID, main.Break.RedSince.ID})
+}
+
 // A cron's schedule and next run are told to those who may push, as its
 // settings are; its row and runs to every reader.
 // TestHeadsV2LongRedStreak: a red streak longer than the runs a row reads

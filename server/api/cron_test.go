@@ -17,17 +17,23 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -75,6 +81,69 @@ func cronForgeManager(t *testing.T) *forge_mocks.MockForge {
 	mgr.On("ForgeFromRepo", mock.Anything).Return(forge, nil)
 	server.Config.Services.Manager = mgr
 	return forge
+}
+
+// TestCronsChanged: how the crons of a repo are broken is judged again once one is
+// made, changed or deleted by the API.
+func TestCronsChanged(t *testing.T) {
+	s := newTestStore(t)
+	first, user := cronFixture(t, s)
+	repos := map[string]*model.Repo{"changed": first, "deleted": nil, "made": nil}
+	crons := make(map[string]*model.Cron)
+	for name, repo := range repos {
+		if repo == nil {
+			repo = &model.Repo{UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, IsActive: true}
+			require.NoError(t, s.CreateRepo(repo))
+			repos[name] = repo
+		}
+		require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Event: model.EventCron, Cron: name, Branch: "main", Status: model.StatusFailure}))
+		if name != "made" {
+			crons[name] = seedCron(t, s, repo.ID, name)
+		}
+	}
+	runner, err := jobs.New(s, jobs.Options{})
+	require.NoError(t, err)
+	reader := pulls.New(s, noForge, pulls.NewWriter(s, noForge, nil, nil))
+	require.NoError(t, reader.Register(runner, nil))
+	was := server.Config.Services.Pulls
+	server.Config.Services.Pulls = reader
+	t.Cleanup(func() { server.Config.Services.Pulls = was })
+	broken := func(names ...string) func() bool {
+		return func() bool {
+			var found []string
+			for name, repo := range repos {
+				breaks, err := s.MainBreaks(repo.ID)
+				assert.NoError(t, err)
+				if len(breaks) > 0 {
+					found = append(found, name)
+				}
+			}
+			slices.Sort(found)
+			return slices.Equal(names, found)
+		}
+	}
+	ctx, stop := context.WithCancelCause(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { reader.Run(ctx) })
+	defer func() { stop(nil); wg.Wait() }()
+	require.Eventually(t, broken("changed", "deleted"), 5*time.Second, 5*time.Millisecond)
+
+	cronForgeManager(t).On("BranchHead", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&model.Commit{SHA: "c"}, nil).Maybe()
+	call := func(handler gin.HandlerFunc, method, name, id string, body any) {
+		t.Helper()
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(repos[name], &model.Perm{})(tc)
+		withParam("cron", id)(tc)
+		withRequest(method, body)(tc)
+		handler(tc.Ctx)
+		require.Less(t, tc.Recorder.Code, 300, tc.Recorder.Body.String())
+	}
+	off := false
+	call(PatchCron, http.MethodPatch, "changed", strItoa(crons["changed"].ID), &model.CronPatch{Enabled: &off})
+	call(DeleteCron, http.MethodDelete, "deleted", strItoa(crons["deleted"].ID), nil)
+	call(PostCron, http.MethodPost, "made", "", &model.Cron{Name: "made", Schedule: "@daily", Branch: "main", Enabled: true})
+	require.Eventually(t, broken("made"), 20*time.Second, 5*time.Millisecond)
 }
 
 func TestGetCron(t *testing.T) {

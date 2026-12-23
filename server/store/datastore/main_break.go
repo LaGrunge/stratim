@@ -65,12 +65,59 @@ func (s storage) PullMainJudge(repo *model.Repo) (*model.MainBreak, error) {
 	if len(is) > 0 && is[0].Kind == model.MainBreakBranch {
 		main = is[0]
 	}
-	if was, err := s.MainBreaks(repo.ID); err != nil || reflect.DeepEqual(is, was) {
-		return main, err
+	was, err := s.MainBreaks(repo.ID)
+	if err != nil {
+		return nil, err
 	}
-	return main, retryWrite(func() error {
+	return main, s.keepBreaks(repo, was, is, builder.NewCond())
+}
+
+// PullMainJudgeOf is PullMainJudge of the default branch alone, or of the one cron,
+// whatever the pipeline is a run of.
+func (s storage) PullMainJudgeOf(repo *model.Repo, run *model.Pipeline) error {
+	var is *model.MainBreak
+	of := builder.Eq{"kind": model.MainBreakBranch}
+	switch {
+	case run.Event == model.EventPush && run.Branch == repo.Branch:
+		b, err := s.judgeBreak(repo.ID, model.MainBreakBranch, repo.Branch, repo.Branch)
+		if err != nil {
+			return err
+		}
+		is = b
+	case run.Event == model.EventCron:
+		crons, err := s.CronList(repo, &model.ListOptionsWithAll{All: true})
+		if err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(crons, func(c *model.Cron) bool { return c.Name == run.Cron && c.Enabled }); i >= 0 {
+			if is, err = s.judgeCron(repo, crons[i]); err != nil {
+				return err
+			}
+		}
+		of = builder.Eq{"kind": model.MainBreakCron, "name": run.Cron}
+	default:
+		return nil
+	}
+	var was []*model.MainBreak
+	if err := s.engine.Where(builder.Eq{"repo_id": repo.ID}.And(of)).Find(&was); err != nil {
+		return err
+	}
+	var kept []*model.MainBreak
+	if is != nil {
+		kept = append(kept, is)
+	}
+	return s.keepBreaks(repo, was, kept, of)
+}
+
+// keepBreaks writes those of the repo of which the condition is true, as they are,
+// when they were others.
+func (s storage) keepBreaks(repo *model.Repo, was, is []*model.MainBreak, of builder.Cond) error {
+	if len(was) == 0 && len(is) == 0 || reflect.DeepEqual(is, was) {
+		return nil
+	}
+	return retryWrite(func() error {
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
-			if _, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.MainBreak)); err != nil {
+			if _, err := sess.Where(builder.Eq{"repo_id": repo.ID}.And(of)).Delete(new(model.MainBreak)); err != nil {
 				return lockErr(err)
 			}
 			for _, b := range is {
@@ -85,9 +132,7 @@ func (s storage) PullMainJudge(repo *model.Repo) (*model.MainBreak, error) {
 
 func (s storage) judgeBreaks(repo *model.Repo) ([]*model.MainBreak, error) {
 	var breaks []*model.MainBreak
-	main, err := s.judgeBreak(repo.ID, model.MainBreakBranch, repo.Branch, func(limit int) ([]*model.Pipeline, error) {
-		return s.mainRuns(repo, limit, ranStatuses...)
-	})
+	main, err := s.judgeBreak(repo.ID, model.MainBreakBranch, repo.Branch, repo.Branch)
 	if err != nil {
 		return nil, err
 	}
@@ -102,14 +147,7 @@ func (s storage) judgeBreaks(repo *model.Repo) ([]*model.MainBreak, error) {
 		if !cron.Enabled {
 			continue
 		}
-		b, err := s.judgeBreak(repo.ID, model.MainBreakCron, cron.Name, func(limit int) ([]*model.Pipeline, error) {
-			runs, err := s.cronRuns(repo.ID, cron.Name, limit)
-			// those of another branch, before the cron was changed, tell nothing of this one
-			if i := slices.IndexFunc(runs, func(p *model.Pipeline) bool { return p.Branch != runs[0].Branch }); i > 0 {
-				runs = runs[:i]
-			}
-			return runs, err
-		})
+		b, err := s.judgeCron(repo, cron)
 		if err != nil {
 			return nil, err
 		}
@@ -121,55 +159,103 @@ func (s storage) judgeBreaks(repo *model.Repo) ([]*model.MainBreak, error) {
 	return breaks, nil
 }
 
-// judgeBreak tells how the default branch or the cron with the name is broken by
-// its last runs that ended green or red, that runs gives, the newest first.
-func (s storage) judgeBreak(repoID int64, kind model.MainBreakKind, name string, runs func(limit int) ([]*model.Pipeline, error)) (*model.MainBreak, error) {
-	last, err := runs(model.MainBreakRuns)
-	if err != nil {
-		return nil, err
+// judgeCron is judgeBreak of a cron: its runs of another branch, before it was
+// changed, tell nothing of the one it runs of.
+func (s storage) judgeCron(repo *model.Repo, cron *model.Cron) (*model.MainBreak, error) {
+	return s.judgeBreak(repo.ID, model.MainBreakCron, cron.Name, cmp.Or(cron.Branch, repo.Branch))
+}
+
+// lastRuns reads the last pipelines of a default branch or a cron of which the
+// condition is true, the newest by id first, limit at most.
+type lastRuns func(limit int, cond builder.Cond, cols ...string) ([]*model.Pipeline, error)
+
+// judgeBreak tells how the default branch, or the cron with the name that runs of
+// the branch, is broken by its last runs that ended green or red; nil when it is
+// not.
+func (s storage) judgeBreak(repoID int64, kind model.MainBreakKind, name, branch string) (*model.MainBreak, error) {
+	of := &model.Repo{ID: repoID, Branch: branch}
+	read := func(limit int, cond builder.Cond, cols ...string) ([]*model.Pipeline, error) {
+		if kind == model.MainBreakCron {
+			return s.cronRuns(of, name, limit, cond, cols...)
+		}
+		return s.mainPushes(of, limit, anyID+" DESC", cond, cols...)
 	}
-	red := model.RedRuns(last)
-	if len(red) == 0 {
-		return nil, nil
-	}
-	if len(red) == model.MainBreakRuns {
-		if last, err = runs(model.MainGreenRuns); err != nil {
+	var (
+		last, red []*model.Pipeline
+		green     *model.Pipeline
+		origins   map[int64]int64
+		whole     bool
+		upTo      int64
+	)
+	failed := make(model.FailedSteps)
+	looked := make(map[int64]bool)
+	// further back only while the last ones do not tell all. Each read is judged
+	// by itself: runs end between them
+	for _, limit := range []int{model.MainBreakRuns, model.MainBreakLook} {
+		runs, err := read(limit, builder.In("status", ranStatuses), breakRunCols...)
+		if err != nil || len(runs) == 0 {
 			return nil, err
 		}
-		red = model.RedRuns(last)
-	}
-	var green *model.Pipeline
-	if len(red) < len(last) {
-		green = last[len(red)]
-	}
-	// further back only while all are of the same break
-	failed := make(model.FailedSteps)
-	for looked, upTo := 0, model.MainBreakRuns; ; upTo = model.MainBreakLook {
-		upTo = min(len(red), upTo)
-		ids := make([]int64, 0, upTo-looked)
-		for _, p := range red[looked:upTo] {
-			ids = append(ids, p.ID)
+		upTo, whole = runs[0].ID, len(runs) < limit
+		if origins, err = s.PipelineOrigins(repoID, runs); err != nil {
+			return nil, err
+		}
+		sure := 0
+		last, sure = model.InOrder(runs, origins)
+		if !whole && sure == 0 && limit < model.MainBreakLook {
+			continue // restarts of one push, say
+		}
+		if !whole && sure > 0 {
+			last = last[:sure]
+		}
+		if red, green = model.RedRuns(last), nil; len(red) == 0 {
+			return nil, nil
+		}
+		if len(red) < len(last) {
+			green = last[len(red)]
+		}
+		ids := make([]int64, 0, len(red))
+		for _, p := range red {
+			if !looked[p.ID] {
+				looked[p.ID] = true
+				ids = append(ids, p.ID)
+			}
 		}
 		more, err := s.PullFailedSteps(ids...)
 		if err != nil {
 			return nil, err
 		}
 		maps.Copy(failed, more)
-		if upTo == min(len(red), model.MainBreakLook) || model.BreakStart(red[:upTo], failed) < upTo-1 {
-			red = red[:upTo]
+		if green != nil || whole || model.BreakStart(red, failed) < len(red)-1 && model.BreakConfirmed(red, failed) {
 			break
 		}
-		looked = upTo
+	}
+	since := int64(0)
+	if green == nil && !whole {
+		var origin int64
+		var err error
+		if green, origin, since, err = s.lastGreen(read, repoID, upTo); err != nil {
+			return nil, err
+		}
+		if green != nil {
+			// it may have ended since the red ones were read, and be of what is
+			// newer than some of them
+			origins[green.ID] = origin
+			last, _ = model.InOrder(append(slices.Clone(red), green), origins)
+			red = model.RedRuns(last)
+		}
 	}
 	b := model.NewMainBreak(kind, red, green, failed)
-	b.Name = name
-	if green == nil && len(last) == model.MainGreenRuns {
-		b.GreenAt = last[len(last)-1].Created
+	if b == nil {
+		return nil, nil
 	}
-	b.Owner = model.BreakOwner(last)
+	b.Name, b.Owner = name, model.BreakOwner(last)
+	if green == nil {
+		b.GreenAt = since
+	}
 	if kind == model.MainBreakCron {
-		// it is for who pushed to its branch last
-		pushes, err := s.mainRuns(&model.Repo{ID: repoID, Branch: b.Branch}, model.MainBreakRuns, ranStatuses...)
+		// it is for who pushed to its branch last, whatever became of the run
+		pushes, err := s.mainPushes(of, model.MainBreakRuns, anyID+" DESC", builder.Eq{"parent": 0}, "id", "sender", "author", "parent")
 		if err != nil {
 			return nil, err
 		}
@@ -178,18 +264,60 @@ func (s storage) judgeBreak(repoID int64, kind model.MainBreakKind, name string,
 	if green == nil || green.Commit == b.Red.Commit {
 		return b, nil
 	}
-	return b, s.suspect(b, green, red[model.BreakStart(red, failed)])
+	return b, s.suspect(b, green, red[model.BreakStart(red, failed)], origins)
+}
+
+// lastGreen is the last green run, InOrder, of those with ids up to upTo, with the
+// number of its origin; nil when none of the last MainGreenRuns pipelines is green,
+// and then since is when the oldest of these was made, 0 when there are no more.
+func (s storage) lastGreen(read lastRuns, repoID, upTo int64) (green *model.Pipeline, origin, since int64, err error) {
+	among, err := read(model.MainGreenRuns, builder.Lte{"id": upTo}, "id")
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	from := int64(0)
+	if len(among) == model.MainGreenRuns {
+		from = among[len(among)-1].ID
+	}
+	is := builder.Eq{"status": model.StatusSuccess}.And(builder.Lte{"id": upTo})
+	greens, err := read(1, is.And(builder.Eq{"parent": 0}, builder.Gte{"id": from}), breakRunCols...)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	// a restart of a later push is later
+	after := from - 1
+	if len(greens) > 0 {
+		after = greens[0].ID
+	}
+	restarts, err := read(model.MainBreakLook, is.And(builder.Neq{"parent": 0}, builder.Gt{"id": after}), breakRunCols...)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if greens = append(greens, restarts...); len(greens) == 0 {
+		if from == 0 {
+			return nil, 0, 0, nil
+		}
+		var oldest model.Pipeline
+		_, err := s.engine.ID(from).Cols("created").Get(&oldest)
+		return nil, 0, oldest.Created, err
+	}
+	origins, err := s.PipelineOrigins(repoID, greens)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	greens, _ = model.InOrder(greens, origins)
+	return greens[0], origins[greens[0].ID], 0, nil
 }
 
 // suspect tells the pushes to the branch of the break after the green run up to
 // the first red one, whatever became of their runs: the commits of those that were
 // stopped are in the next ones. A push that made no pipeline is not among them.
-func (s storage) suspect(b *model.MainBreak, green, red *model.Pipeline) error {
-	after, err := s.firstRun(b, green)
+func (s storage) suspect(b *model.MainBreak, green, red *model.Pipeline, origins map[int64]int64) error {
+	after, err := s.originID(b.RepoID, green, origins)
 	if err != nil {
 		return err
 	}
-	upTo, err := s.firstRun(b, red)
+	upTo, err := s.originID(b.RepoID, red, origins)
 	if err != nil {
 		return err
 	}
@@ -197,7 +325,7 @@ func (s storage) suspect(b *model.MainBreak, green, red *model.Pipeline) error {
 		sess := s.engine.Where(builder.Eq{"repo_id": b.RepoID, "event": model.EventPush, "branch": b.Branch, "parent": 0}.
 			And(builder.Gt{"id": after}, builder.Lte{"id": upTo}))
 		if s.engine.Dialect().URI().DBType == schemas.MYSQL {
-			// as in mainRuns
+			// as in mainPushes
 			sess = sess.IndexHint("FORCE", "", "IDX_pipelines_pipelines_repo_event_branch").And("branch = CAST(? AS BINARY)", b.Branch)
 		}
 		return sess
@@ -216,36 +344,75 @@ func (s storage) suspect(b *model.MainBreak, green, red *model.Pipeline) error {
 	return err
 }
 
-// firstRun is the id of the first run of what the break is of on the commit of
-// the run, a restart or not: a restart is made after later pushes, and has none of
-// them.
-func (s storage) firstRun(b *model.MainBreak, run *model.Pipeline) (int64, error) {
+// originID is the id of the pipeline the run is a restart of at first, its own when
+// it is none; of one deleted that of the last before it. The restart is made after
+// later pushes, and has none of them.
+func (s storage) originID(repoID int64, run *model.Pipeline, origins map[int64]int64) (int64, error) {
 	if run.Parent == 0 {
 		return run.ID, nil
 	}
-	commit := s.engine.Dialect().Quoter().Quote("commit")
-	of := builder.Eq{"repo_id": b.RepoID, commit: run.Commit, "event": model.EventPush, "branch": b.Branch}
-	if b.Kind == model.MainBreakCron {
-		of = builder.Eq{"repo_id": b.RepoID, commit: run.Commit, "event": model.EventCron, "cron": b.Name}
-	}
 	var first model.Pipeline
-	found, err := s.engine.Cols("id").Where(of).OrderBy(anyID).Get(&first)
-	if err != nil || !found {
-		return run.ID, err
-	}
-	return first.ID, nil
+	_, err := s.engine.Cols("id").Where(builder.Eq{"repo_id": repoID}.And(builder.Lte{"number": origins[run.ID]})).Desc("number").Get(&first)
+	return first.ID, err
 }
 
-// cronRuns are the last runs of the cron that ended green or red, the newest
-// first, limit at most.
-func (s storage) cronRuns(repoID int64, name string, limit int) ([]*model.Pipeline, error) {
-	sess := s.engine.Cols(breakRunCols...).
-		Where(builder.Eq{"repo_id": repoID, "event": model.EventCron, "cron": name}.And(builder.In("status", ranStatuses)))
+// PipelineOrigins are the numbers of the pipelines that the restarts among the runs
+// of the repo are of at first, by the ids of the restarts: a restart may be of a
+// restart. Of one deleted what it restarted is not known: it is the first then.
+func (s storage) PipelineOrigins(repoID int64, runs []*model.Pipeline) (map[int64]int64, error) {
+	const numbersAtOnce = 500
+	origins := make(map[int64]int64)
+	parents := make(map[int64]int64, len(runs)) // by number
+	for _, p := range runs {
+		parents[p.Number] = p.Parent
+		if p.Parent != 0 {
+			origins[p.ID] = p.Parent
+		}
+	}
+	for {
+		unknown := make(map[int64]bool)
+		for id, number := range origins {
+			for {
+				parent, known := parents[number]
+				if !known {
+					unknown[number] = true
+				}
+				if parent == 0 || parent >= number {
+					break
+				}
+				number = parent
+			}
+			origins[id] = number
+		}
+		if len(unknown) == 0 {
+			return origins, nil
+		}
+		for numbers := range slices.Chunk(slices.Sorted(maps.Keys(unknown)), numbersAtOnce) {
+			var found []*model.Pipeline
+			if err := s.engine.Cols("number", "parent").Where(builder.Eq{"repo_id": repoID}.And(builder.In("number", numbers))).Find(&found); err != nil {
+				return nil, err
+			}
+			for _, number := range numbers {
+				parents[number] = 0
+			}
+			for _, p := range found {
+				parents[p.Number] = p.Parent
+			}
+		}
+	}
+}
+
+// cronRuns are the last pipelines of the cron of the repo with the name that ran of
+// its branch and of which the condition is true, the newest first, limit at most.
+func (s storage) cronRuns(repo *model.Repo, name string, limit int, cond builder.Cond, cols ...string) ([]*model.Pipeline, error) {
+	sess := s.engine.Cols(cols...).
+		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventCron, "cron": name, "branch": repo.Branch}.And(cond))
 	order := "id DESC"
 	switch s.engine.Dialect().URI().DBType {
 	case schemas.MYSQL:
-		// as in mainRuns
-		sess = sess.IndexHint("FORCE", "", "IDX_pipelines_pipelines_repo_cron")
+		// as in mainPushes
+		sess = sess.IndexHint("FORCE", "", "IDX_pipelines_pipelines_repo_cron").
+			And("cron = CAST(? AS BINARY)", name).And("branch = CAST(? AS BINARY)", repo.Branch)
 	case schemas.POSTGRES:
 		order = anyID + " DESC"
 	}

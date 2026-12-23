@@ -49,8 +49,8 @@ const (
 	boardIdle = 10 * time.Minute
 	// At most boardReaders repos are read again at once.
 	boardReaders = 4
-	// The pull requests of boardWarm active repos at most are read when the
-	// board starts.
+	// The rows of boardWarm active repos at most are read when the board
+	// starts.
 	boardWarm = 200
 	// A subscription ended as too slow is made again after boardBackoff,
 	// twice as long each time in a row, boardBackoffMax at most.
@@ -137,8 +137,8 @@ func NewBoard(hub *events.Hub, st store.Store) *Board {
 }
 
 // Start takes the events of the hub and reads the rows of the repos they
-// change again, until ctx ends. It reads the pull requests of the active
-// repos first, for the first request to find them.
+// change again, until ctx ends. It reads the rows of the active repos
+// first, for the first request to find them.
 func (b *Board) Start(ctx context.Context) {
 	sub := b.subscribe()
 	b.wg.Go(func() { b.take(ctx, sub) })
@@ -146,19 +146,28 @@ func (b *Board) Start(ctx context.Context) {
 	b.wg.Go(func() { b.warm(ctx) })
 }
 
-// warm reads the pull requests of the active repos, as if asked for now.
+// warm reads the pull requests and the heads of the active repos, as if asked for
+// now.
 func (b *Board) warm(ctx context.Context) {
 	repos, err := b.st.RepoListAll(true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: boardWarm}})
 	if err != nil {
-		log.Error().Err(err).Msg("view: cannot list the repos to read the pull requests of")
+		log.Error().Err(err).Msg("view: cannot list the repos to read the rows of")
 		return
 	}
-	reads := make([]func(), 0, len(repos))
+	reads := make([]func(), 0, len(repos)+len(repos))
 	for _, repo := range repos {
 		reads = append(reads, func() {
 			defer recoverRead("the board", repo.ID)
 			if _, _, err := b.pullsOf(b.st, repo); err != nil {
 				log.Warn().Err(err).Int64("repo", repo.ID).Msg("view: cannot read the pull requests of a repo")
+			}
+		})
+	}
+	for _, repo := range repos {
+		reads = append(reads, func() {
+			defer recoverRead("the board", repo.ID)
+			if _, _, err := b.headsOf(b.st, repo); err != nil {
+				log.Warn().Err(err).Int64("repo", repo.ID).Msg("view: cannot read the heads of a repo")
 			}
 		})
 	}

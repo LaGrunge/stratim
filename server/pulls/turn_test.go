@@ -244,6 +244,58 @@ func TestCronEnded(t *testing.T) {
 	assert.Zero(t, broken())
 }
 
+// judgeStore counts what is judged as runs end, and fails to while broken.
+type judgeStore struct {
+	store.Store
+	broken bool
+	judged int
+}
+
+func (s *judgeStore) PullMainJudgeOf(repo *model.Repo, run *model.Pipeline) error {
+	s.judged++
+	if s.broken {
+		return errors.New("locked")
+	}
+	return s.Store.PullMainJudgeOf(repo, run)
+}
+
+// TestMainJudgedOnce: a run is judged as it ends, not with each of its steps told
+// after that, and when it is deleted; the timer judges again what failed to be.
+func TestMainJudgedOnce(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	fx.repo.Branch = "main"
+	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	require.NoError(t, fx.store.CronCreate(&model.Cron{RepoID: fx.repo.ID, Name: "nightly", Schedule: "@daily", Enabled: true}))
+	st := &judgeStore{Store: fx.Reader.store, broken: true}
+	fx.Reader.store = st
+	observer := NewHeadObserver(fx.Reader)
+	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventCron, Cron: "nightly", Branch: "main", Status: model.StatusFailure}
+	require.NoError(t, fx.store.CreatePipeline(p))
+	for range 5 {
+		observer.Observe(fx.repo, p)
+	}
+	assert.Equal(t, 1, st.judged)
+	breaks, err := fx.store.MainBreaks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, breaks)
+	fx.judgeEnded(t.Context())
+	breaks, err = fx.store.MainBreaks(fx.repo.ID)
+	require.NoError(t, err)
+	assert.Len(t, breaks, 1)
+
+	p.Status = model.StatusKilled
+	observer.Observe(fx.repo, p)
+	assert.Equal(t, 2, st.judged, "it ended otherwise")
+	fx.Refold(fx.repo, p)
+	fx.Refold(fx.repo, p)
+	assert.Equal(t, 4, st.judged)
+	for id := range int64(2 * ranKept) {
+		observer.firstEnd(&model.Pipeline{ID: 1000 + id, Status: model.StatusKilled})
+	}
+	assert.Len(t, observer.ran, ranKept)
+	assert.Len(t, observer.ended, ranKept)
+}
+
 // TestTurnNoRun: a pipeline is waited for 10 minutes after the pull request is
 // opened or made ready, whatever the age of its head commit.
 func TestTurnNoRun(t *testing.T) {

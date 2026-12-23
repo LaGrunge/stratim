@@ -30,8 +30,8 @@ const (
 	// for the first one of the break, when all of these are of it.
 	MainBreakRuns = 20
 	MainBreakLook = 200
-	// MainGreenRuns are the runs of a broken one, at most, that its last green one
-	// is looked for in.
+	// MainGreenRuns are the last pipelines of a broken one, at most, that its last
+	// green one is looked for in.
 	MainGreenRuns = 1000
 	// MaxSuspects are the pushes told of as those that may have broken it.
 	MaxSuspects = 20
@@ -63,8 +63,8 @@ type MainBreak struct {
 	// Owner is who is to repair it, who pushed to the branch last: not always who
 	// broke it, but somebody; empty when only bots pushed.
 	Owner string `xorm:"NOT NULL VARCHAR(255) 'owner'"`
-	// Confirmed tells that two runs in a row failed the same: a single red run
-	// may be a flake.
+	// Confirmed tells that a run before, since the last green one, failed the same
+	// as the last: a single red run may be a flake.
 	Confirmed bool `xorm:"NOT NULL DEFAULT FALSE 'confirmed'"`
 	// Red is the first run of those in a row up to the last that failed the same,
 	// the oldest of the MainBreakLook looked at when all did.
@@ -156,6 +156,9 @@ func mergedPull(title, message string) int64 {
 // FailedStep is a step that failed, and not one whose failure is ignored.
 type FailedStep struct {
 	PipelineID int64
+	// WorkflowID is the workflow it ran in: that of another pipeline when
+	// PipelineID took it over.
+	WorkflowID int64
 	Workflow   string
 	Environ    map[string]string
 	Step       string
@@ -167,19 +170,43 @@ func (s *FailedStep) Key() string {
 	return fmt.Sprintf("%q %q %q", s.Workflow, s.Environ, s.Step)
 }
 
-// FailedSteps are the keys of the steps pipelines failed, by their ids.
-type FailedSteps map[int64]map[string]bool
+// FailedSteps are the keys of the steps pipelines failed, by the ids of these,
+// each with the id of the workflow it ran in.
+type FailedSteps map[int64]map[string]int64
 
 // Add takes a step.
 func (f FailedSteps) Add(s *FailedStep) {
 	if f[s.PipelineID] == nil {
-		f[s.PipelineID] = make(map[string]bool)
+		f[s.PipelineID] = make(map[string]int64)
 	}
-	f[s.PipelineID][s.Key()] = true
+	f[s.PipelineID][s.Key()] = s.WorkflowID
+}
+
+// InOrder gives the runs of a branch or a cron in the order of what they ran, the
+// newest first: a restart runs what the pipeline did that it restarts, whatever was
+// pushed since. Origins are the numbers of the first pipelines of the restarts, by
+// the ids of these.
+//
+// Of runs that are the last ones by their ids, one not among them may be newer than
+// a restart: only the first sure of those given are known to be the newest.
+func InOrder(runs []*Pipeline, origins map[int64]int64) (ordered []*Pipeline, sure int) {
+	if len(runs) == 0 {
+		return nil, 0
+	}
+	origin := func(p *Pipeline) int64 { return cmp.Or(origins[p.ID], p.Parent, p.Number) }
+	ordered = slices.Clone(runs)
+	slices.SortStableFunc(ordered, func(a, b *Pipeline) int {
+		return cmp.Or(cmp.Compare(origin(b), origin(a)), cmp.Compare(b.ID, a.ID))
+	})
+	oldest := slices.MinFunc(runs, func(a, b *Pipeline) int { return cmp.Compare(a.Number, b.Number) }).Number
+	for sure < len(ordered) && origin(ordered[sure]) >= oldest {
+		sure++
+	}
+	return ordered, sure
 }
 
 // RedRuns are the runs since the last green one, of those that ended green or
-// red, the newest first.
+// red, InOrder.
 func RedRuns(runs []*Pipeline) []*Pipeline {
 	for i, p := range runs {
 		if p.Status == StatusSuccess {
@@ -190,8 +217,8 @@ func RedRuns(runs []*Pipeline) []*Pipeline {
 }
 
 // BreakStart is the index of the first run of the break the newest of the red
-// runs is of: of those in a row, the newest first, that failed one of its steps.
-// One that failed only others is another break, over by then.
+// runs, InOrder, is of: of those in a row that failed one of its steps. One that
+// failed only others is another break, over by then.
 func BreakStart(red []*Pipeline, failed FailedSteps) int {
 	i := 0
 	for i+1 < len(red) && failedSame(red[0], red[i+1], failed) {
@@ -207,15 +234,36 @@ func failedSame(a, b *Pipeline, failed FailedSteps) bool {
 		return a.Status == StatusError && b.Status == StatusError
 	}
 	for step := range failed[b.ID] {
-		if failed[a.ID][step] {
+		if _, too := failed[a.ID][step]; too {
 			return true
 		}
 	}
 	return false
 }
 
-// NewMainBreak tells how a default branch or a cron is broken by its RedRuns, the
-// newest first, and the steps each failed, green being the run before them, nil
+// BreakConfirmed tells whether one of the red runs, InOrder, failed the same as the
+// newest: ran one of its failed steps too, not only took over how it had ended.
+// Those between may have failed otherwise.
+func BreakConfirmed(red []*Pipeline, failed FailedSteps) bool {
+	if len(red) == 0 {
+		return false
+	}
+	last := failed[red[0].ID]
+	return slices.ContainsFunc(red[1:], func(p *Pipeline) bool {
+		if len(last) == 0 {
+			return failedSame(red[0], p, failed)
+		}
+		for step, workflow := range failed[p.ID] {
+			if of, too := last[step]; too && of != workflow {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// NewMainBreak tells how a default branch or a cron is broken by its RedRuns and
+// the steps each failed, green being the run before them, nil
 // when none is known: nil when none is red. Its name, its owner and its suspects
 // are not told.
 func NewMainBreak(kind MainBreakKind, red []*Pipeline, green *Pipeline, failed FailedSteps) *MainBreak {
@@ -224,7 +272,7 @@ func NewMainBreak(kind MainBreakKind, red []*Pipeline, green *Pipeline, failed F
 	}
 	start := BreakStart(red, failed)
 	b := &MainBreak{
-		RepoID: red[0].RepoID, Kind: kind, Branch: red[0].Branch, Confirmed: start > 0,
+		RepoID: red[0].RepoID, Kind: kind, Branch: red[0].Branch, Confirmed: BreakConfirmed(red, failed),
 		Red: newBreakRun(red[start]), Failed: slices.Sorted(maps.Keys(failed[red[0].ID])),
 	}
 	if green != nil {
@@ -233,7 +281,7 @@ func NewMainBreak(kind MainBreakKind, red []*Pipeline, green *Pipeline, failed F
 	return b
 }
 
-// LastPusher is who made the newest of the pushes, the newest first: a restart is
+// LastPusher is who made the first of the pushes, given the newest first: a restart is
 // no push, and a bot repairs nothing. Empty when nobody did.
 func LastPusher(pushes []*Pipeline) string {
 	for _, p := range pushes {
@@ -244,8 +292,7 @@ func LastPusher(pushes []*Pipeline) string {
 	return ""
 }
 
-// BreakOwner is who is to repair a branch broken as its last runs tell, the newest
-// first: who pushed last of those that made it red. When all of these are restarts,
+// BreakOwner is who is to repair a branch broken as its last runs, InOrder, tell: who pushed last of those that made it red. When all of these are restarts,
 // it is who pushed before them.
 func BreakOwner(runs []*Pipeline) string {
 	red := RedRuns(runs)
@@ -265,7 +312,7 @@ func (p *Pull) MayBlameMain(repo *Repo) bool {
 // one that MayBlameMain: it failed only steps, given by their keys, that the
 // branch is confirmed to fail too, in a pipeline that may have had that of it. Else
 // empty.
-func (b *MainBreak) OwnerFor(p *Pull, failed map[string]bool) string {
+func (b *MainBreak) OwnerFor(p *Pull, failed map[string]int64) string {
 	if b == nil || !b.Confirmed || len(failed) == 0 || p.HeadCreatedAt <= b.GreenAt {
 		return ""
 	}

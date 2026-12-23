@@ -884,11 +884,20 @@ func TestMainRed(t *testing.T) {
 	}}
 	golden(t, "main", h.ok("ci_main", map[string]any{"repo": repo}), 400)
 	assert.Equal(t, []string{repo}, h.backend.headsOf)
-	assert.Contains(t, h.ok("ci_main", nil), "your repos, the 20 most recently active at most")
+	brief := h.ok("ci_main", nil)
+	assert.Contains(t, brief, "your repos, the 20 most recently active at most")
+	assert.Contains(t, brief, "main red, a newer run runs since #1205")
+	assert.Contains(t, brief, "ci_main repo=<owner/name>")
+	assert.NotContains(t, brief, "suspects:")
+	assert.Equal(t, len(h.backend.heads.Items)+2, strings.Count(brief, "\n")+1, "a line of each")
 	assert.Empty(t, h.backend.headsOf)
 	h.defaults = Defaults{Repo: repo}
 	h.ok("ci_main", nil)
 	assert.Equal(t, []string{repo}, h.backend.headsOf)
+	for n := range int64(18) {
+		main.Break.Suspects = append(main.Break.Suspects, suspect(1200-n, "anna", "Change", 0))
+	}
+	assert.Contains(t, h.ok("ci_main", nil), "#1198 0000000 · by anna | Change\n  19 more\n", "5 of 24")
 	h.backend.heads = &view.HeadList{}
 	assert.Contains(t, h.ok("ci_main", nil), "no default branch")
 	_, isError := h.call("ci_main", map[string]any{"branch": "x"})

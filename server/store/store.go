@@ -521,6 +521,12 @@ type PullStore interface {
 	// repo are broken by their last runs, and keeps that, for the writes of its
 	// pull requests too. It gives that of the branch, nil when it is not red.
 	PullMainJudge(repo *model.Repo) (*model.MainBreak, error)
+	// PullMainJudgeOf is PullMainJudge of the default branch alone, or of the one
+	// cron, whatever the pipeline is a run of; of another it does nothing.
+	PullMainJudgeOf(repo *model.Repo, run *model.Pipeline) error
+	// PipelineOrigins are the numbers of the pipelines that the restarts among
+	// the runs of the repo are of at first, by the ids of the restarts.
+	PipelineOrigins(repoID int64, runs []*model.Pipeline) (map[int64]int64, error)
 	// MainBreaks are those kept, the branch first, then the crons by name.
 	MainBreaks(repoID int64) ([]*model.MainBreak, error)
 	// PullFailedSteps are the steps the pipelines failed, but for those whose

@@ -65,28 +65,31 @@ func TestMainBreak(t *testing.T) {
 	assert.Nil(t, breakOf(nil, green(6), red(5, "anna")), "green now")
 	assert.Nil(t, breakOf(nil, restart(green(6), 5), red(5, "anna"), green(4)), "a flake a restart did away with")
 
-	unit := map[string]bool{"unit": true}
-	b := breakOf(FailedSteps{5: {"b": true, "a": true}}, red(5, "anna"), green(4))
+		b := breakOf(FailedSteps{5: {"b": 5, "a": 5}}, red(5, "anna"), green(4))
 	is(b, false, "anna", 5, 4)
 	assert.Equal(t, []string{"a", "b"}, b.Failed)
 	assert.Equal(t, &BreakRun{ID: 5, Number: 5, Commit: "c5", FinishedAt: 51}, b.Red)
 
-	is(breakOf(FailedSteps{5: unit, 6: unit}, restart(red(6, "bert"), 5), red(5, "anna"), green(4)), true, "anna", 5, 4)
-	is(breakOf(FailedSteps{5: unit, 6: {"unit": true, "e2e": true}, 7: {"e2e": true, "unit": true}}, red(7, "carol"), red(6, "bert"), red(5, "anna"), green(4)),
+	is(breakOf(FailedSteps{5: {"unit": 5}, 6: {"unit": 6}}, restart(red(6, "bert"), 5), red(5, "anna"), green(4)), true, "anna", 5, 4)
+	is(breakOf(FailedSteps{5: {"unit": 5}, 6: {"unit": 6, "e2e": 6}, 7: {"e2e": 7, "unit": 7}}, red(7, "carol"), red(6, "bert"), red(5, "anna"), green(4)),
 		true, "carol", 5, 4)
-	is(breakOf(FailedSteps{5: unit, 6: unit}, red(6, "dep[bot]"), red(5, "anna"), green(4)), true, "anna", 5, 4)
-	is(breakOf(FailedSteps{5: unit}, red(5, "dep[bot]"), green(4)), false, "", 5, 4)
-	is(breakOf(FailedSteps{8: unit, 9: unit}, red(9, "bert"), run(8, StatusTimeout, "anna")), true, "bert", 8, 0)
+	is(breakOf(FailedSteps{5: {"unit": 5}, 6: {"unit": 6}}, red(6, "dep[bot]"), red(5, "anna"), green(4)), true, "anna", 5, 4)
+	is(breakOf(FailedSteps{5: {"unit": 5}}, red(5, "dep[bot]"), green(4)), false, "", 5, 4)
+	is(breakOf(FailedSteps{8: {"unit": 8}, 9: {"unit": 9}}, red(9, "bert"), run(8, StatusTimeout, "anna")), true, "bert", 8, 0)
 
 	// one that failed only other steps is another break, over by then
-	is(breakOf(FailedSteps{203: {"soak": true}, 204: {"report": true}, 205: {"report": true}}, red(205, "a"), red(204, "b"), red(203, "c"), green(202)), true, "a", 204, 202)
-	is(breakOf(FailedSteps{5: unit, 6: {"e2e": true}, 7: unit}, red(7, "a"), red(6, "b"), red(5, "c"), green(4)), false, "a", 7, 4)
+	is(breakOf(FailedSteps{203: {"soak": 203}, 204: {"report": 204}, 205: {"report": 205}}, red(205, "a"), red(204, "b"), red(203, "c"), green(202)), true, "a", 204, 202)
+	is(breakOf(FailedSteps{5: {"unit": 5}, 6: {"e2e": 6}, 7: {"unit": 7}}, red(7, "a"), red(6, "b"), red(5, "c"), green(4)), true, "a", 7, 4)
+	is(breakOf(FailedSteps{5: {"unit": 5}, 7: {"unit": 7}, 6: {"e2e": 6}}, red(7, "a"), red(6, "b"), green(5), red(5, "c")), false, "a", 7, 5)
+	// a step that ran once, and whose failure a restart took over
+	is(breakOf(FailedSteps{5: {"unit": 5, "soak": 5}, 6: {"soak": 5}}, restart(red(6, "b"), 5), red(5, "a"), green(4)), false, "a", 5, 4)
+	is(breakOf(FailedSteps{5: {"unit": 5, "soak": 5}, 6: {"soak": 5, "unit": 6}}, restart(red(6, "b"), 5), red(5, "a"), green(4)), true, "a", 5, 4)
 
 	// a config that is wrong twice is no flake; what failed no step for another reason may be
 	wrong := func(id int64) *Pipeline { return run(id, StatusError, "anna") }
 	is(breakOf(nil, wrong(6), wrong(5), green(4)), true, "anna", 5, 4)
 	is(breakOf(nil, red(6, "anna"), red(5, "anna"), green(4)), false, "anna", 6, 4)
-	is(breakOf(FailedSteps{5: unit}, wrong(6), red(5, "anna"), green(4)), false, "anna", 6, 4)
+	is(breakOf(FailedSteps{5: {"unit": 5}}, wrong(6), red(5, "anna"), green(4)), false, "anna", 6, 4)
 
 	// a forge may not tell the sender
 	told := red(5, "")
@@ -134,7 +137,7 @@ func TestMainBreakSweep(t *testing.T) {
 				runs[i].Parent, runs[i].Sender = 99, "restarter"
 			}
 			if k.step != "" {
-				failed[id] = map[string]bool{k.step: true}
+				failed[id] = map[string]int64{k.step: id}
 			}
 			if k.status != StatusSuccess && red == i {
 				red++
@@ -159,7 +162,7 @@ func TestMainBreakSweep(t *testing.T) {
 		require.Equal(t, owner, b.Owner, "%v", strip)
 		of := len(strip) - int(b.Red.ID) + 1 // the runs of the break
 		require.LessOrEqual(t, of, red, "%v", strip)
-		require.Equal(t, of > 1, b.Confirmed, "%v", strip)
+		require.Equal(t, slices.ContainsFunc(strip[1:max(red, 1)], func(k kind) bool { return k.step == strip[0].step }), b.Confirmed, "%v", strip)
 		for i := range of {
 			require.Equal(t, strip[0].step, strip[i].step, "%v", strip)
 		}
@@ -167,6 +170,25 @@ func TestMainBreakSweep(t *testing.T) {
 		require.Equal(t, red < len(strip), b.Green != nil, "%v", strip)
 	}
 	assert.Greater(t, seen, 1000)
+}
+
+func TestInOrder(t *testing.T) {
+	run := func(number, parent int64) *Pipeline { return &Pipeline{ID: number * 10, Number: number, Parent: parent} }
+	order := func(origins map[int64]int64, runs ...*Pipeline) (numbers []int64, sure int) {
+		ordered, sure := InOrder(runs, origins)
+		for _, p := range ordered {
+			numbers = append(numbers, p.Number)
+		}
+		return numbers, sure
+	}
+	numbers, sure := order(nil)
+	assert.Empty(t, numbers)
+	assert.Zero(t, sure)
+	numbers, sure = order(map[int64]int64{90: 6, 80: 6, 70: 2}, run(9, 8), run(8, 6), run(7, 2), run(6, 0), run(5, 0))
+	assert.Equal(t, []int64{9, 8, 6, 5, 7}, numbers)
+	assert.Equal(t, 4, sure, "4 and 3, not among them, are newer than the restart of 2")
+	_, sure = order(map[int64]int64{90: 2, 80: 2}, run(9, 2), run(8, 2))
+	assert.Zero(t, sure)
 }
 
 func TestNewSuspect(t *testing.T) {
@@ -188,23 +210,23 @@ func TestNewSuspect(t *testing.T) {
 func TestMainBreakOwnerFor(t *testing.T) {
 	b := &MainBreak{Owner: "bert", Confirmed: true, GreenAt: 60, Failed: []string{"a", "b"}}
 	pull := &Pull{HeadCreatedAt: 61}
-	assert.Equal(t, "bert", b.OwnerFor(pull, map[string]bool{"a": true}))
-	assert.Empty(t, b.OwnerFor(pull, map[string]bool{"a": true, "own": true}))
+	assert.Equal(t, "bert", b.OwnerFor(pull, map[string]int64{"a": 1}))
+	assert.Empty(t, b.OwnerFor(pull, map[string]int64{"a": 1, "own": 1}))
 	assert.Empty(t, b.OwnerFor(pull, nil), "its config may be wrong")
-	assert.Empty(t, b.OwnerFor(&Pull{HeadCreatedAt: 60}, map[string]bool{"a": true}), "before it was green last")
-	assert.Empty(t, (*MainBreak)(nil).OwnerFor(pull, map[string]bool{"a": true}))
+	assert.Empty(t, b.OwnerFor(&Pull{HeadCreatedAt: 60}, map[string]int64{"a": 1}), "before it was green last")
+	assert.Empty(t, (*MainBreak)(nil).OwnerFor(pull, map[string]int64{"a": 1}))
 	b.Confirmed = false
-	assert.Empty(t, b.OwnerFor(pull, map[string]bool{"a": true}), "the branch may have flaked")
+	assert.Empty(t, b.OwnerFor(pull, map[string]int64{"a": 1}), "the branch may have flaked")
 }
 
 func TestFailedStepKey(t *testing.T) {
-	a := FailedStep{PipelineID: 1, Workflow: "w", Environ: map[string]string{"x": "1", "y": "2"}, Step: "s"}
-	b := FailedStep{PipelineID: 2, Workflow: "w", Environ: map[string]string{"y": "2", "x": "1"}, Step: "s"}
+	a := FailedStep{PipelineID: 1, WorkflowID: 7, Workflow: "w", Environ: map[string]string{"x": "1", "y": "2"}, Step: "s"}
+	b := FailedStep{PipelineID: 2, WorkflowID: 8, Workflow: "w", Environ: map[string]string{"y": "2", "x": "1"}, Step: "s"}
 	assert.Equal(t, a.Key(), b.Key())
 	b.Environ["y"] = "3"
 	assert.NotEqual(t, a.Key(), b.Key())
 	failed := make(FailedSteps)
 	failed.Add(&a)
 	failed.Add(&b)
-	assert.Equal(t, FailedSteps{1: {a.Key(): true}, 2: {b.Key(): true}}, failed)
+	assert.Equal(t, FailedSteps{1: {a.Key(): 7}, 2: {b.Key(): 8}}, failed)
 }

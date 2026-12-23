@@ -15,12 +15,15 @@
 package datastore
 
 import (
+	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/contexts"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -50,11 +53,11 @@ func (fx *breakFixture) nightly(name, commit string, status model.StatusValue, s
 }
 
 // restart runs the pipeline again.
-func (fx *breakFixture) restart(of *model.Pipeline, status model.StatusValue, steps ...string) {
+func (fx *breakFixture) restart(of *model.Pipeline, status model.StatusValue, steps ...string) *model.Pipeline {
 	fx.t.Helper()
 	p := *of
 	p.ID, p.Number, p.Parent, p.Sender = 0, 0, of.Number, "restarter"
-	fx.run(p, status, steps...)
+	return fx.run(p, status, steps...)
 }
 
 func (fx *breakFixture) run(p model.Pipeline, status model.StatusValue, steps ...string) *model.Pipeline {
@@ -240,7 +243,9 @@ func TestMainBreakCrons(t *testing.T) {
 // branch tell nothing of that.
 func TestMainBreakCronBranch(t *testing.T) {
 	fx := newBreakFixture(t)
-	fx.cron("nightly")
+	cron := fx.cron("nightly")
+	cron.Branch = "stable"
+	require.NoError(t, fx.CronUpdate(fx.repo, cron))
 	fx.nightly("nightly", "c1", model.StatusSuccess)
 	run := func() {
 		fx.run(model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "stable", Commit: "s1"}, model.StatusFailure, "unit")
@@ -267,4 +272,258 @@ func TestMainBreakKept(t *testing.T) {
 	fx.engine.AddHook(asked)
 	require.Len(t, fx.judged(), 2)
 	assert.False(t, slices.ContainsFunc(asked.queries, func(q askedQuery) bool { return q.sql[0] == 'D' || q.sql[0] == 'I' }))
+}
+
+// TestMainBreakOldRestart: a restart of an old push tells of that push, not of what
+// the branch has since.
+func TestMainBreakOldRestart(t *testing.T) {
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	t.Run("red over a fix", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		c2 := fx.push("c2", "bert", fail, "unit")
+		fx.push("c3", "carl", ok)
+		again := fx.restart(c2, fail, "unit")
+		assert.Empty(t, fx.judged())
+		fx.restart(again, fail, "unit")
+		assert.Empty(t, fx.judged(), "a restart of a restart")
+		// it neither confirms what broke since
+		fx.push("c4", "dora", fail, "unit")
+		b := fx.judged()["main"]
+		assert.Equal(t, []any{"dora", false, "c4", "c3"}, []any{b.Owner, b.Confirmed, b.Red.Commit, b.Green.Commit})
+	})
+	t.Run("green under a new red", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		c2 := fx.push("c2", "bert", fail, "net")
+		fx.push("c3", "carl", fail, "unit")
+		green := fx.restart(c2, ok)
+		b := fx.judged()["main"]
+		require.NotNil(t, b)
+		assert.Equal(t, []any{"carl", "c3", green.ID}, []any{b.Owner, b.Red.Commit, b.Green.ID})
+		assert.Equal(t, []string{"c3"}, suspects(b))
+	})
+	t.Run("more restarts than are read at first", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		c2 := fx.push("c2", "bert", fail, "unit")
+		fx.push("c3", "carl", ok)
+		c4 := fx.push("c4", "dora", fail, "e2e")
+		for range model.MainBreakRuns + 1 {
+			fx.restart(c2, ok)
+		}
+		b := fx.judged()["main"]
+		require.NotNil(t, b)
+		assert.Equal(t, []any{c4.ID, "c3", "dora"}, []any{b.Red.ID, b.Green.Commit, b.Owner})
+		for range model.MainBreakLook + 1 {
+			fx.restart(c4, fail, "e2e")
+		}
+		b = fx.judged()["main"]
+		assert.Equal(t, []any{"c4", "c3", true}, []any{b.Red.Commit, b.Green.Commit, b.Confirmed})
+	})
+	t.Run("of one deleted", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		c2 := fx.push("c2", "bert", fail, "unit")
+		fx.push("c3", "carl", ok)
+		fx.restart(c2, fail, "unit")
+		_, err := fx.engine.ID(c2.ID).Delete(new(model.Pipeline))
+		require.NoError(t, err)
+		assert.Empty(t, fx.judged())
+	})
+	t.Run("of a commit pushed before", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		fx.push("c2", "bert", fail, "unit")
+		fx.push("c3", "carl", fail, "unit")
+		again := fx.push("c1", "anna", fail, "net")
+		fx.restart(again, ok)
+		fx.push("c4", "dora", fail, "e2e")
+		assert.Equal(t, []string{"c4"}, suspects(fx.judged()["main"]), "a force push took c2 and c3 away")
+	})
+}
+
+// TestMainBreakConfirmed: an earlier run that failed the same confirms a break, one
+// between that failed otherwise does not end it; a failure taken over is one.
+func TestMainBreakConfirmed(t *testing.T) {
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	fx := newBreakFixture(t)
+	fx.push("c0", "anna", fail, "unit")
+	fx.push("c1", "anna", ok)
+	fx.push("c2", "bert", fail, "unit")
+	fx.push("c3", "carl", fail, "build")
+	assert.False(t, fx.judged()["main"].Confirmed)
+	c4 := fx.push("c4", "dora", fail, "unit")
+	b := fx.judged()["main"]
+	assert.Equal(t, []any{true, c4.ID, "dora"}, []any{b.Confirmed, b.Red.ID, b.Owner})
+
+	// the same step failed further back than is read at first
+	for i := range model.MainBreakRuns + 1 {
+		fx.push(fmt.Sprint("r", i), "eve", fail, fmt.Sprint("s", i))
+	}
+	fx.push("c5", "eve", fail, "unit")
+	assert.True(t, fx.judged()["main"].Confirmed)
+
+	fx.push("c6", "anna", ok)
+	p := fx.push("c7", "bert", fail, "flaky")
+	late := &model.Workflow{PipelineID: p.ID, PID: 50, Name: "late", State: fail, Children: []*model.Step{{
+		UUID: "late", PipelineID: p.ID, PID: 51, PPID: 50, Name: "soak", State: fail, Failure: model.FailureFail,
+	}}}
+	require.NoError(t, fx.WorkflowsCreate([]*model.Workflow{late}))
+	r := *p
+	r.ID, r.Number, r.Parent, r.PartialRestart = 0, 0, p.Number, true
+	r.ReusedWorkflows = []*model.ReusedWorkflow{{Name: "late", PipelineNumber: p.Number, WorkflowID: late.ID, State: fail}}
+	fx.run(r, fail)
+	b = fx.judged()["main"]
+	assert.False(t, b.Confirmed, "soak failed once")
+	assert.Equal(t, p.ID, b.Red.ID)
+}
+
+// TestMainBreakCronOwner: a cron is for who pushed last, though that run was
+// stopped or did not end.
+func TestMainBreakCronOwner(t *testing.T) {
+	fx := newBreakFixture(t)
+	fx.cron("nightly")
+	fx.push("c1", "anna", model.StatusSuccess)
+	fx.nightly("nightly", "c1", model.StatusSuccess)
+	c2 := fx.push("c2", "bert", model.StatusKilled)
+	fx.nightly("nightly", "c2", model.StatusFailure, "leak")
+	b := fx.judged()["nightly"]
+	assert.Equal(t, "bert", b.Owner)
+	assert.Equal(t, []string{"c2"}, suspects(b))
+	fx.push("c3", "carl", model.StatusRunning)
+	fx.restart(c2, model.StatusSuccess)
+	assert.Equal(t, "carl", fx.judged()["nightly"].Owner)
+}
+
+// TestMainBreakCronRestart: the restart of a run of a cron is of that run, though
+// another cron ran the same commit before.
+func TestMainBreakCronRestart(t *testing.T) {
+	fx := newBreakFixture(t)
+	fx.cron("asan")
+	fx.cron("soak")
+	fx.push("c1", "anna", model.StatusSuccess)
+	fx.nightly("soak", "c1", model.StatusFailure, "long")
+	fx.push("c2", "bert", model.StatusSuccess)
+	night := fx.nightly("asan", "c1", model.StatusFailure, "leak")
+	fx.restart(night, model.StatusSuccess)
+	fx.push("c3", "carl", model.StatusSuccess)
+	fx.nightly("asan", "c3", model.StatusFailure, "leak")
+	assert.Equal(t, []string{"c3"}, suspects(fx.judged()["asan"]))
+}
+
+// TestMainBreakCronMoved: a cron changed to another branch is not broken by its runs
+// of the one before, though it ran none of the new one yet; nor by those of another
+// name but for the case of its letters.
+func TestMainBreakCronMoved(t *testing.T) {
+	fx := newBreakFixture(t)
+	cron := fx.cron("nightly")
+	fx.nightly("nightly", "c1", model.StatusFailure, "leak")
+	require.Len(t, fx.judged(), 1)
+	cron.Branch = "stable"
+	require.NoError(t, fx.CronUpdate(fx.repo, cron))
+	assert.Empty(t, fx.judged())
+	cron.Branch, cron.Name = "", "Nightly"
+	require.NoError(t, fx.CronUpdate(fx.repo, cron))
+	assert.Empty(t, fx.judged())
+	found, err := fx.PipelineFind(fx.repo.ID, &model.PipelineQuery{Cron: "Nightly", Limit: 9})
+	require.NoError(t, err)
+	assert.Empty(t, found)
+	found, err = fx.PipelineFind(fx.repo.ID, &model.PipelineQuery{Branch: "Main", Limit: 9})
+	require.NoError(t, err)
+	assert.Empty(t, found)
+}
+
+// endsBetween has a run end as soon as the runs of a branch are read once.
+type endsBetween struct {
+	end  func()
+	read bool
+}
+
+func (e *endsBetween) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if end := e.end; end != nil && e.read {
+		e.end, e.read = nil, false
+		end()
+	}
+	return c.Ctx, nil
+}
+
+func (e *endsBetween) AfterProcess(c *contexts.ContextHook) error {
+	if e.end != nil && strings.HasPrefix(c.SQL, "SELECT") && strings.Contains(c.SQL, "finished") {
+		e.read = true
+	}
+	return nil
+}
+
+// TestMainBreakEndsBetween: a run that ends green while the runs are read does no
+// harm: the branch is not red, or red since.
+func TestMainBreakEndsBetween(t *testing.T) {
+	fx := newBreakFixture(t)
+	fx.push("c1", "anna", model.StatusSuccess)
+	for i := range model.MainBreakRuns - 1 {
+		fx.push(fmt.Sprint("r", i), "bert", model.StatusFailure, "unit")
+	}
+	late := fx.push("late", "carl", model.StatusRunning)
+	last := fx.push("last", "dora", model.StatusFailure, "unit")
+	hook := new(endsBetween)
+	fx.engine.AddHook(hook)
+	end := func(p *model.Pipeline) func() {
+		return func() {
+			p.Status = model.StatusSuccess
+			assert.NoError(t, fx.UpdatePipeline(p))
+		}
+	}
+	hook.end = end(late)
+	b := fx.judged()["main"]
+	require.Nil(t, hook.end)
+	assert.Equal(t, []any{"last", "late", false}, []any{b.Red.Commit, b.Green.Commit, b.Confirmed})
+
+	for i := range model.MainBreakRuns {
+		fx.push(fmt.Sprint("s", i), "bert", model.StatusFailure, fmt.Sprint("s", i))
+	}
+	newest := fx.push("newest", "eve", model.StatusRunning)
+	hook.end = end(newest)
+	fx.judged()
+	require.Nil(t, hook.end)
+	assert.Empty(t, fx.judged())
+
+	// the newest of the red ones read is green then
+	for i := range model.MainBreakRuns {
+		last = fx.push(fmt.Sprint("t", i), "bert", model.StatusFailure, "unit", fmt.Sprint("t", i))
+	}
+	hook.end = end(last)
+	assert.NotPanics(t, func() { fx.judged() })
+	assert.Empty(t, fx.judged())
+}
+
+// TestMainBreakOne: the end of a run has what it is of judged, and nothing else.
+func TestMainBreakOne(t *testing.T) {
+	fx := newBreakFixture(t)
+	fail := model.StatusFailure
+	fx.cron("asan")
+	fx.cron("soak")
+	push := fx.push("c1", "anna", fail, "unit")
+	asan := fx.nightly("asan", "c1", fail, "leak")
+	fx.nightly("soak", "c1", fail, "long")
+	kept := func() (names []string) {
+		breaks, err := fx.MainBreaks(fx.repo.ID)
+		require.NoError(t, err)
+		for _, b := range breaks {
+			names = append(names, b.Name)
+		}
+		return names
+	}
+	require.NoError(t, fx.PullMainJudgeOf(fx.repo, asan))
+	assert.Equal(t, []string{"asan"}, kept())
+	require.NoError(t, fx.PullMainJudgeOf(fx.repo, push))
+	assert.Equal(t, []string{"main", "asan"}, kept())
+	require.NoError(t, fx.PullMainJudgeOf(fx.repo, &model.Pipeline{Event: model.EventPush, Branch: "topic"}))
+	fx.restart(asan, model.StatusSuccess)
+	require.NoError(t, fx.PullMainJudgeOf(fx.repo, asan))
+	assert.Equal(t, []string{"main"}, kept())
+	one := fx.judged()
+	fx.push("c2", "bert", model.StatusSuccess)
+	require.NoError(t, fx.PullMainJudgeOf(fx.repo, push))
+	assert.Equal(t, []string{"soak"}, kept())
+	assert.Len(t, one, 2)
 }

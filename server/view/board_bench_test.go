@@ -258,6 +258,7 @@ func BenchmarkHeads(b *testing.B) {
 				if anew {
 					board.mu.Lock()
 					clear(board.repos)
+					clear(board.trees)
 					board.mu.Unlock()
 				}
 				start := time.Now()

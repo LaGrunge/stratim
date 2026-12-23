@@ -24,8 +24,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// breakSteps are the failed steps ci_main names of a red row.
-const breakSteps = 5
+const (
+	// breakSteps are the failed steps ci_main names of a red row, breakSuspects
+	// the suspects.
+	breakSteps    = 5
+	breakSuspects = 5
+)
 
 var mainTool = &Tool{
 	Name:        "ci_main",
@@ -58,14 +62,20 @@ func callMain(_ context.Context, env *Env, args json.RawMessage) (string, error)
 	if len(list.Items) == 0 {
 		o.linef("no default branch and no cron is known")
 	}
+	red := false
 	for i := range list.Items {
-		env.headLines(&o, &list.Items[i])
+		env.headLines(&o, &list.Items[i], a.Repo != "")
+		red = red || list.Items[i].Break != nil
+	}
+	if red && a.Repo == "" {
+		o.linef("ci_main repo=<owner/name> tells the failed steps and the suspects of its red ones")
 	}
 	return o.text(), nil
 }
 
-// headLines tell of a default branch or a cron: one line of one that is not red.
-func (env *Env) headLines(o *out, h *view.HeadView) {
+// headLines tell of a default branch or a cron: one line, but whole of one that is
+// red.
+func (env *Env) headLines(o *out, h *view.HeadView, whole bool) {
 	name := oneLine(h.Repo) + " " + oneLine(h.Name)
 	if h.Kind == view.HeadCron {
 		name = oneLine(h.Repo) + " cron " + oneLine(h.Name)
@@ -94,9 +104,12 @@ func (env *Env) headLines(o *out, h *view.HeadView) {
 		line += " · nobody is known to repair it"
 	}
 	if !b.Confirmed {
-		line += " · not confirmed: one red run may be a flake, restart it"
+		line += " · not confirmed: no earlier run since the last green one failed the same, it may be a flake"
 	}
 	o.linef("%s", line)
+	if !whole {
+		return
+	}
 	if len(h.FailedSteps) > 0 {
 		steps := make([]string, 0, breakSteps)
 		for i := range h.FailedSteps[:min(len(h.FailedSteps), breakSteps)] {
@@ -118,8 +131,9 @@ func (env *Env) headLines(o *out, h *view.HeadView) {
 		o.linef("  suspects: none, the same commit was green")
 		return
 	}
-	o.linef("  suspects, %d of %d:", len(b.Suspects), b.SuspectsTotal)
-	for i := range b.Suspects {
+	told := min(len(b.Suspects), breakSuspects)
+	o.linef("  suspects, the newest first:")
+	for i := range told {
 		s := &b.Suspects[i]
 		line := fmt.Sprintf("  #%d %s", s.Number, short(s.Commit))
 		if s.PullRequest > 0 {
@@ -129,6 +143,9 @@ func (env *Env) headLines(o *out, h *view.HeadView) {
 			line += " · by " + oneLine(s.Author)
 		}
 		o.linef("%s | %s", line, oneLine(s.Title))
+	}
+	if more := b.SuspectsTotal - int64(told); more > 0 {
+		o.linef("  %d more", more)
 	}
 	if b.CompareURL != "" {
 		o.linef("  compare: %s", b.CompareURL)
