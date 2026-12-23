@@ -53,7 +53,11 @@ local afterVendor = { depends_on: ['vendor'] };
 
     lint: ci.withGo(afterVendor { image: ci.images.golangciLint, commands: ['make lint'], when: onPullRequest }),
 
+    // in a copy: the steps beside it read the file it writes
     'check-openapi': goStep([
+      'git worktree add --quiet --detach /tmp/openapi HEAD',
+      'ln -s "$PWD/vendor" /tmp/openapi/vendor',
+      'cd /tmp/openapi',
       'make generate-openapi',
       'DIFF=$(git diff | head)',
       '[ -n "$DIFF" ] && { echo "openapi not up to date, exec make generate-openapi and commit"; exit 1; } || true',
