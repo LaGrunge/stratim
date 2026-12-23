@@ -1020,7 +1020,7 @@ func TestEveryField(t *testing.T) {
 			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
 			// opened, then pushed to twice
-			LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
+			ReadySince: []int64{0, 11, 11}[i], LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],
 			HeadPushedAt: []int64{0, 11, 11}[i],
 			Mergeable:    model.PullMergeableUnknown, MergeState: model.PullMergeStateUnknown,
 			OpenSince:    time.Unix(1_800_000_000, 0).Add(syncEveryMax).Unix(),

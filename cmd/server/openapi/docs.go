@@ -10574,7 +10574,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "also": {
-                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_reviewer,\nbase_gone, dormant.",
+                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_ci (none ran, and\nnone is waited for any more), no_reviewer, base_gone, dormant.",
                     "type": "array",
                     "items": {
                         "type": "string"

@@ -204,6 +204,48 @@ func TestTurnOfMain(t *testing.T) {
 	assert.Equal(t, model.PullGroupNoCI, fx.group(t))
 }
 
+// TestTurnNoRun: a pipeline is waited for 10 minutes after the pull request is
+// opened or made ready, whatever the age of its head commit.
+func TestTurnNoRun(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	opened := fx.at.Unix()
+	p := openPR(opened, "h")
+	p.CreatedAt = opened
+	s := f.told(1, opened)
+	s.CreatedAt, s.HeadCommittedAt = opened, opened-day
+	s.Requested = []forge_types.PullReviewer{{PullUser: user("carl")}}
+	s.Events = []forge_types.PullEvent{{Kind: forge_types.PullEventRequested, At: opened, Actor: user("anna"), Subject: forge_types.PullReviewer{PullUser: user("carl")}}}
+	waits := func() {
+		t.Helper()
+		row := fx.pull(t, 1)
+		assert.Equal(t, opened-day, row.LastPushAt)
+		assert.Equal(t, model.PullGroupNoCI, row.Group)
+		assert.Equal(t, fx.at.Add(-15*time.Second).Add(RunsWithin).Unix()+1, row.FlipAt)
+	}
+	fx.hooked(p)
+	fx.after(t, 15*time.Second)
+	waits()
+
+	later := func(draft bool) {
+		t.Helper()
+		fx.at = fx.at.Add(time.Hour)
+		p.UpdatedAt, p.Draft = fx.at.Unix(), draft
+		fx.hooked(p)
+	}
+	later(true)
+	later(false)
+	assert.Equal(t, model.PullGroupNoCI, fx.group(t), "its review is not read since")
+	s.Events = append(s.Events, forge_types.PullEvent{Kind: forge_types.PullEventReady, At: fx.at.Unix(), Actor: user("anna")})
+	fx.after(t, 15*time.Second)
+	waits()
+
+	fx.at = time.Unix(fx.pull(t, 1).FlipAt, 0)
+	fx.flip(t.Context())
+	row := fx.pull(t, 1)
+	assert.Equal(t, model.PullGroupAwaitingReview, row.Group)
+	assert.Equal(t, []model.PullTag{model.PullTagNoCI}, row.Also)
+}
+
 // failingStore fails to write the pull requests with the numbers.
 type failingStore struct {
 	store.PullStore

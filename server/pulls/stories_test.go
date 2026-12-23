@@ -731,6 +731,56 @@ var storiesOfReviewers = map[string]story{
 		},
 		group: model.PullGroupConflicts, movers: []string{"ann"}, since: days(1),
 	},
+	"nothing ran, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(days(1), ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.NoRun = CINone, true },
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: days(1), also: []model.PullTag{model.PullTagNoCI},
+	},
+	"nothing ran yet for one just opened on a commit of yesterday, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(days(1), ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.NoRun, f.HeadFinished, f.Opened = CINone, true, days(1), now-599 },
+		group: model.PullGroupNoCI, movers: []string{"ann"}, since: days(1),
+	},
+	"nothing ran yet for one just made ready on a commit of yesterday, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(days(1), ann, bo), {Kind: EventReady, At: now - 599, Actor: ann}}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.NoRun, f.HeadFinished = CINone, true, days(1) },
+		group: model.PullGroupNoCI, movers: []string{"ann"}, since: days(1),
+	},
+	"nothing ran yet for one just opened again on a commit of yesterday, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(days(1), ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.NoRun, f.HeadFinished, f.Reopened = CINone, true, days(1), now-599 },
+		group: model.PullGroupNoCI, movers: []string{"ann"}, since: now - 599,
+	},
+	"nothing ran for one opened ten minutes ago on a commit of yesterday, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(now-601, ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.NoRun, f.HeadFinished, f.Opened = CINone, true, days(1), now-601 },
+		group: model.PullGroupAwaitingReview, movers: []string{"bo"}, owes: []string{"bo"}, since: now - 601, also: []model.PullTag{model.PullTagNoCI},
+	},
+	"nothing ran, bo approved": {
+		happened: []Event{pushed(days(3), ann), reviewed(days(2), bo, model.PullReviewApproved, "")},
+		but:      func(f *Facts, _ *Review) { f.CI, f.NoRun, f.HeadFinished = CINone, true, days(3) },
+		group:    model.PullGroupApprovedMerge, movers: []string{"ann"}, since: days(2), also: []model.PullTag{model.PullTagNoCI},
+	},
+	"nothing ran on what ann pushed last, bo approved": {
+		happened: []Event{pushed(days(3), ann), reviewed(days(2), bo, model.PullReviewApproved, ""), pushed(days(1), ann)},
+		but:      func(f *Facts, _ *Review) { f.Stale, f.NoRun, f.HeadFinished = true, true, days(1) },
+		group:    model.PullGroupApprovedMerge, movers: []string{"ann"}, since: days(1), also: []model.PullTag{model.PullTagCIOutdated},
+	},
+	"nothing ran yet on what ann just pushed, bo approved": {
+		happened: []Event{pushed(days(3), ann), reviewed(days(2), bo, model.PullReviewApproved, ""), pushed(now-600, ann)},
+		but:      func(f *Facts, _ *Review) { f.Stale, f.NoRun, f.HeadFinished = true, true, now-600 },
+		group:    model.PullGroupNoCI, movers: []string{"ann"}, since: now - 600,
+	},
+	"the pipeline was killed, bo was asked": {
+		happened: []Event{pushed(days(1), ann), asked(days(1), ann, bo)}, asks: []User{bo},
+		but:   func(f *Facts, _ *Review) { f.CI, f.HeadFinished = CINone, days(1) },
+		group: model.PullGroupNoCI, movers: []string{"ann"}, since: days(1),
+	},
+	"nothing ran for the draft": {
+		happened: []Event{pushed(days(1), ann)},
+		but:      func(f *Facts, _ *Review) { f.Draft, f.CI, f.NoRun, f.HeadFinished = true, CINone, true, days(1) },
+		group:    model.PullGroupDraftNoCI, movers: []string{"ann"}, since: days(1),
+	},
 	"max asked bo and took it back two days ago": {
 		happened: []Event{
 			pushed(days(20), ann), asked(days(20), maxim, bo), {Kind: EventUnrequested, At: days(2), Actor: maxim, Subject: bo},

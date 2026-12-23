@@ -29,7 +29,8 @@ const (
 	PullGroupReadyRed PullGroup = "ready_red"
 	// PullGroupCIBlocked: the pipeline waits for an approval.
 	PullGroupCIBlocked PullGroup = "ci_blocked"
-	// PullGroupNoCI: CI has no verdict on the head commit.
+	// PullGroupNoCI: CI has no verdict on the head commit. One for which none is
+	// expected is in the group of its review, see PullTagNoCI.
 	PullGroupNoCI PullGroup = "no_ci"
 	// PullGroupDraftGreen: a draft whose CI is green.
 	PullGroupDraftGreen PullGroup = "draft_green"
@@ -80,7 +81,7 @@ const (
 )
 
 // PullTag is an obstacle the group of a pull request does not tell of. The
-// tags no_reviewer, conflicts and dormant say what the groups of that name
+// tags no_ci, no_reviewer, conflicts and dormant say what the groups of that name
 // do; a pull request has never both.
 type PullTag string
 
@@ -90,6 +91,8 @@ const (
 	PullTagBehind      PullTag = "behind"
 	// PullTagCIOutdated: the last pipeline ran on an older head.
 	PullTagCIOutdated PullTag = "ci_outdated"
+	// PullTagNoCI: no pipeline ran for it, and none is waited for any more.
+	PullTagNoCI       PullTag = "no_ci"
 	PullTagNoReviewer PullTag = "no_reviewer"
 	PullTagBaseGone   PullTag = "base_gone"
 	PullTagDormant    PullTag = "dormant"

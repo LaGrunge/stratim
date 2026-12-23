@@ -31,6 +31,10 @@ const (
 	// SilentAfter is how long requested reviewers may be silent before the
 	// author is to ping them.
 	SilentAfter = 2 * 24 * time.Hour
+	// RunsWithin is how long a pipeline is waited for after what may start one:
+	// a push, or that it is opened, made ready or opened again. With none by then,
+	// none is expected.
+	RunsWithin = 10 * time.Minute
 )
 
 // CI is the verdict of CI on a pull request.
@@ -153,6 +157,8 @@ type Facts struct {
 	// Stale: the pipeline CI tells of ran on an older head. Then CI has no
 	// verdict on this one.
 	Stale bool
+	// NoRun: no pipeline ran on the head at all.
+	NoRun bool
 	// HeadFinished is when that pipeline finished, else when it started,
 	// else when it was created, HeadCreated always that.
 	HeadFinished int64
@@ -185,6 +191,8 @@ type Facts struct {
 
 	// Updated is when anything of it changed on the forge.
 	Updated int64
+	// Opened is when it was opened: its last push may be of long before.
+	Opened int64
 	// Reopened is when it was last opened again, 0 when it never was: nobody
 	// had the move before.
 	Reopened int64
@@ -369,13 +377,14 @@ func Unanswered(row *model.Pull) []model.PullReviewer {
 // verdict, in order. That a group begun later falls asleep comes after it
 // began.
 func (f *Facts) flips(now int64) []int64 {
-	flips := []int64{f.silentAt(), f.asleepAt(awakeGroupOf(f, now))}
+	flips := []int64{f.unexpectedAt(), f.silentAt(), f.asleepAt(awakeGroupOf(f.judgedAt(now), now))}
 	slices.Sort(flips)
 	return flips
 }
 
 // decide is the verdict at a time, without when it changes.
 func decide(f *Facts, now int64) Verdict {
+	f = f.judgedAt(now)
 	awake := awakeGroupOf(f, now)
 	group, since := awake, ruleOf(awake).since(f)
 	asleep := false
@@ -421,6 +430,28 @@ func decide(f *Facts, now int64) Verdict {
 		v.Orphan = model.PullOrphanParked
 	}
 	return v
+}
+
+// unexpectedAt is the first second at which no pipeline is expected any more of
+// a head that has none, 0 when that never comes. Of a draft, or where the reviews
+// are not known, it makes no difference: nobody but the author can move it.
+func (f *Facts) unexpectedAt() int64 {
+	if !f.NoRun || f.Draft || f.Reviews != ReviewsRead {
+		return 0
+	}
+	return after(max(f.LastPush, f.Opened, f.ReadySince, f.Reopened), RunsWithin)
+}
+
+// judgedAt are the facts as they are judged at a time: with no pipeline to wait
+// for, CI holds nobody.
+func (f *Facts) judgedAt(now int64) *Facts {
+	at := f.unexpectedAt()
+	if at == 0 || now < at {
+		return f
+	}
+	judged := *f
+	judged.CI = CIGreen
+	return &judged
 }
 
 // wasIn is since when it was told to be in the group, 0 if it was in another.
@@ -729,6 +760,7 @@ func alsoOf(f *Facts, group model.PullGroup, asleep bool) []model.PullTag {
 	add(model.PullTagConflicts, f.Mergeable == model.PullMergeableNo, model.PullGroupConflicts)
 	add(model.PullTagBehind, f.MergeState == model.PullMergeStateBehind, model.PullGroupApprovedBehind)
 	add(model.PullTagCIOutdated, f.Stale, model.PullGroupNoCI, model.PullGroupDraftNoCI)
+	add(model.PullTagNoCI, f.NoRun && !f.Stale && f.CI == CIGreen)
 	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM && !f.TeamAsked &&
 		!slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.reviews() }),
 		model.PullGroupNoReviewer)

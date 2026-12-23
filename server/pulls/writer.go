@@ -280,6 +280,9 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		// a list with neither head nor author tells no draft either
 		if row.Draft != told.Draft && (!told.Partial || told.HeadSHA != "" || told.Author != "") {
 			row.Draft, changed = told.Draft, true
+			if row.Rev != 0 && !row.Draft {
+				row.ReadySince = cmp.Or(told.UpdatedAt, now.Unix()) // until its review is read
+			}
 		}
 		switch {
 		case row.Rev == 0:
