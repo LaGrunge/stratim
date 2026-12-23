@@ -55,9 +55,14 @@ func Later(s Store, p *model.Pipeline, restartedIn []int64) (later, unplaced []*
 	return descendants(s, p, restartedIn, same)
 }
 
-// madeAfter are all pipelines the query selects, the oldest first.
+// restartPage is how many restarts are read at once by their ids.
+const restartPage = 500
+
+// madeAfter are all pipelines the query selects, the oldest first: of those that
+// are no restarts of failed workflows only the id and the number, which tell
+// that they are there.
 func madeAfter(s Store, repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
-	q.Limit = commitPage
+	q.Limit, q.Bare = commitPage, true
 	var all []*model.Pipeline
 	for {
 		page, err := s.PipelineFind(repoID, q)
@@ -66,21 +71,48 @@ func madeAfter(s Store, repoID int64, q *model.PipelineQuery) ([]*model.Pipeline
 		}
 		all = append(all, page...)
 		if len(page) < commitPage {
-			slices.Reverse(all)
-			return all, nil
+			break
 		}
 		q.Before = page[len(page)-1].ID
 	}
+	slices.Reverse(all)
+
+	var ids []int64
+	for _, p := range all {
+		if p.PartialRestart {
+			ids = append(ids, p.ID)
+		}
+	}
+	whole := make(map[int64]*model.Pipeline, len(ids))
+	for page := range slices.Chunk(ids, restartPage) {
+		found, err := s.PipelineFind(repoID, &model.PipelineQuery{IDs: page, Limit: len(page)})
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range found {
+			whole[p.ID] = p
+		}
+	}
+	made := all[:0]
+	for _, p := range all {
+		if p.PartialRestart {
+			p = whole[p.ID]
+		}
+		if p != nil { // deleted since
+			made = append(made, p)
+		}
+	}
+	return made, nil
 }
 
 // descendants are Later of the pipelines made after p, the oldest first. One is
 // told to go back to p only by what is written: its parent, a workflow it took
 // over, or one it ran again.
 func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.Pipeline) (later, unplaced []*model.Pipeline, _ error) {
-	exists := map[int64]bool{p.Number: true}
+	exists := map[int64]*model.Pipeline{p.Number: p}
 	var left []*model.Pipeline
 	for _, c := range made {
-		exists[c.Number] = true
+		exists[c.Number] = c
 		if c.PartialRestart && sameRun(p, c) {
 			left = append(left, c)
 		}
@@ -95,6 +127,27 @@ func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.
 			return r != nil && of[r.PipelineNumber]
 		})
 	}
+	// ofAnother tells whether the pipeline goes back to one made since p that is
+	// none of the chain: it is no restart, or was made out of one before p, or
+	// goes back to such a one, by its parent or a workflow it took over.
+	var ofAnother func(c *model.Pipeline) bool
+	ofAnother = func(c *model.Pipeline) bool {
+		switch parent := exists[c.Parent]; {
+		case of[c.Number]:
+			return false
+		case !c.PartialRestart || c.Parent < p.Number:
+			return true
+		case parent != nil && parent.Number < c.Number:
+			return ofAnother(parent)
+		}
+		return slices.ContainsFunc(c.ReusedWorkflows, func(r *model.ReusedWorkflow) bool {
+			if r == nil {
+				return false
+			}
+			ran := exists[r.PipelineNumber]
+			return ran != nil && ran.Number < c.Number && ofAnother(ran)
+		})
+	}
 	read := 0 // how many of later the workflows were read of
 	for {
 		rest := left[:0:0]
@@ -106,7 +159,7 @@ func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.
 				rest = append(rest, c)
 			}
 		}
-		left = slices.DeleteFunc(rest, func(c *model.Pipeline) bool { return exists[c.Parent] || c.Parent < p.Number })
+		left = slices.DeleteFunc(rest, ofAnother)
 		if len(left) == 0 || read == len(later) {
 			break
 		}
@@ -125,7 +178,7 @@ func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.
 	}
 	slices.SortFunc(later, func(a, b *model.Pipeline) int { return cmp.Compare(a.ID, b.ID) })
 	for number := range of {
-		if !exists[number] {
+		if exists[number] == nil {
 			return later, left, nil
 		}
 	}
@@ -162,7 +215,7 @@ type State struct {
 }
 
 // Read tells how the pipelines stand, given with their workflows, by id. Its
-// reads are one, and one more for each repo of a pipeline restarted; more only
+// reads are one, and two more for each repo of a pipeline restarted; more only
 // for restarts made out of a deleted one.
 func Read(s Store, pipelines ...*model.Pipeline) (map[int64]State, error) {
 	var ids []int64

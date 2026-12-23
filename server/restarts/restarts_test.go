@@ -36,7 +36,10 @@ func (r *rows) PipelineFind(_ int64, q *model.PipelineQuery) ([]*model.Pipeline,
 	r.finds++
 	var found []*model.Pipeline
 	for _, p := range slices.Backward(r.pipelines) {
-		if p.ID > q.After && (q.Before == 0 || p.ID < q.Before) && (q.Limit == 0 || len(found) < q.Limit) {
+		if p.ID > q.After && (q.Before == 0 || p.ID < q.Before) && (q.Limit == 0 || len(found) < q.Limit) && (q.IDs == nil || slices.Contains(q.IDs, p.ID)) {
+			if q.Bare {
+				p = &model.Pipeline{ID: p.ID, Number: p.Number, PartialRestart: p.PartialRestart}
+			}
 			found = append(found, p)
 		}
 	}
@@ -87,7 +90,7 @@ func TestRead(t *testing.T) {
 	r, first, second, third := chain()
 	states, err := Read(r, first, second, third)
 	require.NoError(t, err)
-	assert.Equal(t, 1, r.finds)
+	assert.Equal(t, 2, r.finds, "all of the commit, and the restarts among them")
 	assert.Equal(t, map[int64]int64{10: 2, 11: 3}, states[101].In)
 	assert.Equal(t, map[int64]int64{20: 3, 11: 3}, states[102].In)
 	assert.Equal(t, []*model.Pipeline{third, third, nil}, []*model.Pipeline{states[101].By, states[102].By, states[103].By}, "the end of the chain")
@@ -189,5 +192,61 @@ func TestLaterOfMany(t *testing.T) {
 	later, unplaced, err := Later(r, first, []int64{3})
 	require.NoError(t, err)
 	assert.Equal(t, []*model.Pipeline{second, third}, later)
+	assert.Empty(t, unplaced)
+}
+
+// What a restart not ended may be of: #1, whose restart #2 was deleted.
+func TestLaterUnplaced(t *testing.T) {
+	first := &model.Pipeline{ID: 1, Number: 1, Status: model.StatusFailure, DeployTo: "a", Workflows: []*model.Workflow{wf(10, model.StatusFailure, 2)}}
+	restart := func(number, parent int64, deployTo string, ran ...int64) *model.Pipeline {
+		p := &model.Pipeline{ID: number, Number: number, Parent: parent, PartialRestart: true, DeployTo: deployTo, Status: model.StatusRunning}
+		for _, n := range ran {
+			p.ReusedWorkflows = append(p.ReusedWorkflows, &model.ReusedWorkflow{Name: "x", PipelineNumber: n})
+		}
+		return p
+	}
+	push := func(number int64) *model.Pipeline {
+		return &model.Pipeline{ID: number, Number: number, DeployTo: "a", Status: model.StatusFailure}
+	}
+	for _, tt := range []struct {
+		name            string
+		made            []*model.Pipeline
+		later, unplaced []int64
+	}{
+		{"made out of the one deleted", []*model.Pipeline{restart(4, 2, "a")}, []int64{4}, nil},
+		{"made out of another deleted", []*model.Pipeline{restart(4, 3, "a")}, nil, []int64{4}},
+		{"it deploys to another place", []*model.Pipeline{restart(4, 3, "b")}, nil, nil},
+		{"made out of another run", []*model.Pipeline{push(3), restart(4, 3, "a")}, nil, nil},
+		{"made out of a restart of another run", []*model.Pipeline{push(3), restart(4, 3, "a"), restart(5, 4, "a")}, nil, nil},
+		{"it took over from another run", []*model.Pipeline{push(3), restart(5, 4, "a", 3)}, nil, nil},
+		{"it took over from a restart of another run", []*model.Pipeline{push(3), restart(4, 3, "a"), restart(6, 5, "a", 4)}, nil, nil},
+		{"it took over from one not placed", []*model.Pipeline{restart(4, 3, "a"), restart(6, 5, "a", 4)}, nil, []int64{4, 6}},
+		{"made out of one not placed", []*model.Pipeline{restart(4, 3, "a"), restart(5, 4, "a")}, nil, []int64{4, 5}},
+		{"it took over from one before", []*model.Pipeline{restart(4, 3, "a", 0)}, nil, []int64{4}},
+	} {
+		later, unplaced, err := Later(&rows{pipelines: append([]*model.Pipeline{first}, tt.made...)}, first, []int64{2})
+		require.NoError(t, err, tt.name)
+		numbers := func(ps []*model.Pipeline) (n []int64) {
+			for _, p := range ps {
+				n = append(n, p.Number)
+			}
+			return n
+		}
+		assert.Equal(t, tt.later, numbers(later), tt.name)
+		assert.Equal(t, tt.unplaced, numbers(unplaced), tt.name)
+	}
+}
+
+// One made out of a restart that is placed only by the workflows of another is
+// placed with it.
+func TestLaterPlacedWithItsParent(t *testing.T) {
+	first := &model.Pipeline{ID: 1, Number: 1, Status: model.StatusFailure, Workflows: []*model.Workflow{wf(10, model.StatusFailure, 2), wf(11, model.StatusFailure, 3)}}
+	// #3 of the chain ran one again that #4, deleted since, restarted
+	third := &model.Pipeline{ID: 3, Number: 3, Parent: 1, PartialRestart: true, Status: model.StatusFailure, Workflows: []*model.Workflow{wf(30, model.StatusFailure, 4)}}
+	fifth := &model.Pipeline{ID: 5, Number: 5, Parent: 4, PartialRestart: true, Status: model.StatusFailure}
+	sixth := &model.Pipeline{ID: 6, Number: 6, Parent: 5, PartialRestart: true, Status: model.StatusRunning}
+	later, unplaced, err := Later(&rows{pipelines: []*model.Pipeline{first, third, fifth, sixth}}, first, []int64{2, 3})
+	require.NoError(t, err)
+	assert.Equal(t, []*model.Pipeline{third, fifth, sixth}, later)
 	assert.Empty(t, unplaced)
 }

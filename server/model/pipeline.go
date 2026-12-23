@@ -313,6 +313,10 @@ type PipelineQuery struct {
 	After  int64
 	Oldest bool
 	Limit  int
+	// Bare reads only the id, the number and PartialRestart of each: what else
+	// a pipeline has may be large. It is not used with HeadBranch or
+	// BranchContains.
+	Bare bool
 }
 
 // PullHeadEvents are the events of the pipelines that tell of the commits of a

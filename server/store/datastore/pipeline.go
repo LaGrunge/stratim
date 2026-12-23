@@ -144,6 +144,9 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	}
 	pipelines := make([]*model.Pipeline, 0, q.Limit)
 	sess := s.engine.Where(cond)
+	if q.Bare {
+		sess = sess.Cols("id", "number", "partial_restart")
+	}
 	if len(q.Events) > 0 && q.Branch == "" && s.engine.Dialect().URI().DBType == schemas.MYSQL {
 		// MariaDB takes the first made of the two indexes that begin with
 		// the event, and this one has the pipelines in the order of the
