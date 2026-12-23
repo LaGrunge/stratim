@@ -99,7 +99,7 @@ export const PullsRow = memo(function PullsRow({
         </span>
         <div className="m">
           <div className="a">
-            <Link {...toPull} className="tt" title={p.title}>
+            <Link {...toPull} className="tt ph-clamp" title={p.title}>
               {ticket && <span className="k">{ticket} </span>}
               {title}
             </Link>
@@ -184,7 +184,7 @@ function Says({ it, readAt, now }: { it: PullItem; readAt: number; now: number }
       return (
         <>
           <span className="cl bad">{line.word === 'failed' ? 'Failed' : 'Did not run'}</span>
-          <span className="mono why" title={line.error}>
+          <span className="mono why ph-clamp" title={line.error}>
             {line.error}
           </span>
         </>
@@ -219,7 +219,7 @@ function Failure({ step, cause, more }: Extract<HeadLine, { t: 'failed' }>) {
       <Glyph kind="cause" />
       <span className="cl">{cause?.kind ?? (step.exit_code === undefined ? 'failed' : `exit ${step.exit_code}`)}</span>
       <span className={'mono path' + (cause ? ' opt' : '')}>{path}</span>
-      <span className="why" title={cause ? `${path}: ${cause.title}` : path}>
+      <span className="why ph-clamp" title={cause ? `${path}: ${cause.title}` : path}>
         {cause ? cause.title : 'cause not found yet'}
       </span>
       {more && <span className="more">{more}</span>}

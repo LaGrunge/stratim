@@ -32,16 +32,17 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 124.3, css: 5.7 },
-  routes: { name: 'Actions', js: 13.05, css: 1.9 },
+  routes: { name: 'Actions', js: 13.75, css: 1.9 },
   pulls: { name: 'Pull requests', js: 28.05, css: 3.2 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 9.2, css: 1.5 },
-  main: { name: 'Main', js: 7.65, css: 0.95 },
+  main: { name: 'Main', js: 8.25, css: 0.95 },
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 40.3, css: 4.7 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 19.3, css: 4.3 },
   _section: { name: 'a screen to come', js: 0.3 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
+  RunTip: { name: 'a run of a strip, told to a finger', js: 1.45, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
 };
 
@@ -51,11 +52,14 @@ export const BUDGETS: Record<string, Budget> = {
  */
 export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   ShellPhone: { name: 'every page', css: 2.4 },
+  ActionsPhone: { name: 'Actions', css: 0.7 },
+  PullsPhone: { name: 'Pull requests', css: 1.25 },
+  MainPhone: { name: 'Main', css: 0.6 },
   PipelinePhone: { name: 'a pipeline', css: 0.35 },
   PullPhone: { name: 'a pull request', css: 0.2 },
   StatsPhone: { name: 'Stats', css: 0.2 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
-  PipelinesPhone: { name: 'Pipelines', css: 0.36 },
+  PipelinesPhone: { name: 'Pipelines', css: 1 },
 };
 
 export interface Sheet {

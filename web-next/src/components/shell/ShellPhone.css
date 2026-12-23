@@ -116,6 +116,11 @@ body {
   .ph-side > * {
     flex: none;
   }
+  /* the run of a strip that the tip tells of */
+  .strip .sb.told {
+    outline: 2px solid var(--ink);
+    outline-offset: 1px;
+  }
   /* the header of a pipeline or a pull request */
   .meta,
   .crumbs {

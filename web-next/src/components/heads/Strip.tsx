@@ -12,17 +12,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { memo } from 'react';
+import { lazy, memo, Suspense, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { APP_BASE } from '../../lib/base';
+import { useLayout } from '../../lib/layout';
 import type { RunCell } from '../../lib/api/types';
 import { stripBars } from '../../lib/model/heads';
 import { clock, STATUS_WORD } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
 
+const tip = () => import('./RunTip');
+const RunTip = lazy(tip);
+
+/** Which bar of a strip a finger at x means. */
+function nearest(strip: Element, x: number): number {
+  const off = [...strip.children].map((b) => {
+    const { left, right } = b.getBoundingClientRect();
+    return Math.abs((left + right) / 2 - x);
+  });
+  return off.indexOf(Math.min(...off));
+}
+
 /**
  * The last runs of a branch or cron, oldest left: a bar per run, its height
- * the run's duration, its colour the status; each a link to its pipeline.
+ * the run's duration, its colour the status; each a link to its pipeline. In a narrow window
+ * the bars are too thin for a finger: a tap tells of the nearest one, and it
+ * is opened from there.
  */
 export const Strip = memo(function Strip({
   runs,
@@ -40,12 +55,41 @@ export const Strip = memo(function Strip({
 }) {
   const bars = stripBars(runs, last);
   const navigate = useNavigate();
+  const narrow = useLayout() !== 'wide';
+  const [told, setTold] = useState<number>();
+  const at = narrow ? bars.findIndex((b) => b.run.id === told) : -1;
   const { owner, repo: name } = repoParams(repo);
   // plain links: a strip has up to 30, a router Link each would cost the first paint
   const href = (n: number) => `${APP_BASE}r/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/p/${n}`;
-  return (
-    <span className="strip" style={{ height }} role="list" aria-label="Last runs, oldest first">
-      {bars.map(({ run, kind, h }) => (
+  const open = (n: number) =>
+    void navigate({ to: '/r/$owner/$repo/p/$number', params: { owner, repo: name, number: String(n) } });
+  // asked of the press: in Safari the click after a finger says it is a mouse's
+  const pointer = useRef<string>(undefined);
+  const tell = (e: MouseEvent<HTMLElement>) => {
+    // the keyboard (no detail) and a mouse are on one bar
+    if (!narrow || !e.detail || pointer.current === 'mouse') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const run = bars[nearest(e.currentTarget, e.clientX)]?.run;
+    // without the code of the tip the run is opened, as in a wide window
+    if (run)
+      tip().then(
+        () => setTold(run.id),
+        () => open(run.number),
+      );
+  };
+  const strip = (
+    <span
+      className="strip"
+      style={{ height }}
+      role="list"
+      aria-label="Last runs, oldest first"
+      onPointerDownCapture={(e) => {
+        pointer.current = e.pointerType;
+      }}
+      onClickCapture={narrow ? tell : undefined}
+    >
+      {bars.map(({ run, kind, h }, i) => (
         <a
           key={run.id}
           role="listitem"
@@ -53,17 +97,30 @@ export const Strip = memo(function Strip({
           onClick={(e) => {
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            void navigate({
-              to: '/r/$owner/$repo/p/$number',
-              params: { owner, repo: name, number: String(run.number) },
-            });
+            open(run.number);
           }}
-          className={'sb k-' + kind}
+          className={'sb k-' + kind + (i === at ? ' told' : '')}
           style={{ height: Math.round(h * height), width: bar }}
           title={`#${run.number} · ${STATUS_WORD[kind] ?? run.status}${run.duration_s ? ' · ' + clock(run.duration_s) : ''}${run.title ? '\n' + run.title : ''}${run.cause_title ? '\n' + run.cause_title : ''}`}
           aria-label={`#${run.number} ${run.status}`}
         />
       ))}
     </span>
+  );
+  return at < 0 ? (
+    strip
+  ) : (
+    <>
+      {strip}
+      <Suspense fallback={null}>
+        <RunTip
+          bar={bars[at]!}
+          before={bars[at - 1]?.run.id}
+          after={bars[at + 1]?.run.id}
+          onTell={setTold}
+          onOpen={open}
+        />
+      </Suspense>
+    </>
   );
 });

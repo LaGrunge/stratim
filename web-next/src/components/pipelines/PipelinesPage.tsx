@@ -39,6 +39,7 @@ import { defaultBranches, useScope } from '../../lib/scope';
 import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Unread } from '../Unread';
+import { pipelineRow } from '../rowSizes';
 import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
 import { PipelineRow } from './PipelineRow';
@@ -174,7 +175,7 @@ function Skeleton() {
   );
 }
 
-const estimate = (r: ListRow | undefined) =>
+const estimate = (r: ListRow | undefined, { row, more }: { row: number; more: number }) =>
   !r
     ? 60
     : r.t === 'head'
@@ -183,9 +184,7 @@ const estimate = (r: ListRow | undefined) =>
         : 36
       : r.t === 'tail'
         ? 64
-        : r.p.failed_steps?.length || r.p.error
-          ? 82
-          : 61;
+        : row + (r.p.failed_steps?.length || r.p.error ? more : 0);
 
 /** Stays while other repositories are read: its keys work, and the selection is kept. */
 function ListBody({
@@ -212,10 +211,11 @@ function ListBody({
   const scroller = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const [sel, setSel] = useState<number | undefined>();
+  const size = pipelineRow(useLayout());
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
-    estimateSize: (i) => estimate(rows[i]),
+    estimateSize: (i) => estimate(rows[i], size),
     getItemKey: (i) => rows[i]!.key,
     overscan: 8,
   });

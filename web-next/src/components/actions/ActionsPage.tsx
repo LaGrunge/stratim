@@ -23,6 +23,7 @@ import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { causeLink, pullLink, runLink } from '../../lib/links';
+import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { sameTagged } from '../../lib/model/kind';
 import { groupByBucket } from '../../lib/model/pulls';
@@ -39,6 +40,7 @@ import { nextMove } from '../../lib/model/pulls';
 import { apiPath } from '../../lib/base';
 import { Unread } from '../Unread';
 import { Side } from './Side';
+import narrow from './ActionsPhone.css?url';
 import './ActionsPage.css';
 
 const route = getRouteApi('/');
@@ -63,6 +65,7 @@ export function ActionsPage() {
   // no login, no pull requests to ask for: an empty author would be every author's
   const pullsQ = useQuery({ ...q.pulls({ repo, author: me }), enabled: me !== '' });
   useKeep(q.pulls({ repo, author: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
+  const styled = useStyled(narrow);
   const live = useLive();
   const now = useClock(30_000);
   const navigate = useNavigate();
@@ -171,7 +174,7 @@ export function ActionsPage() {
       </div>
       <div className="cols2 act-cols">
         <div className="act-l" data-testid="actions-list">
-          {!me && who.isPending ? (
+          {!styled || (!me && who.isPending) ? (
             <Skeleton />
           ) : !me && who.error && !signedOut(who.error) ? (
             <Unread title="Your login could not be read." error={who.error} onRetry={() => void who.refetch()} />
@@ -223,7 +226,7 @@ export function ActionsPage() {
           )}
           <Errors list={pullsQ.data} />
         </div>
-        <Side repo={repo} now={now} />
+        {styled && <Side repo={repo} now={now} />}
       </div>
       {pullsQ.data && <Footer list={pullsQ.data} now={now} at={pullsAt(pullsQ)} />}
     </div>

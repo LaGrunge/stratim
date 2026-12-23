@@ -37,6 +37,7 @@ export const SCREENS: Record<string, string> = {
 
 /** What the rules of the shared parts begin with. */
 const PARTS: Record<string, RegExp> = {
+  'BottomTip.css': /^btm-tip$/,
   'Hint.css': /^how$/,
   'Panel.css': /^panel$/,
   'Report.css': /^rp-/,
@@ -58,7 +59,7 @@ const RANGE = /\((?:(\d+)px <= )?width (?:<|>=) (\d+)px\)/g;
 const known = (range: string, from: string | undefined, to: string) =>
   [from ?? to, to].every((w) => WIDTHS.includes(w)) ? '' : range;
 /** For narrow windows only: read by index.html or by the loader of a route. */
-const isNarrow = (file: string) => /Phone\.css$/.test(file);
+const isNarrow = (file: string) => /(Phone|BottomTip)\.css$/.test(file);
 
 /** What is wrong with a stylesheet, by its path in src/components; empty when nothing is. */
 export function cssFaults(file: string, css: string): string[] {

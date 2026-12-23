@@ -14,15 +14,20 @@
 import { createFileRoute } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { q } from '../lib/api/client';
-import { askedRepos, briefly, loadKept, loadMe } from '../lib/routeData';
+import { askedRepos, loadKept, loadMe, loadScreen } from '../lib/routeData';
 import { ActionsPage } from '../components/actions/ActionsPage';
+import narrow from '../components/actions/ActionsPhone.css?url';
 
 /** The login, then the user's pull requests and the heads, both at once. */
 async function loadActions(qc: QueryClient): Promise<{ me: string }> {
-  const repo = askedRepos();
-  const me = ((await briefly(loadMe(qc))) as string | undefined) ?? '';
-  // without a login there are no pull requests of the user to ask for
-  await Promise.all([me ? loadKept(qc, q.pulls({ repo, author: me })) : undefined, loadKept(qc, q.heads(repo))]);
+  let me = '';
+  const read = async () => {
+    const repo = askedRepos();
+    me = await loadMe(qc);
+    // without a login there are no pull requests of the user to ask for
+    await Promise.all([me && loadKept(qc, q.pulls({ repo, author: me })), loadKept(qc, q.heads(repo))]);
+  };
+  await loadScreen(narrow, read());
   return { me };
 }
 
