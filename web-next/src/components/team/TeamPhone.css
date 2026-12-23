@@ -23,6 +23,39 @@
     width: 44px;
     height: 44px;
   }
+  /* a card is as high as its text; a name that needs the line has it */
+  .team :is(.cols, .nd, .mv, .dots, .tk .u, .wt .u) {
+    height: auto;
+  }
+  .team :is(.dots, .tk .u, .wt .u) {
+    min-height: 18px;
+  }
+  .team .mv {
+    min-height: 20px;
+  }
+  .team .cols {
+    min-height: 34px;
+  }
+  .team .nd {
+    min-height: 44px;
+    padding-block: 2px;
+  }
+  .team .nd .who {
+    max-width: calc(100% - 38px);
+  }
+  .team .tk {
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+  .team :is(.tk .l, .wt .u) {
+    white-space: normal;
+  }
+  .team .nd:not(.f),
+  .team :is(.tk, .wt) .u,
+  .team .lc .h {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
   .team .find input {
     position: static;
     opacity: 1;
@@ -153,6 +186,8 @@
       margin-bottom: 12px;
     }
     .team .wc {
+      --thread: color-mix(in srgb, var(--ink3) 70%, transparent);
+      isolation: isolate;
       min-width: 0;
       background: var(--s1);
       border: 1px solid var(--line);
@@ -169,7 +204,18 @@
       background: var(--sel-bg);
     }
     .team .wc > .nd {
-      height: 52px;
+      min-height: 52px;
+      padding-block: 6px;
+    }
+    /* the first thread begins at the picture, which is over it */
+    .team .wc > .nd::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      left: 25px;
+      top: 34px;
+      bottom: -1px;
+      border-left: 2px solid var(--thread);
     }
     .team .wc ul {
       padding: 0 0 6px 26px;
@@ -179,10 +225,12 @@
       padding-left: 18px;
       --thread: color-mix(in srgb, var(--ink3) 70%, transparent);
     }
+    .team .wc:has(li:first-child.long),
     .team .wc li.long {
       --thread: var(--gold);
     }
-    :root:is([data-theme='porcelain'], [data-theme='linen']) .team .wc li.long {
+    :root:is([data-theme='porcelain'], [data-theme='linen']) .team .wc li.long,
+    :root:is([data-theme='porcelain'], [data-theme='linen']) .team .wc:has(li:first-child.long) {
       --thread: var(--gold-ink);
     }
     .team .wc li::before {
@@ -198,8 +246,8 @@
       pointer-events: none;
     }
     .team .wc li:first-child::before {
-      top: -8px;
-      height: 30px;
+      top: 0;
+      height: 22px;
     }
     .team .wc .f .age {
       margin-left: 0;

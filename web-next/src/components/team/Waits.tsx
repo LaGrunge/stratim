@@ -306,13 +306,14 @@ function List(v: WithThreads) {
               <ul>
                 {mine.map((t) => (
                   <li key={t.from.key} className={t.long ? 'long' : undefined}>
-                    <button {...card(t.from.key, ' f')} aria-label={words(t, nameOf(k, by, name))}>
+                    <button {...card(t.from.key, ' f')}>
                       <Face login={t.from.login} size={22} />
                       <span className="who">
                         <span className="nm">{name(t.from.login)}</span>
                       </span>
                       <span className="w">{whatOf(t.waits)}</span>
                       <Age since={t.since} long={t.long} />
+                      <span className="vh">{words(t, nameOf(k, by, name))}</span>
                     </button>
                   </li>
                 ))}

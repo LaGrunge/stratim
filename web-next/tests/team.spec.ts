@@ -379,7 +379,9 @@ test.describe('on a phone', () => {
     await expect(page.locator('.map')).toHaveCount(0);
     const mine = page.locator('.wc').filter({ has: page.locator('> [data-person="oskar-lind"]') });
     await expect(mine.locator('li [data-person]')).toHaveCount(3);
-    await expect(mine.getByRole('button', { name: 'dagny waits for oskar-lind: review #5102, 6 days.' })).toBeVisible();
+    await expect(
+      mine.getByRole('button', { name: /dagny waits for oskar-lind: review #5102, 6 days\.$/ }),
+    ).toBeVisible();
     await mine.locator('> .nd').tap();
     const sheet = page.getByRole('dialog', { name: 'oskar-lind' });
     await expect(sheet.locator('.ln').first()).toBeVisible();
