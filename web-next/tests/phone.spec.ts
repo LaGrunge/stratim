@@ -149,6 +149,129 @@ test('Clear in the sheet clears every filter of it', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
 });
 
+test('the quick sets are left where they were scrolled to, whatever their counts do', async ({ page }) => {
+  await open(page, '/pipelines');
+  const sets = page.locator('.fb-seg');
+  const left = () => sets.evaluate((e) => e.scrollLeft);
+  const mine = sets.getByRole('radio', { name: 'Mine' });
+  await expect(mine).toHaveText(/\d/);
+  const before = await mine.textContent();
+  await sets.evaluate((e) => (e.scrollLeft = 1000));
+  const end = await left();
+  expect(end).toBeGreaterThan(50);
+  await page.getByRole('button', { name: 'Filters' }).tap();
+  await sheet(page, 'Filters').locator('[data-filter="status"]').tap();
+  await sheet(page, 'Status').getByText('Failed', { exact: true }).tap();
+  await expect(page).toHaveURL(/status=failure/);
+  await expect(mine).not.toHaveText(before!);
+  expect(Math.abs((await left()) - end)).toBeLessThan(12);
+  // another one chosen comes into view
+  await page.goto('/pipelines?scope=crons');
+  await expect.poll(left).toBeGreaterThan(50);
+});
+
+test('the quick sets scrolled before their counts are in stay there', async ({ page }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route(/\/api\/v2\/pipelines\?/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  await page.goto('/pipelines');
+  const sets = page.locator('.fb-seg');
+  await expect(page.locator('.pls .sk')).toBeVisible();
+  await sets.evaluate((e) => (e.scrollLeft = 1000));
+  const end = await sets.evaluate((e) => e.scrollLeft);
+  expect(end).toBeGreaterThan(20);
+  go();
+  await expect(sets.getByRole('radio', { name: 'Mine' })).toHaveText(/\d/);
+  await page.waitForTimeout(100);
+  expect(await sets.evaluate((e) => e.scrollLeft)).toBeGreaterThanOrEqual(end - 1);
+});
+
+const PULL = '/r/mariadb-corporation/mariadb-columnstore-engine';
+
+test('the styles held back of a report, a pull request or a pipeline: its skeleton, or its title', async ({ page }) => {
+  let go = () => {};
+  let held = Promise.resolve();
+  await page.route(/assets\/(Stats|Flakes|Pull|Pipeline)Phone-.*\.css/, async (r) => {
+    await held;
+    await r.continue();
+  });
+  for (const [address, waits, drawn] of [
+    ['/stats', '[data-testid="stats-loading"]', '.st-body svg'],
+    ['/flakes', '[data-testid="flakes-loading"]', '.fk-body .rate'],
+    [PULL + '/pull/3312', 'main [aria-busy] h1', '.pull'],
+    [PULL + '/p/4518', 'main [aria-busy] h1', '.ppl'],
+  ] as const) {
+    held = new Promise((done) => (go = done));
+    await page.goto(address, { waitUntil: 'commit' });
+    await expect(page.locator(waits)).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator(drawn)).toHaveCount(0);
+    go();
+    await expect(page.locator(drawn).first()).toBeVisible();
+  }
+});
+
+test('styles that never come: the list after 5 s, and no skeleton again', async ({ page }) => {
+  await page.route(/assets\/PipelinesPhone-.*\.css/, () => {});
+  await page.goto('/pipelines');
+  await expect(page.locator('.pls .sk')).toBeVisible();
+  await expect(page.locator('.pls .num').first()).toBeVisible({ timeout: 8000 });
+  const set = (name: string) => page.locator('.fb-seg').getByRole('radio', { name });
+  await set('Crons').tap();
+  await expect(page).toHaveURL(/scope=crons/);
+  await expect(page.locator('.pls .num').first()).toBeVisible();
+  // the answer of All is there still: nothing is waited for
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { seen: number[] }).seen = []);
+    new MutationObserver(() => document.querySelector('.pls .sk') && (seen as number[]).push(1)).observe(document, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  await set('All').tap();
+  await expect(page).not.toHaveURL(/scope/);
+  await expect(page.locator('.pls .num').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([]);
+});
+
+test('styles that failed in a wide window are asked for again in a narrow one', async ({ page }) => {
+  const css = /assets\/PipelinesPhone-.*\.css/;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  let failed = 0;
+  await page.route(css, async (r) => {
+    await r.abort();
+    failed++;
+  });
+  await open(page, '/pipelines');
+  await expect.poll(() => failed).toBeGreaterThan(0);
+  await page.locator('aside.rail').getByRole('link', { name: 'Main' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Main' })).toBeVisible();
+  await page.unroute(css);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bar(page).getByRole('link', { name: 'Pipelines' }).tap();
+  await expect(page.locator('.pls .prow').first()).toBeVisible();
+  await expect(page.locator('.pls .prow .chev').first()).toBeHidden();
+});
+
+test('the badge of the first cause in the log has a ground: the line does not show through', async ({ page }) => {
+  await page.goto(PULL + '/p/4518?step=9118048');
+  const line = page.locator('.ln.hit');
+  await line.locator('.badge').waitFor();
+  const [ground, gap] = await line.evaluate((e) => {
+    const badge = e.querySelector('.badge')!;
+    return [
+      getComputedStyle(badge).backgroundColor,
+      e.getBoundingClientRect().right - badge.getBoundingClientRect().right,
+    ];
+  });
+  expect(ground).toMatch(/^rgb\(/);
+  expect(Math.abs(gap as number)).toBeLessThan(1);
+});
+
 const lost = (page: Page) => page.getByText('No connection.');
 
 test('a stream the server refuses is told as no connection', async ({ page }) => {

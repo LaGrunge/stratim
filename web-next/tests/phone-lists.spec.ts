@@ -148,6 +148,19 @@ test('the run told of is closed by Back, by Esc and by a tap beside it', async (
   await closed();
 });
 
+test('widened and narrow again, the window tells of no run', async ({ page }) => {
+  await open(page, '/main');
+  await tapBar(page, 4);
+  await expect(tip(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(tip(page)).toHaveCount(0);
+  await expect(page.locator('aside.rail')).toBeVisible();
+  await page.setViewportSize(PHONE);
+  await expect(page.locator('.tabbar')).toBeVisible();
+  await expect(tip(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => !!history.state.sheet)).toBe(false);
+});
+
 test('without the code that tells of a run, a tap opens it', async ({ page }) => {
   await page.route(/RunTip.*\.js/, (r) => r.abort());
   await open(page, '/main');

@@ -152,6 +152,27 @@ for (const name of ['More', 'Filters'])
     await at(page, 'Main');
   });
 
+test('a page opened while a closed sheet steps off is one step from the page under it', async ({ page }) => {
+  // the step takes its time, as on a slow phone: the link is pressed before it is made
+  await page.evaluate(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => void setTimeout(() => go(by), 100);
+  });
+  await more(page).click();
+  await expect(sheets(page)).toHaveCount(1);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('dialog [aria-label="Close"]')!.click();
+    setTimeout(() => document.querySelector<HTMLElement>('.tabbar a[href$="/pulls"]')!.click(), 30);
+  });
+  await page.waitForTimeout(500);
+  await at(page, 'Pull requests');
+  await expect(page).toHaveURL('/pulls');
+  await back(page);
+  await at(page, 'Pipelines');
+  await back(page);
+  await at(page, 'Main');
+});
+
 test('Jump to closes by Back and by its button, and gives the focus back', async ({ page }) => {
   const jump = page.getByRole('dialog', { name: 'Jump to' });
   for (const close of [() => back(page), () => press(page, 'Close'), () => page.keyboard.press('Escape')]) {

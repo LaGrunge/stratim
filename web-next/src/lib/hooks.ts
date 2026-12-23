@@ -198,17 +198,27 @@ export function useListCursor(keys: readonly string[], view = '', onMove?: (i: n
 }
 
 /**
- * For a strip of radio buttons that goes sideways in a narrow window: keeps
- * the chosen one in view. css: the styles that make it so; at: what moves it.
+ * For a strip of radio buttons that goes sideways in a narrow window: brings
+ * the chosen one into view. css: the styles that make it so; ready: whether
+ * the counts are in it, which make it wider. Who has scrolled it is let be
+ * till another is chosen.
  */
-export function useChosenInView<T extends HTMLElement>(css: string, at: string): RefObject<T | null> {
+export function useChosenInView<T extends HTMLElement>(
+  css: string,
+  chosen: string | undefined,
+  ready: boolean,
+): RefObject<T | null> {
   const box = useRef<T>(null);
+  const put = useRef<{ chosen: string | undefined; left: number }>(undefined);
   const styled = useStyled(css);
   useEffect(() => {
-    const on = box.current?.querySelector('[aria-checked="true"]')?.getBoundingClientRect();
-    if (!on) return;
-    const { left, width } = box.current!.getBoundingClientRect();
-    box.current!.scrollLeft += on.left + on.width / 2 - left - width / 2;
-  }, [styled, at]);
+    const e = box.current;
+    const on = e?.querySelector('[aria-checked="true"]')?.getBoundingClientRect();
+    if (!e || !on) return;
+    if (put.current && put.current.chosen === chosen && Math.abs(e.scrollLeft - put.current.left) > 1) return;
+    const { left, width } = e.getBoundingClientRect();
+    e.scrollLeft += on.left + on.width / 2 - left - width / 2;
+    put.current = { chosen, left: e.scrollLeft };
+  }, [styled, chosen, ready]);
   return box;
 }

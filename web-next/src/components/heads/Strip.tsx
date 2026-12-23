@@ -57,7 +57,9 @@ export const Strip = memo(function Strip({
   const navigate = useNavigate();
   const narrow = useLayout() !== 'wide';
   const [told, setTold] = useState<number>();
-  const at = narrow ? bars.findIndex((b) => b.run.id === told) : -1;
+  // widened, it has no tip: that does not come back by itself
+  if (told !== undefined && !narrow) setTold(undefined);
+  const at = told === undefined ? -1 : bars.findIndex((b) => b.run.id === told);
   const { owner, repo: name } = repoParams(repo);
   // plain links: a strip has up to 30, a router Link each would cost the first paint
   const href = (n: number) => `${APP_BASE}r/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/p/${n}`;

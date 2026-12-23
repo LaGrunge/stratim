@@ -48,7 +48,11 @@ export const WAIT_MS = 400;
 /** After this long a list is shown without its styles: hard to use, not gone. */
 const UNSTYLED_MS = 5000;
 
-/** The styles still waited for, by their address. */
+/** The styles asked for, by their address, till they are read or have failed; the failed are forgotten. */
+const asked = new Map<string, Promise<void>>();
+/** Read, or waited for once in vain: no page waits for them any more. */
+const settled = new Set<string>();
+/** Waited for now. */
 const late = new Set<string>();
 const listeners = new Set<() => void>();
 const onLate = (fn: () => void) => {
@@ -56,37 +60,49 @@ const onLate = (fn: () => void) => {
   return () => void listeners.delete(fn);
 };
 
+function ask(href: string): Promise<void> {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  // on once it is read: Safari holds back the styles of the whole page for one on its way
+  link.media = 'not all';
+  link.fetchPriority = narrow?.matches ? 'high' : 'low';
+  link.href = href;
+  const come = new Promise<void>((done) => {
+    const loaded = () => {
+      link.media = NARROW;
+      settled.add(href);
+      done();
+    };
+    link.addEventListener('load', loaded, { once: true });
+    link.addEventListener('error', () => {
+      // the next page that needs it asks again
+      link.remove();
+      asked.delete(href);
+      done();
+    });
+  });
+  asked.set(href, come);
+  document.head.append(link);
+  return come;
+}
+
 /**
  * Loads what a screen looks like in a narrow window, and waits for it, not for
  * long (useStyled). In a wide one the browser reads it last and nothing waits.
  */
 export function narrowCss(href: string): Promise<void> | undefined {
-  let link = document.querySelector<HTMLLinkElement>(`link[href="${href}"]`);
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'stylesheet';
-    // on once it is read: Safari holds back the styles of the whole page for one on its way
-    link.media = 'not all';
-    link.fetchPriority = narrow?.matches ? 'high' : 'low';
-    link.addEventListener('load', () => (link!.media = NARROW), { once: true });
-    link.href = href;
-    document.head.append(link);
-  }
-  if (link.sheet || !narrow?.matches) return;
-  const l = link;
+  const come = asked.get(href) ?? ask(href);
+  if (settled.has(href) || !narrow?.matches) return;
   late.add(href);
   return new Promise((done) => {
-    const come = () => {
+    const end = () => {
+      settled.add(href);
       late.delete(href);
       listeners.forEach((fn) => fn());
       done();
     };
-    l.addEventListener('load', come);
-    l.addEventListener('error', () => {
-      l.remove();
-      come();
-    });
-    setTimeout(come, UNSTYLED_MS);
+    void come.then(end);
+    setTimeout(end, UNSTYLED_MS);
     setTimeout(done, WAIT_MS);
   });
 }

@@ -68,7 +68,7 @@ export function FilterBar({ css, search, counts, href, firstRef, onChange }: Fil
   const phone = useLayout() === 'phone';
   const [sheet, setSheet] = useState(false);
   if (sheet && !phone) setSheet(false);
-  const scopes = useChosenInView<HTMLDivElement>(css, [search.scope, counts.mine, counts.failedToday].join());
+  const scopes = useChosenInView<HTMLDivElement>(css, search.scope, !!(counts.mine || counts.failedToday));
   const setCount = [search.branch ?? search.branch_contains, search.event, search.author, search.status].filter(
     Boolean,
   ).length;
