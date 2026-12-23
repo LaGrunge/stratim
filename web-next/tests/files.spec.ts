@@ -85,7 +85,7 @@ test('the list of an output is read when it is opened: directories, a search, th
   await expect(logs.locator('.of-files li')).toHaveCount(4 + 26);
   await logs.getByLabel('Find a file by its path').fill('5512');
   await expect(logs.locator('.of-f')).toHaveCount(4);
-  await expect(logs.getByRole('status')).toHaveText(/^4 files, /);
+  await expect(logs.locator('.cnt')).toHaveText(/^4 files, /);
   await logs.getByLabel('Find a file by its path').fill('no such');
   await expect(logs).toContainText('No file has this in its path.');
   await logs.getByRole('button', { name: 'Clear' }).click();
@@ -114,6 +114,37 @@ test('an output of 2000 files, and names of every kind', async ({ page }) => {
   await expect(odd.getByRole('button', { name: /^deep\/deep/ })).toHaveCount(1);
 });
 
+test('a name that turns its letters around is told as it is', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(`${REPO}4509?step=${ODD}&tab=files`);
+  const odd = output(page, 'odd-names');
+  await odd.locator('.of-tg').click();
+  const row = odd.locator('.of-f', { hasText: 'photo' });
+  await expect(row.locator('.of-fn bdi')).toHaveText('photo<U+202E>gnp.exe');
+  await expect(row.getByRole('link')).toHaveAttribute('title', 'Download photo<U+202E>gnp.exe');
+  await expect(row.getByRole('link')).toHaveAccessibleName('Download photo<U+202E>gnp.exe');
+  // what is copied is the name itself, and it is told
+  const copy = row.getByRole('button', { name: 'Copy curl of photo<U+202E>gnp.exe' });
+  await copy.click();
+  await expect(row.getByRole('status')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("-o 'photo\u202Egnp.exe'");
+});
+
+test('a copy that was refused is told, on the sign alone too', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('no'));
+    document.execCommand = () => false;
+  });
+  await page.goto(`${REPO}4509?step=${ODD}&tab=files`);
+  const odd = output(page, 'odd-names');
+  await odd.locator('.of-tg').click();
+  const row = odd.locator('.of-f').first();
+  await row.getByRole('button', { name: /^Copy curl of / }).click();
+  await expect(row.getByRole('status')).toHaveText('Could not copy');
+  await expect(row.locator('.cp')).toHaveClass(/\bbad\b/);
+  await expect(row.locator('.cp use')).toHaveAttribute('href', '#i-x');
+});
+
 test('what became of the outputs that have no files', async ({ page }) => {
   await page.goto(`${P4518}?step=${stepOf(9118, 1, 3)}&tab=files`);
   await expect(page.getByRole('tab', { name: /Files/ })).toHaveText('Files31 not kept');
@@ -138,6 +169,14 @@ test('what became of the outputs that have no files', async ({ page }) => {
   // a step with nothing has no tab
   await page.goto(`${P4518}?step=${stepOf(9118, 0, 0)}&tab=files`);
   await expect(page.getByRole('tab')).toHaveText(['Log', 'Details']);
+  const log = page.getByRole('tab', { name: 'Log' });
+  await expect(log).toHaveAttribute('aria-selected', 'true');
+  // nor on the way back to it
+  await page.keyboard.press('Escape');
+  await page.getByTestId('first-cause').waitFor();
+  await page.goBack();
+  await expect(log).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('log')).toBeVisible();
 });
 
 test('what an attempt kept before its agent was lost is asked for by its number', async ({ page }) => {
@@ -166,6 +205,46 @@ test('files on their way come by themselves, and are asked for only till then', 
   const then = asked;
   await page.waitForTimeout(3000);
   expect(asked).toBe(then);
+});
+
+test('the files of a workflow taken over come after its end, sent later too', async ({ page }) => {
+  let ended = false;
+  let sent = false;
+  await page.clock.install();
+  await page.route('**/api/v2/pipelines/9119', async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    p.reused = [{ workflow_id: 7, name: 'packages', status: ended ? 'success' : 'running', pipeline_number: 4517 }];
+    await route.fulfill({ response: res, json: p });
+  });
+  await page.route('**/api/v2/pipelines/9119/outputs', (route) =>
+    route.fulfill({
+      json: {
+        outputs: [],
+        taken_over: sent
+          ? [{ workflow: 'packages', workflow_id: 7, pipeline_number: 4517, file_count: 2, size: 9 }]
+          : undefined,
+      },
+    }),
+  );
+  const read = page.waitForResponse('**/9119/outputs');
+  await page.goto(REPO + 4519);
+  await page.clock.runFor(100);
+  await read;
+  ended = true;
+  const again = page.waitForResponse('**/9119/outputs');
+  // the question reads the pipeline again
+  await page.getByTestId('cancel').click();
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    await expect(page.getByTestId('cancel-note')).toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  await page.clock.runFor(2000);
+  await again;
+  await expect(page.getByTestId('files-entry')).toHaveCount(0);
+  sent = true;
+  await page.clock.runFor(60_000);
+  await expect(page.getByTestId('files-entry')).toBeVisible();
 });
 
 test('all files of a pipeline: cores and packages first, filters, and those of the workflows taken over', async ({

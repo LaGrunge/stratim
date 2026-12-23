@@ -75,7 +75,7 @@ export function StepPanel({
   onWide: () => void;
   now: number;
 }) {
-  const [tab, setTab] = useState<Tab>(initialTab ?? 'Log');
+  const [asked, setTab] = useState<Tab>(initialTab ?? 'Log');
   const kind = stepKind(step);
   const running = !TERMINAL.has(kind);
   const qc = useQueryClient();
@@ -94,15 +94,14 @@ export function StepPanel({
   // the tests of a step that ended: the tab shows only when its log told some, or is being read
   const tests = useStepTests(step, kind, 'problems', now);
   const hasTests = tests.state === 'read' || tests.state === 'reading';
-  useEffect(() => {
-    if (tab === 'Tests' && !hasTests && tests.state !== 'running' && tests.q.isSuccess) setTab('Log');
-  }, [tab, hasTests, tests.state, tests.q.isSuccess]);
   const outputs = files.outputs?.steps.get(step.id);
   const hasFiles = !!outputs;
-  const filesRead = !!files.outputs || files.error;
-  useEffect(() => {
-    if (tab === 'Files' && !hasFiles && filesRead) setTab('Log');
-  }, [tab, hasFiles, filesRead]);
+  // the step has no such tab, once that is known: its log
+  const none =
+    asked === 'Tests'
+      ? !hasTests && tests.state !== 'running' && tests.q.isSuccess
+      : asked === 'Files' && !hasFiles && (!!files.outputs || files.error);
+  const tab = none ? 'Log' : asked;
   // the URL asked for another tab of the step that is open
   useEffect(() => {
     if (initialTab) setTab(initialTab);

@@ -49,12 +49,26 @@ export function useRuns(p: PipelineSummary): { runs: Pipeline[]; loaded: boolean
 }
 
 /** Agents that take the workflows of a pipeline at about the same time are one reason to read its outputs again. */
-const DECLARED_MS = 1000;
+const DECLARED_MS = [1000];
+/** The files of a workflow that ran in another pipeline are sent for a while after its end; nothing tells of them here. */
+const SENT_MS = [1000, 15_000, 60_000, 180_000];
+
+/** Reads again so long after the key has changed, each time counted from the last change. */
+function useAgain(key: string, after: readonly number[], read: () => unknown) {
+  const last = useRef(key);
+  useEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    const all = after.map((ms) => setTimeout(() => void read(), ms));
+    return () => all.forEach(clearTimeout);
+  }, [key, after, read]);
+}
 
 /**
  * What the steps of the pipeline left: read after the content, again once an
- * agent takes a workflow, as the outputs of its steps are declared then, and
- * every few seconds while files of a step that ended are sent.
+ * agent takes a workflow, as the outputs of its steps are declared then, every
+ * few seconds while files of a step that ended are sent, and after the end of
+ * a workflow it took over.
  */
 export function useOutputs(p: PipelineSummary): { outputs?: PipelineOutputs; error: boolean } {
   const ready = useAfterPaint();
@@ -63,13 +77,7 @@ export function useOutputs(p: PipelineSummary): { outputs?: PipelineOutputs; err
     enabled: ready,
     refetchInterval: ({ state }) => outputsPoll(state.data && outputsOf(state.data, p), p, Date.now()),
   });
-  const taken = p.workflows.map((w) => w.started_at ?? '').join();
-  const last = useRef(taken);
-  useEffect(() => {
-    if (last.current === taken) return;
-    last.current = taken;
-    const t = setTimeout(() => void refetch(), DECLARED_MS);
-    return () => clearTimeout(t);
-  }, [taken, refetch]);
+  useAgain(p.workflows.map((w) => w.started_at ?? '').join(), DECLARED_MS, refetch);
+  useAgain((p.reused ?? []).map((r) => `${r.workflow_id} ${r.status}`).join(), SENT_MS, refetch);
   return { outputs: useMemo(() => data && outputsOf(data, p), [data, p]), error: isError && !data };
 }
