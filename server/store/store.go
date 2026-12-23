@@ -809,6 +809,14 @@ type LogObjectStore interface {
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	// LogObjectsDelete marks those of a log dead, also those pending.
 	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
+	// LogObjectsAbandon marks dead those pending since before then, in unix
+	// seconds: nobody writes them any more.
+	LogObjectsAbandon(ctx context.Context, before int64) error
+	// LogObjectsDead gives at most limit dead ones with an ID after that, by ID:
+	// what it takes to delete the objects.
+	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
+	// LogObjectForget deletes the row of a dead one.
+	LogObjectForget(ctx context.Context, id int64) error
 }
 
 // OutputStore keeps the outputs of steps, the sets of their files and the

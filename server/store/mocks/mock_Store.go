@@ -7460,6 +7460,63 @@ func (_c *MockStore_LogObjectFind_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// LogObjectForget provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectForget(ctx context.Context, id int64) error {
+	ret := _mock.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectForget")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_LogObjectForget_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectForget'
+type MockStore_LogObjectForget_Call struct {
+	*mock.Call
+}
+
+// LogObjectForget is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id int64
+func (_e *MockStore_Expecter) LogObjectForget(ctx any, id any) *MockStore_LogObjectForget_Call {
+	return &MockStore_LogObjectForget_Call{Call: _e.mock.On("LogObjectForget", ctx, id)}
+}
+
+func (_c *MockStore_LogObjectForget_Call) Run(run func(ctx context.Context, id int64)) *MockStore_LogObjectForget_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectForget_Call) Return(err error) *MockStore_LogObjectForget_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectForget_Call) RunAndReturn(run func(ctx context.Context, id int64) error) *MockStore_LogObjectForget_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogObjectSeal provides a mock function for the type MockStore
 func (_mock *MockStore) LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error) {
 	ret := _mock.Called(ctx, object)
@@ -7522,6 +7579,137 @@ func (_c *MockStore_LogObjectSeal_Call) Return(b bool, err error) *MockStore_Log
 }
 
 func (_c *MockStore_LogObjectSeal_Call) RunAndReturn(run func(ctx context.Context, object *model.LogObject) (bool, error)) *MockStore_LogObjectSeal_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LogObjectsAbandon provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectsAbandon(ctx context.Context, before int64) error {
+	ret := _mock.Called(ctx, before)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectsAbandon")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, before)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_LogObjectsAbandon_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectsAbandon'
+type MockStore_LogObjectsAbandon_Call struct {
+	*mock.Call
+}
+
+// LogObjectsAbandon is a helper method to define mock.On call
+//   - ctx context.Context
+//   - before int64
+func (_e *MockStore_Expecter) LogObjectsAbandon(ctx any, before any) *MockStore_LogObjectsAbandon_Call {
+	return &MockStore_LogObjectsAbandon_Call{Call: _e.mock.On("LogObjectsAbandon", ctx, before)}
+}
+
+func (_c *MockStore_LogObjectsAbandon_Call) Run(run func(ctx context.Context, before int64)) *MockStore_LogObjectsAbandon_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectsAbandon_Call) Return(err error) *MockStore_LogObjectsAbandon_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectsAbandon_Call) RunAndReturn(run func(ctx context.Context, before int64) error) *MockStore_LogObjectsAbandon_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LogObjectsDead provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error) {
+	ret := _mock.Called(ctx, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectsDead")
+	}
+
+	var r0 []*model.LogObject
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) ([]*model.LogObject, error)); ok {
+		return returnFunc(ctx, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) []*model.LogObject); ok {
+		r0 = returnFunc(ctx, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.LogObject)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int) error); ok {
+		r1 = returnFunc(ctx, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_LogObjectsDead_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectsDead'
+type MockStore_LogObjectsDead_Call struct {
+	*mock.Call
+}
+
+// LogObjectsDead is a helper method to define mock.On call
+//   - ctx context.Context
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) LogObjectsDead(ctx any, after any, limit any) *MockStore_LogObjectsDead_Call {
+	return &MockStore_LogObjectsDead_Call{Call: _e.mock.On("LogObjectsDead", ctx, after, limit)}
+}
+
+func (_c *MockStore_LogObjectsDead_Call) Run(run func(ctx context.Context, after int64, limit int)) *MockStore_LogObjectsDead_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectsDead_Call) Return(logObjects []*model.LogObject, err error) *MockStore_LogObjectsDead_Call {
+	_c.Call.Return(logObjects, err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectsDead_Call) RunAndReturn(run func(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)) *MockStore_LogObjectsDead_Call {
 	_c.Call.Return(run)
 	return _c
 }

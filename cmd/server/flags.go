@@ -514,6 +514,16 @@ var flags = append([]cli.Flag{
 		Name:    "log-store-file-path",
 		Usage:   "directory used for file based log storage or addon executable file path",
 	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("STRATIM_LOG_SEAL"),
+		Name:    "log-seal",
+		Usage:   "move the logs of steps that ended from the log store to the blob store, compressed",
+	},
+	&cli.IntFlag{
+		Sources: cli.EnvVars("STRATIM_LOG_SEAL_WORKERS"),
+		Name:    "log-seal-workers",
+		Usage:   "how many logs are moved to the blob store at once; 0 is half of the processors",
+	},
 	&cli.StringFlag{
 		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE"),
 		Name:    "blob-store",

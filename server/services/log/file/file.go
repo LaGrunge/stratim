@@ -189,7 +189,7 @@ const recordChunk = 4096
 // tailChunk is how much of a file is read at a time from its end.
 const tailChunk = 64 * 1024
 
-var errRecordTooLong = fmt.Errorf("a record of the log is longer than %d bytes", maxLineLength)
+var errRecordTooLong = fmt.Errorf("a record of the log is longer than %d bytes: %w", maxLineLength, bufio.ErrTooLong)
 
 // lastLine reads back from the end of a file of records to its last whole
 // one: the part after the last newline is still being written.
@@ -411,6 +411,35 @@ func (l logStore) LogDelete(_ context.Context, step *model.Step) error {
 		return nil
 	}
 	return err
+}
+
+// LogErase deletes the file if its last line is not after last, while nothing is
+// appended. A file that ends within a record stays: what that was is not known.
+func (l logStore) LogErase(_ context.Context, step *model.Step, last int) (bool, error) {
+	lock := &l.appends[uint64(step.ID)%appendLocks]
+	lock.Lock()
+	defer lock.Unlock()
+
+	file, size, err := l.open(step)
+	if file == nil || err != nil {
+		return err == nil, err
+	}
+	defer file.Close()
+	if size > 0 {
+		var end [1]byte
+		if _, err := file.ReadAt(end[:], size-1); err != nil {
+			return false, err
+		}
+		if end[0] != '\n' {
+			return false, nil
+		}
+	}
+	line, err := lastLine(file, size)
+	if err != nil || line > last {
+		return false, err
+	}
+	err = os.Remove(l.filePath(step))
+	return err == nil, err
 }
 
 func (l logStore) StepFinished(_ context.Context, _ *model.Step) error { return nil }

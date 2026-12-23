@@ -59,6 +59,13 @@ func ReadsWhole(s any) bool {
 	return ok && w.ReadsWhole()
 }
 
+// Eraser is a store that can erase a log that is kept elsewhere by then.
+type Eraser interface {
+	// LogErase erases the lines up to last. It gives false if the store has
+	// others after them, or may have: those are never erased.
+	LogErase(ctx context.Context, step *model.Step, last int) (bool, error)
+}
+
 // Meta is what a store tells of a step's log without reading its lines.
 type Meta struct {
 	// Lines are the lines of the log: its last line + 1, 0 when it has none.

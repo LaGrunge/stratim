@@ -214,6 +214,39 @@ func (s storage) LogDelete(ctx context.Context, step *model.Step) error {
 	})
 }
 
+// logEraseLines are the lines one transaction erases.
+const logEraseLines = 10_000
+
+// LogErase deletes the lines up to last, a part at a time.
+func (s storage) LogErase(ctx context.Context, step *model.Step, last int) (bool, error) {
+	for {
+		first := new(model.LogEntry)
+		has, err := logOf(s.engine.Context(ctx), step).Cols("line").Asc("line").Get(first)
+		if err != nil || !has {
+			return err == nil, err
+		}
+		if first.Line > last {
+			return false, nil
+		}
+		to := last
+		if last-first.Line >= logEraseLines {
+			to = first.Line + logEraseLines - 1
+		}
+		if err := retryWriteCtx(ctx, func() error {
+			sess := s.engine.NewSession().Context(ctx)
+			defer sess.Close()
+			var bean any = new(model.LogEntry)
+			if step.Attempt > 1 {
+				bean = new(model.LogEntryRetried)
+			}
+			_, err := logOf(sess, step).And("line <= ?", to).Delete(bean)
+			return err
+		}); err != nil {
+			return false, err
+		}
+	}
+}
+
 // logDelete deletes the logs of all the attempts of the step.
 func logDelete(sess *xorm.Session, stepID int64) error {
 	if err := wrapUpdate(sess.Where("step_id = ?", stepID).Delete(new(model.LogEntryRetried))); err != nil {

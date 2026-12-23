@@ -66,7 +66,7 @@ func main() {
 }
 
 func removeHost(jsonIn string) (string, error) {
-	m := make(map[string]interface{})
+	m := make(map[string]any)
 	if err := json.Unmarshal([]byte(jsonIn), &m); err != nil {
 		return "", err
 	}

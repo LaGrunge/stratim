@@ -120,6 +120,28 @@ func (s storage) LogObjectsDelete(ctx context.Context, stepID int64, attempt int
 	})
 }
 
+func (s storage) LogObjectsAbandon(ctx context.Context, before int64) error {
+	return retryWriteCtx(ctx, func() error {
+		_, err := s.engine.Context(ctx).Exec("UPDATE log_objects SET state = ? WHERE state = ? AND created < ?",
+			model.LogObjectDead, model.LogObjectPending, before)
+		return err
+	})
+}
+
+func (s storage) LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error) {
+	var rows []*model.LogObject
+	err := s.engine.Context(ctx).Cols("id", "blob_key", "store_id", "created").
+		Where("state = ? AND id > ?", model.LogObjectDead, after).Asc("id").Limit(limit).Find(&rows)
+	return rows, err
+}
+
+func (s storage) LogObjectForget(ctx context.Context, id int64) error {
+	return retryWriteCtx(ctx, func() error {
+		_, err := s.engine.Context(ctx).Where("id = ? AND state = ?", id, model.LogObjectDead).Delete(new(model.LogObject))
+		return err
+	})
+}
+
 // logObjectsDie marks the objects dead. Their rows stay, as they alone tell
 // the keys of what is to be deleted.
 func logObjectsDie(sess *xorm.Session, where string, args ...any) error {

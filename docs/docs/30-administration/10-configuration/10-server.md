@@ -1430,6 +1430,28 @@ If [`WOODPECKER_LOG_STORE`](#log_store) is:
 
 ---
 
+### LOG_SEAL
+
+- Name: `STRATIM_LOG_SEAL`
+- Default: `false`
+
+Move the logs of steps that ended from the [log store](#log_store) to the [blob store](#blob_store), each as one compressed object. They are read as before. A log is deleted in the log store only after its object was read back and compared with it. If anything is wrong with a log, it stays in the log store. A log store of the kind `addon` keeps its logs as well.
+
+Logs of steps that ended before you turned this on stay where they are. If you turn it off again, the logs moved are still read from the blob store.
+
+Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes_total` and `stratim_log_objects_deleted_total`. The outcomes `unreadable`, `mismatch` and `unerased` of the first one count logs that stayed in the log store.
+
+---
+
+### LOG_SEAL_WORKERS
+
+- Name: `STRATIM_LOG_SEAL_WORKERS`
+- Default: `0`
+
+How many logs are moved at once. `0` is half of the processors, at least one.
+
+---
+
 ### BLOB_STORE
 
 - Name: `WOODPECKER_BLOB_STORE`
@@ -1440,7 +1462,7 @@ Where to keep the files of the server. Possible values:
 - `file`: in a directory, see [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path)
 - `s3`: in a bucket of AWS S3 or a service compatible with it, see [`WOODPECKER_BLOB_STORE_S3_BUCKET`](#blob_store_s3_bucket)
 
-The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are not kept here, see [`WOODPECKER_LOG_STORE`](#log_store).
+The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are kept here only with [`STRATIM_LOG_SEAL`](#log_seal), see also [`WOODPECKER_LOG_STORE`](#log_store).
 
 Prometheus gets the metrics `woodpecker_blob_operations_total`, `woodpecker_blob_operation_duration_seconds` and `woodpecker_blob_bytes_total`.
 
