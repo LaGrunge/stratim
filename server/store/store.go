@@ -637,9 +637,9 @@ type PullStore interface {
 	// each user that may be read, none of the users of the repos of except.
 	PullHistoriesDue(now int64, except []int64, limit int) ([]int64, error)
 	// PullHistoriesBehind counts the active repos whose pull requests that ended
-	// are not all known, and tells since when the read of those of a repo that is
-	// the longest due at now (unix seconds) is, 0 when none is.
-	PullHistoriesBehind(now int64) (n, since int64, err error)
+	// are not all known, or last were at late (unix seconds) or before, and tells
+	// since when the read of those of a repo that is the longest due at now (unix seconds) is, 0 when none is.
+	PullHistoriesBehind(now, late int64) (n, since int64, err error)
 	// PullHistoryTurn takes the turn to read the pull requests that ended of a
 	// repo of the user, until then at the latest: false while another has it, or
 	// the user's pause lasts.

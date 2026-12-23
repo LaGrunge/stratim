@@ -35,6 +35,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
@@ -86,9 +87,9 @@ const (
 	pastRetry    = 30 * time.Minute
 	historyTries = 5
 
-	// They are told as not all known historyLate after they last were: a day's
+	// They are told as not all known HistoryLate after they last were: a day's
 	// pass was missed.
-	historyLate = 2 * closedEvery
+	HistoryLate = 2 * closedEvery
 )
 
 // HistoryReading: not all pull requests that ended are known, with who took part.
@@ -101,7 +102,7 @@ const HistoryReading Trouble = "history_reading"
 // them.
 func HistoryTroubleOf(sync *model.PullSync, history *model.PullHistorySync, now time.Time) Trouble {
 	if history == nil || history.ReadAt == 0 || sync != nil && history.ReadAt < sync.ResumedAt ||
-		now.Sub(time.Unix(history.ReadAt, 0)) >= historyLate {
+		now.Sub(time.Unix(history.ReadAt, 0)) >= HistoryLate {
 		return HistoryReading
 	}
 	return ""
@@ -239,9 +240,11 @@ type past struct {
 	at   model.PullHistorySync
 	// down is since when the forge does not answer these, 0 when it does
 	down int64
-	// lists tells the forge lists them, unlisted that it does not: neither until
-	// it is known
-	lists, unlisted bool
+	// connected tells that the forge may be asked; lists that it lists them,
+	// unlisted that it does not: neither until it is known
+	connected, lists, unlisted bool
+	// listed and reviewed tell which call it answered
+	listed, reviewed bool
 }
 
 // due reads how the reads stand, and tells whether one is due.
@@ -262,59 +265,97 @@ func (r *past) missed() bool { return r.at.BeganAt == 0 && r.at.ListedAt < r.ope
 // when a repo of the owner may be read again, zero for after the usual pause. Its
 // error is the store's, or that the server stops.
 func (r *past) read(ctx context.Context) (until time.Time, err error) {
-	was := r.at
-	retry := &r.at.ReviewRetryAt
 	failed, ofList, err := r.step(ctx)
-	if ofList {
-		retry = &r.at.ListRetryAt
-	}
 	if err == nil {
 		err = context.Cause(ctx) // stopped, the forge did not fail
 	}
 	if err != nil {
 		return until, err
 	}
-	r.at.TriedAt = r.began.Unix()
-	logger := log.With().Str("repo", r.repo.FullName).Logger()
-	if failed == nil {
-		r.at.Error, r.at.ErrorAt = "", 0
-		if was.ErrorAt != 0 {
-			logger.Info().Msg("pulls: the forge tells the pull requests of a repo that ended again")
-		}
-	} else {
-		r.at.Error = errorText(failed)
-		r.at.ErrorAt = cmp.Or(was.ErrorAt, r.began.Unix())
-		since := time.Unix(r.at.ErrorAt, 0)
+	if failed != nil {
+		of := r.trouble(ofList)
+		lasts := *of.at != 0
+		of.failed(failed)
 		switch {
 		case errors.Is(failed, forge_types.ErrRateLimited):
 			// until when is of the limit
 		case unanswered(failed):
 			// what failed is not what the forge is asked for first next
-			*retry = r.began.Add(askRetry).Unix()
-			if ofList && was.ErrorAt != 0 {
-				*retry = r.began.Add(pastRetry).Unix()
+			*of.retry = r.began.Add(askRetry).Unix()
+			if ofList && lasts {
+				*of.retry = r.began.Add(pastRetry).Unix()
 			}
 			r.down = cmp.Or(r.down, r.began.Unix())
 			until = r.began.Add(failedFor(time.Unix(r.down, 0), r.began))
 		default:
-			*retry = r.began.Add(pastRetry).Unix()
-		}
-		hour := func(at time.Time) int64 { return int64(at.Sub(since) / logEvery) }
-		if r.at.Error != was.Error || hour(r.began) != hour(time.Unix(was.TriedAt, 0)) {
-			logger.Warn().Err(failed).Time("since", since).Msg("pulls: the forge does not tell the pull requests of a repo that ended")
+			*of.retry = r.began.Add(pastRetry).Unix()
 		}
 	}
-	return until, r.next()
+	left, err := r.next()
+	if err != nil {
+		return until, err
+	}
+	// of what is not to be read any more nothing fails
+	if failed == nil && (r.listed || r.connected && !r.toList()) {
+		r.trouble(true).over()
+	}
+	if failed == nil && (r.reviewed || !left) {
+		r.trouble(false).over()
+	}
+	return until, nil
 }
 
-// step makes the one call that is due first, if any may be made. It tells why the
-// forge did not tell, whether of the list, and the error of the store. A panic of
-// the forge's client is a failure of the forge.
+// trouble is how the reads of the list or of the reviews of a repo fail.
+type trouble struct {
+	text              *string
+	at, logged, retry *int64
+	began             time.Time
+	logger            zerolog.Logger
+}
+
+func (r *past) trouble(ofList bool) *trouble {
+	of, kind := &trouble{text: &r.at.ReviewError, at: &r.at.ReviewErrorAt, logged: &r.at.ReviewLoggedAt, retry: &r.at.ReviewRetryAt}, "reviews"
+	if ofList {
+		of, kind = &trouble{text: &r.at.ListError, at: &r.at.ListErrorAt, logged: &r.at.ListLoggedAt, retry: &r.at.ListRetryAt}, "list"
+	}
+	of.began = r.began
+	of.logger = log.With().Str("repo", r.repo.FullName).Str("of", kind).Logger()
+	return of
+}
+
+// failed notes that a read did, and logs it when it is another failure, or was not
+// logged for logEvery.
+func (t *trouble) failed(err error) {
+	text := errorText(err)
+	*t.at = cmp.Or(*t.at, t.began.Unix())
+	if text != *t.text || t.began.Sub(time.Unix(*t.logged, 0)) >= logEvery {
+		*t.logged = t.began.Unix()
+		t.logger.Warn().Err(err).Time("since", time.Unix(*t.at, 0)).Msg("pulls: the forge does not tell the pull requests of a repo that ended")
+	}
+	*t.text = text
+}
+
+// over notes that the reads do not fail any more.
+func (t *trouble) over() {
+	if *t.at != 0 {
+		t.logger.Info().Msg("pulls: the forge tells the pull requests of a repo that ended again")
+	}
+	*t.text, *t.at, *t.logged = "", 0, 0
+}
+
+// step makes the one call that is next, if any may be made. It tells why the forge
+// did not tell, whether of the list, and the error of the store. A panic of the
+// forge's client is a failure of the forge.
+//
+// The list is first until every page was read once. Then the two take turns: a
+// list that is to be read anew time and again, as one was opened again or the open
+// ones were not read for long, does not hold the reviews back.
 func (r *past) step(ctx context.Context) (failed error, ofList bool, err error) {
 	defer r.recovered(&failed, &err)
-	if failed, err := r.connect(ctx); failed != nil || err != nil {
+	if failed, err := r.reach(ctx); failed != nil || err != nil {
 		return failed, true, err
 	}
+	r.connected = true
 	lister, ok := r.forge.(forge.PullRequestClosedLister)
 	if !ok {
 		// what the server saw open is all that is ever known
@@ -326,27 +367,39 @@ func (r *past) step(ctx context.Context) (failed error, ofList bool, err error) 
 		return nil, false, err
 	}
 	now := r.began.Unix()
-	if r.toList() && r.at.ListRetryAt <= now {
-		if r.listWaits().IsZero() {
-			ofList = true // also when it panics
-			failed, err = r.list(ctx, lister)
-			return failed, ofList, err
-		}
+	list := r.toList() && r.at.ListRetryAt <= now
+	if list && !r.listWaits().IsZero() {
 		r.past.WithLabelValues("list", "waiting").Inc()
+		list = false
 	}
-	if r.at.ReviewRetryAt > now {
+	if r.at.ReviewRetryAt <= now && (!list || r.at.ReviewsNext) {
+		numbers, err := r.unread()
+		if err != nil {
+			return nil, false, err
+		}
+		switch {
+		case len(numbers) == 0:
+		case !r.reviewsWait().IsZero():
+			r.past.WithLabelValues("reviews", "waiting").Inc()
+		default:
+			r.at.ReviewsNext = false
+			failed, err = r.review(ctx, numbers)
+			return failed, false, err
+		}
+	}
+	if !list {
 		return nil, false, nil
 	}
-	numbers, err := r.unread()
-	if err != nil || len(numbers) == 0 {
-		return nil, false, err
-	}
-	if !r.reviewsWait().IsZero() {
-		r.past.WithLabelValues("reviews", "waiting").Inc()
-		return nil, false, nil
-	}
-	failed, err = r.review(ctx, numbers)
-	return failed, false, err
+	ofList = true // also when it panics
+	failed, err = r.list(ctx, lister)
+	r.at.ReviewsNext = r.at.Passed
+	return failed, ofList, err
+}
+
+// reach is connect; a panic is a failure of the forge.
+func (r *past) reach(ctx context.Context) (failed, err error) {
+	defer r.recovered(&failed, &err)
+	return r.connect(ctx)
 }
 
 func (r *past) recovered(failed, err *error) {
@@ -358,13 +411,13 @@ func (r *past) recovered(failed, err *error) {
 }
 
 // next notes when to go on, and whether all is known: as far as it is, whatever
-// the forge's limits are.
-func (r *past) next() error {
+// the forge's limits are. It tells whether reviews are left to be read.
+func (r *past) next() (left bool, err error) {
 	if r.unlisted {
 		// what the server saw open is all that is ever known
 		now := r.began.Unix()
-		r.at = model.PullHistorySync{ListedAt: now, ReadAt: now, DueAt: r.began.Add(closedEvery).Unix(), TriedAt: now}
-		return nil
+		r.at = model.PullHistorySync{ListedAt: now, ReadAt: now, DueAt: r.began.Add(closedEvery).Unix()}
+		return false, nil
 	}
 	now := r.now()
 	var due time.Time
@@ -383,29 +436,29 @@ func (r *past) next() error {
 	default:
 		by(time.Unix(r.at.ListedAt, 0).Add(closedEvery), r.at.ListRetryAt)
 	}
-	left := !r.lists // not known
+	left = !r.lists // not known
 	if r.from != nil && r.lists {
 		of := r.unreadOf()
 		at, some, err := r.store.PullHistoryNext(of)
 		if err != nil {
-			return err
+			return true, err
 		}
 		if some {
 			by(latest(time.Unix(at, 0), r.reviewsWait()), r.at.ReviewRetryAt)
 		}
 		of.AskedBy = now.Unix()
 		if _, left, err = r.store.PullHistoryNext(of); err != nil {
-			return err
+			return true, err
 		}
 		if left && !some {
 			by(now.Add(askRetry), 0) // until the reads of the open ones told of them
 		}
 	}
-	if !left && r.at.BeganAt == 0 {
+	if !left { // whatever a pass under way is still to tell
 		r.at.ReadAt = r.at.ListedAt
 	}
 	r.at.DueAt = due.Unix()
-	return nil
+	return left, nil
 }
 
 // pass ends the pass over the list whose last page was read once the open ones
@@ -467,13 +520,13 @@ func (r *past) list(ctx context.Context, lister forge.PullRequestClosedLister) (
 		return failed, nil
 	}
 	r.past.WithLabelValues("list", "ok").Inc()
-	r.down = 0
+	r.down, r.listed = 0, true
 	if err := r.keepListed(pulls, window); err != nil {
 		return nil, err
 	}
 	r.at.Page++
 	if !more || len(pulls) == 0 || pulls[len(pulls)-1].UpdatedAt < since {
-		r.at.EndedAt = r.now().Unix()
+		r.at.EndedAt, r.at.Passed = r.now().Unix(), true
 	}
 	return nil, nil
 }
@@ -580,8 +633,9 @@ func (r *past) unread() ([]int64, error) {
 }
 
 // review reads the reviews of those with the numbers. When that fails, but for a
-// limit, fewer are asked for next, down to one: then another is asked for, to know
-// whether the forge fails to tell of that one or of any.
+// limit, fewer are asked for next, down to one: then another is asked for, or if
+// there is none what the open ones are, to know whether the forge fails to tell of
+// that one or of any.
 func (r *past) review(ctx context.Context, numbers []int64) (failed, err error) {
 	failed, err = r.ask(ctx, numbers)
 	switch {
@@ -589,7 +643,7 @@ func (r *past) review(ctx context.Context, numbers []int64) (failed, err error) 
 		return failed, err
 	case failed == nil:
 		r.past.WithLabelValues("reviews", "ok").Inc()
-		r.down = 0
+		r.down, r.reviewed = 0, true
 		if r.at.Batch *= 2; r.at.Batch >= historyAtOnce {
 			r.at.Batch = 0
 		}
@@ -612,16 +666,30 @@ func (r *past) review(ctx context.Context, numbers []int64) (failed, err error) 
 	if err != nil {
 		return failed, err
 	}
+	var ofAny error
 	if other != 0 {
-		if ofAny, err := r.ask(ctx, []int64{other}); ofAny != nil || err != nil || ctx.Err() != nil {
-			if errors.Is(ofAny, forge_types.ErrRateLimited) {
-				_, err = r.limited(ofAny)
-			}
-			return ofAny, err
-		}
+		ofAny, err = r.ask(ctx, []int64{other})
+	} else {
+		ofAny, err = r.answers(ctx)
 	}
-	r.down, r.at.Batch = 0, 0
+	if ofAny != nil || err != nil || ctx.Err() != nil {
+		if err == nil && errors.Is(ofAny, forge_types.ErrRateLimited) {
+			_, err = r.limited(ofAny)
+		}
+		return ofAny, err
+	}
+	r.down, r.at.Batch, r.reviewed = 0, 0, true
 	return nil, r.untold(numbers[0], failed, (*model.Pull).HistoryUnread)
+}
+
+// answers asks the forge whether the open ones merge, only to know whether it
+// answers such a call at all.
+func (r *past) answers(ctx context.Context) (failed, err error) {
+	defer r.recovered(&failed, &err)
+	call, cancel := context.WithTimeout(ctx, historyTimeout)
+	defer cancel()
+	_, budget, failed := r.from.PullMerges(call, r.user, r.repo)
+	return failed, r.told(budget)
 }
 
 // ask asks the forge for the reviews of those with the numbers and writes what it

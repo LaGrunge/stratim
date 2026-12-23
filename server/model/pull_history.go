@@ -77,6 +77,10 @@ type PullHistorySync struct {
 	BeganAt int64 `xorm:"NOT NULL DEFAULT 0 'began_at'"`
 	Page    int   `xorm:"NOT NULL DEFAULT 0 'page'"`
 	EndedAt int64 `xorm:"NOT NULL DEFAULT 0 'ended_at'"`
+	// Passed tells that a pass read every page once. From then on ReviewsNext is
+	// set by a call for the list: the next one is for reviews, if any are unread.
+	Passed      bool `xorm:"NOT NULL DEFAULT false 'passed'"`
+	ReviewsNext bool `xorm:"NOT NULL DEFAULT false 'reviews_next'"`
 	// ListRetryAt and ReviewRetryAt are when the forge is asked again for the list
 	// and for reviews after it failed.
 	ListRetryAt   int64 `xorm:"NOT NULL DEFAULT 0 'list_retry_at'"`
@@ -87,11 +91,15 @@ type PullHistorySync struct {
 	// ReadAt is the ListedAt all of which were read with their reviews, but for
 	// those the forge does not tell of; 0 until then.
 	ReadAt int64 `xorm:"NOT NULL DEFAULT 0 'read_at'"`
-	// Error is why the last read failed, empty when it did not; ErrorAt is when
-	// the reads began to, TriedAt when the last was.
-	Error   string `xorm:"TEXT 'error'"`
-	ErrorAt int64  `xorm:"NOT NULL DEFAULT 0 'error_at'"`
-	TriedAt int64  `xorm:"NOT NULL DEFAULT 0 'tried_at'"`
+	// ListError is why the last read of the list failed, empty when it did not;
+	// ListErrorAt is when these reads began to, ListLoggedAt when that was last
+	// logged. The others are the same of the reads of reviews.
+	ListError      string `xorm:"TEXT 'list_error'"`
+	ListErrorAt    int64  `xorm:"NOT NULL DEFAULT 0 'list_error_at'"`
+	ListLoggedAt   int64  `xorm:"NOT NULL DEFAULT 0 'list_logged_at'"`
+	ReviewError    string `xorm:"TEXT 'review_error'"`
+	ReviewErrorAt  int64  `xorm:"NOT NULL DEFAULT 0 'review_error_at'"`
+	ReviewLoggedAt int64  `xorm:"NOT NULL DEFAULT 0 'review_logged_at'"`
 }
 
 // TableName returns the database table name for xorm.

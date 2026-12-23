@@ -178,7 +178,7 @@ func StartMetricsCollector(ctx context.Context, c *cli.Command, _store store.Sto
 			}
 
 			now := time.Now().Unix()
-			histories, since, historiesErr := _store.PullHistoriesBehind(now)
+			histories, since, historiesErr := _store.PullHistoriesBehind(now, now-int64(pulls.HistoryLate/time.Second))
 			if historiesErr == nil {
 				pullHistoriesBehind.Set(float64(histories))
 				overdue := int64(0)

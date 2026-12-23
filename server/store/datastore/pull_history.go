@@ -186,15 +186,15 @@ func (s storage) PullHistoriesDue(now int64, except []int64, limit int) ([]int64
 }
 
 // PullHistoriesBehind counts the active repos whose pull requests that ended are
-// not all known, and tells since when the read of those of a repo that is the
+// not all known, or last were at late (unix seconds) or before, and tells since when the read of those of a repo that is the
 // longest due at now (unix seconds) is, 0 when none is.
-func (s storage) PullHistoriesBehind(now int64) (n, since int64, err error) {
+func (s storage) PullHistoriesBehind(now, late int64) (n, since int64, err error) {
 	var row struct {
 		N     int64 `xorm:"'n'"`
 		Since int64 `xorm:"'since'"`
 	}
-	_, err = s.historyRepos().Select(fmt.Sprintf(`COALESCE(SUM(CASE WHEN COALESCE(pull_history_syncs.read_at, 0) = 0 OR pull_history_syncs.read_at < pull_syncs.resumed_at THEN 1 ELSE 0 END), 0) AS n,
-COALESCE(MIN(CASE WHEN COALESCE(pull_history_syncs.due_at, 0) = 0 THEN pull_syncs.seeded_at WHEN pull_history_syncs.due_at <= %d THEN pull_history_syncs.due_at END), 0) AS since`, now)).
+	_, err = s.historyRepos().Select(fmt.Sprintf(`COALESCE(SUM(CASE WHEN COALESCE(pull_history_syncs.read_at, 0) = 0 OR pull_history_syncs.read_at <= %d OR pull_history_syncs.read_at < pull_syncs.resumed_at THEN 1 ELSE 0 END), 0) AS n,
+COALESCE(MIN(CASE WHEN COALESCE(pull_history_syncs.due_at, 0) = 0 THEN pull_syncs.seeded_at WHEN pull_history_syncs.due_at <= %d THEN pull_history_syncs.due_at END), 0) AS since`, late, now)).
 		Where(builder.Eq{"repos.active": true}).And("pull_syncs.seeded_at > 0").Get(&row)
 	return row.N, row.Since, err
 }

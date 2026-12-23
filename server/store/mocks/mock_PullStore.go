@@ -738,8 +738,8 @@ func (_c *MockPullStore_PullFind_Call) RunAndReturn(run func(repoID int64, numbe
 }
 
 // PullHistoriesBehind provides a mock function for the type MockPullStore
-func (_mock *MockPullStore) PullHistoriesBehind(now int64) (int64, int64, error) {
-	ret := _mock.Called(now)
+func (_mock *MockPullStore) PullHistoriesBehind(now int64, late int64) (int64, int64, error) {
+	ret := _mock.Called(now, late)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PullHistoriesBehind")
@@ -748,21 +748,21 @@ func (_mock *MockPullStore) PullHistoriesBehind(now int64) (int64, int64, error)
 	var r0 int64
 	var r1 int64
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(int64) (int64, int64, error)); ok {
-		return returnFunc(now)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) (int64, int64, error)); ok {
+		return returnFunc(now, late)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64) int64); ok {
-		r0 = returnFunc(now)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) int64); ok {
+		r0 = returnFunc(now, late)
 	} else {
 		r0 = ret.Get(0).(int64)
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64) int64); ok {
-		r1 = returnFunc(now)
+	if returnFunc, ok := ret.Get(1).(func(int64, int64) int64); ok {
+		r1 = returnFunc(now, late)
 	} else {
 		r1 = ret.Get(1).(int64)
 	}
-	if returnFunc, ok := ret.Get(2).(func(int64) error); ok {
-		r2 = returnFunc(now)
+	if returnFunc, ok := ret.Get(2).(func(int64, int64) error); ok {
+		r2 = returnFunc(now, late)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -776,18 +776,24 @@ type MockPullStore_PullHistoriesBehind_Call struct {
 
 // PullHistoriesBehind is a helper method to define mock.On call
 //   - now int64
-func (_e *MockPullStore_Expecter) PullHistoriesBehind(now any) *MockPullStore_PullHistoriesBehind_Call {
-	return &MockPullStore_PullHistoriesBehind_Call{Call: _e.mock.On("PullHistoriesBehind", now)}
+//   - late int64
+func (_e *MockPullStore_Expecter) PullHistoriesBehind(now any, late any) *MockPullStore_PullHistoriesBehind_Call {
+	return &MockPullStore_PullHistoriesBehind_Call{Call: _e.mock.On("PullHistoriesBehind", now, late)}
 }
 
-func (_c *MockPullStore_PullHistoriesBehind_Call) Run(run func(now int64)) *MockPullStore_PullHistoriesBehind_Call {
+func (_c *MockPullStore_PullHistoriesBehind_Call) Run(run func(now int64, late int64)) *MockPullStore_PullHistoriesBehind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -798,7 +804,7 @@ func (_c *MockPullStore_PullHistoriesBehind_Call) Return(n int64, since int64, e
 	return _c
 }
 
-func (_c *MockPullStore_PullHistoriesBehind_Call) RunAndReturn(run func(now int64) (int64, int64, error)) *MockPullStore_PullHistoriesBehind_Call {
+func (_c *MockPullStore_PullHistoriesBehind_Call) RunAndReturn(run func(now int64, late int64) (int64, int64, error)) *MockPullStore_PullHistoriesBehind_Call {
 	_c.Call.Return(run)
 	return _c
 }

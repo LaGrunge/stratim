@@ -608,7 +608,7 @@ func TestHistoryKept(t *testing.T) {
 		sync := fx.all(t)
 		assert.Len(t, fx.pull(t, 1).History, 2)
 		assert.Empty(t, HistoryTroubleOf(fx.status(t), sync, fx.at))
-		assert.Equal(t, HistoryReading, HistoryTroubleOf(fx.status(t), sync, fx.at.Add(historyLate)), "its reads stopped")
+		assert.Equal(t, HistoryReading, HistoryTroubleOf(fx.status(t), sync, fx.at.Add(HistoryLate)), "its reads stopped")
 	})
 }
 
@@ -634,6 +634,13 @@ func TestReopenedMeanwhile(t *testing.T) {
 				}
 			}
 			fx.read(t)
+			for len(f.pages) < 7 {
+				fx.history(t, historyPause)
+				fx.read(t)
+				fx.after(t, 0)
+			}
+			assert.NotEmpty(t, fx.numbersRead(t, 2, 3, 4), "the reviews do not wait for the second")
+			assert.Zero(t, fx.past(t).ReadAt)
 			fx.all(t)
 			assert.Equal(t, []int64{1}, fx.openNumbers(t))
 			assert.Len(t, fx.numbersRead(t, 2, 3, 4, 5, 6, 7, 8, 9, 10), 9)
@@ -670,7 +677,8 @@ func TestClosedFailures(t *testing.T) {
 				fx.history(t, historyPause)
 			}
 			sync := fx.past(t)
-			assert.NotEmpty(t, sync.Error)
+			assert.NotEmpty(t, sync.ListError)
+			began := sync.ListErrorAt
 			assert.Equal(t, []int64{2, fx.at.Add(pastRetry).Unix()}, []int64{int64(sync.Page), sync.ListRetryAt})
 			fx.read(t)
 			assert.Empty(t, fx.status(t).Error)
@@ -678,6 +686,9 @@ func TestClosedFailures(t *testing.T) {
 			fx.after(t, 0)
 			fx.history(t, historyPause)
 			assert.Len(t, fx.numbersRead(t, 1, 2), 2)
+			assert.NotEmpty(t, fx.past(t).ListError, "that the reviews are told does not tell of the list")
+			assert.Equal(t, began, fx.past(t).ListErrorAt)
+			assert.Empty(t, fx.past(t).ReviewError)
 			pages := len(f.pages)
 			f.onPage, f.closedErr, *f.closed[2] = nil, nil, whole
 			fx.history(t, historyPause)
@@ -686,7 +697,7 @@ func TestClosedFailures(t *testing.T) {
 			fx.all(t)
 			assert.Equal(t, 3, f.pages[pages])
 			assert.NotZero(t, fx.pull(t, 3).HistoryOf)
-			assert.Empty(t, fx.past(t).Error)
+			assert.Empty(t, fx.past(t).ListError)
 		})
 	}
 }
@@ -708,7 +719,7 @@ func TestHistoryUntold(t *testing.T) {
 	sync := fx.history(t, historyPause)
 	assert.Equal(t, []int64{4}, fx.numbersRead(t, 1, 2, 3, 4, 5))
 	assert.Equal(t, fx.at.Add(askRetry).Unix(), sync.DueAt)
-	assert.Empty(t, sync.Error)
+	assert.Empty(t, sync.ReviewError)
 	f.snapshots[3].UpdatedAt += 10
 	f.silent = 0
 
@@ -768,15 +779,38 @@ func TestHistoryFailsWithOne(t *testing.T) {
 			fx.history(t, historyPause)
 		}
 		sync := fx.past(t)
-		assert.NotEmpty(t, sync.Error)
+		assert.NotEmpty(t, sync.ReviewError)
+		assert.Empty(t, sync.ListError)
 		assert.Equal(t, fx.at.Add(-historyPause).Add(pastRetry).Unix(), sync.ReviewRetryAt)
 		for n := range int64(12) {
 			assert.Zero(t, fx.pull(t, n+1).ReviewFailedAt)
 		}
+		assert.NotEmpty(t, fx.history(t, askRetry).ReviewError, "no other was read since")
 		f.err = nil
 		fx.at = fx.at.Add(pastRetry)
 		fx.all(t)
-		assert.Empty(t, fx.past(t).Error)
+		assert.Empty(t, fx.past(t).ReviewError)
+	})
+	t.Run("the only one", func(t *testing.T) {
+		fx, f := newClosedFixture(t)
+		f.end(1, fx.at)
+		fx.read(t)
+		fx.history(t, 0)
+		f.err = context.DeadlineExceeded
+		sync := fx.history(t, historyPause)
+		assert.Zero(t, fx.pull(t, 1).ReviewFailedAt, "the forge answers no other call either")
+		assert.NotEmpty(t, sync.ReviewError)
+		limit, err := fx.store.PullLimit(fx.repo.UserID)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{fx.at.Unix(), fx.at.Add(syncEvery).Unix()}, []int64{limit.HistoryDownSince, limit.HistoryUntil})
+
+		f.err, f.heavy, f.heavyErr = nil, 1, context.DeadlineExceeded
+		sync = fx.history(t, syncEvery)
+		assert.NotZero(t, fx.pull(t, 1).ReviewFailedAt, "it answers another")
+		assert.Empty(t, sync.ReviewError)
+		limit, err = fx.store.PullLimit(fx.repo.UserID)
+		require.NoError(t, err)
+		assert.Zero(t, limit.HistoryDownSince)
 	})
 }
 
@@ -846,16 +880,114 @@ func TestClosedWithoutReviews(t *testing.T) {
 // TestHistoryNotConnected: when it is not known how to ask the forge, the reviews
 // that wait are read half an hour later, not on the next day.
 func TestHistoryNotConnected(t *testing.T) {
+	for name, forgeOf := range map[string]func(*model.Repo) (forge.Forge, error){
+		"an error": func(*model.Repo) (forge.Forge, error) { return nil, errDown },
+		"a bug":    func(*model.Repo) (forge.Forge, error) { panic("a bug") }, //nolint:forbidigo
+	} {
+		for of, listed := range map[string]bool{"list": false, "reviews": true} {
+			t.Run(name+", the "+of, func(t *testing.T) {
+				fx, f := newClosedFixture(t)
+				f.end(1, fx.at)
+				fx.read(t)
+				if listed {
+					fx.history(t, 0)
+					fx.after(t, 0)
+					fx.read(t)
+				}
+				works := fx.forgeOf
+				fx.forgeOf = forgeOf
+				sync := fx.history(t, 0)
+				assert.NotEmpty(t, sync.ListError)
+				assert.Equal(t, []int64{0, fx.at.Add(pastRetry).Unix()}, []int64{sync.ReadAt, sync.DueAt})
+				fx.forgeOf = works
+				fx.at = time.Unix(sync.DueAt, 0)
+				assert.Empty(t, fx.all(t).ListError)
+			})
+		}
+	}
+}
+
+// TestHistoryOfBusyOwner: with many repos of an owner whose token runs into its
+// limit each hour, the open ones are not read for long time and again, and each
+// time the list has to be read anew: the reviews are read all the same.
+//
+// It is an owner of 200 repos with a call each 11 s, a tenth of both.
+func TestHistoryOfBusyOwner(t *testing.T) {
+	const repos, call = 20, 110 * time.Second
+	fx, f := newClosedFixture(t)
+	fx.writer.changed = nil
+	f.repoID, f.pageSize = "", 100
+	fx.at = fx.at.Truncate(time.Hour)
+	for n := range int64(100) {
+		f.end(n+1, fx.at.Add(-time.Duration(n+1)*time.Hour))
+	}
+	all := []*model.Repo{fx.repo}
+	for i := range repos - 1 {
+		all = append(all, fx.addRepo(t, "n"+strconv.Itoa(i), fx.repo.UserID))
+	}
+	start := fx.at
+	next := start
+	for ; fx.at.Before(start.Add(aDay)); fx.at = fx.at.Add(call) {
+		f.closedErr, f.err = nil, nil
+		if hour := fx.at.Truncate(time.Hour); fx.at.Sub(hour) >= 40*time.Minute {
+			f.closedErr = &forge_types.RateLimitError{Reset: hour.Add(time.Hour)}
+			f.err = f.closedErr
+		} else if !fx.at.Before(next) {
+			for _, repo := range all {
+				_, err := fx.Sync(t.Context(), repo.ID)
+				require.NoError(t, err)
+			}
+			next = fx.at.Add(syncEveryMax)
+		}
+		ids, err := fx.store.PullHistoriesDue(fx.at.Unix(), nil, 1)
+		require.NoError(t, err)
+		for _, id := range ids {
+			require.NoError(t, fx.SyncHistory(t.Context(), id))
+		}
+	}
+	for _, repo := range all {
+		rows, err := fx.store.PullsHistoryUnread(&model.PullHistoryQuery{RepoID: repo.ID, AskedBy: fx.at.Unix()}, fx.at.Unix(), 100)
+		require.NoError(t, err)
+		assert.Empty(t, rows, "%s, %d pages and %d reads of reviews", repo.Name, len(f.pages), len(f.read))
+		reads, err := fx.store.PullHistorySync(repo.ID)
+		require.NoError(t, err)
+		assert.NotZero(t, reads.ReadAt, "known, though the next pass is under way")
+	}
+}
+
+// TestHistoryKnownDuringNextPass: once all that a pass told of are read they are
+// known, though the next pass began at once.
+func TestHistoryKnownDuringNextPass(t *testing.T) {
 	fx, f := newClosedFixture(t)
 	f.end(1, fx.at)
 	fx.read(t)
-	fx.history(t, 0)
-	fx.after(t, 0)
+	began := fx.history(t, 0).BeganAt
+	fx.history(t, historyPause)
+	fx.at = fx.at.Add(StaleAfter)
 	fx.read(t)
-	fx.forgeOf = func(*model.Repo) (forge.Forge, error) { return nil, errDown }
 	sync := fx.history(t, 0)
-	assert.NotEmpty(t, sync.Error)
-	assert.Equal(t, []int64{0, fx.at.Add(pastRetry).Unix()}, []int64{sync.ReadAt, sync.DueAt})
+	assert.Equal(t, []int64{fx.at.Unix(), began, began}, []int64{sync.BeganAt, sync.ListedAt, sync.ReadAt})
+	assert.Equal(t, HistoryReading, HistoryTroubleOf(fx.status(t), sync, fx.at), "but not those of the gap")
+}
+
+// TestHistoriesBehind: the metric counts the repos that are told as not all known.
+func TestHistoriesBehind(t *testing.T) {
+	fx, _ := newClosedFixture(t)
+	fx.read(t)
+	now := fx.at.Unix()
+	late := now - int64(HistoryLate/time.Second)
+	for _, resumed := range []int64{0, now - 5} {
+		sync := fx.status(t)
+		sync.ResumedAt = resumed
+		_, err := fx.store.PullSyncSave(fx.repo, sync)
+		require.NoError(t, err)
+		for _, readAt := range []int64{0, late - 1, late, late + 1, now - 6, now - 5, now} {
+			require.NoError(t, fx.store.PullHistorySyncSave(fx.repo, &model.PullHistorySync{ReadAt: readAt, DueAt: now + 1}))
+			n, _, err := fx.store.PullHistoriesBehind(now, late)
+			require.NoError(t, err)
+			assert.Equal(t, HistoryTroubleOf(sync, fx.past(t), fx.at) != "", n == 1, "read %d, resumed %d", readAt-now, resumed)
+		}
+	}
 }
 
 // TestHistoryStops: a server that stops gives the turn back, and does not tell the
@@ -867,7 +999,7 @@ func TestHistoryStops(t *testing.T) {
 	f.onPage = func(int) { stop(nil) }
 	f.closedErr = context.Canceled
 	assert.ErrorIs(t, fx.SyncHistory(ctx, fx.repo.ID), context.Canceled)
-	assert.Empty(t, fx.past(t).Error)
+	assert.Empty(t, fx.past(t).ListError)
 	limit, err := fx.store.PullLimit(fx.repo.UserID)
 	require.NoError(t, err)
 	assert.Equal(t, fx.at.Add(historyPause).Unix(), limit.HistoryUntil)

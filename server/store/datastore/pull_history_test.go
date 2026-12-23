@@ -178,7 +178,7 @@ func TestPullHistoriesDue(t *testing.T) {
 	}
 	behind := func(now int64) []int64 {
 		t.Helper()
-		n, since, err := store.PullHistoriesBehind(now)
+		n, since, err := store.PullHistoriesBehind(now, 0)
 		require.NoError(t, err)
 		return []int64{n, since}
 	}
@@ -221,7 +221,7 @@ func TestPullHistoriesDue(t *testing.T) {
 
 func TestPullHistorySync(t *testing.T) {
 	store, repo := newPullStore(t)
-	sync := model.PullHistorySync{RepoID: repo.ID, DueAt: 1, ListedAt: 2, BeganAt: 3, Page: 4, EndedAt: 5, ListRetryAt: 6, ReviewRetryAt: 7, Batch: 8, ReadAt: 9, Error: "e", ErrorAt: 10, TriedAt: 11}
+	sync := model.PullHistorySync{RepoID: repo.ID, DueAt: 1, ListedAt: 2, BeganAt: 3, Page: 4, EndedAt: 5, ListRetryAt: 6, ReviewRetryAt: 7, Batch: 8, ReadAt: 9, Passed: true, ReviewsNext: true, ListError: "e", ListErrorAt: 10, ListLoggedAt: 11, ReviewError: "f", ReviewErrorAt: 12, ReviewLoggedAt: 13}
 	kept := func() *model.PullHistorySync {
 		t.Helper()
 		kept, err := store.PullHistorySync(repo.ID)
