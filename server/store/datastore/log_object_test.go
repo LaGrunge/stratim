@@ -92,6 +92,14 @@ func TestLogObjectIsFoundOnceSealed(t *testing.T) {
 	assert.Equal(t, model.LogObjectDead, env.logState(late))
 	assert.Equal(t, second.ID, env.logOf(1).ID)
 	require.False(t, env.seal(first, 100), "a dead one stays so")
+	same := env.logObject("logs/same", 1)
+	require.False(t, env.seal(same, 12), "it has nothing that is new")
+	tail := env.logObject("logs/tail", 1)
+	tail.LastLine, tail.LineCount = 20, 8
+	sealed, err := env.LogObjectSeal(t.Context(), tail)
+	require.NoError(t, err)
+	require.False(t, sealed, "it does not have all the lines there were")
+	assert.Equal(t, second.ID, env.logOf(1).ID)
 
 	other := env.logObject("logs/d", 2)
 	require.True(t, env.seal(other, 0))
@@ -184,7 +192,7 @@ func TestLogObjectsSealedAtOnce(t *testing.T) {
 				if err := server.LogObjectCreate(t.Context(), o); err != nil {
 					return err
 				}
-				o.LastLine = round*10 + i
+				o.LastLine, o.LineCount = round*10+i, round*10+i+1
 				_, err := server.LogObjectSeal(t.Context(), o)
 				return err
 			})

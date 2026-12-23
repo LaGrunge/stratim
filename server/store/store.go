@@ -802,7 +802,7 @@ type LogObjectStore interface {
 	// LogObjectSeal tells that a pending object is written: the log is read
 	// from it from now on, and the one it was read from before is dead. It gives
 	// false, and the object is dead, if the log was deleted meanwhile, or the one
-	// before has later lines.
+	// before has as late lines, or as many.
 	LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error)
 	// LogObjectFind gives the sealed object of a log, nil if it has none; its
 	// Catalog only if asked for.

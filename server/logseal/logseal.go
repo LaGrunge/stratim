@@ -71,7 +71,7 @@ const (
 // The outcomes the metric counts.
 const (
 	outcomeSealed     = "sealed"
-	outcomeDropped    = "dropped"    // the log was deleted meanwhile, or sealed with later lines
+	outcomeDropped    = "dropped"    // the log was deleted meanwhile
 	outcomeRetry      = "retry"      // failed, tried again
 	outcomeUnreadable = "unreadable" // stays: it cannot be read, or not be an object
 	outcomeMismatch   = "mismatch"   // stays: its objects read back wrong
@@ -278,7 +278,12 @@ func (s *Sealer) seal(ctx context.Context, step *model.Step, failed bool) (strin
 	}
 	outcome := ""
 	if object == nil || object.LastLine < last {
-		if object, err = s.write(ctx, step, failed); err != nil {
+		if err := s.write(ctx, step, failed); err != nil {
+			return "", err
+		}
+		// not the one written, but the one the log is read from: another run may
+		// have sealed it with later lines meanwhile, or somebody deleted it
+		if object, err = s.store.LogObjectFind(ctx, step.ID, step.Attempt, false); err != nil {
 			return "", err
 		}
 		if object == nil {
@@ -304,20 +309,20 @@ func (s *Sealer) seal(ctx context.Context, step *model.Step, failed bool) (strin
 	return outcomeUnerased, nil
 }
 
-// write writes the object of the log and has the log read from it; nil if the
-// log is gone, or has an object with later lines. An object whose write failed
-// is left to the sweep.
-func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool) (*model.LogObject, error) {
+// write writes the object of the log and has the log read from it, unless the
+// log is gone or an object has as much. One whose write failed is left to the
+// sweep.
+func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool) error {
 	pipeline, err := s.store.GetPipeline(step.PipelineID)
 	if errors.Is(err, types.ErrRecordNotExist) {
-		return nil, nil //nolint:nilnil // see above
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	storeID, err := blob.ID(ctx, s.blobs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	object := &model.LogObject{
 		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
@@ -325,28 +330,28 @@ func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool) (*mod
 	}
 	err = s.store.LogObjectCreate(ctx, object)
 	if errors.Is(err, types.ErrRecordNotExist) || errors.Is(err, types.ErrLogDeleted) {
-		return nil, nil //nolint:nilnil // see above
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sum, err := Seal(ctx, s.blobs, object.Key, func(ctx context.Context, fn func(*model.LogEntry) error) error {
 		return s.logs.LogStream(ctx, step, fn)
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if sum.Lines == 0 {
-		return nil, nil //nolint:nilnil // deleted meanwhile
+		return nil // deleted meanwhile
 	}
 	object.Week, object.Failed = model.LogWeek(s.opts.Now()), failed
 	object.Size, object.RawSize, object.Catalog = sum.Size, sum.Text, sum.Catalog
 	object.LineCount, object.LastLine, object.LastTime = sum.Lines, sum.LastLine, sum.LastTime
 	sealed, err := s.store.LogObjectSeal(ctx, object)
 	if err != nil || !sealed {
-		return nil, err
+		return err
 	}
 	s.bytes.WithLabelValues("text").Add(float64(sum.Text))
 	s.bytes.WithLabelValues("objects").Add(float64(sum.Size))
-	return object, nil
+	return nil
 }

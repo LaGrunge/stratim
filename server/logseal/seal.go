@@ -30,6 +30,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
+// ErrChanged is a log with lines missing in its middle that were there, or that
+// others were missing of, when it was read again.
+var ErrChanged = errors.New("the log does not read twice as the same")
+
 // ErrMismatch is an object that is not, read back, the log written into it.
 var ErrMismatch = errors.New("the object does not read as the log written")
 
@@ -55,6 +59,22 @@ func Seal(ctx context.Context, store blob.Store, key string, stream Stream) (Sea
 	sum, wrote, err := write(ctx, store, key, stream)
 	if err != nil {
 		return Sealed{}, err
+	}
+	if sum.Lines != sum.LastLine+1 {
+		// lines an agent lost, as it tells in the next one: made sure of, as they
+		// are lost for good once the log is erased
+		again := newDigest()
+		if err := stream(ctx, func(entry *model.LogEntry) error {
+			if entry.Line <= sum.LastLine { // not those that came since
+				again.add(entry)
+			}
+			return nil
+		}); err != nil {
+			return Sealed{}, fmt.Errorf("read the log again: %w", err)
+		}
+		if again.sum() != wrote.sum() {
+			return Sealed{}, ErrChanged
+		}
 	}
 	r, err := logchunk.Open(ctx, logchunk.FromBlob(store, key), sum.Size)
 	if err != nil {

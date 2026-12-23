@@ -73,7 +73,7 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
 		sealed = false
 		var rows []*model.LogObject
-		if err := sess.Cols("id", "state", "last_line").Where("step_id = ? AND attempt = ? AND state <> ?",
+		if err := sess.Cols("id", "state", "last_line", "line_count").Where("step_id = ? AND attempt = ? AND state <> ?",
 			object.StepID, object.Attempt, model.LogObjectDead).Asc("id").Find(&rows); err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 			return nil
 		}
 		before := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.State == model.LogObjectSealed })
-		if step == nil || step.LogDeleted || before >= 0 && rows[before].LastLine > object.LastLine {
+		if step == nil || step.LogDeleted || before >= 0 && !more(object, rows[before]) {
 			return logObjectsDie(sess, "id = ?", object.ID)
 		}
 		if before >= 0 {
@@ -101,6 +101,13 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 		return err
 	})
 	return sealed && err == nil, err
+}
+
+// more tells that the object has lines the one before does not, and, as far as
+// their number tells, all that it has: what is not in the object that is sealed
+// is lost once the log is erased where it was.
+func more(object, before *model.LogObject) bool {
+	return object.LastLine > before.LastLine && object.LineCount > before.LineCount
 }
 
 func (s storage) LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error) {

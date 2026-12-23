@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -286,6 +287,64 @@ func TestLinesWhileSealed(t *testing.T) {
 	}
 }
 
+// Two runs seal the log at once: the slower one has read it before the lines
+// that the faster one sealed came, or has read the same ones.
+func TestSealedTwiceAtOnce(t *testing.T) {
+	for _, late := range []int{0, 5} {
+		for _, kind := range []string{"file", "database"} {
+			t.Run(fmt.Sprint(kind, " late ", late), func(t *testing.T) {
+				e := newEnv(t, kind)
+				e.add(0, 3000)
+				var faster *model.LogObject
+				e.db.sealing = func() {
+					e.db.sealing = nil
+					e.add(3000, late)
+					require.NoError(t, e.run(0))
+					faster = e.object()
+					e.add(3000+late, 7)
+				}
+				err := e.run(0)
+				require.True(t, jobs.IsNotYet(err), "%v", err)
+				assert.Equal(t, faster, e.object())
+				want := text(lines(e.step, 0, 3007+late))
+				assert.Equal(t, want, e.text(e.logs))
+				require.NoError(t, e.run(0))
+				assert.Equal(t, want, e.text(e.logs))
+				assert.Equal(t, 3007+late, e.object().LineCount)
+				assert.Empty(t, e.text(e.inner))
+			})
+		}
+	}
+}
+
+// Lines an agent lost are missing in the log: it is sealed as it is, but only
+// if it reads so twice.
+func TestLinesMissing(t *testing.T) {
+	e := newEnv(t, "file")
+	e.add(0, 10)
+	e.add(15, 10)
+	want := e.text(e.logs)
+	require.NoError(t, e.run(0))
+	assert.Equal(t, 20, e.object().LineCount)
+	assert.Empty(t, e.text(e.inner))
+	assert.Equal(t, want, e.text(e.logs))
+
+	reads := 0
+	_, err := Seal(t.Context(), e.blobs, "logs/x", func(_ context.Context, fn func(*model.LogEntry) error) error {
+		reads++
+		for _, entry := range lines(e.step, 0, 20) {
+			if reads == 1 && entry.Line == 9 {
+				continue
+			}
+			if err := fn(entry); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	require.ErrorIs(t, err, ErrChanged)
+}
+
 func TestDeletedWhileSealed(t *testing.T) {
 	e := newEnv(t, "file")
 	e.add(0, 100)
@@ -463,42 +522,64 @@ func TestQueued(t *testing.T) {
 	assert.Empty(t, q)
 }
 
-// A log is read while it is sealed, erased and logged to.
+// A log is read while it is logged to and sealed by two at once. Whoever reads
+// it has all lines there were when they began, and none is missing between.
 func TestReadWhileSealed(t *testing.T) {
-	e := newEnv(t, "file")
-	e.add(0, 2000)
-	var wg sync.WaitGroup
-	done := make(chan struct{})
-	for range 2 {
-		wg.Go(func() {
-			for {
-				select {
-				case <-done:
-					return
-				default:
-				}
-				next := 0
-				err := e.logs.LogStream(t.Context(), e.step, func(entry *model.LogEntry) error {
+	for _, kind := range []string{"file", "database"} {
+		t.Run(kind, func(t *testing.T) {
+			e := newEnv(t, kind)
+			const first, rounds = 2500, 60
+			e.add(0, first)
+			var kept atomic.Int64
+			kept.Store(first)
+			done := make(chan struct{})
+			var wg sync.WaitGroup
+			until := func(fn func() bool) {
+				wg.Go(func() {
+					for {
+						select {
+						case <-done:
+							return
+						default:
+							if !fn() {
+								return
+							}
+						}
+					}
+				})
+			}
+			read := func(from int) bool {
+				atLeast := int(kept.Load())
+				next := from
+				err := e.logs.LogStreamFrom(t.Context(), e.step, from, func(entry *model.LogEntry) error {
 					if entry.Line != next {
 						return fmt.Errorf("line %d, not %d", entry.Line, next)
 					}
 					next++
 					return nil
 				})
-				if !assert.NoError(t, err) || !assert.GreaterOrEqual(t, next, 2000) {
-					return
-				}
+				return assert.NoError(t, err) && assert.GreaterOrEqual(t, next, atLeast)
 			}
+			until(func() bool { return read(0) })
+			until(func() bool { return read(first - 100) })
+			for range 2 {
+				until(func() bool {
+					err := e.run(0)
+					return err == nil || assert.True(t, jobs.IsNotYet(err), "%v", err)
+				})
+			}
+			for i := range rounds {
+				e.add(first+i*10, 10)
+				kept.Store(int64(first + i*10 + 10))
+				time.Sleep(time.Millisecond)
+			}
+			close(done)
+			wg.Wait()
+			require.NoError(t, e.run(0))
+			assert.Equal(t, text(lines(e.step, 0, first+rounds*10)), e.text(e.logs))
+			assert.Empty(t, e.text(e.inner))
 		})
 	}
-	for i := range 20 {
-		if err := e.run(0); err != nil {
-			assert.True(t, jobs.IsNotYet(err), "%v", err)
-		}
-		e.add(2000+i*10, 10)
-	}
-	close(done)
-	wg.Wait()
 }
 
 const (
