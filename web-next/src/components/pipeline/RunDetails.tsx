@@ -37,6 +37,28 @@ const TRIGGER_WORD: Record<string, string> = {
   manual: 'Manual',
 };
 
+/** Why more ran than the changed files of the push ask for. */
+function pathScope(s: NonNullable<PipelineSummary['path_scope']>, branch = 'the default branch'): string {
+  switch (s.everything) {
+    case undefined: {
+      const since = s.since ?? [];
+      const told = since.slice(0, 5).map((n) => '#' + n);
+      const more = since.length - told.length;
+      if (more > 0) told.push(`${more} more`);
+      if (s.unrun) told.push(`${s.unrun} without a pipeline`);
+      return `also count the files of ${told.join(', ')}: no push to ${branch} passed since`;
+    }
+    case 'none_passed':
+      return `all match: no push to ${branch} that counted all changes before it passed yet`;
+    case 'too_many_pipelines':
+      return `all match: no push to ${branch} passed in the last 50 pipelines`;
+    case 'too_many_files':
+      return `all match: over 5000 files changed since a push to ${branch} passed`;
+    default:
+      return `all match: not all pushes to ${branch} since one passed, or their files, are known`;
+  }
+}
+
 /** What the API tells of the run: rows without data are left out. */
 export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   const c = countSteps(p);
@@ -76,6 +98,7 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
       ? `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
       : `${trigger}${p.branch ? ` on ${p.branch}` : ''}`,
   ]);
+  if (p.path_scope) rows.push(['Path filters', pathScope(p.path_scope, p.branch)]);
   rows.push([
     'Steps',
     [

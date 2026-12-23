@@ -80,3 +80,5 @@ After this timeout a pipeline has to finish or will be treated as timed out. A w
 ## Cancel previous pipelines
 
 By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one.
+
+`push` stands for the branches other than the default one: a push to the default branch cancels nothing, so that each of its commits has a result. To have it cancel the previous pipelines there too, tick that below the events (`cancel_previous_default_branch` in the API). It saves agents, but pushes that come faster than a pipeline takes then cancel one another, and the branch may have no pipeline that ended for as long.

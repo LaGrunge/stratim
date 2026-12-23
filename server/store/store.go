@@ -91,6 +91,23 @@ type Store interface {
 	PipelineCheckoutBaseline(p *model.Pipeline) (*model.Pipeline, error)
 	// PipelineCheckoutUpdate stores the checkout of p only.
 	PipelineCheckoutUpdate(p *model.Pipeline) error
+	// PipelinePathScopeUpdate stores the path scope of p only.
+	PipelinePathScopeUpdate(p *model.Pipeline) error
+	// PushesBefore gets the pipelines of pushes to the default branch of the
+	// repo made before the pipeline p of it, the newest first: only what
+	// model.ScopePaths reads of them.
+	PushesBefore(repo *model.Repo, p *model.Pipeline, limit int) ([]*model.Pipeline, error)
+	// PushesChanges gets the changed files and the messages of the pipelines of
+	// a repo with the numbers, the oldest first.
+	PushesChanges(repoID int64, numbers ...int64) ([]*model.Pipeline, error)
+	// UnrunPushCreate keeps a push without a pipeline, and the
+	// model.MaxUnrunPushes newest of its repo.
+	UnrunPushCreate(*model.UnrunPush) error
+	// UnrunPushes gets those of the default branch of the repo, without their
+	// files and messages.
+	UnrunPushes(*model.Repo) ([]*model.UnrunPush, error)
+	// UnrunPushesByID gets those with the ids, whole, the oldest first.
+	UnrunPushesByID(ids ...int64) ([]*model.UnrunPush, error)
 	// GetPipelineList gets a list of pipelines for the repository
 	GetPipelineList(*model.Repo, *model.ListOptionsWithAll, *model.PipelineFilter) ([]*model.Pipeline, error)
 	// PipelineFind finds the pipelines of a repo a query selects, newest

@@ -91,6 +91,7 @@ func TestParseHook(t *testing.T) {
 		assert.NotNil(t, r)
 		assert.NotNil(t, b)
 		assert.Equal(t, model.EventPush, b.Event)
+		assert.Equal(t, "2f780193b136b72bfea4eeb640786a8c4450c7a2", b.Before)
 		sort.Strings(b.ChangedFiles)
 	})
 
@@ -104,6 +105,7 @@ func TestParseHook(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, "f7220f1f753260bf6f1c533357c70213e9fd4abe", cc)
 		assert.Empty(t, pc, "forced push must not expose the unreachable before commit")
+		assert.Len(t, b.Before, 40, "but what was replaced is told")
 		assert.Nil(t, p)
 		assert.NotNil(t, r)
 		assert.NotNil(t, b)

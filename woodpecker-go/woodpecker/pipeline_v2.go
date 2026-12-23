@@ -90,6 +90,22 @@ type PipelineView struct {
 	// Checkout are the other repositories the workflows check out, at the
 	// revisions the server resolved when the pipeline was created.
 	Checkout []CheckoutView `json:"checkout,omitempty"`
+	// PathScope is what the path filters of a push to the default branch
+	// counted beside its own changed files, if anything.
+	PathScope *PathScopeView `json:"path_scope,omitempty"`
+}
+
+// PathScopeView tells why the path filters of a pipeline matched more than the
+// changed files of its push.
+type PathScopeView struct {
+	// Since are the numbers of the pipelines of the earlier pushes whose
+	// changed files counted, the oldest first.
+	Since []int64 `json:"since,omitempty"`
+	// Unrun is how many pushes without a pipeline counted too.
+	Unrun int `json:"unrun,omitempty"`
+	// Everything is set when the filters matched whatever changed: none_passed,
+	// too_many_pipelines, too_many_files or files_unknown; more may come.
+	Everything string `json:"everything,omitempty"`
 }
 
 // CheckoutView is a repository a pipeline checks out beside its own, at

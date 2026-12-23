@@ -71,6 +71,17 @@ describe('StatsView', () => {
     expect(text(h)).toContain('everything else');
   });
 
+  it('the dearest pull requests follow Superseded, and say what they come to', () => {
+    const card = (h: string) => text(h.slice(h.indexOf('Most expensive pull requests')));
+    expect(card(html())).toMatch(/\d+h across \d+/);
+    const times = [...card(html({ mode: 'superseded' })).matchAll(/([\d.]+)([hm])#\d+[^#]*?runs?of \d/g)].map(
+      ([, n, unit]) => Number(n) * (unit === 'h' ? 60 : 1),
+    );
+    expect(times.length).toBeGreaterThan(3);
+    expect(times).toEqual(times.toSorted((a, b) => b - a));
+    expect(card(html({ mode: 'superseded' }, 'empty'))).not.toContain('across');
+  });
+
   it('a row that is not there opens nothing', () => {
     const h = html({ open: '9/none' });
     expect(h).not.toContain('data-testid="steps"');

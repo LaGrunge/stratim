@@ -150,6 +150,12 @@
           v-model="repoSettings.cancel_previous_pipeline_events"
           :options="cancelPreviousPipelineEventsOptions"
         />
+        <Checkbox
+          v-model="repoSettings.cancel_previous_default_branch"
+          :disabled="!repoSettings.cancel_previous_pipeline_events.includes(WebhookEvents.Push)"
+          :label="$t('repo.settings.general.cancel_prev.default_branch', { branch: repo.default_branch })"
+          :description="$t('repo.settings.general.cancel_prev.default_branch_desc')"
+        />
         <template #description>
           {{ $t('repo.settings.general.cancel_prev.desc') }}
         </template>
@@ -215,6 +221,7 @@ function loadRepoSettings() {
     allow_pr: repo.value.allow_pr,
     allow_deploy: repo.value.allow_deploy,
     cancel_previous_pipeline_events: repo.value.cancel_previous_pipeline_events || [],
+    cancel_previous_default_branch: repo.value.cancel_previous_default_branch,
     netrc_trusted: repo.value.netrc_trusted || [],
   };
 }
