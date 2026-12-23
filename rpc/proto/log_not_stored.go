@@ -14,6 +14,8 @@
 
 package proto
 
+// cspell:words errdetails
+
 import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
