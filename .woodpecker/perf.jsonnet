@@ -16,6 +16,7 @@
 // within the pull request's gate fails the night, naming the measure and
 // the base. The server's gates have one run a side and budgets only: they
 // stay absolute at night.
+// cspell:words GOMODCACHE
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 

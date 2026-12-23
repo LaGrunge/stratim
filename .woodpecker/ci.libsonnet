@@ -1,5 +1,6 @@
 // What Stratim's own workflows share. The first part is helpers any project
 // could keep; the second is this project's data.
+// cspell:words GOPROXY
 local s = import 'stratim.libsonnet';
 local secrets = import 'secrets.libsonnet';
 

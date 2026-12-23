@@ -129,7 +129,7 @@ func moduleProxy(t *testing.T, cuts int64) (url string, downloads *atomic.Int64)
 			w.Header().Set("Content-Length", strconv.Itoa(archive.Len()))
 			if downloads.Add(1) <= cuts {
 				_, _ = w.Write(archive.Bytes()[:archive.Len()/2])
-				panic(http.ErrAbortHandler) // closes the connection
+				panic(http.ErrAbortHandler) //nolint:forbidigo // how a handler cuts its connection
 			}
 			_, _ = w.Write(archive.Bytes())
 		default:
