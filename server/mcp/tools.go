@@ -1042,7 +1042,7 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 var restartTool = &Tool{
 	Name:        "ci_restart",
 	Title:       "Restart a pipeline",
-	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. Only when the user asks, or for an infrastructure failure.",
+	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. If another fails later, ask again: only it runs. Only when the user asks, or for an infrastructure failure.",
 	Props: []Prop{
 		propPipeline,
 		{Name: "failed_only", Type: "boolean", Desc: "only failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
@@ -1082,6 +1082,9 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		o.linef("%s pipeline %d as pipeline %d #%d", what, a.Pipeline, sum.ID, sum.Number)
 	}
 	o.linef("%s · %s", sum.Status, sum.URL)
+	for _, line := range restartLines(sum) {
+		o.linef("%s", line)
+	}
 	o.linef("next: ci_wait pipeline=%d", sum.ID)
 	return o.text(), nil
 }

@@ -221,34 +221,134 @@ func TestRestartEndsWhenTakenOverIsGone(t *testing.T) {
 	assert.Equal(t, model.StatusKilled, got.ReusedWorkflows[0].State)
 }
 
-// The chain of restarts of a workflow is followed: #2 restarted flaky and
-// ended, #3 restarted it from #2 and runs.
-func TestRestartedByChain(t *testing.T) {
+// What a restart is made out of, by how the restart before stands.
+func TestFindRestartSource(t *testing.T) {
+	find := func(p *sharedPipelines, of *model.Pipeline) *restartSource {
+		t.Helper()
+		source, err := findRestartSource(p.store, p.repo, p.get(t, of))
+		require.NoError(t, err)
+		return source
+	}
+	flaky := func(p *sharedPipelines) *model.Workflow {
+		t.Helper()
+		workflows, err := p.store.WorkflowList(p.original)
+		require.NoError(t, err)
+		return workflows[0]
+	}
+	supersede := func(p *sharedPipelines, w *model.Workflow, by int64) {
+		t.Helper()
+		won, err := p.store.WorkflowsSupersede(map[int64]int64{w.ID: w.SupersededBy}, by)
+		require.NoError(t, err)
+		require.True(t, won)
+	}
+
+	for _, tt := range []struct {
+		name     string
+		status   model.StatusValue
+		canceled bool
+		restart  bool // of the restart, else of the pipeline
+	}{
+		{"not started", model.StatusPending, false, true},
+		{"running", model.StatusRunning, false, true},
+		{"failed", model.StatusFailure, false, true},
+		{"failed with an error", model.StatusError, false, true},
+		{"a workflow of it was killed", model.StatusKilled, false, true},
+		{"canceled", model.StatusKilled, true, false},
+		{"canceled before it started", model.StatusCanceled, true, false},
+		{"passed", model.StatusSuccess, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newSharedPipelines(t)
+			assert.Equal(t, p.original.ID, find(p, p.original).pipeline.ID, "not restarted")
+			supersede(p, flaky(p), p.restarted.Number)
+			restarted := p.get(t, p.restarted)
+			restarted.Status = tt.status
+			if tt.canceled {
+				restarted.CancelInfo = &model.CancelInfo{}
+			}
+			require.NoError(t, p.store.UpdatePipeline(restarted))
+
+			source := find(p, p.original)
+			items := []*builder.Item{item("flaky", nil)}
+			if tt.restart {
+				assert.Equal(t, p.restarted.ID, source.pipeline.ID)
+				assert.Equal(t, map[int64]int64{p.rerun.ID: 0}, rerunRows(source.workflows, source.laterRuns, items))
+				return
+			}
+			assert.Equal(t, p.original.ID, source.pipeline.ID)
+			assert.Equal(t, map[int64]int64{flaky(p).ID: p.restarted.Number, p.rerun.ID: 0}, rerunRows(source.workflows, source.laterRuns, items),
+				"a new restart supersedes the run in the restart too")
+		})
+	}
+
+	t.Run("the newest", func(t *testing.T) {
+		p := newSharedPipelines(t)
+		supersede(p, flaky(p), p.restarted.Number)
+		next := &model.Pipeline{Status: model.StatusRunning, RepoID: p.repo.ID}
+		require.NoError(t, p.store.CreatePipeline(next))
+		supersede(p, p.rerun, next.Number)
+		assert.Equal(t, next.ID, find(p, p.original).pipeline.ID)
+		assert.Equal(t, next.ID, find(p, p.restarted).pipeline.ID)
+
+		// canceled: the one before it
+		next.Status, next.CancelInfo = model.StatusKilled, &model.CancelInfo{}
+		require.NoError(t, p.store.UpdatePipeline(next))
+		assert.Equal(t, p.restarted.ID, find(p, p.original).pipeline.ID)
+	})
+
+	t.Run("deleted", func(t *testing.T) {
+		p := newSharedPipelines(t)
+		supersede(p, flaky(p), 999)
+		assert.Equal(t, p.original.ID, find(p, p.original).pipeline.ID)
+	})
+}
+
+// A restart is claimed with the pipeline it is made out of, whichever of the
+// two is asked for, and both are let go.
+func TestClaimRestartSource(t *testing.T) {
 	p := newSharedPipelines(t)
-	flaky := []ranWorkflow{{ID: 1, Name: "flaky", SupersededBy: p.restarted.Number}}
-	by, _, err := restartedBy(p.store, p.repo, flaky)
+	workflows, err := p.store.WorkflowList(p.original)
 	require.NoError(t, err)
-	assert.Equal(t, p.restarted.Number, by)
-
-	ended := p.get(t, p.restarted)
-	ended.Status = model.StatusFailure
-	_, err = p.store.PipelineFinish(ended)
-	require.NoError(t, err)
-	by, later, err := restartedBy(p.store, p.repo, append(flaky, ranWorkflow{ID: 3, Name: "gone", SupersededBy: 999}))
-	require.NoError(t, err)
-	assert.Zero(t, by, "ended, and one deleted")
-	items := []*builder.Item{item("flaky", nil)}
-	assert.Equal(t, map[int64]int64{1: p.restarted.Number, p.rerun.ID: 0}, rerunRows(flaky, later, items),
-		"a new restart supersedes the run in the restart too")
-
-	next := &model.Pipeline{RepoID: p.repo.ID, Status: model.StatusRunning}
-	require.NoError(t, p.store.CreatePipeline(next))
-	won, err := p.store.WorkflowsSupersede(map[int64]int64{p.rerun.ID: 0}, next.Number)
+	won, err := p.store.WorkflowsSupersede(map[int64]int64{workflows[0].ID: 0}, p.restarted.Number)
 	require.NoError(t, err)
 	require.True(t, won)
-	by, _, err = restartedBy(p.store, p.repo, flaky)
+	original, restarted := p.get(t, p.original), p.get(t, p.restarted)
+
+	for _, of := range []*model.Pipeline{original, restarted} {
+		source, release, err := claimRestartSource(p.store, p.repo, of)
+		require.NoError(t, err)
+		assert.Equal(t, restarted.ID, source.pipeline.ID)
+		for _, other := range []*model.Pipeline{original, restarted} {
+			_, _, err = claimRestartSource(p.store, p.repo, other)
+			require.ErrorIs(t, err, &ErrConflict{})
+		}
+		release()
+	}
+	_, release, err := claimRestartSource(p.store, p.repo, original)
+	require.NoError(t, err, "a refused one holds nothing")
+	release()
+}
+
+// The failed workflows tell a restart asked again from one of a workflow that
+// failed since.
+func TestFailedWorkflows(t *testing.T) {
+	p := newSharedPipelines(t)
+	failed := func(of *model.Pipeline) []int64 {
+		t.Helper()
+		ids, err := FailedWorkflows(p.store, p.get(t, of))
+		require.NoError(t, err)
+		return ids
+	}
+	before := failed(p.original)
+	require.Len(t, before, 1)
+	assert.Empty(t, failed(p.restarted))
+	won, err := p.store.WorkflowsSupersede(map[int64]int64{before[0]: 0}, p.restarted.Number)
 	require.NoError(t, err)
-	assert.Equal(t, next.Number, by)
+	require.True(t, won)
+	assert.Equal(t, before, failed(p.original), "restarted")
+	p.end(t, WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}, p.original, p.slow, model.StatusFailure, 20)
+	assert.Equal(t, append(before, p.slow.ID), failed(p.original))
+	assert.Equal(t, []int64{p.slow.ID}, failed(p.restarted), "taken over")
 }
 
 // A restart being set up, what it took over written and its workflows not yet,

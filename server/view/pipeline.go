@@ -218,6 +218,9 @@ type ReusedView struct {
 	// with it, as one it depends on still ran elsewhere: another restart of
 	// the failed workflows, once the pipeline ended, runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
+	// SupersededBy is the number of the pipeline that restarted it, once it
+	// did not pass and one did.
+	SupersededBy int64 `json:"superseded_by,omitempty"`
 } //	@name	ReusedView
 
 // AgentView is the agent of a workflow.
@@ -319,6 +322,9 @@ type pipelineInputs struct {
 	// agents are the names of the agents of its workflows, by id: none for a
 	// user not to be told them.
 	agents map[int64]string
+	// restarted are the numbers of the pipelines that restarted the workflows
+	// it took over, by the id of the workflow: see restartedOf.
+	restarted map[int64]int64
 }
 
 // newPipelineView is the view of a pipeline with its workflows and their
@@ -424,7 +430,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		}
 		sum.Reused = append(sum.Reused, ReusedView{
 			WorkflowID: r.WorkflowID, Name: r.Name, PipelineNumber: r.PipelineNumber,
-			Status: string(r.State), AwaitsRerun: r.AwaitsRerun,
+			Status: string(r.State), AwaitsRerun: r.AwaitsRerun, SupersededBy: in.restarted[r.WorkflowID],
 		})
 	}
 	return sum

@@ -795,6 +795,7 @@ export interface ReusedView {
   name?: string;
   pipeline_number?: number;
   status?: string;
+  superseded_by?: number;
   workflow_id?: number;
 }
 

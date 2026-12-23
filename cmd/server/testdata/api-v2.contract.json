@@ -4402,6 +4402,9 @@
         "status": {
           "type": "string"
         },
+        "superseded_by": {
+          "type": "integer"
+        },
         "workflow_id": {
           "type": "integer"
         }

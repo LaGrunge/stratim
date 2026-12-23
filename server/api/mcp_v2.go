@@ -16,10 +16,12 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +32,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -294,8 +298,19 @@ func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, rea
 		audit += ": " + reason
 	}
 	session.SetBotAuditReason(b.c, audit)
-	// a client that sends a restart again gets the pipeline the first made
-	key := fmt.Sprintf("mcp-restart/%d/%t", id, failedOnly)
+	// a client that sends a restart again gets the pipeline the first made,
+	// unless another workflow failed since: that one is not restarted yet
+	key := func(pl *model.Pipeline) (string, error) {
+		if !failedOnly {
+			return fmt.Sprintf("mcp-restart/%d/all", id), nil
+		}
+		failed, err := pipeline.FailedWorkflows(store.FromContext(b.c), pl)
+		if err != nil {
+			return "", err
+		}
+		slices.Sort(failed)
+		return fmt.Sprintf("mcp-restart/%d/%x", id, sha256.Sum256(fmt.Append(nil, failed))), nil
+	}
 	//nolint:contextcheck // the restart is of the request, as over API v2
 	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key, dedup)
 }

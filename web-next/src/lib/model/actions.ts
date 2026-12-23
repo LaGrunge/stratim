@@ -32,8 +32,8 @@ export function canCancel(status: Status): boolean {
  * The restart a pipeline offers: of the failed workflows when something
  * failed or was killed, else of all. One that did not run (no workflow) has
  * nothing failed to restart: all of it runs. Before it has ended, only one
- * that runs and has a workflow that failed offers it: that one restarts at
- * once, the others run on.
+ * that has a workflow that failed offers it: that one restarts at once, the
+ * others run on. One not started yet may have taken over one that failed.
  */
 export function restartOffer(
   status: Status,
@@ -41,7 +41,7 @@ export function restartOffer(
   workflows = 1,
   failedWorkflows = 0,
 ): 'failed' | 'all' | undefined {
-  if (status === 'running' && failedWorkflows > 0) return 'failed';
+  if ((status === 'running' || status === 'pending') && failedWorkflows > 0) return 'failed';
   if (canCancel(status) || status === 'created') return undefined;
   if (workflows === 0) return 'all';
   const k = kindOf(status);
@@ -51,13 +51,13 @@ export function restartOffer(
 /**
  * How many workflows failed, its own or taken over, and can restart while the
  * pipeline runs: none of a deployment, whose status on the forge is one for
- * all of them, and none of a pipeline restarted already: the restart took its
- * other workflows over, and offers to restart the ones that fail.
+ * all of them, and none restarted already.
  */
 export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows' | 'reused'>): number {
-  if (p.trigger === 'deployment' || p.workflows.some((w) => w.superseded_by)) return 0;
+  if (p.trigger === 'deployment') return 0;
   // as the server counts them: model.StatusValue.IsFailure
-  const failed = (w: { status: string }) => ['failure', 'error', 'timeout', 'killed'].includes(w.status);
+  const failed = (w: { status: string; superseded_by?: number }) =>
+    !w.superseded_by && ['failure', 'error', 'timeout', 'killed'].includes(w.status);
   return p.workflows.filter(failed).length + (p.reused ?? []).filter((r) => !r.awaits_rerun && failed(r)).length;
 }
 

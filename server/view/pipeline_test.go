@@ -292,3 +292,39 @@ func TestCausesOf(t *testing.T) {
 
 	assert.Nil(t, causesOf(&causeReader{err: errors.New("database is down")}, trees, []int64{1}), "told without them")
 }
+
+// workflowRows are the workflows WorkflowsByID gives.
+type workflowRows struct {
+	rows  map[int64]*model.Workflow
+	err   error
+	asked []int64
+}
+
+func (r *workflowRows) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
+	r.asked = append(r.asked, ids...)
+	return r.rows, r.err
+}
+
+// TestReusedRestarted: a workflow taken over that did not pass tells which
+// pipeline restarted it; for the others nothing is read.
+func TestReusedRestarted(t *testing.T) {
+	p := &model.Pipeline{ReusedWorkflows: []*model.ReusedWorkflow{
+		{WorkflowID: 1, Name: "passed", State: model.StatusSuccess},
+		{WorkflowID: 2, Name: "runs", State: model.StatusRunning},
+		{Name: "new", State: model.StatusSkipped, AwaitsRerun: true},
+	}}
+	r := &workflowRows{rows: map[int64]*model.Workflow{3: {ID: 3, SupersededBy: 14}}}
+	assert.Empty(t, restartedOf(r, p))
+	assert.Empty(t, r.asked)
+
+	p.ReusedWorkflows = append(p.ReusedWorkflows, &model.ReusedWorkflow{WorkflowID: 3, Name: "failed", State: model.StatusFailure})
+	restarted := restartedOf(r, p)
+	assert.Equal(t, []int64{3}, r.asked)
+	sum := newSummary(&model.Repo{}, p, pipelineInputs{restarted: restarted}, 0)
+	require.Len(t, sum.Reused, 4)
+	assert.Zero(t, sum.Reused[2].SupersededBy)
+	assert.Equal(t, int64(14), sum.Reused[3].SupersededBy)
+
+	r.err = errors.New("the store is away")
+	assert.Empty(t, restartedOf(r, p), "told without them")
+}

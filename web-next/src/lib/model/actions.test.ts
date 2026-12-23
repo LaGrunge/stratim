@@ -51,22 +51,25 @@ describe('header actions', () => {
     // restarted already, and a deployment, which the server refuses
     expect(count('push', wf('failure', 13), wf('running'))).toBe(0);
     expect(count('deployment', wf('failure'), wf('running'))).toBe(0);
-    // what fails after the restart is restarted from the restart, which took it over
-    expect(count('push', wf('failure', 13), wf('failure'), wf('running'))).toBe(0);
-    const reused = (status: string, awaits_rerun?: boolean) => ({
+    // one failed since the restart: it joins it
+    expect(count('push', wf('failure', 13), wf('failure'), wf('running'))).toBe(1);
+    const reused = (status: string, awaits_rerun?: boolean, superseded_by?: number) => ({
       name: 's',
       pipeline_number: 12,
       status,
       awaits_rerun,
+      superseded_by,
     });
     const taken = (...r: ReturnType<typeof reused>[]) =>
       restartableWorkflows({ trigger: 'push', workflows: [wf('running')], reused: r });
     expect(taken(reused('failure'))).toBe(1);
     expect(taken(reused('killed'))).toBe(1);
     expect(taken(reused('running'), reused('failure', true))).toBe(0);
+    expect(taken(reused('failure', undefined, 14))).toBe(0);
     expect(restartOffer('running', 1, 2, 1)).toBe('failed');
     expect(restartOffer('running', 1, 2, 0)).toBeUndefined();
-    expect(restartOffer('pending', 0, 2, 1)).toBeUndefined();
+    expect(restartOffer('pending', 0, 2, 1)).toBe('failed');
+    expect(restartOffer('pending', 0, 2, 0)).toBeUndefined();
   });
 
   it('says why an action failed, in a line', () => {

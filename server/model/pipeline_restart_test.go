@@ -39,7 +39,7 @@ func TestCanRestartFailed(t *testing.T) {
 		{"canceled with nothing left", StatusKilled, []StatusValue{StatusSuccess}, false},
 		{"no workflows", StatusError, nil, false},
 		{"still running", StatusFailure, []StatusValue{StatusFailure, StatusRunning}, false},
-		{"pending", StatusPending, []StatusValue{StatusFailure}, false},
+		{"pending", StatusPending, []StatusValue{StatusPending}, false},
 		{"running, a failure", StatusRunning, []StatusValue{StatusFailure, StatusRunning}, true},
 		{"blocked", StatusBlocked, []StatusValue{StatusBlocked}, false},
 	}

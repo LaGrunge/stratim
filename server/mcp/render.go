@@ -285,6 +285,8 @@ func restartLines(sum *view.PipelineSummary) []string {
 		r := &sum.Reused[i]
 		status := model.StatusValue(r.Status)
 		switch {
+		case r.SupersededBy != 0:
+			restarted = append(restarted, fmt.Sprintf("%s in #%d", oneLine(r.Name), r.SupersededBy))
 		case r.AwaitsRerun:
 			awaits = append(awaits, oneLine(r.Name))
 		case !status.IsDone():

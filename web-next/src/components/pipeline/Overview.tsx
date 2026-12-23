@@ -160,7 +160,13 @@ function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
       <Glyph kind={kindOf(r.status)} size={16} />
       <span className="nm">{r.name}</span>
       <span className="tag">
-        {r.awaits_rerun ? 'awaits another restart' : r.pipeline_number ? `in #${r.pipeline_number}` : r.status}
+        {r.superseded_by
+          ? `restarted in #${r.superseded_by}`
+          : r.awaits_rerun
+            ? 'awaits another restart'
+            : r.pipeline_number
+              ? `in #${r.pipeline_number}`
+              : r.status}
       </span>
     </>
   );

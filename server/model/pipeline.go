@@ -140,9 +140,9 @@ func (r *ReusedWorkflow) Outcome() StatusValue {
 // Restartable tells whether the outcome of the workflow counts for a restart
 // of the failed workflows of the pipeline that took it over, of the status
 // given: not while it has not ended, as it runs in another pipeline and holds
-// nothing back, nor, while the pipeline runs, for one that awaits its rerun.
+// nothing back, nor, before the pipeline ended, for one that awaits its rerun.
 func (r *ReusedWorkflow) Restartable(status StatusValue) bool {
-	return r.State.IsDone() && (!r.AwaitsRerun || status != StatusRunning)
+	return r.State.IsDone() && (!r.AwaitsRerun || status.IsDone())
 }
 
 // ReusedWorkflowNumbers maps each reused workflow to the number of the
@@ -169,15 +169,16 @@ func (p *Pipeline) ReusedWorkflowNumbers() map[string]int64 {
 // CanRestartFailed tells whether a pipeline with the given status and states
 // of its workflows has workflows to restart on their own: it has a workflow
 // that failed, its others running on or not, or it was canceled (killed), none
-// of its workflows runs any more and one did not pass. Restarting the failed
+// of its workflows runs any more and one did not pass. One not started yet may
+// have taken over a workflow that failed. Restarting the failed
 // workflows reruns the ones that failed or were skipped, as a cancel skips the
 // ones not started yet; the ones running on are taken over.
 func CanRestartFailed(status StatusValue, workflowStates []StatusValue) bool {
 	switch status {
-	case StatusBlocked, StatusPending, StatusCreated, StatusDeclined:
+	case StatusBlocked, StatusCreated, StatusDeclined:
 		return false
 	}
-	running := status == StatusRunning
+	running := !status.IsDone()
 	canceled := status == StatusKilled || status == StatusCanceled
 	anyFailed, anyNotPassed := false, false
 	for _, state := range workflowStates {
@@ -214,11 +215,10 @@ func (p *Pipeline) ToAPIModel() *APIPipeline {
 	if p.Workflows != nil {
 		states := make([]StatusValue, 0, len(p.Workflows))
 		for _, wf := range p.Workflows {
-			states = append(states, wf.State)
-		}
-		superseded := false
-		for _, wf := range p.Workflows {
-			superseded = superseded || wf.SupersededBy != 0
+			// one restarted while the pipeline runs is the restart's
+			if wf.SupersededBy == 0 || p.Status.IsDone() {
+				states = append(states, wf.State)
+			}
 		}
 		for _, r := range p.ReusedWorkflows {
 			if r.Restartable(p.Status) {
@@ -227,9 +227,7 @@ func (p *Pipeline) ToAPIModel() *APIPipeline {
 		}
 		// the forge shows one status for all workflows of a deployment: it is
 		// restarted once it ended
-		// one whose workflows were restarted while it runs, in the restart,
-		// which waits for it
-		can := CanRestartFailed(p.Status, states) && (p.Status != StatusRunning || (p.Event != EventDeploy && !superseded))
+		can := CanRestartFailed(p.Status, states) && (p.Status.IsDone() || p.Event != EventDeploy)
 		ap.CanRestartFailed = &can
 	}
 

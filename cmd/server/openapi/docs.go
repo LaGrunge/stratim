@@ -6145,7 +6145,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
-                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409.",
+                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did.",
                 "produces": [
                     "application/json"
                 ],
@@ -11213,6 +11213,10 @@ const docTemplate = `{
                 "status": {
                     "description": "Status is as the pipeline last read it: of one not ended, pending or\nrunning; the pipeline ends once each ended, and counts them.",
                     "type": "string"
+                },
+                "superseded_by": {
+                    "description": "SupersededBy is the number of the pipeline that restarted it, once it\ndid not pass and one did.",
+                    "type": "integer"
                 },
                 "workflow_id": {
                     "description": "WorkflowID is its id in that pipeline; none for one new in the config\nthat awaits its first run.",

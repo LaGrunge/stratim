@@ -51,7 +51,8 @@ type RestartRequest struct {
 //	@Description	repo among those it may use. The body is optional. A request sent again with the same Idempotency-Key
 //	@Description	within an hour answers with the pipeline the first one made instead of making another; the key is kept
 //	@Description	by the server process, per user and bot token. A pipeline whose config selects none of its workflows
-//	@Description	any more is not made: 409.
+//	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
+//	@Description	failed since, and takes the others over from the newest restart: 409 if none did.
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
 //	@Success		201	{object}	view.PipelineSummary
@@ -94,7 +95,12 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 		return nil, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
 	session.SetBotAuditReason(c, req.Reason)
-	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, c.GetHeader(IdempotencyKeyHeader), idempotencyKeyTTL)
+	key := c.GetHeader(IdempotencyKeyHeader)
+	if len(key) > idempotencyKeyMaxLen {
+		return nil, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
+	}
+	keyOf := func(*model.Pipeline) (string, error) { return key, nil }
+	summary, replayed, err := restartPipelineV2Core(c, views, keys, id, req, keyOf, idempotencyKeyTTL)
 	if replayed {
 		c.Header("Idempotent-Replayed", "true")
 	}
@@ -102,19 +108,22 @@ func restartPipelineV2(c *gin.Context, views *view.Service, keys IdempotencyKeys
 }
 
 // restartPipelineV2Core restarts the pipeline with the id as the user of the
-// request, at most once for the idempotency key if one is given, which is
-// kept for ttl: replayed tells the pipeline is the one an earlier request
+// request, at most once for the idempotency key keyOf gives it, if any, which
+// is kept for ttl: replayed tells the pipeline is the one an earlier request
 // with the key made.
-func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest, key string, ttl time.Duration) (
+func restartPipelineV2Core(c *gin.Context, views *view.Service, keys IdempotencyKeys, id int64, req RestartRequest,
+	keyOf func(*model.Pipeline) (string, error), ttl time.Duration,
+) (
 	summary *view.PipelineSummary, replayed bool, err error,
 ) {
 	if len(req.Reason) > restartReasonMaxLen {
 		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
-	if len(key) > idempotencyKeyMaxLen {
-		return nil, false, badRequest("Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
-	}
 	pl, repo, err := pipelineForPush(c, id, "restarting")
+	if err != nil {
+		return nil, false, err
+	}
+	key, err := keyOf(pl)
 	if err != nil {
 		return nil, false, err
 	}

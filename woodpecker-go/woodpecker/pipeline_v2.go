@@ -179,6 +179,9 @@ type ReusedView struct {
 	// AwaitsRerun: it depends on a workflow that runs again but could not run
 	// with it: another restart of the failed workflows runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
+	// SupersededBy is the number of the pipeline that restarted it, once it did
+	// not pass and one did.
+	SupersededBy int64 `json:"superseded_by,omitempty"`
 }
 
 // AgentView is the agent of a workflow; without a name once it is gone, or

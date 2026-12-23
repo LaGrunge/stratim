@@ -308,8 +308,8 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
-// workflows, their steps and the causes of the failed ones; and, once in a
-// while, the names of its agents and the pipeline before it, for the ETA of
+// workflows, their steps and the causes of the failed ones; one more for a
+// restart that took over a workflow that did not pass; and, once in a while, the names of its agents and the pipeline before it, for the ETA of
 // one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
@@ -328,6 +328,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID = min(eventID, upTo)
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
+	in.restarted = restartedOf(a.Store(), p)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	if a.CanPush(repo) {
 		// a name is by default the name of the agent's machine: not for all
@@ -335,6 +336,34 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
 	}
 	return newSummary(repo, p, in, eventID), nil
+}
+
+// restartedOf tells which pipelines restarted the workflows the pipeline took
+// over that did not pass, by the id of the workflow. A view that cannot read
+// them is told without them.
+func restartedOf(r interface {
+	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
+}, p *model.Pipeline,
+) map[int64]int64 {
+	var ids []int64
+	for _, w := range p.ReusedWorkflows {
+		if w != nil && w.WorkflowID != 0 && w.State.IsDone() && w.State != model.StatusSuccess {
+			ids = append(ids, w.WorkflowID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	workflows, err := r.WorkflowsByID(ids...)
+	if err != nil {
+		log.Warn().Err(err).Msg("view: cannot read which workflows were restarted")
+		return nil
+	}
+	by := make(map[int64]int64, len(workflows))
+	for id, w := range workflows {
+		by[id] = w.SupersededBy
+	}
+	return by
 }
 
 // StepCauses reads the causes found of failed steps.
