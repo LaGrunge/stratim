@@ -44,6 +44,8 @@ type Container struct {
 	// OnFinish makes a step a finalizer, run after all other steps whatever
 	// their outcome.
 	OnFinish bool `yaml:"on_finish,omitempty"`
+	// Outputs are the files of the step to keep once it ended.
+	Outputs Outputs `yaml:"outputs,omitempty"`
 	// state
 	Volumes Volumes `yaml:"volumes,omitempty"`
 	// network

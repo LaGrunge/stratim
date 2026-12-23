@@ -27,6 +27,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc/metadata"
 
+	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	pipeline_runtime "go.woodpecker-ci.org/woodpecker/v3/pipeline/runtime"
@@ -52,6 +53,8 @@ type Runner struct {
 	agentID  int64
 	counter  *State
 	backend  backend_types.Backend
+	// outputs keeps the files of the steps, nil if none are.
+	outputs *outputs.Keeper
 	// timeoutUnit is what one unit of a workflow timeout lasts; zero means a
 	// minute, as the server means it.
 	timeoutUnit time.Duration
@@ -70,6 +73,12 @@ func NewRunner(workEngine rpc.Peer, f rpc.Filter, h string, agentID int64, state
 		counter:  state,
 		backend:  backend,
 	}
+}
+
+// WithOutputs returns the runner with the outputs of its steps kept.
+func (r Runner) WithOutputs(keeper *outputs.Keeper) Runner {
+	r.outputs = keeper
+	return r
 }
 
 // workflowTimeout is how long a workflow may run: the server sends the
@@ -175,8 +184,16 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	// once, its finalizers too, as they are the other's to run, and what they
 	// clean up may be the other's by now. Nothing it reports is taken.
 	var isOver atomic.Bool
+	logs := new(stepLogs)
+	var kept *outputs.Workflow
+	if r.outputs != nil {
+		kept = r.outputs.Workflow(outputs.Config{Workflow: workflow, TaskUUID: attempt.id, StepUUID: attempt.stepUUID, Line: logs.line, Flush: r.flushLogs})
+	}
 	attemptOver := func(err error) {
 		isOver.Store(true)
+		if kept != nil {
+			kept.Abandon(err)
+		}
 		logger.Warn().Err(err).Msg("this attempt of the workflow is over: stopping it")
 		signalKill(err)
 		cancelWorkflowCtx(err)
@@ -217,21 +234,23 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		}
 	}()
 
-	run := pipeline_runtime.New(
-		workflow.Config,
-		r.backend,
+	options := []pipeline_runtime.Option{
 		pipeline_runtime.WithContext(workflowCtx),
 		pipeline_runtime.WithCancelSignal(cancelSignal),
 		pipeline_runtime.WithKillSignal(killSignal),
 		pipeline_runtime.WithTaskUUID(attempt.id),
-		pipeline_runtime.WithLogger(r.createLogger(logger, workflow, attempt)),
+		pipeline_runtime.WithLogger(r.createLogger(logger, workflow, attempt, logs)),
 		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow, attempt, attemptOver)),
 		pipeline_runtime.WithDescription(map[string]string{
 			"workflow_id":     workflow.ID,
 			"repo":            repoName,
 			"pipeline_number": pipelineNumber,
 		}),
-	)
+	}
+	if kept != nil {
+		options = append(options, pipeline_runtime.WithOutputs(kept))
+	}
+	run := pipeline_runtime.New(workflow.Config, r.backend, options...)
 
 	// Periodically extend the workflow lease while running: until the server
 	// took its end, not the workflow's context, as finalizers run after that
@@ -294,6 +313,9 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		// We have an error, maybe the server is currently unreachable or other server-side errors occurred.
 		// So let's clean up and end this not yet started workflow run.
 		cancelWorkflowCtx(err)
+		if kept != nil {
+			kept.Abandon(err)
+		}
 		return err
 	}
 
@@ -319,6 +341,10 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	}
 
 	state.Finished = time.Now().Unix()
+	if kept != nil {
+		// a while only: what is left is sent beside the next workflow
+		kept.End(runnerCtx, workflow.Config)
+	}
 
 	if err != nil {
 		if errors.Is(err, pipeline_errors.ErrCancel) {
@@ -354,6 +380,19 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	}
 
 	return nil
+}
+
+// flushLogs sends the lines of the logs so far, as long as ctx lasts.
+func (r *Runner) flushLogs(ctx context.Context) {
+	if client, ok := r.client.(LogFlusher); ok {
+		client.FlushLogs(ctx)
+	}
+}
+
+// LogFlusher is a client that queues the lines of logs, and sends them at once
+// if asked.
+type LogFlusher interface {
+	FlushLogs(ctx context.Context)
 }
 
 // leaseExtendable reports whether a workflow's lease is still extended at

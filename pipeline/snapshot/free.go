@@ -25,7 +25,7 @@ import (
 // give other numbers.
 const tmpfsMagic = 0x01021994
 
-// diskFree is what who is not root may use of the disk dir is on.
+// diskStat tells of the disk dir is on; free is what who is not root may use.
 func diskStat(dir string) (DiskStat, error) {
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(dir, &disk); err != nil {

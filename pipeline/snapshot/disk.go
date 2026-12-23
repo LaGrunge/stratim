@@ -91,6 +91,13 @@ func (d *Disk) Log(logger zerolog.Logger) {
 	}
 }
 
+// Used is how many bytes files take there now.
+func (d *Disk) Used() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.used
+}
+
 // Check tells whether files can be written there.
 func (d *Disk) Check() error {
 	f, remove, err := d.create()

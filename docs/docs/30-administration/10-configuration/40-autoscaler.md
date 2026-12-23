@@ -46,6 +46,10 @@ The autoscaler reconciles its pool every `WOODPECKER_RECONCILIATION_INTERVAL`. I
 | `WOODPECKER_WARM_TIMEZONE`       | `UTC`   | the time zone of `WOODPECKER_WARM_HOURS`, as in `Europe/Berlin`                                                                                                                                                                 |
 | `WOODPECKER_METRICS_SERVER_ADDR` | none    | address `/metrics` is served on, as `:9002`: reconciliations by trigger, their time, the pool's agents, its floor, and the agents only the provider or only the server knows; no authentication: keep it on an internal network |
 
+### Machines that still send files
+
+An agent may send the files of [outputs](../../20-usage/71-outputs.md) for up to an hour after their workflow ended. It counts as at work until then, so its machine is not removed for being idle. With hourly billing no idle time is waited for: files still being sent when the paid hour of a machine without workflows ends are not kept.
+
 ### Machines whose server is gone
 
 <!-- cspell:words runcmd poweroff oneshot -->

@@ -28,11 +28,11 @@ func TestLogSpoolMaxBytes(t *testing.T) {
 	}{
 		{0, 0, true},
 		{1024, 1 << 30, true},
-		{maxLogSpoolMiB, 1 << 40, true},
+		{maxDiskMiB, 1 << 40, true},
 		{-1, 0, false},
-		{maxLogSpoolMiB + 1, 0, false},
+		{maxDiskMiB + 1, 0, false},
 	} {
-		got, err := logSpoolMaxBytes(tc.mib)
+		got, err := diskMaxBytes("WOODPECKER_LOG_SPOOL_MAX_SIZE", tc.mib)
 		if tc.ok {
 			assert.NoError(t, err, "%d MiB", tc.mib)
 			assert.Equal(t, tc.want, got, "%d MiB", tc.mib)

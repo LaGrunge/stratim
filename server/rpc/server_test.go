@@ -82,6 +82,19 @@ func TestServerReportHealth(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("sending files is work", func(t *testing.T) {
+		t.Parallel()
+		for _, sending := range []bool{true, false} {
+			store := store_mocks.NewMockStore(t)
+			agent := &model.Agent{ID: 7, OwnerID: model.IDNotSet, OrgID: model.IDNotSet, LastWork: 5}
+			store.On("AgentFind", int64(7)).Return(agent, nil)
+			store.On("AgentUpdate", mock.Anything).Return(nil)
+			_, err := newTestServer(t, store).ReportHealth(ctxWithAgentID(7), &proto.ReportHealthRequest{Status: "I am alive!", Sending: sending})
+			require.NoError(t, err)
+			assert.Equal(t, sending, agent.LastWork > 5)
+		}
+	})
+
 	t.Run("unexpected status is rejected", func(t *testing.T) {
 		t.Parallel()
 		store := store_mocks.NewMockStore(t)

@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 )
 
@@ -48,7 +49,7 @@ func testAuthInterceptor(token string, auth authClientFunc) *AuthInterceptor {
 func TestAuthInterceptorAttachToken(t *testing.T) {
 	t.Parallel()
 
-	interceptor := &AuthInterceptor{accessToken: "token"}
+	interceptor := &AuthInterceptor{accessToken: "token", capabilities: []string{rpc.CapabilityOutputs}}
 	base := metadata.AppendToOutgoingContext(t.Context(), "extra", "value")
 	ctx, token := interceptor.attachToken(base)
 
@@ -56,6 +57,7 @@ func TestAuthInterceptorAttachToken(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"token"}, md.Get("token"))
 	assert.Equal(t, []string{"value"}, md.Get("extra"))
+	assert.Equal(t, []string{"outputs"}, md.Get(rpc.CapabilitiesHeader))
 	assert.Equal(t, "token", token)
 }
 

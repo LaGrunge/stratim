@@ -14,6 +14,8 @@
 
 package model
 
+import "go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
+
 // BlobState is where a blob is in its life: it only goes forward.
 type BlobState string
 
@@ -108,13 +110,13 @@ const (
 	// yet.
 	OutputPending OutputState = "pending"
 	// OutputKept: its files are kept, until they expire.
-	OutputKept OutputState = "kept"
+	OutputKept OutputState = proto.OutputKept
 	// OutputEmpty: no file was where it is.
-	OutputEmpty OutputState = "empty"
+	OutputEmpty OutputState = proto.OutputEmpty
 	// OutputSkipped: it is not kept of a step that ended so.
-	OutputSkipped OutputState = "skipped"
+	OutputSkipped OutputState = proto.OutputSkipped
 	// OutputFailed: its files could not be kept; the Reason tells why.
-	OutputFailed OutputState = "failed"
+	OutputFailed OutputState = proto.OutputFailed
 )
 
 // StepOutput is an output a step declares, from when an agent takes its

@@ -433,6 +433,9 @@ func TestStoreThatDoesNotWork(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, refused, env.output(step, "a").Reason)
+		assert.EqualValues(t, 1, testutil.ToFloat64(env.metrics.published.WithLabelValues("failed")))
+		assert.EqualValues(t, 1, testutil.ToFloat64(env.metrics.published.WithLabelValues("empty")))
+		assert.Zero(t, testutil.ToFloat64(env.metrics.published.WithLabelValues("kept")))
 		_, err = env.Publish(t.Context(), step, []*model.OutputResult{keptOf("c", [2]string{"a", "a"})})
 		require.ErrorIs(t, err, broken)
 	}

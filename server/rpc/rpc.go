@@ -735,7 +735,7 @@ func (s *RPC) UnregisterAgent(ctx context.Context) error {
 	return err
 }
 
-func (s *RPC) ReportHealth(ctx context.Context, status string) error {
+func (s *RPC) ReportHealth(ctx context.Context, status string, sending bool) error {
 	agent, err := s.getAgentFromContext(ctx)
 	if err != nil {
 		return err
@@ -747,6 +747,9 @@ func (s *RPC) ReportHealth(ctx context.Context, status string) error {
 	}
 
 	agent.LastContact = time.Now().Unix()
+	if sending {
+		agent.LastWork = agent.LastContact
+	}
 
 	return s.store.AgentUpdate(agent)
 }

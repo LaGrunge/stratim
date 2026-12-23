@@ -18,5 +18,5 @@ package snapshot
 
 import "errors"
 
-// diskFree is not known here.
+// diskStat is not known here.
 func diskStat(string) (DiskStat, error) { return DiskStat{}, errors.ErrUnsupported }
