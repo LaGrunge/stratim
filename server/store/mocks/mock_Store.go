@@ -8814,6 +8814,74 @@ func (_c *MockStore_OutputsOfStep_Call) RunAndReturn(run func(stepID int64) ([]*
 	return _c
 }
 
+// OutputsOfWorkflows provides a mock function for the type MockStore
+func (_mock *MockStore) OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error) {
+	ret := _mock.Called(workflowIDs, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OutputsOfWorkflows")
+	}
+
+	var r0 []*model.WorkflowFiles
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64) ([]*model.WorkflowFiles, error)); ok {
+		return returnFunc(workflowIDs, now)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, int64) []*model.WorkflowFiles); ok {
+		r0 = returnFunc(workflowIDs, now)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.WorkflowFiles)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, int64) error); ok {
+		r1 = returnFunc(workflowIDs, now)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OutputsOfWorkflows_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OutputsOfWorkflows'
+type MockStore_OutputsOfWorkflows_Call struct {
+	*mock.Call
+}
+
+// OutputsOfWorkflows is a helper method to define mock.On call
+//   - workflowIDs []int64
+//   - now int64
+func (_e *MockStore_Expecter) OutputsOfWorkflows(workflowIDs any, now any) *MockStore_OutputsOfWorkflows_Call {
+	return &MockStore_OutputsOfWorkflows_Call{Call: _e.mock.On("OutputsOfWorkflows", workflowIDs, now)}
+}
+
+func (_c *MockStore_OutputsOfWorkflows_Call) Run(run func(workflowIDs []int64, now int64)) *MockStore_OutputsOfWorkflows_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OutputsOfWorkflows_Call) Return(workflowFiless []*model.WorkflowFiles, err error) *MockStore_OutputsOfWorkflows_Call {
+	_c.Call.Return(workflowFiless, err)
+	return _c
+}
+
+func (_c *MockStore_OutputsOfWorkflows_Call) RunAndReturn(run func(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error)) *MockStore_OutputsOfWorkflows_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OutputsPending provides a mock function for the type MockStore
 func (_mock *MockStore) OutputsPending(afterID int64, limit int) ([]*model.PendingOutput, error) {
 	ret := _mock.Called(afterID, limit)

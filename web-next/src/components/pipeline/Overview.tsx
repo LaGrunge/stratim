@@ -30,6 +30,7 @@ import { clock, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
+import type { PipelineOutputs } from '../../lib/model/outputs';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
 import { CauseCard } from './CauseCard';
@@ -42,6 +43,9 @@ export function Overview({
   groups,
   causes,
   onOpen,
+  outputs,
+  onFiles,
+  onAllFiles,
   now,
   highlight,
   showWarnings,
@@ -50,6 +54,9 @@ export function Overview({
   groups: AttentionGroup[];
   causes: Map<number, Cause>;
   onOpen: (s: Step, at?: number) => void;
+  outputs?: PipelineOutputs;
+  onFiles: (stepId: number) => void;
+  onAllFiles: () => void;
   now: number;
   highlight?: number;
   /** the header's warnings chip was opened: the warnings of the config come first */
@@ -97,7 +104,18 @@ export function Overview({
         ) : (
           <>
             {errors ? <PipelineErrors p={p} /> : noStep && <FailedWithoutStep p={p} />}
-            <CauseCard p={p} group={first} groups={groups} causes={causes} passed={passed} onOpen={onOpen} />
+            <CauseCard
+              p={p}
+              group={first}
+              groups={groups}
+              causes={causes}
+              passed={passed}
+              onOpen={onOpen}
+              outputs={outputs}
+              onFiles={onFiles}
+              onAllFiles={onAllFiles}
+              now={now}
+            />
             <RunningNow p={p} onOpen={onOpen} now={now} />
             {rest.length > 0 && (
               <section className="sec">

@@ -163,14 +163,30 @@ func (s storage) OutputsDeclare(outputs []*model.StepOutput) error {
 
 func (s storage) OutputsOfStep(stepID int64) ([]*model.StepOutput, error) {
 	rows := []*model.StepOutput{}
-	err := s.engine.Where("step_id = ?", stepID).Asc("attempt", "name").Find(&rows)
+	err := s.engine.Where("step_id = ?", stepID).Asc("attempt", "id").Find(&rows)
 	return rows, err
 }
 
 func (s storage) OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error) {
 	rows := []*model.StepOutput{}
-	err := s.engine.Where("pipeline_id = ?", pipelineID).Asc("step_id", "attempt", "name").Find(&rows)
+	err := s.engine.Where("pipeline_id = ?", pipelineID).Asc("step_id", "attempt", "id").Find(&rows)
 	return rows, err
+}
+
+func (s storage) OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error) {
+	counts := []*model.WorkflowFiles{}
+	for ids := range slices.Chunk(workflowIDs, outputsIDs) {
+		var rows []*model.WorkflowFiles
+		if err := s.engine.SQL(`SELECT w.id AS id, SUM(o.files) AS files, SUM(o.size) AS size
+FROM workflows w INNER JOIN step_outputs o ON o.pipeline_id = w.pipeline_id
+INNER JOIN steps s ON s.id = o.step_id AND s.ppid = w.pid
+WHERE w.id IN `+inList(len(ids))+` AND o.state = 'kept' AND o.expires > ? GROUP BY w.id ORDER BY w.id`,
+			append(anySlice(ids), now)...).Find(&rows); err != nil {
+			return nil, err
+		}
+		counts = append(counts, rows...)
+	}
+	return counts, nil
 }
 
 func (s storage) OutputsPublish(ctx context.Context, scope model.BlobScope, stepID int64, attempt int, results []*model.OutputResult, now int64) ([]string, error) {
@@ -331,6 +347,9 @@ func (s storage) moveBlobs(ids []int64, to model.BlobState, from ...model.BlobSt
 func publishOutput(sess *xorm.Session, repoID int64, o *model.StepOutput, r *model.OutputResult, blobs map[blobContent]int64, now int64) error {
 	o.State, o.Reason, o.Digest, o.Updated = r.State, r.Reason, r.Digest, now
 	o.Files, o.Size = len(r.Files), r.Size()
+	if len(r.Files) == 1 {
+		o.Path = r.Files[0].Path
+	}
 	if r.State == model.OutputKept {
 		o.Expires = now + o.Keep
 		set := &model.FileSet{RepoID: repoID, Expires: o.Expires, Created: now}
@@ -351,7 +370,7 @@ func publishOutput(sess *xorm.Session, repoID int64, o *model.StepOutput, r *mod
 		}
 	}
 	n, err := sess.ID(o.ID).Where("state = ?", model.OutputPending).
-		Cols("state", "reason", "digest", "updated", "files", "size", "expires", "set_id").Update(o)
+		Cols("state", "reason", "digest", "updated", "files", "size", "path", "expires", "set_id").Update(o)
 	if err == nil && n == 0 {
 		// told of as failed meanwhile
 		return fmt.Errorf("output %q of step %d: %w", o.Name, o.StepID, types.ErrOutputSettled)
