@@ -306,6 +306,14 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		finalizers = append(finalizers, dagStep)
 	}
 
+	// a step runs after those it has the inputs of
+	if err := orderByInputs(steps, nil, stepNames, finalizerNames); err != nil {
+		return nil, err
+	}
+	if err := orderByInputs(finalizers, steps, stepNames, nil); err != nil {
+		return nil, err
+	}
+
 	// generate stages out of steps
 	stepStages, err := compileStages(steps, stepNames)
 	if err != nil {

@@ -46,6 +46,8 @@ type Container struct {
 	OnFinish bool `yaml:"on_finish,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs Outputs `yaml:"outputs,omitempty"`
+	// Inputs are outputs of other steps whose files it has before it starts.
+	Inputs Inputs `yaml:"inputs,omitempty"`
 	// state
 	Volumes Volumes `yaml:"volumes,omitempty"`
 	// network

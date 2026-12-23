@@ -73,6 +73,22 @@ func (*ErrStepDependsOnFinalizer) Is(target error) bool {
 	return ok
 }
 
+// ErrStepInputOrder is a step with an output of one as input that does not run
+// before it.
+type ErrStepInputOrder struct {
+	name,
+	from string
+}
+
+func (err *ErrStepInputOrder) Error() string {
+	return fmt.Sprintf("step '%s' has an input from step '%s', which does not run before it", err.name, err.from)
+}
+
+func (*ErrStepInputOrder) Is(target error) bool {
+	_, ok := target.(*ErrStepInputOrder)
+	return ok
+}
+
 type ErrStepDuplicateName struct {
 	name string
 }

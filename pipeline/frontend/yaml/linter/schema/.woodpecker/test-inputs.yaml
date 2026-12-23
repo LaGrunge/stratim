@@ -1,0 +1,17 @@
+steps:
+  build:
+    image: golang
+    commands: make
+    outputs:
+      packages: build/*.deb
+  test:
+    image: debian
+    commands: ./test.sh
+    inputs:
+      - build/packages
+      - step: build
+        output: packages
+        path: pkg
+      - workflow: other
+        step: publish/all
+        output: logs

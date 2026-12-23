@@ -130,6 +130,9 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 		// depend on https://github.com/woodpecker-ci/woodpecker/issues/778
 	}
 
+	if err := b.checkInputWorkflows(items); err != nil {
+		return nil, multierr.Append(errorsAndWarnings, err)
+	}
 	items = filterMissingDependencies(items)
 
 	if b.SelectedWorkflow != "" && !ContainsItemWithName(selected, items) {
@@ -137,6 +140,10 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 			Type:    pipeline_errors.PipelineErrorTypeGeneric,
 			Message: fmt.Sprintf("selected workflow '%s' does not match its conditions or misses a dependency", b.SelectedWorkflow),
 		})
+	}
+
+	if err := resolveInputs(items); err != nil {
+		return nil, multierr.Append(errorsAndWarnings, err)
 	}
 
 	return items, errorsAndWarnings
@@ -228,11 +235,19 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		}
 	}
 
+	dependsOn := parsed.DependsOn
+	if b.ListOnly {
+		// the workflows are listed though one of them is left out
+		dependsOn = dependOnInputs(dependsOn, inputWorkflows(parsed, workflowMetadata, environ, true), true)
+	} else {
+		dependsOn = dependOnInputs(dependsOn, compiledInputWorkflows(ir), false)
+	}
+
 	item = &Item{
 		Workflow:         workflow,
 		Config:           ir,
 		Labels:           parsed.Labels,
-		DependsOn:        parsed.DependsOn,
+		DependsOn:        dependsOn,
 		ConcurrencyLimit: parsed.Concurrency.Limit,
 		ConcurrencyGroup: parsed.Concurrency.Group,
 		Priority:         parsed.Priority,
