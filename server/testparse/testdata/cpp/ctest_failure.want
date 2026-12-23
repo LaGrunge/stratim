@@ -52,7 +52,7 @@
 449 failed runs 1, 0 ms: SetUpFails.*
 	rows.cpp:28: Failed, no suite
 	at 367
-== ctest, unlisted: true
+== ctest, unlisted: false
 5 failed runs 1, 0 ms: disc:Rows.Fails
 	Failed: Rows.Fails
 	at 24
@@ -93,8 +93,7 @@
 	Failed: plain says 0
 	at 282
 285 failed runs 1, 0 ms: bad_regex
-	Failed Required regular expression not found. Regex=[never printed: plain says 0
-	at 287
+	Failed: Required regular expression not found. Regex=[never printed
 290 passed runs 1, 0 ms: flaky
 292 passed runs 1, 0 ms: disc:Typed.Wide<long>
 294 failed runs 1, 0 ms: rows_all

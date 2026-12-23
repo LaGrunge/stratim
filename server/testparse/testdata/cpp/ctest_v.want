@@ -52,7 +52,7 @@
 514 failed runs 2, 0 ms: SetUpFails.*
 	rows.cpp:28: Failed, no suite
 	at 432
-== ctest, unlisted: true
+== ctest, unlisted: false
 101 failed runs 1, 0 ms: disc:Rows.Fails
 	Failed: Rows.Fails
 	at 52
@@ -84,20 +84,19 @@
 	Exception: SegFault: Crash.Null
 	at 354
 358 failed runs 1, 0 ms: plain_fails
-	Failed: test 30
-	at 359
+	Failed: plain says 1
+	at 356
 395 failed runs 1, 0 ms: no_binary
-	Not Run: test 31
-	at 396
+	Not Run: Unable to find executable: /nonexistent/binary
+	at 394
 519 failed runs 1, 0 ms: will_fail
-	Failed: test 10
-	at 520
+	Failed: plain says 0
+	at 409
 526 failed runs 1, 0 ms: rows_all
 	Failed: Rows.Fails and 9 more
 	at 315
 528 failed runs 1, 0 ms: bad_regex
-	Failed Required regular expression not found. Regex=[never printed: test 12
-	at 530
+	Failed: Required regular expression not found. Regex=[never printed
 560 passed runs 1, 0 ms: disc:Typed.Wide<long>
 579 passed runs 1, 20 ms: disc:Rows.Passes
 598 passed runs 1, 20 ms: disc:Typed.Wide<int>
@@ -108,15 +107,15 @@
 670 passed runs 1, 10 ms: flaky
 679 disabled runs 0, 0 ms: disc:Rows.Later
 697 skipped runs 0, 0 ms: disc:Rows.Skips
-	test 14
-	at 698
+	rows.cpp:8: no cluster here
+	at 686
 700 disabled runs 0, 0 ms: disc:Whole.One
 756 skipped runs 0, 0 ms: disc:Rows.SkipsSilently
-	Note: Google Test filter = Rows.SkipsSilently
-	at 714
+	rows.cpp:9
+	at 719
 757 skipped runs 0, 0 ms: disc:SetUpFails.One
-	test 25
-	at 758
+	rows.cpp:29
+	at 740
 783 passed runs 1, 40 ms: disc:Named/Param.Even/n2  # GetParam() = 2
 784 passed runs 1, 40 ms: plain test with spaces
 787 disabled runs 0, 0 ms: plain_disabled

@@ -29,8 +29,8 @@ const (
 	gtestMessageLines = 8
 	// The most bytes kept of a line that may become a message.
 	cppLineBytes = 512
-	// The most suites a program is kept the failures out of a test of, and
-	// the most programs of a ctest run told apart at once.
+	// The most suites of a program whose failures out of a test are kept, the
+	// most tests of it that run, and the most programs ctest runs, at once.
 	cppMaxNames = 1000
 )
 
@@ -111,11 +111,11 @@ type cppOutput struct {
 	last     []byte
 	lastLine int
 	ended    bool
-	// failing is the first test that failed, failed how many did, listed
-	// whether any test told its result
-	failing cppNote
-	failed  int
-	listed  bool
+	// failing is the first test that failed, failed how many did, skipped why
+	// the first skipped one was, listed whether any test told its result
+	failing, skipped cppNote
+	failed           int
+	listed           bool
 }
 
 const (
@@ -291,6 +291,9 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		if i := o.find(rest); i >= 0 && o.running[i].name == rest {
 			p.crashed(o, i) // it runs again: that run told no result
 		}
+		if len(o.running) == cppMaxNames {
+			p.crashed(o, 0)
+		}
 		o.running = append(o.running, &testRunning{name: rest, line: n})
 		return true
 	case gtestOK:
@@ -440,6 +443,9 @@ func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
 		}
 	}
 	o.listed = true
+	if res.Status == Skipped && o.skipped.line == 0 && res.Message != "" {
+		o.skipped = cppNote{text: res.Message, line: res.MessageLine}
+	}
 	if res.Status == Passed {
 		p.gtests.passed++
 	}

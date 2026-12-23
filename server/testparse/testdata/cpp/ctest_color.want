@@ -1,4 +1,4 @@
-== ctest, unlisted: true
+== ctest, unlisted: false
 4 failed runs 1, 0 ms: disc:Rows.Fails
 	Failed
 6 failed runs 1, 0 ms: disc:Rows.Throws
@@ -29,8 +29,7 @@
 61 failed runs 1, 0 ms: will_fail
 	Failed
 63 failed runs 1, 0 ms: bad_regex
-	Failed Required regular expression not found. Regex=[never printed: ]  0.00 sec
-	at 64
+	Failed: Required regular expression not found. Regex=[never printed
 66 passed runs 1, 30 ms: disc:Rows.Sleeps
 68 passed runs 1, 0 ms: disc:Typed.Wide<int>
 70 passed runs 1, 0 ms: disc:Rows.Passes

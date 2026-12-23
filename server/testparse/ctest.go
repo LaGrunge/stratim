@@ -46,6 +46,9 @@ var ctestListed = regexp.MustCompile(`^\s*(\d+) - (.+) \(([\w /-]+)\)(?:\s{2,}.*
 // ctestTotals is the line a run of ctest ends with.
 var ctestTotals = regexp.MustCompile(`^\s*\d+% tests passed, (\d+) tests? failed out of (\d+)`)
 
+// ctestNext is what -V prints before a test starts.
+var ctestNext = regexp.MustCompile(`^test \d+$`)
+
 // maxCTestDigits are the most digits of the number of a test.
 const maxCTestDigits = 6
 
@@ -148,6 +151,9 @@ func (p *cppTests) Line(n int, text []byte) {
 		}
 		if o != nil {
 			p.gtestLine(o, n, rest)
+			if bytes.HasPrefix(rest, []byte("Test timeout computed to be: ")) {
+				o.last, o.lastLine = nil, 0 // what ctest tells before the output
+			}
 			return
 		}
 	}
@@ -194,8 +200,14 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		}
 		p.endOutput()
 		p.unended(k)
+		if len(p.started) == cppMaxNames {
+			return true
+		}
 		p.started[k] = &cppNote{text: string(name), line: n}
 		p.numbered[k] = &cppOutput{program: string(name), used: true}
+		return true
+	case c == 't' && p.ctest && ctestNext.Match(text):
+		p.endOutput() // -V tells the test it starts next
 		return true
 	case c == 'T' && bytes.HasPrefix(line, []byte("Test project ")):
 		p.endOutput()
@@ -264,6 +276,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 		res.Status, res.DurationMS = Passed, seconds(m[3])
 	case how == "Skipped":
 		res.Status, res.Runs = Skipped, 0
+		p.ctests.passed++ // as the totals count it
 	case how == "Not Run (Disabled)":
 		res.Status, res.Runs = Disabled, 0
 	default:
@@ -283,12 +296,14 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	if res.Status == Passed {
 		o.reason = ""
 		p.ctests.passed++
-		p.passedAt[name] = n
-		if start != nil {
-			p.passedAt[name] = start.line
+		if len(p.passedAt) < MaxResults {
+			p.passedAt[name] = n
+			if start != nil {
+				p.passedAt[name] = start.line
+			}
 		}
 		p.silent = p.silent || !o.listed
-	} else if how == "Not Run" && o.lastLine == 0 && before.program == "" {
+	} else if how == "Not Run" && before.lastLine > o.lastLine && before.program == "" {
 		// why is told before the result
 		o.last, o.lastLine = before.last, before.lastLine
 	}
@@ -319,21 +334,28 @@ func (p *cppTests) endOutput() {
 
 // keepCTest keeps a result of ctest, with what its output tells of it.
 func (p *cppTests) keepCTest(o *cppOutput, res *Result) {
-	if res.Status == Failed || res.Status == Skipped {
-		note := cppNote{text: string(o.last), line: o.lastLine}
-		if res.Status == Failed && o.failed > 0 {
-			note = o.failing
-			note.text += more(o.failed - 1)
-		}
-		if note.line > 0 {
-			res.MessageLine = note.line
-			if res.Message != "" {
-				note.text = res.Message + ": " + note.text
-			}
-			res.Message = note.text
-		}
-		res.Message = clip(res.Message)
+	note := cppNote{text: string(o.last), line: o.lastLine}
+	what, why, _ := strings.Cut(res.Message, " ")
+	switch {
+	case res.Status == Passed || res.Status == Disabled:
+		note.line = 0
+	case res.Status == Skipped && o.listed:
+		note = o.skipped
+	case res.Status == Failed && o.failed > 0:
+		note = o.failing
+		note.text += more(o.failed - 1)
+	case what == "Failed" && why != "":
+		// of a regular expression of the output
+		res.Message, note.line = "Failed: "+why, 0
 	}
+	if note.line > 0 {
+		res.MessageLine = note.line
+		if res.Message != "" {
+			note.text = res.Message + ": " + note.text
+		}
+		res.Message = note.text
+	}
+	res.Message = clip(res.Message)
 	p.ctests.add(gtestCase{name: res.Name}, res)
 }
 
