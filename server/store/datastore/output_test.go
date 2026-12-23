@@ -190,6 +190,30 @@ func TestOutputsPath(t *testing.T) {
 	assert.Equal(t, "always", rows[1].When)
 }
 
+// By attempt, then in the order of the config, in whatever order they came.
+func TestOutputsOfStepOrder(t *testing.T) {
+	env := newOutputEnv(t)
+	other := env.addStep(env.step.PipelineID, 9)
+	for _, o := range []*model.StepOutput{
+		{StepID: env.step.ID, Attempt: 2, Name: "b"},
+		{StepID: other.ID, Attempt: 1, Name: "x"},
+		{StepID: env.step.ID, Attempt: 1, Name: "z"},
+		{StepID: env.step.ID, Attempt: 2, Name: "a"},
+		{StepID: env.step.ID, Attempt: 1, Name: "c"},
+	} {
+		o.PipelineID, o.State = env.step.PipelineID, model.OutputPending
+		_, err := env.engine.Insert(o)
+		require.NoError(t, err)
+	}
+	rows, err := env.OutputsOfStep(env.step.ID)
+	require.NoError(t, err)
+	var got []string
+	for _, o := range rows {
+		got = append(got, fmt.Sprint(o.Attempt, o.Name))
+	}
+	assert.Equal(t, []string{"1z", "1c", "2b", "2a"}, got)
+}
+
 func TestOutputsOfWorkflows(t *testing.T) {
 	env := newOutputEnv(t)
 	other := &model.Pipeline{RepoID: 1, Number: 2}

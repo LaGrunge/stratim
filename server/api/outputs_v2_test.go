@@ -189,6 +189,29 @@ func TestOutputsV2(t *testing.T) {
 	}
 }
 
+// What an output is kept after tells a core from the rest.
+func TestOutputsV2When(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	require.NoError(t, env.store.OutputsDeclare([]*model.StepOutput{
+		{PipelineID: env.mine.PipelineID, StepID: env.mine.ID, Attempt: env.mine.Attempt, Name: "cores", When: "failure", State: model.OutputPending, Created: 1},
+		{PipelineID: env.mine.PipelineID, StepID: env.mine.ID, Attempt: env.mine.Attempt, Name: "older", State: model.OutputPending, Created: 1},
+	}))
+	step := fmt.Sprintf("steps/%d/outputs", env.mine.ID)
+	for _, path := range []string{fmt.Sprintf("pipelines/%d/outputs", env.mine.PipelineID), step} {
+		status, body := env.get(t, path, true)
+		require.Equal(t, http.StatusOK, status, body)
+		var page struct {
+			Outputs []map[string]any `json:"outputs"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &page))
+		require.Len(t, page.Outputs, 2)
+		assert.Equal(t, "failure", page.Outputs[0]["when"], path)
+		assert.NotContains(t, page.Outputs[1], "when", path)
+	}
+	_, body := env.get(t, step+"/cores", true)
+	assert.Contains(t, body, `"when":"failure"`)
+}
+
 func TestOutputFileV2Ranges(t *testing.T) {
 	env := newOutputsV2Env(t, false)
 	env.keep(t, env.mine, "logs", time.Hour, "0123456789.html")
