@@ -52,10 +52,11 @@ import (
 //  3. Step execution (once per step, may run concurrently):
 //     - StartStep() launches the step
 //     - TailStep() streams logs (async, in background)
+//     - ImageDigest() is asked of a backend that is an ImageDigester
 //     - WaitStep() blocks until completion
 //     - DestroyStep() cleans up step resources; of a step with outputs, a
 //     backend that is a snapshot.Backend is asked for StopStep() and
-//     Snapshot() before it, and one that is an ImageDigester for the image
+//     Snapshot() before it
 //
 //  4. Workflow cleanup (once per workflow, may be called concurrently):
 //     - DestroyWorkflow() removes workflow environment
@@ -177,8 +178,9 @@ type ImageDigester interface {
 	// then. It is "" if that is not known for sure, as for an image that was
 	// built or loaded on the machine and is in no registry.
 	//
-	// It is called once per started step, before the step is stopped or
-	// destroyed: the step may still run. It must not take long.
+	// It is called once per step, after StartStep and TailStep and beside the
+	// step that runs, or ended already. A step is stopped, and its end told,
+	// only after it returned: it must not take long.
 	ImageDigest(ctx context.Context, step *Step, taskUUID string) string
 }
 

@@ -254,11 +254,21 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 // The runnerCtx is intentionally used for DestroyStep so that container cleanup can
 // still reach the backend even after the workflow context (r.ctx) is canceled.
 func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend_types.Step, waitForLogs func(), startTime int64) (*backend_types.State, error) {
+	// Beside the step, so that it takes no time of it, and not at its end: the
+	// end of the workflow removes the container of a detached step.
+	var imageRead sync.WaitGroup
+	if r.images != nil {
+		imageRead.Go(func() {
+			r.imageDigests.Store(step.UUID, r.images.ImageDigest(runnerCtx, step, r.taskUUID))
+		})
+	}
+
 	// Drain the log stream before waiting on the process exit.
 	waitForLogs()
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
 	finished := time.Now().Unix()
+	imageRead.Wait()
 	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by
 	// itself: it is stopped below, as a canceled step is, and fails
@@ -276,11 +286,6 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 			waitState = &backend_types.State{}
 		}
 		waitState.Error = r.cancelErr(err, step)
-	}
-
-	imageDigest := ""
-	if r.images != nil {
-		imageDigest = r.images.ImageDigest(runnerCtx, step, r.taskUUID)
 	}
 
 	// Use runnerCtx here: the workflow context may already be canceled but we
@@ -304,11 +309,8 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 			Exited:   true,
 			ExitCode: pipeline_errors.TimeoutExitCode,
 			Error:    timeoutErr,
-
-			ImageDigest: imageDigest,
 		}, timeoutErr
 	}
-	waitState.ImageDigest = imageDigest
 	waitState.Started, waitState.Finished = startTime, finished
 
 	// Re-check context cancellation: the wait may have raced with cancellation.
@@ -504,6 +506,9 @@ func (r *Runtime) traceStep(processState *backend_types.State, err error, step *
 	case processState != nil:
 		s.CurrStepState = *processState
 		// processState == nil && err == nil: step just started, leave s.CurrStepState zero-valued.
+	}
+	if digest, ok := r.imageDigests.Load(step.UUID); ok {
+		s.CurrStepState.ImageDigest, _ = digest.(string)
 	}
 
 	if traceErr := r.tracer.Trace(s); traceErr != nil {

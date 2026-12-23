@@ -57,6 +57,8 @@ type Runtime struct {
 	files snapshot.Backend
 	// images is the backend as one that tells the images. Nil if it does not.
 	images backend_types.ImageDigester
+	// imageDigests are the digests it told, by the UUID of the step.
+	imageDigests sync.Map
 
 	uploadWait sync.WaitGroup
 

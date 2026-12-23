@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -517,4 +518,23 @@ func TestRestartsTakingOver(t *testing.T) {
 		assert.Equal(t, "slow", p.ReusedWorkflows[0].Name)
 	}
 	assert.ElementsMatch(t, want, ids)
+}
+
+// The longest digest there is, of sha512, fits.
+func TestStepReportImageDigest(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step))
+	defer closer()
+	step := &model.Step{PipelineID: 1, PID: 1, PPID: 1, Name: "a", UUID: "a", State: model.StatusRunning}
+	sess := store.engine.NewSession()
+	defer sess.Close()
+	require.NoError(t, store.stepCreate(sess, []*model.Step{step}))
+
+	ended := *step
+	ended.State, ended.ImageDigest = model.StatusSuccess, "sha512:"+strings.Repeat("a", 128)
+	won, err := store.StepReport(&ended, model.StatusRunning)
+	require.NoError(t, err)
+	assert.True(t, won)
+	got, err := store.StepLoad(1, step.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ended.ImageDigest, got.ImageDigest)
 }
