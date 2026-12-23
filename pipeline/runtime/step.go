@@ -151,7 +151,7 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 //     later to fill waitState.Started.
 //
 // If StartStep or TailStep fail, startStep returns a non-nil error and the caller
-// must not call waitForLogs.
+// must not call waitForLogs; startTime is zero if the step did not start.
 //
 // It also returns the step's context, which its timeout ends, counted from
 // now: the time it took to start (pulling the image, scheduling a pod) is
@@ -166,7 +166,7 @@ func (r *Runtime) startStep(step *backend_types.Step) (stepCtx context.Context, 
 
 	rc, err := r.engine.TailStep(ctx, step, r.taskUUID)
 	if err != nil {
-		return nil, nil, nil, 0, err
+		return nil, nil, nil, startTime, err
 	}
 
 	stepCtx, cancel := r.stepContext(step)
@@ -218,9 +218,38 @@ func (r *Runtime) cancelErr(err error, step *backend_types.Step) error {
 	return pipeline_errors.ErrCancel
 }
 
+// keepsOutputs reports whether the files of a step are kept once it ended.
+func (r *Runtime) keepsOutputs(step *backend_types.Step) bool {
+	return r.outputs != nil && len(step.Outputs) > 0
+}
+
+// keepOutputs keeps the files of a step that was stopped and told of, and
+// destroys it after. One that a backend without files has is destroyed already.
+func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Step, succeeded bool) { //nolint:contextcheck // the kill signal is a context
+	ctx, cancel := context.WithCancelCause(runnerCtx)
+	defer cancel(nil)
+	if signal := r.killSignal; signal != nil {
+		defer context.AfterFunc(signal, func() { cancel(context.Cause(signal)) })() //nolint:contextcheck // the same
+	}
+	if r.isFinalizer(step) {
+		r.keeping.begin()
+		defer r.keeping.end()
+	}
+	r.outputs.Keep(ctx, step, r.files, succeeded)
+	if r.files == nil {
+		return
+	}
+	if err := r.engine.DestroyStep(runnerCtx, step, r.taskUUID); err != nil {
+		// the end of the step is told; the workflow's removes what is left
+		logger := r.makeLogger()
+		logger.Error().Err(err).Str("step", step.Name).Msg("could not destroy a step whose outputs were kept")
+	}
+}
+
 // completeStep drains the log stream, waits for the process to exit, destroys
 // the container, and maps exit conditions (OOM kill, non-zero exit code, context
-// cancellation) to typed errors.
+// cancellation) to typed errors. A step with outputs is only stopped: see
+// keepOutputs.
 //
 // The runnerCtx is intentionally used for DestroyStep so that container cleanup can
 // still reach the backend even after the workflow context (r.ctx) is canceled.
@@ -229,9 +258,11 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 	waitForLogs()
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
+	finished := time.Now().Unix()
+	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by
 	// itself: it is stopped below, as a canceled step is, and fails
-	timedOut := !exited(waitState, err) && r.timedOut(step, stepCtx) ||
+	timedOut := !ended && r.timedOut(step, stepCtx) ||
 		// a finalizer that outlived the finalizers' time and its grace too
 		r.finalizeTimeUp(step) //nolint:contextcheck // the finalizers' own context, which it reads
 	if timedOut {
@@ -249,20 +280,28 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 
 	// Use runnerCtx here: the workflow context may already be canceled but we
 	// still need to reach the backend to stop/remove the container.
-	if err := r.engine.DestroyStep(runnerCtx, step, r.taskUUID); err != nil {
+	end := r.engine.DestroyStep
+	if r.files != nil && r.keepsOutputs(step) {
+		end = r.files.StopStep
+	}
+	if err := end(runnerCtx, step, r.taskUUID); err != nil {
 		return nil, err
+	}
+	if !ended {
+		finished = time.Now().Unix() // that stopped it
 	}
 
 	if timedOut {
 		timeoutErr := &pipeline_errors.TimeoutError{UUID: step.UUID, Timeout: r.timeoutOf(step, stepCtx)}
 		return &backend_types.State{
 			Started:  startTime,
+			Finished: finished,
 			Exited:   true,
 			ExitCode: pipeline_errors.TimeoutExitCode,
 			Error:    timeoutErr,
 		}, timeoutErr
 	}
-	waitState.Started = startTime
+	waitState.Started, waitState.Finished = startTime, finished
 
 	// Re-check context cancellation: the wait may have raced with cancellation.
 	if r.stepStopped(step) {
@@ -316,7 +355,7 @@ func (r *Runtime) stepTimeout(step *backend_types.Step) time.Duration {
 		if deadline == 0 {
 			return max(step.Timeout, 0)
 		}
-		left := max(time.Until(time.Unix(0, deadline)), time.Nanosecond)
+		left := max(time.Until(r.finalTime(deadline)), time.Nanosecond)
 		if step.Timeout > 0 {
 			return min(step.Timeout, left)
 		}
@@ -360,6 +399,9 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 
 	stepCtx, release, waitForLogs, startTime, err := r.startStep(step)
 	if err != nil {
+		if startTime != 0 && r.keepsOutputs(step) {
+			r.outputs.Lost(step, err)
+		}
 		// The step never ran — trace the start failure and surface it.
 		if r.cancelFallout(step, err) {
 			err = r.cancelErr(err, step)
@@ -370,12 +412,18 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 	processState, err := r.completeStep(runnerCtx, stepCtx, step, waitForLogs, startTime)
 	release()
 	logger.Debug().Str("step", step.Name).Msg("complete")
+	if processState == nil && err != nil && r.keepsOutputs(step) {
+		r.outputs.Lost(step, err)
+	}
 
 	if r.cancelFallout(step, err) {
 		err = r.cancelErr(err, step)
 	}
 
 	err = r.traceStep(processState, err, step)
+	if processState != nil && r.keepsOutputs(step) {
+		r.keepOutputs(runnerCtx, step, err == nil && processState.Error == nil)
+	}
 	if err != nil && metadata.Failure(step.Failure) == metadata.FailureIgnore {
 		return nil
 	}

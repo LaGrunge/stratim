@@ -385,6 +385,20 @@ func (e *docker) stillRunning(ctx context.Context, containerName string) bool {
 }
 
 func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, taskUUID string) error {
+	if err := e.StopStep(ctx, step, taskUUID); err != nil {
+		return err
+	}
+
+	// now we clean up files left
+	if _, err := e.client.ContainerRemove(ctx, toContainerName(step), removeOpts); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
+		return fmt.Errorf("could not remove container '%s': %w", step.Name, err)
+	}
+
+	return nil
+}
+
+// StopStep implements snapshot.Backend.
+func (e *docker) StopStep(ctx context.Context, step *backend_types.Step, taskUUID string) error {
 	log.Trace().Str("taskUUID", taskUUID).Msgf("stop step %s", step.Name)
 
 	containerName := toContainerName(step)
@@ -407,12 +421,6 @@ func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, task
 	}); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
 		return errors.Join(stopErr, fmt.Errorf("could not kill container '%s': %w", step.Name, err))
 	}
-
-	// now we clean up files left
-	if _, err := e.client.ContainerRemove(ctx, containerName, removeOpts); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
-		return fmt.Errorf("could not remove container '%s': %w", step.Name, err)
-	}
-
 	return nil
 }
 

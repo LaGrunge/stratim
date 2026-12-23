@@ -66,8 +66,13 @@ type Step struct {
 // Output are files of a step to keep, under a name.
 type Output struct {
 	Name string `json:"name"`
-	// Paths are patterns of the files.
+	// Paths are globs of the files and directories, relative to the workflow's
+	// working directory; one after a ! leaves out what it matches.
 	Paths []string `json:"paths"`
+	// Dir is that working directory, relative to the WorkspaceBase.
+	Dir string `json:"dir,omitempty"`
+	// FromBase tells that Paths are relative to the WorkspaceBase instead.
+	FromBase bool `json:"from_base,omitempty"`
 	// When is the outcome of the step they are kept after: success, failure,
 	// or any if empty.
 	When string `json:"when,omitempty"`

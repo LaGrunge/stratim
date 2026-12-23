@@ -31,17 +31,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -605,6 +604,7 @@ func (s *Service) Publish(ctx context.Context, step Step, results []*model.Outpu
 // check checks what an agent told, completes it and puts it in order.
 func (s *Service) check(results []*model.OutputResult, declared []*model.StepOutput) error {
 	files, paths, size := 0, 0, int64(0)
+	contents := make(map[string]struct{}) // each counts once, as it is kept
 	told := make(map[string]struct{}, len(results))
 	for _, r := range results {
 		if _, twice := told[r.Name]; twice {
@@ -641,7 +641,10 @@ func (s *Service) check(results []*model.OutputResult, declared []*model.StepOut
 			}
 			f.Mode &= 0o777
 			paths += len(f.Path)
-			size += f.Size
+			if _, again := contents[f.SHA256]; !again {
+				contents[f.SHA256] = struct{}{}
+				size += f.Size
+			}
 		}
 		files += len(r.Files)
 		r.Digest = ""
@@ -730,8 +733,7 @@ func CheckPath(p string) error {
 	switch {
 	case p == "" || len(p) > MaxPath:
 		return fmt.Errorf("%w: a path of %d bytes, want 1 to %d", ErrInvalid, len(p), MaxPath)
-	case !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) || strings.Contains(p, `\`),
-		p == ".", p == "..", strings.HasPrefix(p, "/"), strings.HasPrefix(p, "../"), path.Clean(p) != p:
+	case !snapshot.CheckPath(p):
 		return fmt.Errorf("%w: path %q", ErrInvalid, p)
 	}
 	return nil

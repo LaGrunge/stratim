@@ -17,6 +17,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
@@ -27,6 +28,15 @@ import (
 // their steps time out at its end, this bounds what does not, such as a
 // backend pulling an image.
 const finalizeGrace = 30 * time.Second
+
+// maxKeepingTime is how much later the finalizers' time ends at most for the
+// outputs of finalizers: the server holds a canceled workflow up to a quarter
+// of an hour longer than that time from its cancel, the regular steps stopping
+// within it.
+const maxKeepingTime = 10 * time.Minute
+
+// finalizeTick is how often at most it is looked whether that time ended.
+const finalizeTick = 10 * time.Millisecond
 
 // errFinalizeTimeUp ends the finalizers' context once their time and its
 // grace are up.
@@ -106,9 +116,50 @@ func (r *Runtime) canceledMeanwhile() bool {
 // grace up; zero while they did not start, or if they have no time set.
 func (r *Runtime) FinalizeDeadline() time.Time {
 	if deadline := r.finalHardDeadline.Load(); deadline != 0 {
-		return time.Unix(0, deadline)
+		return r.finalTime(deadline)
 	}
 	return time.Time{}
+}
+
+// finalTime is a deadline of the finalizers, moved by the time their outputs
+// took: that is not theirs.
+func (r *Runtime) finalTime(deadline int64) time.Time {
+	return time.Unix(0, deadline).Add(r.keeping.total())
+}
+
+// keepingTime is the time in which outputs were taken, of one step or more.
+type keepingTime struct {
+	mu    sync.Mutex
+	steps int
+	since time.Time
+	past  time.Duration
+}
+
+func (k *keepingTime) begin() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.steps++; k.steps == 1 {
+		k.since = time.Now()
+	}
+}
+
+func (k *keepingTime) end() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.steps--; k.steps == 0 {
+		k.past += time.Since(k.since)
+	}
+}
+
+// total is maxKeepingTime at most.
+func (k *keepingTime) total() time.Duration {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	total := k.past
+	if k.steps > 0 {
+		total += time.Since(k.since)
+	}
+	return min(total, maxKeepingTime)
 }
 
 // finalizeTimeUp reports whether the finalizers' context ended, step being
@@ -137,7 +188,18 @@ func (r *Runtime) finalizerContext(runnerCtx context.Context) (context.Context, 
 		}
 		r.finalDeadline.Store(end.UnixNano())
 		r.finalHardDeadline.Store(end.Add(grace).UnixNano())
-		base, stopDeadline = context.WithDeadlineCause(base, end.Add(grace), errFinalizeTimeUp)
+		timed, stop := context.WithCancelCause(base)
+		go func() {
+			for left := budget + grace; left > 0; left = time.Until(r.FinalizeDeadline()) {
+				select {
+				case <-timed.Done():
+					return
+				case <-time.After(max(left, finalizeTick)):
+				}
+			}
+			stop(errFinalizeTimeUp)
+		}()
+		base, stopDeadline = timed, func() { stop(nil) }
 	}
 	ctx, cancel := context.WithCancelCause(base)
 
@@ -175,7 +237,7 @@ func (r *Runtime) finalizerContext(runnerCtx context.Context) (context.Context, 
 // finalizeTimeSpent reports whether the finalizers' time is up.
 func (r *Runtime) finalizeTimeSpent() bool {
 	deadline := r.finalDeadline.Load()
-	return deadline != 0 && !time.Now().Before(time.Unix(0, deadline))
+	return deadline != 0 && !time.Now().Before(r.finalTime(deadline))
 }
 
 // traceFinalizeTimeSpent reports the steps of stages, finalizers the
