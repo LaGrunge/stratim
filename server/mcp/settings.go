@@ -27,7 +27,7 @@ import (
 var settingsTool = &Tool{
 	Name:        "ci_settings",
 	Title:       "Repo settings",
-	Description: "Settings of a repo, as whether a PR needs a review and where its tickets are, and the level that sets each.",
+	Description: "Settings of a repo, as whether a PR needs a review, its trackers, and the level that sets each.",
 	Props:       []Prop{{Name: "repo", Type: "string", Desc: "owner/name", Required: true, Default: repoDefault}},
 	ReadOnly:    true,
 	Call:        callSettings,
