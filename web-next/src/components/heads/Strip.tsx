@@ -17,7 +17,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { APP_BASE } from '../../lib/base';
 import type { RunCell } from '../../lib/api/types';
 import { stripBars } from '../../lib/model/heads';
-import { clock, STATUS_WORD } from '../../lib/model/pipeline';
+import { clock, STATUS_WORD } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
 
 /**

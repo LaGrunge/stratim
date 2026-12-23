@@ -16,7 +16,7 @@
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
-import { splitTicket } from '../../lib/model/pipeline';
+import { splitTicket } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
 import { count, hours } from '../../lib/format';
 import { useMore } from '../../lib/focus';

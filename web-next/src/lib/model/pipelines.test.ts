@@ -15,17 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Pipeline } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
-import {
-  dayLabel,
-  firstCause,
-  listCounts,
-  listRows,
-  noneText,
-  moveSelection,
-  scopeFilter,
-  uniqueItems,
-  type ListRow,
-} from './pipelineList';
+import { listCounts, listRows, noneText, moveSelection, scopeFilter, uniqueItems, type ListRow } from './pipelineList';
 import { listQuery, MAX_REPOS, matchesQuery, REPO_RE, repoParams, validateListSearch } from './pipelines';
 
 // local times, so that the days do not depend on the time zone of the run (day 0 is 30 November)
@@ -228,15 +218,6 @@ describe('sections', () => {
     ]);
   });
 
-  it('names the days', () => {
-    const day = (d: number) => new Date(2026, 11, d).getTime();
-    expect(dayLabel(new Date(2026, 11, 1).getTime(), NOW)).toBe('Today');
-    expect(dayLabel(new Date(2026, 10, 30).getTime(), NOW)).toBe('Yesterday');
-    expect(dayLabel(new Date(2026, 10, 28).getTime(), NOW)).toBe('Saturday');
-    expect(dayLabel(new Date(2026, 10, 20).getTime(), NOW)).toBe('20 November');
-    expect(day(1)).toBeLessThan(NOW);
-  });
-
   it('keeps each pipeline once across pages that shifted', () => {
     const a = pipe();
     const b = pipe();
@@ -256,31 +237,6 @@ describe('sections', () => {
       'me',
     );
     expect(c).toEqual({ running: 1, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
-  });
-
-  it('leads with the first failed step that has a cause, and counts the other causes', () => {
-    const cause = (title: string) => ({ kind: 'mtr', title, confidence: 'high' });
-    const step = (id: number, extra = {}) => ({
-      id,
-      name: 's' + id,
-      workflow_id: 1,
-      workflow: 'w',
-      status: 'failure',
-      ...extra,
-    });
-    const p = pipe({
-      failed_steps: [
-        step(1),
-        step(2, { cause: cause('A') }),
-        step(3, { cause: cause('A') }),
-        step(4, { cause: cause('B') }),
-      ],
-    });
-    const fc = firstCause(p)!;
-    expect(fc.step.id).toBe(2);
-    expect(fc.cause?.title).toBe('A');
-    expect(fc.more).toBe(2); // B, and step 1 whose cause is not known
-    expect(firstCause(pipe())).toBeUndefined();
   });
 });
 

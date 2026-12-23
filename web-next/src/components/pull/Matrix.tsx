@@ -17,7 +17,7 @@
 // broke it" and "is it a flake". A superseded attempt is a thin grey column.
 import { Link } from '@tanstack/react-router';
 import type { WorkflowCell } from '../../lib/api/types';
-import { clock, STATUS_WORD } from '../../lib/model/pipeline';
+import { clock, STATUS_WORD } from '../../lib/model/words';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import { type Matrix as M, type MatrixColumn } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
