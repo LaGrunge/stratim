@@ -1191,8 +1191,8 @@ func (_c *MockPullStore_PullHistorySyncs_Call) RunAndReturn(run func(repoIDs []i
 }
 
 // PullHistoryTurn provides a mock function for the type MockPullStore
-func (_mock *MockPullStore) PullHistoryTurn(userID int64, now int64, until int64, yield int64) (bool, error) {
-	ret := _mock.Called(userID, now, until, yield)
+func (_mock *MockPullStore) PullHistoryTurn(userID int64, now int64, until int64) (bool, error) {
+	ret := _mock.Called(userID, now, until)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PullHistoryTurn")
@@ -1200,16 +1200,16 @@ func (_mock *MockPullStore) PullHistoryTurn(userID int64, now int64, until int64
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int64) (bool, error)); ok {
-		return returnFunc(userID, now, until, yield)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64) (bool, error)); ok {
+		return returnFunc(userID, now, until)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64, int64) bool); ok {
-		r0 = returnFunc(userID, now, until, yield)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, int64) bool); ok {
+		r0 = returnFunc(userID, now, until)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int64, int64, int64) error); ok {
-		r1 = returnFunc(userID, now, until, yield)
+	if returnFunc, ok := ret.Get(1).(func(int64, int64, int64) error); ok {
+		r1 = returnFunc(userID, now, until)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1225,12 +1225,11 @@ type MockPullStore_PullHistoryTurn_Call struct {
 //   - userID int64
 //   - now int64
 //   - until int64
-//   - yield int64
-func (_e *MockPullStore_Expecter) PullHistoryTurn(userID any, now any, until any, yield any) *MockPullStore_PullHistoryTurn_Call {
-	return &MockPullStore_PullHistoryTurn_Call{Call: _e.mock.On("PullHistoryTurn", userID, now, until, yield)}
+func (_e *MockPullStore_Expecter) PullHistoryTurn(userID any, now any, until any) *MockPullStore_PullHistoryTurn_Call {
+	return &MockPullStore_PullHistoryTurn_Call{Call: _e.mock.On("PullHistoryTurn", userID, now, until)}
 }
 
-func (_c *MockPullStore_PullHistoryTurn_Call) Run(run func(userID int64, now int64, until int64, yield int64)) *MockPullStore_PullHistoryTurn_Call {
+func (_c *MockPullStore_PullHistoryTurn_Call) Run(run func(userID int64, now int64, until int64)) *MockPullStore_PullHistoryTurn_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -1244,15 +1243,10 @@ func (_c *MockPullStore_PullHistoryTurn_Call) Run(run func(userID int64, now int
 		if args[2] != nil {
 			arg2 = args[2].(int64)
 		}
-		var arg3 int64
-		if args[3] != nil {
-			arg3 = args[3].(int64)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
@@ -1263,7 +1257,7 @@ func (_c *MockPullStore_PullHistoryTurn_Call) Return(b bool, err error) *MockPul
 	return _c
 }
 
-func (_c *MockPullStore_PullHistoryTurn_Call) RunAndReturn(run func(userID int64, now int64, until int64, yield int64) (bool, error)) *MockPullStore_PullHistoryTurn_Call {
+func (_c *MockPullStore_PullHistoryTurn_Call) RunAndReturn(run func(userID int64, now int64, until int64) (bool, error)) *MockPullStore_PullHistoryTurn_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2198,6 +2192,78 @@ func (_c *MockPullStore_PullReviewsDue_Call) Return(int64s []int64, err error) *
 }
 
 func (_c *MockPullStore_PullReviewsDue_Call) RunAndReturn(run func(now int64, except []int64, limit int) ([]int64, error)) *MockPullStore_PullReviewsDue_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullReviewsWait provides a mock function for the type MockPullStore
+func (_mock *MockPullStore) PullReviewsWait(userID int64, repoIDs []int64, now int64) (bool, error) {
+	ret := _mock.Called(userID, repoIDs, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullReviewsWait")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, []int64, int64) (bool, error)); ok {
+		return returnFunc(userID, repoIDs, now)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, []int64, int64) bool); ok {
+		r0 = returnFunc(userID, repoIDs, now)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, []int64, int64) error); ok {
+		r1 = returnFunc(userID, repoIDs, now)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPullStore_PullReviewsWait_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullReviewsWait'
+type MockPullStore_PullReviewsWait_Call struct {
+	*mock.Call
+}
+
+// PullReviewsWait is a helper method to define mock.On call
+//   - userID int64
+//   - repoIDs []int64
+//   - now int64
+func (_e *MockPullStore_Expecter) PullReviewsWait(userID any, repoIDs any, now any) *MockPullStore_PullReviewsWait_Call {
+	return &MockPullStore_PullReviewsWait_Call{Call: _e.mock.On("PullReviewsWait", userID, repoIDs, now)}
+}
+
+func (_c *MockPullStore_PullReviewsWait_Call) Run(run func(userID int64, repoIDs []int64, now int64)) *MockPullStore_PullReviewsWait_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 []int64
+		if args[1] != nil {
+			arg1 = args[1].([]int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPullStore_PullReviewsWait_Call) Return(b bool, err error) *MockPullStore_PullReviewsWait_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockPullStore_PullReviewsWait_Call) RunAndReturn(run func(userID int64, repoIDs []int64, now int64) (bool, error)) *MockPullStore_PullReviewsWait_Call {
 	_c.Call.Return(run)
 	return _c
 }

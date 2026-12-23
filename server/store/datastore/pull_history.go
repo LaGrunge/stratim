@@ -201,9 +201,8 @@ COALESCE(MIN(CASE WHEN COALESCE(pull_history_syncs.due_at, 0) = 0 THEN pull_sync
 
 // PullHistoryTurn takes the turn to read the pull requests that ended of a repo of
 // the user, until then at the latest: false while another has it, or the user's
-// pause lasts, or a review of theirs is read or waits to be, for at most yield
-// seconds after that pause.
-func (s storage) PullHistoryTurn(userID, now, until, yield int64) (bool, error) {
+// pause lasts.
+func (s storage) PullHistoryTurn(userID, now, until int64) (bool, error) {
 	let := false
 	err := retryWrite(func() error {
 		exist, err := s.engine.Where("user_id = ?", userID).Exist(new(model.PullLimit))
@@ -214,14 +213,7 @@ func (s storage) PullHistoryTurn(userID, now, until, yield int64) (bool, error) 
 		if err != nil {
 			return lockErr(err)
 		}
-		reviews := builder.Select("1").From("pull_review_syncs").InnerJoin("repos", "repos.id = pull_review_syncs.repo_id").
-			Where(builder.And(builder.Eq{"repos.user_id": userID, "repos.active": true}, builder.Expr("pull_review_syncs.due_at > 0 AND pull_review_syncs.due_at <= ?", now)))
-		sql, args, err := reviews.ToSQL()
-		if err != nil {
-			return err
-		}
-		res, err := s.engine.Exec(append([]any{`UPDATE pull_limits SET history_until = ? WHERE user_id = ? AND history_until <= ?
-AND (history_until <= ? OR NOT EXISTS (` + sql + `))`, until, userID, now, now - yield}, args...)...)
+		res, err := s.engine.Exec(`UPDATE pull_limits SET history_until = ? WHERE user_id = ? AND history_until <= ?`, until, userID, now)
 		if err != nil {
 			return lockErr(err)
 		}
@@ -230,6 +222,18 @@ AND (history_until <= ? OR NOT EXISTS (` + sql + `))`, until, userID, now, now -
 		return err
 	})
 	return let, err
+}
+
+// PullReviewsWait tells whether the reviews of any of the repos are due at now
+// (unix seconds), as they are until a read of them ended, and the repo is of the
+// user.
+func (s storage) PullReviewsWait(userID int64, repoIDs []int64, now int64) (bool, error) {
+	if len(repoIDs) == 0 {
+		return false, nil
+	}
+	return s.engine.Table("pull_review_syncs").Join("INNER", "repos", "repos.id = pull_review_syncs.repo_id").
+		Where("repos.user_id = ? AND pull_review_syncs.due_at > 0 AND pull_review_syncs.due_at <= ?", userID, now).
+		In("pull_review_syncs.repo_id", repoIDs).Exist()
 }
 
 // PullHistoryTurnOver gives the turn back: the next is at until, down since when

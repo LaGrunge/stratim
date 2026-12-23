@@ -242,37 +242,43 @@ func TestPullHistorySync(t *testing.T) {
 	assert.Zero(t, kept().DueAt)
 }
 
-// TestPullHistoryTurn: of many that take the turn one gets it, and none while
-// reviews of the user wait, but for a while.
+// TestPullHistoryTurn: of many that take the turn one gets it.
 func TestPullHistoryTurn(t *testing.T) {
 	store, repo := newPullStore(t)
-	turn := func(now int64) bool {
-		t.Helper()
-		let, err := store.PullHistoryTurn(1, now, now+100, 60)
-		require.NoError(t, err)
-		return let
-	}
 	var got atomic.Int32
 	var takers sync.WaitGroup
 	for range 8 {
 		takers.Go(func() {
-			if let, err := store.PullHistoryTurn(1, 1000, 1100, 60); assert.NoError(t, err) && let {
+			if let, err := store.PullHistoryTurn(1, 1000, 1100); assert.NoError(t, err) && let {
 				got.Add(1)
 			}
 		})
 	}
 	takers.Wait()
 	assert.EqualValues(t, 1, got.Load())
-	assert.False(t, turn(1099))
+	let, err := store.PullHistoryTurn(1, 1099, 1200)
+	require.NoError(t, err)
+	assert.False(t, let)
 	require.NoError(t, store.PullHistoryTurnOver(1, 1010, 5))
 	limit, err := store.PullLimit(1)
 	require.NoError(t, err)
 	assert.Equal(t, &model.PullLimit{UserID: 1, HistoryUntil: 1010, HistoryDownSince: 5}, limit)
+	let, err = store.PullHistoryTurn(1, 1010, 1200)
+	require.NoError(t, err)
+	assert.True(t, let)
+
 	require.NoError(t, store.PullReviewAsk(repo.ID, 1020))
-	assert.False(t, turn(1069), "a review waits to be read")
-	assert.True(t, turn(1070), "for long enough")
-	require.NoError(t, store.PullHistoryTurnOver(1, 1010, 0))
-	assert.True(t, turn(1019), "not due yet")
+	wait := func(user, now int64, repos ...int64) bool {
+		t.Helper()
+		wait, err := store.PullReviewsWait(user, repos, now)
+		require.NoError(t, err)
+		return wait
+	}
+	assert.True(t, wait(1, 1020, 99, repo.ID))
+	assert.False(t, wait(1, 1019, repo.ID), "not due yet")
+	assert.False(t, wait(2, 1020, repo.ID), "of another user")
+	assert.False(t, wait(1, 1020, 99), "nothing reads it")
+	assert.False(t, wait(1, 1020))
 }
 
 // TestPullHistoryIndex: those that ended lately are found by their index.

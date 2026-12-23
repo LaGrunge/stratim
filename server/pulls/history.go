@@ -63,11 +63,14 @@ const (
 	historyLeaves = 60 // percent
 
 	// A server makes one such read at once, and of all repos of an owner one is
-	// made at a time, historyPause after the last. It gives way to the reviews of
-	// the owner's open ones for historyYields at most: with enough of these there
-	// is always one to read.
+	// made at a time, historyPause after the last. While a read of the reviews of
+	// the owner's open ones is made or queued it waits for historyWait, looking
+	// every historyLook, and gives way until the next sweep; for historyYields at
+	// most, as with enough of these there may always be one.
 	historyReadsAtOnce = 1
 	historyPause       = 3 * time.Second
+	historyWait        = 4 * time.Second
+	historyLook        = 200 * time.Millisecond
 	historyYields      = time.Minute
 
 	// One read is a call for a page, or for historyAtOnce reviews; for one more
@@ -129,39 +132,84 @@ func (s *Reader) runHistory(ctx context.Context, job jobs.Job) error {
 	if err := job.Decode(&p); err != nil {
 		return err
 	}
-	return s.SyncHistory(ctx, p.RepoID)
+	for waited := time.Duration(0); ; waited += historyLook {
+		yields, err := s.syncHistory(ctx, p.RepoID)
+		if err != nil || !yields || waited >= historyWait {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(historyLook):
+		}
+	}
+}
+
+// reviewsQueued are the repos with a read of reviews that is made or waits for a
+// worker.
+func (s *Reader) reviewsQueued() ([]int64, error) {
+	stored, err := s.store.JobsOfKind(ReviewJobKind)
+	if err != nil {
+		return nil, err
+	}
+	var repos []int64
+	now := s.now().UnixMilli()
+	for _, job := range stored {
+		if id, err := strconv.ParseInt(job.Key, 10, 64); err == nil && (job.State != model.JobPending || job.RunAt <= now) {
+			repos = append(repos, id)
+		}
+	}
+	return repos, nil
 }
 
 // SyncHistory makes the next read of the pull requests of the repo that ended, if
 // it is due and the turn of the repo's owner: of a page of their list, or of the
 // reviews of some. A forge that fails is noted, not an error: they are due again
 // later.
-func (s *Reader) SyncHistory(ctx context.Context, repoID int64) (err error) {
+func (s *Reader) SyncHistory(ctx context.Context, repoID int64) error {
+	_, err := s.syncHistory(ctx, repoID)
+	return err
+}
+
+// syncHistory is SyncHistory. It tells whether it gave way to a read of reviews.
+func (s *Reader) syncHistory(ctx context.Context, repoID int64) (yields bool, err error) {
 	repo, err := s.store.GetRepo(repoID)
 	if errors.Is(err, types.ErrRecordNotExist) || err == nil && !repo.IsActive {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	open, err := s.store.PullSyncGet(repoID)
 	if errors.Is(err, types.ErrRecordNotExist) || err == nil && open.SeededAt == 0 {
-		return nil // the open ones first
+		return false, nil // the open ones first
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	r := &past{Reader: s, writer: s.writer.quietly(), repo: repo, began: s.now(), open: open}
 	if due, err := r.due(); err != nil || !due {
-		return err // read since the job was queued
+		return false, err // read since the job was queued
 	}
-	yield := int64(historyYields / time.Second)
-	turn, err := s.store.PullHistoryTurn(repo.UserID, r.began.Unix(), r.began.Add(historyTurn).Unix(), yield)
+	now := r.began.Unix()
+	if r.limit, err = s.store.PullLimit(repo.UserID); err != nil || r.limit.HistoryUntil > now {
+		return false, err
+	}
+	if now-r.limit.HistoryUntil < int64(historyYields/time.Second) {
+		queued, err := s.reviewsQueued()
+		if err != nil {
+			return false, err
+		}
+		if yields, err := s.store.PullReviewsWait(repo.UserID, queued, now); err != nil || yields {
+			return yields, err
+		}
+	}
+	turn, err := s.store.PullHistoryTurn(repo.UserID, now, r.began.Add(historyTurn).Unix())
 	if err != nil || !turn {
-		return err
+		return false, err
 	}
 	if r.limit, err = s.store.PullLimit(repo.UserID); err != nil {
-		return err
+		return false, err
 	}
 	r.down = r.limit.HistoryDownSince
 	until := time.Time{}
@@ -172,15 +220,15 @@ func (s *Reader) SyncHistory(ctx context.Context, repoID int64) (err error) {
 	}()
 	// again: another may have had the turn
 	if due, err := r.due(); err != nil || !due {
-		return err
+		return false, err
 	}
 	if r.sync, err = s.store.PullReviewSync(repoID); err != nil { // read only: its reads are others
-		return err
+		return false, err
 	}
 	if until, err = r.read(ctx); err != nil {
-		return err
+		return false, err
 	}
-	return s.store.PullHistorySyncSave(repo, &r.at)
+	return false, s.store.PullHistorySyncSave(repo, &r.at)
 }
 
 // past is one read of the pull requests of a repo that ended.

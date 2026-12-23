@@ -642,9 +642,12 @@ type PullStore interface {
 	PullHistoriesBehind(now int64) (n, since int64, err error)
 	// PullHistoryTurn takes the turn to read the pull requests that ended of a
 	// repo of the user, until then at the latest: false while another has it, or
-	// the user's pause lasts, or a review of theirs is read or waits to be, for at
-	// most yield seconds after that pause.
-	PullHistoryTurn(userID, now, until, yield int64) (bool, error)
+	// the user's pause lasts.
+	PullHistoryTurn(userID, now, until int64) (bool, error)
+	// PullReviewsWait tells whether the reviews of any of the repos are due at
+	// now (unix seconds), as they are until a read of them ended, and the repo is
+	// of the user.
+	PullReviewsWait(userID int64, repoIDs []int64, now int64) (bool, error)
 	// PullHistoryTurnOver gives the turn back: the next is at until, down since
 	// when the forge does not answer them, 0 when it does.
 	PullHistoryTurnOver(userID, until, down int64) error

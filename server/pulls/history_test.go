@@ -311,7 +311,7 @@ func TestHistoryLeavesTheLimits(t *testing.T) {
 	sync = fx.history(t, historyPause)
 	assert.Len(t, f.read, 2)
 	assert.Equal(t, reset.Unix()+1, sync.DueAt)
-	assert.Equal(t, []float64{1, 0}, []float64{testutil.ToFloat64(fx.Reader.past.WithLabelValues("list", "waiting")), testutil.ToFloat64(fx.Reader.past.WithLabelValues("reviews", "waiting"))})
+	assert.Equal(t, []float64{2, 0}, []float64{testutil.ToFloat64(fx.Reader.past.WithLabelValues("list", "waiting")), testutil.ToFloat64(fx.Reader.past.WithLabelValues("reviews", "waiting"))})
 
 	f.update(100, fx.at)
 	fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 100})
@@ -465,13 +465,38 @@ func TestHistoryYields(t *testing.T) {
 	fx.history(t, historyPause)
 	assert.Equal(t, [][]int64{{100}, {1}}, f.read, "then it is")
 
-	fx, f = newClosedFixture(t)
-	f.end(1, fx.at)
-	fx.read(t)
-	fx.history(t, 0)
-	require.NoError(t, fx.store.PullReviewAsk(fx.repo.ID, fx.at.Unix()))
-	fx.history(t, historyPause+historyYields)
+	waiting := func() {
+		t.Helper()
+		fx, f = newClosedFixture(t)
+		f.end(1, fx.at)
+		fx.read(t)
+		fx.history(t, 0)
+		require.NoError(t, fx.store.PullReviewAsk(fx.repo.ID, fx.at.Unix()))
+	}
+	waiting()
+	fx.history(t, historyPause)
+	assert.Len(t, f.read, 1, "it is due, and nothing reads it yet: with many repos one always is")
+	waiting()
+	fx.sweepReviews()
+	fx.history(t, historyPause)
+	assert.Empty(t, f.read)
+	fx.history(t, historyYields)
 	assert.Len(t, f.read, 1, "else never, with many of them")
+
+	// the job waits for it to end
+	waiting()
+	fx.sweepReviews()
+	fx.at = fx.at.Add(historyPause)
+	looks := 0
+	fx.now = func() time.Time {
+		if looks++; looks == 5 {
+			require.NoError(t, fx.SyncReviews(t.Context(), fx.repo.ID))
+		}
+		return fx.at
+	}
+	require.NoError(t, fx.runHistory(t.Context(), jobs.Job{Payload: fmt.Appendf(nil, `{"repo_id":%d}`, fx.repo.ID)}))
+	assert.Len(t, f.read, 1)
+	assert.Greater(t, looks, 5)
 }
 
 // TestHistoryKept: what is known of one that ended follows the forge, whatever
