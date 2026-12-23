@@ -35,10 +35,12 @@ import (
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
+	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
 	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/logger"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
@@ -104,13 +106,24 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 
 	agentConfig := readAgentConfig(agentConfigPath)
 
-	spoolMaxBytes, err := logSpoolMaxBytes(c.Int("log-spool-max-size"))
+	spoolMaxBytes, err := diskMaxBytes("WOODPECKER_LOG_SPOOL_MAX_SIZE", c.Int("log-spool-max-size"))
 	if err != nil {
 		return err
 	}
 	if spoolMaxBytes > 0 {
 		if err := agent_rpc.CheckLogSpoolDir(c.String("log-spool-dir")); err != nil {
 			return err
+		}
+	}
+
+	outputsMaxBytes, err := diskMaxBytes("STRATIM_OUTPUTS_MAX_DISK_MIB", c.Int("outputs-max-disk-mib"))
+	if err != nil {
+		return err
+	}
+	outputsDisk := snapshot.NewDisk(c.String("outputs-dir"), outputsMaxBytes)
+	if outputsMaxBytes > 0 {
+		if err := outputsDisk.Check(); err != nil {
+			return fmt.Errorf("cannot write to STRATIM_OUTPUTS_DIR: %w", err)
 		}
 	}
 
@@ -279,10 +292,12 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		}
 	})
 
+	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine, outputsDisk)
+
 	// https://go.dev/blog/go1.22 fixed scope for goroutines in loops
 	for i := range maxWorkflows {
 		serviceWaitingGroup.Go(func() error {
-			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine)
+			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine).WithOutputs(keeper)
 			log.Debug().Msgf("created new runner %d", i)
 
 			for {
@@ -317,6 +332,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 				}
 
 				if singleWorkflow {
+					keeper.Wait() // nothing else is sent once the agent ended
 					log.Info().Msg("shutdown single workflow runner")
 					ctxCancel(nil)
 					return nil
@@ -368,14 +384,14 @@ func runWithRetry(backendEngines []types.Backend) func(ctx context.Context, c *c
 	}
 }
 
-// maxLogSpoolMiB is the most WOODPECKER_LOG_SPOOL_MAX_SIZE takes: 1 TiB.
-const maxLogSpoolMiB = 1 << 20
+// maxDiskMiB is the most a setting of the disk takes: 1 TiB.
+const maxDiskMiB = 1 << 20
 
-// logSpoolMaxBytes is how many bytes the log spool keeps on disk, of mib
-// MiB: zero keeps none (only the few MiB in memory).
-func logSpoolMaxBytes(mib int) (int64, error) {
-	if mib < 0 || mib > maxLogSpoolMiB {
-		return 0, fmt.Errorf("WOODPECKER_LOG_SPOOL_MAX_SIZE must be between 0 and %d MiB, got %d", maxLogSpoolMiB, mib)
+// diskMaxBytes is how many bytes may be kept on disk by the setting, which has
+// mib MiB: zero keeps none.
+func diskMaxBytes(setting string, mib int) (int64, error) {
+	if mib < 0 || mib > maxDiskMiB {
+		return 0, fmt.Errorf("%s must be between 0 and %d MiB, got %d", setting, maxDiskMiB, mib)
 	}
 	return int64(mib) << 20, nil //nolint:mnd // MiB
 }
@@ -408,5 +424,6 @@ func grpcDialConfig(c *cli.Command, agentConfig AgentConfig, skipInsecure bool) 
 		KeepaliveTime:    c.Duration("keepalive-time"),
 		KeepaliveTimeout: c.Duration("keepalive-timeout"),
 		AuthRefreshEvery: authInterceptorRefreshInterval,
+		Capabilities:     []string{rpc.CapabilityOutputs},
 	}
 }

@@ -16,6 +16,7 @@ package agent
 
 import (
 	"io"
+	"sync"
 
 	"github.com/rs/zerolog"
 
@@ -28,7 +29,19 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 )
 
-func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow, run attemptRun) logging.Logger {
+// stepLogs are the writers of the steps' logs, for lines after those of the
+// steps.
+type stepLogs struct{ sync.Map }
+
+// line adds a line to the log of a step, if it has one: no other is written to
+// it any more.
+func (l *stepLogs) line(step *backend_types.Step, line string) {
+	if w, ok := l.Load(step); ok {
+		_, _ = io.WriteString(w.(io.Writer), line+"\n") //nolint:forcetypeassert // see createLogger
+	}
+}
+
+func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow, run attemptRun, logs *stepLogs) logging.Logger {
 	return func(step *backend_types.Step, rc io.ReadCloser) error {
 		defer rc.Close()
 
@@ -44,6 +57,7 @@ func (r *Runner) createLogger(_logger zerolog.Logger, workflow *rpc.Workflow, ru
 		logger.Debug().Msg("log stream opened")
 
 		logStream := shared.NewSecretsReplaceWriter(log.NewLineWriter(r.client, run.stepUUID(step), workflow.Attempt), secrets)
+		logs.Store(step, logStream)
 		if err := pipeline_utils.CopyLineByLine(logStream, rc, pipeline.MaxLogLineLength); err != nil {
 			logger.Error().Err(err).Msg("copy limited logStream part")
 		}

@@ -100,6 +100,17 @@ var flags = []cli.Flag{
 		Value:   int(agent_rpc.DefaultLogSpoolMaxBytes >> 20),
 	},
 	&cli.StringFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_DIR"),
+		Name:    "outputs-dir",
+		Usage:   "directory the files of steps with outputs are in until they are sent; the system's temporary directory if empty",
+	},
+	&cli.IntFlag{
+		Sources: cli.EnvVars("STRATIM_OUTPUTS_MAX_DISK_MIB"),
+		Name:    "outputs-max-disk-mib",
+		Usage:   "how many MiB of files not sent yet the agent keeps on disk; an output there is no room for is not kept, and the log of its step says so",
+		Value:   20 << 10, //nolint:mnd // 20 GiB
+	},
+	&cli.StringFlag{
 		Sources: cli.EnvVars("WOODPECKER_HOSTNAME"),
 		Name:    "hostname",
 		Usage:   "agent hostname",

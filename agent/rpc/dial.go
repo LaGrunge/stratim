@@ -56,6 +56,9 @@ type DialConfig struct {
 	KeepaliveTime    time.Duration
 	KeepaliveTimeout time.Duration
 	AuthRefreshEvery time.Duration
+	// Capabilities are what the agent tells it is able to, as
+	// rpc.CapabilityOutputs.
+	Capabilities []string
 }
 
 // AgentConn holds the two gRPC connections and the auth interceptor an agent
@@ -123,6 +126,7 @@ func Dial(authCtx context.Context, cfg DialConfig) (*AgentConn, error) {
 		_ = authConn.Close()
 		return nil, fmt.Errorf("authenticate with server: %w", err)
 	}
+	authInterceptor.capabilities = cfg.Capabilities
 
 	mainConn, err := grpc.NewClient(
 		cfg.ServerAddr, transport, keepaliveOpts, connectOpts,

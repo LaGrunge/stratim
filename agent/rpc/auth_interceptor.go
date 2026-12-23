@@ -24,13 +24,17 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 )
 
 // AuthInterceptor is a client interceptor for authentication.
 type AuthInterceptor struct {
-	authClient  *AuthClient
-	mu          sync.RWMutex
-	accessToken string
+	authClient *AuthClient
+	// capabilities go with every call, see rpc.CapabilitiesHeader.
+	capabilities []string
+	mu           sync.RWMutex
+	accessToken  string
 }
 
 // NewAuthInterceptor returns a new auth interceptor.
@@ -91,7 +95,11 @@ func (interceptor *AuthInterceptor) attachToken(ctx context.Context) (context.Co
 	accessToken := interceptor.accessToken
 	interceptor.mu.RUnlock()
 
-	return metadata.AppendToOutgoingContext(ctx, "token", accessToken), accessToken
+	ctx = metadata.AppendToOutgoingContext(ctx, "token", accessToken)
+	for _, capability := range interceptor.capabilities {
+		ctx = metadata.AppendToOutgoingContext(ctx, rpc.CapabilitiesHeader, capability)
+	}
+	return ctx, accessToken
 }
 
 func (interceptor *AuthInterceptor) scheduleRefreshToken(ctx context.Context, refreshInterval time.Duration) error {
