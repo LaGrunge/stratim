@@ -19,6 +19,11 @@
  * one under another. A step has all the window: its log, the tree of steps in
  * a sheet; on a phone the tools of the log are in a bar at the thumb.
  */
+/* the field around it tells of the focus */
+.ppl .grep input:focus-visible {
+  outline: 0;
+}
+
 @layer phone {
   .ppl:not(:has(.open)) {
     overflow-y: auto;
@@ -75,9 +80,6 @@
   }
   .ppl .grep {
     height: 44px;
-  }
-  .ppl .grep input:focus-visible {
-    outline: 0;
   }
   .ppl .grep:focus-within {
     border-color: var(--accent);
@@ -161,6 +163,9 @@
     & .ln :is(.f, .rm, .err .x),
     & .ex :is(.f, .rm) {
       color: var(--fail-ink);
+    }
+    & :is(.s-ok, .st-ok) {
+      color: var(--ok-ink);
     }
     & :is(.s-run, .st-run, .hk, .tag:not(.n)) {
       color: var(--run-ink);
