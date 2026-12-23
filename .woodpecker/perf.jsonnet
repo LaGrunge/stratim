@@ -144,7 +144,8 @@ local server = [
       }),
       // -as-main: the speed of the agents varies (main's median at CPU ×4 was
       // 155 ms in one run, 175 ms in the next): a budget fails only what the
-      // base keeps within it, and the comparison with the base the rest
+      // base keeps within it, less a little noise, and the comparison with the
+      // base the rest
       ci.goStep('gate', withModules(['go run ./tools/perfreport ui -as-main -runs perf-out/ui-runs -out perf-out']), {
         depends_on: ['runs'],
       }),
