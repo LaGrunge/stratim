@@ -30,7 +30,7 @@ export function StoppedCause({
     <>
       {glyph && <Glyph kind="fail" size={12} />}
       <span className="cl">{word}</span>
-      <span className="mono why">{error}</span>
+      <span className="mono why ph-clamp">{error}</span>
     </>
   );
 }

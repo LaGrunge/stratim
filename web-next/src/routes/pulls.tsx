@@ -14,9 +14,10 @@
 
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
-import { askedRepos, loadKept } from '../lib/routeData';
+import { askedRepos, loadKept, loadScreen } from '../lib/routeData';
 import { isOutside, validatePullsSearch } from '../lib/model/pullsSearch';
 import { PullsPage } from '../components/pulls/PullsPage';
+import narrow from '../components/pulls/PullsPhone.css?url';
 
 // The open pull requests of everybody (v0, CI only); every filter in the URL.
 export const Route = createFileRoute('/pulls')({
@@ -30,6 +31,7 @@ export const Route = createFileRoute('/pulls')({
     // a repository known not to be in scope is asked for beside it
     if (deps.repo && isOutside(deps.repo, repo, undefined))
       context.queryClient.prefetchQuery(q.pulls({ repo: [deps.repo] })).catch(() => undefined);
+    return loadScreen(narrow);
   },
   component: PullsPage,
 });

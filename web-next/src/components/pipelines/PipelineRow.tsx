@@ -98,7 +98,7 @@ export const PipelineRow = memo(function PipelineRow({
       <Glyph kind={kind} size={16} label={p.status} />
       <span className="num">#{p.number}</span>
       <div className="m">
-        <div className="a">
+        <div className="a ph-clamp">
           <span className={'tag' + (p.repo === accentRepo ? '' : ' n')} title={p.repo}>
             {repoTag(p.repo)}
           </span>
@@ -141,7 +141,7 @@ export const PipelineRow = memo(function PipelineRow({
             <span className="mono path">
               {fc.step.workflow} › {fc.step.name}
             </span>
-            <span className="why">
+            <span className="why ph-clamp">
               {fc.cause ? fc.cause.title : `exit ${fc.step.exit_code ?? '?'}, cause not known yet`}
             </span>
             {running ? (

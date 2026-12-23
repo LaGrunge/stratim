@@ -93,7 +93,7 @@ export const PullRow = memo(function PullRow({
           <span className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <Link {...toPull} className="tt" id={titleId(p)}>
+          <Link {...toPull} className="tt ph-clamp" id={titleId(p)}>
             {key && <span className="k">{key} </span>}
             {title}
           </Link>
@@ -163,7 +163,7 @@ function Sub({ p, names, me }: { p: PullView; names: ReadonlyMap<string, string>
             {line.step.workflow} › {line.step.name}
             {line.cause ? ': ' : ''}
           </span>
-          {line.cause && <span className="mono why">{line.cause.title}</span>}
+          {line.cause && <span className="mono why ph-clamp">{line.cause.title}</span>}
           {!line.cause && <span>exit {line.step.exit_code ?? '?'}, cause not known yet</span>}
           {line.more && <span className="i3 more">{line.more}</span>}
         </div>

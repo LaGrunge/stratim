@@ -42,6 +42,7 @@ import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
+import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
 import './Header.css';
 
@@ -426,7 +427,7 @@ function ForgeMenu({ links, name }: { links: { label: string; href: string; mono
         <Icon name="chev-d" size={14} />
       </button>
       {open && (
-        <div className="pop end" role="menu" aria-label={'On ' + name}>
+        <Pop className="end" onClose={() => setOpen(false)} role="menu" name={'On ' + name}>
           {links.map((l) => (
             <a
               key={l.href}
@@ -443,7 +444,7 @@ function ForgeMenu({ links, name }: { links: { label: string; href: string; mono
               <Icon name="ext" size={14} />
             </a>
           ))}
-        </div>
+        </Pop>
       )}
     </div>
   );
@@ -467,7 +468,7 @@ function MoreMenu({ p }: { p: PipelineSummary }) {
         <Icon name="more" />
       </button>
       {open && (
-        <div className="pop end" role="menu" aria-label="More actions">
+        <Pop className="end" onClose={() => setOpen(false)} role="menu" name="More actions">
           <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
             <span className="pop-t">{word('link', 'Copy link')}</span>
             {state('link') === 'copied' && <Icon name="check" size={14} />}
@@ -484,7 +485,7 @@ function MoreMenu({ p }: { p: PipelineSummary }) {
               <Icon name="ext" size={14} />
             </a>
           )}
-        </div>
+        </Pop>
       )}
     </div>
   );

@@ -21,6 +21,7 @@ import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { keys, q, restartPipeline } from '../../lib/api/client';
 import type { Pipeline, PullDetail, Step } from '../../lib/api/types';
 import { useClock, useShortcuts } from '../../lib/hooks';
+import { useStyled } from '../../lib/layout';
 import { Avatar } from '../avatar';
 import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
@@ -35,6 +36,8 @@ import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Matrix as MatrixTable } from './Matrix';
+import { Unstyled } from '../Unread';
+import narrow from './PullPhone.css?url';
 import './PullPage.css';
 
 const route = getRouteApi('/r/$owner/$repo/pull/$number');
@@ -49,7 +52,9 @@ export function PullPage() {
   useEffect(() => {
     if (eventId !== undefined) live.start(eventId);
   }, [live, eventId]);
+  const styled = useStyled(narrow);
   if (!data) return null;
+  if (!styled) return <Unstyled title={data.pull.title} />;
   return <Pull d={data} owner={owner} repo={repo} />;
 }
 

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { Icon } from './glyphs';
+import { Pop } from './Sheet';
 import { usePopover } from '../lib/hooks';
 import './Hint.css';
 
@@ -32,7 +33,7 @@ export function Hint({ id, text, end }: { id: string; text: readonly [string, ..
         <Icon name="how" size={15} />
       </button>
       {open && (
-        <span className={'pop' + (end ? ' end' : '')} role="note">
+        <Pop as="span" className={end ? 'end' : undefined} name={title} onClose={() => setOpen(false)} role="note">
           <b>{title}</b>
           <span className="p">{first}</span>
           {rest.map((p) => (
@@ -40,7 +41,7 @@ export function Hint({ id, text, end }: { id: string; text: readonly [string, ..
               {p}
             </span>
           ))}
-        </span>
+        </Pop>
       )}
     </span>
   );

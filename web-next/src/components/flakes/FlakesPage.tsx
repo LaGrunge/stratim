@@ -34,6 +34,7 @@ import { ReportBody } from '../Report';
 import { ScreenTitle } from '../Sign';
 import { FlakesView } from './FlakesView';
 import { How } from './How';
+import narrow from './FlakesPhone.css?url';
 
 const route = getRouteApi('/flakes');
 
@@ -138,6 +139,7 @@ export function FlakesPage() {
       <ReportBody
         report={report}
         what="The flakes"
+        css={narrow}
         loading={<Skeleton open={search.step !== undefined} />}
         className="fk-body"
         testid="flakes"

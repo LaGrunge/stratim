@@ -13,11 +13,12 @@
 // limitations under the License.
 import { createFileRoute } from '@tanstack/react-router';
 import { q } from '../lib/api/client';
-import { askedRepos, loadKept } from '../lib/routeData';
+import { askedRepos, loadKept, loadScreen } from '../lib/routeData';
 import { MainPage } from '../components/main/MainPage';
+import narrow from '../components/main/MainPhone.css?url';
 
 // The default branches and the crons with their last runs (Main v0).
 export const Route = createFileRoute('/main')({
-  loader: ({ context }) => loadKept(context.queryClient, q.heads(askedRepos())),
+  loader: ({ context }) => loadScreen(narrow, loadKept(context.queryClient, q.heads(askedRepos()))),
   component: MainPage,
 });

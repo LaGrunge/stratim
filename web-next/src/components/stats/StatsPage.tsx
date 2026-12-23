@@ -30,6 +30,7 @@ import { Period } from '../filters/Period';
 import { ReportBody } from '../Report';
 import { ScreenTitle } from '../Sign';
 import { StatsView } from './StatsView';
+import narrow from './StatsPhone.css?url';
 import './StatsPage.css';
 
 const route = getRouteApi('/stats');
@@ -79,7 +80,7 @@ export function StatsPage() {
           <span>open</span>
         </div>
       </header>
-      <ReportBody report={report} what="The statistics" loading={<Skeleton />} className="st-body">
+      <ReportBody report={report} what="The statistics" css={narrow} loading={<Skeleton />} className="st-body">
         {(s) => <StatsView s={s} search={search} onSearch={onSearch} tall={tall} />}
       </ReportBody>
     </div>

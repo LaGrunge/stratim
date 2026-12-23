@@ -195,7 +195,7 @@ test('a kept report is read again on opening; a read that failed is told beside 
   await expect.poll(reads).toBe(2);
   await mode(page, 'error');
   await page.reload();
-  await expect(page.getByTestId('report-stale')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-stale')).toContainText('The store does not answer.');
   await expect(page.locator('g.dy')).toHaveCount(28);
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -338,7 +338,7 @@ test('nothing counted, nothing ran, and a read that failed and is tried again', 
   await expect(page.getByTestId('stats-empty')).toContainText('these 14 days');
   await mode(page, 'error');
   await page.goto('/stats?days=56');
-  await expect(page.getByTestId('report-error')).toContainText('the store does not answer');
+  await expect(page.getByTestId('report-error')).toContainText('The store does not answer.');
   await mode(page, 'whole');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('g.dy')).toHaveCount(56);

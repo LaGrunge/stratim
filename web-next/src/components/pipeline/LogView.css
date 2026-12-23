@@ -95,9 +95,12 @@
   }
   .ppl .ln .badge {
     position: absolute;
-    right: 12px;
-    top: 0;
-    font: 650 12.5px/22px var(--sans);
+    right: 0;
+    top: 1px;
+    padding: 0 12px 0 10px;
+    /* the ground of its line, but nothing shows through */
+    background: linear-gradient(var(--gold-t), var(--gold-t)) var(--inset);
+    font: 650 12.5px/20px var(--sans);
     color: var(--gold-ink);
     display: flex;
     align-items: center;
