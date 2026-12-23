@@ -104,8 +104,13 @@ func TestMainBreakSweep(t *testing.T) {
 		step    string
 	}
 	kinds := []kind{
-		{StatusSuccess, false, ""}, {StatusSuccess, true, ""}, {StatusFailure, false, "a"}, {StatusFailure, false, "b"},
-		{StatusFailure, true, "a"}, {StatusFailure, true, "b"}, {StatusError, false, ""},
+		{StatusSuccess, false, ""},
+		{StatusSuccess, true, ""},
+		{StatusFailure, false, "a"},
+		{StatusFailure, false, "b"},
+		{StatusFailure, true, "a"},
+		{StatusFailure, true, "b"},
+		{StatusError, false, ""},
 	}
 	strips := [][]kind{{}}
 	seen := 0

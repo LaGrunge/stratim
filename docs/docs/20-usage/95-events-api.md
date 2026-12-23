@@ -520,8 +520,20 @@ Each is told once, by login, however many of the repositories they took part in;
       "break": {
         "owner": "octocat",
         "confirmed": true,
-        "red_since": { "id": 790, "number": 4510, "finished_at": "2026-11-30T18:01:00Z", "commit": "77aa01c…", "commit_url": "https://…" },
-        "last_green": { "id": 788, "number": 4508, "finished_at": "2026-11-30T16:40:00Z", "commit": "51be9d0…", "commit_url": "https://…" },
+        "red_since": {
+          "id": 790,
+          "number": 4510,
+          "finished_at": "2026-11-30T18:01:00Z",
+          "commit": "77aa01c…",
+          "commit_url": "https://…"
+        },
+        "last_green": {
+          "id": 788,
+          "number": 4508,
+          "finished_at": "2026-11-30T16:40:00Z",
+          "commit": "51be9d0…",
+          "commit_url": "https://…"
+        },
         "suspects": [
           {
             "pipeline_id": 790,

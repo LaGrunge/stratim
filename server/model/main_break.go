@@ -132,7 +132,7 @@ func NewSuspect(p *Pipeline) *Suspect {
 var (
 	// "Fix the join (#12)", as a squash is named, and "Merge pull request #12 from …".
 	mergedPullTitle = regexp.MustCompile(`\(#(\d+)\)$|^Merge pull request #(\d+)\b`)
-	// the last line of a merge of GitLab
+	// The last line of a merge of GitLab.
 	mergedPullBody = regexp.MustCompile(`(?m)^See merge request \S*!(\d+)\s*$`)
 )
 

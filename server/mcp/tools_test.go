@@ -877,7 +877,8 @@ func TestMainRed(t *testing.T) {
 		Owner: "bert", RedSince: &view.BreakRun{Number: 1000, FinishedAt: at(time.Hour)},
 	}}
 	h.backend.heads = &view.HeadList{Items: []view.HeadView{
-		main, nightly, soak, {Repo: repo, Kind: view.HeadCron, Name: "new", State: view.HeadRed, RedSince: since},
+		main, nightly, soak,
+		{Repo: repo, Kind: view.HeadCron, Name: "new", State: view.HeadRed, RedSince: since},
 		{Repo: repo, Kind: view.HeadCron, Name: "fine", State: view.HeadGreen, Runs: []view.RunCell{{Number: 1, Status: "failure"}, {Number: 2, Status: "success"}}},
 		{Repo: repo, Kind: view.HeadCron, Name: "never", State: view.HeadNone},
 	}}

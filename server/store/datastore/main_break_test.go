@@ -50,10 +50,11 @@ func (fx *breakFixture) nightly(name, commit string, status model.StatusValue, s
 }
 
 // restart runs the pipeline again.
-func (fx *breakFixture) restart(of *model.Pipeline, status model.StatusValue, steps ...string) *model.Pipeline {
+func (fx *breakFixture) restart(of *model.Pipeline, status model.StatusValue, steps ...string) {
+	fx.t.Helper()
 	p := *of
 	p.ID, p.Number, p.Parent, p.Sender = 0, 0, of.Number, "restarter"
-	return fx.run(p, status, steps...)
+	fx.run(p, status, steps...)
 }
 
 func (fx *breakFixture) run(p model.Pipeline, status model.StatusValue, steps ...string) *model.Pipeline {
