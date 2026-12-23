@@ -274,11 +274,15 @@ func TestPullMainPlan(t *testing.T) {
 		require.Len(t, plan, 1, query.sql)
 		table := plan[0]["table"]
 		read = append(read, table)
-		assert.Contains(t, keys[table], plan[0]["key"], "%s: %v", query.sql, plan[0])
+		of := keys[table]
+		if strings.Contains(query.sql, "reused_workflows") {
+			of = []string{"PRIMARY"} // which of them are restarts, by their ids
+		}
+		assert.Contains(t, of, plan[0]["key"], "%s: %v", query.sql, plan[0])
 		assert.NotEqual(t, "index", plan[0]["type"], "%s: %v", query.sql, plan[0])
 		assert.NotContains(t, plan[0]["Extra"], "filesort", query.sql)
 	}
-	assert.Equal(t, []string{"pipelines", "steps", "workflows", "pipelines"}, read)
+	assert.Equal(t, []string{"pipelines", "pipelines", "steps", "workflows", "pipelines"}, read)
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its
