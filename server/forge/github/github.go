@@ -373,15 +373,23 @@ func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 // PullRequestPage is a page of the open pull requests of the repo, and
 // whether another follows (forge.PullRequestLister).
 func (c *client) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	return c.pullRequestPage(ctx, u, r, p, &github.PullRequestListOptions{State: "open"})
+}
+
+// PullRequestClosedPage is a page of the closed and merged pull requests of the
+// repo, the last updated first, and whether another follows
+// (forge.PullRequestClosedLister).
+func (c *client) PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	return c.pullRequestPage(ctx, u, r, p, &github.PullRequestListOptions{State: "closed", Sort: "updated", Direction: "desc"})
+}
+
+func (c *client) pullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions, of *github.PullRequestListOptions) ([]*forge_types.PullRequest, bool, error) {
 	client, err := c.newClientToken(ctx, common.UserToken(ctx, r, u))
 	if err != nil {
 		return nil, false, err
 	}
-	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{
-		Page:    p.Page,
-		PerPage: perPage(p.PerPage),
-		State:   "open",
-	})
+	of.Page, of.PerPage = p.Page, perPage(p.PerPage)
+	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, of)
 	if err != nil {
 		return nil, false, rateLimited(resp, err)
 	}

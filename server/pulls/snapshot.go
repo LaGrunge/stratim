@@ -118,6 +118,9 @@ func (s *snapshot) write(row *model.Pull) (threads []*model.PullThread, ok bool)
 	// one of before the row all the same is taken for it, the forge late for long
 	row.ReviewOf = max(told.UpdatedAt, row.ForgeUpdatedAt)
 	row.ReviewReadAt, row.ReviewFailedAt, row.ReviewRetryAt = s.began.Unix(), 0, 0
+	if row.State != model.PullOpen {
+		row.History, row.HistoryOf = historyOf(told.Events), row.ReviewOf
+	}
 	if sameThreads(s.threads, threads) {
 		threads = nil
 	} else if threads == nil {

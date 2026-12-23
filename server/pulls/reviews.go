@@ -259,7 +259,7 @@ func (s *Reader) SyncReviews(ctx context.Context, repoID int64) error {
 	if err != nil {
 		return err
 	}
-	r := &reviewing{Reader: s, repo: repo, sync: sync, began: s.now()}
+	r := &reviewing{Reader: s, writer: s.writer, repo: repo, sync: sync, began: s.now()}
 	failing := sync.ErrorAt
 	if sync.DueAt == 0 || sync.DueAt > r.began.Unix() {
 		return nil // read since the job was queued
@@ -268,10 +268,8 @@ func (s *Reader) SyncReviews(ctx context.Context, repoID int64) error {
 		return err
 	}
 	sync.DueAt = 0
-	if until := time.Unix(r.limit.ReviewUntil, 0); until.After(r.began) {
+	if until := r.refusedUntil(); !until.IsZero() {
 		r.dueBy(until)
-	} else if until := time.Unix(r.limit.Until, 0); r.limit.DownSince != 0 && until.After(r.began) {
-		r.dueBy(until) // it does not answer
 	} else if err := r.read(ctx); err != nil {
 		return err
 	}
@@ -287,17 +285,31 @@ func (s *Reader) SyncReviews(ctx context.Context, repoID int64) error {
 // reviewing is one read of the reviews of a repo as it goes.
 type reviewing struct {
 	*Reader
-	repo  *model.Repo
-	user  *model.User
-	forge forge.Forge
-	from  forge.PullSnapshotter
-	sync  *model.PullReviewSync
-	limit *model.PullLimit
-	began time.Time
+	// writer writes as this read
+	writer *Writer
+	repo   *model.Repo
+	user   *model.User
+	forge  forge.Forge
+	from   forge.PullSnapshotter
+	sync   *model.PullReviewSync
+	limit  *model.PullLimit
+	began  time.Time
 	// hooked tells the webhook of the repo tells of reviews
 	hooked bool
 	// tried are the pull requests whose review was asked for
 	tried map[int64]bool
+}
+
+// refusedUntil is until when the forge is not asked, zero when it is: it limits
+// the calls, or does not answer.
+func (r *reviewing) refusedUntil() time.Time {
+	if until := time.Unix(r.limit.ReviewUntil, 0); until.After(r.began) {
+		return until
+	}
+	if until := time.Unix(r.limit.Until, 0); r.limit.DownSince != 0 && until.After(r.began) {
+		return until
+	}
+	return time.Time{}
 }
 
 // dueBy has the reviews read at then at the latest.
@@ -335,12 +347,11 @@ func (r *reviewing) read(ctx context.Context) error {
 	r.sync.DueAt = 0
 	if errors.Is(failed, forge_types.ErrRateLimited) {
 		r.reviews.WithLabelValues("limited").Inc()
-		until := r.began.Add(limitedFor(failed, r.began))
-		r.limit.ReviewUntil = until.Unix()
-		r.dueBy(until)
-		if err := r.store.PullReviewLimitSave(r.limit); err != nil {
+		until, err := r.limited(failed)
+		if err != nil {
 			return err
 		}
+		r.dueBy(until)
 	} else {
 		r.reviews.WithLabelValues("failed").Inc()
 		r.dueBy(r.began.Add(failedFor(since, r.began)))
@@ -351,17 +362,18 @@ func (r *reviewing) read(ctx context.Context) error {
 	return nil
 }
 
-// ask asks the forge for what is due. It tells why the forge did not tell, but
-// for a failure to tell of single pull requests, and the error of the store. A
-// panic of the forge's client is a failure of the forge.
-func (r *reviewing) ask(ctx context.Context) (failed, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			log.Error().Int64("repo", r.repo.ID).Interface("panic", p).Str("stack", string(debug.Stack())).
-				Msg("pulls: a read of the reviews of a repo panicked")
-			failed, err = fmt.Errorf("the read of the reviews panicked: %v", p), nil
-		}
-	}()
+// limited keeps that the forge limits its calls as failed tells, and tells until
+// when.
+func (r *reviewing) limited(failed error) (time.Time, error) {
+	until := r.began.Add(limitedFor(failed, r.began))
+	r.limit.ReviewUntil = until.Unix()
+	return until, r.store.PullReviewLimitSave(r.limit)
+}
+
+// connect finds the forge of the repo and the user it is asked as. It tells why
+// it cannot be asked, and the error of the store; from is nil when it does not
+// tell of reviews.
+func (r *reviewing) connect(ctx context.Context) (failed, err error) {
 	if r.forge, failed = r.forgeOf(r.repo); failed != nil {
 		return failed, nil
 	}
@@ -375,8 +387,25 @@ func (r *reviewing) ask(ctx context.Context) (failed, err error) {
 		return nil, err
 	}
 	refresh, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
 	forge.Refresh(refresh, r.forge, r.store, r.user)
-	cancel()
+	return nil, nil
+}
+
+// ask asks the forge for what is due. It tells why the forge did not tell, but
+// for a failure to tell of single pull requests, and the error of the store. A
+// panic of the forge's client is a failure of the forge.
+func (r *reviewing) ask(ctx context.Context) (failed, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Error().Int64("repo", r.repo.ID).Interface("panic", p).Str("stack", string(debug.Stack())).
+				Msg("pulls: a read of the reviews of a repo panicked")
+			failed, err = fmt.Errorf("the read of the reviews panicked: %v", p), nil
+		}
+	}()
+	if failed, err := r.connect(ctx); failed != nil || err != nil || r.from == nil {
+		return failed, err
+	}
 	if err := r.updateHook(ctx); err != nil {
 		return nil, err
 	}
@@ -550,10 +579,8 @@ func (r *reviewing) snapshots(ctx context.Context, rows []*model.Pull) (failed, 
 	if err != nil {
 		return nil, err
 	}
-	call, cancel := context.WithTimeout(ctx, reviewTimeout)
-	defer cancel()
-	answer, budget, failed := r.from.PullSnapshots(call, r.user, r.repo, numbers)
-	if err := r.told(budget); err != nil {
+	answer, told, failed, err := r.answer(ctx, reviewTimeout, numbers)
+	if err != nil {
 		return failed, err
 	}
 	r.tried = make(map[int64]bool, len(numbers))
@@ -563,24 +590,13 @@ func (r *reviewing) snapshots(ctx context.Context, rows []*model.Pull) (failed, 
 	if answer == nil {
 		return failed, nil
 	}
-	told := make(map[int64]*forge_types.PullSnapshot, len(answer.Told))
-	for _, t := range answer.Told {
-		number, err := numberOf(&t.PullRequest.PullRequest)
-		if err == nil {
-			err = ofRepo(r.repo, &t.PullRequest)
-		}
-		if err != nil {
-			return errors.Join(failed, err), nil
-		}
-		told[number] = t
-	}
 	// of all of them first: who reports in one may only have a comment in another
 	if found := reporters(answer.Told, r.sync.Automation); len(found) > 0 {
 		r.sync.Automation = append(slices.Clone(r.sync.Automation), found...)
 		r.sync.RereadAt = max(r.sync.RereadAt, r.began.Unix())
 	}
 	for number, t := range told {
-		if err := r.keep(number, t, threads); err != nil {
+		if _, err := r.keep(number, t, threads); err != nil {
 			return failed, err
 		}
 	}
@@ -599,8 +615,33 @@ func (r *reviewing) snapshots(ctx context.Context, rows []*model.Pull) (failed, 
 	return failed, nil
 }
 
-// keep writes what the forge told of a pull request.
-func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads []*model.PullThread) error {
+// answer has the forge tell of the pull requests with the numbers, and keeps what
+// it tells of its limit; told are those it told, by number. Without an answer
+// failed tells why.
+func (r *reviewing) answer(ctx context.Context, timeout time.Duration, numbers []int64) (answer *forge_types.PullSnapshots, told map[int64]*forge_types.PullSnapshot, failed, err error) {
+	call, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	answer, budget, failed := r.from.PullSnapshots(call, r.user, r.repo, numbers)
+	if err := r.told(budget); err != nil || answer == nil {
+		return nil, nil, failed, err
+	}
+	told = make(map[int64]*forge_types.PullSnapshot, len(answer.Told))
+	for _, t := range answer.Told {
+		number, err := numberOf(&t.PullRequest.PullRequest)
+		if err == nil {
+			err = ofRepo(r.repo, &t.PullRequest)
+		}
+		if err != nil {
+			return nil, nil, errors.Join(failed, err), nil
+		}
+		told[number] = t
+	}
+	return answer, told, failed, nil
+}
+
+// keep writes what the forge told of a pull request, and tells whether it was of
+// now.
+func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads []*model.PullThread) (bool, error) {
 	s := &snapshot{told: told, began: r.began, now: r.now(), automation: r.sync.Automation}
 	for _, t := range threads {
 		if t.Number == number {
@@ -608,7 +649,7 @@ func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads [
 		}
 	}
 	over := false
-	err := r.writer.applyReview(r.repo, number, func(row *model.Pull) ([]*model.PullThread, bool) {
+	kept, err := r.writer.applyReview(r.repo, number, func(row *model.Pull) ([]*model.PullThread, bool) {
 		over = overtaken(row, &told.PullRequest, r.began)
 		if row.Rev == 0 || over {
 			return nil, false // forgotten meanwhile, or pushed to
@@ -618,7 +659,7 @@ func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads [
 	if err == nil && over {
 		r.Changed(model.PullAsk{RepoID: r.repo.ID, Number: number, UpdatedAt: told.UpdatedAt})
 	}
-	return err
+	return kept, err
 }
 
 // untold has a pull request the forge did not tell asked for again later: what

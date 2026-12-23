@@ -29,7 +29,7 @@ const (
 // ended. Times are unix seconds, 0 when not told.
 type Pull struct {
 	ID     int64     `xorm:"pk autoincr 'id'"`
-	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) 'repo_id'"`
+	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) INDEX(pull_closed) 'repo_id'"`
 	Number int64     `xorm:"NOT NULL UNIQUE(pull_number) 'number'"`
 	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) INDEX(pull_flip) 'state'"`
 	Title  string    `xorm:"TEXT 'title'"`
@@ -50,7 +50,7 @@ type Pull struct {
 	// older ForgeUpdatedAt is not taken.
 	CreatedAt      int64 `xorm:"'created_at'"`
 	ForgeUpdatedAt int64 `xorm:"'forge_updated_at'"`
-	ClosedAt       int64 `xorm:"'closed_at'"`
+	ClosedAt       int64 `xorm:"INDEX(pull_closed) 'closed_at'"`
 	MergedAt       int64 `xorm:"'merged_at'"`
 	// LastPushAt and LastAuthorAt are when it was last pushed to and when its
 	// author last did anything, by the forge's clock: a push is of when the
@@ -119,6 +119,12 @@ type Pull struct {
 	OpenSince int64 `xorm:"NOT NULL DEFAULT 0 'open_since'"`
 	// ReopenedAt is when it was last opened again, 0 when it never was.
 	ReopenedAt int64 `xorm:"NOT NULL DEFAULT 0 'reopened_at'"`
+	// History is, of one that ended, what happened to it while it was reviewed,
+	// the oldest first, as of its ForgeUpdatedAt HistoryOf: 0 until that was read.
+	// Lists do not read it. Of one open both are empty: its review is still to
+	// come.
+	History   []PullHistoryEvent `xorm:"json LONGTEXT 'history'"`
+	HistoryOf int64              `xorm:"NOT NULL DEFAULT 0 'history_of'"`
 	// PullTurn is what it waits for while it is open, zero else.
 	PullTurn `xorm:"extends"`
 	// SyncedAt is when the row was last written of what the forge told.
@@ -187,6 +193,11 @@ type PullSync struct {
 	// HistoryReadAt is when the reviews of all those that ended were first
 	// known, 0 until then.
 	HistoryReadAt int64 `xorm:"NOT NULL DEFAULT 0 'history_read_at'"`
+	// HistoryDueAt is when the next of those reviews are read, 0 when none is
+	// to be. HistoryAsks counts the reads of those that ended that may have found
+	// more: a read of the reviews that finds it grown leaves them due.
+	HistoryDueAt int64 `xorm:"NOT NULL DEFAULT 0 'history_due_at'"`
+	HistoryAsks  int64 `xorm:"NOT NULL DEFAULT 0 'history_asks'"`
 }
 
 // TableName returns the database table name for xorm.

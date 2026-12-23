@@ -123,6 +123,20 @@ func TestGithub(t *testing.T) {
 			assert.Empty(t, prs[1].BaseRepoID)
 		}
 	})
+	t.Run("those that ended, the last updated first", func(t *testing.T) {
+		lister, ok := c.(forge.PullRequestClosedLister)
+		require.True(t, ok)
+		for page, want := range map[int]bool{1: true, 2: false} {
+			prs, more, err := lister.PullRequestClosedPage(ctx, fakeUser, fakeRepo, &model.ListOptions{Page: page, PerPage: 100})
+			require.NoError(t, err)
+			require.Len(t, prs, 2)
+			assert.Equal(t, want, more, page)
+			assert.Equal(t, model.PullMerged, prs[0].State)
+			assert.NotZero(t, prs[0].MergedAt)
+			assert.Equal(t, model.PullClosed, prs[1].State)
+			assert.NotZero(t, prs[1].ClosedAt)
+		}
+	})
 	t.Run("a limited token, asked for a repo by id", func(t *testing.T) {
 		_, err := c.Repo(ctx, fakeUser, "429", "", "")
 		assert.ErrorIs(t, err, forge_types.ErrRateLimited)

@@ -41,7 +41,9 @@ type Writer struct {
 	now     func() time.Time
 	// read is the read whose writes they are, as store.PullSyncBegin numbered
 	// it, 0 for none
-	read    int64
+	read int64
+	// quiet has only the writes of a pull request that is or was open told
+	quiet   bool
 	forgeOf func(*model.Repo) (forge.Forge, error)
 }
 
@@ -70,6 +72,13 @@ func (w *Writer) settle(repo *model.Repo) func(row *model.Pull, mainOwner string
 func (w *Writer) during(read int64) *Writer {
 	of := *w
 	of.read = read
+	return &of
+}
+
+// quietly is the Writer of what was before: nobody waits for it, and it is a lot.
+func (w *Writer) quietly() *Writer {
+	of := *w
+	of.quiet = true
 	return &of
 }
 
@@ -104,10 +113,9 @@ func (w *Writer) Apply(repo *model.Repo, number int64, row *model.Pull, change f
 
 // applyReview is Apply of a read of the review of the pull request: change
 // gives its threads too, nil for those kept to stay.
-func (w *Writer) applyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) error {
+func (w *Writer) applyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool)) (bool, error) {
 	was, is, err := w.store.PullApplyReview(repo, number, change, w.settle(repo))
-	_, err = w.applied(repo, number, was, is, err)
-	return err
+	return w.applied(repo, number, was, is, err)
 }
 
 // applied tells of a write of the store, and whether anything was written.
@@ -117,6 +125,9 @@ func (w *Writer) applied(repo *model.Repo, number int64, was, is *model.Pull, er
 	}
 	if is == nil {
 		return false, nil
+	}
+	if w.quiet && was.State != model.PullOpen && is.State != model.PullOpen {
+		return true, nil
 	}
 	if shown(was, is) {
 		w.updated(repo, is.Number, string(is.State), &is.PullTurn)
@@ -149,6 +160,7 @@ func shown(was, is *model.Pull) bool {
 		// that it was read is seen once: before, nothing is told of its review
 		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
 		s.ReviewFailedAt, s.ReviewRetryAt = 0, 0
+		s.History, s.HistoryOf = nil, 0
 		s.Reviewers = nil
 		for _, r := range p.Reviewers {
 			s.Reviewers = append(s.Reviewers, model.PullReviewer{
@@ -262,6 +274,7 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 				if row.Rev != 0 {
 					row.ReopenedAt = now.Unix()
 				}
+				row.History, row.HistoryOf = nil, 0
 			}
 			row.State, changed = told.State, true
 		}
@@ -274,7 +287,7 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		text(&row.BaseRef, told.TargetBranch, told.Partial)
 		number(&row.CreatedAt, told.CreatedAt, told.Partial)
 		number(&row.ForgeUpdatedAt, told.UpdatedAt, told.Partial)
-		number(&row.ClosedAt, told.ClosedAt, false)
+		number(&row.ClosedAt, cmp.Or(told.ClosedAt, told.MergedAt), false)
 		number(&row.MergedAt, told.MergedAt, false)
 		number(&row.UnlistedAt, 0, false)
 		// a list with neither head nor author tells no draft either

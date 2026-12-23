@@ -153,6 +153,7 @@ type Reader struct {
 	queue   jobs.Enqueuer
 	reads   *prometheus.CounterVec
 	reviews *prometheus.CounterVec
+	past    *prometheus.CounterVec
 	// hookLink is where the webhooks of the repos go, empty for them to be left
 	// as they are
 	hookLink string
@@ -181,6 +182,11 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 			Name:      "pull_review_reads_total",
 			Help:      "Reads of the reviews of the pull requests of a repo from its forge, by outcome: ok, limited or failed.",
 		}, []string{"outcome"}),
+		past: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "woodpecker",
+			Name:      "pull_history_reads_total",
+			Help:      "Reads of the pull requests of a repo that ended from its forge, by what was read, list or reviews, and outcome: ok, limited or failed.",
+		}, []string{"of", "outcome"}),
 	}
 }
 
@@ -193,7 +199,7 @@ type payload struct {
 func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer) error {
 	s.queue = runner
 	if registerer != nil {
-		for _, c := range []prometheus.Collector{s.reads, s.reviews} {
+		for _, c := range []prometheus.Collector{s.reads, s.reviews, s.past} {
 			if err := registerer.Register(c); err != nil {
 				return err
 			}
@@ -201,6 +207,11 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	}
 	if err := runner.Handle(ReviewJobKind, s.runReviews, jobs.KindOptions{
 		Timeout: 2*reviewTimeout + time.Minute, AtOnce: reviewReadsAtOnce, Lease: lease, MaxRetry: retryMax,
+	}); err != nil {
+		return err
+	}
+	if err := runner.Handle(HistoryJobKind, s.runHistory, jobs.KindOptions{
+		Timeout: historyTimeout + time.Minute, AtOnce: historyReadsAtOnce, Lease: lease, MaxRetry: retryMax,
 	}); err != nil {
 		return err
 	}
@@ -223,6 +234,7 @@ func (s *Reader) Run(ctx context.Context) {
 	for {
 		s.sweep()
 		s.sweepReviews()
+		s.sweepHistory()
 		s.flip(ctx)
 		select {
 		case <-ctx.Done():
@@ -483,6 +495,9 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 			next.SeededAt = next.ListSyncedAt
 		}
 	}
+	if out.closed != nil {
+		out.closed.save(&next, began)
+	}
 	logger := log.With().Str("repo", repo.FullName).Logger()
 	if limit.DownSince != 0 && out.calls > 0 && !out.down {
 		if err := s.store.PullDownClear(repo.UserID); err != nil {
@@ -509,8 +524,8 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 			every = syncEveryHooked
 		}
 		wait := min(max(every, time.Duration(calls)*callShare), syncEveryMax)
-		if out.behind {
-			wait = askRetry
+		if out.behind || out.closed.goesOn() {
+			wait = min(wait, askRetry)
 		}
 		next.DueAt = began.Add(wait).Unix()
 		return &next, nil
@@ -599,6 +614,8 @@ type outcome struct {
 	calls int64
 	// hooked tells its webhooks tell what changed
 	hooked bool
+	// closed is how the read of those that ended went, nil when none was made
+	closed *closedRead
 }
 
 // read reads the open pull requests of the repo and those no longer open or
@@ -675,6 +692,11 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		return out, err
 	}
 	out.behind = r.behind
+	if out.failed == nil && !out.more {
+		if out.closed, out.failed, err = r.readClosed(ctx, was, began); err != nil {
+			return out, err
+		}
+	}
 	return out, s.reviewsAfterRead(repo, src.forge)
 }
 

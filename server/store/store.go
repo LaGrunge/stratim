@@ -481,6 +481,7 @@ type PullStore interface {
 	// PullFind finds the pull request of the repo with the number.
 	PullFind(repoID, number int64) (*model.Pull, error)
 	// PullsOpen gives the open pull requests of the repo, by number.
+	// PullsOpen, PullsKept and PullsEndedUnread leave out their History.
 	PullsOpen(repoID int64) ([]*model.Pull, error)
 	// PullApply has change change the pull request of the repo with the
 	// number and writes it, with the CI of its head as the pipelines are then:
@@ -541,7 +542,8 @@ type PullStore interface {
 	// PullSyncSave stores how a read of the pull requests of the repo went,
 	// and tells whether they were asked to be read again meanwhile. Nothing is
 	// stored of a repo that is gone or of another repo of the forge now, nor
-	// over a later read: types.ErrPullReadOver once one began.
+	// over a later read: types.ErrPullReadOver once one began. A read that
+	// counted another of HistoryAsks has the History read at its HistoryDueAt.
 	PullSyncSave(*model.Repo, *model.PullSync) (again bool, err error)
 	// PullSyncAsk makes the pull requests of the repo due to be read at the
 	// time of the ask, or, after a read that failed, once retry seconds passed
@@ -600,6 +602,26 @@ type PullStore interface {
 	// PullReviewsDue lists at most limit active repos whose reviews are due to
 	// be read at now (unix seconds), the longest due first: none of except.
 	PullReviewsDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullsKept gives the pull requests kept of those of the repo with the
+	// numbers.
+	PullsKept(repoID int64, numbers ...int64) ([]*model.Pull, error)
+	// PullsHistoryUnread gives the numbers of at most limit pull requests of the
+	// repo that ended since whose History is to be read at now, as it is not of
+	// how the forge last told of them, the last ended first; none the forge fails
+	// to tell of since failed or before. All unix seconds.
+	PullsHistoryUnread(repoID, since, failed, now int64, limit int) ([]int64, error)
+	// PullHistoryNext tells whether any of those are left, whenever they are to
+	// be read, and when the first is.
+	PullHistoryNext(repoID, since, failed int64) (at int64, left bool, err error)
+	// PullHistoriesDue lists at most limit active repos the History of whose pull
+	// requests is due to be read at now (unix seconds), the longest due first:
+	// none of except.
+	PullHistoriesDue(now int64, except []int64, limit int) ([]int64, error)
+	// PullHistorySave stores how a read of that went: sync's HistoryDueAt, and
+	// HistoryReadAt unless one is kept. Nothing when they were asked for since
+	// sync was read (HistoryAsks), or the repo is gone or of another repo of the
+	// forge now.
+	PullHistorySave(repo *model.Repo, sync *model.PullSync) error
 	// PullReviewLimitSave keeps what the forge told of the limit of the calls
 	// that tell of reviews with the token of the user: limit's Review fields.
 	PullReviewLimitSave(limit *model.PullLimit) error

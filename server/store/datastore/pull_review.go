@@ -127,7 +127,7 @@ ELSE due_at END WHERE repo_id = ? AND reread_at < ?`, at, due, due, repoID, at)
 func (s storage) PullsEndedUnread(repoID, since int64) ([]*model.Pull, error) {
 	rows := []*model.Pull{}
 	err := s.engine.Where("repo_id = ?", repoID).In("state", model.PullClosed, model.PullMerged).
-		And("review_asked_at > ? AND review_asked_at >= review_read_at", since).Asc("number").Find(&rows)
+		And("review_asked_at > ? AND review_asked_at >= review_read_at", since).Omit(notListed).Asc("number").Find(&rows)
 	return rows, err
 }
 

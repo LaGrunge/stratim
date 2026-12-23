@@ -38,6 +38,17 @@ func Handler() http.Handler {
 }
 
 func getPulls(c *gin.Context) {
+	if c.Query("state") == "closed" {
+		if c.Query("sort") != "updated" || c.Query("direction") != "desc" {
+			c.String(http.StatusBadRequest, "")
+			return
+		}
+		if c.Query("page") == "1" {
+			c.Header("Link", `<https://api.github.com/repos/octocat/paged/pulls?page=2>; rel="next"`)
+		}
+		c.String(http.StatusOK, "["+pullPayloads["3"]+","+pullPayloads["2"]+"]")
+		return
+	}
 	if c.Param("name") == "paged" && c.Query("page") == "1" {
 		c.Header("Link", `<https://api.github.com/repos/octocat/paged/pulls?page=2>; rel="next"`)
 	}
