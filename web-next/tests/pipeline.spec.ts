@@ -230,3 +230,37 @@ test.describe('keyboard', () => {
     await expect(page).toHaveURL(new RegExp(`step=${BIG_STEP}`));
   });
 });
+
+test('Run details tell why the path filters matched more than the push changed', async ({ page }) => {
+  let scope: object | undefined;
+  await page.route(/\/api\/v2\/pipelines\/9118(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), path_scope: scope } });
+  });
+  const row = page.locator('.det .row').filter({ hasText: 'Path filters' });
+  for (const width of [1920, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [told, want] of [
+      [{ since: [4401, 4402] }, 'also count the files of #4401, #4402: no push to stable-23.10 passed since'],
+      [
+        { since: [1, 2, 3, 4, 5, 6, 7] },
+        'also count the files of #1, #2, #3, #4, #5 and 2 more: no push to stable-23.10 passed since',
+      ],
+      [{ everything: 'too_many_pipelines' }, 'all match: no push to stable-23.10 passed in the last 50 pipelines'],
+      [{ everything: 'too_many_files' }, 'all match: over 5000 files changed since a push to stable-23.10 passed'],
+      [
+        { everything: 'files_unknown' },
+        'all match: not all files changed since a push to stable-23.10 passed are known',
+      ],
+    ] as const) {
+      scope = told;
+      await page.goto(P4518);
+      await expect(row.locator('.v')).toHaveText(want);
+      expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth), `it wraps at ${width}`).toBe(true);
+    }
+  }
+  scope = undefined;
+  await page.goto(P4518);
+  await expect(page.locator('.det')).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
