@@ -284,6 +284,21 @@ func (b *Board) Changed(repoID int64) {
 	b.poke()
 }
 
+// HeadsChanged makes the rows of the default branch and the crons of a repo
+// stale, as a cron that could not start does, which is no event.
+func (b *Board) HeadsChanged(repoID int64) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	if e, ok := b.repos[repoID]; ok {
+		e.heads.want++
+		b.dirty[repoID] = true
+	}
+	b.mu.Unlock()
+	b.poke()
+}
+
 func (b *Board) poke() {
 	select {
 	case b.kick <- struct{}{}:
