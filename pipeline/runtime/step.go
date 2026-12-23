@@ -278,6 +278,11 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 		waitState.Error = r.cancelErr(err, step)
 	}
 
+	imageDigest := ""
+	if r.images != nil {
+		imageDigest = r.images.ImageDigest(runnerCtx, step, r.taskUUID)
+	}
+
 	// Use runnerCtx here: the workflow context may already be canceled but we
 	// still need to reach the backend to stop/remove the container.
 	end := r.engine.DestroyStep
@@ -299,8 +304,11 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 			Exited:   true,
 			ExitCode: pipeline_errors.TimeoutExitCode,
 			Error:    timeoutErr,
+
+			ImageDigest: imageDigest,
 		}, timeoutErr
 	}
+	waitState.ImageDigest = imageDigest
 	waitState.Started, waitState.Finished = startTime, finished
 
 	// Re-check context cancellation: the wait may have raced with cancellation.

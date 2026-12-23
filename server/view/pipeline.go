@@ -188,6 +188,12 @@ type StepView struct {
 	// it found none of, nor in the result of a wait, which is small.
 	// /api/v2/steps/{id}/explain tells all, with the lines of the log.
 	Cause *CauseView `json:"cause,omitempty"`
+	// ImageDigest is the digest the image the step ran in has in its registry,
+	// as "sha256:…": that of the manifest for the platform it ran on or, where
+	// the agent's Docker does not keep that one, of the index it was pulled by.
+	// Only in the steps of a PipelineSummary, once the step ended; none if the
+	// agent does not know it for sure, as of an image built on its machine.
+	ImageDigest string `json:"image_digest,omitempty"`
 } //	@name	StepView
 
 // CauseView is the short first cause of a failed step, as a step.explained
@@ -474,7 +480,9 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 			wv.Stopping, wv.StoppingSince = true, TimeAt(p.Finished)
 		}
 		for _, s := range w.Children {
-			wv.Steps = append(wv.Steps, newStepView(w, s, in.causes))
+			sv := newStepView(w, s, in.causes)
+			sv.ImageDigest = s.ImageDigest
+			wv.Steps = append(wv.Steps, sv)
 		}
 		sum.Workflows = append(sum.Workflows, wv)
 	}

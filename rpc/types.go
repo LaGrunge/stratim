@@ -46,6 +46,10 @@ type (
 		// or backend_types.BuiltCommitUnknown; "" is not told, as by an older
 		// agent.
 		BuiltCommit string `json:"built_commit,omitempty"`
+		// ImageDigest is the digest of the image the step ran in, told with its
+		// end, see backend_types.ImageDigester; "" is not told, as by an older
+		// agent.
+		ImageDigest string `json:"image_digest,omitempty"`
 	}
 
 	// WorkflowState defines the workflow state.

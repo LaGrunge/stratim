@@ -55,6 +55,8 @@ type Runtime struct {
 	outputs OutputKeeper
 	// files is the backend as one that gives files. Nil if it is none.
 	files snapshot.Backend
+	// images is the backend as one that tells the images. Nil if it does not.
+	images backend_types.ImageDigester
 
 	uploadWait sync.WaitGroup
 
@@ -112,6 +114,7 @@ func New(spec *backend_types.Config, backend backend_types.Backend, opts ...Opti
 	r.spec = spec
 	r.engine = backend
 	r.files, _ = backend.(snapshot.Backend)
+	r.images, _ = backend.(backend_types.ImageDigester)
 	r.ctx = context.Background()
 	r.taskUUID = ulid.Make().String()
 	r.tracer = tracing.NoOpTracer
