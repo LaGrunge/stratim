@@ -239,9 +239,10 @@ func (s storage) judgeBreak(repoID int64, kind model.MainBreakKind, name, branch
 		}
 		if green != nil {
 			// it may have ended since the red ones were read, and be of what is
-			// newer than some of them
+			// newer than some of them, or one of them, green by now
 			origins[green.ID] = origin
-			last, _ = model.InOrder(append(slices.Clone(red), green), origins)
+			others := slices.DeleteFunc(slices.Clone(red), func(p *model.Pipeline) bool { return p.ID == green.ID })
+			last, _ = model.InOrder(append(others, green), origins)
 			red = model.RedRuns(last)
 		}
 	}

@@ -869,6 +869,12 @@ func TestHeadsV2OldRestart(t *testing.T) {
 	assert.Equal(t, view.HeadGreen, of[view.HeadCron].State)
 	assert.Nil(t, of[view.HeadCron].Break)
 
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "main", Branch: "main", Commit: "a3", Status: fail}, wf{"build", fail})
+	of = heads()
+	assert.Equal(t, "a4", of[view.HeadBranch].Break.RedSince.Commit)
+	require.NotNil(t, of[view.HeadCron].Break)
+	assert.Equal(t, "a3", of[view.HeadCron].Break.RedSince.Commit)
+
 	// the red ones are more than are read, and the last green run is a restart
 	a5 := run("a5", fail, nil)
 	a6 := run("a6", fail, nil)

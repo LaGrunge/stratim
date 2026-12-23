@@ -321,6 +321,21 @@ func TestMainBreakOldRestart(t *testing.T) {
 		b = fx.judged()["main"]
 		assert.Equal(t, []any{"c4", "c3", true}, []any{b.Red.Commit, b.Green.Commit, b.Confirmed})
 	})
+	t.Run("the last green one", func(t *testing.T) {
+		fx := newBreakFixture(t)
+		fx.push("c1", "anna", ok)
+		c2 := fx.push("c2", "bert", fail, "net")
+		fx.push("c3", "carl", fail, "e2e")
+		for i := range model.MainBreakRuns {
+			fx.push(fmt.Sprint("r", i), "carl", fail, fmt.Sprint("s", i))
+		}
+		fx.push("d", "dora", fail, "unit")
+		fx.push("e", "dora", fail, "unit")
+		again := fx.restart(c2, fail, "net")
+		green := fx.restart(again, ok)
+		b := fx.judged()["main"]
+		assert.Equal(t, []any{green.ID, "d", int64(model.MainBreakRuns + 2)}, []any{b.Green.ID, b.Red.Commit, b.SuspectsTotal})
+	})
 	t.Run("of one deleted", func(t *testing.T) {
 		fx := newBreakFixture(t)
 		fx.push("c1", "anna", ok)
@@ -486,6 +501,27 @@ func TestMainBreakEndsBetween(t *testing.T) {
 	fx.judged()
 	require.Nil(t, hook.end)
 	assert.Empty(t, fx.judged())
+
+	// the last two tell all but the last green run, looked for by itself then
+	others := func(name string) {
+		for i := range model.MainBreakRuns {
+			fx.push(fmt.Sprint(name, i), "bert", model.StatusFailure, fmt.Sprint(name, i))
+		}
+	}
+	others("u")
+	fx.push("u", "bert", model.StatusFailure, "unit")
+	late = fx.push("late2", "carl", model.StatusRunning)
+	last = fx.push("last2", "dora", model.StatusFailure, "unit")
+	hook.end = end(late)
+	b = fx.judged()["main"]
+	require.Nil(t, hook.end)
+	assert.Equal(t, []any{"last2", "late2", false}, []any{b.Red.Commit, b.Green.Commit, b.Confirmed})
+	others("v")
+	fx.push("v", "bert", model.StatusFailure, "unit")
+	last = fx.push("last3", "dora", model.StatusFailure, "unit")
+	hook.end = end(last)
+	assert.NotPanics(t, func() { assert.Empty(t, fx.judged()) })
+	require.Nil(t, hook.end)
 
 	// the newest of the red ones read is green then
 	for i := range model.MainBreakRuns {
