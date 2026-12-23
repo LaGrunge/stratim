@@ -273,7 +273,6 @@ func TestCronFilteredOnPurpose(t *testing.T) {
 		want       model.CronMissed
 	}{
 		{"pushes only", "when: {event: push}", model.CronMissedFiltered},
-		{"with a warning of the linter", "when: {event: push}\nruns_on: [success]", model.CronMissedFiltered},
 		{"another cron", "when: {event: cron, cron: weekly}", model.CronMissedFiltered},
 		{"another branch", "when: {event: cron, branch: next}", model.CronMissedFiltered},
 		{"not tonight", "when: {event: cron, evaluate: 'CI_REPO == \"none\"'}", ""},
@@ -287,15 +286,22 @@ func TestCronFilteredOnPurpose(t *testing.T) {
 			assert.Empty(t, r.runs())
 		})
 	}
-	t.Run("no step", func(t *testing.T) {
-		r := startCron(t, "0 3 * * *", "")
-		r.env.Files.Set([]*forge_types.FileMeta{{Name: ".woodpecker/night.yaml", Data: []byte(`
-skip_clone: true
-steps: [{name: night, image: dummy, commands: [echo night], when: {event: push}}]
-`)}})
-		r.round(0)
-		assert.Equal(t, model.CronMissedFiltered, r.read().MissedReason)
-	})
+	step := "\nskip_clone: true\nsteps: [{name: night, image: dummy, commands: [echo night]"
+	for name, files := range map[string][]*forge_types.FileMeta{
+		"no step": {{Name: ".woodpecker/night.yaml", Data: []byte(step + ", when: {event: push}}]\n")}},
+		// the first has a warning of the linter, and goes as the other does not run
+		"what it depends on": {
+			{Name: ".woodpecker/night.yaml", Data: []byte("when: {event: cron}\ndepends_on: [build]\nruns_on: [success]" + step + "}]\n")},
+			{Name: ".woodpecker/build.yaml", Data: []byte("when: {event: push}" + step + "}]\n")},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := startCron(t, "0 3 * * *", "")
+			r.env.Files.Set(files)
+			r.round(0)
+			assert.Equal(t, model.CronMissedFiltered, r.read().MissedReason)
+		})
+	}
 }
 
 // Rounds at once, of one server or two, make one pipeline: of the run due, and
