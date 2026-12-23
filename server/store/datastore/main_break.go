@@ -200,8 +200,8 @@ func (s storage) judgeBreak(repoID int64, kind model.MainBreakKind, name, branch
 		if origins, err = s.PipelineOrigins(repoID, runs); err != nil {
 			return nil, err
 		}
-		sure := 0
-		last, sure = model.InOrder(runs, origins)
+		ordered, sure := model.InOrder(runs, origins)
+		last = ordered
 		if !whole && sure == 0 && limit < model.MainBreakLook {
 			continue // restarts of one push, say
 		}

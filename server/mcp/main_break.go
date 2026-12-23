@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	// breakSteps are the failed steps ci_main names of a red row, breakSuspects
-	// the suspects.
+	// Of a red row ci_main names breakSteps failed steps and breakSuspects
+	// suspects at most.
 	breakSteps    = 5
 	breakSuspects = 5
 )

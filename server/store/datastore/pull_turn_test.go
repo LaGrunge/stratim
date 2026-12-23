@@ -292,8 +292,8 @@ func TestPullMainPlan(t *testing.T) {
 		}
 		read = append(read, table)
 		of := keys[table]
-		if strings.Contains(query.sql, "reused_workflows") {
-			of = []string{"PRIMARY"} // which of them are restarts, by their ids
+		if strings.Contains(query.sql, "reused_workflows") || strings.HasPrefix(query.sql, "SELECT `created`") {
+			of = []string{"PRIMARY"} // which of them are restarts, or when the oldest was made, by their ids
 		}
 		assert.Contains(t, of, plan[0]["key"], "%s: %v", query.sql, plan[0])
 		assert.NotEqual(t, "index", plan[0]["type"], "%s: %v", query.sql, plan[0])
@@ -301,9 +301,10 @@ func TestPullMainPlan(t *testing.T) {
 	}
 	failed := []string{"pipelines", "steps", "workflows"}
 	judged := append([]string{"pipelines"}, failed...)
-	// then the last green push, what it is looked for in, restarts since, the suspects and their count
-	branch := slices.Concat(judged, judged, slices.Repeat([]string{"pipelines"}, 5))
-	assert.Equal(t, branch, read[:min(len(branch), len(read))], "its last runs and what they failed, more of them, and the rest")
+	branch := slices.Concat(judged, judged, []string{"pipelines", "pipelines"})
+	// no run of the cron is green: it is looked for, among how many, and when the oldest of them was
+	cron := slices.Concat(judged, judged, failed, slices.Repeat([]string{"pipelines"}, 5))
+	assert.Equal(t, slices.Concat(branch, cron), read, "the last runs and what they failed, more of them, then the suspects and their count, or the last green run and the owner")
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its

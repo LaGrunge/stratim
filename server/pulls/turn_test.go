@@ -266,8 +266,8 @@ func TestMainJudgedOnce(t *testing.T) {
 	fx.repo.Branch = "main"
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
 	require.NoError(t, fx.store.CronCreate(&model.Cron{RepoID: fx.repo.ID, Name: "nightly", Schedule: "@daily", Enabled: true}))
-	st := &judgeStore{Store: fx.Reader.store, broken: true}
-	fx.Reader.store = st
+	st := &judgeStore{Store: fx.store, broken: true}
+	fx.store = st
 	observer := NewHeadObserver(fx.Reader)
 	p := &model.Pipeline{RepoID: fx.repo.ID, Event: model.EventCron, Cron: "nightly", Branch: "main", Status: model.StatusFailure}
 	require.NoError(t, fx.store.CreatePipeline(p))

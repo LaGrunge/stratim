@@ -65,7 +65,7 @@ func TestMainBreak(t *testing.T) {
 	assert.Nil(t, breakOf(nil, green(6), red(5, "anna")), "green now")
 	assert.Nil(t, breakOf(nil, restart(green(6), 5), red(5, "anna"), green(4)), "a flake a restart did away with")
 
-		b := breakOf(FailedSteps{5: {"b": 5, "a": 5}}, red(5, "anna"), green(4))
+	b := breakOf(FailedSteps{5: {"b": 5, "a": 5}}, red(5, "anna"), green(4))
 	is(b, false, "anna", 5, 4)
 	assert.Equal(t, []string{"a", "b"}, b.Failed)
 	assert.Equal(t, &BreakRun{ID: 5, Number: 5, Commit: "c5", FinishedAt: 51}, b.Red)
@@ -173,7 +173,9 @@ func TestMainBreakSweep(t *testing.T) {
 }
 
 func TestInOrder(t *testing.T) {
-	run := func(number, parent int64) *Pipeline { return &Pipeline{ID: number * 10, Number: number, Parent: parent} }
+	run := func(number, parent int64) *Pipeline {
+		return &Pipeline{ID: number * 10, Number: number, Parent: parent}
+	}
 	order := func(origins map[int64]int64, runs ...*Pipeline) (numbers []int64, sure int) {
 		ordered, sure := InOrder(runs, origins)
 		for _, p := range ordered {
