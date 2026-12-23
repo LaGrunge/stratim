@@ -201,6 +201,7 @@ func TestMCPFailedPR(t *testing.T) {
 		"explain": {[]string{"step=" + sid}, "gtest", 0},
 		"tests":   {[]string{"pipeline=#" + pid}, "pipeline " + pid, 0},
 		"flakes":  {[]string{"days=14"}, repo.FullName + " · ", 0},
+		"main":    {nil, repo.FullName + " main ", 0},
 		"pulls":   {[]string{"person=anna"}, repo.FullName + " · ", 0},
 		"log":     {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
 		"restart": {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
