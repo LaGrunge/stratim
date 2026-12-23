@@ -506,8 +506,8 @@ Each is told once, by login, however many of the repositories they took part in;
 
 A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it; `own` is what the repository sets itself, absent when it inherits. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
-| Setting               | Values                                                                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Setting               | Values                                                                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move) |
 
 `PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. The body has the settings to change, `null` has one inherited again, those left out stay:
