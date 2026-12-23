@@ -16,6 +16,7 @@
 // the keyboard, what a cell tells, its motion in the built CSS, and that it
 // fits and can be read, also in the window of a phone.
 import { test, expect, type Page } from '@playwright/test';
+import { contrast } from './contrast';
 import { LONG_NAME } from './text';
 import type { StatsReport, StatsStep } from '../src/lib/api/generated';
 
@@ -593,33 +594,10 @@ test.describe('the motion, in the built CSS', () => {
 for (const theme of THEMES)
   test(`the words can be read, and what grew is seen without its color: ${theme}`, async ({ page }) => {
     await open(page, '/stats', theme);
-    const low = await map(page).evaluate((m) => {
-      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-      const light = () => {
-        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => {
-          const c = v / 255;
-          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-      };
-      const ratio = (el: Element) => {
-        const chain: Element[] = [];
-        for (let e: Element | null = el; e; e = e.parentElement) chain.unshift(e);
-        for (const e of chain) {
-          pen.fillStyle = getComputedStyle(e).backgroundColor;
-          pen.fillRect(0, 0, 1, 1);
-        }
-        const under = light();
-        pen.fillStyle = getComputedStyle(el).color;
-        pen.fillRect(0, 0, 1, 1);
-        const text = light();
-        return (Math.max(under, text) + 0.05) / (Math.min(under, text) + 0.05);
-      };
-      return [...m.querySelectorAll('.tm-c b, .tm-c span, .tm-c .tag, .tm-h :is(b, .end, span), .tm-k span')]
-        .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
-        .map((e) => [e.textContent, ratio(e)] as const)
-        .filter(([, r]) => r < 4.5);
-    });
+    const words = map(page).locator('.tm-c b, .tm-c span, .tm-c .tag, .tm-h :is(b, .end, span), .tm-k span');
+    const low: string[] = [];
+    for (const w of await words.filter({ hasText: /\S/ }).all())
+      if ((await contrast(w)) < 4.5) low.push((await w.textContent())!);
     expect(low).toEqual([]);
     const grew = map(page).locator('.tm-c.grew');
     expect(await grew.count()).toBeGreaterThan(0);

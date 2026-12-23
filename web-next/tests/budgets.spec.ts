@@ -18,6 +18,7 @@
 // "BUDGET <name> <value> (budget <limit>)"; SPIKE.md records them. CI runs them
 // in the perf workflow only, which looks at the measures and not at what a test
 // expects: what is not timed has its place in another file.
+// cspell:ignore goran petk
 import { test, expect, type Page } from '@playwright/test';
 import { GATE_AT_4X, markAt, report } from './budget';
 
@@ -382,6 +383,77 @@ test.describe('200 pull requests', () => {
     await expect(page.locator('[data-tab="stopped"] .c')).toHaveText('20');
     report('pulls-filter', median, 100, 'ms', GATE_AT_4X);
     expect(median).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
+  });
+});
+
+test.describe('Team of 25 people with 600 pull requests', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.request.post('/__fixture/team?mode=dense');
+    // as many of each as make 600
+    await page.route(/\/api\/v2\/pulls(\?|$)/, async (r) => {
+      const response = await r.fetch();
+      const json = (await response.json()) as { items: { number: number }[] };
+      const all = Array.from({ length: 600 }, (_, i) => ({ ...json.items[i % json.items.length]!, number: 9000 + i }));
+      await r.fulfill({ response, json: { ...json, items: all } });
+    });
+  });
+
+  test('two requests before content, painted in time', async ({ page }) => {
+    await page.goto('/team?view=people');
+    const content = await markAt(page, 'team:content');
+    const commit = await markAt(page, 'team:commit');
+    const api = await page.evaluate(
+      (at) =>
+        performance
+          .getEntriesByType('resource')
+          .filter((e) => e.name.includes('/api/') && e.startTime < at)
+          .map((e) => new URL(e.name).pathname),
+      commit,
+    );
+    report('team-content-painted', content, 1500);
+    console.log('  requests:', api.join(', '));
+    // and who the user is, whose row is the first: only without a login of the last visit it is waited for
+    expect(api.filter((a) => !a.endsWith('/whoami')).sort()).toEqual(['/api/v2/people', '/api/v2/pulls']);
+    expect(content).toBeLessThan(1500);
+  });
+
+  test('the other view, and a person opened, ≤ 100 ms', async ({ page }) => {
+    await page.goto('/team?view=people');
+    await markAt(page, 'team:content');
+    await page.locator('.phd p', { hasText: '25 people' }).waitFor();
+    await page.waitForTimeout(500);
+    /** a click → what it brings is drawn */
+    const to = (click: string, brings: string) =>
+      page.evaluate(
+        ([click, brings]) =>
+          new Promise<number>((done, fail) => {
+            const start = performance.now();
+            const look = () => {
+              if (document.querySelector(brings)) setTimeout(() => done(performance.now() - start), 0);
+              else if (performance.now() - start > 5000) fail(new Error(`no ${brings}`));
+              else requestAnimationFrame(look);
+            };
+            document.querySelector<HTMLElement>(click)!.click();
+            requestAnimationFrame(look);
+          }),
+        [click, brings] as const,
+      );
+    const [views, opens]: number[][] = [[], []];
+    for (let i = 0; i < 3; i++) {
+      opens!.push(await to('[data-person="goran-petk"] .xp', '.team .it.open .dt'));
+      await to('[data-person="goran-petk"] .xp', '.team .tbl:not(:has(.dt))');
+      views!.push(await to('.phd [role="radio"]:not([aria-checked="true"])', '.team .map'));
+      views!.push(await to('.phd [role="radio"]:not([aria-checked="true"])', '.team .tbl'));
+    }
+    const median = (all: number[]) => [...all].sort((x, y) => x - y)[Math.floor(all.length / 2)]!;
+    for (const [name, all] of [
+      ['team-view', views!],
+      ['team-open', opens!],
+    ] as const) {
+      console.log(`  ${name}:`, all.map((t) => t.toFixed(0)).join(', '), 'ms');
+      report(name, median(all), 100, 'ms', GATE_AT_4X);
+      expect(median(all)).toBeLessThan(process.env.CI ? 200 : GATE_AT_4X);
+    }
   });
 });
 

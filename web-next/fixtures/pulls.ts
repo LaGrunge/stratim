@@ -32,6 +32,7 @@ import type {
 } from '../src/lib/api/types.ts';
 import { REPO } from './data.ts';
 import { STR_REPO } from './history.ts';
+import { withTurn } from './team.ts';
 
 /** What the forge says of an open pull request; the rest comes from its newest pipeline. */
 interface ForgePull {
@@ -351,8 +352,10 @@ export function pullList(
   eventId: number,
   numbers: readonly number[] = [],
 ): PullList {
-  const every = OPEN.filter((f) => repos.has(f.repo) && !ended.has(f.number)).map((f) => pullView(all, f, view));
-  if (repos.has(REPO)) for (let i = 0; i < crowd; i++) every.push(crowdPull(i, now));
+  const every = OPEN.filter((f) => repos.has(f.repo) && !ended.has(f.number)).map((f) =>
+    withTurn(pullView(all, f, view)),
+  );
+  if (repos.has(REPO)) for (let i = 0; i < crowd; i++) every.push(withTurn(crowdPull(i, now)));
   const counts = { fix_ci: 0, rerun_ci: 0, approve: 0, running: 0, green: 0, total: every.length };
   for (const p of every) counts[p.bucket as keyof typeof counts]++;
   const items = every

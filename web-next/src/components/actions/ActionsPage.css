@@ -71,37 +71,6 @@
     font-size: 13px;
   }
 
-  /* move colours by kind (UI-DECISIONS §4): fix = fail, rerun = gold, approve = accent, running = run, green = ok */
-  .act .mv-bad,
-  .act .btn.mv.mv-bad {
-    --c: var(--fail);
-    --c-ink: var(--fail-ink);
-  }
-  .act .mv-warn,
-  .act .btn.mv.mv-warn {
-    --c: var(--gold);
-    --c-ink: var(--gold-ink);
-  }
-  .act .mv-acc,
-  .act .btn.mv.mv-acc {
-    --c: var(--accent);
-    --c-ink: var(--run-ink);
-  }
-  .act .mv-good,
-  .act .btn.mv.mv-good {
-    --c: var(--ok);
-    --c-ink: var(--ok-ink);
-  }
-  .act .mv-run,
-  .act .btn.mv.mv-run {
-    --c: var(--run);
-    --c-ink: var(--run-ink);
-  }
-  .act .mv-idle,
-  .act .btn.mv.mv-idle {
-    --c: var(--ink3);
-    --c-ink: var(--ink2);
-  }
   .act .btn.mv {
     color: var(--c-ink);
   }
