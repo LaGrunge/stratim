@@ -42,7 +42,7 @@ import { ScreenTitle } from '../Sign';
 import { Unread } from '../Unread';
 import { Details, PullsDetails } from './Details';
 import { Longest } from './Longest';
-import { BOTS, Dots, Face, Hole, linesOf, Name, NOBODY, pullLines, TeamContext, useKept, type Told } from './parts';
+import { BOTS, Dots, Face, Hole, linesOf, MANY, Name, NOBODY, TeamContext, useKept, type Told } from './parts';
 import { People } from './People';
 import { loadView, saveView, VIEWS, type View } from './view';
 import { Waits } from './Waits';
@@ -274,6 +274,8 @@ function Body({
   const input = useRef<HTMLInputElement>(null);
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<string>();
+  const [whole, setWhole] = useState(false);
+  const onWhole = useCallback(() => setWhole(true), []);
   const [inside, setInside] = useState(false);
   /** a move of the cursor, not a change of the list, brings its row into view */
   const [moved, setMoved] = useState(0);
@@ -305,7 +307,9 @@ function Body({
   ];
   const current = people.find((p) => p.key === open);
   const lines =
-    open === undefined ? [] : current ? Object.values(linesOf(current)).flat() : pullLines(open, pulls[open] ?? []);
+    open === undefined
+      ? []
+      : linesOf(current ?? open, pulls[open]).flatMap((side) => (whole ? side : side.slice(0, MANY)));
   const cursor = rows.flatMap((k) => (k === open ? [k, ...lines.map((l) => l.key)] : [k]));
   const { at, select, shortcuts } = useListCursor(cursor, '', () => setMoved((n) => n + 1));
   const sel = cursor[at];
@@ -313,6 +317,7 @@ function Body({
     (key: string) => {
       select(key);
       setOpen((o) => (o === key ? undefined : key));
+      setWhole(false);
       setMoved((n) => n + 1);
     },
     [select],
@@ -351,12 +356,24 @@ function Body({
     return { me, now, after, person: (login) => by.get(keyOf(login)) };
   }, [team, me, now, after]);
   const unread = team.unread === team.total;
-  const props = { people, found, bots: team.bots, nobody: team.nobody, open, sel, onOpen: toggle, unread, held };
+  const props = {
+    people,
+    found,
+    bots: team.bots,
+    nobody: team.nobody,
+    open,
+    sel,
+    onOpen: toggle,
+    unread,
+    held,
+    whole,
+    onWhole,
+  };
   const title = open === BOTS ? 'Opened by bots' : open === NOBODY ? 'Nobody’s move' : (current?.login ?? '');
   const details = current ? (
-    <Details p={current} sel={sel} unread={unread} />
+    <Details p={current} sel={sel} unread={unread} whole={whole} onWhole={onWhole} />
   ) : (
-    open !== undefined && <PullsDetails of={open} pulls={pulls[open] ?? []} sel={sel} />
+    open !== undefined && <PullsDetails of={open} pulls={pulls[open] ?? []} sel={sel} whole={whole} onWhole={onWhole} />
   );
 
   return (

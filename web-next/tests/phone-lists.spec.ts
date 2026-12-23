@@ -21,7 +21,13 @@ import { PIPELINE_ROW, PULL_ROW } from '../src/components/rowSizes';
 const SMALL = { width: 320, height: 640 };
 const PHONE = { width: 390, height: 844 };
 const PHONES = [SMALL, { width: 360, height: 780 }, PHONE];
-const LISTS = { '/': '.act .pr', '/pulls': '.pulls .it', '/main': '.mn .hr', '/pipelines': '.pls .prow' };
+const LISTS = {
+  '/': '.act .pr',
+  '/pulls': '.pulls .it',
+  '/main': '.mn .hr',
+  '/pipelines': '.pls .prow',
+  '/team': '.team .it',
+};
 
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 
@@ -201,7 +207,7 @@ for (const at of Object.keys(LISTS) as (keyof typeof LISTS)[])
 
 test('the styles of a phone held back: the title and a skeleton, then the list', async ({ page }) => {
   const held: (() => void)[] = [];
-  await page.route(/assets\/(Actions|Pulls|Pipelines|Main)Phone.*\.css/, async (r) => {
+  await page.route(/assets\/(Actions|Pulls|Pipelines|Main|Team)Phone.*\.css/, async (r) => {
     await new Promise<void>((go) => held.push(go));
     await r.continue();
   });
@@ -210,6 +216,7 @@ test('the styles of a phone held back: the title and a skeleton, then the list',
     ['/pulls', 'Pull requests'],
     ['/main', 'Main'],
     ['/', 'Actions'],
+    ['/team', 'Team'],
   ] as const) {
     await page.goto(at, { waitUntil: 'commit' });
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 3000 });

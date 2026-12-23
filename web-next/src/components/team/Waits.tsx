@@ -155,7 +155,7 @@ function ThreadMap(v: WithThreads) {
                   {o
                     ? count(pulls, 'PR') + (unread ? `, ${unread} not read` : '')
                     : unread
-                      ? `${count(unread, 'PR')} not read yet`
+                      ? `${unread} not read yet`
                       : 'waits no more'}
                 </span>
                 <span className="who">

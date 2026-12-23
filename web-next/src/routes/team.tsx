@@ -22,10 +22,10 @@ import narrow from '../components/team/TeamPhone.css?url';
 
 // Who has the move and who waits for whom; which of its two views, in the URL.
 export const Route = createFileRoute('/team')({
-  validateSearch: (raw: Record<string, unknown>): { view?: View } => {
-    const view = viewOf(firstOf(raw.view));
-    return view ? { view } : {};
-  },
+  validateSearch: (raw: Record<string, unknown>): { view?: View } => ({
+    // undefined too: one that is left out would stay as the address has it
+    view: viewOf(firstOf(raw.view)),
+  }),
   // asked for beside the page's code, not waited for: the page draws its
   // frame at once, and tells a failed read itself
   loader: ({ context: { queryClient } }) => {

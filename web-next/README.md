@@ -39,7 +39,6 @@ there. A repository in the URL of Pipelines, Pull requests or Stats stands as a 
 `branch_contains` is a part of the name of the branch worked on, `branch` (older links) the whole name
 as the API tells it. The theme and a picked scope are kept in localStorage. "Default branches" keeps the pushes
 and crons of each repository's default branch, as the API tells it.
-Pipelines and the pipeline page are built; the other screens of the rail say which step brings them.
 
 The fixture server (`fixtures/server.ts`, plain Node, no dependencies) answers the API v2 routes
 the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `status` and `event` repeated or comma-separated,
@@ -75,6 +74,17 @@ browser (`src/lib/model/pullList.ts`) and live in the URL:
 its first cause, `f` the search, `Esc` clears the filters. The event stream has the list read again,
 as on Actions and Main; a merge or a new title makes no event, so it is also read each minute, every
 10 seconds while a forge does not answer. A `repo` that is not in scope is asked for by itself.
+
+## Team
+
+`/team?view=people|waits` (none: the view chosen last on this device): who has the move and who waits for
+whom, from the same answer of `GET /api/v2/pulls` as Pull requests and from `GET /api/v2/people`, those who
+took part in the pull requests of the last 90 days. `src/lib/model/team.ts` tells whose each pull request is
+to move (`group`, `movers` and the `task` of its reviewers) and `src/lib/model/waits.ts` the threads: from who
+waits to who can move it, their places chosen so that few cross. A window narrower than 1000 px has them as a
+list. While the pointer is over the page or somebody is open, nobody changes places. Keys: `j`/`k`, `Enter`,
+`Esc`, `v` the other view, `f` the search among more than 12 people. The fixtures' teams:
+`POST /__fixture/team?mode=base|crowd|dense|edge|unread|partial|ci|none|alone&changed=1&history=1` until a reset.
 
 ## Stats
 

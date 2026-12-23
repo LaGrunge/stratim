@@ -16,6 +16,7 @@
 // its failures and its brief, the filters in the URL, the keyboard, what is
 // said when there is nothing, and when a part of it is not there.
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { contrast } from './contrast.ts';
 import { LONG_NAME, textRight } from './text';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
@@ -29,37 +30,6 @@ const today = async (page: Page) => {
   const { to } = (await (await page.request.get('/api/v2/flakes')).json()) as { to: string };
   return new Date(to).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 };
-/** The contrast of the text of an element with what is behind it. */
-const contrast = (page: Page, selector: string) =>
-  page
-    .locator(selector)
-    .first()
-    .evaluate((el) => {
-      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-      const chain: Element[] = [];
-      for (let e: Element | null = el; e; e = e.parentElement) chain.unshift(e);
-      const draw = (color: string, alpha = 1) => {
-        pen.globalAlpha = alpha;
-        pen.fillStyle = color;
-        pen.fillRect(0, 0, 1, 1);
-      };
-      const light = () => {
-        const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => {
-          const c = v / 255;
-          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-      };
-      chain.forEach((e) => draw(getComputedStyle(e).backgroundColor));
-      const under = light();
-      draw(
-        getComputedStyle(el).color,
-        chain.reduce((a, e) => a * Number(getComputedStyle(e).opacity), 1),
-      );
-      const text = light();
-      return (Math.max(under, text) + 0.05) / (Math.min(under, text) + 0.05);
-    });
-
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
 });
@@ -541,7 +511,7 @@ for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
     await page.goto('/flakes?view=map');
     await page.getByTestId('heat-map').waitFor();
     for (const text of ['.ds .we', '.ds i:not(.we)'])
-      expect(await contrast(page, '.hm ' + text), text).toBeGreaterThanOrEqual(4.5);
+      expect(await contrast(page.locator('.hm ' + text).first()), text).toBeGreaterThanOrEqual(4.5);
     for (const width of [1920, 1440, 1180])
       for (const search of ['', '?view=map', '?step=1', '?view=map&step=1&tab=failures']) {
         await page.setViewportSize({ width, height: 900 });

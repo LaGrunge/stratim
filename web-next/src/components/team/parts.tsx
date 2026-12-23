@@ -193,13 +193,13 @@ const HOLES: Record<string, { icon: ReactNode; label: string; what: (n: number) 
 };
 
 /** One they wait for: who, for what, and since when. */
-export function WaitToken({ g }: { g: WaitGroup }) {
+export function WaitToken({ g, n }: { g: WaitGroup; n: number }) {
   const late = useLate();
   const name = useName();
   const o = oldest(g.waits, late.wait);
   const hole = HOLES[g.kind];
   return (
-    <span className="wt">
+    <span className={`wt w${n}`}>
       {hole ? (
         <span className="hole" aria-hidden="true">
           {hole.icon}
@@ -266,15 +266,23 @@ const moveKey = (key: string, m: Move) => `${key}/m:${idOf(m.p)}:${m.slot}`;
 const waitKey = (key: string, w: Wait) => `${key}/w:${idOf(w.p)}`;
 const lineKey = (key: string, p: PullView) => `${key}/${idOf(p)}`;
 
-/** The lines a person opens into, by their keys: the cursor goes over them. */
-export function linesOf(p: Person) {
-  return {
-    moves: p.moves.map((m) => ({ key: moveKey(p.key, m), p: m.p, m })),
-    waits: waitsByPull(p.waits).map((ws) => ({ key: waitKey(p.key, ws[0]!), p: ws[0]!.p, ws })),
-  };
+/** So many lines of a side are shown until all are asked for. */
+export const MANY = 20;
+export interface Lines {
+  key: string;
+  p: PullView;
+  m?: Move;
+  ws?: Wait[];
 }
-/** The same of a row that is of no person. */
-export const pullLines = (key: string, pulls: readonly PullView[]) => pulls.map((p) => ({ key: lineKey(key, p), p }));
+
+/** What a row opens into, by the keys the cursor goes over: of a person their moves and their waits. */
+export function linesOf(of: Person | string, pulls: readonly PullView[] = []): Lines[][] {
+  if (typeof of === 'string') return [pulls.map((p) => ({ key: lineKey(of, p), p }))];
+  return [
+    of.moves.map((m) => ({ key: moveKey(of.key, m), p: m.p, m })),
+    waitsByPull(of.waits).map((ws) => ({ key: waitKey(of.key, ws[0]!), p: ws[0]!.p, ws })),
+  ];
+}
 
 /**
  * The places of things while somebody points at them or has one open: those
@@ -305,5 +313,8 @@ export interface ViewProps {
   onOpen: (key: string) => void;
   /** nothing of any review is known yet */
   unread: boolean;
+  /** more than MANY lines of who is open are shown */
+  whole: boolean;
+  onWhole: () => void;
   held: boolean;
 }

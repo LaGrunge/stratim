@@ -23,7 +23,7 @@ import { firstCause } from '../../lib/model/firstCause';
 import { keyOf, moveOf, nobodyWhy, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
-import { Age, BOTS, linesOf, Names, pullLines, useLate, useTold } from './parts';
+import { Age, BOTS, linesOf, MANY, Names, useLate, useTold, type ViewProps } from './parts';
 
 function Line({
   id,
@@ -160,21 +160,34 @@ function OfWaits({ waits }: { waits: Wait[] }) {
   );
 }
 
-export function Details({ p, sel, unread }: { p: Person; sel: string | undefined; unread: boolean }) {
+type Shown = Pick<ViewProps, 'sel' | 'whole' | 'onWhole'>;
+
+function Rest({ of, whole, onWhole }: { of: number } & Omit<Shown, 'sel'>) {
+  if (whole || of <= MANY) return null;
+  return (
+    <button type="button" className="lnk rest" onClick={onWhole}>
+      Show all {of}
+    </button>
+  );
+}
+
+export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread: boolean } & Shown) {
   const { me } = useTold();
   const late = useLate();
   const mine = !!me && p.key === keyOf(me);
-  const { moves, waits } = linesOf(p);
+  const [moves, waits] = linesOf(p);
+  const most = whole ? undefined : MANY;
   return (
     <div className="dt">
       <section>
         <h3>{mine ? 'Your move' : 'Their move'}</h3>
-        {moves.map(({ key, m }) => (
-          <Line key={key} id={key} sel={sel} p={m.p} verb={m} age={<Age since={m.since} long={late.move(m)} />}>
-            <OfMove m={m} who={p} />
+        {moves!.slice(0, most).map(({ key, m }) => (
+          <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={<Age since={m!.since} long={late.move(m!)} />}>
+            <OfMove m={m!} who={p} />
           </Line>
         ))}
-        {!moves.length && (
+        <Rest of={moves!.length} whole={whole} onWhole={onWhole} />
+        {!moves!.length && (
           <p className="q">
             {unread
               ? 'Nothing that is known: the reviews are not read yet.'
@@ -184,16 +197,17 @@ export function Details({ p, sel, unread }: { p: Person; sel: string | undefined
       </section>
       <section>
         <h3>{mine ? 'You wait for' : 'They wait for'}</h3>
-        {waits.map(({ key, ws }) => {
-          const w = ws.find(late.wait) ?? ws[0]!;
+        {waits!.slice(0, most).map(({ key, ws }) => {
+          const w = ws!.find(late.wait) ?? ws![0]!;
           const known = w.kind !== 'unread' && w.kind !== 'rest';
           return (
             <Line key={key} id={key} sel={sel} p={w.p} age={known && <Age since={w.since} long={late.wait(w)} />}>
-              <OfWaits waits={ws} />
+              <OfWaits waits={ws!} />
             </Line>
           );
         })}
-        {!waits.length && <p className="q">Nobody.</p>}
+        <Rest of={waits!.length} whole={whole} onWhole={onWhole} />
+        {!waits!.length && <p className="q">Nobody.</p>}
       </section>
       {p.pulls.length > 0 && (
         <footer>
@@ -208,38 +222,41 @@ export function Details({ p, sel, unread }: { p: Person; sel: string | undefined
 }
 
 /** The pull requests of bots, or those nobody will move. */
-export function PullsDetails({ of, pulls, sel }: { of: string; pulls: readonly PullView[]; sel: string | undefined }) {
+export function PullsDetails({ of, pulls, sel, whole, onWhole }: { of: string; pulls: readonly PullView[] } & Shown) {
   const late = useLate();
   return (
     <div className="dt one">
       <section>
-        {pullLines(of, pulls).map(({ key, p }) => {
-          const m = moveOf(p);
-          const owed = owing(p);
-          return (
-            <Line key={key} id={key} sel={sel} p={p} verb={m} age={<Age since={m.since} long={late.move(m)} />}>
-              {of !== BOTS ? (
-                <>
-                  {p.author && <Names logins={[p.author]} />}
-                  {why(nobodyWhy(p))}
-                </>
-              ) : (
-                <>
-                  {why(p.author ?? '')}
-                  {owed.length ? (
-                    <span className="ot">
-                      asked to review: <Names logins={owed} />
-                    </span>
-                  ) : m.slot === 'fix' && p.head?.failed_steps?.some((s) => s.cause) ? (
-                    <Cause p={p} />
-                  ) : (
-                    why(whyOf(p))
-                  )}
-                </>
-              )}
-            </Line>
-          );
-        })}
+        {linesOf(of, pulls)[0]!
+          .slice(0, whole ? undefined : MANY)
+          .map(({ key, p }) => {
+            const m = moveOf(p);
+            const owed = owing(p);
+            return (
+              <Line key={key} id={key} sel={sel} p={p} verb={m} age={<Age since={m.since} long={late.move(m)} />}>
+                {of !== BOTS ? (
+                  <>
+                    {p.author && <Names logins={[p.author]} />}
+                    {why(nobodyWhy(p))}
+                  </>
+                ) : (
+                  <>
+                    {why(p.author ?? '')}
+                    {owed.length ? (
+                      <span className="ot">
+                        asked to review: <Names logins={owed} />
+                      </span>
+                    ) : m.slot === 'fix' && p.head?.failed_steps?.some((s) => s.cause) ? (
+                      <Cause p={p} />
+                    ) : (
+                      why(whyOf(p))
+                    )}
+                  </>
+                )}
+              </Line>
+            );
+          })}
+        <Rest of={pulls.length} whole={whole} onWhole={onWhole} />
       </section>
     </div>
   );

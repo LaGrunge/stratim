@@ -57,6 +57,10 @@
     background: var(--s1);
     color: var(--ink2);
   }
+  .team .view + .empty,
+  .team .free + .empty {
+    margin-top: 16px;
+  }
   .team .empty b {
     color: var(--ink);
     font-weight: 600;
@@ -387,7 +391,7 @@
     display: flex;
     gap: 9px;
     flex: 0 1 auto;
-    min-width: 136px;
+    min-width: 130px;
   }
   .team .wt .hole {
     width: 22px;
@@ -551,6 +555,11 @@
   }
   .team .ln .nmi {
     flex: 0 1 auto;
+  }
+  .team .rest {
+    margin: 6px 0 10px;
+    font-size: 13.5px;
+    color: var(--run-ink);
   }
   .team .dt footer {
     grid-column: 1 / -1;
@@ -778,7 +787,16 @@
     margin-left: auto;
   }
 
-  @media (width >= 1700px) {
+  /* as many of those they wait for as there is room for, then how many more */
+  .team .rt:has(.from3) .wt.w4,
+  .team .rt .from2,
+  .team .rt .from4 {
+    display: none;
+  }
+  .team .rt .from3 {
+    display: inline;
+  }
+  @media (width >= 1820px) {
     .team .rw {
       grid-template-columns: minmax(0, 1fr) 272px minmax(0, 1fr) 32px;
       column-gap: 28px;
@@ -786,26 +804,23 @@
     .team .tk {
       width: 140px;
     }
-    .team .rt {
-      gap: 32px;
-    }
-    .team .mo.from4 {
-      display: inline;
-    }
   }
-  @media (width < 1700px) {
-    .team .wt:nth-of-type(n + 4) {
-      display: none;
-    }
-    .team .mo.from2 {
-      display: inline;
-    }
+  @media (width < 1820px) {
     /* of three kinds there is one too many */
     .team .lf:has(.ow ~ .ow ~ .ow) .ow {
       display: none;
     }
     .team .lf:has(.ow ~ .ow ~ .ow) .all {
       display: flex;
+    }
+  }
+  @media (width < 1580px) {
+    .team .rt:has(.from2) .wt:is(.w3, .w4),
+    .team .rt .from3 {
+      display: none;
+    }
+    .team .rt .from2 {
+      display: inline;
     }
   }
   @media (width < 1360px) {
@@ -830,13 +845,6 @@
     }
     .team .rt {
       gap: 12px;
-    }
-    .team .rt:has(.from2) .wt:nth-of-type(n + 3),
-    .team .rt .from2 {
-      display: none;
-    }
-    .team .rt:has(.from2) .from1 {
-      display: inline;
     }
     .team .ln {
       grid-template-columns: 104px minmax(0, 1fr) auto;

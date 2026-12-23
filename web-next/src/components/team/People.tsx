@@ -15,7 +15,7 @@
 // The person in the middle: to the left what is theirs to move, to the right
 // whom they wait for. You first, the others by name: a place says nothing of
 // how much there is to do.
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { nobodyWhy, type Person } from '../../lib/model/team';
 import { Icon } from '../glyphs';
@@ -25,7 +25,8 @@ import { BOTS, Dots, Face, Hole, Name, NOBODY, Token, tokensOf, WaitToken, type 
 /** From here on one number stands for the rest of them. */
 const SHOWN = 4;
 
-export function People({ people, found, bots, nobody, open, sel, onOpen, unread }: ViewProps) {
+export function People({ people, found, bots, nobody, open, sel, onOpen, unread, whole, onWhole }: ViewProps) {
+  const lines = { whole, onWhole };
   const row = (key: string) => ({ id: key, open: open === key, sel: sel === key, onOpen });
   return (
     <div className="tbl">
@@ -41,37 +42,69 @@ export function People({ people, found, bots, nobody, open, sel, onOpen, unread 
         {people
           .filter((p) => found(p.key))
           .map((p) => (
-            <Row
+            <PersonRow
               key={p.key}
+              p={p}
               {...row(p.key)}
-              name={p.login}
-              who={
-                <>
-                  <Face login={p.login} size={36} />
-                  <span className="x">
-                    <span className="n1">
-                      <Name login={p.login} />
-                    </span>
-                    <Dots pulls={p.pulls} />
-                  </span>
-                </>
-              }
-              left={<Left p={p} unread={unread} />}
-              right={<Right p={p} />}
-            >
-              <Details p={p} sel={sel} unread={unread} />
-            </Row>
+              at={open === p.key ? sel : undefined}
+              whole={whole && open === p.key}
+              onWhole={onWhole}
+              unread={unread}
+            />
           ))}
-        <Pulls {...row(BOTS)} at={sel} pulls={bots} name="Opened by bots">
+        <Pulls {...row(BOTS)} at={sel} {...lines} pulls={bots} name="Opened by bots">
           anyone can take them
         </Pulls>
-        <Pulls {...row(NOBODY)} at={sel} pulls={nobody} name="Nobody’s move">
+        <Pulls {...row(NOBODY)} at={sel} {...lines} pulls={nobody} name="Nobody’s move">
           {[...new Set(nobody.map(nobodyWhy))].slice(0, 2).join(' · ')}
         </Pulls>
       </div>
     </div>
   );
 }
+
+/** Drawn again when it or its person changed: one that opens is not to draw the others. */
+const PersonRow = memo(function PersonRow({
+  p,
+  at,
+  unread,
+  whole,
+  onWhole,
+  ...row
+}: {
+  p: Person;
+  id: string;
+  open: boolean;
+  sel: boolean;
+  onOpen: (key: string) => void;
+  /** the line the cursor is on */
+  at: string | undefined;
+  unread: boolean;
+  whole: boolean;
+  onWhole: () => void;
+}) {
+  return (
+    <Row
+      {...row}
+      name={p.login}
+      who={
+        <>
+          <Face login={p.login} size={36} />
+          <span className="x">
+            <span className="n1">
+              <Name login={p.login} />
+            </span>
+            <Dots pulls={p.pulls} />
+          </span>
+        </>
+      }
+      left={<Left p={p} unread={unread} />}
+      right={<Right p={p} />}
+    >
+      <Details p={p} sel={at} unread={unread} whole={whole} onWhole={onWhole} />
+    </Row>
+  );
+});
 
 function Row({
   id,
@@ -132,12 +165,12 @@ function Right({ p }: { p: Person }) {
   return (
     <>
       <span className="vh">They wait for: </span>
-      {all.slice(0, SHOWN).map((g) => (
-        <WaitToken key={g.key} g={g} />
+      {all.slice(0, SHOWN).map((g, i) => (
+        <WaitToken key={g.key} g={g} n={i + 1} />
       ))}
       {/* as many as the window has room for */}
-      {more(1)}
       {more(2)}
+      {more(3)}
       {more(SHOWN)}
     </>
   );
@@ -147,6 +180,8 @@ function Right({ p }: { p: Person }) {
 function Pulls({
   pulls,
   at,
+  whole,
+  onWhole,
   children,
   ...row
 }: {
@@ -158,6 +193,8 @@ function Pulls({
   pulls: readonly PullView[];
   /** the line the cursor is on */
   at: string | undefined;
+  whole: boolean;
+  onWhole: () => void;
   children: ReactNode;
 }) {
   if (!pulls.length) return null;
@@ -177,7 +214,7 @@ function Pulls({
       }
       right={<span className="q">{children}</span>}
     >
-      <PullsDetails of={row.id} pulls={pulls} sel={at} />
+      <PullsDetails of={row.id} pulls={pulls} sel={at} whole={whole} onWhole={onWhole} />
     </Row>
   );
 }

@@ -17,7 +17,13 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const PHONE = { width: 390, height: 844 };
-const LISTS = { '/': '.act .pr', '/pulls': '.pulls .it', '/main': '.mn .hr', '/pipelines': '.pls .prow' };
+const LISTS = {
+  '/': '.act .pr',
+  '/pulls': '.pulls .it',
+  '/main': '.mn .hr',
+  '/pipelines': '.pls .prow',
+  '/team': '.team .it',
+};
 
 test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 
@@ -48,7 +54,7 @@ test('More has the other screens that are there, the repositories and the theme'
   await open(page, '/');
   await more(page).tap();
   const menu = sheet(page, 'Menu');
-  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats']);
+  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats', 'Team']);
   await menu.getByRole('button', { name: /Theme/ }).tap();
   await page.getByText('Porcelain').tap();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'porcelain');
