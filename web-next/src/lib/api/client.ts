@@ -26,6 +26,7 @@ import type {
   ApiError,
   ExplainResult,
   HeadList,
+  RepoStateList,
   LogMeta,
   Output,
   OutputFile,
@@ -193,6 +194,9 @@ export function warming(list: PullList | undefined): boolean {
 /** How often the list of open pull requests is read again: while its forge does not answer, and otherwise. */
 const FORGE_DOWN_MS = 10_000;
 const PULLS_MS = 60_000;
+/** A cron that did not start is no event: the heads are asked for this often too, and sooner when they were not read. */
+const HEADS_MS = 60_000;
+const HEADS_AGAIN_MS = 30_000;
 
 /**
  * How often the page of the open pull requests reads its list again besides
@@ -229,6 +233,8 @@ export const api = {
   pipeline: (id: number, signal?: AbortSignal) => get<PipelineSummary>(`api/v2/pipelines/${id}`, signal),
   whoami: (signal?: AbortSignal) => get<Whoami>('api/v2/whoami', signal),
   repos: (signal?: AbortSignal) => get<RepoList>('api/v2/repos', signal),
+  repoStates: (query: { repo?: string[] }, signal?: AbortSignal) =>
+    get<RepoStateList>('api/v2/repos/state' + qs({ ...query }), signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`api/v2/steps/${stepId}/explain`, signal),
   logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`api/v2/steps/${stepId}/log/meta`, signal),
   /** The tests of a step, as its log told them; status "all" lists every test that did not pass. */
@@ -343,6 +349,7 @@ export const keys = {
   pipeline: (id: number) => ['pipeline', id] as const,
   whoami: ['whoami'] as const,
   repos: ['repos'] as const,
+  repoStates: (repo: readonly string[]) => ['repoStates', repo] as const,
   explain: (stepId: number) => ['explain', stepId] as const,
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   tests: (stepId: number, status: string) => ['tests', stepId, status] as const,
@@ -442,6 +449,14 @@ export const q = {
   whoami: () =>
     queryOptions({ queryKey: keys.whoami, queryFn: ({ signal }) => api.whoami(signal), staleTime: Infinity }),
   /** The user's repositories, the one of the newest pipeline first: read again after a while, not on a revisit. */
+  /** Whether the repositories are green; none given: the user's. */
+  repoStates: (repo: readonly string[]) =>
+    queryOptions({
+      queryKey: keys.repoStates(repo),
+      queryFn: ({ signal }) => api.repoStates({ repo: [...repo] }, signal),
+      staleTime: 10_000,
+      retry: false,
+    }),
   repos: () =>
     queryOptions({
       queryKey: keys.repos,
@@ -518,6 +533,7 @@ export const q = {
       queryKey: keys.heads(repo),
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
+      refetchInterval: ({ state }) => (state.status === 'error' ? HEADS_AGAIN_MS : HEADS_MS),
     }),
   stats: (query: ReportQuery) =>
     queryOptions({

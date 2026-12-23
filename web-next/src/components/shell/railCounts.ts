@@ -28,7 +28,7 @@ export interface RailCounts {
 
 /**
  * The counts on the rail: the user's moves (Actions), the open pull requests
- * of everybody (Pull requests) and the red heads (Main). The same queries as
+ * of everybody (Pull requests) and the heads that are red or did not start (Main). The same queries as
  * those pages, so a page that shows them pays nothing more; elsewhere they are
  * read after the first paint. Pull requests and Team have the list of everybody, which
  * holds the user's too: nothing else is asked for there. Elsewhere that list
@@ -53,6 +53,6 @@ export function useRailCounts(): RailCounts {
   return {
     moves: newest && me ? myMoves(newest.items.filter((p) => p.author === me)) : 0,
     open: newest?.counts.total ?? 0,
-    red: heads.data ? heads.data.items.filter((h) => h.state === 'red').length : 0,
+    red: heads.data ? heads.data.items.filter(isTrouble).length : 0,
   };
 }
