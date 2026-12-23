@@ -326,6 +326,24 @@ How many MiB of logs not sent yet the agent keeps on disk, at most `1048576`. Pa
 
 ---
 
+## OUTPUTS_DIR
+
+- Name: `STRATIM_OUTPUTS_DIR`
+- Default: the system's temporary directory
+
+Directory the files of steps with [outputs](../../20-usage/71-outputs.md) are copied to, until the server or its blob store has them. In a container it is best a volume on a disk with room, as the temporary directory of many images is in memory or in the container's own layer.
+
+---
+
+## OUTPUTS_MAX_DISK_MIB
+
+- Name: `STRATIM_OUTPUTS_MAX_DISK_MIB`
+- Default: `20480`
+
+How many MiB of files not sent yet the agent keeps on disk, for all its workflows, at most `1048576`. An output there is no room for is not kept, and the log of its step says so. The same goes for one that would leave less than 2 GiB of the disk free. `0` keeps no files. The agent checks at start that it can write to `STRATIM_OUTPUTS_DIR`, and stops if it cannot.
+
+---
+
 ### BACKEND
 
 - Name: `WOODPECKER_BACKEND`

@@ -600,7 +600,7 @@ These routes need a login, as the stream does, and answer for a step of a reposi
 
 ## Outputs of steps
 
-The outputs of a step are the files it leaves that the server keeps, each output under a name. They are there from when an agent takes the workflow:
+The [outputs](./71-outputs.md) of a step are the files it leaves that the server keeps, each output under a name. They are there from when an agent takes the workflow:
 
 - `GET /api/v2/pipelines/{pipeline_id}/outputs`: those of all steps of a pipeline
 - `GET /api/v2/steps/{step_id}/outputs`: those of a step
