@@ -55,6 +55,9 @@ type fakeBackend struct {
 	report     *sli.Report
 	// tests are the tests of each pipeline
 	tests map[int64]*view.TestsPage
+	// outputs are the outputs of each step
+	outputs    map[int64][]view.OutputSummary
+	outputsErr error
 	// flakes are the flaky steps told, and flakesQuery what was asked last
 	flakes      *view.FlakesReport
 	flakesQuery view.FlakesQuery
@@ -267,6 +270,10 @@ func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 
 func (b *fakeBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true, FlakyStepID: id, StepID: b.flakedStep}, nil
+}
+
+func (b *fakeBackend) Outputs(_ context.Context, stepID int64) ([]view.OutputSummary, error) {
+	return slices.Clone(b.outputs[stepID]), b.outputsErr
 }
 
 func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {

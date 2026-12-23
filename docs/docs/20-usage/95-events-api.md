@@ -733,10 +733,12 @@ These routes need a login, as the stream does, and answer for a step of a reposi
 
 The [outputs](./71-outputs.md) of a step are the files it leaves that the server keeps, each output under a name. They are there from when an agent takes the workflow:
 
-- `GET /api/v2/pipelines/{pipeline_id}/outputs`: those of all steps of a pipeline
+- `GET /api/v2/pipelines/{pipeline_id}/outputs`: those of all steps of a pipeline, by step, in the order of the config
 - `GET /api/v2/steps/{step_id}/outputs`: those of a step
 - `GET /api/v2/steps/{step_id}/outputs/{output}`: one of them with its files, by path: `path`, `size`, `sha256` and `mode`. `limit` is the most files, 100 by default, 1000 at most; `next`, if there is one, is the `cursor` of the next page
 - `GET /api/v2/steps/{step_id}/outputs/{output}/files/{path}`: a file
+
+An output tells `file_count` and `size` of all its files, `path` if it is one file only, and `when` its files are kept: `always`, or after a `success` or a `failure` of the step.
 
 `state` tells what became of an output:
 
@@ -749,9 +751,9 @@ The [outputs](./71-outputs.md) of a step are the files it leaves that the server
 | `failed`  | the files could not be kept, `reason` tells why; the step itself is as it was |
 | `expired` | the files were deleted                                                        |
 
-An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. A step has the outputs of its current attempt, and `attempt` asks for those of another: what an attempt kept before its agent was lost stays there, and is not told to be of the next one. Those it had not sent yet are `failed`. The outputs of a pipeline are of all attempts, each with its `attempt`. A restart of the failed workflows does not take over the outputs of the others: they are in the pipeline that `reused` of the pipeline tells.
+An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. A step has the outputs of its current attempt, and `attempt` asks for those of another: what an attempt kept before its agent was lost stays there, and is not told to be of the next one. Those it had not sent yet are `failed`. The outputs of a pipeline are of all attempts, each with its `attempt`. A restart of the failed workflows does not take over the outputs of the others: `taken_over` of the outputs of the pipeline tells which of those workflows have files, how many, and the `pipeline_number` of the pipeline that has them.
 
-A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set.
+A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set. A browser without a login that opens the link of a file gets a page to log in from, and the download starts after that; a client that does not accept `text/html` gets the `401` as JSON.
 
 ## Untrusted text
 

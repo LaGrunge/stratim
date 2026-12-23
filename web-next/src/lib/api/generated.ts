@@ -557,11 +557,13 @@ export interface OutputPage {
   files?: OutputFile[];
   name?: string;
   next?: string;
+  path?: string;
   reason?: string;
   sha256?: string;
   size?: number;
   state?: string;
   step_id?: number;
+  when?: string;
 }
 
 export interface OutputSummary {
@@ -570,15 +572,18 @@ export interface OutputSummary {
   expires_at?: string;
   file_count?: number;
   name?: string;
+  path?: string;
   reason?: string;
   sha256?: string;
   size?: number;
   state?: string;
   step_id?: number;
+  when?: string;
 }
 
 export interface OutputsPage {
   outputs?: OutputSummary[];
+  taken_over?: TakenOverFiles[];
 }
 
 export interface PathScopeView {
@@ -1072,6 +1077,14 @@ export interface StepView {
   pid?: number;
   started_at?: string;
   status?: string;
+  workflow?: string;
+  workflow_id?: number;
+}
+
+export interface TakenOverFiles {
+  file_count?: number;
+  pipeline_number?: number;
+  size?: number;
   workflow?: string;
   workflow_id?: number;
 }

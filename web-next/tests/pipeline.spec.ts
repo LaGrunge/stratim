@@ -23,6 +23,8 @@ const P4519 = REPO + '/p/4519';
 /** rocky9-arm64 › mtr: columnstore/bugfixes of #4518: the 4.2M-line log, its cause at 4 196 452 */
 const BIG_STEP = 9118000 + 36 + 12;
 const CAUSE = 4_196_452;
+/** rocky9-amd64 › unit-tests */
+const UNIT_STEP = 9118000 + 4;
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -161,11 +163,40 @@ test('Shift-click selects a range of lines; Copy lines and Copy link copy it', a
   await expect(page.locator('.ln.sel')).toHaveCount(6);
 });
 
+test('a click on the number of a line leaves the lines where they are', async ({ page }) => {
+  const view = () =>
+    page.getByTestId('log').evaluate((log) => {
+      const top = log.getBoundingClientRect().top;
+      const row = [...log.querySelectorAll('.ln')].find((e) => e.getBoundingClientRect().top >= top)!;
+      return `${row.getAttribute('data-n')} at ${row.getBoundingClientRect().top - top}`;
+    });
+  for (const [step, line] of [
+    [UNIT_STEP, undefined],
+    [BIG_STEP, CAUSE],
+  ]) {
+    await page.goto(`${P4518}?step=${step}` + (line ? `&L=${line}` : ''));
+    await page.locator('.ln.hit').waitFor();
+    await page.waitForTimeout(300);
+    const before = await view();
+    const n = Number(await page.locator('.ln.hit').getAttribute('data-n'));
+    await page.locator(`.ln[data-n="${n + 5}"] .n`).click();
+    await expect(page).toHaveURL(new RegExp(`L=${n + 5}$`));
+    expect(await view()).toBe(before);
+    await page.locator(`.ln[data-n="${n + 8}"] .n`).click({ modifiers: ['Shift'] });
+    await expect(page).toHaveURL(new RegExp(`L=${n + 5}-${n + 8}$`));
+    expect(await view()).toBe(before);
+  }
+});
+
 test('Brief for an agent copies a Markdown brief, without a request', async ({ page }) => {
+  // the lines around the cause are read once the page is idle, after its excerpt is seen
+  const around = page.waitForResponse(/\/steps\/\d+\/log\?/);
   await page.goto(P4518);
   await page.getByTestId('first-cause').locator('.ex .hit').waitFor();
-  let requests = 0;
-  page.on('request', (r) => r.url().includes('/api/') && requests++);
+  await around;
+  // of the log and its cause: the page reads other things after them
+  const requests: string[] = [];
+  page.on('request', (r) => /\/steps\/|\/explain|\/log/.test(new URL(r.url()).pathname) && requests.push(r.url()));
   await page.getByTestId('brief').click();
   await expect(page.getByTestId('brief')).toContainText('Copied');
   const brief = await clipboard(page);
@@ -173,7 +204,7 @@ test('Brief for an agent copies a Markdown brief, without a request', async ({ p
   expect(brief).toContain('## Leading cause');
   expect(brief).toContain('mcol-5512.result');
   expect(brief).toContain('ci_status {"pipeline": 9118}');
-  expect(requests).toBe(0);
+  expect(requests).toEqual([]);
 });
 
 test('Runs of this pull request list its runs and the last one that passed', async ({ page }) => {

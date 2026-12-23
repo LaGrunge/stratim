@@ -77,7 +77,8 @@ export function LogView({
     [total, height],
   );
   const [top, setTop] = useState(() => (follow ? total : topFor(start)));
-  const placed = useRef(false);
+  /** the height the start line was placed for, till the user moves or picks a line */
+  const placed = useRef<number | undefined>(600);
 
   useLayoutEffect(() => {
     const el = boxRef.current!;
@@ -86,16 +87,19 @@ export function LogView({
     setHeight(el.clientHeight);
     return () => ro.disconnect();
   }, []);
-  // once the real height is known, place the start line again
+  // the start line is placed again once the real height is known, and as the
+  // window gets lower or higher: what is over the log may come after it
   useLayoutEffect(() => {
-    if (!placed.current && height !== 600) {
-      placed.current = true;
-      setTop(follow ? total : topFor(start));
+    if (placed.current !== undefined && placed.current !== height) {
+      placed.current = height;
+      setTop(topFor(start));
     }
-  }, [height, start, topFor, follow, total]);
+  }, [height, start, topFor]);
   // following: the tail stays in view as lines come
   useLayoutEffect(() => {
-    if (follow) setTop(total);
+    if (!follow) return;
+    placed.current = undefined;
+    setTop(total);
   }, [follow, total]);
 
   const clamp = useCallback((t: number) => Math.min(total, Math.max(0, t)), [total]);
@@ -103,10 +107,20 @@ export function LogView({
   const moveTo = useCallback(
     (t: number) => {
       const next = clamp(t);
+      placed.current = undefined;
       setTop(next);
       if (follow && next < total) onFollow?.(false);
     },
     [clamp, follow, total, onFollow],
+  );
+
+  // the lines stay under the pointer: the next click is meant for one of them
+  const pick = useCallback(
+    (n: number, extend: boolean) => {
+      placed.current = undefined;
+      onLine(n, extend);
+    },
+    [onLine],
   );
 
   // the wheel is applied once per frame however many events come
@@ -139,6 +153,7 @@ export function LogView({
       moveTo(top + step[e.key]!);
     } else if (e.key === 'Home') moveTo(0);
     else if (e.key === 'End') {
+      placed.current = undefined;
       setTop(total);
       if (running) onFollow?.(true);
     }
@@ -192,7 +207,7 @@ export function LogView({
         sel={inSel}
         edge={inSel ? (n === selection.from ? 1 : 0) | (n === selection.to ? 2 : 0) : 0}
         match={match}
-        onLine={onLine}
+        onLine={pick}
       />,
     );
   }
