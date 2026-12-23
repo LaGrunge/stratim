@@ -52,6 +52,21 @@ test('a core is at the cause, on the page and over the log', async ({ page }) =>
   await expect(page).toHaveURL(new RegExp(`step=${UNIT}`));
 });
 
+test('the cause stays in its place in the log as the core comes after it', async ({ page }) => {
+  await page.route('**/api/v2/pipelines/9118/outputs', async (route) => {
+    await page.locator('.ln.hit').waitFor();
+    await route.continue();
+  });
+  await page.goto(`${P4518}?step=${UNIT}`);
+  await page.getByTestId('cause-banner').getByTestId('crash-files').waitFor();
+  const at = () =>
+    page.locator('.ln.hit').evaluate((e) => {
+      const [line, log] = [e.getBoundingClientRect(), e.closest('[data-testid=log]')!.getBoundingClientRect()];
+      return (line.top - log.top) / log.height;
+    });
+  await expect.poll(at).toBeCloseTo(0.4, 1);
+});
+
 test('the list of an output is read when it is opened: directories, a search, the largest', async ({ page }) => {
   const asked: string[] = [];
   page.on('request', (r) => {

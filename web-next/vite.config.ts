@@ -78,8 +78,25 @@ function keepGitkeep(): Plugin {
  * the comment pass it by.
  */
 const COMPILE_AT_ONCE = /\/routes\/r\.\$owner\.\$repo\.p\.\$number\.tsx/;
+const HINT = '//# allFunctionsCalledOnLoad';
 const compileHint = (chunk: { facadeModuleId: string | null }) =>
-  COMPILE_AT_ONCE.test(chunk.facadeModuleId ?? '') ? '//# allFunctionsCalledOnLoad' : '';
+  COMPILE_AT_ONCE.test(chunk.facadeModuleId ?? '') ? HINT : '';
+
+/** The hint counts in the first line only, where vite puts the list of what the chunk loads later: they change places. */
+const hintFirst = (): Plugin => ({
+  name: 'stratim:hint-first',
+  apply: 'build',
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk' || !compileHint(chunk)) continue;
+        const [list, hint, ...code] = chunk.code.split('\n');
+        if (hint === HINT) chunk.code = [hint, list, ...code].join('\n');
+      }
+    },
+  },
+});
 
 // The production build is served by the Go server at {root}/: it is made with
 // the base /BASE_PATH/, and the server replaces the literal /BASE_PATH with its
@@ -91,6 +108,7 @@ export default defineConfig(({ command }) => ({
     guardApi(),
     keepGitkeep(),
     pageCss(),
+    hintFirst(),
     // file-based routes: src/routes → src/routeTree.gen.ts (committed, so tsc needs no build first)
     tanstackRouter({
       target: 'react',

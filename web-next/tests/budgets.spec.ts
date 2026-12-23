@@ -146,7 +146,7 @@ test('a failed step shows its cause ≤ 1 s after its SSE event', async ({ page 
   await expect(page.getByTestId('first-cause')).toContainText('mcol-5512');
   // the events updated the summary in place: it was read once
   const reads = await page.evaluate(
-    () => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/v2/pipelines/9119')).length,
+    () => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/v2/pipelines/9119')).length,
   );
   expect(reads).toBe(1);
   expect(shown - ev).toBeGreaterThanOrEqual(0);
