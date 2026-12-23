@@ -81,8 +81,8 @@ as on Actions and Main; a merge or a new title makes no event, so it is also rea
 whom, from the same answer of `GET /api/v2/pulls` as Pull requests and from `GET /api/v2/people`, those who
 took part in the pull requests of the last 90 days. `src/lib/model/team.ts` tells whose each pull request is
 to move (`group`, `movers` and the `task` of its reviewers) and `src/lib/model/waits.ts` the threads: from who
-waits to who can move it, their places chosen so that few cross. A window narrower than 1000 px has them as a
-list. While the pointer is over the page or somebody is open, nobody changes places. Keys: `j`/`k`, `Enter`,
+waits to who can move it, their places chosen so that few cross. A window narrower than 1180 px has them as a
+list. Whether something waits too long is told by `isLate` alone. While the pointer is over the page or somebody is open, nobody changes places. Keys: `j`/`k`, `Enter`,
 `Esc`, `v` the other view, `f` the search among more than 12 people. The fixtures' teams:
 `POST /__fixture/team?mode=base|crowd|dense|edge|unread|partial|ci|none|alone&changed=1&history=1` until a reset.
 
