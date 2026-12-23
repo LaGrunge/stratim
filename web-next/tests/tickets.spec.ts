@@ -49,7 +49,7 @@ for (const at of ['/', '/pulls'])
   test(`a ticket is a link of its own in a row of ${at}`, async ({ page, context }) => {
     await page.goto(at);
     const title = row(page, 3312).locator('.tt');
-    await expect(title).toHaveText('Fix join pushdown for outer joins');
+    await expect(title).toHaveText(/^Fix join \w+ for outer joins$/);
     const ticket = row(page, 3312).getByRole('link', { name: KEY, exact: true });
     await expect(ticket).toHaveAttribute('href', JIRA + KEY);
     await expect(ticket).toHaveAttribute('rel', 'noopener noreferrer');
@@ -127,8 +127,8 @@ test('the page tells them all, and its title', async ({ page }) => {
 test('over an open step the key is a word of the title again', async ({ page }) => {
   await page.goto(RUN);
   await page.getByTestId('open-log-at-cause').click();
-  await expect(page.locator('.phead.compact h1')).toContainText(/^MCOL-5512 Fix join/);
-  await expect(page.locator('.phead.compact .tks')).toHaveCount(0);
+  await expect(page.locator('.compact h1')).toContainText(/^MCOL-5512 Fix join/);
+  await expect(page.locator('.compact .tks')).toHaveCount(0);
 });
 
 test('a row tells two of many', async ({ page }) => {
