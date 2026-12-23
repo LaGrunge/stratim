@@ -12,6 +12,7 @@ services:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -36,6 +37,7 @@ services:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -65,7 +67,9 @@ services:
     - go.*
 steps:
 - commands:
-  - go mod vendor
+  - ./.woodpecker/retry.sh go mod vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: vendor
   when:
@@ -73,6 +77,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -87,6 +92,7 @@ steps:
   depends_on:
   - vendor
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DISABLE_UPDATE_CHECK: true
     WOODPECKER_LINT_STRICT: true
     WOODPECKER_PLUGINS_PRIVILEGED: docker.io/woodpeckerci/plugin-docker-buildx
@@ -100,6 +106,8 @@ steps:
   - mkdir -p web/dist/ web-next/dist/
   - echo "test" > web/dist/index.html
   - echo "test" > web-next/dist/index.html
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: dummy-web
   when:
@@ -107,6 +115,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -118,6 +127,8 @@ steps:
   - make lint
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: golangci/golangci-lint:v2.15.0
   name: lint
   when:
@@ -126,6 +137,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -140,6 +152,8 @@ steps:
     and commit"; exit 1; } || true'
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: check-openapi
   when:
@@ -148,6 +162,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -156,9 +171,11 @@ steps:
     - Makefile
     - codecov.yaml
 - commands:
-  - make install-addlicense
+  - ./.woodpecker/retry.sh make install-addlicense
   - bash -c 'shopt -s globstar; addlicense -check -ignore "vendor/**" -ignore cmd/server/openapi/docs.go
     -ignore "plugins/clone/**" -ignore "plugins/s3/**" **/*.go'
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: lint-license-header
   when:
@@ -167,6 +184,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -182,6 +200,8 @@ steps:
   - make test-autoscaler
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: test
   when:
@@ -189,6 +209,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -200,6 +221,8 @@ steps:
   - go test -timeout 300s -tags test ./server/pulls
   depends_on:
   - vendor
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: test-pull-rules
   when:
@@ -207,6 +230,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -220,6 +244,7 @@ steps:
   - vendor
   environment:
     E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: test-e2e
   when:
@@ -227,6 +252,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -240,6 +266,7 @@ steps:
   - vendor
   environment:
     E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: test-e2e-waiting
   when:
@@ -247,6 +274,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -262,6 +290,7 @@ steps:
   - vendor
   environment:
     E2E_FLAGS: -skip ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+    GOPROXY: https://proxy.golang.org|direct
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_test?parseTime=true
   image: docker.io/golang:1.27
   name: test-e2e-mariadb
@@ -270,6 +299,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -285,6 +315,7 @@ steps:
   - vendor
   environment:
     E2E_FLAGS: -run ^(TestServerAwayDuringStep|TestWebhookWhileServerAway|TestServerRestartKeepsWorkflowOlderThanRetryTimeout|TestAgentWaitsThroughRestart|TestRestartFailedWhileRunning|TestStepStalled)
+    GOPROXY: https://proxy.golang.org|direct
     STRATIM_E2E_DATASOURCE: root@tcp(mariadb:3306)/e2e_waiting_test?parseTime=true
     STRATIM_E2E_HOOK_AWAY: 60s
     STRATIM_E2E_SERVER_AWAY: 3m
@@ -295,6 +326,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -308,6 +340,7 @@ steps:
   - vendor
   environment:
     FUZZ_TIME: 2s
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: test-fuzz
   when:
@@ -315,6 +348,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -327,6 +361,7 @@ steps:
   depends_on:
   - vendor
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DATABASE_DRIVER: sqlite3
   failure: ignore
   image: docker.io/golang:1.27
@@ -336,6 +371,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -348,6 +384,7 @@ steps:
   depends_on:
   - vendor
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DATABASE_DATASOURCE: host=postgres user=postgres dbname=postgres sslmode=disable
     WOODPECKER_DATABASE_DRIVER: postgres
   failure: ignore
@@ -359,6 +396,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -374,6 +412,7 @@ steps:
   depends_on:
   - vendor
   environment:
+    GOPROXY: https://proxy.golang.org|direct
     WOODPECKER_DATABASE_DATASOURCE: root@tcp(mariadb:3306)/test?parseTime=true
     WOODPECKER_DATABASE_DRIVER: mysql
   image: docker.io/golang:1.27
@@ -383,6 +422,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -400,6 +440,7 @@ steps:
   environment:
     AWS_ACCESS_KEY_ID: test
     AWS_SECRET_ACCESS_KEY: test-secret
+    GOPROXY: https://proxy.golang.org|direct
     STRATIM_TEST_S3_ENDPOINT: http://s3:7070
     STRATIM_TEST_SMALL_DIR: /dev/shm
   image: docker.io/golang:1.27
@@ -444,6 +485,7 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
+    - .woodpecker/retry.sh
     - .golangci.yaml
     - '**/*.go'
     - go.*
@@ -459,6 +501,7 @@ when:
   - .woodpecker/test.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
+  - .woodpecker/retry.sh
   - .golangci.yaml
   - '**/*.go'
   - go.*

@@ -1,6 +1,8 @@
 steps:
 - commands:
   - ./scripts/perf-anchor-check.sh
+  environment:
+    GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   name: anchor
 when:

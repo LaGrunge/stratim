@@ -2,7 +2,7 @@
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
-local docsPaths = ci.config(std.thisFile) + ci.paths.docs;
+local docsPaths = ci.config(std.thisFile) + [ci.retryScript] + ci.paths.docs;
 local onChange = [{ path: docsPaths, event: ['tag', 'pull_request', 'push'] }, s.when.manual()];
 local pnpmStep(name, commands, when) = ci.pnpmStep(name, 'docs/', commands, { when: when });
 
@@ -17,7 +17,7 @@ local pnpmStep(name, commands, when) = ci.pnpmStep(name, 'docs/', commands, { wh
   steps: [
     pnpmStep('install-dependencies', ['pnpm install --frozen-lockfile'], onChange),
     pnpmStep('format-check', ['pnpm format:check'], [s.when.pull_request() + { path: docsPaths }]),
-    ci.goStep('build-cli', ['make generate-docs'], { when: onChange }),
+    ci.goStep('build-cli', [ci.retry('make generate-docs')], { when: onChange }),
     pnpmStep('build', ['pnpm build'], onChange),
   ],
 }
