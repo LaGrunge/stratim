@@ -18,8 +18,9 @@
 //	head     "SLG" version
 //	chunk    zstd(text) zstd(columns), one after another
 //	catalog  zstd(an entry for each chunk)
-//	tail     the size of the catalog packed and unpacked, CRC-32C of the
-//	         catalog and those sizes, each a little-endian uint32, "SLE" version
+//	tail     the size of the catalog packed and unpacked, "SLE" version, and
+//	         CRC-32C of the catalog and of the tail before it; the numbers are
+//	         little-endian uint32
 //
 // The text of a chunk is its lines, each with a \n after it. The columns are
 // the lengths of the lines (uvarint), what the time of each adds to that of
@@ -36,7 +37,11 @@
 // range.
 //
 // Of a line the number, the time, the type and the data are kept, whatever
-// bytes those are. The numbers must grow, but may leave some out.
+// bytes those are. The numbers must grow, but may leave some out. The times are
+// seconds since the step started.
+//
+// What is written differently, another unit of the times or a flag more, is
+// another version. The tail stays as it is in all of them.
 //
 // What a reader is given may be cut or broken, by accident or on purpose:
 // that is ErrCorrupt, never a log with less in it, and costs no more memory
@@ -97,6 +102,8 @@ const (
 	// HasNewline: a line has a \n within, so the lines are told by their
 	// lengths only.
 	HasNewline
+
+	knownFlags = HasEscape | HasNewline
 )
 
 // chunk is an entry of the catalog.
@@ -105,13 +112,11 @@ type chunk struct {
 	// textZ and columnsZ are the sizes of the parts in the object, text and
 	// columns those they have unpacked.
 	textZ, columnsZ, text, columns int
-	// textAt is where its text begins in that of the log.
-	textAt           int64
-	lines            int
-	first, last      int
-	minTime, maxTime int64
-	flags            Flags
-	crc              uint32
+	lines                          int
+	first, last                    int
+	minTime, maxTime               int64
+	flags                          Flags
+	crc                            uint32
 }
 
 func (c *chunk) size() int { return c.textZ + c.columnsZ }
@@ -120,7 +125,11 @@ func (c *chunk) size() int { return c.textZ + c.columnsZ }
 // 64 bits, the lengths of the runs and one of a length.
 func maxColumns(n int) int { return n * (3*binary.MaxVarintLen64 + 3*binary.MaxVarintLen32) }
 
-const packedExtra = 64
+const (
+	packedExtra = 64
+	// What is packed is no smaller: that is what zstd has before the first byte.
+	minPacked = 9
+)
 
 // maxPacked is the size of n bytes packed at most: zstd keeps in blocks as
 // they are what does not get smaller.
@@ -132,9 +141,10 @@ var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 // may run at a time.
 var (
 	encoder = sync.OnceValue(func() *zstd.Encoder {
-		// the checksums are those of the chunks
+		// the checksum of a chunk is of what is packed, that of zstd is of what
+		// it was before
 		e, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBetterCompression),
-			zstd.WithEncoderCRC(false), zstd.WithLowerEncoderMem(true))
+			zstd.WithEncoderCRC(true), zstd.WithLowerEncoderMem(true))
 		if err != nil {
 			panic(err) //nolint:forbidigo // only wrong options do it, and they are constant
 		}
@@ -187,8 +197,8 @@ func appendFooter(dst []byte, chunks []chunk) ([]byte, error) {
 	dst = encoder().EncodeAll(b, dst)
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(dst)-start))
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(b)))
-	dst = binary.LittleEndian.AppendUint32(dst, crc32.Checksum(dst[start:], castagnoli))
-	return append(append(dst, tailMark...), version), nil
+	dst = append(append(dst, tailMark...), version)
+	return binary.LittleEndian.AppendUint32(dst, crc32.Checksum(dst[start:], castagnoli)), nil
 }
 
 // footerSize tells from the end of an object how large its catalog and tail
@@ -198,11 +208,8 @@ func footerSize(end []byte) (int, error) {
 		return 0, corrupt("no end")
 	}
 	tail := end[len(end)-tailSize:]
-	if string(tail[12:15]) != tailMark {
+	if string(tail[8:11]) != tailMark {
 		return 0, corrupt("no end")
-	}
-	if tail[15] != version {
-		return 0, fmt.Errorf("%w: %d", ErrVersion, tail[15])
 	}
 	packed, size := binary.LittleEndian.Uint32(tail), binary.LittleEndian.Uint32(tail[4:])
 	if size > maxCatalog || packed > uint32(maxPacked(int(size))) {
@@ -221,30 +228,26 @@ func readFooter(footer []byte, size int64) ([]chunk, error) {
 		return nil, corrupt("a catalog of %d bytes in place of %d", len(footer), n)
 	}
 	z, tail := footer[:n-tailSize], footer[n-tailSize:]
-	if crc32.Checksum(footer[:n-tailSize+8], castagnoli) != binary.LittleEndian.Uint32(tail[8:]) {
+	if crc32.Checksum(footer[:n-crc32.Size], castagnoli) != binary.LittleEndian.Uint32(tail[12:]) {
 		return nil, corrupt("the checksum of the catalog")
+	}
+	if tail[11] != version {
+		return nil, fmt.Errorf("%w: %d", ErrVersion, tail[11])
 	}
 	b, err := unpack(z, nil, int(binary.LittleEndian.Uint32(tail[4:])))
 	if err != nil {
 		return nil, err
 	}
-	chunks, end, err := readCatalog(b)
-	if err != nil {
-		return nil, err
-	}
-	if end+int64(n) != size {
-		return nil, corrupt("%d bytes in place of %d", size, end+int64(n))
-	}
-	return chunks, nil
+	return readCatalog(b, size-int64(n))
 }
 
-// readCatalog reads the entries, and tells where the last chunk ends.
-func readCatalog(b []byte) ([]chunk, int64, error) {
+// readCatalog reads the entries, of chunks that end at end.
+func readCatalog(b []byte, end int64) ([]chunk, error) {
 	var chunks []chunk
 	f := fields{b: b}
 	next := chunk{offset: int64(len(head))}
 	for len(f.b) > 0 {
-		c := chunk{offset: next.offset, textAt: next.textAt}
+		c := chunk{offset: next.offset}
 		c.textZ, c.columnsZ = f.int(maxPacked(MaxLine+1)), f.int(maxPacked(maxColumns(maxText)))
 		c.text, c.columns = f.int(MaxLine+1), f.int(maxColumns(maxText))
 		c.lines = f.int(maxText)
@@ -254,22 +257,25 @@ func readCatalog(b []byte) ([]chunk, int64, error) {
 		c.maxTime = c.minTime + int64(f.uvarint())
 		c.flags, c.crc = Flags(f.byte()), f.uint32()
 		switch {
-		case f.bad, c.lines == 0, c.lines > c.text,
+		case f.bad, c.textZ < minPacked, c.columnsZ < minPacked, int64(c.size()) > end-c.offset,
+			c.flags&^knownFlags != 0, c.last == math.MaxInt, c.lines == 0, c.lines > c.text,
 			c.lines > 1 && c.text > maxText,
 			c.columns > maxColumns(c.lines),
 			c.textZ > maxPacked(c.text), c.columnsZ > maxPacked(c.columns),
 			len(chunks) > 0 && c.first == next.last,
 			c.last-c.first < c.lines-1, c.lines == 1 && c.last != c.first,
 			c.maxTime < c.minTime:
-			return nil, 0, corrupt("entry %d of the catalog", len(chunks))
+			return nil, corrupt("entry %d of the catalog", len(chunks))
 		}
 		chunks = append(chunks, c)
 		next = chunk{
-			offset: c.offset + int64(c.size()), textAt: c.textAt + int64(c.text),
-			last: c.last, maxTime: c.maxTime,
+			offset: c.offset + int64(c.size()), last: c.last, maxTime: c.maxTime,
 		}
 	}
-	return chunks, next.offset, nil
+	if next.offset != end {
+		return nil, corrupt("the chunks end at %d in place of %d", next.offset, end)
+	}
+	return chunks, nil
 }
 
 // fields reads numbers; bad is set once one is not there or is too large,

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -70,7 +71,8 @@ func NewWriter(w io.Writer) *Writer {
 	return &Writer{w: w, cur: chunk{last: -1}}
 }
 
-// Add writes a line, of which it keeps nothing. After an error the writer
+// Add writes a line, of which it keeps nothing; its time is in seconds since
+// the step started. After an error the writer
 // gives that one always.
 func (w *Writer) Add(entry *model.LogEntry) error {
 	if w.err == nil {
@@ -83,6 +85,9 @@ func (w *Writer) add(entry *model.LogEntry) error {
 	c := &w.cur
 	if entry.Line <= c.last {
 		return fmt.Errorf("%w: %d after %d", ErrOrder, entry.Line, c.last)
+	}
+	if entry.Line == math.MaxInt { // there is no number after it, to read up to
+		return fmt.Errorf("%w: line %d", ErrTooLarge, entry.Line)
 	}
 	if len(entry.Data) > MaxLine {
 		return fmt.Errorf("%w: line %d has %d bytes", ErrTooLarge, entry.Line, len(entry.Data))
