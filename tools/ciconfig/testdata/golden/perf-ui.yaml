@@ -6,7 +6,7 @@ crons:
 steps:
 - commands:
   - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
-  - ./.woodpecker/retry.sh go list -deps -test -tags test ./tools/perfreport/ >/dev/null
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/perfreport/ >/dev/null
   - ./scripts/perf-bases.sh perf-bases
   environment:
     GOPROXY: https://proxy.golang.org|direct
@@ -23,7 +23,7 @@ steps:
     - cron
 - commands:
   - export GOMODCACHE="$CI_WORKSPACE/.go-mod"
-  - ./.woodpecker/retry.sh go list -deps -test -tags test ./tools/perfreport/ >/dev/null
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/perfreport/ >/dev/null
   - ./scripts/perf-bases.sh perf-bases
   environment:
     GOPROXY: https://proxy.golang.org|direct

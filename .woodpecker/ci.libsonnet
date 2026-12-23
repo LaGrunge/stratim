@@ -20,10 +20,10 @@ local images = {
   // ---- helpers ----
 
   // config(file) is what a workflow's path filter needs to re-run it when
-  // its config changes: the config itself (pass std.thisFile), this library
-  // and what it imports, and the script its steps are retried with. So any change here re-runs every workflow
+  // its config changes: the config itself (pass std.thisFile) and this
+  // library and what it imports. So any change here re-runs every workflow
   // that filters on paths; the price of sharing it.
-  config(file):: [file, '.woodpecker/ci.libsonnet', '.woodpecker/secrets.libsonnet', '.woodpecker/retry.sh'],
+  config(file):: [file, '.woodpecker/ci.libsonnet', '.woodpecker/secrets.libsonnet'],
 
   // ordered(byName, order) lists steps (or services) given by name, in
   // order: jsonnet writes an object's fields sorted, and the order of steps
@@ -37,8 +37,14 @@ local images = {
     'export PATH="$PNPM_HOME/bin:$PATH"',
   ] + commands,
 
-  // retry(command) is a command that downloads, run again when it fails.
-  retry(command):: './.woodpecker/retry.sh ' + command,
+  // retry(command) is a command that downloads, run again when it fails. A
+  // workflow that uses it and filters on paths has retryScript among them.
+  retry(command):: './' + self.retryScript + ' ' + command,
+  retryScript:: '.woodpecker/retry.sh',
+
+  // goModules(packages, tags) downloads the modules of packages, for a step
+  // that has no vendor directory: what it then runs is run once.
+  goModules(packages, tags='test'):: self.retry("go list -deps -test -tags '" + tags + "' " + packages + ' >/dev/null'),
 
   // withGo(step) is a step that runs go. A module the proxy does not give, for
   // any reason ("|"; after a "," only when it has none), comes from its own

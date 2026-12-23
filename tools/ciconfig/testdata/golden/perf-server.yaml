@@ -21,7 +21,7 @@ steps:
   image: docker.io/golang:1.27
   name: dummy-web
 - commands:
-  - ./.woodpecker/retry.sh go test -tags 'test perf' -run '^$' ./e2e/perf/
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test perf' ./e2e/perf/ >/dev/null
   - timeout 120 bash -c 'until (exec 3<>/dev/tcp/mariadb/3306) 2>/dev/null; do sleep
     1; done'
   - ./scripts/perf-server.sh

@@ -107,7 +107,7 @@ when:
   - Makefile
   - web/**
   - web-next/**
+  - .woodpecker/retry.sh
   - .woodpecker/binaries.jsonnet
   - .woodpecker/ci.libsonnet
   - .woodpecker/secrets.libsonnet
-  - .woodpecker/retry.sh

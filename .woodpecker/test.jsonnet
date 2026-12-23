@@ -2,7 +2,7 @@
 local ci = import 'ci.libsonnet';
 local s = import 'stratim.libsonnet';
 
-local paths = ci.config(std.thisFile) + ci.paths.go;
+local paths = ci.config(std.thisFile) + [ci.retryScript] + ci.paths.go;
 local onChange = [{ path: paths }];  // any event the workflow runs on
 // what the blob store is made of, and what writes by its links
 local onBlobs = [{ path: ci.config(std.thisFile) + ['server/blob/**', 'server/outputs/**', 'agent/outputs/**', 'pipeline/snapshot/**', 'e2e/**', 'go.*'] }];

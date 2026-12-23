@@ -12,7 +12,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web/**
     - server/api/**
 - commands:
@@ -30,7 +29,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web/**
     - server/api/**
 - commands:
@@ -48,7 +46,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web/**
     - server/api/**
 - commands:
@@ -66,7 +63,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web/**
     - server/api/**
 - commands:
@@ -85,7 +81,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web/**
     - server/api/**
 - commands:
@@ -101,7 +96,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -119,7 +113,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -137,7 +130,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -155,7 +147,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -173,7 +164,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -192,7 +182,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -215,7 +204,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 - commands:
@@ -238,7 +226,6 @@ steps:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - web-next/**
     - cmd/server/testdata/api-v2.contract.json
 when:

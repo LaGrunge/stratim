@@ -59,7 +59,6 @@ services:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - server/blob/**
     - server/outputs/**
     - agent/outputs/**
@@ -451,7 +450,6 @@ steps:
     - .woodpecker/test.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - .woodpecker/retry.sh
     - server/blob/**
     - server/outputs/**
     - agent/outputs/**

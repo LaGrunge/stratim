@@ -10,6 +10,8 @@ depends_on:
 - synthetic-timeout
 steps:
 - commands:
+  - ./.woodpecker/retry.sh go list -deps -test -tags 'test' ./tools/synthetic-check
+    >/dev/null
   - go run ./tools/synthetic-check -budgets .woodpecker/synthetic/budgets.json
   environment:
     GOPROXY: https://proxy.golang.org|direct
