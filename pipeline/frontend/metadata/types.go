@@ -69,17 +69,30 @@ type (
 
 	// Commit defines runtime metadata for a commit.
 	Commit struct {
-		Sha                  string   `json:"sha,omitempty"`
-		Ref                  string   `json:"ref,omitempty"`
-		Refspec              string   `json:"refspec,omitempty"`
-		Branch               string   `json:"branch,omitempty"`
-		Message              string   `json:"message,omitempty"`
-		Timestamp            int64    `json:"timestamp,omitempty"`
-		Author               Author   `json:"author"`
-		ChangedFiles         []string `json:"changed_files,omitempty"`
-		PullRequestLabels    []string `json:"labels,omitempty"`
-		PullRequestMilestone string   `json:"milestone,omitempty"`
-		PullRequestDraft     bool     `json:"draft,omitempty"`
+		Sha          string   `json:"sha,omitempty"`
+		Ref          string   `json:"ref,omitempty"`
+		Refspec      string   `json:"refspec,omitempty"`
+		Branch       string   `json:"branch,omitempty"`
+		Message      string   `json:"message,omitempty"`
+		Timestamp    int64    `json:"timestamp,omitempty"`
+		Author       Author   `json:"author"`
+		ChangedFiles []string `json:"changed_files,omitempty"`
+		// OpenPushes are the changes before the commit that no pipeline of the
+		// default branch passed with: path filters count them too.
+		OpenPushes           *OpenPushes `json:"open_pushes,omitempty"`
+		PullRequestLabels    []string    `json:"labels,omitempty"`
+		PullRequestMilestone string      `json:"milestone,omitempty"`
+		PullRequestDraft     bool        `json:"draft,omitempty"`
+	}
+
+	// OpenPushes are the changes of earlier pushes that path filters count.
+	OpenPushes struct {
+		// Everything matches every path filter.
+		Everything   bool     `json:"everything,omitempty"`
+		ChangedFiles []string `json:"changed_files,omitempty"`
+		// NoFiles: one of the pushes changed no file.
+		NoFiles  bool     `json:"no_files,omitempty"`
+		Messages []string `json:"messages,omitempty"`
 	}
 
 	// Release defines runtime metadata for a release.

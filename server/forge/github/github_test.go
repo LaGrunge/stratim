@@ -20,6 +20,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -589,6 +590,7 @@ func TestLoadChangedFilesFromCommits(t *testing.T) {
 		p, err := c.loadChangedFilesFromCommits(ctx, repo, &model.Pipeline{}, curr, "0000000000000000000000000000000000000000")
 		require.NoError(t, err)
 		assert.Equal(t, []string{"a.go", "b.go"}, p.ChangedFiles)
+		assert.True(t, p.FilesUnknown, "those of the commits before it are not asked for")
 	})
 
 	t.Run("push compares both commits and keeps renamed paths once", func(t *testing.T) {
@@ -606,12 +608,30 @@ func TestLoadChangedFilesFromCommits(t *testing.T) {
 		p, err := c.loadChangedFilesFromCommits(ctx, repo, &model.Pipeline{}, curr, prev)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"new.go", "old.go", "main.go"}, p.ChangedFiles)
+		assert.False(t, p.FilesUnknown)
 	})
 
-	t.Run("without store the pipeline is unchanged", func(t *testing.T) {
+	t.Run("a comparison GitHub cut off", func(t *testing.T) {
+		files := make([]*github.CommitFile, maxComparedFiles)
+		for i := range files {
+			files[i] = &github.CommitFile{Filename: new(fmt.Sprint(i))}
+		}
+		ctx := store.InjectToContext(mockedContext(
+			t, t.Context(),
+			github_mock.WithRequestMatchHandler(github_mock.GetReposCompareByOwnerByRepoByBasehead, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeJSON(t, w, github.CommitsComparison{Files: files})
+			})),
+		), mockStore)
+		p, err := c.loadChangedFilesFromCommits(ctx, repo, &model.Pipeline{}, curr, prev)
+		require.NoError(t, err)
+		assert.Len(t, p.ChangedFiles, maxComparedFiles)
+		assert.True(t, p.FilesUnknown)
+	})
+
+	t.Run("without store the files are unknown", func(t *testing.T) {
 		p, err := c.loadChangedFilesFromCommits(t.Context(), repo, &model.Pipeline{Commit: curr}, curr, prev)
 		require.NoError(t, err)
-		assert.Equal(t, &model.Pipeline{Commit: curr}, p)
+		assert.Equal(t, &model.Pipeline{Commit: curr, FilesUnknown: true}, p)
 	})
 }
 

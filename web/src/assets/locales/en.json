@@ -156,7 +156,9 @@
         },
         "cancel_prev": {
           "cancel": "Cancel previous pipelines",
-          "desc": "Selected event triggers cancel pending and running pipelines of the same event before starting the next one."
+          "desc": "Selected event triggers cancel pending and running pipelines of the same event before starting the next one.",
+          "default_branch": "A push cancels them on the default branch {branch} too",
+          "default_branch_desc": "Without this, every push to the default branch runs to its end. With it, on a branch with frequent pushes none may."
         }
       },
       "crons": {

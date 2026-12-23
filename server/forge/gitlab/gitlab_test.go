@@ -33,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/gitlab/fixtures"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -181,6 +182,7 @@ func TestGitLab(t *testing.T) {
 				assert.Equal(t, "http://example.com/uploads/project/avatar/555/Outh-20-Logo.jpg", hookRepo.Avatar)
 				assert.Equal(t, "develop", hookRepo.Branch)
 				assert.Equal(t, "refs/heads/main", pipeline.Ref)
+				assert.False(t, pipeline.FilesUnknown)
 				assert.Equal(t, []string{"cmd/cli/main.go"}, pipeline.ChangedFiles)
 				assert.Equal(t, model.EventPush, pipeline.Event)
 				assert.Empty(t, pipeline.EventReason)
@@ -1271,4 +1273,25 @@ func TestTagAuthorNotSpoofedFromCommit(t *testing.T) {
 	assert.Equal(t, model.EventTag, pipeline.Event)
 	// "test" is user_username in the fixture; "trusted-admin" is the spoofable git author name.
 	assert.Equal(t, "test", pipeline.Author)
+}
+
+func TestPushFilesUnknown(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		before string
+		total  int64
+		want   bool
+	}{
+		{"all commits told", "ffe8eb4f91d1fe6bc49f1e610e50e4b5767f0104", 2, false},
+		{"the newest commits only", "ffe8eb4f91d1fe6bc49f1e610e50e4b5767f0104", 3, true},
+		{"a new branch", "0000000000000000000000000000000000000000", 2, false},
+	} {
+		_, p, err := convertPushHook(&gitlab.PushEvent{
+			Ref: "refs/heads/main", Before: tt.before, TotalCommitsCount: tt.total, Commits: make([]*gitlab.PushEventCommit, 2),
+			Project: gitlab.PushEventProject{PathWithNamespace: "a/b"},
+		})
+		require.NoError(t, err, tt.name)
+		assert.Equal(t, tt.want, p.FilesUnknown, tt.name)
+		assert.Equal(t, tt.before, p.Before, tt.name)
+	}
 }

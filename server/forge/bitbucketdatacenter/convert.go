@@ -110,6 +110,7 @@ func convertRepositoryPushEvent(ev *bitbucket.RepositoryPushEvent, baseURL strin
 		pipeline.TagTitle = strings.TrimPrefix(ev.Changes[0].RefId, "refs/tags/")
 	} else {
 		pipeline.Event = model.EventPush
+		pipeline.Before = change.FromHash
 	}
 
 	return pipeline

@@ -67,6 +67,8 @@ Checkout the following models for more information:
 The `netrc` data is pretty powerful as it contains credentials to access the repository. You can use this to clone the repository or even use the forge (Github or Gitlab, ...) API to get more information about the repository.
 :::
 
+`pipeline.changed_files` are the files of the push itself. For a push to the default branch, `open_pushes` tells what [`when.path`](../20-workflow-syntax.md#path) counts beside them: the `changed_files` of the earlier pushes to it since the last that passed, `no_files: true` when one of them changed none, or `everything: true` when any file is to be taken as changed. An extension that selects workflows by path should count them too.
+
 Example request:
 
 ```json
@@ -130,6 +132,9 @@ Example request:
     "title": "",
     "updated_at": 0,
     "verified": false
+  },
+  "open_pushes": {
+    "changed_files": ["another-filename.txt"]
   },
   "restart": false,
   "configuration": [

@@ -107,6 +107,11 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		pipelineFiles = append(pipelineFiles, &forge_types.FileMeta{Data: y.Data, Name: y.Name})
 	}
 
+	if err := LoadOpenPushes(store, lastPipeline); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot restart a pipeline")
+		return nil, err
+	}
+
 	// If the config service is active we should refetch the config in case something changed
 	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
 	pipelineFiles, err = configService.Fetch(ctx, forge, user, repo, lastPipeline, pipelineFiles, true)

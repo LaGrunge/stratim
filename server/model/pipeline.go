@@ -75,6 +75,17 @@ type Pipeline struct {
 	// revisions resolved when the pipeline was created; a restart keeps
 	// them.
 	Checkout []*CheckoutRepo `json:"checkout,omitempty" xorm:"json 'checkout'"`
+	// PathScope is what its path filters count beside ChangedFiles, of a push to
+	// the default branch; nil for others.
+	PathScope *PathScope `json:"path_scope,omitempty" xorm:"json 'path_scope'"`
+	// OpenPushes are the changes of that scope, once read. They are not stored.
+	OpenPushes *OpenPushes `json:"-" xorm:"-"`
+	// FilesUnknown is set by the forge when it did not tell all changed files of
+	// a push. It is not stored, PathScope keeps it.
+	FilesUnknown bool `json:"-" xorm:"-"`
+	// Before is the commit the branch was at before a push, as the forge tells
+	// it, zeros of a new branch. It is not stored, PathScope keeps it.
+	Before string `json:"-" xorm:"-"`
 	// EndedAt is when this server process wrote the end of the pipeline, on
 	// its clock, for the event of the end; zero when it did not, or it is
 	// not known. It is not stored.

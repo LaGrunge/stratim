@@ -3832,6 +3832,23 @@
         }
       }
     },
+    "PathScopeView": {
+      "type": "object",
+      "properties": {
+        "everything": {
+          "type": "string"
+        },
+        "since": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "unrun": {
+          "type": "integer"
+        }
+      }
+    },
     "PeopleList": {
       "type": "object",
       "properties": {
@@ -3983,6 +4000,13 @@
         "number": {
           "type": "integer"
         },
+        "path_scope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PathScopeView"
+            }
+          ]
+        },
         "pull_request": {
           "type": "string"
         },
@@ -4104,6 +4128,13 @@
         },
         "number": {
           "type": "integer"
+        },
+        "path_scope": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PathScopeView"
+            }
+          ]
         },
         "pull_request": {
           "type": "string"

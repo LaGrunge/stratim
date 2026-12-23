@@ -406,3 +406,36 @@ func TestCancelPreviousPipelinesWithoutWorkflowEnd(t *testing.T) {
 	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
 	s.AssertNotCalled(t, "PipelineCancel", mock.Anything)
 }
+
+// TestCancelPreviousOfDefaultBranch: a push cancels the pipelines of the pushes
+// before it to another branch, to the default one only if the repo asks for it.
+func TestCancelPreviousOfDefaultBranch(t *testing.T) {
+	for name, tt := range map[string]struct {
+		event  model.WebhookEvent
+		branch string
+		asked  bool
+		cancel bool
+	}{
+		"the default branch":            {model.EventPush, "main", false, false},
+		"the default branch, asked for": {model.EventPush, "main", true, true},
+		"another branch":                {model.EventPush, "next", false, true},
+		"a pull request into it":        {model.EventPull, "main", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &model.Repo{
+				ID: 1, Branch: "main", CancelPreviousDefaultBranch: tt.asked,
+				CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush, model.EventPull},
+			}
+			active := &model.Pipeline{ID: 1, Number: 1, Event: tt.event, Branch: tt.branch, Refspec: "a:main", Status: model.StatusRunning}
+			newer := &model.Pipeline{ID: 2, Number: 2, Event: tt.event, Branch: tt.branch, Refspec: "a:main"}
+			s := store_mocks.NewMockStore(t)
+			if tt.cancel {
+				s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{active}, nil).Once()
+				s.EXPECT().WorkflowGetTree(mock.Anything).Return(nil, nil)
+				s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool { return p.ID == 1 })).Return(false, nil).Once()
+			}
+			ctx := InjectWorkflowEnd(t.Context(), testEnd(s))
+			assert.NoError(t, cancelPreviousPipelines(ctx, forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+		})
+	}
+}
