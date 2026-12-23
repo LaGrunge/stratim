@@ -37,6 +37,8 @@ if grep -qs 'func TestPerfSeed' "$WORK"/base/e2e/perf/*_test.go; then
   for d in web/dist web-next/dist; do
     mkdir -p "$WORK/base/$d" && echo test >"$WORK/base/$d/index.html"
   done
+  # it may need other modules than this tree: the download is tried again, the seed is not
+  (cd "$WORK/base" && "$SRC/.woodpecker/retry.sh" go list -deps -test -tags 'test perf' ./e2e/perf/ >/dev/null)
   # the base's measures are not this tree's: none written
   (cd "$WORK/base" && PERF_OUT='' perf '^TestPerfSeed$')
   export PERF_SEEDED=1

@@ -100,6 +100,10 @@ version: ## Print the current version
 help: ## Display this help.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n"} /^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2 } /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } ' $(MAKEFILE_LIST)
 
+# The packages with files only the tag perf builds: golangci-lint takes one set
+# of tags, and leaves these files out.
+PERF_PACKAGES := ./e2e/perf/
+
 .PHONY: vendor
 vendor: ## Update the vendor directory
 	go mod tidy
@@ -189,6 +193,8 @@ lint: ## Lint code
 	else \
 		go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run; \
 	fi
+	@echo "Vetting the packages with the tag perf"
+	go vet -tags 'test perf' $(PERF_PACKAGES)
 
 lint-ui: ui-dependencies ## Lint UI code
 	(cd web/; pnpm lint --quiet)
