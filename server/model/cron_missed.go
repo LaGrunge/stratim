@@ -24,6 +24,8 @@ const (
 	CronMissedToken CronMissed = "token"
 	// CronMissedBranch: the forge tells of no such branch.
 	CronMissedBranch CronMissed = "branch"
+	// CronMissedRepo: the forge tells of no such repo.
+	CronMissedRepo CronMissed = "repo"
 	// CronMissedOwner: the repo's user is not known any more.
 	CronMissedOwner CronMissed = "owner"
 	// CronMissedStore: the database failed.
@@ -34,6 +36,9 @@ const (
 	CronMissedFiltered CronMissed = "filtered"
 	// CronMissedSchedule: the schedule gives no next time.
 	CronMissedSchedule CronMissed = "schedule"
+	// CronMissedStopped: the server stopped as it started it, and was not back in
+	// time.
+	CronMissedStopped CronMissed = "stopped"
 	// CronMissedLate: the server has not tried yet. It is not stored.
 	CronMissedLate CronMissed = "late"
 )
@@ -47,6 +52,8 @@ func (m CronMissed) Text() string {
 		return "the forge refused the access token of the user the repository was enabled by: that user has to log in again"
 	case CronMissedBranch:
 		return "the forge has no such branch, or the access token may not read it"
+	case CronMissedRepo:
+		return "the forge has no such repository, or the access token may not read it"
 	case CronMissedOwner:
 		return "the user the repository was enabled by is gone: repair the repository in its settings"
 	case CronMissedStore:
@@ -57,6 +64,8 @@ func (m CronMissed) Text() string {
 		return "no workflow can run on this cron: the when of each leaves it out"
 	case CronMissedSchedule:
 		return "the schedule gives no next time"
+	case CronMissedStopped:
+		return "the server stopped before it could start it, and came back too late"
 	case CronMissedLate:
 		return "the server has not started it yet"
 	}
@@ -66,10 +75,4 @@ func (m CronMissed) Text() string {
 // OweNone has the cron owe no run any more.
 func (c *Cron) OweNone() {
 	c.DueAt, c.RetryAt, c.RetryUntil, c.Tries = 0, 0, 0, 0
-}
-
-// Started is that the run the cron owed is made: no run is missed any more.
-func (c *Cron) Started() {
-	c.OweNone()
-	c.MissedAt, c.MissedReason = 0, ""
 }

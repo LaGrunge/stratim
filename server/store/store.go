@@ -239,6 +239,8 @@ type Store interface {
 	// missed, unless another did since it was read, as was; it tells whether it
 	// did. NextExec, RetryAt, DueAt or Tries has to change.
 	CronSetRun(was, is *model.Cron) (bool, error)
+	// CronsOweNone has the crons of a repo owe no run any more.
+	CronsOweNone(*model.Repo) error
 	// CronRunMade gets the pipeline of the run the cron owes, if it was made.
 	CronRunMade(*model.Cron) (*model.Pipeline, error)
 	// CronApplyConfig makes the repository's managed crons those plan works

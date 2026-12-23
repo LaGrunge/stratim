@@ -47,6 +47,9 @@ const (
 	askTimeout = time.Minute
 	// A schedule that gives no next time is looked at again after badSchedule.
 	badSchedule = time.Hour
+	// The last try is due at the end of retryFor, and made up to retryGrace
+	// after: the scheduler comes each minute, and a round takes its while.
+	retryGrace = 15 * time.Minute
 )
 
 var (
@@ -91,6 +94,20 @@ func (r *round) set(cron *model.Cron, change func(*model.Cron)) (bool, error) {
 // start runs a cron whose next run is due.
 func (r *round) start(ctx context.Context, cron *model.Cron) error {
 	log.Trace().Msgf("cron: run id[%d]", cron.ID)
+	if cron.DueAt != 0 {
+		// the run before is dropped now, unless its pipeline is there
+		made, err := r.store.CronRunMade(cron)
+		switch {
+		case err == nil && cron.RetryAt > r.now.Unix():
+			return nil // another may be making it: the next round, or the one after
+		case err == nil:
+			if err := r.settle(ctx, cron, made, false); err != nil {
+				return err
+			}
+		case !errors.Is(err, store_types.ErrRecordNotExist):
+			return err
+		}
+	}
 	next, scheduleErr := CalcNewNext(cron.Schedule, cron.Timezone, r.now)
 	set, err := r.set(cron, func(c *model.Cron) {
 		c.OweNone() // not the one before either
@@ -118,9 +135,16 @@ func (r *round) retry(ctx context.Context, cron *model.Cron) error {
 	made, err := r.store.CronRunMade(cron)
 	switch {
 	case err == nil:
-		return errors.Join(r.settle(ctx, made), r.started(cron))
+		return r.settle(ctx, cron, made, false)
 	case !errors.Is(err, store_types.ErrRecordNotExist):
 		return errors.Join(err, r.failed(cron, model.CronMissedStore))
+	case r.time().After(time.Unix(cron.RetryUntil, 0).Add(retryGrace)):
+		// nobody was there to try it again while there was time
+		reason := model.CronMissedStopped
+		if cron.MissedAt == cron.DueAt {
+			reason = cron.MissedReason
+		}
+		return r.giveUp(cron, reason)
 	}
 	return r.try(ctx, cron)
 }
@@ -139,6 +163,9 @@ func (r *round) try(ctx context.Context, cron *model.Cron) error {
 		return r.started(cron)
 	case errors.Is(err, errTaken):
 		return nil
+	case ctx.Err() != nil:
+		// the server stops: tried again once it is back
+		return errors.Join(err, r.putOff(ctx, cron, stored))
 	case errors.Is(err, pipeline.ErrNoConfig):
 		return r.giveUp(cron, model.CronMissedNoConfig)
 	case errors.Is(err, pipeline.ErrNeverRuns):
@@ -148,11 +175,7 @@ func (r *round) try(ctx context.Context, cron *model.Cron) error {
 		return r.started(cron)
 	case stored != nil:
 		// it is there, and tells what is wrong: no second one
-		return errors.Join(err, r.settle(ctx, stored), r.started(cron))
-	case ctx.Err() != nil:
-		// the server stops: tried again once it is back
-		_, setErr := r.set(cron, func(c *model.Cron) { c.RetryAt = r.time().Unix() })
-		return errors.Join(err, setErr)
+		return errors.Join(err, r.settle(ctx, cron, stored, true))
 	}
 	reason := model.CronMissedStore
 	if m, ok := errors.AsType[*missedError](err); ok {
@@ -168,7 +191,7 @@ func (r *round) create(ctx context.Context, cron *model.Cron, stored func(*model
 	if err != nil {
 		return err
 	}
-	_, err = pipeline.Create(ctx, r.store, repo, p, pipeline.OnStored(stored), pipeline.BeforeStore(func() error {
+	_, err = pipeline.Create(ctx, r.store, repo, p, pipeline.Stoppable(), pipeline.OnStored(stored), pipeline.BeforeStore(func() error {
 		// the forge may have taken long
 		set, err := r.set(cron, r.hold)
 		if err == nil && !set {
@@ -179,19 +202,75 @@ func (r *round) create(ctx context.Context, cron *model.Cron, stored func(*model
 	return err
 }
 
-// settle ends a pipeline that was stored and never started.
-func (r *round) settle(ctx context.Context, p *model.Pipeline) error {
-	p, err := r.store.GetPipeline(p.ID)
-	if err != nil || p.Status != model.StatusCreated {
-		return err
+// putOff has the run tried again by the next round, and drops its pipeline, if it
+// was stored: it did not reach the queue.
+func (r *round) putOff(ctx context.Context, cron *model.Cron, stored *model.Pipeline) error {
+	if stored != nil {
+		repo, err := r.store.GetRepo(cron.RepoID)
+		if err != nil {
+			return err
+		}
+		if err := pipeline.DropUnstarted(context.WithoutCancel(ctx), r.store, repo, stored); err != nil {
+			return err
+		}
 	}
-	_, err = pipeline.UpdateToStatusError(ctx, r.store, *p, errStopped)
+	_, err := r.set(cron, func(c *model.Cron) { c.RetryAt = r.time().Unix() })
 	return err
 }
 
-func (r *round) started(cron *model.Cron) error {
-	_, err := r.set(cron, (*model.Cron).Started)
-	return err
+// settle ends the pipeline of the run if it never started, failed as creating it
+// did or the server stopped; the cron owes the run until that is written.
+func (r *round) settle(ctx context.Context, cron *model.Cron, p *model.Pipeline, failed bool) error {
+	end, ok := pipeline.WorkflowEndFromContext(ctx)
+	if !ok {
+		return errors.New("no workflow end to end a pipeline with")
+	}
+	if err := pipeline.EndUnstarted(ctx, end, p.ID, failed, errStopped); err != nil {
+		return err
+	}
+	return r.started(cron)
+}
+
+func (r *round) started(cron *model.Cron) error { return Ran(r.store, cron) }
+
+// ranTries bounds how often Ran reads a cron again that others change.
+const ranTries = 10
+
+// Ran writes that the run the cron owes, as read before, is made, or one by hand:
+// it owes that one no more, and none up to it is missed. A cron changed meanwhile
+// is read again: a run it owes since then stays.
+func Ran(_store store.Store, cron *model.Cron) error {
+	due := cron.DueAt
+	missed := max(due, cron.MissedAt)
+	for range ranTries {
+		is := *cron
+		if is.DueAt == due {
+			is.OweNone()
+		}
+		if is.MissedAt <= missed {
+			is.MissedAt, is.MissedReason = 0, ""
+		}
+		if is.DueAt == cron.DueAt && is.MissedAt == cron.MissedAt {
+			return nil
+		}
+		set, err := _store.CronSetRun(cron, &is)
+		if err != nil {
+			return err
+		}
+		if set {
+			*cron = is
+			return nil
+		}
+		now, err := _store.CronFind(&model.Repo{ID: cron.RepoID}, cron.ID)
+		if errors.Is(err, store_types.ErrRecordNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		*cron = *now
+	}
+	return errors.New("the cron changes too often to write that it ran")
 }
 
 func (r *round) giveUp(cron *model.Cron, reason model.CronMissed) error {

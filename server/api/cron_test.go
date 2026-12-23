@@ -401,11 +401,16 @@ func TestPatchCron(t *testing.T) {
 		cron := seedCron(t, s, repo.ID, "owes")
 		was, err := s.CronFind(repo, cron.ID)
 		require.NoError(t, err)
-		owing := *was
-		owing.NextExec, owing.DueAt, owing.RetryAt, owing.RetryUntil = 5000, 4000, 4100, 9000
-		set, err := s.CronSetRun(was, &owing)
-		require.NoError(t, err)
-		require.True(t, set)
+		owe := func() bool {
+			was, err := s.CronFind(repo, cron.ID)
+			require.NoError(t, err)
+			owing := *was
+			owing.NextExec, owing.DueAt, owing.RetryAt, owing.RetryUntil = 5000, 4000, 4100, 9000
+			set, err := s.CronSetRun(was, &owing)
+			require.NoError(t, err)
+			return set
+		}
+		require.True(t, owe())
 		patch := func(in *model.CronPatch) *model.Cron {
 			tc := newTestContext(t, s)
 			withUser(user)(tc)
@@ -419,10 +424,22 @@ func TestPatchCron(t *testing.T) {
 			return got
 		}
 
-		got := patch(&model.CronPatch{Schedule: &was.Schedule, Enabled: &was.Enabled, Name: new("owes still")})
+		got := patch(&model.CronPatch{Schedule: &was.Schedule, Enabled: &was.Enabled, Variables: map[string]string{"A": "1"}})
 		assert.EqualValues(t, []int64{5000, 4000}, []int64{got.NextExec, got.DueAt})
-		assert.Equal(t, "owes still", got.Name)
+		assert.Equal(t, map[string]string{"A": "1"}, got.Variables)
 
+		got = patch(&model.CronPatch{Name: new("another")})
+		assert.EqualValues(t, []int64{5000, 0}, []int64{got.NextExec, got.DueAt}, "its pipeline would not be found")
+
+		// a timezone, the same and another
+		assert.True(t, owe())
+		got = patch(&model.CronPatch{Timezone: new("UTC")})
+		assert.EqualValues(t, []int64{5000, 4000}, []int64{got.NextExec, got.DueAt})
+		got = patch(&model.CronPatch{Timezone: new("Europe/Berlin")})
+		assert.Zero(t, got.DueAt)
+		assert.Greater(t, got.NextExec, time.Now().Unix())
+
+		assert.True(t, owe())
 		got = patch(&model.CronPatch{Schedule: new("@every 3h")})
 		assert.Zero(t, got.DueAt)
 		assert.Greater(t, got.NextExec, time.Now().Unix())

@@ -141,6 +141,17 @@ func TestCronSetRun(t *testing.T) {
 		[]int64{got.DueAt, got.NextExec, got.RetryAt, got.RetryUntil, int64(got.Tries), got.MissedAt})
 	assert.Equal(t, model.CronMissedForge, got.MissedReason)
 
+	for name, change := range map[string]func(*model.Cron){
+		"next_exec": func(c *model.Cron) { c.NextExec-- },
+		"due_at":    func(c *model.Cron) { c.DueAt-- },
+		"retry_at":  func(c *model.Cron) { c.RetryAt-- },
+		"enabled":   func(c *model.Cron) { c.Enabled = !c.Enabled },
+	} {
+		stale := *got
+		change(&stale)
+		assert.False(t, set(&stale, func(c *model.Cron) { c.Tries++ }), "read with another %s", name)
+	}
+
 	// a setting saved from what was read before
 	read.Branch = "next"
 	require.NoError(t, store.CronUpdate(repo, read))
@@ -171,7 +182,7 @@ func TestCronSetRun(t *testing.T) {
 	assert.EqualValues(t, 2000, get().NextExec)
 	assert.False(t, set(owing, func(c *model.Cron) { c.RetryAt++ }))
 
-	assert.True(t, set(get(), func(c *model.Cron) { c.NextExec++; c.Started() }))
+	assert.True(t, set(get(), func(c *model.Cron) { c.NextExec++; c.MissedAt, c.MissedReason = 0, "" }))
 	assert.Zero(t, get().MissedAt)
 	assert.Empty(t, get().MissedReason)
 }
@@ -188,12 +199,36 @@ func TestCronRunMade(t *testing.T) {
 		_, err := store.engine.Insert(p)
 		require.NoError(t, err)
 	}
+	early := &model.Cron{RepoID: 1, Name: "nightly", DueAt: time.Now().Add(time.Hour).Unix()}
+	_, err := store.engine.Insert(&model.Pipeline{RepoID: 1, Number: 9, Event: model.EventCron, Cron: "nightly", Timestamp: early.DueAt})
+	require.NoError(t, err)
+	_, err = store.CronRunMade(early)
+	require.ErrorIs(t, err, types.ErrRecordNotExist, "made before the run was due")
+
 	cron := &model.Cron{RepoID: 1, Name: "nightly", DueAt: 1000}
-	_, err := store.CronRunMade(cron)
+	_, err = store.CronRunMade(cron)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 	_, err = store.engine.Insert(&model.Pipeline{RepoID: 1, Number: 4, Event: model.EventCron, Cron: "nightly", Timestamp: 1000})
 	require.NoError(t, err)
 	p, err := store.CronRunMade(cron)
 	require.NoError(t, err)
 	assert.EqualValues(t, 4, p.Number)
+}
+
+func TestCronsOweNone(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Cron))
+	defer closer()
+	for _, repo := range []int64{1, 2} {
+		require.NoError(t, store.CronCreate(&model.Cron{
+			RepoID: repo, Name: "nightly", Schedule: "@daily", Enabled: true,
+			NextExec: 2000, DueAt: 1000, RetryAt: 1100, RetryUntil: 1700, Tries: 2, MissedAt: 1000, MissedReason: model.CronMissedForge,
+		}))
+	}
+	require.NoError(t, store.CronsOweNone(&model.Repo{ID: 1}))
+	require.NoError(t, store.CronsOweNone(&model.Repo{ID: 1}), "with none that owes")
+	for repo, want := range map[int64][]int64{1: {0, 0, 0, 0, 2000, 1000}, 2: {1000, 1100, 1700, 2, 2000, 1000}} {
+		c, err := store.CronFind(&model.Repo{ID: repo}, repo)
+		require.NoError(t, err)
+		assert.Equal(t, want, []int64{c.DueAt, c.RetryAt, c.RetryUntil, int64(c.Tries), c.NextExec, c.MissedAt})
+	}
 }

@@ -186,6 +186,9 @@ func PostRepo(c *gin.Context) {
 	}
 
 	if enabledOnce {
+		if err := scheduleOverdueCrons(_store, repo, time.Now()); err != nil {
+			log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot schedule the crons of a repo enabled again")
+		}
 		err = _store.UpdateRepo(repo)
 	} else {
 		err = _store.CreateRepo(repo)
@@ -539,6 +542,9 @@ func DeleteRepo(c *gin.Context) {
 		if err := _store.UpdateRepo(repo); err != nil {
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return
+		}
+		if err := _store.CronsOweNone(repo); err != nil {
+			log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot drop the runs the crons of a disabled repo owe")
 		}
 	}
 

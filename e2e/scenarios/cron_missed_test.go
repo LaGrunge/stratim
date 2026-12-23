@@ -37,26 +37,35 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
-// cronNight is a night a cron is due, at three; far off, so that the API, which
-// goes by the clock, does not find it late.
-var cronNight = time.Date(2126, 12, 1, 3, 0, 0, 0, time.UTC)
+// cronNight is a night a cron is due, at three: a week ago, as the pipelines made
+// for it, and for the nights after, are of now.
+var cronNight = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -7).Add(3 * time.Hour)
+
+// nightToCome is one far off, for what the API tells: it goes by the clock, and
+// would find the cron late.
+var nightToCome = time.Date(2126, 12, 1, 3, 0, 0, 0, time.UTC)
 
 type cronRig struct {
 	*testing.T
-	env  *setup.ServerEnv
-	cron *model.Cron
+	env   *setup.ServerEnv
+	cron  *model.Cron
+	night time.Time
 }
 
 // startCron starts a server with a cron due at cronNight, which runs a config
 // with this when; no agent runs what it starts.
 func startCron(t *testing.T, schedule, when string) *cronRig {
-	r := &cronRig{T: t, env: setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker/night.yaml", Data: []byte(when + `
+	return startCronAt(t, cronNight, schedule, when)
+}
+
+func startCronAt(t *testing.T, night time.Time, schedule, when string) *cronRig {
+	r := &cronRig{T: t, night: night, env: setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker/night.yaml", Data: []byte(when + `
 skip_clone: true
 steps: [{name: night, image: dummy, commands: [echo night]}]
 `)}})}
 	r.cron = &model.Cron{
 		RepoID: r.env.Fixtures.Repo.ID, Name: "nightly", Branch: "main", Enabled: true,
-		Schedule: schedule, Timezone: "UTC", NextExec: cronNight.Unix(),
+		Schedule: schedule, Timezone: "UTC", NextExec: night.Unix(),
 	}
 	require.NoError(t, r.env.Store.CronCreate(r.cron))
 	r.env.AllowOwner(t, true)
@@ -69,7 +78,7 @@ func (r *cronRig) ctx() context.Context {
 
 // round runs the scheduler as it does after since the night.
 func (r *cronRig) round(after time.Duration) {
-	cron_scheduler.RunDue(r.ctx(), r.env.Store, cronNight.Add(after))
+	cron_scheduler.RunDue(r.ctx(), r.env.Store, r.night.Add(after))
 }
 
 func (r *cronRig) read() *model.Cron {
@@ -95,7 +104,7 @@ func (r *cronRig) started(due ...time.Duration) {
 		got = append(got, p.Timestamp)
 	}
 	for _, d := range due {
-		want = append(want, cronNight.Add(d).Unix())
+		want = append(want, r.night.Add(d).Unix())
 	}
 	assert.Equal(r, want, got)
 	cron := r.read()
@@ -125,14 +134,14 @@ var errForgeDown = errors.New("get https://secret@forge.example.test: 500")
 
 // The forge fails twice: the night has one pipeline, due when it was due.
 func TestCronForgeFailsTwice(t *testing.T) {
-	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	r := startCronAt(t, nightToCome, "0 3 * * *", "when: {event: cron}")
 	r.env.Remotes.Fail(fails(errForgeDown))
 	r.round(0)
 	assert.Empty(t, r.runs())
 	cron := r.read()
 	assert.Equal(t, model.CronMissedForge, cron.MissedReason)
-	assert.Equal(t, cronNight.Unix(), cron.DueAt)
-	assert.Equal(t, cronNight.Add(24*time.Hour).Unix(), cron.NextExec)
+	assert.Equal(t, nightToCome.Unix(), cron.DueAt)
+	assert.Equal(t, nightToCome.Add(24*time.Hour).Unix(), cron.NextExec)
 	r.round(30 * time.Second)
 	assert.Equal(t, 1, r.env.Remotes.Asked(), "not before its minute")
 	assert.NotEmpty(t, r.told().RetryAt)
@@ -154,7 +163,7 @@ func TestCronForgeFailsTwice(t *testing.T) {
 // often, for two hours, then says that the night is missed, and why, until one
 // starts.
 func TestCronForgeDown(t *testing.T) {
-	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	r := startCronAt(t, nightToCome, "0 3 * * *", "when: {event: cron}")
 	r.env.Remotes.Fail(fails(errForgeDown))
 	var tried []int
 	for minute := range 181 {
@@ -170,11 +179,11 @@ func TestCronForgeDown(t *testing.T) {
 	for i, minute := range tried {
 		assert.InDelta(t, want[i], minute, float64(i), "%v", tried)
 	}
-	assert.LessOrEqual(t, tried[len(tried)-1], 121)
+	assert.Equal(t, 120, tried[len(tried)-1], "the last try, as the two hours end")
 
 	cron := r.read()
 	assert.Zero(t, cron.DueAt, "given up")
-	assert.Equal(t, cronNight.Unix(), cron.MissedAt)
+	assert.Equal(t, nightToCome.Unix(), cron.MissedAt)
 	assert.Equal(t, model.CronMissedForge, cron.MissedReason)
 	assert.Empty(t, r.runs())
 
@@ -216,6 +225,7 @@ func TestCronMissedReasons(t *testing.T) {
 		{errForgeDown, model.CronMissedForge},
 		{errors.Join(errForgeDown, forge_types.ErrTokenRefused), model.CronMissedToken},
 		{errors.Join(errForgeDown, forge_types.ErrBranchNotFound), model.CronMissedBranch},
+		{errors.Join(errForgeDown, forge_types.ErrRepoNotFound), model.CronMissedRepo},
 	} {
 		r.env.Remotes.Fail(fails(tt.err))
 		r.round(time.Duration(night) * 24 * time.Hour)
@@ -227,7 +237,7 @@ func TestCronMissedReasons(t *testing.T) {
 	// no config: known at once
 	files := r.env.Files
 	files.Set(nil)
-	r.round(3 * 24 * time.Hour)
+	r.round(4 * 24 * time.Hour)
 	assert.Equal(t, model.CronMissedNoConfig, r.read().MissedReason)
 	assert.Zero(t, r.read().DueAt)
 	assert.Empty(t, r.runs())
@@ -238,7 +248,7 @@ func TestCronMissedReasons(t *testing.T) {
 	owner := repo.UserID
 	repo.UserID = 4711
 	require.NoError(t, r.env.Store.UpdateRepo(repo))
-	r.round(4 * 24 * time.Hour)
+	r.round(5 * 24 * time.Hour)
 	assert.Equal(t, model.CronMissedOwner, r.read().MissedReason)
 	assert.NotZero(t, r.read().DueAt)
 	repo.UserID = owner
@@ -248,10 +258,10 @@ func TestCronMissedReasons(t *testing.T) {
 	cron := r.read()
 	cron.Schedule = "0 0 30 2 *"
 	require.NoError(t, r.env.Store.CronUpdate(repo, cron))
-	r.round(5 * 24 * time.Hour)
+	r.round(6 * 24 * time.Hour)
 	cron = r.read()
 	assert.Equal(t, model.CronMissedSchedule, cron.MissedReason)
-	assert.Equal(t, cronNight.Add(5*24*time.Hour+time.Hour).Unix(), cron.NextExec)
+	assert.Equal(t, cronNight.Add(6*24*time.Hour+time.Hour).Unix(), cron.NextExec)
 	assert.Zero(t, cron.DueAt)
 }
 
@@ -263,6 +273,7 @@ func TestCronFilteredOnPurpose(t *testing.T) {
 		want       model.CronMissed
 	}{
 		{"pushes only", "when: {event: push}", model.CronMissedFiltered},
+		{"with a warning of the linter", "when: {event: push}\nruns_on: [success]", model.CronMissedFiltered},
 		{"another cron", "when: {event: cron, cron: weekly}", model.CronMissedFiltered},
 		{"another branch", "when: {event: cron, branch: next}", model.CronMissedFiltered},
 		{"not tonight", "when: {event: cron, evaluate: 'CI_REPO == \"none\"'}", ""},
@@ -345,17 +356,146 @@ func TestCronStoredThoughFailed(t *testing.T) {
 	}
 }
 
+// queueFails is a store that fails once the pipeline is pending, before any of
+// its workflows is queued.
+type queueFails struct{ store.Store }
+
+func (queueFails) OrgGet(int64) (*model.Org, error) {
+	return nil, errors.New("the database went away")
+}
+
+// ended asserts the only pipeline ended in error with none of its workflows, nor
+// a task of them, left.
+func (r *cronRig) ended() {
+	r.Helper()
+	runs := r.runs()
+	require.Len(r, runs, 1)
+	assert.Equal(r, model.StatusError, runs[0].Status)
+	require.NotEmpty(r, runs[0].Errors)
+	assert.Contains(r, runs[0].Errors[0].Message, "restart it")
+	workflows, err := r.env.Store.WorkflowGetTree(runs[0])
+	require.NoError(r, err)
+	for _, w := range workflows {
+		assert.Equal(r, model.StatusSkipped, w.State)
+		for _, step := range w.Children {
+			assert.Equal(r, model.StatusCanceled, step.State)
+		}
+	}
+	tasks, err := r.env.Store.TaskList()
+	require.NoError(r, err)
+	assert.Empty(r, tasks)
+}
+
+// A pipeline left pending that never reached the queue would wait for good: it
+// ends, at once if the server is there, else by who looks for the run again.
+func TestCronNeverQueued(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	cron_scheduler.RunDue(r.ctx(), queueFails{r.env.Store}, cronNight)
+	r.ended()
+	r.started(0)
+
+	// the server is gone as it fails: nobody ends it
+	r = startCron(t, "0 3 * * *", "when: {event: cron}")
+	cron_scheduler.RunDue(t.Context(), queueFails{r.env.Store}, cronNight)
+	require.Equal(t, model.StatusPending, r.runs()[0].Status)
+	assert.NotZero(t, r.read().DueAt, "still owed, as nobody ended it")
+	r.round(6 * time.Minute)
+	r.ended()
+	r.started(0)
+}
+
+// owe has the cron owe its first run again, as if the server ended before it
+// wrote that the run was made.
+func (r *cronRig) owe() {
+	r.Helper()
+	was := r.read()
+	is := *was
+	is.DueAt, is.RetryAt = r.night.Unix(), r.night.Add(5*time.Minute).Unix()
+	is.RetryUntil = r.night.Add(2 * time.Hour).Unix()
+	if is.NextExec == is.DueAt {
+		is.NextExec += 24 * 60 * 60
+	}
+	set, err := r.env.Store.CronSetRun(was, &is)
+	require.NoError(r, err)
+	require.True(r, set)
+}
+
+// A pipeline that waits in the queue is left alone. One queued in part goes on
+// with what runs, the rest is killed.
+func TestCronQueued(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	step := "\nskip_clone: true\nwhen: {event: cron}\nsteps: [{name: s, image: dummy, commands: [echo s]}]\n"
+	r.env.Files.Set([]*forge_types.FileMeta{
+		{Name: ".woodpecker/a.yaml", Data: []byte(step)}, {Name: ".woodpecker/b.yaml", Data: []byte(step)},
+	})
+	r.round(0)
+	r.owe()
+	r.round(6 * time.Minute)
+	r.started(0)
+	p := r.runs()[0]
+	assert.Equal(t, model.StatusPending, p.Status)
+	states := func() (states []model.StatusValue) {
+		workflows, err := r.env.Store.WorkflowGetTree(p)
+		require.NoError(t, err)
+		for _, w := range workflows {
+			states = append(states, w.State)
+		}
+		return states
+	}
+	require.Equal(t, []model.StatusValue{model.StatusPending, model.StatusPending}, states())
+
+	workflows, err := r.env.Store.WorkflowGetTree(p)
+	require.NoError(t, err)
+	workflows[0].State = model.StatusRunning
+	require.NoError(t, r.env.Store.WorkflowUpdate(workflows[0]))
+	require.NoError(t, r.env.Store.TaskDelete(fmt.Sprint(workflows[1].ID)))
+	r.owe()
+	r.round(12 * time.Minute)
+	r.started(0)
+	assert.Equal(t, []model.StatusValue{model.StatusRunning, model.StatusKilled}, states())
+}
+
+// A pipeline made before the run was due is not its, though it has its time.
+func TestCronEarlierPipelineWithItsTime(t *testing.T) {
+	r := startCronAt(t, nightToCome, "0 3 * * *", "when: {event: cron}")
+	require.NoError(t, r.env.Store.CreatePipeline(&model.Pipeline{
+		RepoID: r.cron.RepoID, Event: model.EventCron, Cron: "nightly", Branch: "main",
+		Status: model.StatusSuccess, Timestamp: nightToCome.Unix(),
+	}))
+	r.env.Remotes.Fail(fails(errForgeDown))
+	r.round(0)
+	r.env.Remotes.Fail(nil)
+	r.round(2 * time.Minute)
+	assert.Len(t, r.runs(), 2)
+}
+
+// A run nobody could try again in time is not made later, and is told.
+func TestCronTooLate(t *testing.T) {
+	for _, tt := range []struct {
+		fails error
+		want  model.CronMissed
+	}{{nil, model.CronMissedStopped}, {errForgeDown, model.CronMissedForge}} {
+		r := startCron(t, "0 3 * * *", "when: {event: cron}")
+		if tt.fails == nil {
+			r.owe()
+		} else {
+			r.env.Remotes.Fail(fails(tt.fails))
+			r.round(0)
+			r.env.Remotes.Fail(nil)
+		}
+		r.round(3 * time.Hour)
+		assert.Empty(t, r.runs())
+		assert.Zero(t, r.read().DueAt)
+		assert.Equal(t, cronNight.Unix(), r.read().MissedAt)
+		assert.Equal(t, tt.want, r.read().MissedReason)
+	}
+}
+
 // A server that ended after it stored the pipeline and before it said so: the
 // next one finds it.
 func TestCronServerEndedMeanwhile(t *testing.T) {
 	r := startCron(t, "0 3 * * *", "when: {event: cron}")
-	was := r.read()
-	is := *was
-	is.DueAt, is.NextExec = cronNight.Unix(), cronNight.Add(24*time.Hour).Unix()
-	is.RetryAt, is.RetryUntil = cronNight.Add(5*time.Minute).Unix(), cronNight.Add(2*time.Hour).Unix()
-	set, err := r.env.Store.CronSetRun(was, &is)
-	require.NoError(t, err)
-	require.True(t, set)
+	r.owe()
 	require.NoError(t, r.env.Store.CreatePipeline(&model.Pipeline{
 		RepoID: r.cron.RepoID, Event: model.EventCron, Cron: "nightly", Branch: "main",
 		Status: model.StatusCreated, Timestamp: cronNight.Unix(),
@@ -415,6 +555,11 @@ func TestCronChangedWhileWaiting(t *testing.T) {
 			cron.Schedule, cron.NextExec, cron.Rescheduled = "0 9 * * *", cronNight.Add(6*time.Hour).Unix(), true
 			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron))
 		}, 0},
+		{"renamed", func(r *cronRig) {
+			cron := r.read()
+			cron.Name, cron.Renamed = "weekly", true
+			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron))
+		}, 0},
 		{"deleted", func(r *cronRig) { require.NoError(r, r.env.Store.CronDelete(r.env.Fixtures.Repo, r.cron.ID)) }, 0},
 		{"another branch", func(r *cronRig) {
 			cron := r.read()
@@ -440,23 +585,115 @@ func TestCronChangedWhileWaiting(t *testing.T) {
 	}
 }
 
-// Run by hand while its run waits: that is the night's.
+// byHand runs the cron as a user does.
+func (r *cronRig) byHand() {
+	r.Helper()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost,
+		fmt.Sprintf("%s/api/repos/%d/cron/%d", r.env.APIURL(r.T), r.cron.RepoID, r.cron.ID), nil)
+	require.NoError(r, err)
+	req.Header.Set("Authorization", "Bearer "+r.env.OwnerToken(r.T))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(r, err)
+	defer resp.Body.Close()
+	require.Equal(r, http.StatusOK, resp.StatusCode)
+}
+
+// Run by hand while its run waits: that is the night's, also when a try ends
+// meanwhile.
 func TestCronByHandWhileWaiting(t *testing.T) {
 	r := startCron(t, "0 3 * * *", "when: {event: cron}")
 	r.env.Remotes.Fail(fails(errForgeDown))
 	r.round(0)
 	r.env.Remotes.Fail(nil)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-		fmt.Sprintf("%s/api/repos/%d/cron/%d", r.env.APIURL(t), r.cron.RepoID, r.cron.ID), nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+r.env.OwnerToken(t))
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	r.env.Files.OnRead(func() {
+		was := r.read()
+		is := *was
+		is.RetryAt, is.Tries = was.RetryAt+120, was.Tries+1
+		set, err := r.env.Store.CronSetRun(was, &is)
+		assert.NoError(t, err)
+		assert.True(t, set)
+	})
+	r.byHand()
 	r.round(10 * time.Minute)
 	require.Len(t, r.runs(), 1)
 	assert.InDelta(t, time.Now().Unix(), r.runs()[0].Timestamp, 60)
 	assert.Zero(t, r.read().DueAt)
 	assert.Zero(t, r.read().MissedAt)
+}
+
+// Run by hand once its run was given up: none is missed any more.
+func TestCronByHandAfterMissed(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	r.env.Files.Set(nil)
+	r.round(0)
+	require.Equal(t, cronNight.Unix(), r.read().MissedAt)
+	r.env.Files.Set([]*forge_types.FileMeta{{Name: ".woodpecker/night.yaml", Data: []byte("skip_clone: true\nsteps: [{name: n, image: dummy, commands: [echo n]}]\n")}})
+	r.byHand()
+	assert.Zero(t, r.read().MissedAt)
+	assert.Empty(t, r.read().MissedReason)
+}
+
+// A server that stops while it reads the config leaves no failed night: the run
+// is made once it is back.
+func TestCronServerStopsAtTheConfig(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	ctx, stop := context.WithCancelCause(r.ctx())
+	r.env.Files.OnRead(func() { stop(nil) })
+	cron_scheduler.RunDue(ctx, r.env.Store, cronNight)
+	assert.Empty(t, r.runs())
+	cron := r.read()
+	assert.Equal(t, cronNight.Unix(), cron.DueAt)
+	assert.Zero(t, cron.Tries)
+	assert.Zero(t, cron.MissedAt)
+	r.round(time.Minute)
+	r.started(0)
+	assert.Equal(t, model.StatusPending, r.runs()[0].Status)
+}
+
+// The next run is due while the pipeline of the one before was left behind: that
+// is ended first, unless another may still be making it.
+func TestCronNextDueOverOneLeft(t *testing.T) {
+	r := startCron(t, "*/5 * * * *", "when: {event: cron}")
+	was := r.read()
+	is := *was
+	is.DueAt, is.NextExec = cronNight.Unix(), cronNight.Add(5*time.Minute).Unix()
+	is.RetryAt, is.RetryUntil = cronNight.Add(7*time.Minute).Unix(), cronNight.Add(2*time.Hour).Unix()
+	set, err := r.env.Store.CronSetRun(was, &is)
+	require.NoError(t, err)
+	require.True(t, set)
+	require.NoError(t, r.env.Store.CreatePipeline(&model.Pipeline{
+		RepoID: r.cron.RepoID, Event: model.EventCron, Cron: "nightly", Branch: "main",
+		Status: model.StatusCreated, Timestamp: cronNight.Unix(),
+	}))
+	r.round(6 * time.Minute)
+	require.Len(t, r.runs(), 1)
+	assert.Equal(t, model.StatusCreated, r.runs()[0].Status)
+	r.round(8 * time.Minute)
+	r.started(5*time.Minute, 0)
+	assert.Equal(t, model.StatusError, r.runs()[1].Status)
+}
+
+// A new schedule saved as the run starts: the run is not missed for that.
+func TestCronRescheduledAsItStarts(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	r.env.Remotes.Fail(fails(errForgeDown))
+	r.round(0)
+	r.env.Remotes.Fail(nil)
+	next := cronNight.Add(6 * time.Hour).Unix()
+	r.env.Files.OnRead(func() {
+		cron := r.read()
+		cron.Schedule, cron.NextExec, cron.Rescheduled = "0 9 * * *", next, true
+		assert.NoError(t, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron))
+	})
+	r.round(2 * time.Minute)
+	r.started(0)
+	assert.Equal(t, next, r.read().NextExec)
+}
+
+// How long a round took counts for when a cron is tried again.
+func TestCronSlowForge(t *testing.T) {
+	r := startCron(t, "0 3 * * *", "when: {event: cron}")
+	r.env.Remotes.Fail(func() error { time.Sleep(1100 * time.Millisecond); return errForgeDown })
+	r.round(0)
+	assert.GreaterOrEqual(t, r.read().RetryAt, cronNight.Add(61*time.Second).Unix())
 }

@@ -128,13 +128,20 @@ func TestCronApplyConfig(t *testing.T) {
 	assert.EqualValues(t, 777, got.NextExec)
 	assert.Equal(t, "0 3 * * *", got.Schedule)
 
-	// rescheduled: next_exec moves, enabled stays
+	// rescheduled: next_exec moves, enabled stays, the run it owes is dropped
+	owing := *got
+	owing.DueAt, owing.RetryAt = 700, 760
+	set, err := store.CronSetRun(got, &owing)
+	require.NoError(t, err)
+	require.True(t, set)
 	changes, applied = reconcile(12, managed("test/nightly", "0 4 * * *"))
 	require.True(t, applied)
 	require.Len(t, changes, 1)
 	nightly = byName()["test/nightly"]
 	assert.Equal(t, time.Date(2026, 11, 6, 4, 0, 0, 0, time.UTC).Unix(), nightly.NextExec)
 	assert.False(t, nightly.Enabled)
+	assert.Zero(t, nightly.DueAt)
+	assert.Zero(t, nightly.RetryAt)
 
 	// gone from the config: deleted; the UI's crons stay
 	changes, applied = reconcile(13)

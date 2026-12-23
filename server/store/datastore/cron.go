@@ -52,10 +52,10 @@ func cronSettings(cron *model.Cron) []string {
 	return append(cols, rescheduled(cron)...)
 }
 
-// rescheduled are the columns of when a cron runs, of one rescheduled or
+// rescheduled are the columns of when a cron runs, of one rescheduled, renamed or
 // disabled: it owes no run any more.
 func rescheduled(cron *model.Cron) []string {
-	if cron.Enabled && !cron.Rescheduled {
+	if cron.Enabled && !cron.Rescheduled && !cron.Renamed {
 		return nil
 	}
 	cron.OweNone()
@@ -110,11 +110,33 @@ func (s storage) CronSetRun(was, is *model.Cron) (bool, error) {
 	return set, err
 }
 
+func (s storage) CronsOweNone(repo *model.Repo) error {
+	return retryWrite(func() error {
+		_, err := s.engine.Where(builder.Eq{"repo_id": repo.ID}).And(builder.Neq{"due_at": 0}).
+			Cols(cronOwed...).Update(new(model.Cron))
+		return err
+	})
+}
+
+// cronRunsLooked is how many of the last pipelines of a cron are looked at for
+// that of the run it owes: more than are made by hand while it does.
+const cronRunsLooked = 50
+
 func (s storage) CronRunMade(cron *model.Cron) (*model.Pipeline, error) {
-	p := new(model.Pipeline)
-	return p, wrapGet(s.engine.Where(builder.Eq{
-		"repo_id": cron.RepoID, "cron": cron.Name, "event": model.EventCron, "timestamp": cron.DueAt,
-	}).Desc("id").Get(p))
+	// by the index of the crons, and no wide row read but the one found
+	var runs []*model.Pipeline
+	err := s.engine.Cols("id", "timestamp", "created", "event").
+		Where(builder.Eq{"repo_id": cron.RepoID, "cron": cron.Name}).Desc("id").Limit(cronRunsLooked).Find(&runs)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range runs {
+		// one made before the run was due is of another, whatever it says
+		if p.Event == model.EventCron && p.Timestamp == cron.DueAt && p.Created >= cron.DueAt {
+			return s.GetPipeline(p.ID)
+		}
+	}
+	return nil, types.ErrRecordNotExist
 }
 
 func (s storage) CronSetEnabled(repo *model.Repo, cron *model.Cron) error {

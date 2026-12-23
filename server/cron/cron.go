@@ -126,6 +126,8 @@ func CreatePipeline(ctx context.Context, store store.Store, cron *model.Cron, du
 	switch {
 	case errors.Is(err, forge_types.ErrTokenRefused):
 		return nil, nil, missed(model.CronMissedToken, err)
+	case errors.Is(err, forge_types.ErrRepoNotFound):
+		return nil, nil, missed(model.CronMissedRepo, err)
 	case errors.Is(err, forge_types.ErrBranchNotFound):
 		return nil, nil, missed(model.CronMissedBranch, err)
 	case err != nil:

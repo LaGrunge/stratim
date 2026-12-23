@@ -799,9 +799,9 @@ func TestGitLabReposKeepsProjectWhenFullProjectLookupFails(t *testing.T) {
 	assert.False(t, repos[1].Perm.Push)
 }
 
-// GitLab asks for the project first: a token it refuses is told there or of the
-// branch.
-func TestBranchHeadTokenRefused(t *testing.T) {
+// The project is asked for first: a token refused is told there or of the branch,
+// and a project that is not there is not a branch that is not.
+func TestBranchHeadErrors(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v4/projects/4", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"id":4,"path_with_namespace":"diaspora/diaspora-client"}`))
@@ -824,6 +824,7 @@ func TestBranchHeadTokenRefused(t *testing.T) {
 		{"5", "main", types.ErrTokenRefused},
 		{"4", "refused", types.ErrTokenRefused},
 		{"4", "gone", types.ErrBranchNotFound},
+		{"6", "main", types.ErrRepoNotFound},
 	} {
 		_, err := client.BranchHead(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{ForgeRemoteID: tt.id, Owner: "o", Name: "r"}, tt.branch)
 		assert.ErrorIs(t, err, tt.want, "%s %s", tt.id, tt.branch)

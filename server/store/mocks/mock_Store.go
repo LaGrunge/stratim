@@ -2941,6 +2941,57 @@ func (_c *MockStore_CronUpdate_Call) RunAndReturn(run func(repo *model.Repo, cro
 	return _c
 }
 
+// CronsOweNone provides a mock function for the type MockStore
+func (_mock *MockStore) CronsOweNone(repo *model.Repo) error {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CronsOweNone")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) error); ok {
+		r0 = returnFunc(repo)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_CronsOweNone_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronsOweNone'
+type MockStore_CronsOweNone_Call struct {
+	*mock.Call
+}
+
+// CronsOweNone is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) CronsOweNone(repo any) *MockStore_CronsOweNone_Call {
+	return &MockStore_CronsOweNone_Call{Call: _e.mock.On("CronsOweNone", repo)}
+}
+
+func (_c *MockStore_CronsOweNone_Call) Run(run func(repo *model.Repo)) *MockStore_CronsOweNone_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CronsOweNone_Call) Return(err error) *MockStore_CronsOweNone_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_CronsOweNone_Call) RunAndReturn(run func(repo *model.Repo) error) *MockStore_CronsOweNone_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeletePipeline provides a mock function for the type MockStore
 func (_mock *MockStore) DeletePipeline(pipeline *model.Pipeline) error {
 	ret := _mock.Called(pipeline)

@@ -33,8 +33,16 @@ import (
 // Files are the config files the mock forge serves; a test changes them
 // between pushes with Set.
 type Files struct {
-	mu    sync.Mutex
-	files []*forge_types.FileMeta
+	mu     sync.Mutex
+	files  []*forge_types.FileMeta
+	onRead func()
+}
+
+// OnRead has the forge call fn, once, as the server reads the config next.
+func (f *Files) OnRead(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onRead = fn
 }
 
 // Set makes files the config the next pushes fetch; none is no config.
@@ -47,6 +55,10 @@ func (f *Files) Set(files []*forge_types.FileMeta) {
 func (f *Files) get() []*forge_types.FileMeta {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if fn := f.onRead; fn != nil {
+		f.onRead = nil
+		fn()
+	}
 	return f.files
 }
 

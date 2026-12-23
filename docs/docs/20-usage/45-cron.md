@@ -31,6 +31,8 @@ To configure cron jobs you need at least push access to the repository. A workfl
 
 A run that cannot start when it is due, as the forge does not answer, is tried again after 1, 2, 4 and 8 minutes, then every 15 minutes. That goes on for two hours, or until the next run of the cron is due, whichever comes first. A server that was down when runs of a cron were due starts one of them once it is back, however many they were. However often it is tried, a run has one pipeline.
 
+A server that stops while it starts a run, as when it is updated, tries it again once it is back, within the same two hours. After them the run is given up and told as missed.
+
 Until a run of the cron starts again, `GET /api/v2/heads` tells with the cron, as `missed`, when the run was due, why it could not start and when it is tried again:
 
 | `code`      | Why                                                                                                   | Tried again |
@@ -38,18 +40,22 @@ Until a run of the cron starts again, `GET /api/v2/heads` tells with the cron, a
 | `forge`     | the forge does not answer, or with an error                                                           | yes         |
 | `token`     | the forge refuses the access token of the user the repository was enabled by: that user logs in again | yes         |
 | `branch`    | the forge has no such branch, or the token may not read it                                            | yes         |
+| `repo`      | the forge has no such repository, or the token may not read it                                        | yes         |
 | `owner`     | the user the repository was enabled by is gone: repair the repository in its settings                 | yes         |
 | `store`     | the database fails                                                                                    | yes         |
 | `no_config` | the branch has no config, or the token may not read it                                                | no          |
 | `filtered`  | no workflow can run on this cron: the `when` of each, or of all its steps, leaves it out              | no          |
 | `schedule`  | the schedule gives no next time                                                                       | each hour   |
+| `stopped`   | the server stopped before it could start it, and came back after the two hours                        | no          |
 | `late`      | the server has not started it, more than 5 minutes after it was due                                   | -           |
 
-If the forge fails only once the pipeline is made, as its config is fetched, the pipeline is there and ends with an error that says so: restart it.
+If the start fails only once the pipeline is made, as when the forge does not give its config, the pipeline is there and ends with an error that says so: restart it.
 
 A run nothing of which is to run because of an `evaluate` is not missed: another time it may run.
 
-Running the cron by hand takes the place of a run that waits to be tried again. Disabling the cron or changing its schedule or timezone drops that run; a new branch is used by the next try.
+Running the cron by hand takes the place of a run that waits to be tried again. Disabling the cron or the repository, renaming the cron or changing its schedule or timezone drops that run; a new branch is used by the next try. A repository enabled again runs its crons at their next times, not for those that passed while it was disabled.
+
+A time of day that a timezone skips as its clocks go forward has no run that day, and one that it has twice as they go back has two: `30 2 * * *` in `Europe/Berlin`, say. UTC has neither.
 
 ## Crons in the config
 

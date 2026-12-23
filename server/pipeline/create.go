@@ -37,6 +37,14 @@ type CreateOption func(*createOptions)
 type createOptions struct {
 	beforeStore func() error
 	onStored    func(*model.Pipeline)
+	stoppable   bool
+}
+
+// Stoppable has Create return the error of its context once that ended while the
+// config was read, not store it as one of the config: the pipeline is left as it
+// is, for the caller to drop (DropUnstarted).
+func Stoppable() CreateOption {
+	return func(o *createOptions) { o.stoppable = true }
 }
 
 // BeforeStore has Create call fn right before it stores the pipeline, and store
@@ -118,6 +126,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	// fetch the pipeline file from the forge
 	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
 	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, pipeline, nil, false)
+	if options.stoppable && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	switch {
 	case errors.Is(configFetchErr, &forge_types.ErrConfigNotFound{}):
 		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", repo.Config, pipeline.Ref, repoUser.Login)
@@ -158,6 +169,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 
 	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, forgeYamlConfigs, nil, false)
 	*pipeline = *currentPipeline
+	if options.stoppable && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if handleParseErrors(pipeline, parseErr) {
 		log.Debug().Str("repo", repo.FullName).Err(parseErr).Msg("failed to parse yaml")
 		return pipeline, updatePipelineWithErr(ctx, _store, pipeline, repo, parseErr)

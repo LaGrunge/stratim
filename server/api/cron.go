@@ -97,12 +97,8 @@ func RunCron(c *gin.Context) {
 	}
 
 	// it is the run the cron owed, unless the scheduler made that meanwhile
-	if cron.DueAt != 0 || cron.MissedAt != 0 {
-		started := *cron
-		started.Started()
-		if _, err := _store.CronSetRun(cron, &started); err != nil {
-			log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
-		}
+	if err := cron_scheduler.Ran(_store, cron); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
 	}
 	c.JSON(http.StatusOK, pl)
 }
@@ -270,7 +266,7 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusUnprocessableEntity, "Error updating cron. %s", err)
 				return
 			}
-			cron.Name = name
+			cron.Name, cron.Renamed = name, true
 		}
 	}
 	if in.Enabled != nil {
@@ -370,4 +366,29 @@ func DeleteCron(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// scheduleOverdueCrons has the crons of a repo that is enabled again run at
+// their next times: what was due while it was off is not made up for.
+func scheduleOverdueCrons(_store store.Store, repo *model.Repo, now time.Time) error {
+	crons, err := _store.CronList(repo, &model.ListOptionsWithAll{All: true})
+	if err != nil {
+		return err
+	}
+	for _, cron := range crons {
+		if cron.NextExec > now.Unix() {
+			continue
+		}
+		next, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, now)
+		if err != nil {
+			continue // the scheduler tells it
+		}
+		is := *cron
+		is.NextExec = next.Unix()
+		is.OweNone()
+		if _, err := _store.CronSetRun(cron, &is); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -15,6 +15,7 @@
 package cron
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -99,4 +100,29 @@ func TestCalcNewNext(t *testing.T) {
 	schedule, err = CalcNewNext("@midnight", "Europe/Bucharest", now)
 	assert.NoError(t, err)
 	assert.EqualValues(t, 1661979600, schedule.Unix())
+}
+
+// The forge has askTimeout to answer: a round waits no longer for it.
+func TestForgeIsNotWaitedForLong(t *testing.T) {
+	manager, forge, store := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t), store_mocks.NewMockStore(t)
+	repo := &model.Repo{ID: 1, Branch: "main", UserID: 1}
+	store.On("GetRepo", mock.Anything).Return(repo, nil)
+	store.On("GetUser", mock.Anything).Return(&model.User{ID: 1}, nil)
+	store.On("CronSetRun", mock.Anything, mock.Anything).Return(true, nil)
+	manager.On("ForgeFromRepo", repo).Return(forge, nil)
+	server.Config.Services.Manager = manager
+	forge.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, _ *model.User, _ *model.Repo, _ string) (*model.Commit, error) {
+			deadline, ok := ctx.Deadline()
+			assert.True(t, ok)
+			assert.LessOrEqual(t, time.Until(deadline), askTimeout)
+			return nil, context.DeadlineExceeded
+		}).Once()
+
+	now := time.Now()
+	r := &round{store: store, now: now, began: now}
+	cron := &model.Cron{ID: 1, RepoID: 1, NextExec: now.Add(time.Hour).Unix(), DueAt: now.Unix(), RetryUntil: now.Add(retryFor).Unix()}
+	assert.ErrorIs(t, r.try(t.Context(), cron), context.DeadlineExceeded)
+	assert.Equal(t, model.CronMissedForge, cron.MissedReason)
+	assert.Equal(t, 1, cron.Tries, "tried again: the server does not stop")
 }
