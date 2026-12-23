@@ -14,6 +14,7 @@
 
 // The buckets of the pull requests and whose move each is: the rail counts by them on every page.
 import type { Bucket, PullView } from '../api/types';
+import { isReady } from './ready';
 
 export type MoveTone = 'bad' | 'warn' | 'acc' | 'good' | 'run' | 'idle';
 
@@ -34,7 +35,7 @@ export const BUCKET_META: Record<Bucket, BucketMeta> = {
   green: { title: 'Green', tone: 'good', hint: 'CI passed on the head commit', mine: false },
 };
 
-/** The moves that are the author's: fix CI and rerun CI. */
+/** The moves that are the author's: fix CI, rerun CI and merge what is ready. */
 export function myMoves(items: readonly PullView[]): number {
-  return items.filter((p) => BUCKET_META[p.bucket as Bucket]?.mine).length;
+  return items.filter((p) => BUCKET_META[p.bucket as Bucket]?.mine || isReady(p)).length;
 }

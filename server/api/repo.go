@@ -643,7 +643,7 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	was := repo.ForgeRemoteID
+	was, wasOrg := repo.ForgeRemoteID, repo.OrgID
 	repo.Update(from)
 
 	// the owner changed, so re-resolve the org of the repo: org-level
@@ -662,7 +662,7 @@ func MoveRepo(c *gin.Context) {
 		_ = c.AbortWithError(http.StatusInternalServerError, errStore)
 		return
 	}
-	pullsMoved(repo, was)
+	pullsMoved(repo, was, wasOrg)
 	repo.Perm = from.Perm
 	repo.Perm.Synced = time.Now().Unix()
 	repo.Perm.UserID = user.ID
@@ -804,6 +804,13 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 
 	from.ForgeID = repo.ForgeID
 
+	// the owner may be another since: what the old one gives must no longer apply
+	org, err := getOrCreateOrg(c, _store, _forge, repoUser, repo.ForgeID, from.Owner)
+	if err != nil {
+		log.Error().Err(err).Msgf("cannot find or create the organization of repo '%s'", from.FullName)
+		return err
+	}
+
 	if repo.FullName != from.FullName {
 		// create a redirection
 		err = _store.CreateRedirection(&model.Redirection{RepoID: repo.ID, FullName: repo.FullName})
@@ -812,8 +819,9 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 		}
 	}
 
-	was := repo.ForgeRemoteID
+	was, wasOrg := repo.ForgeRemoteID, repo.OrgID
 	repo.Update(from)
+	repo.OrgID = org.ID
 
 	if updatePermissions {
 		repo.Perm = from.Perm
@@ -848,7 +856,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	if err := _store.UpdateRepo(repo); err != nil {
 		return err
 	}
-	pullsMoved(repo, was)
+	pullsMoved(repo, was, wasOrg)
 
 	// remove webhook (deactivate) and recreate it (activate)
 	if err := _forge.Deactivate(c, repoUser, repo, host); err != nil {
@@ -859,10 +867,18 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 }
 
 // pullsMoved has the pull requests of the repo read at once if it is of
-// another repo of its forge than was: those of that one are forgotten.
-func pullsMoved(repo *model.Repo, was model.ForgeRemoteID) {
-	if reader := server.Config.Services.Pulls; reader != nil && repo.IsActive && repo.ForgeRemoteID != was {
+// another repo of its forge than was: those of that one are forgotten. If it is of
+// another organization than wasOrg they are judged by the settings of that.
+func pullsMoved(repo *model.Repo, was model.ForgeRemoteID, wasOrg int64) {
+	reader := server.Config.Services.Pulls
+	if reader == nil || !repo.IsActive {
+		return
+	}
+	if repo.ForgeRemoteID != was {
 		reader.Moved(repo.ID)
+	}
+	if repo.OrgID != wasOrg {
+		judgePulls(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID})
 	}
 }
 

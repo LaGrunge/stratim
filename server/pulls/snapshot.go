@@ -252,7 +252,7 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 }
 
 // FactsOf are the facts the row tells of an open pull request: all that Classify
-// judges by. Without reviews its forge does not tell of any.
+// judges by but the settings of its repo. Without reviews its forge does not tell of any.
 func FactsOf(row *model.Pull, reviews bool) Facts {
 	f := Facts{
 		Author: row.Author, AuthorBot: row.ByBot(), Draft: row.Draft, DNM: DoNotMerge(row.Title),

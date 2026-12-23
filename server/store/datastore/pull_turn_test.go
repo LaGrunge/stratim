@@ -78,8 +78,8 @@ func TestPullMainOwner(t *testing.T) {
 	}
 	owners := func() (owners []string) {
 		for number := int64(1); number <= 6; number++ {
-			_, _, err := store.PullApply(repo, number, 0, same, func(_ *model.Pull, mainOwner string) bool {
-				owners = append(owners, mainOwner)
+			_, _, err := store.PullApply(repo, number, 0, same, func(_ *model.Pull, around model.PullAround) bool {
+				owners = append(owners, around.MainOwner)
 				return false
 			})
 			require.NoError(t, err)

@@ -30,6 +30,7 @@ import { KIND_WORD } from './words';
 import { kindOf, type Kind } from './kind';
 import { BUCKET_META, type BucketMeta } from './moves';
 import { firstCause } from './firstCause';
+import { isReady, READY } from './ready';
 
 /** How a move is coloured (UI-DECISIONS §4): fix = fail, review = accent, merge = ok, waiting = idle. */
 export interface BucketGroup {
@@ -64,6 +65,8 @@ export type NextMove =
   | { t: 'text'; label: string };
 
 export function nextMove(p: PullView): NextMove {
+  // also where no pipeline ran and the server waits for none
+  if (isReady(p)) return { t: 'text', label: READY };
   switch (p.bucket) {
     case 'fix_ci':
       // a cause found: read it first
