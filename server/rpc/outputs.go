@@ -17,7 +17,6 @@ package rpc
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +28,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
@@ -73,8 +71,7 @@ func (s *RPC) declareOutputs(c context.Context, w *rpc.Workflow) {
 			return // over already: they are declared for the next one
 		}
 		if err == nil {
-			md, _ := metadata.FromIncomingContext(c)
-			err = s.outputs.Declare(workflow, declared, slices.Contains(md.Get(rpc.CapabilitiesHeader), rpc.CapabilityOutputs))
+			err = s.outputs.Declare(workflow, declared, slices.Contains(capabilitiesOf(c), rpc.CapabilityOutputs))
 		}
 	}
 	if err != nil {
@@ -88,7 +85,7 @@ func declarations(w *rpc.Workflow) []outputs.Declaration {
 	for _, stage := range w.Config.Stages {
 		for _, step := range stage.Steps {
 			for _, o := range step.Outputs {
-				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, When: o.When, Keep: o.Keep})
+				declared = append(declared, outputs.Declaration{StepUUID: step.UUID, Name: o.Name, When: o.When, FromBase: o.FromBase, Keep: o.Keep})
 			}
 		}
 	}
@@ -98,15 +95,8 @@ func declarations(w *rpc.Workflow) []outputs.Declaration {
 // storedDeclarations are those of the config the queue keeps of a workflow
 // until it ends; none after.
 func (s *RPC) storedDeclarations(workflowID string) ([]outputs.Declaration, error) {
-	task, err := s.store.TaskGet(workflowID)
-	if errors.Is(err, types.ErrRecordNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	w := new(rpc.Workflow)
-	if err := json.Unmarshal(task.Data, w); err != nil || w.Config == nil {
+	w, err := s.storedConfig(workflowID)
+	if err != nil || w == nil {
 		return nil, err
 	}
 	return declarations(w), nil
@@ -140,6 +130,8 @@ func (s *OutputsServer) of(c context.Context, asked *proto.OutputStep) (outputs.
 	return outputs.Step{
 		Step: step, Workflow: l.workflow, RepoID: l.repo.ID, AnyRepo: l.agent.IsSystemAgent(), AgentID: l.agent.ID, OrgID: l.agent.OrgID,
 		Declared: func() ([]outputs.Declaration, error) { return s.peer.storedDeclarations(asked.GetWorkflowId()) },
+		Pipeline: l.pipeline,
+		Inputs:   func() ([]*outputs.Input, error) { return s.peer.storedInputs(asked.GetWorkflowId(), step.UUID) },
 	}, nil
 }
 
@@ -171,6 +163,8 @@ func outputsError(err error) error {
 	case errors.Is(err, blob.ErrTemporary), errors.Is(err, context.DeadlineExceeded):
 		log.Warn().Err(err).Msg("outputs: the blob store does not answer, the agent tries again")
 		return status.Error(codes.Unavailable, "the blob store does not answer now")
+	case errors.Is(err, outputs.ErrNoFiles), errors.Is(err, outputs.ErrLost):
+		code = codes.NotFound
 	case errors.Is(err, outputs.ErrRefused):
 		code = codes.ResourceExhausted
 	case errors.Is(err, outputs.ErrInvalid), errors.Is(err, blob.ErrMismatch), errors.Is(err, blob.ErrInvalid):

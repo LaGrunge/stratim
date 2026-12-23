@@ -29,7 +29,7 @@ import (
 func createFilterFunc(agentID int64, agentFilter rpc.Filter) FilterFn {
 	return func(task *model.Task) (bool, int) {
 		// one to skip runs on no agent
-		if task.ShouldRun() && !task.MayRun(agentID, agentFilter.Attempts) {
+		if task.ShouldRun() && (!task.MayRun(agentID, agentFilter.Attempts) || len(model.Lacks(task.Requires, agentFilter.Capabilities)) > 0) {
 			return false, 0
 		}
 

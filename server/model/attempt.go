@@ -39,6 +39,18 @@ func (t *Task) MayRun(agentID int64, namesAttempt bool) bool {
 	return namesAttempt || !slices.Contains(t.Holders, agentID)
 }
 
+// Lacks gives those of the capabilities a workflow requires that an agent does
+// not have.
+func Lacks(required, capabilities []string) []string {
+	var lacks []string
+	for _, r := range required {
+		if !slices.Contains(capabilities, r) {
+			lacks = append(lacks, r)
+		}
+	}
+	return lacks
+}
+
 // NextAttempt is the task of the attempt after the one it stands for, as
 // WorkflowAttemptEnd stores it: a copy, as the task given out may be read
 // still.

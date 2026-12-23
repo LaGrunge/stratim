@@ -25,6 +25,9 @@ type (
 		// Attempts tells that the agent names the attempt of a workflow in
 		// what it reports of it.
 		Attempts bool `json:"attempts"`
+		// Capabilities are what the agent is able to, as CapabilityInputs: from
+		// the metadata of its call.
+		Capabilities []string `json:"-"`
 	}
 
 	// StepState defines the step state.

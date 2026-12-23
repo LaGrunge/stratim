@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	pipeline_metadata "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -312,6 +313,7 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 			DependsOn:  item.DependsOn.Names(),
 
 			BuiltCommit: builtCommitAtStart(item),
+			Requires:    requiredCapabilities(item),
 		}
 
 		if pipeline.Status == model.StatusBlocked {
@@ -378,6 +380,21 @@ func builtCommitAtStart(item *builder.Item) string {
 		return model.BuiltCommitUnknown
 	}
 	return ""
+}
+
+// requiredCapabilities are what an agent has to be able to that runs the
+// workflow: without, a step would run without its files.
+func requiredCapabilities(item *builder.Item) []string {
+	for _, stage := range item.Config.Stages {
+		for _, step := range stage.Steps {
+			for _, in := range step.Inputs {
+				if !in.InWorkspace() {
+					return []string{rpc.CapabilityInputs}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func setPipelineItemWorkflowIDs(pipelineItems []*builder.Item, workflows []*model.Workflow) {

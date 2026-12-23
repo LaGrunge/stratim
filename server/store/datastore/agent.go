@@ -46,6 +46,12 @@ func (s storage) AgentNames(ids ...int64) (map[int64]string, error) {
 	return names, nil
 }
 
+func (s storage) AgentsConnected(since int64) ([]*model.Agent, error) {
+	var agents []*model.Agent
+	err := s.engine.Cols("id", "org_id", "capabilities").Where("last_contact >= ? AND no_schedule = ?", since, false).Find(&agents)
+	return agents, err
+}
+
 func (s storage) AgentFindByToken(token string) (*model.Agent, error) {
 	// Searching with an empty token would result in an empty where clause and therefore returning first item
 	if token == "" {

@@ -164,6 +164,9 @@ func (s storage) workflowsDelete(sess *xorm.Session, pipelineID int64) error {
 	if err := logObjectsDie(sess, "pipeline_id = ?", pipelineID); err != nil {
 		return err
 	}
+	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.StepInput)); err != nil {
+		return err
+	}
 	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.Workflow)); err != nil {
 		return err
 	}

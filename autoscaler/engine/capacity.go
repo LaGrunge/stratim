@@ -47,7 +47,8 @@ func (a *Autoscaler) answered(err error) {
 }
 
 // barredAgents are the agents of a bucket whose pending tasks are all barred
-// from them, as they held them before (see woodpecker.Task.Holders).
+// from them, as they held them before (see woodpecker.Task.Holders) or are not
+// able to (see woodpecker.Task.Requires).
 func (a *Autoscaler) barredAgents(buckets []agentBucket, pending []woodpecker.Task) map[string]struct{} {
 	waiting := make([][]woodpecker.Task, len(buckets))
 	for _, task := range pending {
@@ -59,12 +60,20 @@ func (a *Autoscaler) barredAgents(buckets []agentBucket, pending []woodpecker.Ta
 	for name, agent := range a.agents {
 		i := matchAgentToBucket(agent, buckets)
 		if i >= 0 && len(waiting[i]) > 0 && !slices.ContainsFunc(waiting[i], func(task woodpecker.Task) bool {
-			return !slices.Contains(task.Holders, agent.ID)
+			return !slices.Contains(task.Holders, agent.ID) && ableTo(agent, task)
 		}) {
 			barred[name] = struct{}{}
 		}
 	}
 	return barred
+}
+
+// ableTo tells that the agent has what the task requires: one that did not
+// connect yet may.
+func ableTo(agent *woodpecker.Agent, task woodpecker.Task) bool {
+	return agent.LastContact == 0 || !slices.ContainsFunc(task.Requires, func(capability string) bool {
+		return !slices.Contains(agent.Capabilities, capability)
+	})
 }
 
 // isCapacity tells that the agent may take a pending task, by the last plan.

@@ -112,6 +112,7 @@ var allBeans = []any{
 	new(model.FileSet),
 	new(model.FileEntry),
 	new(model.StepOutput),
+	new(model.StepInput),
 	new(model.WorkflowAttempt),
 	new(model.LogEntryRetried),
 	new(model.LogObject),

@@ -170,3 +170,25 @@ func TestServerAwayKeepsMachines(t *testing.T) {
 	require.Contains(t, h.provider.deployed, back.Name)
 	require.NotContains(t, h.provider.deployed, gone.Name)
 }
+
+// An agent of an older version is no capacity for a task that requires more of
+// it than it is able to.
+func TestTaskNoAgentIsAbleToGetsOne(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		capabilities []string
+		deployed     int
+	}{"older": {[]string{"outputs"}, 2}, "able": {[]string{"outputs", "inputs"}, 1}} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, testConfig(0, 3), dockerAMD64)
+			agent := h.addConnectedAgent(t, "pool-e2e-agent-first", dockerAMD64)
+			agent.Capabilities = tc.capabilities
+			h.woodpecker.put(agent)
+			task := realWorkflowTask("test", "linux/amd64")
+			task.Requires = []string{"inputs"}
+			h.woodpecker.queue.Pending = []woodpecker.Task{task}
+			h.reconcile(t)
+			require.Len(t, h.provider.deployed, tc.deployed)
+		})
+	}
+}

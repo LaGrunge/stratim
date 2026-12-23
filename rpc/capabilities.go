@@ -21,4 +21,7 @@ const (
 	CapabilitiesHeader = "capabilities"
 	// CapabilityOutputs is that of an agent that keeps the outputs of steps.
 	CapabilityOutputs = "outputs"
+	// CapabilityInputs is that of an agent that has the files of other steps
+	// delivered to one before it starts.
+	CapabilityInputs = "inputs"
 )
