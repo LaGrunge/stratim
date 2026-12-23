@@ -363,7 +363,7 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 	lock.Lock()
 	defer lock.Unlock()
 
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := openLocked(path, os.O_APPEND|os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		log.Error().Err(err).Msgf("could not open log file %s", path)
 		return err
@@ -450,18 +450,66 @@ func (l logStore) LogDelete(_ context.Context, step *model.Step) error {
 	return err
 }
 
-// LogErase deletes the file if its last line is not after last, while nothing is
-// appended. A file that ends within a record stays: what that was is not known.
-func (l logStore) LogErase(_ context.Context, step *model.Step, last int) (bool, error) {
+// LogKept reads the whole file, but decodes only the first and the last record.
+func (l logStore) LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error) {
+	file, size, err := l.open(step)
+	if file == nil || err != nil {
+		return service_log.Kept{First: -1, Last: -1}, err
+	}
+	defer file.Close()
+	return keptIn(ctx, file, size)
+}
+
+func keptIn(ctx context.Context, file io.ReaderAt, size int64) (service_log.Kept, error) {
+	none := service_log.Kept{First: -1, Last: -1}
+	_, first, ok, err := recordAfter(file, size, 0)
+	if err != nil || !ok {
+		return none, err
+	}
+	last, err := lastLine(file, size)
+	if err != nil {
+		return none, err
+	}
+	kept := service_log.Kept{First: first, Last: last}
+	s := bufio.NewScanner(io.NewSectionReader(file, 0, size))
+	s.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxLineLength)
+	s.Split(scanWrittenLines)
+	for s.Scan() {
+		if err := ctx.Err(); err != nil {
+			return none, err
+		}
+		if len(bytes.TrimSpace(s.Bytes())) > 0 {
+			kept.Count++
+		}
+	}
+	return kept, s.Err()
+}
+
+// LogErase deletes the file if it has what is kept and nothing else, while
+// nobody appends to it. A file that ends within a record stays: what that was is
+// not known.
+func (l logStore) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
+	if !canLock {
+		return false, fmt.Errorf("files cannot be locked here: %w", errors.ErrUnsupported)
+	}
 	lock := &l.appends[uint64(step.ID)%appendLocks]
 	lock.Lock()
 	defer lock.Unlock()
 
-	file, size, err := l.open(step)
-	if file == nil || err != nil {
-		return err == nil, err
+	path := l.filePath(step)
+	file, err := openLocked(path, os.O_RDWR)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
 	}
 	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	size := info.Size()
 	if size > 0 {
 		var end [1]byte
 		if _, err := file.ReadAt(end[:], size-1); err != nil {
@@ -471,12 +519,40 @@ func (l logStore) LogErase(_ context.Context, step *model.Step, last int) (bool,
 			return false, nil
 		}
 	}
-	line, err := lastLine(file, size)
-	if err != nil || line > last {
+	if has, err := keptIn(ctx, file, size); err != nil || has != kept {
 		return false, err
 	}
-	err = os.Remove(l.filePath(step))
+	err = os.Remove(path)
 	return err == nil, err
+}
+
+// openLocked opens the file, and locks it against other processes until it is
+// closed: a server may still run while the next one starts. The file is the one
+// at the path then: one that was deleted before the lock was got is not.
+func openLocked(path string, flag int) (*os.File, error) {
+	for {
+		file, err := os.OpenFile(path, flag, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		if err := lockFile(file); err != nil {
+			file.Close()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+		locked, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return nil, err
+		}
+		there, err := os.Stat(path)
+		if err == nil && os.SameFile(locked, there) {
+			return file, nil
+		}
+		file.Close()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
 }
 
 func (l logStore) StepFinished(_ context.Context, _ *model.Step) error { return nil }

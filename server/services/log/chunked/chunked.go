@@ -263,14 +263,37 @@ func (l *Store) LogAppend(ctx context.Context, step *model.Step, entries []*mode
 	return l.Service.LogAppend(ctx, step, entries)
 }
 
-// LogErase erases the log in the store it wraps, whose lines up to last are in
-// an object. It gives errors.ErrUnsupported if that store cannot do it safely.
-func (l *Store) LogErase(ctx context.Context, step *model.Step, last int) (bool, error) {
+// errNoEraser is a store that cannot erase a log safely.
+var errNoEraser = fmt.Errorf("the log store cannot erase a log that is kept elsewhere: %w", errors.ErrUnsupported)
+
+// CanErase tells whether the store it wraps can erase a log safely.
+func (l *Store) CanErase() bool {
+	_, ok := l.Service.(service_log.Eraser)
+	return ok
+}
+
+// LogKept tells what the store it wraps has of the log, errors.ErrUnsupported if
+// it cannot erase it.
+func (l *Store) LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error) {
 	eraser, ok := l.Service.(service_log.Eraser)
 	if !ok {
-		return false, fmt.Errorf("erase a log that is kept elsewhere: %w", errors.ErrUnsupported)
+		return service_log.Kept{}, errNoEraser
 	}
-	return eraser.LogErase(ctx, step, last)
+	return eraser.LogKept(ctx, step)
+}
+
+// LogErase erases what the store it wraps has of the log.
+func (l *Store) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
+	eraser, ok := l.Service.(service_log.Eraser)
+	if !ok {
+		return false, errNoEraser
+	}
+	return eraser.LogErase(ctx, step, kept)
+}
+
+// LogKeptLast is the last line that the store it wraps has, -1 of none.
+func (l *Store) LogKeptLast(ctx context.Context, step *model.Step) (int, error) {
+	return l.Service.LogLastLine(ctx, step)
 }
 
 // LogDelete deletes both. What fails is tried by who asks for it again.

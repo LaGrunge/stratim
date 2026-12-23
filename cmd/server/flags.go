@@ -522,7 +522,13 @@ var flags = append([]cli.Flag{
 	&cli.IntFlag{
 		Sources: cli.EnvVars("STRATIM_LOG_SEAL_WORKERS"),
 		Name:    "log-seal-workers",
-		Usage:   "how many logs are moved to the blob store at once; 0 is half of the processors",
+		Usage:   "how many logs are moved to the blob store at once, at most 3; 0 is half of the processors",
+	},
+	&cli.BoolFlag{
+		Sources: cli.EnvVars("STRATIM_LOG_SEAL_SWEEP"),
+		Name:    "log-seal-sweep",
+		Usage:   "delete the logs in the blob store that are not used any more",
+		Value:   true,
 	},
 	&cli.StringFlag{
 		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE"),

@@ -24,10 +24,20 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// SweepKind is the kind of the job that deletes the objects that are dead.
+// SweepKind is the kind of the jobs that see to what is left: the sweep deletes
+// the objects that are dead, the scan finds logs that were not sealed.
 const SweepKind = "log.sweep"
+
+// The keys of the two.
+const (
+	sweepKey = "sweep"
+	scanKey  = "scan"
+)
 
 const (
 	sweepEvery   = 10 * time.Minute
@@ -40,13 +50,25 @@ const (
 	writtenFor = sealTimeout + 2*sealLease
 )
 
-// Run has the sweep queued, now and every sweepEvery, until ctx is done.
+// Run has the sweep queued, now and every sweepEvery, and the scan, until ctx is
+// done.
 func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
+	if err := s.begin(); err != nil {
+		log.Error().Err(err).Msg("logseal: cannot tell since when logs are sealed")
+	}
 	ticker := time.NewTicker(sweepEvery)
 	defer ticker.Stop()
-	for {
-		if _, err := queue.Enqueue(SweepKind, "sweep", struct{}{}, 0); err != nil {
-			log.Error().Err(err).Msg("logseal: cannot queue the sweep")
+	enqueue := func(key string) {
+		if _, err := queue.Enqueue(SweepKind, key, struct{}{}, 0); err != nil {
+			log.Error().Err(err).Msgf("logseal: cannot queue the %s", key)
+		}
+	}
+	for ticks := 0; ; ticks++ {
+		if !s.opts.NoSweep {
+			enqueue(sweepKey)
+		}
+		if s.opts.Enabled && ticks%scanTicks == 0 {
+			enqueue(scanKey)
 		}
 		select {
 		case <-ctx.Done():
@@ -56,25 +78,27 @@ func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
 	}
 }
 
-// Sweep gives up the objects that are pending for too long, and deletes those
-// that are dead. The row of one that may still be being written stays, so that
-// it is deleted again.
+// Sweep deletes the objects that are dead, and sees to those that are pending for
+// too long. The row of one that may still be being written stays, so that it is
+// deleted again.
 func (s *Sealer) Sweep(ctx context.Context) error {
-	now := s.opts.Now()
-	if err := s.store.LogObjectsAbandon(ctx, now.Add(-pendingFor).Unix()); err != nil {
-		return fmt.Errorf("give up the logs that were not written: %w", err)
+	if s.opts.NoSweep {
+		return nil
 	}
-	storeID := ""
+	storeID, err := blob.ID(ctx, s.blobs)
+	if err != nil {
+		return err
+	}
+	return errors.Join(s.sweepPending(ctx, storeID), s.sweepDead(ctx, storeID))
+}
+
+func (s *Sealer) sweepDead(ctx context.Context, storeID string) error {
+	now := s.opts.Now()
 	var errs error
 	for after := int64(0); ; {
 		rows, err := s.store.LogObjectsDead(ctx, after, sweepBatch)
 		if err != nil {
 			return err
-		}
-		if len(rows) > 0 && storeID == "" {
-			if storeID, err = blob.ID(ctx, s.blobs); err != nil {
-				return err
-			}
 		}
 		for _, row := range rows {
 			after = row.ID
@@ -100,4 +124,122 @@ func (s *Sealer) Sweep(ctx context.Context) error {
 			return errs
 		}
 	}
+}
+
+// sweepPending sees to the objects that were given up by who wrote them. Most
+// often there is none, or it is not whole. But with a database that was restored
+// it may be a log that was sealed after its backup, and erased where it was.
+func (s *Sealer) sweepPending(ctx context.Context, storeID string) error {
+	before := s.opts.Now().Add(-pendingFor).Unix()
+	var errs error
+	for after := int64(0); ; {
+		rows, err := s.store.LogObjectsPending(ctx, before, after, sweepBatch)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			after = row.ID
+			if row.StoreID != storeID {
+				continue // what it is cannot be told here
+			}
+			if err := s.settle(ctx, row); err != nil {
+				err = fmt.Errorf("the object %s, which is not used: %w", row.Key, err)
+				if ctx.Err() != nil || errors.Is(err, blob.ErrTemporary) {
+					return err
+				}
+				errs = errors.Join(errs, err)
+			}
+		}
+		if len(rows) < sweepBatch {
+			return errs
+		}
+	}
+}
+
+// settle has the log read from the object, if that is whole and has lines that
+// are nowhere else, and else gives it up.
+func (s *Sealer) settle(ctx context.Context, object *model.LogObject) error {
+	step, err := s.store.StepLoad(object.PipelineID, object.StepID)
+	if errors.Is(err, types.ErrRecordNotExist) || err == nil && step.LogDeleted {
+		return s.store.LogObjectDrop(ctx, object.ID)
+	}
+	if err != nil {
+		return err
+	}
+	if !step.State.IsDone() && object.Attempt >= step.Attempt {
+		return nil // it is not known yet what its log will be
+	}
+	failed := step.State.IsFailure() || object.Attempt < step.Attempt
+	step.Attempt = object.Attempt
+	sum, err := read(ctx, s.blobs, object.Key)
+	if errors.Is(err, blob.ErrNotFound) || errors.Is(err, ErrMismatch) || err == nil && sum.Lines == 0 {
+		return s.store.LogObjectDrop(ctx, object.ID)
+	}
+	if err != nil {
+		return err
+	}
+	now, err := s.store.LogObjectFind(ctx, step.ID, step.Attempt, false)
+	if err != nil {
+		return err
+	}
+	kept, err := s.logs.LogKept(ctx, step)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return s.store.LogObjectDrop(ctx, object.ID) // nothing was erased
+	}
+	if err != nil {
+		return err
+	}
+	s.fill(object, sum, failed)
+	switch needed(object, now, kept) {
+	case no:
+		return s.store.LogObjectDrop(ctx, object.ID)
+	case unknown:
+		log.Error().Int64("step", step.ID).Int("attempt", step.Attempt).Str("object", object.Key).
+			Msg("logseal: an object that is not used may have lines that the log does not: it is left where it is")
+		s.unknown.Inc()
+		return nil
+	}
+	from := int64(0)
+	if now != nil {
+		from = now.ID
+	}
+	sealed, err := s.store.LogObjectSeal(ctx, object, from)
+	if err == nil && sealed {
+		log.Warn().Int64("step", step.ID).Int("attempt", step.Attempt).Str("object", object.Key).
+			Msg("logseal: the log had lines missing that this object has: it is read from it now")
+		s.seals.WithLabelValues(outcomeSealed).Inc()
+	}
+	return err
+}
+
+type answer int
+
+const (
+	unknown answer = iota
+	yes
+	no
+)
+
+// needed tells whether the log, of which now is the object it is read from, nil
+// for none, and kept what the log store has, lacks lines that the object has.
+func needed(object, now *model.LogObject, kept service_log.Kept) answer {
+	next, count := 0, 0 // of what is sealed
+	if now != nil {
+		next, count = now.LastLine+1, now.LineCount
+	}
+	switch {
+	case whole(object) && next > object.LastLine && count == next:
+		return no
+	case whole(object) && next <= object.LastLine:
+		// all that is sealed is in it as well
+		if (now == nil || whole(now)) && kept.Count > 0 && kept.First <= next && kept.Last >= object.LastLine && kept.Count == kept.Last-kept.First+1 {
+			return no
+		}
+		return yes
+	case now == nil && kept.Count == 0:
+		return yes
+	case now != nil && now.LastLine == object.LastLine && now.LineCount == object.LineCount && now.RawSize == object.RawSize:
+		return no
+	}
+	return unknown
 }

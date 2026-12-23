@@ -17,6 +17,7 @@ package log
 import (
 	"context"
 	"errors"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -59,11 +60,23 @@ func ReadsWhole(s any) bool {
 	return ok && w.ReadsWhole()
 }
 
+// LateFor is how long after its pipeline ended a step may still log: agents send
+// what they held back.
+const LateFor = 5 * time.Minute
+
+// Kept tells which lines of a log a store has: how many, the first and the last,
+// -1 of none.
+type Kept struct {
+	First, Last, Count int
+}
+
 // Eraser is a store that can erase a log that is kept elsewhere by then.
 type Eraser interface {
-	// LogErase erases the lines up to last. It gives false if the store has
-	// others after them, or may have: those are never erased.
-	LogErase(ctx context.Context, step *model.Step, last int) (bool, error)
+	LogKept(ctx context.Context, step *model.Step) (Kept, error)
+	// LogErase erases the lines kept, if these are the ones the store has up to
+	// the last of them. It gives false if they are not, or if it has, or may have,
+	// lines after them: those are never erased.
+	LogErase(ctx context.Context, step *model.Step, kept Kept) (bool, error)
 }
 
 // Meta is what a store tells of a step's log without reading its lines.

@@ -68,7 +68,7 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 	})
 }
 
-func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (sealed bool, _ error) {
+func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (sealed bool, _ error) {
 	object.Attempt = max(object.Attempt, 1)
 	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
 		sealed = false
@@ -86,7 +86,7 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 			return nil
 		}
 		before := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.State == model.LogObjectSealed })
-		if step == nil || step.LogDeleted || before >= 0 && !more(object, rows[before]) {
+		if step == nil || step.LogDeleted || before < 0 && from != 0 || before >= 0 && (rows[before].ID != from || !more(object, rows[before])) {
 			return logObjectsDie(sess, "id = ?", object.ID)
 		}
 		if before >= 0 {
@@ -129,12 +129,26 @@ func (s storage) LogObjectsDelete(ctx context.Context, stepID int64, attempt int
 	})
 }
 
-func (s storage) LogObjectsAbandon(ctx context.Context, before int64) error {
+func (s storage) LogObjectDrop(ctx context.Context, id int64) error {
 	return retryWriteCtx(ctx, func() error {
-		_, err := s.engine.Context(ctx).Exec("UPDATE log_objects SET state = ? WHERE state = ? AND created < ?",
-			model.LogObjectDead, model.LogObjectPending, before)
+		_, err := s.engine.Context(ctx).Exec("UPDATE log_objects SET state = ? WHERE id = ? AND state = ?",
+			model.LogObjectDead, id, model.LogObjectPending)
 		return err
 	})
+}
+
+func (s storage) LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
+	var rows []*model.LogObject
+	err := s.engine.Context(ctx).Omit("catalog").
+		Where("state = ? AND created < ? AND id > ?", model.LogObjectPending, before, after).Asc("id").Limit(limit).Find(&rows)
+	return rows, err
+}
+
+func (s storage) LogSteps(ctx context.Context, after int64, limit int) ([]*model.Step, error) {
+	var steps []*model.Step
+	err := s.engine.Context(ctx).Cols("id", "pipeline_id", "state", "attempt", "finished", "log_deleted").
+		Where("id > ?", after).Asc("id").Limit(limit).Find(&steps)
+	return steps, err
 }
 
 func (s storage) LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error) {

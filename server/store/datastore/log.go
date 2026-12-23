@@ -221,37 +221,71 @@ func (s storage) LogDelete(ctx context.Context, step *model.Step) error {
 	})
 }
 
+// LogKept tells which lines of the log there are.
+func (s storage) LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error) {
+	return keptLines(logOf(s.engine.Context(ctx), step))
+}
+
+func keptLines(sess *xorm.Session) (service_log.Kept, error) {
+	var row struct {
+		First int `xorm:"'first_line'"`
+		Last  int `xorm:"'last_line'"`
+		Count int `xorm:"'line_count'"`
+	}
+	_, err := sess.Select("COALESCE(MIN(line), -1) AS first_line, COALESCE(MAX(line), -1) AS last_line, COUNT(*) AS line_count").Get(&row)
+	return service_log.Kept{First: row.First, Last: row.Last, Count: row.Count}, err
+}
+
 // logEraseLines are the lines one transaction erases.
 const logEraseLines = 10_000
 
-// LogErase deletes the lines up to last, a part at a time.
-func (s storage) LogErase(ctx context.Context, step *model.Step, last int) (bool, error) {
-	for {
-		first := new(model.LogEntry)
-		has, err := logOf(s.engine.Context(ctx), step).Cols("line").Asc("line").Get(first)
-		if err != nil || !has {
-			return err == nil, err
+var errOtherLines = errors.New("the log has other lines")
+
+// LogErase deletes the lines, a part at a time. Between those that are missing
+// some may have been stored since: such a log is deleted in one transaction, and
+// not at all if there are more lines than were kept.
+func (s storage) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
+	if kept.Count == kept.Last-kept.First+1 {
+		for from := kept.First; kept.Count > 0 && from <= kept.Last; from += logEraseLines {
+			if err := s.logEraseRange(ctx, step, from, min(from+logEraseLines-1, kept.Last), -1); err != nil {
+				return false, err
+			}
 		}
-		if first.Line > last {
+	} else {
+		err := s.logEraseRange(ctx, step, kept.First, kept.Last, kept.Count)
+		if errors.Is(err, errOtherLines) {
 			return false, nil
 		}
-		to := last
-		if last-first.Line >= logEraseLines {
-			to = first.Line + logEraseLines - 1
-		}
-		if err := retryWriteCtx(ctx, func() error {
-			sess := s.engine.NewSession().Context(ctx)
-			defer sess.Close()
-			var bean any = new(model.LogEntry)
-			if step.Attempt > 1 {
-				bean = new(model.LogEntryRetried)
-			}
-			_, err := logOf(sess, step).And("line <= ?", to).Delete(bean)
-			return err
-		}); err != nil {
+		if err != nil {
 			return false, err
 		}
 	}
+	last, err := s.LogLastLine(ctx, step)
+	return err == nil && last < 0, err
+}
+
+// logEraseRange deletes the lines from the one to the other, errOtherLines and
+// none if they are not as many as count, unless that is negative.
+func (s storage) logEraseRange(ctx context.Context, step *model.Step, from, to, count int) error {
+	return retryWriteCtx(ctx, func() error {
+		sess := s.engine.NewSession().Context(ctx)
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		var bean any = new(model.LogEntry)
+		if step.Attempt > 1 {
+			bean = new(model.LogEntryRetried)
+		}
+		deleted, err := logOf(sess, step).And("line >= ? AND line <= ?", from, to).Delete(bean)
+		if err != nil {
+			return lockErr(err)
+		}
+		if count >= 0 && deleted != int64(count) {
+			return errOtherLines
+		}
+		return lockErr(sess.Commit())
+	})
 }
 
 // logDelete deletes the logs of all the attempts of the step.

@@ -17,9 +17,13 @@
 // erases it in the log store. See chunked for how such a log is read.
 //
 // A log is worth more than the room it takes. It is erased only once the object
-// was read back and found to be the same, and the log is read from it, and only
-// if no line came since. Whatever else happens, the log stays where it was and
-// is read from there, as one of a server that does not seal is.
+// was read back and found to be the same, the log is read from it, it is in the
+// store of blobs there is now, and has each line that is erased. Whatever else
+// happens, the log stays where it was and is read from there, as one of a server
+// that does not seal is.
+//
+// A log with lines missing is sealed only once the agent cannot send them any
+// more. Logs that were left are found by a scan, see Scan.
 package logseal
 
 import (
@@ -33,6 +37,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -42,6 +47,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -67,6 +73,12 @@ const (
 	sealMaxRetry   = time.Hour
 	// The objects that may read back wrong before the log is left as it is.
 	maxMismatches = 3
+	// After service_log.LateFor nothing is stored any more but what was under way.
+	settleMargin = time.Minute
+	// How long it may take to tell the store that an object was not written.
+	dropTimeout = 10 * time.Second
+	// The workers of the runner that are left to jobs of other kinds.
+	otherWorkers = 2
 )
 
 // The outcomes the metric counts.
@@ -74,10 +86,14 @@ const (
 	outcomeSealed     = "sealed"
 	outcomeDropped    = "dropped"    // the log was deleted meanwhile
 	outcomeRetry      = "retry"      // failed, tried again
+	outcomeTimeout    = "timeout"    // took too long, tried again
+	outcomeGivenUp    = "given_up"   // failed for the last time: stays until the scan finds it
 	outcomeUnreadable = "unreadable" // stays: it cannot be read, or not be an object
 	outcomeMismatch   = "mismatch"   // stays: its objects read back wrong
-	outcomeUnerased   = "unerased"   // sealed, and stays as well: the log store cannot erase it safely
-	outcomeLater      = "later"      // sealed, and stays: there are lines after those sealed
+	outcomeUnerased   = "unerased"   // sealed, and stays as well: it cannot be erased safely
+	outcomeLater      = "later"      // sealed, and stays until the lines after those sealed are too
+	outcomeGap        = "gap"        // stays while its missing lines may still come
+	outcomePartial    = "partial"    // stays: its first lines are missing, it may be the end of a log that is elsewhere
 )
 
 // Store is what the sealing needs of the store.
@@ -85,18 +101,27 @@ type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	GetPipeline(id int64) (*model.Pipeline, error)
 	LogObjectCreate(ctx context.Context, object *model.LogObject) error
-	LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error)
+	LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error)
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
-	LogObjectsAbandon(ctx context.Context, before int64) error
+	LogObjectDrop(ctx context.Context, id int64) error
+	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
+	LogSteps(ctx context.Context, after int64, limit int) ([]*model.Step, error)
+	ServerConfigGet(key string) (string, error)
+	ServerConfigSet(key, value string) error
+	ServerConfigDelete(key string) error
 }
 
 // Logs are the logs, as chunked.Store has them.
 type Logs interface {
 	LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error
 	LogLastLine(ctx context.Context, step *model.Step) (int, error)
-	LogErase(ctx context.Context, step *model.Step, last int) (bool, error)
+	// What follows is about the store that the logs are erased in.
+	CanErase() bool
+	LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error)
+	LogKeptLast(ctx context.Context, step *model.Step) (int, error)
+	LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error)
 }
 
 // Options are those of a Sealer.
@@ -104,7 +129,10 @@ type Options struct {
 	// Enabled has logs sealed. Without it those sealed before are still
 	// deleted when they are to be.
 	Enabled bool
-	// Workers is how many logs are sealed at once, half of the processors if 0.
+	// NoSweep keeps the objects that are dead, or were given up.
+	NoSweep bool
+	// Workers is how many logs are sealed at once, half of the processors if 0. It
+	// is at most as many as leave some workers of the runner to other jobs.
 	Workers int
 	// Delay is the wait after a step's end, and LateEvery, whole seconds, how long
 	// the lines that come later are gathered. By default 10 and 30 seconds.
@@ -122,6 +150,14 @@ type Sealer struct {
 	seals   *prometheus.CounterVec
 	bytes   *prometheus.CounterVec
 	deletes prometheus.Counter
+	unknown prometheus.Counter
+	queue   jobs.Enqueuer
+
+	mu sync.Mutex
+	// mismatches counts the objects of a log that read back wrong, by job.
+	mismatches map[string]int
+	// stay are the logs that no other run would seal: the scan leaves them.
+	stay map[string]bool
 }
 
 // New makes a Sealer.
@@ -136,9 +172,10 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	}
 	return &Sealer{
 		store: store, logs: logs, blobs: blobs, opts: opts,
+		mismatches: map[string]int{}, stay: map[string]bool{},
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
-			Help: "Runs that sealed the log of a step, by outcome: sealed, dropped, retry; and those that left it in the log store: unreadable, mismatch, unerased, later.",
+			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial.",
 		}, []string{"outcome"}),
 		bytes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_sealed_bytes_total",
@@ -148,6 +185,10 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 			Namespace: "stratim", Name: "log_objects_deleted_total",
 			Help: "Objects of logs deleted, or replaced by one with later lines.",
 		}),
+		unknown: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "stratim", Name: "log_objects_unknown_total",
+			Help: "Times the sweep found an object that is not used and may have lines that the log lacks. It stays.",
+		}),
 	}
 }
 
@@ -155,18 +196,24 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 // before Run. The registerer takes the metrics, none if nil.
 func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) error {
 	if registerer != nil {
-		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes} {
+		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes, s.unknown} {
 			if err := registerer.Register(c); err != nil {
 				return err
 			}
 		}
 	}
 	if err := r.Handle(Kind, s.handle, jobs.KindOptions{
-		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: s.opts.Workers, Lease: sealLease,
+		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: min(s.opts.Workers, max(r.Workers()-otherWorkers, 1)), Lease: sealLease,
 	}); err != nil {
 		return err
 	}
-	return r.Handle(SweepKind, func(ctx context.Context, _ jobs.Job) error { return s.Sweep(ctx) },
+	s.queue = r
+	return r.Handle(SweepKind, func(ctx context.Context, job jobs.Job) error {
+		if job.Key == scanKey {
+			return s.Scan(ctx)
+		}
+		return s.Sweep(ctx)
+	},
 		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease})
 }
 
@@ -236,26 +283,46 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	why := err
 	switch {
 	case err == nil:
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		outcome = outcomeTimeout
 	case ctx.Err() != nil:
-		return err
+		return err // the server stops
 	case unreadable(err):
 		outcome, err = outcomeUnreadable, nil
-	case errors.Is(err, ErrMismatch) && job.Failures+1 >= maxMismatches:
+	case errors.Is(err, ErrMismatch) && s.mismatched(p.key()) >= maxMismatches:
 		outcome, err = outcomeMismatch, nil
 	default:
 		outcome = outcomeRetry
 	}
-	if why != nil && err == nil {
-		// no failure of the job: it did what it could
+	if err != nil && job.Failures+1 >= sealAttempts {
+		outcome = outcomeGivenUp
+	}
+	if why != nil && (err == nil || outcome == outcomeGivenUp) {
 		log.Warn().Err(why).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
 	}
 	if outcome != "" {
 		s.seals.WithLabelValues(outcome).Inc()
 	}
-	if outcome == outcomeLater {
-		return jobs.NotYet(fmt.Errorf("step %d logged more lines", step.ID))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || outcome == outcomeGivenUp {
+		delete(s.mismatches, p.key())
+	}
+	switch outcome {
+	case outcomeUnreadable, outcomeMismatch, outcomeUnerased, outcomePartial:
+		s.stay[p.key()] = true
+	default:
+		delete(s.stay, p.key())
 	}
 	return err
+}
+
+// mismatched counts an object of the log that read back wrong.
+func (s *Sealer) mismatched(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mismatches[key]++
+	return s.mismatches[key]
 }
 
 // unreadable tells of an error that no retry mends: a record of the log is
@@ -270,33 +337,69 @@ func unreadable(err error) bool {
 		errors.As(err, &syntax) || errors.As(err, &typed) || errors.As(err, &encoded)
 }
 
+var (
+	errGap     = errors.New("lines of the log are missing, and may still come")
+	errPartial = errors.New("the first lines of the log are missing")
+)
+
 // seal seals the log if it has lines no object has, and erases it. It gives the
-// outcome, "" if there was nothing to seal.
+// outcome, "" if there is nothing to tell.
 func (s *Sealer) seal(ctx context.Context, step *model.Step, failed bool) (string, error) {
-	last, err := s.logs.LogLastLine(ctx, step)
+	last, err := s.logs.LogKeptLast(ctx, step)
 	if err != nil || last < 0 {
 		return "", err
 	}
+	// before the log is read: another run may seal it while this one does
 	object, err := s.store.LogObjectFind(ctx, step.ID, step.Attempt, false)
 	if err != nil {
 		return "", err
 	}
 	outcome := ""
 	if object == nil || object.LastLine < last {
-		if err := s.write(ctx, step, failed); err != nil {
+		sealed, err := s.write(ctx, step, failed, object)
+		if errors.Is(err, errGap) {
+			return outcomeGap, nil
+		}
+		if errors.Is(err, errPartial) {
+			return outcomePartial, nil
+		}
+		if err != nil {
 			return "", err
 		}
-		// not the one written, but the one the log is read from: another run may
-		// have sealed it with later lines meanwhile, or somebody deleted it
+		if sealed {
+			// counted at once: what follows may fail
+			s.seals.WithLabelValues(outcomeSealed).Inc()
+		}
+		// not the one written, but the one the log is read from
 		if object, err = s.store.LogObjectFind(ctx, step.ID, step.Attempt, false); err != nil {
 			return "", err
 		}
 		if object == nil {
 			return outcomeDropped, nil
 		}
-		outcome = outcomeSealed
 	}
-	erased, err := s.logs.LogErase(ctx, step, object.LastLine)
+	if !s.logs.CanErase() {
+		return outcomeUnerased, nil
+	}
+	kept, err := s.logs.LogKept(ctx, step)
+	switch {
+	case err != nil:
+		return "", err
+	case kept.Last > object.LastLine:
+		return outcomeLater, nil // they have a job of their own, or the scan finds them
+	}
+	if kept.Count > 0 {
+		why, err := s.uncovered(ctx, object, kept)
+		if err != nil {
+			return "", err
+		}
+		if why != "" {
+			log.Error().Int64("step", step.ID).Int("attempt", step.Attempt).Str("object", object.Key).
+				Msg("logseal: the log is not erased in the log store: " + why)
+			return outcomeUnerased, nil
+		}
+	}
+	erased, err := s.logs.LogErase(ctx, step, kept)
 	switch {
 	case errors.Is(err, errors.ErrUnsupported):
 		return outcomeUnerased, nil
@@ -305,7 +408,7 @@ func (s *Sealer) seal(ctx context.Context, step *model.Step, failed bool) (strin
 	case erased:
 		return outcome, nil
 	}
-	if last, err = s.logs.LogLastLine(ctx, step); err != nil {
+	if last, err = s.logs.LogKeptLast(ctx, step); err != nil {
 		return "", err
 	}
 	if last > object.LastLine {
@@ -314,49 +417,127 @@ func (s *Sealer) seal(ctx context.Context, step *model.Step, failed bool) (strin
 	return outcomeUnerased, nil
 }
 
+// uncovered tells why the lines kept are not to be erased, "" if the object has
+// them all, and is where the log is read from.
+func (s *Sealer) uncovered(ctx context.Context, object *model.LogObject, kept service_log.Kept) (string, error) {
+	storeID, err := blob.ID(ctx, s.blobs)
+	if err != nil {
+		return "", err
+	}
+	if object.StoreID != storeID {
+		return "its object is in another blob store", nil
+	}
+	info, err := s.blobs.Stat(ctx, object.Key)
+	switch {
+	case errors.Is(err, blob.ErrNotFound):
+		return "its object is not in the blob store any more", nil
+	case err != nil:
+		return "", err
+	case info.Size != object.Size:
+		return "its object has another size", nil
+	}
+	if kept.First < 0 || kept.Last > object.LastLine || kept.Count > kept.Last-kept.First+1 {
+		return "it has other lines", nil
+	}
+	if whole(object) {
+		return "", nil
+	}
+	r, err := logchunk.Open(ctx, logchunk.FromBlob(s.blobs, object.Key), object.Size)
+	if err != nil {
+		return "", fmt.Errorf("read the object: %w", err)
+	}
+	count := 0
+	if err := r.Lines(ctx, kept.First, kept.Last+1, func(*model.LogEntry) error {
+		count++
+		return nil
+	}); err != nil {
+		return "", fmt.Errorf("read the object: %w", err)
+	}
+	if count != kept.Count {
+		return "its object does not have all of its lines", nil
+	}
+	return "", nil
+}
+
+// whole tells that the object has all lines up to its last.
+func whole(object *model.LogObject) bool { return object.LineCount == object.LastLine+1 }
+
+// settled tells that no line of a step that ended comes any more.
+func (s *Sealer) settled(pipeline *model.Pipeline, step *model.Step) bool {
+	ended := time.Unix(max(pipeline.Finished, step.Finished), 0)
+	return pipeline.Status != model.StatusRunning && ended.Add(service_log.LateFor+settleMargin).Before(s.opts.Now())
+}
+
 // write writes the object of the log and has the log read from it, unless the
-// log is gone or an object has as much. One whose write failed is left to the
-// sweep.
-func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool) error {
+// log is gone, or its object is another by then than before, nil for none. It
+// tells whether the log is read from it.
+func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool, before *model.LogObject) (sealed bool, _ error) {
 	pipeline, err := s.store.GetPipeline(step.PipelineID)
 	if errors.Is(err, types.ErrRecordNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	storeID, err := blob.ID(ctx, s.blobs)
 	if err != nil {
-		return err
+		return false, err
 	}
+	// told before the log is read
+	settled := s.settled(pipeline, step)
 	object := &model.LogObject{
 		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
-		Key: "logs/" + strings.ToLower(rand.Text()), StoreID: storeID, Created: s.opts.Now().Unix(),
+		// the name tells of what it is, also if its row is lost
+		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
+		StoreID: storeID, Created: s.opts.Now().Unix(),
 	}
 	err = s.store.LogObjectCreate(ctx, object)
 	if errors.Is(err, types.ErrRecordNotExist) || errors.Is(err, types.ErrLogDeleted) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
+	defer func() {
+		if sealed {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
+		defer cancel()
+		if err := s.store.LogObjectDrop(ctx, object.ID); err != nil {
+			log.Warn().Err(err).Str("object", object.Key).Msg("logseal: an object that is not used is left for a day")
+		}
+	}()
 	sum, err := Seal(ctx, s.blobs, object.Key, func(ctx context.Context, fn func(*model.LogEntry) error) error {
 		return s.logs.LogStream(ctx, step, fn)
 	})
-	if err != nil {
-		return err
+	switch {
+	case err != nil:
+		return false, err
+	case sum.Lines == 0:
+		return false, nil // deleted meanwhile
+	case sum.First != 0:
+		return false, errPartial
+	case !settled && sum.Lines != sum.LastLine+1:
+		return false, errGap
 	}
-	if sum.Lines == 0 {
-		return nil // deleted meanwhile
+	s.fill(object, sum, failed)
+	from := int64(0)
+	if before != nil {
+		from = before.ID
 	}
-	object.Week, object.Failed = model.LogWeek(s.opts.Now()), failed
-	object.Size, object.RawSize, object.Catalog = sum.Size, sum.Text, sum.Catalog
-	object.LineCount, object.LastLine, object.LastTime = sum.Lines, sum.LastLine, sum.LastTime
-	sealed, err := s.store.LogObjectSeal(ctx, object)
+	sealed, err = s.store.LogObjectSeal(ctx, object, from)
 	if err != nil || !sealed {
-		return err
+		return false, err
 	}
 	s.bytes.WithLabelValues("text").Add(float64(sum.Text))
 	s.bytes.WithLabelValues("objects").Add(float64(sum.Size))
-	return nil
+	return true, nil
+}
+
+// fill has the object tell what was written.
+func (s *Sealer) fill(object *model.LogObject, sum Sealed, failed bool) {
+	object.Week, object.Failed = model.LogWeek(s.opts.Now()), failed
+	object.Size, object.RawSize, object.Catalog = sum.Size, sum.Text, sum.Catalog
+	object.LineCount, object.LastLine, object.LastTime = sum.Lines, sum.LastLine, sum.LastTime
 }

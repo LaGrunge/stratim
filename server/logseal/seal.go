@@ -48,7 +48,8 @@ type Stream func(ctx context.Context, fn func(*model.LogEntry) error) error
 // Sealed is what Seal wrote.
 type Sealed struct {
 	logchunk.Summary
-	// LastTime is the time of the last line.
+	// First is the number of the first line, and LastTime the time of the last.
+	First    int
 	LastTime int64
 }
 
@@ -76,24 +77,46 @@ func Seal(ctx context.Context, store blob.Store, key string, stream Stream) (Sea
 			return Sealed{}, ErrChanged
 		}
 	}
-	r, err := logchunk.Open(ctx, logchunk.FromBlob(store, key), sum.Size)
+	back, read, err := readObject(ctx, store, key, sum.Size)
 	if err != nil {
-		return Sealed{}, readBack(err)
+		return Sealed{}, err
 	}
-	if !reflect.DeepEqual(r.Summary(), sum) {
+	if !reflect.DeepEqual(back, sum) {
 		return Sealed{}, fmt.Errorf("%w: its summary is another", ErrMismatch)
+	}
+	if read.sum() != wrote.sum() {
+		return Sealed{}, fmt.Errorf("%w: its lines are others", ErrMismatch)
+	}
+	return Sealed{Summary: sum, First: wrote.first, LastTime: wrote.lastTime}, nil
+}
+
+// readObject reads all lines of the object, ErrMismatch if it is not whole.
+func readObject(ctx context.Context, store blob.Store, key string, size int64) (logchunk.Summary, *digest, error) {
+	r, err := logchunk.Open(ctx, logchunk.FromBlob(store, key), size)
+	if err != nil {
+		return logchunk.Summary{}, nil, readBack(err)
 	}
 	read := newDigest()
 	if err := r.Lines(ctx, 0, math.MaxInt, func(entry *model.LogEntry) error {
 		read.add(entry)
 		return nil
 	}); err != nil {
-		return Sealed{}, readBack(err)
+		return logchunk.Summary{}, nil, readBack(err)
 	}
-	if read.sum() != wrote.sum() {
-		return Sealed{}, fmt.Errorf("%w: its lines are others", ErrMismatch)
+	return r.Summary(), read, nil
+}
+
+// read tells what is in an object of which nothing is known.
+func read(ctx context.Context, store blob.Store, key string) (Sealed, error) {
+	info, err := store.Stat(ctx, key)
+	if err != nil {
+		return Sealed{}, err
 	}
-	return Sealed{Summary: sum, LastTime: wrote.lastTime}, nil
+	sum, lines, err := readObject(ctx, store, key, info.Size)
+	if err != nil {
+		return Sealed{}, err
+	}
+	return Sealed{Summary: sum, First: lines.first, LastTime: lines.lastTime}, nil
 }
 
 func readBack(err error) error {
@@ -145,10 +168,11 @@ func write(ctx context.Context, store blob.Store, key string, stream Stream) (lo
 type digest struct {
 	hash     hash.Hash
 	head     []byte
+	first    int
 	lastTime int64
 }
 
-func newDigest() *digest { return &digest{hash: sha256.New()} }
+func newDigest() *digest { return &digest{hash: sha256.New(), first: -1} }
 
 func (d *digest) add(entry *model.LogEntry) {
 	d.head = binary.AppendVarint(d.head[:0], int64(entry.Line))
@@ -157,6 +181,9 @@ func (d *digest) add(entry *model.LogEntry) {
 	d.head = binary.AppendVarint(d.head, int64(len(entry.Data)))
 	d.hash.Write(d.head)
 	d.hash.Write(entry.Data)
+	if d.first < 0 {
+		d.first = entry.Line
+	}
 	d.lastTime = entry.Time
 }
 
