@@ -258,6 +258,8 @@ test('styles that failed in a wide window are asked for again in a narrow one', 
 });
 
 test('the badge of the first cause in the log has a ground: the line does not show through', async ({ page }) => {
+  // a phone has no badge: the line is told by its ground alone
+  await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(PULL + '/p/4518?step=9118048');
   const line = page.locator('.ln.hit');
   await line.locator('.badge').waitFor();

@@ -128,8 +128,9 @@ export function LogView({
   // following: the tail stays in view as lines come
   useLayoutEffect(() => {
     if (follow) hold.current = 'end';
-    else if (hold.current === 'end') hold.current = undefined;
-  }, [follow, lineCount]);
+    // turned off; a step that ended is left at its end, which its last lines come to
+    else if (running && hold.current === 'end') hold.current = undefined;
+  }, [follow, running, lineCount]);
   // the place again, once the real heights are known: before it is painted
   const flowRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -195,10 +196,14 @@ export function LogView({
   useDrag(boxRef, (dx, dy) => {
     if (dy) return moveBy(dy);
     if (wrap) return;
+    // as far as the longest line in view goes; one gone beyond that by its own length stays
     let most = 0;
-    for (const x of boxRef.current!.querySelectorAll('.x'))
-      most = Math.max(most, x.scrollWidth + aside.current - x.clientWidth);
-    goAside(Math.min(most, Math.max(0, aside.current + dx)));
+    const text = document.createRange();
+    for (const x of boxRef.current!.querySelectorAll('.x')) {
+      text.selectNodeContents(x);
+      most = Math.max(most, Math.ceil(text.getBoundingClientRect().width) - x.clientWidth);
+    }
+    goAside(Math.max(0, Math.min(Math.max(most, dx < 0 ? aside.current : 0), aside.current + dx)));
   });
   useEffect(() => goAside(0), [wrap]);
 
@@ -339,6 +344,8 @@ export function LogView({
         ref={mmRef}
         onPointerDown={drag}
         onPointerMove={drag}
+        // a browser gives a tap to what takes one near the finger: without this to the line beside the map
+        onClick={() => {}}
         title="The whole log: causes and where you are"
         data-testid="minimap"
       >
