@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -271,6 +272,19 @@ func TestHistory(t *testing.T) {
 	assert.Equal(t, []int64{1}, f.read[2], "read again, and no other")
 }
 
+// TestClosedOfBot: the list tells whether an author is a bot, whatever the name.
+func TestClosedOfBot(t *testing.T) {
+	fx, f := newClosedFixture(t)
+	f.end(1, fx.at)
+	f.closed[0].Author, f.closed[0].AuthorBot = "Copilot", true
+	fx.read(t)
+	fx.history(t, 0)
+	assert.True(t, fx.pull(t, 1).AuthorBot)
+	people, err := fx.store.PullPeople([]int64{fx.repo.ID}, 0)
+	require.NoError(t, err)
+	assert.Empty(t, people)
+}
+
 // TestHistoryLeavesTheLimits: once 60 % of a limit are left no such call is made
 // that counts for it, while an open one that changed is read; they go on where
 // they were once it is reset. What is all known does not wait for a limit.
@@ -297,6 +311,7 @@ func TestHistoryLeavesTheLimits(t *testing.T) {
 	sync = fx.history(t, historyPause)
 	assert.Len(t, f.read, 2)
 	assert.Equal(t, reset.Unix()+1, sync.DueAt)
+	assert.Equal(t, []float64{1, 0}, []float64{testutil.ToFloat64(fx.Reader.past.WithLabelValues("list", "waiting")), testutil.ToFloat64(fx.Reader.past.WithLabelValues("reviews", "waiting"))})
 
 	f.update(100, fx.at)
 	fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 100})
@@ -439,7 +454,7 @@ func TestHistoryYields(t *testing.T) {
 	f.read = nil
 	f.update(100, fx.at)
 	fx.Hooked(fx.repo, &forge_types.PullRequestHook{Number: 100})
-	fx.history(t, reviewSettle)
+	fx.history(t, reviewSettle+historyPause)
 	assert.Empty(t, f.read, "one waits to be read")
 	f.onRead = func() {
 		f.onRead = nil
