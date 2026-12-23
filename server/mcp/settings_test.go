@@ -26,7 +26,7 @@ import (
 
 func TestSettings(t *testing.T) {
 	h := newHarness(t)
-	h.backend.settings = []model.LevelSettings{{Level: model.SettingsRepo}, {Level: model.SettingsOrg}, {Level: model.SettingsServer}}
+	h.backend.settings = []model.LevelSettings{{Level: model.SettingsRepo}, {Level: model.SettingsOrg}}
 	assert.Equal(t, "lagrunge/stratim · settings\nreview_before_merge: required · the default", h.ok("ci_settings", map[string]any{"repo": "lagrunge/stratim"}))
 
 	h.backend.settings[1].ReviewBeforeMerge = model.ReviewNotRequired

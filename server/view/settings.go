@@ -21,12 +21,11 @@ import (
 // SettingsView are the settings that hold at a level, each with where it comes
 // from.
 type SettingsView struct {
-	// Level is repo, org or server.
+	// Level is repo or org.
 	Level string `json:"level"`
-	// ID is that of the repo or the organization, Name its name: none of the
-	// server.
-	ID       int64          `json:"id,omitempty"`
-	Name     string         `json:"name,omitempty"`
+	// ID is that of the repo or the organization, Name its name.
+	ID       int64          `json:"id"`
+	Name     string         `json:"name"`
 	Settings SettingsValues `json:"settings"`
 } //	@name	SettingsView
 
@@ -43,8 +42,7 @@ type SettingsValues struct {
 type SettingValue struct {
 	// Value is what holds.
 	Value string `json:"value"`
-	// From is the level that sets it: repo, org, server, or default when none
-	// does.
+	// From is the level that sets it: repo, org, or default when none does.
 	From string `json:"from"`
 	// Own is what this level sets itself, absent when it inherits.
 	Own string `json:"own,omitempty"`

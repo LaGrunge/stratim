@@ -1453,22 +1453,6 @@ export interface Paths {
       response: SettingsView;
     };
   };
-  '/v2/settings': {
-    get: {
-      path: never;
-      query: never;
-      header: never;
-      body: never;
-      response: SettingsView;
-    };
-    patch: {
-      path: never;
-      query: never;
-      header: never;
-      body: SettingsPatch;
-      response: SettingsView;
-    };
-  };
   '/v2/stats': {
     get: {
       path: never;

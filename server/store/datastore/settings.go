@@ -25,7 +25,7 @@ import (
 )
 
 // Settings are those the levels of what is asked for store, the nearest first:
-// of a repo its own, those of its organization and those of the server.
+// of a repo its own and those of its organization.
 func (s storage) Settings(of model.SettingsOf) ([]model.LevelSettings, error) {
 	sess := s.engine.NewSession()
 	defer sess.Close()
@@ -46,22 +46,15 @@ func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings,
 		add(model.SettingsRepo, repo.Settings)
 		orgID = repo.OrgID
 	}
-	if of.Level != model.SettingsServer {
-		org := new(model.Org)
-		exist, err := sess.Cols("settings").ID(orgID).Get(org)
-		if err == nil && !exist && of.Level == model.SettingsOrg {
-			err = types.ErrRecordNotExist
-		}
-		if err != nil {
-			return nil, err
-		}
-		add(model.SettingsOrg, org.Settings) // none of a repo without one
+	org := new(model.Org)
+	exist, err := sess.Cols("settings").ID(orgID).Get(org)
+	if err == nil && !exist && of.Level == model.SettingsOrg {
+		err = types.ErrRecordNotExist
 	}
-	config := new(model.ServerConfig)
-	if _, err := sess.ID(model.SettingsKey).Get(config); err != nil {
+	if err != nil {
 		return nil, err
 	}
-	add(model.SettingsServer, config.Value)
+	add(model.SettingsOrg, org.Settings) // none of a repo without one
 	return levels, nil
 }
 
@@ -103,39 +96,28 @@ func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) e
 }
 
 func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch model.SettingsPatch) error {
-	var (
-		table, id, column     = "", "id", "settings"
-		key               any = of.ID
-	)
+	var table string
 	switch of.Level {
 	case model.SettingsRepo:
 		table = "repos"
 	case model.SettingsOrg:
 		table = "orgs"
-	case model.SettingsServer:
-		table, id, column, key = "server_configs", "key", "value", model.SettingsKey
 	default:
 		return fmt.Errorf("no settings are stored of %q", of.Level)
 	}
-	where := func() *xorm.Session {
-		return sess.Table(table).Where(s.engine.Quote(id)+" = ?", key)
-	}
+	row := func() *xorm.Session { return sess.Table(table).Where("id = ?", of.ID) }
 	var stored sql.NullString
-	exist, err := s.forUpdate(where().Cols(column)).Get(&stored)
+	exist, err := s.forUpdate(row().Cols("settings")).Get(&stored)
 	if err != nil {
 		return err
 	}
-	if !exist && of.Level != model.SettingsServer {
+	if !exist {
 		return types.ErrRecordNotExist
 	}
 	next, err := patch.Apply(stored.String)
 	if err != nil || next == stored.String {
 		return err
 	}
-	if !exist {
-		// another may insert it at the same time: then this is tried again
-		return wrapInsert(sess.Insert(&model.ServerConfig{Key: model.SettingsKey, Value: next}))
-	}
-	_, err = where().Update(map[string]any{column: next})
+	_, err = row().Update(map[string]any{"settings": next})
 	return err
 }

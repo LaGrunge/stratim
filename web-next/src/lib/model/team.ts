@@ -111,6 +111,12 @@ const OWN: Record<string, Own> = {
   no_reviewer: ['warn', 'sort', 'Ask a reviewer', 'no reviewer', 'nobody was asked to review it'],
   reviewers_silent: ['warn', 'sort', 'Remind', 'to remind', 'no reviewer has answered'],
 };
+/** Why, of one nobody approved, as its repository asks for no review. */
+const UNREVIEWED: Record<string, string> = {
+  approved_behind: 'no review is required, behind its base',
+  approved_blocked: 'no review is required here, but a rule of its base wants more',
+  approved_merge: 'green, no review is required',
+};
 const NO_RUN: Own = ['warn', 'sort', 'Run CI', 'to run', 'no run on its head commit'];
 const MAIN: Own = ['bad', 'fix', 'Fix the base', 'to fix', 'its base branch is red'];
 
@@ -120,6 +126,10 @@ function ownOf(p: PullView): Own {
   if (group === 'no_ci' || group === 'draft_no_ci') return p.head ? OWN.no_ci! : NO_RUN;
   if (group === 'no_reviewer' && p.reviewers?.some((r) => r.team && r.requested))
     return ['warn', 'sort', 'Ask a reviewer', 'no reviewer', 'only a team was asked to review it'];
+  if (p.unreviewed && Object.hasOwn(UNREVIEWED, group)) {
+    const [tone, slot, verb, words] = OWN[group]!;
+    return [tone, slot, verb, words, UNREVIEWED[group]!];
+  }
   // a group that came after this client: by its own name
   return Object.hasOwn(OWN, group) ? OWN[group]! : ['warn', 'sort', 'Move it', 'to sort out', humanOf(group)];
 }

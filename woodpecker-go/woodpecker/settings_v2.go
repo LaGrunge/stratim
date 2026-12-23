@@ -17,9 +17,8 @@ package woodpecker
 import "fmt"
 
 const (
-	pathRepoSettings   = "%s/api/v2/repos/%d/settings"
-	pathOrgSettings    = "%s/api/v2/orgs/%d/settings"
-	pathServerSettings = "%s/api/v2/settings"
+	pathRepoSettings = "%s/api/v2/repos/%d/settings"
+	pathOrgSettings  = "%s/api/v2/orgs/%d/settings"
 )
 
 // The values of SettingsValues.ReviewBeforeMerge.
@@ -32,15 +31,14 @@ const (
 // SettingsPatch.
 const SettingReviewBeforeMerge = "review_before_merge"
 
-// SettingsView are the settings that hold at a level: of a repo, an organization
-// or the server.
+// SettingsView are the settings that hold at a level: of a repo or an
+// organization.
 type SettingsView struct {
-	// Level is repo, org or server.
+	// Level is repo or org.
 	Level string `json:"level"`
-	// ID is that of the repo or the organization, Name its name: none of the
-	// server.
-	ID       int64          `json:"id,omitempty"`
-	Name     string         `json:"name,omitempty"`
+	// ID is that of the repo or the organization, Name its name.
+	ID       int64          `json:"id"`
+	Name     string         `json:"name"`
 	Settings SettingsValues `json:"settings"`
 }
 
@@ -54,8 +52,7 @@ type SettingsValues struct {
 type SettingValue struct {
 	// Value is what holds.
 	Value string `json:"value"`
-	// From is the level that sets it: repo, org, server, or default when none
-	// does.
+	// From is the level that sets it: repo, org, or default when none does.
 	From string `json:"from"`
 	// Own is what this level sets itself, empty when it inherits.
 	Own string `json:"own,omitempty"`
@@ -89,17 +86,4 @@ func (c *client) OrgSettings(orgID int64) (*SettingsView, error) {
 func (c *client) OrgSettingsPatch(orgID int64, in SettingsPatch) (*SettingsView, error) {
 	out := new(SettingsView)
 	return out, c.patch(fmt.Sprintf(pathOrgSettings, c.addr, orgID), in, out)
-}
-
-// ServerSettings returns the settings of the server.
-func (c *client) ServerSettings() (*SettingsView, error) {
-	out := new(SettingsView)
-	return out, c.get(fmt.Sprintf(pathServerSettings, c.addr), out)
-}
-
-// ServerSettingsPatch changes the settings of the server, and returns those that
-// hold then.
-func (c *client) ServerSettingsPatch(in SettingsPatch) (*SettingsView, error) {
-	out := new(SettingsView)
-	return out, c.patch(fmt.Sprintf(pathServerSettings, c.addr), in, out)
 }

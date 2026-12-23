@@ -6753,7 +6753,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/settings": {
             "get": {
-                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, server, or\ndefault when none sets it) and what the repo sets itself. Whoever may read the repo may read them.",
+                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it) and what the repo sets itself. Whoever may read the repo may read them.",
                 "produces": [
                     "application/json"
                 ],
@@ -6870,100 +6870,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/Error"
-                        }
-                    }
-                }
-            }
-        },
-        "/v2/settings": {
-            "get": {
-                "description": "The settings that hold for the repos that neither set them themselves nor by their organization, as those of\na repo are told. For every user.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Settings"
-                ],
-                "summary": "Settings of the server",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/SettingsView"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/Error"
-                        }
-                    }
-                }
-            },
-            "patch": {
-                "description": "As those of a repo are changed, for all repos that neither set them themselves nor by their organization.\nFor admins of the server, not with a bot token.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Settings"
-                ],
-                "summary": "Change the settings of the server",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "default": "Bearer \u003cpersonal access token\u003e",
-                        "description": "Insert your personal access token",
-                        "name": "Authorization",
-                        "in": "header",
-                        "required": true
-                    },
-                    {
-                        "description": "the settings to change",
-                        "name": "settings",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/SettingsPatch"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/SettingsView"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/Error"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/Error"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -11903,7 +11809,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "from": {
-                    "description": "From is the level that sets it: repo, org, server, or default when none\ndoes.",
+                    "description": "From is the level that sets it: repo, org, or default when none does.",
                     "type": "string"
                 },
                 "own": {
@@ -11943,11 +11849,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "id": {
-                    "description": "ID is that of the repo or the organization, Name its name: none of the\nserver.",
+                    "description": "ID is that of the repo or the organization, Name its name.",
                     "type": "integer"
                 },
                 "level": {
-                    "description": "Level is repo, org or server.",
+                    "description": "Level is repo or org.",
                     "type": "string"
                 },
                 "name": {

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package settings has the commands that show and change the settings of a repo,
-// an organization or the server.
+// Package settings has the commands that show and change the settings of a repo
+// or an organization.
 package settings
 
 import (
@@ -42,7 +42,7 @@ var (
 
 // target is whose settings the commands are of.
 type target struct {
-	// name is what the usage calls its argument, empty when it has none
+	// name is what the usage calls its argument
 	name  string
 	find  func(woodpecker.Client, string) (int64, error)
 	get   func(woodpecker.Client, int64) (*woodpecker.SettingsView, error)
@@ -67,16 +67,6 @@ func OrgCommand() *cli.Command {
 	})
 }
 
-// ServerCommand is the settings command of the server.
-func ServerCommand() *cli.Command {
-	return command("the settings of the server, for the repositories whose organization does not set them either", target{
-		get: func(c woodpecker.Client, _ int64) (*woodpecker.SettingsView, error) { return c.ServerSettings() },
-		patch: func(c woodpecker.Client, _ int64, in woodpecker.SettingsPatch) (*woodpecker.SettingsView, error) {
-			return c.ServerSettingsPatch(in)
-		},
-	})
-}
-
 func command(usage string, t target) *cli.Command {
 	return &cli.Command{
 		Name:  "settings",
@@ -91,7 +81,7 @@ func command(usage string, t target) *cli.Command {
 			{
 				Name:      "set",
 				Usage:     "change settings; the value " + inherit + " has one inherited again",
-				ArgsUsage: strings.TrimSpace(t.name + " <setting>=<value>..."),
+				ArgsUsage: t.name + " <setting>=<value>...",
 				Action:    withClient(t.runSet),
 			},
 		},
@@ -110,9 +100,6 @@ func withClient(run func(io.Writer, woodpecker.Client, []string) error) cli.Acti
 
 // of finds whose settings the arguments are of, and gives the other arguments.
 func (t *target) of(client woodpecker.Client, args []string) (int64, []string, error) {
-	if t.name == "" {
-		return 0, args, nil
-	}
 	if len(args) == 0 || args[0] == "" || strings.Contains(args[0], "=") {
 		return 0, nil, errNoTarget
 	}

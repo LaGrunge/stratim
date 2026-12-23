@@ -45,8 +45,6 @@ func TestSettings(t *testing.T) {
 		func() (*SettingsView, error) { return client.RepoSettingsPatch(7, patch) },
 		func() (*SettingsView, error) { return client.OrgSettings(3) },
 		func() (*SettingsView, error) { return client.OrgSettingsPatch(3, patch) },
-		client.ServerSettings,
-		func() (*SettingsView, error) { return client.ServerSettingsPatch(patch) },
 	} {
 		_, err := call()
 		require.NoError(t, err)
@@ -55,6 +53,5 @@ func TestSettings(t *testing.T) {
 	assert.Equal(t, []string{
 		"GET /api/v2/repos/7/settings ", "PATCH /api/v2/repos/7/settings " + body,
 		"GET /api/v2/orgs/3/settings ", "PATCH /api/v2/orgs/3/settings " + body,
-		"GET /api/v2/settings ", "PATCH /api/v2/settings " + body,
 	}, asked)
 }

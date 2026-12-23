@@ -15,7 +15,7 @@
 package pulls
 
 // A setting that changed what the open pull requests of a repo wait for, or those
-// of all repos of an organization or of the server.
+// of all repos of an organization.
 
 import (
 	"context"
@@ -77,7 +77,7 @@ func (s *Reader) runJudge(ctx context.Context, job jobs.Job) error {
 		return err
 	}
 	for _, repo := range repos {
-		if p.Level == model.SettingsOrg && repo.OrgID != p.ID {
+		if repo.OrgID != p.ID {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

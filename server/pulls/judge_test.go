@@ -186,8 +186,8 @@ func TestJudge(t *testing.T) {
 	assert.Equal(t, []string{"no_reviewer"}, told())
 }
 
-// TestJudgeLevels: a setting of an organization or of the server holds of the
-// repos that do not set it, each judged by a job of its own.
+// TestJudgeLevels: a setting of an organization holds of its repos that do
+// not set it, each judged by a job of its own.
 func TestJudgeLevels(t *testing.T) {
 	fx, _ := newReviewFixture(t)
 	fx.writer.changed = nil
@@ -225,11 +225,15 @@ func TestJudgeLevels(t *testing.T) {
 	assert.Equal(t, 3, fx.judged(t), "the organization, and its active repos")
 	assert.Equal(t, []model.PullGroup{free, asks, "", ""}, groups())
 
-	setReview(t, fx.store, model.SettingsServer, 0, `"not_required"`)
-	setReview(t, fx.store, model.SettingsOrg, org.ID, `"required"`)
-	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsServer}))
-	assert.Equal(t, 5, fx.judged(t), "the server, and the active repos")
-	assert.Equal(t, []model.PullGroup{asks, asks, "", free}, groups())
+	setReview(t, fx.store, model.SettingsOrg, another.ID, `"not_required"`)
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsOrg, ID: another.ID}))
+	assert.Equal(t, 2, fx.judged(t), "the other organization, and its repo")
+	assert.Equal(t, []model.PullGroup{free, asks, "", free}, groups())
+
+	setReview(t, fx.store, model.SettingsOrg, org.ID, "null")
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}))
+	fx.judged(t)
+	assert.Equal(t, []model.PullGroup{asks, asks, "", free}, groups(), "the default")
 
 	// one that was turned off since its job was queued stays as it was
 	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsRepo, ID: off.ID}))

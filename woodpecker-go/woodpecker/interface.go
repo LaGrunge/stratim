@@ -137,12 +137,6 @@ type Client interface {
 	// OrgSettingsPatch changes the settings of an organization, over API v2.
 	OrgSettingsPatch(orgID int64, in SettingsPatch) (*SettingsView, error)
 
-	// ServerSettings returns the settings of the server, from API v2.
-	ServerSettings() (*SettingsView, error)
-
-	// ServerSettingsPatch changes the settings of the server, over API v2.
-	ServerSettingsPatch(in SettingsPatch) (*SettingsView, error)
-
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.
 	PipelineSummary(pipelineID int64) (*PipelineSummary, error)

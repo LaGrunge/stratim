@@ -74,18 +74,17 @@ func TestSettingsRights(t *testing.T) {
 	headers["bot"] = http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
 
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
-	const server = "/api/v2/settings"
 	type codes struct{ get, patch int }
 	for name, want := range map[string]map[string]codes{
-		"nobody":       {repo: {401, 401}, ofOrg: {401, 401}, server: {401, 401}},
-		"stranger":     {repo: {404, 404}, ofOrg: {404, 404}, server: {200, 403}},
-		"reader":       {repo: {200, 403}, ofOrg: {404, 404}, server: {200, 403}},
-		"writer":       {repo: {200, 403}, ofOrg: {404, 404}, server: {200, 403}},
-		"repo admin":   {repo: {200, 200}, ofOrg: {404, 404}, server: {200, 403}},
-		"member":       {repo: {404, 404}, ofOrg: {200, 403}, server: {200, 403}},
-		"org admin":    {repo: {404, 404}, ofOrg: {200, 200}, server: {200, 403}},
-		"server admin": {repo: {200, 200}, ofOrg: {200, 200}, server: {200, 200}},
-		"bot":          {repo: {200, 403}, ofOrg: {403, 403}, server: {403, 403}},
+		"nobody":       {repo: {401, 401}, ofOrg: {401, 401}},
+		"stranger":     {repo: {404, 404}, ofOrg: {404, 404}},
+		"reader":       {repo: {200, 403}, ofOrg: {404, 404}},
+		"writer":       {repo: {200, 403}, ofOrg: {404, 404}},
+		"repo admin":   {repo: {200, 200}, ofOrg: {404, 404}},
+		"member":       {repo: {404, 404}, ofOrg: {200, 403}},
+		"org admin":    {repo: {404, 404}, ofOrg: {200, 200}},
+		"server admin": {repo: {200, 200}, ofOrg: {200, 200}},
+		"bot":          {repo: {200, 403}, ofOrg: {403, 403}},
 	} {
 		for path, want := range want {
 			w := env.do(http.MethodGet, path, headers[name])
@@ -114,7 +113,6 @@ func TestSettingsAPI(t *testing.T) {
 	require.NoError(t, env.store.CreateUser(admin))
 	auth := personalAuth(t, admin)
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
-	const server = "/api/v2/settings"
 	call := func(method, path, body string) view.SettingsView {
 		t.Helper()
 		w := env.doBody(method, path, body, auth)
@@ -129,8 +127,6 @@ func TestSettingsAPI(t *testing.T) {
 	const free, asks = `{"review_before_merge":"not_required"}`, `{"review_before_merge":"required"}`
 
 	assert.Equal(t, view.SettingsView{Level: "repo", ID: env.mine.ID, Name: "owner/mine", Settings: is("required", "default", "")}, call(http.MethodGet, repo, ""))
-	assert.Equal(t, view.SettingsView{Level: "server", Settings: is("not_required", "server", "not_required")}, call(http.MethodPatch, server, free))
-	assert.Equal(t, is("not_required", "server", ""), call(http.MethodGet, repo, "").Settings)
 	assert.Equal(t, view.SettingsView{Level: "org", ID: org.ID, Name: "acme", Settings: is("required", "org", "required")}, call(http.MethodPatch, ofOrg, asks))
 	assert.Equal(t, is("required", "org", ""), call(http.MethodGet, repo, "").Settings)
 	assert.Equal(t, is("not_required", "repo", "not_required"), call(http.MethodPatch, repo, free).Settings)

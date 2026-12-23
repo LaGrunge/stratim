@@ -165,6 +165,17 @@ describe('who has the move and who waits for whom', () => {
     expect(of(t, 'kim').waits[0]!.on?.login).toBe('lea');
   });
 
+  it('one nobody approved, as none has to, is not told as approved', () => {
+    for (const group of ['approved_merge', 'approved_behind', 'approved_blocked']) {
+      const approved = pull('a', group, 'author');
+      const free = { ...approved, unreviewed: true };
+      expect(whyOf(approved)).toMatch(/^approved/);
+      expect(whyOf(free)).toContain('no review is required');
+      expect(whyOf(free)).not.toContain('approved');
+      expect(moveOf(free).verb).toBe(moveOf(approved).verb);
+    }
+  });
+
   it('a head without a run is run, one whose run was stopped is run again', () => {
     expect(moveOf(pull('a', 'no_ci', 'author')).verb).toBe('Run CI');
     expect(moveOf(pull('a', 'draft_no_ci', 'author', { head: {} as never })).verb).toBe('Rerun CI');

@@ -35,15 +35,15 @@ import (
 const maxSettingsBody = 64 << 10
 
 // Who may read settings, and who may change them: of a repo whoever may read it,
-// and its admins; of an organization its members, and its admins; of the server
-// every user, and the admins of the server. A bot token reads those of its repos,
-// and changes none: only the read of a repo's is open to it, see the router.
+// and its admins; of an organization its members, and its admins. A bot token reads
+// those of its repos, and changes none: only the read of a repo's is open to it,
+// see the router.
 
 // RepoSettingsV2 tells the settings of a repo.
 //
 //	@Summary		Settings of a repo
-//	@Description	The settings that hold for a repo, each with its value, the level it comes from (repo, org, server, or
-//	@Description	default when none sets it) and what the repo sets itself. Whoever may read the repo may read them.
+//	@Description	The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default
+//	@Description	when none sets it) and what the repo sets itself. Whoever may read the repo may read them.
 //	@Router			/v2/repos/{repo_id}/settings [get]
 //	@Produce		json
 //	@Success		200	{object}	view.SettingsView
@@ -172,47 +172,6 @@ func PatchOrgSettingsV2(c *gin.Context) {
 	}
 }
 
-// ServerSettingsV2 tells the settings of the server.
-//
-//	@Summary		Settings of the server
-//	@Description	The settings that hold for the repos that neither set them themselves nor by their organization, as those of
-//	@Description	a repo are told. For every user.
-//	@Router			/v2/settings [get]
-//	@Produce		json
-//	@Success		200	{object}	view.SettingsView
-//	@Failure		401	{object}	apiv2.Error
-//	@Tags			Settings
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-func ServerSettingsV2(c *gin.Context) {
-	answerSettings(c, model.SettingsOf{Level: model.SettingsServer}, "")
-}
-
-// PatchServerSettingsV2 changes the settings of the server.
-//
-//	@Summary		Change the settings of the server
-//	@Description	As those of a repo are changed, for all repos that neither set them themselves nor by their organization.
-//	@Description	For admins of the server, not with a bot token.
-//	@Router			/v2/settings [patch]
-//	@Accept			json
-//	@Produce		json
-//	@Success		200	{object}	view.SettingsView
-//	@Failure		400	{object}	apiv2.Error
-//	@Failure		401	{object}	apiv2.Error
-//	@Failure		403	{object}	apiv2.Error
-//	@Tags			Settings
-//	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			settings		body	SettingsPatch	true	"the settings to change"
-func PatchServerSettingsV2(c *gin.Context) {
-	if !session.User(c).Admin {
-		abortV2f(c, view.Forbidden, "only an admin of the server changes its settings")
-		return
-	}
-	of := model.SettingsOf{Level: model.SettingsServer}
-	if patchSettings(c, of, "") {
-		answerSettings(c, of, "")
-	}
-}
-
 // SettingsPatch are the settings to change: one left out stays, null has it
 // inherited again.
 type SettingsPatch struct {
@@ -266,7 +225,7 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) bool {
 		abortV2f(c, view.Invalid, "body: want a JSON object of settings")
 		return false
 	}
-	if err := patch.Validate(of.Level); err != nil {
+	if err := patch.Validate(); err != nil {
 		abortV2f(c, view.Invalid, "%s", err)
 		return false
 	}

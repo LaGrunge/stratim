@@ -60,13 +60,6 @@ func TestGetAndSet(t *testing.T) {
 	require.ErrorContains(t, repo.runSet(&w, client, []string{"o/a", key + "=required", key + "=inherit"}), "twice")
 }
 
-func TestServerTakesNoName(t *testing.T) {
-	command := ServerCommand()
-	require.Len(t, command.Commands, 2)
-	assert.Empty(t, command.Commands[0].ArgsUsage)
-	assert.Equal(t, "<setting>=<value>...", command.Commands[1].ArgsUsage)
-}
-
 func TestFindOrg(t *testing.T) {
 	client := mocks.NewMockClient(t)
 	client.EXPECT().OrgLookup("acme").Return(&woodpecker.Org{ID: 3}, nil).Once()

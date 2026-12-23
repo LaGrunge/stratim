@@ -22,7 +22,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/admin/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/admin/secret"
 	"go.woodpecker-ci.org/woodpecker/v3/cli/admin/user"
-	"go.woodpecker-ci.org/woodpecker/v3/cli/settings"
 )
 
 // Command exports the admin command set.
@@ -34,7 +33,6 @@ var Command = &cli.Command{
 		org.Command,
 		registry.Command,
 		secret.Command,
-		settings.ServerCommand(),
 		user.Command,
 	},
 }

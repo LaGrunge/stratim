@@ -200,7 +200,7 @@ type Store interface {
 	ServerConfigDelete(string) error
 
 	// Settings are those the levels of what is asked for store, the nearest
-	// first: of a repo its own, those of its organization and of the server.
+	// first: of a repo its own and those of its organization.
 	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
 	// SettingsPatch writes the patch, valid, into the settings of one level. Of
 	// two at once one is written after the other: those only one names are as it
