@@ -34,19 +34,19 @@ import (
 const imageDigestTimeout = 5 * time.Second
 
 // imageStore is how the daemon keeps its images, and so what it knows of where
-// one is from.
+// one is from:
+//
+//   - unknown is that of a daemon that is not Docker's, as Podman's: it gives
+//     every image a digest in every repository it is tagged for
+//   - graph is the one of the storage drivers: RepoDigests are those the image
+//     was pulled or pushed by, and the manifest is not kept
+//   - containerd gives an image built or tagged on the machine RepoDigests too:
+//     where one is from is told by its Identity, from API 1.53 on
 type imageStore int
 
 const (
-	// imageStoreUnknown is that of a daemon that is not Docker's, as Podman's:
-	// it gives every image a digest in every repository it is tagged for.
 	imageStoreUnknown imageStore = iota
-	// imageStoreGraph is the one of the storage drivers: RepoDigests are those
-	// the image was pulled or pushed by, and the manifest is not kept.
 	imageStoreGraph
-	// imageStoreContainerd gives an image built or tagged on the machine
-	// RepoDigests too; where one is from is told by its Identity, from API
-	// 1.53 on.
 	imageStoreContainerd
 )
 

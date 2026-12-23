@@ -29,7 +29,6 @@ import (
 	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/client"
 	"github.com/opencontainers/go-digest"
-	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -61,7 +60,12 @@ func (d *imageDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(answer)
+	data, err := json.Marshal(answer)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write(data)
 }
 
 func (d *imageDaemon) backend(t *testing.T, info system.Info) *docker {
@@ -124,27 +128,30 @@ func TestImageDigestOfContainerdStore(t *testing.T) {
 		}
 		return identity
 	}
-	platform := &ocispec.Descriptor{Digest: manifest}
 	for name, c := range map[string]struct {
 		image    string
 		digests  []string
 		identity *image.Identity
-		manifest *ocispec.Descriptor
+		manifest bool
 		want     string
 	}{
-		"pulled":                     {"alpine:3.20", []string{"alpine@" + index.String()}, pulled("docker.io/library/alpine"), platform, manifest.String()},
-		"pulled, the tag moved":      {"alpine:3.20", nil, pulled("docker.io/library/alpine"), platform, manifest.String()},
-		"a registry with a port":     {"localhost:5000/a/b:1", nil, pulled("localhost/a/b"), platform, manifest.String()},
-		"a port and no domain":       {"registry:5000/a:1", nil, pulled("docker.io/registry/a"), platform, manifest.String()},
-		"built":                      {"mine/built:1", []string{"mine/built@" + index.String()}, &image.Identity{Build: []image.BuildIdentity{{Ref: "x"}}}, platform, ""},
-		"loaded":                     {"mine/built:1", []string{"mine/built@" + index.String()}, nil, platform, ""},
-		"tagged for another place":   {"registry.test/alpine:1", []string{"registry.test/alpine@" + index.String()}, pulled("docker.io/library/alpine"), platform, ""},
-		"a daemon without manifests": {"alpine:3.20", []string{"alpine@" + index.String()}, pulled("docker.io/library/alpine"), nil, ""},
+		"pulled":                     {"alpine:3.20", []string{"alpine@" + index.String()}, pulled("docker.io/library/alpine"), true, manifest.String()},
+		"pulled, the tag moved":      {"alpine:3.20", nil, pulled("docker.io/library/alpine"), true, manifest.String()},
+		"a registry with a port":     {"localhost:5000/a/b:1", nil, pulled("localhost/a/b"), true, manifest.String()},
+		"a port and no domain":       {"registry:5000/a:1", nil, pulled("docker.io/registry/a"), true, manifest.String()},
+		"built":                      {"mine/built:1", []string{"mine/built@" + index.String()}, &image.Identity{Build: []image.BuildIdentity{{Ref: "x"}}}, true, ""},
+		"loaded":                     {"mine/built:1", []string{"mine/built@" + index.String()}, nil, true, ""},
+		"tagged for another place":   {"registry.test/alpine:1", []string{"registry.test/alpine@" + index.String()}, pulled("docker.io/library/alpine"), true, ""},
+		"a daemon without manifests": {"alpine:3.20", []string{"alpine@" + index.String()}, pulled("docker.io/library/alpine"), false, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
+			inspect := container.InspectResponse{Image: index.String()}
+			if c.manifest {
+				require.NoError(t, json.Unmarshal([]byte(`{"ImageManifestDescriptor":{"digest":"`+manifest.String()+`"}}`), &inspect))
+			}
 			d := &imageDaemon{
 				version:   dockerVersion,
-				container: container.InspectResponse{Image: index.String(), ImageManifestDescriptor: c.manifest},
+				container: inspect,
 				image:     image.InspectResponse{ID: index.String(), RepoDigests: c.digests, Identity: c.identity, Os: "linux", Architecture: "amd64"},
 			}
 			got := d.backend(t, containerdInfo).ImageDigest(t.Context(), &backend_types.Step{UUID: "u1", Image: c.image}, "task")
@@ -175,8 +182,8 @@ func TestImageDigestNotRead(t *testing.T) {
 
 	assert.Empty(t, daemon().backend(t, graphInfo).ImageDigest(t.Context(), &backend_types.Step{UUID: "gone", Image: "alpine"}, "task"))
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	canceled, cancel := context.WithCancelCause(t.Context())
+	cancel(nil)
 	assert.Empty(t, daemon().backend(t, graphInfo).ImageDigest(canceled, step, "task"))
 }
 
