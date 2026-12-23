@@ -31,6 +31,13 @@ import (
 // most logs, up to some 700 MiB, is within.
 const endRead = 32 << 10
 
+// How much of the chunks is read at once, first and at most, unless one is
+// larger.
+const (
+	firstRead = 256 << 10
+	maxRead   = 4 << 20
+)
+
 // Source reads length bytes of an object from offset on. Reads that give
 // fewer, and no error, tell that the object is cut.
 type Source func(ctx context.Context, offset, length int64) (io.ReadCloser, error)
@@ -62,7 +69,7 @@ func Open(ctx context.Context, source Source, size int64) (*Reader, error) {
 	if size < int64(len(head)+tailSize) {
 		return nil, corrupt("%d bytes", size)
 	}
-	end, err := read(ctx, source, max(0, size-endRead), min(size, endRead))
+	end, err := read(ctx, source, nil, max(0, size-endRead), int(min(size, endRead)))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +83,7 @@ func Open(ctx context.Context, source Source, size int64) (*Reader, error) {
 	if n <= len(end) {
 		return OpenCatalog(source, size, slices.Clone(end[len(end)-n:]))
 	}
-	rest, err := read(ctx, source, size-int64(n), int64(n-len(end)))
+	rest, err := read(ctx, source, nil, size-int64(n), n-len(end))
 	if err != nil {
 		return nil, err
 	}
@@ -98,8 +105,8 @@ func (r *Reader) Summary() Summary { return r.sum }
 
 // Lines calls fn on each line with a number from from on and below to, in
 // their order, and stops at the first error fn returns. It reads the chunks
-// these lines are in, by one read, and has one in memory at a time. The entry
-// and its data are fn's only until it returns.
+// these lines are in, some at a time, and has nothing open while fn runs. The
+// entry and its data are fn's only until it returns.
 func (r *Reader) Lines(ctx context.Context, from, to int, fn func(*model.LogEntry) error) error {
 	i := sort.Search(len(r.chunks), func(i int) bool { return r.chunks[i].last >= from })
 	j := sort.Search(len(r.chunks), func(j int) bool { return r.chunks[j].first >= to })
@@ -149,62 +156,59 @@ func (r *Reader) Text(ctx context.Context, w io.Writer, offset, length int64) er
 }
 
 // each reads the chunks from i on and before j, and calls fn on each with its
-// parts, which are fn's until it returns.
+// parts, which are fn's until it returns. It reads them by a few at a time, more
+// with each read: fn may stop soon, or take long, and the source is not to be
+// kept open for it.
 func (r *Reader) each(ctx context.Context, i, j int, fn func(c *chunk, text, columns []byte) error) error {
-	if i >= j {
-		return nil
-	}
-	start, end := r.chunks[i].offset, r.chunks[j-1].offset+int64(r.chunks[j-1].size())
-	if i == 0 {
-		start = 0
-	}
-	body, err := r.source(ctx, start, end-start)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-
 	var packed, text, columns []byte
-	if i == 0 {
-		if packed, err = fill(body, packed, len(head)); err != nil {
+	for most := firstRead; i < j; most = min(2*most, maxRead) {
+		start, size := r.chunks[i].offset, r.chunks[i].size()
+		end := i + 1
+		for end < j && size+r.chunks[end].size() <= most {
+			size += r.chunks[end].size()
+			end++
+		}
+		if i == 0 {
+			start, size = 0, size+len(head)
+		}
+		var err error
+		if packed, err = read(ctx, r.source, packed, start, size); err != nil {
 			return err
 		}
-		if string(packed) != head {
+		if i == 0 && string(packed[:len(head)]) != head {
 			return corrupt("no head")
 		}
-	}
-	for ; i < j; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		c := &r.chunks[i]
-		if packed, err = fill(body, packed, c.size()); err != nil {
-			return err
-		}
-		if crc32.Checksum(packed, castagnoli) != c.crc {
-			return corrupt("the checksum of chunk %d", i)
-		}
-		if text, err = unpack(packed[:c.textZ], text, c.text); err != nil {
-			return err
-		}
-		if columns, err = unpack(packed[c.textZ:], columns, c.columns); err != nil {
-			return err
-		}
-		if err := fn(c, text, columns); err != nil {
-			return err
+		for ; i < end; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			c := &r.chunks[i]
+			part := packed[c.offset-start:][:c.size()]
+			if crc32.Checksum(part, castagnoli) != c.crc {
+				return corrupt("the checksum of chunk %d", i)
+			}
+			if text, err = unpack(part[:c.textZ], text, c.text); err != nil {
+				return err
+			}
+			if columns, err = unpack(part[c.textZ:], columns, c.columns); err != nil {
+				return err
+			}
+			if err := fn(c, text, columns); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// read reads length bytes of an object from offset on.
-func read(ctx context.Context, source Source, offset, length int64) ([]byte, error) {
-	body, err := source(ctx, offset, length)
+// read reads size bytes of an object from offset on, into buf or a larger one.
+func read(ctx context.Context, source Source, buf []byte, offset int64, size int) ([]byte, error) {
+	body, err := source(ctx, offset, int64(size))
 	if err != nil {
 		return nil, err
 	}
 	defer body.Close()
-	return fill(body, nil, int(length))
+	return fill(body, buf, size)
 }
 
 // fill reads n bytes into buf, or a larger one. That there are fewer is told

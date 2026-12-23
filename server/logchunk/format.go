@@ -32,8 +32,7 @@
 //
 // A chunk has whole lines only: some 256 KiB of text, or one line that is
 // longer. So a reader that has the catalog, from the end of the object or
-// from where it was kept (Summary.Catalog), gets any lines by one read of a
-// range.
+// from where it was kept (Summary.Catalog), gets any lines by reading ranges.
 //
 // Of a line the number, the time, the type and the data are kept, whatever
 // bytes those are. The numbers must grow, but may leave some out.

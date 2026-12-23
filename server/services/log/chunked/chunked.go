@@ -1,0 +1,202 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package chunked reads the logs that are objects of the store of blobs, in
+// the format of logchunk, and all others from the log store it wraps.
+//
+// A log goes on as it began, in the store it wraps, until an object of it is
+// sealed. From then on it is what the object has, and what that store has of
+// lines after the last one of the object. What the store still has of those
+// before does not matter, so they may be deleted at any time.
+package chunked
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
+	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+)
+
+// ErrLost is a log whose object is not where it was written.
+var ErrLost = errors.New("the log is not in the blob store any more")
+
+// Objects tells which logs are objects, as store.LogObjectStore does.
+type Objects interface {
+	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
+	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
+}
+
+type logStore struct {
+	log.Service
+	objects Objects
+	blobs   blob.Store
+}
+
+// New wraps a log store.
+func New(logs log.Service, objects Objects, blobs blob.Store) log.Service {
+	return &logStore{Service: logs, objects: objects, blobs: blobs}
+}
+
+// ReadsWhole is that of the store it wraps.
+func (l *logStore) ReadsWhole() bool { return log.ReadsWhole(l.Service) }
+
+func (l *logStore) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
+	var entries []*model.LogEntry
+	err := l.LogStream(ctx, step, func(entry *model.LogEntry) error {
+		kept := *entry
+		kept.Data = bytes.Clone(entry.Data)
+		entries = append(entries, &kept)
+		return nil
+	})
+	return entries, err
+}
+
+func (l *logStore) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
+	return l.stream(ctx, step, 0, fn, func(from int, fn func(*model.LogEntry) error) error {
+		if from == 0 {
+			return l.Service.LogStream(ctx, step, fn)
+		}
+		return l.Service.LogStreamFrom(ctx, step, from, fn)
+	})
+}
+
+func (l *logStore) LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error {
+	return l.stream(ctx, step, from, fn, func(from int, fn func(*model.LogEntry) error) error {
+		return l.Service.LogStreamFrom(ctx, step, from, fn)
+	})
+}
+
+// stream gives the lines of the object, if there is one, and then what rest
+// has after them. While it reads, an object may be sealed, and the lines it has
+// be deleted where rest reads them, or the object before it be deleted: so in
+// the end it looks whether there is another one, and goes on with that.
+func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
+	rest func(from int, fn func(*model.LogEntry) error) error,
+) error {
+	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
+	if err != nil {
+		return err
+	}
+	from = max(from, 0)
+	count := func(entry *model.LogEntry) error {
+		from = max(from, entry.Line+1)
+		return fn(entry)
+	}
+	for {
+		var lost error
+		if object != nil {
+			err := l.sealed(ctx, step, object, from, count)
+			if err != nil && !errors.Is(err, ErrLost) {
+				return err
+			}
+			if lost = err; lost == nil {
+				from = max(from, object.LastLine+1)
+			}
+		}
+		if lost == nil {
+			if err := rest(from, count); err != nil {
+				return err
+			}
+		}
+		next, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
+		if err != nil {
+			return err
+		}
+		if next == nil || object != nil && next.ID == object.ID {
+			return lost
+		}
+		if lost == nil && next.LastLine < from {
+			return nil
+		}
+		object = next
+	}
+}
+
+// sealed gives the lines of the object from the line from on.
+func (l *logStore) sealed(ctx context.Context, step *model.Step, object *model.LogObject, from int, fn func(*model.LogEntry) error) error {
+	if from > object.LastLine {
+		return nil
+	}
+	fail := func(err error) error {
+		return fmt.Errorf("the log of step %d, attempt %d, in %s: %w", step.ID, max(step.Attempt, 1), object.Key, err)
+	}
+	r, err := logchunk.OpenCatalog(logchunk.FromBlob(l.blobs, object.Key), object.Size, object.Catalog)
+	if err != nil {
+		return fail(err)
+	}
+	var stopped error // by fn: not to be told as of the object
+	err = r.Lines(ctx, from, math.MaxInt, func(entry *model.LogEntry) error {
+		entry.StepID = step.ID
+		if len(entry.Data) == 0 {
+			entry.Data = nil // as it is of a line an agent sends
+		}
+		stopped = fn(entry)
+		return stopped
+	})
+	switch {
+	case err == nil, stopped != nil:
+		return stopped
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, blob.ErrNotFound):
+		return fail(ErrLost)
+	}
+	return fail(err)
+}
+
+// LogLastLine looks at the store it wraps first: what is deleted there by then
+// is in an object already.
+func (l *logStore) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
+	last, err := l.Service.LogLastLine(ctx, step)
+	if err != nil {
+		return 0, err
+	}
+	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
+	if err != nil {
+		return 0, err
+	}
+	if object != nil {
+		last = max(last, object.LastLine)
+	}
+	return last, nil
+}
+
+// LogMeta looks at the store it wraps first, as LogLastLine does. The bytes of
+// an object are those of its text: they are the most that it has.
+func (l *logStore) LogMeta(ctx context.Context, step *model.Step) (log.Meta, error) {
+	meta, err := log.ReadMeta(ctx, l.Service, step)
+	if err != nil {
+		return log.Meta{}, err
+	}
+	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
+	if err != nil || object == nil {
+		return meta, err
+	}
+	if meta.Lines <= object.LastLine+1 {
+		return log.Meta{Lines: object.LastLine + 1, Bytes: object.RawSize, Time: object.LastTime}, nil
+	}
+	meta.Bytes += object.RawSize
+	return meta, nil
+}
+
+// LogDelete deletes both. What fails is tried by who asks for it again.
+func (l *logStore) LogDelete(ctx context.Context, step *model.Step) error {
+	return errors.Join(l.objects.LogObjectsDelete(ctx, step.ID, step.Attempt), l.Service.LogDelete(ctx, step))
+}
