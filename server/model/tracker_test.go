@@ -25,7 +25,7 @@ import (
 )
 
 func inForce(trackers map[string]Tracker) SettingsInForce {
-	return ResolveSettings([]LevelSettings{{SettingsSource: SettingsSource{Level: SettingsRepo}, Settings: Settings{Trackers: trackers}}})
+	return ResolveSettings([]LevelSettings{{SettingsSource: SettingsSource{Level: SettingsRepo}, Trackers: trackers}})
 }
 
 func TestTickets(t *testing.T) {
@@ -181,8 +181,8 @@ func TestTrackersResolve(t *testing.T) {
 	repo, org := SettingsSource{Level: SettingsRepo, ID: 7, Name: "o/a"}, SettingsSource{Level: SettingsOrg, ID: 3, Name: "o"}
 	ours, theirs, off := Tracker{URL: "https://repo/{key}"}, Tracker{URL: "https://org/{key}"}, Tracker{Off: true}
 	got := ResolveSettings([]LevelSettings{
-		{SettingsSource: repo, Settings: Settings{Trackers: map[string]Tracker{"ABC": ours, "DOC": off, "OWN": ours}}},
-		{SettingsSource: org, Settings: Settings{Trackers: map[string]Tracker{"ABC": theirs, "DOC": theirs, "ORG": theirs}}},
+		{SettingsSource: repo, Trackers: map[string]Tracker{"ABC": ours, "DOC": off, "OWN": ours}},
+		{SettingsSource: org, Trackers: map[string]Tracker{"ABC": theirs, "DOC": theirs, "ORG": theirs}},
 	})
 	assert.Equal(t, map[string]SettingInForce[Tracker]{
 		"ABC": {Value: ours, From: repo, Own: &ours, Inherited: theirs},

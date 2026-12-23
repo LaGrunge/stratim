@@ -238,7 +238,8 @@ func TestJudgeTickets(t *testing.T) {
 		return true
 	})
 	assert.Equal(t, []model.Ticket{{Key: "ABC-13", URL: "https://a.b/ABC-13"}}, fx.pull(t, 1).Tickets, "as it is written")
-	_, _, _ = sub.TryNext()
+	_, _, err := sub.TryNext()
+	require.NoError(t, err)
 	tickets, told = set(`null`)
 	assert.Empty(t, tickets)
 	assert.True(t, told)
