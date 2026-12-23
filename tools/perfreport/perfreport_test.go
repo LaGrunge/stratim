@@ -169,11 +169,27 @@ func TestUIAsMain(t *testing.T) {
 	require.NoError(t, err, "main just within the budget, the pull request over it by noise")
 	assert.False(t, m.Significant)
 	assert.True(t, m.Excused())
-	assert.Equal(t, "over budget by noise", verdict(m))
+	assert.Equal(t, "over budget, within noise", verdict(m))
 
-	m, err = run(near, []string{"110", "190", "150", "125", "170"})
-	require.ErrorIs(t, err, errFailed, "noise, but far over the budget")
-	assert.False(t, m.Significant)
+	near = []string{"118", "145", "129", "121", "141"}
+	_, err = run(near, []string{"119", "146", "141", "120", "144"})
+	require.NoError(t, err, "within a tenth of main, 129, and of the budget")
+	for name, c := range map[string]struct{ main, pr []string }{
+		"over a tenth past the budget": {near, []string{"119", "150", "144", "120", "149"}},
+		"far from main":                {[]string{"90", "94", "95", "150", "152"}, []string{"138", "140", "142", "143", "145"}},
+		"too few runs of main to tell": {[]string{"124", "125", "126"}, []string{"133", "134", "135", "136", "137"}},
+	} {
+		m, err = run(c.main, c.pr)
+		require.ErrorIs(t, err, errFailed, name)
+		assert.False(t, m.Significant, name)
+	}
+	night := m
+	night.Base, night.Value, night.Budget = new(float64), 131, 130
+	*night.Base = 129
+	night.Spread, night.BaseSpread = &metric.Spread{N: 5}, &metric.Spread{N: 5}
+	assert.True(t, night.Excused())
+	night.BaseName = "anchor"
+	assert.False(t, night.Excused(), "a night tells small steps from noise")
 
 	m, err = run(slow, []string{"230", "235", "228", "240", "232"})
 	require.ErrorIs(t, err, errFailed, "a third slower than a slow main")

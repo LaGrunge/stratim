@@ -46,14 +46,18 @@ type Metric struct {
 	Spread     *Spread `json:"spread,omitempty"`
 	BaseSpread *Spread `json:"base_spread,omitempty"`
 	// AsMain excuses a measure over its budget whose base is over it too, or
-	// has none, or which is over it by no more than NoiseOverBudget and no
-	// slower than its base but by noise.
+	// has none, or which is over it within the noise: see WithinNoise.
 	AsMain bool `json:"as_main,omitempty"`
 }
 
-// NoiseOverBudget is how far over its budget noise may take a measure whose
-// base stands just within it.
-const NoiseOverBudget = 1.1
+const (
+	// How far over its budget, and over main, noise may take a
+	// measure.
+	noiseRatio = 1.1
+	// How many runs of a side the test of noise needs to tell
+	// anything.
+	noiseRuns = 4
+)
 
 // OverBudget tells whether the measure is over its budget.
 func (m Metric) OverBudget() bool { return m.Budget > 0 && m.Value > m.Budget }
@@ -64,13 +68,19 @@ func (m Metric) Regressed() bool {
 	return m.Base != nil && m.MaxRatio > 0 && *m.Base > 0 && m.Significant && m.Value > *m.Base*m.MaxRatio
 }
 
-// Excused tells whether the measure is over its budget as main is, or as
-// main may be, and AsMain lets it.
+// WithinNoise tells whether the measure is no further over its budget, and
+// over main, than noise takes it. A night's bases do not count: they are what
+// tells many small steps from noise.
+func (m Metric) WithinNoise() bool {
+	return m.Base != nil && (m.BaseName == "" || m.BaseName == "main") && !m.Significant &&
+		m.Spread != nil && m.Spread.N >= noiseRuns && m.BaseSpread != nil && m.BaseSpread.N >= noiseRuns &&
+		m.Value <= m.Budget*noiseRatio && m.Value <= *m.Base*noiseRatio
+}
+
+// Excused tells whether the measure is over its budget as main is, as main
+// may be, or within the noise, and AsMain lets it.
 func (m Metric) Excused() bool {
-	if !m.AsMain || !m.OverBudget() {
-		return false
-	}
-	return m.Base == nil || *m.Base > m.Budget || (!m.Significant && m.Value <= m.Budget*NoiseOverBudget)
+	return m.AsMain && m.OverBudget() && (m.Base == nil || *m.Base > m.Budget || m.WithinNoise())
 }
 
 // Failed tells whether the measure fails the build.
