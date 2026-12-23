@@ -1,0 +1,321 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Team in a narrow window. The person is over both sides of their waits, not between them, and the threads are a list. */
+@layer phone {
+  .team .long .hint {
+    color: var(--run-ink);
+  }
+  .team .xp {
+    width: 44px;
+    height: 44px;
+  }
+  /* a name that needs the line has it */
+  .team .nd {
+    padding-block: 2px;
+  }
+  .team .nd .who {
+    max-width: calc(100% - 38px);
+  }
+  .team .tk {
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+  .team :is(.tk .l, .wt .u) {
+    white-space: normal;
+  }
+  .team .nd:not(.f),
+  .team :is(.tk, .wt) .u,
+  .team .lc .h {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .team .dt footer {
+    min-height: 44px;
+  }
+  .team .dt .lnk::after {
+    inset: -12px -24px -12px -4px;
+  }
+  .team.of .dt {
+    grid-template-columns: minmax(0, 1fr);
+    background: none;
+    border: 0;
+  }
+  .team.of .dt > section + section {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  /* what is to be done and since when, then the pull request under them */
+  .team.of .ln:not(.w) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+  .team.of .ln:not(.w) .m {
+    grid-area: 2 / 1 / auto / 3;
+  }
+
+  @media (width < 1180px) {
+    .team .rw {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+      gap: 0 12px;
+      padding: 8px 4px 10px 14px;
+    }
+    /* the names of the two sides, over all of them */
+    .team .cols {
+      top: 0;
+      padding-block: 0;
+    }
+    .team .cols .lh {
+      text-align: left;
+    }
+    .team .cols .ph {
+      display: none;
+    }
+    .team .cols span:nth-child(3) {
+      grid-column: 2;
+      padding-left: 12px;
+    }
+    .team .pn {
+      grid-area: 1 / 1 / auto / 3;
+      padding: 0;
+      background: none;
+      border: 0;
+      min-height: 44px;
+    }
+    .team .xp {
+      grid-area: 1 / 3;
+    }
+    .team .lf,
+    .team .rt {
+      flex-flow: row wrap;
+      align-self: stretch;
+      place-content: flex-start;
+      align-items: flex-start;
+      gap: 10px 16px;
+      padding-top: 6px;
+    }
+    .team .lf {
+      grid-area: 2 / 1;
+    }
+    .team .rt {
+      grid-area: 2 / 2 / auto / 4;
+      padding-left: 12px;
+      border-left: 1px solid var(--line);
+    }
+    .team :is(.lf, .rt):empty {
+      padding: 0;
+      border-color: transparent;
+    }
+    .team .lf .ow,
+    .team .rt .wt:is(.w3, .w4) {
+      display: flex;
+    }
+    .team .lf .all,
+    .team .rt :is(.from2, .from3) {
+      display: none;
+    }
+    .team .rt .from4 {
+      display: inline;
+    }
+    .team .tk:not(.all) {
+      width: auto;
+      min-width: 0;
+    }
+    .team .wt {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .team .lg {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .team .dt {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .team .dt > section + section {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+
+    /* who can move it, and on a thread under them who waits */
+    .team .wl h2 {
+      padding: 4px 4px 8px;
+    }
+    .team .wl .gr {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+      align-items: start;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .team .wc {
+      --thread: color-mix(in srgb, var(--ink3) 70%, transparent);
+      isolation: isolate;
+      min-width: 0;
+      background: var(--s1);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: var(--card-shadow);
+    }
+    .team .wc .nd {
+      border-color: transparent;
+      background: none;
+      box-shadow: none;
+    }
+    .team .wc .nd.sel {
+      border-color: var(--sel-line);
+      background: var(--sel-bg);
+    }
+    .team .wc > .nd {
+      min-height: 52px;
+      padding-block: 6px;
+    }
+    /* the first thread begins at the picture, which is over it */
+    .team .wc > .nd::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      left: 25px;
+      top: 34px;
+      bottom: -1px;
+      border-left: 2px solid var(--thread);
+    }
+    .team .wc ul {
+      padding: 0 0 6px 26px;
+    }
+    .team .wc li {
+      position: relative;
+      padding-left: 18px;
+      --thread: color-mix(in srgb, var(--ink3) 70%, transparent);
+    }
+    .team .wc:has(li:first-child.long),
+    .team .wc li.long {
+      --thread: var(--gold);
+    }
+    :root:is([data-theme='porcelain'], [data-theme='linen']) .team .wc li.long,
+    :root:is([data-theme='porcelain'], [data-theme='linen']) .team .wc:has(li:first-child.long) {
+      --thread: var(--gold-ink);
+    }
+    .team .wc li::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: -22px;
+      width: 24px;
+      height: 44px;
+      border: solid var(--thread);
+      border-width: 0 0 2px 2px;
+      border-radius: 0 0 0 12px;
+      pointer-events: none;
+    }
+    .team .wc li:first-child::before {
+      top: 0;
+      height: 22px;
+    }
+    .team .wc .f .age {
+      margin-left: 0;
+    }
+    .team .wc .f .w {
+      margin-left: auto;
+      color: var(--ink2);
+    }
+    .team .wc li.q {
+      padding: 10px 18px;
+    }
+    .team .wc li.q::before {
+      display: none;
+    }
+    .team .wl > .gr > .nd .w {
+      margin-left: auto;
+    }
+    .team :is(.wl, .own) .mvs {
+      min-width: 0;
+    }
+  }
+
+  @media (width < 700px) {
+    .team .phd h1 {
+      flex: 1;
+    }
+    .team .sc {
+      padding-top: 4px;
+    }
+    .team .find {
+      width: 100%;
+    }
+    .team .lg {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .team .lc .tt {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+    }
+    .team .ln {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 10px;
+    }
+    .team .ln:not(.w) .m {
+      grid-area: 2 / 1 / auto / 3;
+    }
+    .team .ln .a {
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+    .team .ln .tt {
+      flex: 1 0 100%;
+      order: 9;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+    }
+    .team .ln .s {
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+    .team .ln .s :is(.nmi, .ot) {
+      max-width: 100%;
+    }
+    .team .ln .ot {
+      flex-wrap: wrap;
+    }
+    .team .free {
+      gap: 10px 16px;
+      padding: 12px 14px;
+    }
+    .team .free .q {
+      flex: 1 0 100%;
+    }
+  }
+
+  @media (width < 360px) {
+    /* the names need it more */
+    .team .lc .cn,
+    .team .wl .you {
+      display: none;
+    }
+    .team .nd {
+      gap: 8px;
+      padding: 0 8px;
+    }
+  }
+}

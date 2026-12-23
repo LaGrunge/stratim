@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { MAX_TEXT } from '../../lib/model/pipelines';
 import { Icon } from '../glyphs';
+import './filters.css';
 
 /**
  * The text of a search that lives in the URL: what is typed shows at once,

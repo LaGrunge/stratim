@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-/* A screen of a later step: its title and one calm card. */
+/* An address that leads nowhere: a title and one calm card. */
 @layer components {
-  .soon .soon-card {
+  .lost .lost-card {
     margin-top: 16px;
     display: flex;
     align-items: center;
@@ -28,7 +28,7 @@
     box-shadow: var(--card-shadow);
     max-width: 880px;
   }
-  .soon .soon-ic {
+  .lost .lost-ic {
     width: 44px;
     height: 44px;
     border-radius: 12px;
@@ -38,15 +38,15 @@
     place-items: center;
     flex: none;
   }
-  .soon .soon-t {
+  .lost .lost-t {
     flex: 1;
     min-width: 0;
   }
-  .soon .soon-w {
+  .lost .lost-w {
     font-weight: 600;
     color: var(--ink);
   }
-  .soon .soon-d {
+  .lost .lost-d {
     margin-top: 4px;
     color: var(--ink2);
     font-size: 14px;

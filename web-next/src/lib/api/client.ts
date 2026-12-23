@@ -27,6 +27,7 @@ import type {
   ExplainResult,
   HeadList,
   LogMeta,
+  PeopleList,
   TestHistory,
   TestsPage,
   PullDetail,
@@ -253,6 +254,9 @@ export const api = {
   /** One pull request: its commits, their attempts and the checks of each. */
   pull: (repo: string, number: number, signal?: AbortSignal) =>
     get<PullDetail>(`api/v2/pulls/${repo.split('/').map(encodeURIComponent).join('/')}/${number}`, signal),
+  /** Who took part in the pull requests of the repositories in the last 90 days. */
+  people: (query: { repo?: string[] }, signal?: AbortSignal) =>
+    get<PeopleList>('api/v2/people' + qs({ ...query }), signal),
   /** The default branches and the crons of the repositories, with their last runs. */
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** What the pipelines of the repositories took, by whole days up to yesterday. */
@@ -341,6 +345,7 @@ export const keys = {
   pulls: (query: PullsQuery) => ['pulls', query] as const,
   allPull: ['pull'] as const,
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
+  people: (repo: readonly string[]) => ['people', repo] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
   stats: (query: ReportQuery) => ['stats', query] as const,
@@ -454,6 +459,17 @@ export const q = {
       queryKey: keys.pull(repo, number),
       queryFn: ({ signal }) => api.pull(repo, number, signal),
       staleTime: 60_000,
+    }),
+  /**
+   * Who there is changes in days, and somebody new comes with the pull request
+   * they opened: read again only while the server still reads the history.
+   */
+  people: (repo: readonly string[]) =>
+    queryOptions({
+      queryKey: keys.people(repo),
+      queryFn: ({ signal }) => api.people({ repo: [...repo] }, signal),
+      staleTime: 10 * 60_000,
+      refetchInterval: ({ state }) => (state.data?.errors?.length ? PULLS_MS : false),
     }),
   heads: (repo: readonly string[]) =>
     queryOptions({
