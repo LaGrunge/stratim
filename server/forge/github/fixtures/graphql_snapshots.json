@@ -159,9 +159,37 @@
             {
               "__typename": "ReviewDismissedEvent",
               "createdAt": "2026-12-20T11:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              },
               "previousReviewState": "APPROVED",
               "review": {
-                "id": "R_1"
+                "id": "R_1",
+                "author": {
+                  "__typename": "User",
+                  "login": "cat",
+                  "avatarUrl": "https://avatars.example.com/cat"
+                }
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "createdAt": "2026-12-20T11:10:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
+              }
+            },
+            {
+              "__typename": "ReopenedEvent",
+              "createdAt": "2026-12-20T11:20:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "ann",
+                "avatarUrl": "https://avatars.example.com/ann"
               }
             },
             {

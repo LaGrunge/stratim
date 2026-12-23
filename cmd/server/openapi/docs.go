@@ -5827,6 +5827,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/people": {
+            "get": {
+                "description": "Who worked on a pull request of the repos given, or of the user's repos (20 at most), as its author,\nwas asked for a review or gave one in the last 90 days, by login, each once; no bots and no teams. Not told is how\nmuch or when. A repo whose pull requests were not all read yet is told in errors: history_reading\nwhile those that ended are. With If-None-Match and the ETag of a list that did not change, 304:\nsince alone does not change it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pull requests"
+                ],
+                "summary": "List who takes part in the pull requests",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PeopleList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines": {
             "get": {
                 "description": "The pipelines of a repo, or of several repos merged, newest first, a page at a time: next_cursor\nasks for the next page. The filters select the pipelines of a branch, a commit (a sha or its start),\na pull request (its number), of one of the statuses or events given, of an author (a login), made by\na cron (its name), or the pipeline with a number of the one repo given. Every repo given must be one the user can read, else\n404. The page is as it was after the event event_id: the events after it, from /api/v2/events, bring\nit up to date. With If-None-Match and the ETag of a page that did not change, 304.",
@@ -9816,6 +9873,29 @@ const docTemplate = `{
                 }
             }
         },
+        "PeopleList": {
+            "type": "object",
+            "properties": {
+                "errors": {
+                    "description": "Errors tells of the repos whose people may not all be told yet.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RepoError"
+                    }
+                },
+                "items": {
+                    "description": "Items are by login, each account once however many of the repos it took\npart in.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PersonView"
+                    }
+                },
+                "since": {
+                    "description": "Since is from when on they took part. Alone it does not change an ETag.",
+                    "type": "string"
+                }
+            }
+        },
         "Perm": {
             "type": "object",
             "properties": {
@@ -9836,6 +9916,22 @@ const docTemplate = `{
                 },
                 "updated": {
                     "type": "integer"
+                }
+            }
+        },
+        "PersonView": {
+            "type": "object",
+            "properties": {
+                "avatar": {
+                    "description": "Avatar is the URL of their picture on the forge.",
+                    "type": "string"
+                },
+                "forge_id": {
+                    "description": "ForgeID is the forge it is of: another forge's of the same login is\nsomebody else.",
+                    "type": "integer"
+                },
+                "login": {
+                    "type": "string"
                 }
             }
         },
@@ -10935,7 +11031,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, the forge not\ntelling (of one alone its reviews_stale tells); inactive when the repo is\nnot active: its pull requests are not read.",
+                    "description": "Code is warming while they are read for the first time: ask again in\na moment; forge_unavailable when they were never read, its forge not\nanswering; stale when they, or some of them, were not read for a while:\nthey are listed still, as last read; reviews_stale when only their\nreviews, or whether they merge, are as they were a while ago, the forge not\ntelling (of one alone its reviews_stale tells); inactive when the repo is\nnot active: its pull requests are not read. history_reading, of people\nonly: those that ended are still being read, who took part in no other is\nleft out until then.",
                     "type": "string"
                 },
                 "repo": {

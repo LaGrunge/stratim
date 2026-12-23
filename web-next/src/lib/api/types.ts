@@ -301,6 +301,15 @@ export type PullDetail = Req<Omit<G.PullDetail, 'pull' | 'commits'>, 'rows' | 'e
   commits: PullCommit[];
 };
 
+/** G.PersonView: an account of a forge. */
+export type PersonView = Req<G.PersonView, 'login' | 'forge_id'>;
+
+/** G.PeopleList: GET /api/v2/people */
+export type PeopleList = Req<Omit<G.PeopleList, 'items' | 'errors'>, 'since'> & {
+  items: PersonView[];
+  errors?: Req<G.RepoError, 'repo' | 'code'>[];
+};
+
 /** G.PipelineRef: a pipeline named by a head. */
 export type PipelineRef = Req<G.PipelineRef, 'id' | 'number'>;
 

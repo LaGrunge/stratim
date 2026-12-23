@@ -55,7 +55,7 @@ const (
 	graphAsked   = `requestedReviewer{__typename ... on User{login avatarUrl} ... on Mannequin{login avatarUrl} ... on Bot{login avatarUrl} ... on Team{combinedSlug avatarUrl}}`
 	graphReview  = `pageInfo{hasNextPage endCursor} nodes{id isResolved resolvedBy{login} path line comments(last:50){totalCount nodes{` + graphComment + `}}}`
 	graphComment = `author{` + graphUser + `} publishedAt state url`
-	graphEvents  = `itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT,PULL_REQUEST_REVIEW,REVIEW_DISMISSED_EVENT,ISSUE_COMMENT]`
+	graphEvents  = `itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT,READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT,REVIEW_REQUESTED_EVENT,REVIEW_REQUEST_REMOVED_EVENT,PULL_REQUEST_REVIEW,REVIEW_DISMISSED_EVENT,CLOSED_EVENT,REOPENED_EVENT,ISSUE_COMMENT]`
 	graphEvent   = `pageInfo{hasPreviousPage startCursor} nodes{__typename
  ... on HeadRefForcePushedEvent{createdAt actor{` + graphUser + `}}
  ... on ReadyForReviewEvent{createdAt actor{` + graphUser + `}}
@@ -63,7 +63,9 @@ const (
  ... on ReviewRequestedEvent{createdAt actor{` + graphUser + `} ` + graphAsked + `}
  ... on ReviewRequestRemovedEvent{createdAt actor{` + graphUser + `} ` + graphAsked + `}
  ... on PullRequestReview{id state submittedAt body author{` + graphUser + `} authorAssociation}
- ... on ReviewDismissedEvent{createdAt previousReviewState review{id}}
+ ... on ReviewDismissedEvent{createdAt actor{` + graphUser + `} previousReviewState review{id author{` + graphUser + `}}}
+ ... on ClosedEvent{createdAt actor{` + graphUser + `}}
+ ... on ReopenedEvent{createdAt actor{` + graphUser + `}}
  ... on IssueComment{createdAt body author{` + graphUser + `} authorAssociation}}`
 
 	graphPull = `fragment pull on PullRequest{number title state isDraft url createdAt updatedAt closedAt mergedAt
@@ -183,7 +185,8 @@ type graphTimeline struct {
 		PreviousReviewState string      `json:"previousReviewState"`
 		Body                string      `json:"body"`
 		Review              *struct {
-			ID string `json:"id"`
+			ID     string      `json:"id"`
+			Author *graphActor `json:"author"`
 		} `json:"review"`
 	} `json:"nodes"`
 }
@@ -452,12 +455,11 @@ func (pr *graphPullRequest) snapshot(repo model.ForgeRemoteID) *forge_types.Pull
 				CreatedAt: unixTime(pr.CreatedAt), UpdatedAt: unixTime(pr.UpdatedAt),
 			},
 			State: model.PullState(strings.ToLower(pr.State)), ClosedAt: unixTime(pr.ClosedAt), MergedAt: unixTime(pr.MergedAt),
-			BaseRepoID: repo,
+			BaseRepoID: repo, AuthorBot: author.Bot,
 			// REST has another picture of the author, and an author where an
 			// account was deleted
 			Partial: true,
 		},
-		AuthorBot: author.Bot,
 		PullMerge: pr.merge(),
 		Events:    pr.TimelineItems.events(),
 		Threads:   pr.ReviewThreads.threads(),
@@ -501,6 +503,15 @@ func (t *graphTimeline) events() []forge_types.PullEvent {
 			if e.State == "" {
 				continue // not submitted: only who writes it is to see it
 			}
+		case "ReviewDismissedEvent":
+			e.Kind, e.State = forge_types.PullEventDismissed, reviewStateOf(n.PreviousReviewState)
+			if n.Review != nil {
+				e.Subject.PullUser = n.Review.Author.user()
+			}
+		case "ClosedEvent":
+			e.Kind = forge_types.PullEventClosed
+		case "ReopenedEvent":
+			e.Kind = forge_types.PullEventReopened
 		case "IssueComment":
 			e.Kind = forge_types.PullEventComment
 		default:

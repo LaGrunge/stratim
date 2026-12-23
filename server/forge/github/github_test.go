@@ -123,6 +123,21 @@ func TestGithub(t *testing.T) {
 			assert.Empty(t, prs[1].BaseRepoID)
 		}
 	})
+	t.Run("those that ended, the last updated first", func(t *testing.T) {
+		lister, ok := c.(forge.PullRequestClosedLister)
+		require.True(t, ok)
+		for page, want := range map[int]bool{1: true, 2: false} {
+			prs, more, budget, err := lister.PullRequestClosedPage(ctx, fakeUser, fakeRepo, &model.ListOptions{Page: page, PerPage: 100})
+			require.NoError(t, err)
+			require.Len(t, prs, 2)
+			assert.Equal(t, want, more, page)
+			assert.Equal(t, forge_types.CallBudget{Limit: 5000, Left: 4321, Reset: time.Unix(1796117400, 0)}, forge_types.CallBudget{Limit: budget.Limit, Left: budget.Left, Reset: budget.Reset.Local()})
+			assert.Equal(t, model.PullMerged, prs[0].State)
+			assert.NotZero(t, prs[0].MergedAt)
+			assert.Equal(t, model.PullClosed, prs[1].State)
+			assert.NotZero(t, prs[1].ClosedAt)
+		}
+	})
 	t.Run("a limited token, asked for a repo by id", func(t *testing.T) {
 		_, err := c.Repo(ctx, fakeUser, "429", "", "")
 		assert.ErrorIs(t, err, forge_types.ErrRateLimited)
@@ -139,7 +154,10 @@ func TestGithub(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, want, *got)
 		}
-		_, err := reader.PullRequest(ctx, fakeUser, fakeRepo, 404)
+		machine, err := reader.PullRequest(ctx, fakeUser, fakeRepo, 4)
+		require.NoError(t, err)
+		assert.True(t, machine.AuthorBot, "whatever its name")
+		_, err = reader.PullRequest(ctx, fakeUser, fakeRepo, 404)
 		assert.ErrorIs(t, err, forge_types.ErrPullRequestNotFound)
 		_, err = reader.PullRequest(ctx, fakeUser, fakeRepo, 429)
 		assert.ErrorIs(t, err, forge_types.ErrRateLimited)
