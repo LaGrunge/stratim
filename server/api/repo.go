@@ -640,7 +640,7 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	was := repo.ForgeRemoteID
+	was, wasOrg := repo.ForgeRemoteID, repo.OrgID
 	repo.Update(from)
 
 	// the owner changed, so re-resolve the org of the repo: org-level
@@ -660,6 +660,10 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 	pullsMoved(repo, was)
+	if repo.IsActive && repo.OrgID != wasOrg {
+		// it inherits the settings of another organization now
+		judgePulls(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID})
+	}
 	repo.Perm = from.Perm
 	repo.Perm.Synced = time.Now().Unix()
 	repo.Perm.UserID = user.ID

@@ -188,6 +188,8 @@ type Facts struct {
 	Activity
 	// TeamAsked: a review is asked of a team.
 	TeamAsked bool
+	// ReviewNotRequired: the repo asks for no review before a merge.
+	ReviewNotRequired bool
 
 	// Updated is when anything of it changed on the forge.
 	Updated int64
@@ -222,6 +224,9 @@ type Verdict struct {
 	Tasks []Task
 	// Orphan is why nobody will ever move it, "" when somebody will.
 	Orphan model.PullOrphan
+	// Unreviewed: it is in a group of the approved, and nobody approved it, as
+	// nobody has to.
+	Unreviewed bool
 	// FlipAt is the first second at which the verdict is another though the
 	// facts are the same. 0 is never: who looks for the verdicts to judge
 	// again has to leave those out.
@@ -402,6 +407,7 @@ func decide(f *Facts, now int64) Verdict {
 		// the author may sleep: that takes nothing from the reviewers
 		Tasks: tasksOf(f, awake, now),
 	}
+	v.Unreviewed = hasApprovedGroup(group) && f.unreviewed()
 	switch v.Role {
 	case model.PullRoleAuthor:
 		switch {
@@ -463,7 +469,7 @@ func (f *Facts) wasIn(group model.PullGroup) int64 {
 }
 
 func (v Verdict) equal(o Verdict) bool {
-	return v.Group == o.Group && v.Role == o.Role && v.Since == o.Since && v.Orphan == o.Orphan &&
+	return v.Group == o.Group && v.Role == o.Role && v.Since == o.Since && v.Orphan == o.Orphan && v.Unreviewed == o.Unreviewed &&
 		slices.Equal(v.Movers, o.Movers) && slices.Equal(v.Also, o.Also) && slices.Equal(v.Tasks, o.Tasks)
 }
 
@@ -503,7 +509,7 @@ func awakeGroupOf(f *Facts, now int64) model.PullGroup {
 			return model.PullGroupReviewersSilent
 		}
 		return model.PullGroupAwaitingReview
-	case f.approved():
+	case f.approved(), f.unreviewed():
 		return approvedGroupOf(f)
 	default:
 		return model.PullGroupNoReviewer
@@ -540,6 +546,11 @@ func approvedGroupOf(f *Facts) model.PullGroup {
 	}
 }
 
+// hasApprovedGroup tells whether the group is one of those no review holds.
+func hasApprovedGroup(group model.PullGroup) bool {
+	return group == model.PullGroupApprovedBehind || group == model.PullGroupApprovedMerge || group == model.PullGroupApprovedBlocked
+}
+
 // approves tells whether the approval of a reviewer stands: it outlives a
 // push, unless another was asked for.
 func (f *Facts) approves(r *Reviewer) bool {
@@ -558,6 +569,15 @@ func (f *Facts) approved() bool {
 	return approved
 }
 
+// unreviewed: nobody approves, and nobody has to: the repo asks for no review,
+// and no person does for this one. Who was asked for one, a team too, or who
+// requests changes, is waited for in any repo.
+func (f *Facts) unreviewed() bool {
+	return f.ReviewNotRequired && !f.TeamAsked && !f.approved() && !slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
+		return r.State == model.PullReviewChangesRequested || r.asked(f.LastPush)
+	})
+}
+
 // owes tells whether a reviewer owes a review: one is asked for, or the
 // author answered all they said and they do not approve yet. Not who only
 // commented, and is not asked any more.
@@ -569,11 +589,11 @@ func (f *Facts) owes(r *Reviewer) bool {
 	return r.State != "" && r.State != model.PullReviewApproved && r.UnansweredSince == 0 && !let
 }
 
-// awaited are the reviewers it waits for. Once it is approved and may be
-// merged, those are only the ones asked for a review: who once had a question
+// awaited are the reviewers it waits for. Once it is approved, or need not be,
+// and may be merged, those are only the ones asked for a review: who once had a question
 // and got the answer does not hold it.
 func (f *Facts) awaited() []Reviewer {
-	enough := f.approved() && f.MergeState != model.PullMergeStateBlocked
+	enough := (f.approved() || f.unreviewed()) && f.MergeState != model.PullMergeStateBlocked
 	var awaited []Reviewer
 	for _, r := range f.Reviewers {
 		if r.asked(f.LastPush) || !enough && f.owes(&r) {
@@ -693,7 +713,7 @@ func behind(f *Facts) int64 {
 	if f.BehindSince == 0 {
 		return changed(f)
 	}
-	return max(f.BehindSince, lastApproval(f), f.WithdrawnAt)
+	return max(f.BehindSince, reviewedAt(f), f.WithdrawnAt)
 }
 
 func behindOrApproval(f *Facts) int64 { return max(f.BehindSince, approvedAt(f)) }
@@ -729,10 +749,24 @@ func lastApproval(f *Facts) int64 {
 	return last
 }
 
-// approvedAt is when it was approved and green, and no other review was
-// asked for any more.
+// reviewedAt is since when no review holds it: the last approval, or, where it
+// needs none, since it was ready for one, or the last word of a reviewer: the author
+// had the move from then on, to answer it and to merge.
+func reviewedAt(f *Facts) int64 {
+	if !f.unreviewed() {
+		return lastApproval(f)
+	}
+	at := reviewable(f)
+	for _, r := range f.Reviewers {
+		at = max(at, r.ReviewedAt)
+	}
+	return at
+}
+
+// approvedAt is when it was approved, or needed no approval, and green, and no
+// other review was asked for any more.
 func approvedAt(f *Facts) int64 {
-	approved := lastApproval(f)
+	approved := reviewedAt(f)
 	if approved == 0 {
 		return 0
 	}
@@ -761,7 +795,7 @@ func alsoOf(f *Facts, group model.PullGroup, asleep bool) []model.PullTag {
 	add(model.PullTagBehind, f.MergeState == model.PullMergeStateBehind, model.PullGroupApprovedBehind)
 	add(model.PullTagCIOutdated, f.Stale, model.PullGroupNoCI, model.PullGroupDraftNoCI)
 	add(model.PullTagNoCI, f.NoRun && !f.Stale && f.CI == CIGreen)
-	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM && !f.TeamAsked &&
+	add(model.PullTagNoReviewer, f.Reviews == ReviewsRead && !f.Draft && !f.DNM && !f.TeamAsked && !f.ReviewNotRequired &&
 		!slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool { return r.reviews() }),
 		model.PullGroupNoReviewer)
 	add(model.PullTagBaseGone, f.BaseGone, model.PullGroupRetarget)

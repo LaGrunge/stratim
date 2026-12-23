@@ -424,6 +424,8 @@ What each open pull request waits for is worked out as it, its review or its CI 
 | `awaiting_review`  | for a review                                                                | `reviewer`   |
 | `in_progress`      | for its CI to end, or the forge to tell whether it merges                   | `none`       |
 
+Where [no review is required](#settings), a pull request that lacks one is in the three `approved_…` groups as if it were approved, with `unreviewed` as `true`; `waiting_since` is then since it could be merged, or since the last word of a reviewer if that came later, not since the setting was changed. A review that somebody, or a team, was asked for is waited for all the same, and so is the answer to a reviewer. `approved_merge` is told only when the forge says that it can be merged: when a rule of the branch wants an approval, or one of an owner of the code, the group is `approved_blocked`, with `unreviewed` too. Which rule that is the server does not know.
+
 `also` are the obstacles the group does not tell of: `open_threads`, `conflicts`, `behind`, `ci_outdated` (the last pipeline ran on an older commit), `no_ci` (none ran at all), `no_reviewer`, `base_gone` and `dormant`. `orphan` is why nobody will ever make the move, `movers` then being empty: `no_author` (their account is deleted), `bot_author`, `no_main_owner`, `no_reviewer` or `parked`. More groups, roles, tags and reasons may come: take one you do not know as it is.
 
 A reviewer who owes a review has a `task`: `review`, the first, or `re_review`, another, as the author moved since theirs or asked for one, since `task_since`. It is told also while the move is another's, where a review can be given: in `awaiting_review`, `reviewers_silent`, `awaiting_author`, the three `approved_…`, `in_progress` and `main_red`, and in `dormant` and `dnm` as if it were not that. No review is owed of a draft, nor before the CI is mended, a pipeline is approved, or a conflict is resolved. A team that is asked is nobody's own turn: it is among the `reviewers` with `team`, has no `task`, and a pull request of which only a team is asked is in `no_reviewer`. `reviewers_silent_after_s` of the list is how many seconds a reviewer may be silent before the group is `reviewers_silent`. `unanswered` are those whose question, comment or request for changes the author has yet to answer, `since` the first of these. All of it is absent of a pull request that is not open, and until it is first told, moments after the server starts.
@@ -486,6 +488,35 @@ Of GitHub the server also reads the pull requests that ended in the last 90 days
 ```
 
 Each is told once, by login, however many of the repositories they took part in; an account of another forge with the same login, told by `forge_id`, is somebody else. Bots and teams are left out, and it is not told how much somebody did. The server answers from what it keeps, the forge is not asked. `errors` has the codes of the list of pull requests, and `history_reading` while the pull requests that ended before the server knew the repository, or while it could not read it, are being read with their reviews, or that fails: who took part in none but those is missing until then. GitHub lists them; with the other forges somebody is known once they took part in a pull request the server saw open.
+
+## Settings
+
+`GET /api/v2/repos/{repo_id}/settings` tells the settings that hold for a repository, for whoever may read it:
+
+```json
+{
+  "level": "repo",
+  "id": 7,
+  "name": "acme/engine",
+  "settings": {
+    "review_before_merge": { "value": "not_required", "from": "org" }
+  }
+}
+```
+
+A setting is set by the repository, by its organization or by the server: the nearest that sets it holds. `from` is where the value comes from, `repo`, `org`, `server`, or `default` when none sets it; `own` is what the level asked of sets itself, absent when it inherits. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization, for its members, `GET /api/v2/settings` those of the server, for every user.
+
+| Setting               | Values                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move) |
+
+`PATCH` of the same paths changes them, for admins of the repository, of the organization or of the server, and never with a bot token. The body has the settings to change, `null` has one inherited again, those left out stay:
+
+```json
+{ "review_before_merge": null }
+```
+
+The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for is worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 ## Default branches and crons
 

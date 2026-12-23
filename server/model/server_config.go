@@ -17,7 +17,7 @@ package model
 // ServerConfig represents a key-value pair for storing server configurations.
 type ServerConfig struct {
 	Key   string `json:"key"   xorm:"pk 'key'"`
-	Value string `json:"value" xorm:"value"`
+	Value string `json:"value" xorm:"TEXT 'value'"`
 }
 
 // TableName return database table name for xorm.

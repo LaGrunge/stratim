@@ -48,6 +48,10 @@ type PullTurnView struct {
 	// Orphan is why nobody will ever move it: no_author, bot_author,
 	// no_main_owner, no_reviewer or parked.
 	Orphan string `json:"orphan,omitempty"`
+	// Unreviewed: it is in approved_behind, approved_merge or approved_blocked
+	// though nobody approved it: its repo requires no review, and nobody was
+	// asked for one.
+	Unreviewed bool `json:"unreviewed,omitempty"`
 	// Unanswered are those whose word the author has yet to answer, the one who
 	// waits the longest first: reviewers, and who only has a question.
 	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
@@ -67,7 +71,7 @@ func newPullTurnView(pr *model.Pull) PullTurnView {
 	}
 	v := PullTurnView{
 		Group: string(pr.Group), MoverRole: string(pr.MoverRole), Movers: pr.Movers,
-		WaitingSince: TimeAt(pr.WaitingSince), Orphan: string(pr.Orphan),
+		WaitingSince: TimeAt(pr.WaitingSince), Orphan: string(pr.Orphan), Unreviewed: pr.Unreviewed,
 	}
 	for _, tag := range pr.Also {
 		v.Also = append(v.Also, string(tag))

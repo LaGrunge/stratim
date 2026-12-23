@@ -1,0 +1,259 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pulls
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+// freeFacts are those of a green pull request nobody was asked to review, in a
+// repo that asks for no review.
+func freeFacts() Facts {
+	return Facts{
+		Author: "anna", CI: CIGreen, HeadFinished: now - 3*day, HeadCreated: now - 3*day - 60,
+		Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady, Updated: now - hour, Opened: now - 5*day,
+		Reviews: ReviewsRead, LastPush: now - 4*day, LastAuthor: now - 4*day, ReviewNotRequired: true,
+	}
+}
+
+func TestReviewNotRequired(t *testing.T) {
+	t.Parallel()
+	bert := func(r Reviewer) []Reviewer {
+		r.Login = "bert"
+		return []Reviewer{r}
+	}
+	for name, tt := range map[string]struct {
+		with       func(*Facts)
+		group      model.PullGroup
+		since      int64
+		unreviewed bool
+	}{
+		"nobody asked":     {func(*Facts) {}, model.PullGroupApprovedMerge, now - 3*day, true},
+		"required":         {func(f *Facts) { f.ReviewNotRequired = false }, model.PullGroupNoReviewer, now - 4*day, false},
+		"ready only later": {func(f *Facts) { f.ReadySince = now - 2*day }, model.PullGroupApprovedMerge, now - 2*day, true},
+		"behind its base": {func(f *Facts) {
+			f.MergeState, f.BehindSince = model.PullMergeStateBehind, now-day
+		}, model.PullGroupApprovedBehind, now - day, true},
+		"behind before it was pushed": {func(f *Facts) {
+			f.MergeState, f.BehindSince = model.PullMergeStateBehind, now-9*day
+		}, model.PullGroupApprovedBehind, now - 4*day, true},
+		"the forge wants more":   {func(f *Facts) { f.MergeState = model.PullMergeStateBlocked }, model.PullGroupApprovedBlocked, now - 3*day, true},
+		"not known if it merges": {func(f *Facts) { f.MergeState = model.PullMergeStateUnknown }, model.PullGroupInProgress, now - hour, false},
+		"CI runs":                {func(f *Facts) { f.CI, f.HeadCreated = CIRunning, now-60 }, model.PullGroupInProgress, now - 60, false},
+		"red":                    {func(f *Facts) { f.CI = CIRed }, model.PullGroupReadyRed, now - 3*day, false},
+		"draft":                  {func(f *Facts) { f.Draft = true }, model.PullGroupDraftGreen, now - 3*day, false},
+		"marked":                 {func(f *Facts) { f.DNM = true }, model.PullGroupDNM, now - hour, false},
+		"conflicts": {func(f *Facts) {
+			f.Mergeable, f.ConflictSince = model.PullMergeableNo, now-day
+		}, model.PullGroupConflicts, now - day, false},
+		"no reviews told": {func(f *Facts) { f.Reviews = ReviewsUnsupported }, model.PullGroupCIOnly, now - 3*day, false},
+		"asked": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{Requested: true, RequestedAt: now - day})
+		}, model.PullGroupAwaitingReview, now - day, false},
+		"a team is asked": {func(f *Facts) { f.TeamAsked = true }, model.PullGroupNoReviewer, now - 4*day, false},
+		"approved": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{State: model.PullReviewApproved, StateAt: now - 2*day, ReviewedAt: now - 2*day})
+		}, model.PullGroupApprovedMerge, now - 2*day, false},
+		"changes requested": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{State: model.PullReviewChangesRequested, StateAt: now - day, ReviewedAt: now - day, UnansweredSince: now - day})
+		}, model.PullGroupAwaitingAuthor, now - day, false},
+		"changes requested, and answered": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{State: model.PullReviewChangesRequested, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - day})
+		}, model.PullGroupAwaitingReview, now - day, false},
+		"a comment not answered": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{State: model.PullReviewCommented, StateAt: now - day, ReviewedAt: now - day, UnansweredSince: now - day})
+		}, model.PullGroupAwaitingAuthor, now - day, false},
+		"a comment answered": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{State: model.PullReviewCommented, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - day})
+		}, model.PullGroupApprovedMerge, now - 2*day, true},
+		"no pipeline at all": {func(f *Facts) {
+			f.CI, f.NoRun, f.HeadFinished, f.HeadCreated = CINone, true, now-4*day, 0
+		}, model.PullGroupApprovedMerge, now - 4*day, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := freeFacts()
+			tt.with(&f)
+			v := classifyAt(f, now)
+			assert.Equal(t, tt.group, v.Group)
+			assert.Equal(t, time.Unix(tt.since, 0), time.Unix(v.Since, 0))
+			assert.Equal(t, tt.unreviewed, v.Unreviewed)
+			if tt.unreviewed {
+				assert.Equal(t, []string{"anna"}, v.Movers)
+			}
+			if f.ReviewNotRequired {
+				assert.NotContains(t, v.Also, model.PullTagNoReviewer)
+			}
+		})
+	}
+}
+
+func setReview(t *testing.T, st store.Store, level model.SettingsLevel, id int64, value string) {
+	t.Helper()
+	require.NoError(t, st.SettingsPatch(model.SettingsOf{Level: level, ID: id}, model.SettingsPatch{model.SettingReviewBeforeMerge: []byte(value)}))
+}
+
+// judged runs the jobs that judge until none is left, and tells how many.
+func (fx *fixture) judged(t *testing.T) (ran int) {
+	t.Helper()
+	at := fx.at.UnixMilli()
+	for {
+		claimed, err := fx.store.JobsClaim([]string{JudgeJobKind}, at, at+60_000, 10, false)
+		require.NoError(t, err)
+		if len(claimed) == 0 {
+			return ran
+		}
+		for _, job := range claimed {
+			require.NoError(t, fx.runJudge(t.Context(), jobs.Job{Kind: job.Kind, Key: job.Key, Payload: job.Payload}))
+			_, err := fx.store.JobDone(job)
+			require.NoError(t, err)
+			ran++
+		}
+	}
+}
+
+// TestJudge: a setting changed has the open pull requests of the repo wait for
+// what follows from it, told once, and since when they do, not since the change.
+func TestJudge(t *testing.T) {
+	fx, f := newReviewFixture(t)
+	hub := events.NewHub(events.Options{})
+	fx.writer = NewWriter(fx.store, fx.itsForge, hub, nil)
+	fx.writer.now = fx.now
+	f.told(1, 1000).HeadCommittedAt = fx.at.Unix()
+	fx.read(t)
+	fx.ran(t, model.StatusSuccess)
+	green := fx.at.Unix()
+	fx.after(t, 0)
+	require.Equal(t, model.PullGroupNoReviewer, fx.group(t))
+	sub, _ := hub.Subscribe(events.Filter{}, events.Cursor{})
+	defer sub.Close()
+	told := func() (groups []string) {
+		for {
+			r, ok, err := sub.TryNext()
+			require.NoError(t, err)
+			if !ok {
+				return groups
+			}
+			groups = append(groups, r.Event.Group)
+		}
+	}
+	of := model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID}
+
+	fx.at = fx.at.Add(5 * 24 * time.Hour)
+	setReview(t, fx.store, of.Level, of.ID, `"not_required"`)
+	require.NoError(t, fx.Judge(of))
+	assert.Equal(t, 1, fx.judged(t))
+	row := fx.pull(t, 1)
+	assert.Equal(t, model.PullGroupApprovedMerge, row.Group)
+	assert.True(t, row.Unreviewed)
+	assert.Equal(t, []string{"anna"}, row.Movers)
+	assert.Equal(t, green, row.WaitingSince, "not since it was changed")
+	assert.Equal(t, []string{"approved_merge"}, told())
+
+	require.NoError(t, fx.Judge(of))
+	fx.judged(t)
+	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev)
+	assert.Empty(t, told(), "nothing new")
+
+	setReview(t, fx.store, of.Level, of.ID, "null")
+	require.NoError(t, fx.Judge(of))
+	fx.judged(t)
+	row = fx.pull(t, 1)
+	assert.Equal(t, model.PullGroupNoReviewer, row.Group)
+	assert.False(t, row.Unreviewed)
+	assert.Equal(t, []string{"no_reviewer"}, told())
+}
+
+// TestJudgeLevels: a setting of an organization or of the server holds of the
+// repos that do not set it, each judged by a job of its own.
+func TestJudgeLevels(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	fx.writer.changed = nil
+	org, another := &model.Org{Name: "o", ForgeID: 1}, &model.Org{Name: "p", ForgeID: 1}
+	require.NoError(t, fx.store.OrgCreate(org))
+	require.NoError(t, fx.store.OrgCreate(another))
+	add := func(name string, orgID int64, active bool) *model.Repo {
+		repo := fx.addRepo(t, name, fx.repo.UserID)
+		repo.OrgID, repo.IsActive = orgID, active
+		require.NoError(t, fx.store.UpdateRepo(repo))
+		require.NoError(t, savePull(fx.store, repo, &model.Pull{
+			Number: 1, State: model.PullOpen, Author: "anna", HeadSHA: "h", LastPushAt: fx.at.Unix(), ReviewOf: 1,
+			Mergeable: model.PullMergeableYes, MergeState: model.PullMergeStateReady,
+		}))
+		require.NoError(t, fx.store.CreatePipeline(&model.Pipeline{
+			RepoID: repo.ID, Event: model.EventPull, PullRequest: "1", Commit: "h", Status: model.StatusSuccess, Finished: fx.at.Unix(),
+		}))
+		return repo
+	}
+	inherits, sets := add("inherits", org.ID, true), add("sets", org.ID, true)
+	off, foreign := add("off", org.ID, false), add("foreign", another.ID, true)
+	setReview(t, fx.store, model.SettingsRepo, sets.ID, `"required"`)
+	groups := func() (groups []model.PullGroup) {
+		for _, repo := range []*model.Repo{inherits, sets, off, foreign} {
+			row, err := fx.store.PullFind(repo.ID, 1)
+			require.NoError(t, err)
+			groups = append(groups, row.Group)
+		}
+		return groups
+	}
+	const free, asks = model.PullGroupApprovedMerge, model.PullGroupNoReviewer
+
+	setReview(t, fx.store, model.SettingsOrg, org.ID, `"not_required"`)
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}))
+	assert.Equal(t, 3, fx.judged(t), "the organization, and its active repos")
+	assert.Equal(t, []model.PullGroup{free, asks, "", ""}, groups())
+
+	setReview(t, fx.store, model.SettingsServer, 0, `"not_required"`)
+	setReview(t, fx.store, model.SettingsOrg, org.ID, `"required"`)
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsServer}))
+	assert.Equal(t, 5, fx.judged(t), "the server, and the active repos")
+	assert.Equal(t, []model.PullGroup{asks, asks, "", free}, groups())
+
+	// in another organization it inherits from that; any write tells
+	inherits.OrgID = another.ID
+	require.NoError(t, fx.store.UpdateRepo(inherits))
+	_, err := fx.writer.Apply(inherits, 1, nil, unchanged)
+	require.NoError(t, err)
+	assert.Equal(t, []model.PullGroup{free, asks, "", free}, groups())
+}
+
+// TestJudgeTwice: a change made while the jobs of the one before run has jobs of
+// its own.
+func TestJudgeTwice(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	of := model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID}
+	require.NoError(t, fx.Judge(of))
+	running, err := fx.store.JobsClaim([]string{JudgeJobKind}, fx.at.UnixMilli(), fx.at.UnixMilli()+60_000, 10, false)
+	require.NoError(t, err)
+	require.Len(t, running, 1)
+	require.NoError(t, fx.Judge(of))
+	assert.Equal(t, 1, fx.judged(t))
+}
+
+// TestJudgeGone: of a repo that is deleted there is nothing to judge.
+func TestJudgeGone(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID + 100}))
+	assert.Equal(t, 1, fx.judged(t))
+}

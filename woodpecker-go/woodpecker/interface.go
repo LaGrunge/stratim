@@ -124,6 +124,25 @@ type Client interface {
 	// People lists who takes part in the pull requests of repos, from API v2.
 	People(opt PeopleOptions) (*PeopleList, error)
 
+	// RepoSettings returns the settings that hold for a repo, and where each
+	// comes from, from API v2.
+	RepoSettings(repoID int64) (*SettingsView, error)
+
+	// RepoSettingsPatch changes the settings of a repo, over API v2.
+	RepoSettingsPatch(repoID int64, in SettingsPatch) (*SettingsView, error)
+
+	// OrgSettings returns the settings of an organization, from API v2.
+	OrgSettings(orgID int64) (*SettingsView, error)
+
+	// OrgSettingsPatch changes the settings of an organization, over API v2.
+	OrgSettingsPatch(orgID int64, in SettingsPatch) (*SettingsView, error)
+
+	// ServerSettings returns the settings of the server, from API v2.
+	ServerSettings() (*SettingsView, error)
+
+	// ServerSettingsPatch changes the settings of the server, over API v2.
+	ServerSettingsPatch(in SettingsPatch) (*SettingsView, error)
+
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.
 	PipelineSummary(pipelineID int64) (*PipelineSummary, error)

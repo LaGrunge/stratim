@@ -261,6 +261,14 @@ func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 	return r, err
 }
 
+func (b *mcpBackend) Settings(repo string) (*view.SettingsView, error) {
+	settings, err := b.deps.Views.RepoSettings(b.access, repo)
+	if err == nil {
+		session.SetBotAuditRepo(b.c, settings.ID)
+	}
+	return settings, err
+}
+
 func (b *mcpBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
 	list, err := b.deps.Views.Pulls(b.c, b.access, q)
 	if err == nil && len(q.Repos) == 1 {

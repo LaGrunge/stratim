@@ -777,6 +777,7 @@ export interface PullView {
   threads_open?: number;
   title?: string;
   unanswered?: PullUnanswered[];
+  unreviewed?: boolean;
   updated_at?: string;
   url?: string;
   waiting_since?: string;
@@ -853,6 +854,27 @@ export interface SLOReport {
   objectives?: SLOObjective[];
   status?: string;
   window_s?: number;
+}
+
+export interface SettingValue {
+  from?: string;
+  own?: string;
+  value?: string;
+}
+
+export interface SettingsPatch {
+  review_before_merge?: string | null;
+}
+
+export interface SettingsValues {
+  review_before_merge?: SettingValue;
+}
+
+export interface SettingsView {
+  id?: number;
+  level?: string;
+  name?: string;
+  settings?: SettingsValues;
 }
 
 export interface StatsArch {
@@ -1287,6 +1309,22 @@ export interface Paths {
       response: Meta;
     };
   };
+  '/v2/orgs/{org_id}/settings': {
+    get: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsView;
+    };
+    patch: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: SettingsPatch;
+      response: SettingsView;
+    };
+  };
   '/v2/people': {
     get: {
       path: never;
@@ -1397,6 +1435,38 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoList;
+    };
+  };
+  '/v2/repos/{repo_id}/settings': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsView;
+    };
+    patch: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: SettingsPatch;
+      response: SettingsView;
+    };
+  };
+  '/v2/settings': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsView;
+    };
+    patch: {
+      path: never;
+      query: never;
+      header: never;
+      body: SettingsPatch;
+      response: SettingsView;
     };
   };
   '/v2/stats': {

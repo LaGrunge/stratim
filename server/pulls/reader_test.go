@@ -983,7 +983,7 @@ func TestPartialList(t *testing.T) {
 	fx.read(t)
 	want := *whole
 	want.Title, want.Rev, want.SyncedAt = "renamed", 2, fx.at.Unix()
-	want.PullTurn = turnOf(&want, false, fx.at)
+	want.PullTurn = turnOf(&want, model.Settings{}, false, fx.at)
 	assert.Equal(t, &want, fx.pull(t, 1))
 
 	fx.forge.set()
@@ -1026,7 +1026,7 @@ func TestEveryField(t *testing.T) {
 			OpenSince:    time.Unix(1_800_000_000, 0).Add(syncEveryMax).Unix(),
 			MergeResetAt: []int64{0, fx.at.Unix(), fx.at.Unix()}[i],
 		}
-		want.PullTurn = turnOf(want, false, fx.at)
+		want.PullTurn = turnOf(want, model.Settings{}, false, fx.at)
 		assert.NotEmpty(t, want.Group)
 		assert.Equal(t, want, got)
 	}

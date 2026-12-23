@@ -61,6 +61,8 @@ type fakeBackend struct {
 	// pulls are the open pull requests told, and pullsQuery what was asked last
 	pulls      *view.PullList
 	pullsQuery view.PullQuery
+	// settings are those of the levels of every repo
+	settings []model.LevelSettings
 	// flakedStep is the run of a step a brief tells of
 	flakedStep int64
 	// workflows are the workflows of each pipeline
@@ -247,6 +249,15 @@ func (b *fakeBackend) WaitCommit(ctx context.Context, repo, commit string, until
 func (b *fakeBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
 	b.pullsQuery = q
 	return b.pulls, nil
+}
+
+func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
+	for _, r := range b.repos {
+		if r.FullName == repo {
+			return view.NewSettingsView(r.ID, repo, b.settings), nil
+		}
+	}
+	return nil, view.ErrNotFound
 }
 
 func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {

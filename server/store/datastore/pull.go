@@ -50,20 +50,19 @@ const notListed = "history"
 // use the store. Of a read, unless 0, it is types.ErrPullReadOver once a later
 // one began.
 //
-// Then settle, unless nil, is called on the whole row, its CI too, and with who
-// is to repair the default branch for it to pass, for what follows from it, also
-// when nothing else changed: it tells whether it changed the row, and is held to
-// the same.
+// Then settle, unless nil, is called on the whole row, its CI too, and with what
+// else it is judged by, for what follows from it, also when nothing else changed:
+// it tells whether it changed the row, and is held to the same.
 //
 // It gives the row as it was and as it is; nil when nothing was written, as
 // for a repo that is gone or is of another repo of the forge now.
-func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, string) bool) (was, is *model.Pull, err error) {
+func (s storage) PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error) {
 	return s.pullApply(repo, number, read, change, settle, nil)
 }
 
 // pullApply is PullApply, with after, unless nil, run in the same transaction
 // once the row is written.
-func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, string) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
+func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool, after func(*xorm.Session) error) (was, is *model.Pull, err error) {
 	err = retryWrite(func() error {
 		was, is = nil, nil
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
@@ -97,7 +96,11 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*mo
 				if err != nil {
 					return lockErr(err)
 				}
-				settled = settle(&row, owner)
+				is, err := pullSettings(sess, repo.ID)
+				if err != nil {
+					return lockErr(err)
+				}
+				settled = settle(&row, model.PullAround{MainOwner: owner, Settings: is})
 			}
 			if !changed && !folded && !settled {
 				return nil

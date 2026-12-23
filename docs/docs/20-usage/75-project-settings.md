@@ -35,6 +35,22 @@ To prevent malicious pipelines from extracting secrets or running harmful comman
 
 Also see [security boundaries](./17-security-boundaries.md#approval-of-pipelines).
 
+## Review before merge
+
+Whether a pull request needs a review before it is merged: `required`, the default, or `not_required`. It changes what an open pull request is told to wait for, not what may be merged: that is for the rules of your forge.
+
+With `not_required`, a green pull request nobody was asked to review waits for its author to merge it. One that somebody was asked to review waits for them as usual, and one a reviewer wants changes of waits for its author. When the forge still does not let it be merged, as a rule of the branch wants an approval, it is told as blocked, not as ready to merge.
+
+The setting can be made for a repository, for its organization or for the server, and the nearest one holds. Admins of each may change it, with the [CLI](../40-cli/10-installation.md) or the [API](./95-events-api.md#settings):
+
+```bash
+woodpecker-cli repo settings get acme/engine
+woodpecker-cli repo settings set acme/engine review_before_merge=not_required
+woodpecker-cli repo settings set acme/engine review_before_merge=inherit # as the organization or the server has it
+woodpecker-cli org settings set acme review_before_merge=not_required
+woodpecker-cli admin settings set review_before_merge=not_required
+```
+
 ## Trusted
 
 If you set your project to trusted, a pipeline step and by this the underlying containers gets access to escalated capabilities like mounting volumes.
