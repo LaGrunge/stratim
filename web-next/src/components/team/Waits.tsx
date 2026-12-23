@@ -36,6 +36,7 @@ import {
   useTold,
   type ViewProps,
 } from './parts';
+import './Waits.css';
 
 /** A long time in words, for a screen reader. */
 function told(since: string | undefined, now: number): string {

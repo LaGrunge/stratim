@@ -71,14 +71,6 @@
       animation-duration: 120ms;
       animation-timing-function: ease-out;
     }
-    .team .dock {
-      animation-name: rise;
-      animation-duration: 140ms;
-      animation-timing-function: ease-out;
-    }
-    .team .map path {
-      transition: opacity 120ms ease-out;
-    }
   }
 
   .team .sq {
@@ -420,6 +412,9 @@
   .team .it.open .xp .ic {
     transform: rotate(180deg);
   }
+  .team :is(.it > .rw, .ln, .nd) {
+    scroll-margin: 44px 0 12px;
+  }
   .team .it.sel {
     border-top-color: transparent;
   }
@@ -434,134 +429,6 @@
     border: 1px solid var(--sel-line);
     border-radius: 10px;
     pointer-events: none;
-  }
-
-  /* what a person opens into */
-  .team .dt {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    background: var(--bar);
-    border-top: 1px solid var(--line);
-    border-radius: 0 0 11px 11px;
-  }
-  .team .dt.one {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .team .dt > section {
-    min-width: 0;
-    padding: 14px 16px 8px;
-  }
-  .team .dt > section + section {
-    border-left: 1px solid var(--line);
-  }
-  .team .dt h3 {
-    margin-bottom: 4px;
-    font: 650 13.5px/20px var(--sans);
-  }
-  .team .dt p.q {
-    padding: 8px 0;
-  }
-  .team :is(.it > .rw, .ln, .nd) {
-    scroll-margin: 44px 0 12px;
-  }
-  .team .ln {
-    display: grid;
-    grid-template-columns: 116px minmax(0, 1fr) auto;
-    column-gap: 10px;
-    align-items: start;
-    margin: 0 -8px;
-    padding: 8px 7px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-  }
-  .team .ln.w {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .team .ln:hover {
-    background: color-mix(in srgb, var(--s2) 60%, transparent);
-  }
-  .team .ln.sel {
-    border-color: var(--sel-line);
-    background: var(--sel-bg);
-  }
-  .team .ln .vb {
-    line-height: 20px;
-  }
-  .team .ln .age {
-    margin-top: 1px;
-  }
-  .team .ln .m {
-    min-width: 0;
-  }
-  .team .ln .a {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font: 600 14px/20px var(--sans);
-  }
-  .team .ln:hover .tt {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-  .team .ln .df {
-    flex: none;
-    font: 400 13px/20px var(--sans);
-    color: var(--ink3);
-  }
-  .team .ln .s {
-    display: flex;
-    align-items: center;
-    gap: 6px 10px;
-    margin-top: 3px;
-    min-width: 0;
-    font-size: 13.5px;
-    line-height: 20px;
-    color: var(--ink2);
-  }
-  .team .ln .ot {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: var(--ink3);
-    white-space: nowrap;
-  }
-  /* who is to do what: two of them go under each other sooner than either is cut */
-  .team .ln .s:has(.job) {
-    flex-wrap: wrap;
-  }
-  .team .ln .job {
-    display: flex;
-    gap: 10px;
-    min-width: 0;
-    max-width: 100%;
-  }
-  .team .ln .job .why {
-    flex: none;
-  }
-  .team .ln .cl {
-    flex: 0 1 auto;
-    max-width: 50%;
-    font-weight: 600;
-    color: var(--gold-ink);
-  }
-  .team .ln .nmi {
-    flex: 0 1 auto;
-  }
-  .team .rest {
-    margin: 6px 0 10px;
-    font-size: 13.5px;
-    color: var(--run-ink);
-  }
-  .team .dt footer {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 9px 16px;
-    border-top: 1px solid var(--line);
-    font-size: 13.5px;
-    color: var(--run-ink);
   }
 
   .team .free {
@@ -580,204 +447,6 @@
     gap: 8px;
     max-width: 100%;
     color: var(--ink2);
-  }
-
-  /* the threads: from who waits to who can move it */
-  .team :is(.mh, .map) {
-    display: grid;
-    grid-template-columns: clamp(270px, 27%, 400px) minmax(0, 1fr) clamp(344px, 35%, 500px);
-  }
-  .team .mh {
-    padding: 6px 0 8px;
-  }
-  .team :is(.mh, .own, .wl) h2 {
-    padding: 0 4px;
-    font: 650 15px/20px var(--sans);
-  }
-  .team .mh h2:first-child {
-    text-align: right;
-  }
-  .team .mh h2:last-child {
-    grid-column: 3;
-  }
-  .team :is(.mh, .own, .wl) h2 span {
-    margin-left: 4px;
-    font: 400 13px/20px var(--sans);
-    color: var(--ink3);
-  }
-  /* a card and half the space to the next on each side: 50px (Waits.tsx) */
-  .team .map .c {
-    display: contents;
-  }
-  .team .map .nd {
-    grid-column: 1;
-    margin: 3px 0;
-  }
-  .team .map .r .nd {
-    grid-column: 3;
-  }
-  .team .map .th {
-    grid-area: 1 / 2 / -1;
-    position: relative;
-    min-width: 0;
-  }
-  .team .th > svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
-  .team .map path {
-    fill: none;
-    stroke: color-mix(in srgb, var(--ink3) 60%, transparent);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
-  }
-  .team .map path.long {
-    stroke: var(--gold);
-    stroke-width: 2;
-  }
-  :root:is([data-theme='porcelain'], [data-theme='linen']) .team .map path.long {
-    stroke: var(--gold-ink);
-  }
-  .team .map.hot path {
-    opacity: 0.14;
-  }
-  .team .map.hot path.mine {
-    opacity: 1;
-    stroke-width: 2.5;
-  }
-  .team .map.hot path.mine:not(.long) {
-    stroke: var(--accent);
-  }
-  .team .map .lb {
-    position: absolute;
-    left: 12px;
-    transform: translateY(-50%);
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 22px;
-    padding: 0 6px;
-    background: var(--bg);
-    font-size: 13px;
-    color: var(--ink2);
-    white-space: nowrap;
-    pointer-events: none;
-  }
-  .team .map .lb.e {
-    left: auto;
-    right: 12px;
-  }
-  .team .nd {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 44px;
-    min-width: 0;
-    padding: 0 12px;
-    background: var(--s1);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    box-shadow: var(--card-shadow);
-    text-align: left;
-  }
-  .team button.nd {
-    cursor: pointer;
-  }
-  .team button.nd:hover {
-    border-color: var(--line2);
-  }
-  .team .nd.near {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  }
-  .team .nd.sel {
-    border-color: var(--sel-line);
-    background: var(--sel-bg);
-  }
-  .team .nd .w {
-    flex: none;
-    font-size: 13px;
-    color: var(--ink3);
-    white-space: nowrap;
-  }
-  .team .nd .who {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .team .nd.l .who {
-    margin-left: auto;
-  }
-  .team .mvs {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    min-width: 168px;
-    margin-left: auto;
-  }
-  .team .mv {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 20px;
-    font: 600 13px/18px var(--sans);
-    color: var(--c-ink);
-    white-space: nowrap;
-  }
-  .team .mv:is(.i2, .i3) {
-    font-weight: 400;
-    color: var(--ink2);
-  }
-  .team .mv .age {
-    font-size: 13px;
-    line-height: 16px;
-  }
-  .team .own {
-    margin-top: 20px;
-  }
-  .team .own h2 {
-    padding-bottom: 8px;
-  }
-  .team .own .gr {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
-    gap: 6px 12px;
-  }
-
-  /* a person opens under the map, not in it: no thread moves */
-  .team .dock {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    max-height: 46%;
-    margin: 0 -24px;
-    border-top: 1px solid var(--line2);
-    background: var(--bar);
-  }
-  .team .dock .in {
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  .team .dock .dt {
-    padding: 0 8px;
-    border-radius: 0;
-  }
-  .team .cur {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 24px;
-  }
-  .team .cur .btn {
-    margin-left: auto;
   }
 
   /* as many of those they wait for as there is room for, then how many more */
@@ -839,14 +508,8 @@
     .team .rt {
       gap: 12px;
     }
-    .team .ln {
-      grid-template-columns: 104px minmax(0, 1fr) auto;
-    }
     .team .lc {
       padding: 12px;
-    }
-    .team .mvs {
-      min-width: 150px;
     }
   }
 }

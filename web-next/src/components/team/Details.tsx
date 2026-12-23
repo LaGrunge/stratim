@@ -25,6 +25,7 @@ import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { Age, BOTS, Names, useLate, useTold, type ViewProps } from './parts';
+import './Details.css';
 
 function Line({
   id,
