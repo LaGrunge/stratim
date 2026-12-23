@@ -325,29 +325,24 @@ func TestCronTakenOver(t *testing.T) {
 	r.started(0)
 }
 
-// storeFails has one call of the store fail after it did its work.
+// storeFails is a store that fails once the pipeline is stored.
 type storeFails struct {
 	store.Store
-	on *bool
 }
 
-func (s storeFails) ConfigPersist(c *model.Config) (*model.Config, error) {
-	if *s.on {
-		return nil, errors.New("the database went away")
-	}
-	return s.Store.ConfigPersist(c)
+func (storeFails) ConfigPersist(*model.Config) (*model.Config, error) {
+	return nil, errors.New("the database went away")
 }
 
 // A pipeline stored although its creation failed is the night's: it ends as
 // failed, and there is no second one.
 func TestCronStoredThoughFailed(t *testing.T) {
 	r := startCron(t, "0 3 * * *", "when: {event: cron}")
-	on := true
 	for _, after := range []time.Duration{0, 2 * time.Minute, 10 * time.Minute} {
-		cron_scheduler.RunDue(r.ctx(), storeFails{r.env.Store, &on}, cronNight.Add(after))
+		cron_scheduler.RunDue(r.ctx(), storeFails{r.env.Store}, cronNight.Add(after))
+		r.started(0)
+		assert.Equal(t, model.StatusError, r.runs()[0].Status)
 	}
-	r.started(0)
-	assert.Equal(t, model.StatusError, r.runs()[0].Status)
 }
 
 // A server that ended after it stored the pipeline and before it said so: the
