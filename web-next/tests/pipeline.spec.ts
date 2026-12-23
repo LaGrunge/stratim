@@ -132,6 +132,8 @@ test('Shift-click selects a range of lines; Copy lines and Copy link copy it', a
 test('Brief for an agent copies a Markdown brief, without a request', async ({ page }) => {
   await page.goto(P4518);
   await page.getByTestId('first-cause').locator('.ex .hit').waitFor();
+  // the outputs are read after the rest
+  await page.getByTestId('crash-files').waitFor();
   let requests = 0;
   page.on('request', (r) => r.url().includes('/api/') && requests++);
   await page.getByTestId('brief').click();
