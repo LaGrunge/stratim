@@ -359,6 +359,15 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/meta", read(session.BotAuditStep),
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
+			outputsReader := api.OutputsReader(server.Config.Server.PublicOutputs)
+			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/outputs", read(session.BotAuditPipeline),
+				middleware.Gzip, outputsReader, api.PipelineOutputsV2)
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs", read(session.BotAuditStep),
+				middleware.Gzip, outputsReader, api.StepOutputsV2)
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output", read(session.BotAuditStep),
+				middleware.Gzip, outputsReader, api.StepOutputV2)
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output/files/*path", read(session.BotAuditStep),
+				middleware.LongLived, outputsReader, api.StepOutputFileV2(server.Config.Services.Outputs))
 			// restarts made over API v2 and MCP share their idempotency keys
 			restartKeys := api.NewIdempotencyKeys()
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",

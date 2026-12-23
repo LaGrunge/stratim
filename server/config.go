@@ -101,6 +101,9 @@ var Config = struct {
 		// Pprof serves the profiles of /api/debug/pprof to admins at any
 		// log level, not at debug only.
 		Pprof bool
+		// PublicOutputs has the outputs of the steps of public repos read by
+		// anybody, not only by who is logged in.
+		PublicOutputs bool
 	}
 	Agent struct {
 		DisableUserRegisteredAgentRegistration bool

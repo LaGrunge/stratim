@@ -6085,6 +6085,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/outputs": {
+            "get": {
+                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt. Those of the workflows that a restart of the failed ones took over\nare not among them: they are in the pipeline that reused of the pipeline tells.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the outputs of a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OutputsPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
                 "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409.",
@@ -6904,6 +6962,249 @@ const docTemplate = `{
                     },
                     "504": {
                         "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/steps/{step_id}/outputs": {
+            "get": {
+                "description": "The files the step declares to keep, each output with what became of it. An attempt that waits for\nan agent has none yet: what an earlier one kept is told by its number.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the outputs of a step",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the attempt of the step, the current one by default",
+                        "name": "attempt",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OutputsPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/steps/{step_id}/outputs/{output}": {
+            "get": {
+                "description": "What became of the output, and a page of its files, by path. next, if there is one, is the cursor of\nthe next page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get an output of a step",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the output",
+                        "name": "output",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the attempt of the step, the current one by default",
+                        "name": "attempt",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "next of the page before",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the most files, 100 by default, 1000 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OutputPage"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/steps/{step_id}/outputs/{output}/files/{path}": {
+            "get": {
+                "description": "The bytes of the file, as an attachment: from the server, which answers ranges too, or by a redirect to\na link of the blob store that works for 5 minutes. The answer of an output that expired or is not kept\nis 404 and tells so.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Download a file of an output",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the output",
+                        "name": "output",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the path of the file in the output",
+                        "name": "path",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the attempt of the step, the current one by default",
+                        "name": "attempt",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "Partial Content",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "302": {
+                        "description": "Found"
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable"
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -9384,6 +9685,121 @@ const docTemplate = `{
                 },
                 "member": {
                     "type": "boolean"
+                }
+            }
+        },
+        "OutputFile": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "description": "Mode has its permission bits, in octal.",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "sha256": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "OutputPage": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/OutputFile"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "next": {
+                    "description": "Next is the cursor of the next page; none on the last one.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason tells why it failed.",
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "SHA256 is that of a line \"\u003csha256\u003e \u003csize\u003e \u003cmode in octal\u003e \u003cpath\u003e\" of\neach file, by path: the same files have the same.",
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is pending, until the agent tells of it, kept, empty for one no\nfile was found of, skipped for one not kept of a step that ended so,\nfailed, or expired.",
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "OutputSummary": {
+            "type": "object",
+            "properties": {
+                "attempt": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "file_count": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason tells why it failed.",
+                    "type": "string"
+                },
+                "sha256": {
+                    "description": "SHA256 is that of a line \"\u003csha256\u003e \u003csize\u003e \u003cmode in octal\u003e \u003cpath\u003e\" of\neach file, by path: the same files have the same.",
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is pending, until the agent tells of it, kept, empty for one no\nfile was found of, skipped for one not kept of a step that ended so,\nfailed, or expired.",
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "OutputsPage": {
+            "type": "object",
+            "properties": {
+                "outputs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/OutputSummary"
+                    }
                 }
             }
         },

@@ -1,0 +1,118 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package view
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+)
+
+const (
+	// DefaultOutputFiles are the files of an output given by default,
+	// MaxOutputFiles the most.
+	DefaultOutputFiles = 100
+	MaxOutputFiles     = 1000
+
+	outputExpired = "expired"
+)
+
+// OutputSummary is an output of a step.
+type OutputSummary struct {
+	StepID  int64  `json:"step_id"`
+	Attempt int    `json:"attempt"`
+	Name    string `json:"name"`
+	// State is pending, until the agent tells of it, kept, empty for one no
+	// file was found of, skipped for one not kept of a step that ended so,
+	// failed, or expired.
+	State string `json:"state"`
+	// Reason tells why it failed.
+	Reason string `json:"reason,omitempty"`
+	Count  int    `json:"file_count"`
+	Size   int64  `json:"size"`
+	// SHA256 is that of a line "<sha256> <size> <mode in octal> <path>" of
+	// each file, by path: the same files have the same.
+	SHA256  string `json:"sha256,omitempty"`
+	Created string `json:"created_at"`
+	Expires string `json:"expires_at,omitempty"`
+} //	@name	OutputSummary
+
+// OutputsPage are outputs of steps.
+type OutputsPage struct {
+	Outputs []OutputSummary `json:"outputs"`
+} //	@name	OutputsPage
+
+// OutputFile is a file of an output.
+type OutputFile struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	// Mode has its permission bits, in octal.
+	Mode string `json:"mode"`
+} //	@name	OutputFile
+
+// OutputPage is an output with files of it, by path.
+type OutputPage struct {
+	OutputSummary
+	Files []OutputFile `json:"files"`
+	// Next is the cursor of the next page; none on the last one.
+	Next string `json:"next,omitempty"`
+} //	@name	OutputPage
+
+// OutputOf tells of an output at now.
+func OutputOf(o *model.StepOutput, now time.Time) OutputSummary {
+	s := OutputSummary{
+		StepID: o.StepID, Attempt: o.Attempt, Name: o.Name, State: string(o.State), Reason: o.Reason,
+		Count: o.Files, Size: o.Size, SHA256: o.Digest, Created: TimeAt(o.Created),
+	}
+	if o.State == model.OutputKept {
+		s.Expires = TimeAt(o.Expires)
+		if o.Expires <= now.Unix() {
+			s.State = outputExpired
+		}
+	}
+	return s
+}
+
+// Readable is nil if the files of the output are kept, else what to answer
+// who asks for them.
+func (s OutputSummary) Readable() error {
+	switch s.State {
+	case string(model.OutputKept):
+		return nil
+	case outputExpired:
+		return Errorf(NotFound, "the output expired at %s", s.Expires)
+	case string(model.OutputFailed):
+		return Errorf(NotFound, "the output is not kept: %s", s.Reason)
+	default:
+		return Errorf(NotFound, "the output has no files: it is %s", s.State)
+	}
+}
+
+// OutputPageOf is a page of the output of at most limit files, the files read
+// one more.
+func OutputPageOf(s OutputSummary, files []*model.StoredFile, limit int) *OutputPage {
+	page := &OutputPage{OutputSummary: s, Files: []OutputFile{}}
+	if len(files) > limit {
+		files = files[:limit]
+		page.Next = strconv.FormatInt(files[limit-1].ID, 10)
+	}
+	for _, f := range files {
+		page.Files = append(page.Files, OutputFile{Path: f.Path, Size: f.Size, SHA256: f.SHA256, Mode: fmt.Sprintf("%04o", f.Mode)})
+	}
+	return page
+}

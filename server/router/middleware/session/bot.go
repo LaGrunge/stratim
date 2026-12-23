@@ -266,7 +266,7 @@ func GuardBot(routes *BotRoutes) gin.HandlerFunc {
 }
 
 // recordBotCall writes the audit line of a call made with a bot token,
-// with what the route says it was about when it was answered with 2xx;
+// with what the route says it was about when it was answered with 2xx or 302;
 // token is nil when it is not known, and the call is then only logged.
 func recordBotCall(c *gin.Context, token *model.BotToken, route *BotRoute, reason string) {
 	call := &model.BotTokenCall{
@@ -293,7 +293,7 @@ func recordBotCall(c *gin.Context, token *model.BotToken, route *BotRoute, reaso
 	_store := store.FromContext(c)
 	// what a refused call was about is not told: it could be of a repo the
 	// token may not see
-	if route != nil && call.Status >= http.StatusOK && call.Status < http.StatusMultipleChoices {
+	if route != nil && (call.Status >= http.StatusOK && call.Status < http.StatusMultipleChoices || call.Status == http.StatusFound) {
 		call.RepoID, call.PipelineID = auditTarget(c, _store, route.Audit)
 	}
 	bottoken.Record(_store, call)
