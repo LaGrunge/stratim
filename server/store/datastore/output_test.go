@@ -312,13 +312,14 @@ func TestOutputsOfAnAttemptThatEnded(t *testing.T) {
 func TestAttemptEndsAsItIsPublished(t *testing.T) {
 	servers := attemptServers(t)
 	before := 0
-	for range 40 {
+	for round := range 40 {
 		workflow, step, _ := attemptOutput(t, servers[0])
 		var published, created error
 		atOnce(func() {
 			_, err := servers[0].WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
 			assert.NoError(t, err)
 		}, func() {
+			time.Sleep(time.Duration(round%8) * 300 * time.Microsecond) // the end takes longer
 			published = attemptPublish(t, servers[1], step)
 		}, func() {
 			created = servers[1].BlobsCreate([]*model.Blob{attemptBlob(step, "x", model.BlobPending)}, model.BlobLimit{Files: 9, Size: 90})
