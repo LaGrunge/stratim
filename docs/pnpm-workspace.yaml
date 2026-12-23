@@ -13,8 +13,8 @@ overrides:
   qs: '^6.16.0'
   # CVE-2026-104848, CVE-2026-104849
   tinypool: '^2.1.2'
-  # CVE-2026-104844
-  postcss-selector-parser: '^7.1.6'
+  # CVE-2026-104844, CVE-2026-144684
+  postcss-selector-parser: '^7.1.8'
   # CVE-2026-118764 is fixed only in minimatch 11. Both parents call the module
   # itself as a function, which minimatch 11 no longer exports; the patches in
   # patches/ switch them to its named export. CVE-2026-140008 needs 11.0.7,
@@ -42,6 +42,10 @@ overrides:
   'semver@7': '^7.8.6'
   # CVE-2026-141399, CVE-2026-141400, CVE-2026-141401
   css-what: '^8.1.0'
+  # CVE-2026-145164, CVE-2026-145165, CVE-2026-145167, CVE-2026-145168. domutils
+  # 4 no longer exports isTag and the like of domhandler; the patch in patches/
+  # adds them back for css-select and cheerio-select, and is of this version only.
+  domutils: '4.1.2'
 
   # image-size is archived upstream and its last release (2.0.2) is affected by
   # CVE-2025-71329 and CVE-2025-71330 with no fixed version available.
@@ -51,3 +55,4 @@ overrides:
 patchedDependencies:
   serve-handler@6.1.7: patches/serve-handler@6.1.7.patch
   '@redocly/openapi-core@1.16.0': patches/@redocly__openapi-core@1.16.0.patch
+  domutils@4.1.2: patches/domutils@4.1.2.patch
