@@ -138,10 +138,15 @@ func (s *Reader) refoldAll(ctx context.Context) {
 }
 
 // refold is refoldAll of one repo, in a few reads and one or two for each cron
-// when all rows are right and neither its default branch nor a cron is red. A row that
-// fails does not stop the others.
+// when all rows are right and neither its default branch nor a cron is red. The
+// settings are read first: a write that took older ones is over then, and its
+// row among those read. A row that fails does not stop the others.
 func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 	broken, err := s.judgeMain(repo)
+	if err != nil {
+		return err
+	}
+	settings, err := s.store.PullSettings(repo)
 	if err != nil {
 		return err
 	}
@@ -175,7 +180,8 @@ func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 	left := 0
 	for i := range next {
 		row := &next[i]
-		if !folded[i] && !settle(row, broken.OwnerFor(row, failed[row.HeadPipelineID])) {
+		around := model.PullAround{MainOwner: broken.OwnerFor(row, failed[row.HeadPipelineID]), Settings: settings}
+		if !folded[i] && !settle(row, around) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {

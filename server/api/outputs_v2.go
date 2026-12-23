@@ -47,8 +47,8 @@ func OutputsReader(public bool) gin.HandlerFunc {
 //
 //	@Summary		Get the outputs of a pipeline
 //	@Description	The files its steps declare to keep, each output with what became of it: of every attempt
-//	@Description	of the steps, by step and attempt. Those of the workflows that a restart of the failed ones took over
-//	@Description	are not among them: they are in the pipeline that reused of the pipeline tells.
+//	@Description	of the steps, by step and attempt, in the order of the config. Those of the workflows that a restart of
+//	@Description	the failed ones took over are not among them: taken_over tells the pipelines that have them.
 //	@Router			/v2/pipelines/{pipeline_id}/outputs [get]
 //	@Produce		json
 //	@Success		200	{object}	view.OutputsPage
@@ -65,7 +65,8 @@ func PipelineOutputsV2(c *gin.Context) {
 		abortV2f(c, view.Invalid, "pipeline_id: want a pipeline id")
 		return
 	}
-	if err := readablePipeline(c.Request.Context(), c, id, 0); err != nil {
+	pipeline, err := readablePipeline(c.Request.Context(), c, id, 0)
+	if err != nil {
 		writeV2Error(c, err)
 		return
 	}
@@ -74,7 +75,39 @@ func PipelineOutputsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	writeOutputs(c, rows)
+	takenOver, err := takenOverFiles(store.FromContext(c), pipeline, time.Now())
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	writeOutputs(c, rows, takenOver)
+}
+
+// takenOverFiles counts the files of the workflows the pipeline took over.
+func takenOverFiles(s store.OutputStore, pipeline *model.Pipeline, now time.Time) ([]view.TakenOverFiles, error) {
+	var ids []int64
+	for _, r := range pipeline.ReusedWorkflows {
+		if r.WorkflowID > 0 {
+			ids = append(ids, r.WorkflowID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	counts, err := s.OutputsOfWorkflows(ids, now.Unix())
+	if err != nil {
+		return nil, err
+	}
+	var files []view.TakenOverFiles
+	for _, r := range pipeline.ReusedWorkflows {
+		i := slices.IndexFunc(counts, func(n *model.WorkflowFiles) bool { return n.WorkflowID == r.WorkflowID })
+		if i >= 0 {
+			files = append(files, view.TakenOverFiles{
+				Workflow: r.Name, WorkflowID: r.WorkflowID, PipelineNumber: r.PipelineNumber, Count: counts[i].Files, Size: counts[i].Size,
+			})
+		}
+	}
+	return files, nil
 }
 
 // StepOutputsV2 tells the outputs of a step.
@@ -99,7 +132,7 @@ func StepOutputsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	writeOutputs(c, ofAttempt(rows, attempt))
+	writeOutputs(c, ofAttempt(rows, attempt), nil)
 }
 
 // StepOutputV2 tells of an output of a step and its files.
@@ -161,7 +194,7 @@ func StepOutputV2(c *gin.Context) {
 //	@Summary		Download a file of an output
 //	@Description	The bytes of the file, as an attachment: from the server, which answers ranges too, or by a redirect to
 //	@Description	a link of the blob store that works for 5 minutes. The answer of an output that expired or is not kept
-//	@Description	is 404 and tells so.
+//	@Description	is 404 and tells so. A browser, which accepts text/html, gets a page to log in from instead of a 401.
 //	@Router			/v2/steps/{step_id}/outputs/{output}/files/{path} [get]
 //	@Produce		octet-stream
 //	@Success		200	{file}	binary
@@ -266,9 +299,9 @@ func wildcardOf(c *gin.Context) (string, error) {
 	return url.PathUnescape(rest)
 }
 
-func writeOutputs(c *gin.Context, rows []*model.StepOutput) {
+func writeOutputs(c *gin.Context, rows []*model.StepOutput, takenOver []view.TakenOverFiles) {
 	now := time.Now()
-	page := view.OutputsPage{Outputs: []view.OutputSummary{}}
+	page := view.OutputsPage{Outputs: []view.OutputSummary{}, TakenOver: takenOver}
 	for _, o := range rows {
 		page.Outputs = append(page.Outputs, view.OutputOf(o, now))
 	}

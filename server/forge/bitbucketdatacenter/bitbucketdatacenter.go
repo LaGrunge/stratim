@@ -418,7 +418,8 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 }
 
 // branchSearchError is err of a branch search: a 404 tells the project or
-// repository is not found, a 429 that the forge limits the calls.
+// repository is not found, a 429 that the forge limits the calls, a 401 or 403
+// that it refused the token.
 func branchSearchError(err error) error {
 	bbErr, ok := errors.AsType[*bitbucket.ErrorResponse](err)
 	if !ok || bbErr.Response == nil {
@@ -430,7 +431,7 @@ func branchSearchError(err error) error {
 	case http.StatusTooManyRequests:
 		return &forge_types.RateLimitError{Reset: common.RateLimitReset(bbErr.Header, time.Now()), Err: err}
 	}
-	return err
+	return common.TokenRefused(bbErr.StatusCode, err)
 }
 
 func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {

@@ -656,7 +656,7 @@ func TestPullApplyHeadAtOnce(t *testing.T) {
 func TestPullApplySettle(t *testing.T) {
 	store, repo := newPullStore(t)
 	var saw []model.StatusValue
-	settle := func(row *model.Pull, _ string) bool {
+	settle := func(row *model.Pull, _ model.PullAround) bool {
 		saw = append(saw, row.HeadStatus)
 		draft := row.HeadStatus == model.StatusFailure
 		changed := row.Draft != draft
@@ -685,7 +685,7 @@ func TestPullApplySettle(t *testing.T) {
 	assert.False(t, is.Draft)
 	assert.Equal(t, []model.StatusValue{model.StatusFailure, model.StatusFailure, model.StatusSuccess}, saw)
 
-	_, is, err = store.PullApply(repo, 7, 0, same, func(row *model.Pull, _ string) bool {
+	_, is, err = store.PullApply(repo, 7, 0, same, func(row *model.Pull, _ model.PullAround) bool {
 		row.Draft = true
 		return true
 	})

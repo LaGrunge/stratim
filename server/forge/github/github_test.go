@@ -814,6 +814,26 @@ func TestOrgMembership(t *testing.T) {
 	assert.Equal(t, &model.OrgPerm{Member: false, Admin: false}, perm)
 }
 
+// TestOrgMembershipOfOthers: who is no member may do nothing there, which is no
+// error; what else GitHub answers is one.
+func TestOrgMembershipOfOthers(t *testing.T) {
+	status := http.StatusNotFound
+	ctx := mockedContext(t, t.Context(), github_mock.WithRequestMatchHandler(
+		github_mock.GetOrgsMembershipsByOrgByUsername,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }),
+	))
+	c := &client{API: defaultAPI, url: defaultURL}
+	user := &model.User{Login: "octocat", AccessToken: "token"}
+
+	perm, err := c.OrgMembership(ctx, user, "org")
+	require.NoError(t, err)
+	assert.Equal(t, new(model.OrgPerm), perm)
+
+	status = http.StatusInternalServerError
+	_, err = c.OrgMembership(ctx, user, "org")
+	assert.Error(t, err)
+}
+
 func TestOrg(t *testing.T) {
 	ctx := mockedContext(
 		t, t.Context(),
@@ -877,6 +897,14 @@ func TestBranchHead(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
 				_, _ = w.Write([]byte(`{"message":"secondary rate limit"}`))
+			case "/repos/MariaDB/server/branches/refused":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"message":"Bad credentials"}`))
+			case "/repos/MariaDB/server/branches/forbidden":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"You have exceeded a secondary rate limit"}`))
 			case "/repos/MariaDB/server/branches/bare":
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
@@ -898,6 +926,13 @@ func TestBranchHead(t *testing.T) {
 
 	_, err = c.BranchHead(ctx, u, r, "nope")
 	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "a checkout takes the next branch of its rule")
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused)
+
+	_, err = c.BranchHead(ctx, u, r, "refused")
+	assert.ErrorIs(t, err, forge_types.ErrTokenRefused)
+	_, err = c.BranchHead(ctx, u, r, "forbidden")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused, "it may be a limit")
 
 	_, err = c.BranchHead(ctx, u, r, "limited")
 	assert.ErrorIs(t, err, forge_types.ErrRateLimited)

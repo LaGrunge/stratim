@@ -2850,6 +2850,136 @@ func (_c *MockClient_OrgSecretUpdate_Call) RunAndReturn(run func(orgID int64, se
 	return _c
 }
 
+// OrgSettings provides a mock function for the type MockClient
+func (_mock *MockClient) OrgSettings(orgID int64) (*woodpecker.SettingsView, error) {
+	ret := _mock.Called(orgID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgSettings")
+	}
+
+	var r0 *woodpecker.SettingsView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.SettingsView, error)); ok {
+		return returnFunc(orgID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.SettingsView); ok {
+		r0 = returnFunc(orgID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.SettingsView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(orgID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_OrgSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgSettings'
+type MockClient_OrgSettings_Call struct {
+	*mock.Call
+}
+
+// OrgSettings is a helper method to define mock.On call
+//   - orgID int64
+func (_e *MockClient_Expecter) OrgSettings(orgID any) *MockClient_OrgSettings_Call {
+	return &MockClient_OrgSettings_Call{Call: _e.mock.On("OrgSettings", orgID)}
+}
+
+func (_c *MockClient_OrgSettings_Call) Run(run func(orgID int64)) *MockClient_OrgSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_OrgSettings_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_OrgSettings_Call {
+	_c.Call.Return(settingsView, err)
+	return _c
+}
+
+func (_c *MockClient_OrgSettings_Call) RunAndReturn(run func(orgID int64) (*woodpecker.SettingsView, error)) *MockClient_OrgSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// OrgSettingsPatch provides a mock function for the type MockClient
+func (_mock *MockClient) OrgSettingsPatch(orgID int64, in woodpecker.SettingsPatch) (*woodpecker.SettingsView, error) {
+	ret := _mock.Called(orgID, in)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgSettingsPatch")
+	}
+
+	var r0 *woodpecker.SettingsView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsPatch) (*woodpecker.SettingsView, error)); ok {
+		return returnFunc(orgID, in)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsPatch) *woodpecker.SettingsView); ok {
+		r0 = returnFunc(orgID, in)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.SettingsView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.SettingsPatch) error); ok {
+		r1 = returnFunc(orgID, in)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_OrgSettingsPatch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgSettingsPatch'
+type MockClient_OrgSettingsPatch_Call struct {
+	*mock.Call
+}
+
+// OrgSettingsPatch is a helper method to define mock.On call
+//   - orgID int64
+//   - in woodpecker.SettingsPatch
+func (_e *MockClient_Expecter) OrgSettingsPatch(orgID any, in any) *MockClient_OrgSettingsPatch_Call {
+	return &MockClient_OrgSettingsPatch_Call{Call: _e.mock.On("OrgSettingsPatch", orgID, in)}
+}
+
+func (_c *MockClient_OrgSettingsPatch_Call) Run(run func(orgID int64, in woodpecker.SettingsPatch)) *MockClient_OrgSettingsPatch_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 woodpecker.SettingsPatch
+		if args[1] != nil {
+			arg1 = args[1].(woodpecker.SettingsPatch)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_OrgSettingsPatch_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_OrgSettingsPatch_Call {
+	_c.Call.Return(settingsView, err)
+	return _c
+}
+
+func (_c *MockClient_OrgSettingsPatch_Call) RunAndReturn(run func(orgID int64, in woodpecker.SettingsPatch) (*woodpecker.SettingsView, error)) *MockClient_OrgSettingsPatch_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // People provides a mock function for the type MockClient
 func (_mock *MockClient) People(opt woodpecker.PeopleOptions) (*woodpecker.PeopleList, error) {
 	ret := _mock.Called(opt)
@@ -5285,6 +5415,136 @@ func (_c *MockClient_RepoRepair_Call) Return(err error) *MockClient_RepoRepair_C
 }
 
 func (_c *MockClient_RepoRepair_Call) RunAndReturn(run func(repoID int64) error) *MockClient_RepoRepair_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RepoSettings provides a mock function for the type MockClient
+func (_mock *MockClient) RepoSettings(repoID int64) (*woodpecker.SettingsView, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoSettings")
+	}
+
+	var r0 *woodpecker.SettingsView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.SettingsView, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.SettingsView); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.SettingsView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_RepoSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoSettings'
+type MockClient_RepoSettings_Call struct {
+	*mock.Call
+}
+
+// RepoSettings is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockClient_Expecter) RepoSettings(repoID any) *MockClient_RepoSettings_Call {
+	return &MockClient_RepoSettings_Call{Call: _e.mock.On("RepoSettings", repoID)}
+}
+
+func (_c *MockClient_RepoSettings_Call) Run(run func(repoID int64)) *MockClient_RepoSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RepoSettings_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_RepoSettings_Call {
+	_c.Call.Return(settingsView, err)
+	return _c
+}
+
+func (_c *MockClient_RepoSettings_Call) RunAndReturn(run func(repoID int64) (*woodpecker.SettingsView, error)) *MockClient_RepoSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RepoSettingsPatch provides a mock function for the type MockClient
+func (_mock *MockClient) RepoSettingsPatch(repoID int64, in woodpecker.SettingsPatch) (*woodpecker.SettingsView, error) {
+	ret := _mock.Called(repoID, in)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoSettingsPatch")
+	}
+
+	var r0 *woodpecker.SettingsView
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsPatch) (*woodpecker.SettingsView, error)); ok {
+		return returnFunc(repoID, in)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsPatch) *woodpecker.SettingsView); ok {
+		r0 = returnFunc(repoID, in)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.SettingsView)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.SettingsPatch) error); ok {
+		r1 = returnFunc(repoID, in)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_RepoSettingsPatch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoSettingsPatch'
+type MockClient_RepoSettingsPatch_Call struct {
+	*mock.Call
+}
+
+// RepoSettingsPatch is a helper method to define mock.On call
+//   - repoID int64
+//   - in woodpecker.SettingsPatch
+func (_e *MockClient_Expecter) RepoSettingsPatch(repoID any, in any) *MockClient_RepoSettingsPatch_Call {
+	return &MockClient_RepoSettingsPatch_Call{Call: _e.mock.On("RepoSettingsPatch", repoID, in)}
+}
+
+func (_c *MockClient_RepoSettingsPatch_Call) Run(run func(repoID int64, in woodpecker.SettingsPatch)) *MockClient_RepoSettingsPatch_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 woodpecker.SettingsPatch
+		if args[1] != nil {
+			arg1 = args[1].(woodpecker.SettingsPatch)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RepoSettingsPatch_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_RepoSettingsPatch_Call {
+	_c.Call.Return(settingsView, err)
+	return _c
+}
+
+func (_c *MockClient_RepoSettingsPatch_Call) RunAndReturn(run func(repoID int64, in woodpecker.SettingsPatch) (*woodpecker.SettingsView, error)) *MockClient_RepoSettingsPatch_Call {
 	_c.Call.Return(run)
 	return _c
 }

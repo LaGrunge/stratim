@@ -35,7 +35,22 @@ import (
 type CreateOption func(*createOptions)
 
 type createOptions struct {
-	onStored func(*model.Pipeline)
+	beforeStore func() error
+	onStored    func(*model.Pipeline)
+	stoppable   bool
+}
+
+// Stoppable has Create return the error of its context once that ended while the
+// config was read, not store it as one of the config: the pipeline is left as it
+// is, for the caller to drop (DropUnstarted).
+func Stoppable() CreateOption {
+	return func(o *createOptions) { o.stoppable = true }
+}
+
+// BeforeStore has Create call fn right before it stores the pipeline, and store
+// none but return the error if fn gives one.
+func BeforeStore(fn func() error) CreateOption {
+	return func(o *createOptions) { o.beforeStore = fn }
 }
 
 // OnStored has Create call fn once the pipeline is stored, before its
@@ -89,6 +104,11 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	if scopesPaths(repo, pipeline) {
 		pipeline.PathScope = unsettledScope(pipeline)
 	}
+	if options.beforeStore != nil {
+		if err := options.beforeStore(); err != nil {
+			return nil, err
+		}
+	}
 	err = _store.CreatePipeline(pipeline)
 	if err != nil {
 		msg := fmt.Errorf("failed to save pipeline for %s", repo.FullName)
@@ -106,6 +126,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	// fetch the pipeline file from the forge
 	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
 	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, pipeline, nil, false)
+	if options.stoppable && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	switch {
 	case errors.Is(configFetchErr, &forge_types.ErrConfigNotFound{}):
 		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", repo.Config, pipeline.Ref, repoUser.Login)
@@ -116,7 +139,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete pipeline without config")
 		}
 
-		return nil, ErrFiltered
+		return nil, ErrNoConfig
 	case configFetchErr != nil && forgeYamlConfigs != nil:
 		// unexpected status code from config endpoint - using previous config as fallback
 		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", repo.Config, pipeline.Ref, repoUser.Login)
@@ -146,6 +169,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 
 	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, forgeYamlConfigs, nil, false)
 	*pipeline = *currentPipeline
+	if options.stoppable && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if handleParseErrors(pipeline, parseErr) {
 		log.Debug().Str("repo", repo.FullName).Err(parseErr).Msg("failed to parse yaml")
 		return pipeline, updatePipelineWithErr(ctx, _store, pipeline, repo, parseErr)
@@ -168,6 +194,12 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete empty pipeline")
 		}
 
+		if len(forgeYamlConfigs) == 0 {
+			return nil, ErrNoConfig
+		}
+		if pipeline.NeverRuns {
+			return nil, ErrNeverRuns
+		}
 		return nil, ErrFiltered
 	}
 

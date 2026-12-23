@@ -215,6 +215,9 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 	}); err != nil {
 		return err
 	}
+	if err := runner.Handle(JudgeJobKind, s.runJudge, jobs.KindOptions{AtOnce: judgesAtOnce, Lease: lease, MaxRetry: retryMax}); err != nil {
+		return err
+	}
 	return runner.Handle(JobKind, s.run, jobs.KindOptions{
 		Timeout: readTimeout + againFor + time.Minute, AtOnce: readsAtOnce, Lease: lease, MaxRetry: retryMax,
 	})

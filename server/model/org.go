@@ -24,6 +24,9 @@ type Org struct {
 	Private bool `json:"-" xorm:"private"`
 	// RequireOrgAgents restricts workflows of the organization's repos to agents of this organization
 	RequireOrgAgents bool `json:"require_org_agents" xorm:"DEFAULT FALSE 'require_org_agents'"`
+	// Settings are those of the organization, as JSON: see ReadSettings. Only
+	// SettingsPatch of the store writes them.
+	Settings string `json:"-" xorm:"TEXT 'settings'"`
 } //	@name	Org
 
 // OrgPatch represents an organization patch object.

@@ -79,6 +79,9 @@ type PullView struct {
 	WaitingSince string   `json:"waiting_since,omitempty"`
 	Also         []string `json:"also,omitempty"`
 	Orphan       string   `json:"orphan,omitempty"`
+	// Unreviewed: its group is one of the approved though nobody approved it, as
+	// its repo requires no review.
+	Unreviewed bool `json:"unreviewed,omitempty"`
 	// Unanswered are those whose word the author has yet to answer.
 	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
 	// Bucket is fix_ci, rerun_ci, approve, running or green.
@@ -195,6 +198,8 @@ type HeadView struct {
 	Branch   string `json:"branch"`
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
+	// Missed is the last run of a cron that could not start, until one does.
+	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is green, red, running or none.
 	State     string       `json:"state"`
 	RedSince  *PipelineRef `json:"red_since"`
@@ -249,6 +254,15 @@ type BreakSuspect struct {
 	Title       string `json:"title,omitempty"`
 	PullRequest int64  `json:"pull_request,omitempty"`
 	CreatedAt   string `json:"created_at,omitempty"`
+}
+
+// HeadMissed is a run of a cron that could not start: when it was due, why, as
+// a code and in words, and when it is tried again, if it is.
+type HeadMissed struct {
+	At      string `json:"at"`
+	Code    string `json:"code"`
+	Text    string `json:"text"`
+	RetryAt string `json:"retry_at,omitempty"`
 }
 
 // PipelineRef is a pipeline by its id and number.

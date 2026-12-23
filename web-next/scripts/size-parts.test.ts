@@ -41,6 +41,21 @@ describe('partsOf', () => {
     });
   });
 
+  it('a part of a screen that imports from it is counted without the screen', () => {
+    const [index, stats] = ['index-AAAAAAAA.js', 'stats-DDDDDDDD.js'] as const;
+    const build = {
+      ...BUILD,
+      [index]: BUILD[index].replace(`${stats}")`, `${stats}").then(e=>e.t)`),
+      [stats]: BUILD[stats] + 'import("./map-FFFFFFFF.js")',
+      'map-FFFFFFFF.js': `import{a}from"./${stats}";import{b}from"./tree-FFFFFFFF.js";`,
+      'tree-FFFFFFFF.js': '',
+    };
+    expect(files(build, { ...BUDGETS, map: { name: 'Map', js: 1, within: 'stats' } } as never)).toMatchObject({
+      Stats: [stats, 'Hint-EEEEEEEE.js', 'Hint-11111111.css'],
+      Map: ['map-FFFFFFFF.js', 'tree-FFFFFFFF.js'],
+    });
+  });
+
   it('a screen without a budget fails, also one that another screen loads', () => {
     const { index, stats } = BUDGETS;
     expect(() => files(BUILD, { index, stats } as never)).toThrow('flakes-CC-CC_CC.js has no budget');

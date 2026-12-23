@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -150,8 +151,18 @@ func TestMoveRepoUpdatesOrg(t *testing.T) {
 		mockForge.On("Deactivate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
 		mockForge.On("Activate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
 
+		reader := pulls.New(s, nil, nil)
+		runner, err := jobs.New(s, jobs.Options{})
+		require.NoError(t, err)
+		require.NoError(t, reader.Register(runner, nil))
+		server.Config.Services.Pulls = reader
+		defer func() { server.Config.Services.Pulls = nil }()
+
 		code, body := move(t, user, repo, "newcorp/rocket")
 		require.Equal(t, http.StatusNoContent, code, body)
+		judged, err := s.JobsOfKind(pulls.JudgeJobKind)
+		require.NoError(t, err)
+		assert.Len(t, judged, 1, "it inherits the settings of another org")
 
 		stored, err := s.GetRepo(repo.ID)
 		require.NoError(t, err)
@@ -271,6 +282,56 @@ func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 	})
 }
 
+// The crons of a repo owe no run once it is disabled, and enabled again it does
+// not run what was due meanwhile.
+func TestCronsOfDisabledRepo(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "u", Hash: "userhash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "42", Owner: "acme", Name: "rocket", FullName: "acme/rocket", UserID: user.ID, IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	now := time.Now().Unix()
+	overdue := &model.Cron{RepoID: repo.ID, Name: "overdue", Schedule: "@daily", Enabled: true, NextExec: now - 1000, DueAt: 1000, RetryAt: 1100, RetryUntil: 1700}
+	ahead := &model.Cron{RepoID: repo.ID, Name: "ahead", Schedule: "@daily", Enabled: true, NextExec: now + 1000}
+	require.NoError(t, s.CronCreate(overdue))
+	require.NoError(t, s.CronCreate(ahead))
+	read := func(c *model.Cron) *model.Cron {
+		got, err := s.CronFind(repo, c.ID)
+		require.NoError(t, err)
+		return got
+	}
+
+	mockForge := moveRepoForge(t)
+	mockForge.On("Deactivate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	withRepo(repo, &model.Perm{Admin: true})(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
+	DeleteRepo(tc.Ctx)
+	require.Equal(t, http.StatusOK, tc.Ctx.Writer.Status())
+	assert.Zero(t, read(overdue).DueAt)
+	assert.Equal(t, now-1000, read(overdue).NextExec)
+
+	mgr := manager_mocks.NewMockManager(t)
+	mgr.On("ForgeFromUser", user).Return(mockForge, nil)
+	server.Config.Services.Manager = mgr
+	server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+	mockForge.On("Repo", mock.Anything, user, model.ForgeRemoteID("42"), "", "").Return(&model.Repo{
+		ForgeRemoteID: "42", Owner: "acme", Name: "rocket", FullName: "acme/rocket", Perm: &model.Perm{Admin: true},
+	}, nil)
+	mockForge.On("Org", mock.Anything, user, "acme").Return(&model.Org{Name: "acme"}, nil).Maybe()
+	mockForge.On("Activate", mock.Anything, user, mock.Anything, mock.Anything).Return(nil)
+	tc = newTestContext(t, s)
+	withUser(user)(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/repos?forge_remote_id=42", nil)
+	PostRepo(tc.Ctx)
+	require.Equal(t, http.StatusOK, tc.Ctx.Writer.Status(), tc.Recorder.Body.String())
+	assert.Greater(t, read(overdue).NextExec, now)
+	assert.Equal(t, now+1000, read(ahead).NextExec)
+}
+
 func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 	originalManager := server.Config.Services.Manager
 	originalHost := server.Config.Server.WebhookHost
@@ -286,6 +347,7 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 		deactivateErr error
 		activateErr   error
 		remoteID      model.ForgeRemoteID
+		owner         string // the new one
 	}{
 		{name: "single repository"},
 		{name: "all repositories", all: true},
@@ -293,6 +355,8 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 		{name: "activation fails", activateErr: errors.New("forge unavailable")},
 		{name: "repository lookup fails", lookupErr: errors.New("forge unavailable")},
 		{name: "repository ID changes", remoteID: "456"},
+		{name: "repository has another owner", owner: "acme"},
+		{name: "all repositories, of another owner", owner: "acme", all: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := newTestStore(t)
@@ -300,15 +364,21 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 			require.NoError(t, s.CreateUser(user))
 			repo := &model.Repo{
 				Owner: "owner", Name: "repo", FullName: "owner/repo", ForgeID: user.ForgeID,
-				ForgeRemoteID: "123", WebhookSecret: "old-secret", UserID: user.ID, IsActive: true,
+				ForgeRemoteID: "123", WebhookSecret: "old-secret", UserID: user.ID, IsActive: true, OrgID: user.OrgID,
 			}
 			require.NoError(t, s.CreateRepo(repo))
+			acme := &model.Org{Name: "acme", ForgeID: user.ForgeID}
+			require.NoError(t, s.OrgCreate(acme))
 			from := &model.Repo{
 				Owner: repo.Owner, Name: repo.Name, FullName: repo.FullName,
 				ForgeRemoteID: repo.ForgeRemoteID, Perm: &model.Perm{Admin: true},
 			}
 			if test.remoteID.IsValid() {
 				from.ForgeRemoteID = test.remoteID
+			}
+			ofOrg := user.OrgID
+			if test.owner != "" {
+				from.Owner, from.FullName, ofOrg = test.owner, test.owner+"/repo", acme.ID
 			}
 			driver := forge_mocks.NewMockForge(t)
 			manager := manager_mocks.NewMockManager(t)
@@ -330,8 +400,18 @@ func TestRepairRepoRotatesWebhookSecret(t *testing.T) {
 				} else {
 					assert.Empty(t, queued)
 				}
+				judged, err := s.JobsOfKind(pulls.JudgeJobKind)
+				require.NoError(t, err)
+				if test.owner != "" {
+					assert.Len(t, judged, 1, "it inherits the settings of another organization")
+				} else {
+					assert.Empty(t, judged)
+				}
+				stored, err := s.GetRepo(repo.ID)
+				require.NoError(t, err)
+				assert.Equal(t, ofOrg, stored.OrgID)
 			})
-			driver.On("Repo", mock.Anything, mock.Anything, mock.Anything, repo.Owner, repo.Name).Return(from, test.lookupErr)
+			driver.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, repo.Name).Return(from, test.lookupErr)
 
 			var oldSecret string
 			if test.lookupErr == nil {

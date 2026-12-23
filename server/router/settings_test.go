@@ -1,0 +1,165 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package router
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// orgPerms are what users may do in organizations, by login.
+type orgPerms map[string]*model.OrgPerm
+
+func (p orgPerms) Get(_ context.Context, _ forge.Forge, u *model.User, _ string) (*model.OrgPerm, error) {
+	return p[u.Login], nil
+}
+
+// TestSettingsRights: who reads and who changes the settings of each level. What
+// one may not see is not there; what one may see and not change is forbidden.
+func TestSettingsRights(t *testing.T) {
+	env := newBotRouterEnv(t)
+	org := &model.Org{Name: "acme"}
+	require.NoError(t, env.store.OrgCreate(org))
+	env.mine.OrgID = org.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+
+	headers := map[string]http.Header{"nobody": nil}
+	perms := make(orgPerms)
+	server.Config.Services.Membership = perms
+	for i, name := range []string{"stranger", "reader", "writer", "repo admin", "member", "org admin", "server admin"} {
+		user := &model.User{Login: name, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(100 + i)), Hash: name, Admin: name == "server admin", Expiry: time.Now().Add(time.Hour).Unix()}
+		require.NoError(t, env.store.CreateUser(user))
+		perm := &model.Perm{UserID: user.ID, RepoID: env.mine.ID, Synced: time.Now().Unix()}
+		switch name {
+		case "reader":
+			perm.Pull = true
+		case "writer":
+			perm.Pull, perm.Push = true, true
+		case "repo admin":
+			perm.Pull, perm.Push, perm.Admin = true, true, true
+		case "member":
+			perms[name] = &model.OrgPerm{Member: true}
+		case "org admin":
+			perms[name] = &model.OrgPerm{Member: true, Admin: true}
+		}
+		require.NoError(t, env.store.PermUpsert(perm))
+		headers[name] = personalAuth(t, user)
+	}
+	// an admin's bot token, which changes nothing all the same
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix()}))
+	headers["bot"] = http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
+
+	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
+	type codes struct{ get, patch int }
+	for name, want := range map[string]map[string]codes{
+		"nobody":       {repo: {401, 401}, ofOrg: {401, 401}},
+		"stranger":     {repo: {404, 404}, ofOrg: {404, 404}},
+		"reader":       {repo: {200, 403}, ofOrg: {404, 404}},
+		"writer":       {repo: {200, 403}, ofOrg: {404, 404}},
+		"repo admin":   {repo: {200, 200}, ofOrg: {404, 404}},
+		"member":       {repo: {404, 404}, ofOrg: {200, 403}},
+		"org admin":    {repo: {404, 404}, ofOrg: {200, 200}},
+		"server admin": {repo: {200, 200}, ofOrg: {200, 200}},
+		"bot":          {repo: {200, 403}, ofOrg: {403, 403}},
+	} {
+		for path, want := range want {
+			w := env.do(http.MethodGet, path, headers[name])
+			assert.Equal(t, want.get, w.Code, "%s reads %s: %s", name, path, w.Body)
+			if w.Code == http.StatusOK {
+				assert.Contains(t, w.Body.String(), fmt.Sprintf(`"can_change":%t`, want.patch == http.StatusOK), "%s of %s", name, path)
+			}
+			w = env.doBody(http.MethodPatch, path, `{"review_before_merge":"required"}`, headers[name])
+			assert.Equal(t, want.patch, w.Code, "%s changes %s: %s", name, path, w.Body)
+		}
+	}
+	for _, path := range []string{"/api/v2/repos/1000/settings", "/api/v2/orgs/1000/settings"} {
+		for _, method := range []string{http.MethodGet, http.MethodPatch} {
+			assert.Equal(t, http.StatusNotFound, env.doBody(method, path, "{}", headers["server admin"]).Code, path)
+			assert.Equal(t, http.StatusBadRequest, env.doBody(method, strings.Replace(path, "1000", "x", 1), "{}", headers["server admin"]).Code, path)
+		}
+	}
+}
+
+// TestSettingsAPI: the settings of a level tell where each comes from; what
+// cannot be is refused, and changes nothing.
+func TestSettingsAPI(t *testing.T) {
+	env := newBotRouterEnv(t)
+	org := &model.Org{Name: "acme"}
+	require.NoError(t, env.store.OrgCreate(org))
+	env.mine.OrgID = org.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	admin := &model.User{Login: "root", ForgeRemoteID: "9", Hash: "root", Admin: true}
+	require.NoError(t, env.store.CreateUser(admin))
+	auth := personalAuth(t, admin)
+	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
+	call := func(method, path, body string) view.SettingsView {
+		t.Helper()
+		w := env.doBody(method, path, body, auth)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got view.SettingsView
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		return got
+	}
+	setting := func(value, inherited string, own *string, from model.SettingsSource) view.SettingsValues {
+		return view.SettingsValues{ReviewBeforeMerge: view.SettingValue{
+			Value: value, From: string(from.Level), FromID: from.ID, FromName: from.Name, Own: own, Inherited: inherited,
+		}}
+	}
+	ofDefault := model.SettingsSource{Level: model.SettingsDefault}
+	byOrg := model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "acme"}
+	byRepo := model.SettingsSource{Level: model.SettingsRepo, ID: env.mine.ID, Name: "owner/mine"}
+	const free, asks = `{"review_before_merge":"not_required"}`, `{"review_before_merge":"required"}`
+
+	assert.Equal(t, view.SettingsView{
+		Level: "repo", ID: env.mine.ID, Name: "owner/mine", CanChange: true, Settings: setting("required", "required", nil, ofDefault),
+	}, call(http.MethodGet, repo, ""))
+	assert.Equal(t, view.SettingsView{
+		Level: "org", ID: org.ID, Name: "acme", CanChange: true, Settings: setting("not_required", "required", new("not_required"), byOrg),
+	}, call(http.MethodPatch, ofOrg, free))
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings)
+	own := setting("required", "not_required", new("required"), byRepo)
+	assert.Equal(t, own, call(http.MethodPatch, repo, asks).Settings)
+	assert.Equal(t, own, call(http.MethodPatch, repo, `{}`).Settings, "what is not given stays")
+
+	for _, body := range []string{
+		"", "null", "[]", "{", `"x"`, `{"review_before_merge":"never"}`, `{"review_before_merge":true}`,
+		`{"reviews":"required"}`, `{"review_before_merge":"required","reviews":1}`,
+		`{"review_before_merge":"required","x":"` + strings.Repeat("x", 70<<10) + `"}`,
+	} {
+		w := env.doBody(http.MethodPatch, repo, body, auth)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "%.60s", body)
+		assert.Contains(t, w.Body.String(), `"code":"invalid_request"`)
+	}
+	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings, "nothing of what was refused")
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodPatch, repo, `{"review_before_merge":null}`).Settings)
+
+	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
+	assert.False(t, isError, text)
+	assert.Equal(t, "owner/mine · settings\nreview_before_merge: not_required · set by the org", strings.TrimSpace(text))
+}

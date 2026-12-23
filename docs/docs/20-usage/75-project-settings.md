@@ -35,6 +35,23 @@ To prevent malicious pipelines from extracting secrets or running harmful comman
 
 Also see [security boundaries](./17-security-boundaries.md#approval-of-pipelines).
 
+## Review before merge
+
+Whether a pull request needs a review before it is merged: `required`, the default, or `not_required`. It changes what an open pull request is told to wait for, not what may be merged: that is for the rules of your forge.
+
+With `not_required`, a green pull request nobody was asked to review waits for its author to merge it. One that somebody was asked to review waits for them as usual, and one a reviewer wants changes of waits for its author. When the forge still does not let it be merged, as a rule of the branch wants an approval, it is told as blocked, not as ready to merge.
+
+An organization may set it for its repositories that do not set it themselves. Admins of each may change it, with the [CLI](../40-cli/10-installation.md) or the [API](./95-events-api.md#settings):
+
+```bash
+woodpecker-cli repo settings get acme/engine
+woodpecker-cli repo settings set acme/engine review_before_merge=not_required
+woodpecker-cli repo settings set acme/engine review_before_merge=inherit # as the organization has it, else the default
+woodpecker-cli org settings set acme review_before_merge=not_required
+```
+
+A value that is not a word is given as JSON, with `:=`: `<setting>:=<json>`. `get` lists every setting the server tells, those a CLI older than the server does not know too.
+
 ## Trusted
 
 If you set your project to trusted, a pipeline step and by this the underlying containers gets access to escalated capabilities like mounting volumes.
@@ -79,6 +96,6 @@ After this timeout a pipeline has to finish or will be treated as timed out. A w
 
 ## Cancel previous pipelines
 
-By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one.
+By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one. The context of a cron is its name and its branch: a run cancels those before it of the same cron, not of another one.
 
 `push` stands for the branches other than the default one: a push to the default branch cancels nothing, so that each of its commits has a result. To have it cancel the previous pipelines there too, tick that below the events (`cancel_previous_default_branch` in the API). It saves agents, but pushes that come faster than a pipeline takes then cancel one another, and the branch may have no pipeline that ended for as long.

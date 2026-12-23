@@ -537,7 +537,10 @@ func (c *client) OrgMembership(ctx context.Context, u *model.User, owner string)
 	if err != nil {
 		return nil, err
 	}
-	org, _, err := client.Organizations.GetOrgMembership(ctx, u.Login, owner)
+	org, resp, err := client.Organizations.GetOrgMembership(ctx, u.Login, owner)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return new(model.OrgPerm), nil // GitHub tells so of who is no member
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -775,6 +778,10 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 		// of GitHub's: the status and the headers tell
 		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
+		}
+		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusUnauthorized {
+			// a 403 may be a limit of the calls too
+			return nil, common.TokenRefused(resp.StatusCode, err)
 		}
 		return nil, rateLimited(resp, err)
 	}

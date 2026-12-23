@@ -45,7 +45,8 @@ relative, log text after `|`.
    **Is it a flake?** `ci_flakes` lists the steps that failed and passed on the same code; with `flaky_step=N`, all
    that is known of one, to fix it. A step not listed may flake still: the first lines tell how much was compared.
    **Whose move is a pull request?** `ci_pulls` lists the open ones of a repo, or of the 20 most recently active, the longest waiting first, with what each waits
-   for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one.
+   for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one. `ci_settings`
+   tells whether a PR of a repo needs a review; you cannot change it.
    **Is main red, or a nightly run?** `ci_main` tells it of the default branch and of each cron: since which run, who
    repairs it, and with `repo` the failed steps and the pushes that may have broken it. `not confirmed`: no earlier
    run since the last green one failed the same, it may be a flake.

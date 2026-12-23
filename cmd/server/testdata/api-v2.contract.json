@@ -728,6 +728,105 @@
         }
       }
     },
+    "/v2/orgs/{org_id}/settings": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
+      "patch": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "settings",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SettingsPatch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/people": {
       "get": {
         "produces": [
@@ -1355,6 +1454,105 @@
             }
           },
           "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/repos/{repo_id}/settings": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
+      "patch": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "settings",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SettingsPatch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -3287,6 +3485,23 @@
         }
       }
     },
+    "HeadMissed": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "retry_at": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
     "HeadView": {
       "type": "object",
       "properties": {
@@ -3321,6 +3536,13 @@
         },
         "last_green": {
           "$ref": "#/definitions/PipelineRef"
+        },
+        "missed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadMissed"
+            }
+          ]
         },
         "name": {
           "type": "string"
@@ -3865,6 +4087,9 @@
         "next": {
           "type": "string"
         },
+        "path": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -3879,6 +4104,9 @@
         },
         "step_id": {
           "type": "integer"
+        },
+        "when": {
+          "type": "string"
         }
       }
     },
@@ -3900,6 +4128,9 @@
         "name": {
           "type": "string"
         },
+        "path": {
+          "type": "string"
+        },
         "reason": {
           "type": "string"
         },
@@ -3914,6 +4145,9 @@
         },
         "step_id": {
           "type": "integer"
+        },
+        "when": {
+          "type": "string"
         }
       }
     },
@@ -3924,6 +4158,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/OutputSummary"
+          }
+        },
+        "taken_over": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TakenOverFiles"
           }
         }
       }
@@ -4558,6 +4798,9 @@
             "$ref": "#/definitions/PullUnanswered"
           }
         },
+        "unreviewed": {
+          "type": "boolean"
+        },
         "updated_at": {
           "type": "string"
         },
@@ -4761,6 +5004,70 @@
         },
         "window_s": {
           "type": "number"
+        }
+      }
+    },
+    "SettingValue": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "from_id": {
+          "type": "integer"
+        },
+        "from_name": {
+          "type": "string"
+        },
+        "inherited": {
+          "type": "string"
+        },
+        "own": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingsPatch": {
+      "type": "object",
+      "properties": {
+        "review_before_merge": {
+          "type": "string",
+          "x-nullable": true
+        }
+      }
+    },
+    "SettingsValues": {
+      "type": "object",
+      "properties": {
+        "review_before_merge": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingValue"
+            }
+          ]
+        }
+      }
+    },
+    "SettingsView": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "level": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/definitions/SettingsValues"
         }
       }
     },
@@ -5323,6 +5630,26 @@
         },
         "status": {
           "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "workflow_id": {
+          "type": "integer"
+        }
+      }
+    },
+    "TakenOverFiles": {
+      "type": "object",
+      "properties": {
+        "file_count": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "size": {
+          "type": "integer"
         },
         "workflow": {
           "type": "string"

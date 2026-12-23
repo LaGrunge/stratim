@@ -26,7 +26,9 @@ import { buildBrief } from '../../lib/model/brief';
 import { aroundLines, aroundWindow } from '../../lib/model/around';
 import { useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
+import type { PipelineOutputs } from '../../lib/model/outputs';
 import { Glyph, Icon } from '../glyphs';
+import { CrashFiles } from './CrashFiles';
 import { paint } from '../../lib/paint';
 import './CauseCard.css';
 
@@ -70,6 +72,10 @@ export function CauseCard({
   causes,
   passed,
   onOpen,
+  outputs,
+  onFiles,
+  onAllFiles,
+  now,
 }: {
   p: PipelineSummary;
   group?: AttentionGroup;
@@ -77,6 +83,10 @@ export function CauseCard({
   causes: Map<number, Cause>;
   passed?: Pipeline;
   onOpen: (s: Step, at?: number) => void;
+  outputs?: PipelineOutputs;
+  onFiles: (stepId: number) => void;
+  onAllFiles: () => void;
+  now: number;
 }) {
   const { copy, state } = useCopy();
   const step = group?.steps[0];
@@ -135,6 +145,7 @@ export function CauseCard({
           </div>
         ))}
       </div>
+      <CrashFiles outputs={outputs} steps={group.steps} card now={now} onFiles={onFiles} onAll={onAllFiles} />
       <div className="acts">
         <button className="btn pri" onClick={() => onOpen(step, cause?.line)} data-testid="open-log-at-cause">
           Open log at cause<kbd>l</kbd>

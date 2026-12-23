@@ -215,6 +215,14 @@ type Store interface {
 	ServerConfigGet(string) (string, error)
 	ServerConfigSet(string, string) error
 	ServerConfigDelete(string) error
+
+	// Settings are those the levels of what is asked for store, the nearest
+	// first: of a repo its own and those of its organization.
+	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
+	// SettingsPatch writes the patch, valid, into the settings of one level. Of
+	// two at once one is written after the other: those only one names are as it
+	// told.
+	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) error
 	// BackfillGet is how far the backfill named is, its zero before it began.
 	BackfillGet(key string) (model.Backfill, error)
 	BackfillSet(key string, progress model.Backfill) error
@@ -230,8 +238,19 @@ type Store interface {
 	// or timezone are not those its next run was worked out from.
 	CronSetEnabled(*model.Repo, *model.Cron) error
 	CronDelete(*model.Repo, int64) error
-	CronListNextExecute(int64, int64) ([]*model.Cron, error)
-	CronGetLock(*model.Cron, int64) (bool, error)
+	// CronListNextExecute lists crons whose next run is due at now, limit at
+	// most, the longest due first; CronListRetry those that owe a run to be
+	// tried again at now.
+	CronListNextExecute(now, limit int64) ([]*model.Cron, error)
+	CronListRetry(now, limit int64) ([]*model.Cron, error)
+	// CronSetRun saves when the cron runs next, the run it owes and the one it
+	// missed, unless another did since it was read, as was; it tells whether it
+	// did. NextExec, RetryAt, DueAt or Tries has to change.
+	CronSetRun(was, is *model.Cron) (bool, error)
+	// CronsOweNone has the crons of a repo owe no run any more.
+	CronsOweNone(*model.Repo) error
+	// CronRunMade gets the pipeline of the run the cron owes, if it was made.
+	CronRunMade(*model.Cron) (*model.Pipeline, error)
 	// CronApplyConfig makes the repository's managed crons those plan works
 	// out from its crons, in one transaction, unless the config of the
 	// pipeline pipelineID, or of a later one, was applied already: it
@@ -513,16 +532,21 @@ type PullStore interface {
 	//
 	// Then settle, unless nil, is called on the whole row, its CI too, and
 	// with who is to repair the default branch for it to pass, as PullMainJudge
-	// last had it, for what follows from it, also when nothing else changed: it
-	// tells whether it changed the row, and is held to the same.
-	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
+	// last had it, and the settings of its repo as they are then, for what
+	// follows from it, also when nothing else changed: it tells whether it
+	// changed the row, and is held to the same.
+	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error)
 	// PullApplyReview is PullApply of a read of the review of a pull request,
 	// which stores its threads too: those change gives in place of those kept,
 	// which stay when it gives nil.
-	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(row *model.Pull, mainOwner string) bool) (was, is *model.Pull, err error)
+	PullApplyReview(repo *model.Repo, number int64, change func(*model.Pull) ([]*model.PullThread, bool), settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error)
 	// PullThreads gives the threads kept of the pull requests of the repo with
 	// the numbers, by pull request in the order the forge told them.
 	PullThreads(repoID int64, numbers ...int64) ([]*model.PullThread, error)
+	// PullSettings are the settings the pull requests of the repo are judged
+	// by. It waits for the writes of them under way: what is written after it is
+	// judged by these, or by later ones.
+	PullSettings(repo *model.Repo) (model.SettingsInForce, error)
 	// PullsBasePushed takes a push to the branch at (unix seconds): of the open
 	// pull requests of the repo into it, whether they merge is unknown since,
 	// what was known of it held: what they wait for stays. It counts them.
@@ -807,9 +831,12 @@ type OutputStore interface {
 	// Those of an attempt that is not the step's current one are left out.
 	OutputsDeclare(outputs []*model.StepOutput) error
 	// OutputsOfStep are the outputs of all attempts of the step, OutputsOfPipeline
-	// those of its steps: by step, attempt and name.
+	// those of its steps: by step and attempt, in the order they were declared.
 	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
 	OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error)
+	// OutputsOfWorkflows count the files of the workflows that are kept at now;
+	// a workflow without any is left out.
+	OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error)
 	// OutputsPublish tells what became of outputs of the attempt of the step,
 	// all of them or none; the blobs of their files, written before, are ready
 	// from then on. It gives the SHA-256 of the files none of the blobs in scope
