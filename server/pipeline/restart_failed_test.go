@@ -177,6 +177,19 @@ func TestPlanRestart(t *testing.T) {
 			awaiting: []string{"c", "d"},
 		},
 		{
+			name: "one that awaits its rerun since an earlier restart still does, and what depends on it",
+			old: []ranWorkflow{
+				{ID: 1, Name: "a", State: model.StatusRunning, PipelineNumber: 2, Live: true},
+				old(2, "b", model.StatusFailure, nil), live(3, "c", model.StatusRunning),
+				{ID: 4, Name: "d", State: model.StatusPending, PipelineNumber: 1, Live: true, AwaitsRerun: true},
+				live(5, "e", model.StatusPending),
+			},
+			items:    []*builder.Item{item("a", nil), item("b", nil), item("c", nil), item("d", nil, "a", "c"), item("e", nil, "d")},
+			rerun:    []string{"b"},
+			reused:   []string{"a", "c", "d", "e"},
+			awaiting: []string{"d", "e"},
+		},
+		{
 			name: "one new in the config that depends on a live workflow awaits its rerun",
 			old:  []ranWorkflow{old(1, "a", model.StatusFailure, nil), live(2, "b", model.StatusRunning)},
 			items: []*builder.Item{

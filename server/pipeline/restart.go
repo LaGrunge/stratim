@@ -66,6 +66,9 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		return nil, &ErrBadRequest{Msg: "cannot restart a pipeline with status blocked"}
 	}
 
+	// a restart runs with the variables of the pipeline asked for, whatever
+	// pipeline it is made out of
+	variables := withRestartVariables(lastPipeline.AdditionalVariables, envs)
 	var oldWorkflows []ranWorkflow
 	var laterRuns map[string][]*model.Workflow
 	if failedOnly {
@@ -88,7 +91,8 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		}
 		if !model.CanRestartFailed(lastPipeline.Status, states) {
 			if lastPipeline.ID != asked.ID {
-				return nil, &ErrConflict{Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline #%d already, and none failed since", lastPipeline.Number)}
+				return nil, &ErrConflict{Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
+					"cancel that one if it hangs, then restart them again", lastPipeline.ID, lastPipeline.Number)}
 			}
 			return nil, &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
 		}
@@ -125,7 +129,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	newPipeline.PartialRestart = failedOnly
 	newPipeline.ReusedWorkflows = nil
 	newPipeline.Version = version.String()
-	newPipeline.AdditionalVariables = withRestartVariables(lastPipeline.AdditionalVariables, envs)
+	newPipeline.AdditionalVariables = variables
 
 	err = store.CreatePipeline(newPipeline)
 	if err != nil {

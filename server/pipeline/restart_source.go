@@ -15,13 +15,15 @@
 package pipeline
 
 import (
-	"errors"
+	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sync"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // restartSource is the pipeline a restart of failed workflows is made out of.
@@ -31,6 +33,8 @@ type restartSource struct {
 	// the restarts it passes over.
 	workflows []ranWorkflow
 	laterRuns map[string][]*model.Workflow
+	// later are the restarts of the pipeline asked for, the oldest first.
+	later []*model.Pipeline
 }
 
 // findRestartSource finds what a restart of the failed workflows of the
@@ -38,116 +42,140 @@ type restartSource struct {
 // what was restarted and the workflows it took over, in their states of now;
 // the pipeline itself if there is none.
 //
-// A restart that was canceled is passed over, its runs with it. So are all if
-// the newest one passed: nothing of it is left to restart, and who asks for it
-// anyway gets what failed in the pipeline.
+// A restart that does not count (RestartCounts), as it was canceled, is passed
+// over, its runs with it. So are all if the newest one passed: nothing of it is
+// left to restart, and who asks for it anyway gets what failed in the pipeline.
 func findRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (*restartSource, error) {
-	for {
-		workflows, err := effectiveWorkflows(_store, pipeline)
+	workflowsOf := func(p *model.Pipeline) ([]ranWorkflow, error) {
+		workflows, err := effectiveWorkflows(_store, p)
 		if err != nil {
-			return nil, fmt.Errorf("failure to get workflows of pipeline %s#%d: %w", repo.FullName, pipeline.Number, err)
+			return nil, fmt.Errorf("failure to get workflows of pipeline %s#%d: %w", repo.FullName, p.Number, err)
 		}
-		newest, later, err := restartsOf(_store, repo, workflows)
-		if err != nil {
-			return nil, fmt.Errorf("failure to get the restarts of pipeline %s#%d: %w", repo.FullName, pipeline.Number, err)
-		}
-		if newest == nil || newest.Number <= pipeline.Number || newest.Status.IsDone() && !newest.Status.IsFailure() {
-			return &restartSource{pipeline: pipeline, workflows: workflows, laterRuns: later}, nil
-		}
-		pipeline = newest
+		return workflows, nil
 	}
-}
-
-// restartsOf follows each workflow through the pipelines that restarted it. It
-// gives the newest of them that was not canceled, nil if there is none, and
-// the runs of each workflow, by key, in them.
-func restartsOf(_store store.Store, repo *model.Repo, workflows []ranWorkflow) (newest *model.Pipeline, runs map[string][]*model.Workflow, _ error) {
-	restarts := make(map[int64][]*model.Workflow)
-	load := func(number int64) ([]*model.Workflow, error) {
-		if r, ok := restarts[number]; ok {
-			return r, nil
+	source := &restartSource{pipeline: pipeline, laterRuns: make(map[string][]*model.Workflow)}
+	var err error
+	if source.workflows, err = workflowsOf(pipeline); err != nil {
+		return nil, err
+	}
+	var restartedIn []int64
+	for _, wf := range source.workflows {
+		if wf.SupersededBy != 0 {
+			restartedIn = append(restartedIn, wf.SupersededBy)
 		}
-		restarts[number] = nil
-		p, err := _store.GetPipelineNumber(repo, number)
-		if errors.Is(err, types.ErrRecordNotExist) {
-			return nil, nil // deleted
-		}
-		if err != nil {
+	}
+	if source.later, err = restarts.Later(_store, pipeline, restartedIn); err != nil {
+		return nil, fmt.Errorf("failure to get the restarts of pipeline %s#%d: %w", repo.FullName, pipeline.Number, err)
+	}
+	if newest := restarts.Newest(source.later); newest != nil && (!newest.Status.IsDone() || newest.Status.IsFailure()) {
+		source.pipeline = newest
+		if source.workflows, err = workflowsOf(newest); err != nil {
 			return nil, err
 		}
-		if p.CancelInfo == nil && (newest == nil || p.Number > newest.Number) {
-			newest = p
-		}
-		restarts[number], err = _store.WorkflowList(p)
-		return restarts[number], err
 	}
-
-	runs = make(map[string][]*model.Workflow)
-	for _, wf := range workflows {
-		// each restart is newer than the one before: the chain ends
-		for number, last := wf.SupersededBy, int64(0); number > last; {
-			restarted, err := load(number)
-			if err != nil {
-				return nil, nil, err
-			}
-			last, number = number, 0
-			for _, run := range restarted {
-				if workflowKey(run.Name, run.Environ) == wf.key() {
-					runs[wf.key()] = append(runs[wf.key()], run)
-					number = run.SupersededBy
-				}
-			}
+	for _, p := range source.later {
+		if p.Number <= source.pipeline.Number {
+			continue
+		}
+		runs, err := _store.WorkflowList(p)
+		if err != nil {
+			return nil, fmt.Errorf("failure to get workflows of pipeline %s#%d: %w", repo.FullName, p.Number, err)
+		}
+		for _, run := range runs {
+			key := workflowKey(run.Name, run.Environ)
+			source.laterRuns[key] = append(source.laterRuns[key], run)
 		}
 	}
-	return newest, runs, nil
+	return source, nil
 }
 
-// FailedWorkflows are the ids of the workflows that failed of the pipeline, its
-// own and those it took over, restarted since or not.
-func FailedWorkflows(_store store.Store, pipeline *model.Pipeline) ([]int64, error) {
-	workflows, err := effectiveWorkflows(_store, pipeline)
+// RestartRequest tells what a restart of the failed workflows of a pipeline
+// would do now, to tell one asked again from another.
+type RestartRequest struct {
+	// Key names it: the pipeline it would be made out of, the workflows that
+	// failed there and were not restarted, and the newest restart there is.
+	Key string
+	// Made is the restart that runs them already, nil if none does: nothing
+	// failed since it was made.
+	Made *model.Pipeline
+}
+
+// RestartRequestOf tells what a restart of the failed workflows of the pipeline
+// would do now.
+func RestartRequestOf(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (*RestartRequest, error) {
+	source, err := findRestartSource(_store, repo, pipeline)
 	if err != nil {
 		return nil, err
 	}
+	var last int64
+	if n := len(source.later); n > 0 {
+		last = source.later[n-1].ID
+	}
+	newest := restarts.Newest(source.later)
 	var failed []int64
-	for _, wf := range workflows {
-		if wf.State.IsFailure() {
+	for _, wf := range source.workflows {
+		restarted := newest != nil && wf.SupersededBy != 0 && wf.SupersededBy <= newest.Number
+		if wf.State.IsFailure() && !restarted {
 			failed = append(failed, wf.ID)
 		}
 	}
-	return failed, nil
+	slices.Sort(failed)
+	r := &RestartRequest{Key: fmt.Sprintf("%d/%d/%x", source.pipeline.ID, last, sha256.Sum256(fmt.Append(nil, failed)))}
+	if len(failed) == 0 {
+		r.Made = newest
+	}
+	return r, nil
 }
 
 // errBeingRestarted refuses a restart while another one of the same workflows
 // is being made: once it is, the next one is made out of it.
-var errBeingRestarted = &ErrConflict{Msg: "the failed workflows of this pipeline are being restarted right now: try again in a moment"}
+var errBeingRestarted = &ErrConflict{
+	Msg:        "the failed workflows of this pipeline are being restarted right now: try again in a moment",
+	RetryAfter: 2 * time.Second, //nolint:mnd
+}
 
 // claimRestartSource finds the source of a restart of the failed workflows of
-// the pipeline, and keeps other restarts from it, and from the pipeline, until
-// released.
+// the pipeline, and keeps other restarts from it, from the pipeline and from
+// the restarts of it, until released.
 func claimRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (_ *restartSource, release func(), _ error) {
-	var claimed []int64
+	claimed := make(map[int64]struct{})
 	releaseAll := func() {
-		for _, id := range claimed {
+		for id := range claimed {
 			restarting.done(id)
 		}
 	}
-	for of := pipeline; ; {
-		if !restarting.start(of.ID) {
-			releaseAll()
-			return nil, nil, errBeingRestarted
+	claim := func(id int64) (isNew, ok bool) {
+		if _, has := claimed[id]; has {
+			return false, true
 		}
-		claimed = append(claimed, of.ID)
-		// read once claimed: no other restart is made out of it from now on
-		source, err := findRestartSource(_store, repo, of)
+		if !restarting.start(id) {
+			return false, false
+		}
+		claimed[id] = struct{}{}
+		return true, true
+	}
+	if _, ok := claim(pipeline.ID); !ok {
+		return nil, nil, errBeingRestarted
+	}
+	for {
+		source, err := findRestartSource(_store, repo, pipeline)
 		if err != nil {
 			releaseAll()
 			return nil, nil, err
 		}
-		if source.pipeline.ID == of.ID {
+		// read once all are claimed: no other restart is made of them from then on
+		again := false
+		for _, p := range source.later {
+			isNew, ok := claim(p.ID)
+			if !ok {
+				releaseAll()
+				return nil, nil, errBeingRestarted
+			}
+			again = again || isNew
+		}
+		if !again {
 			return source, releaseAll, nil
 		}
-		of = source.pipeline
 	}
 }
 

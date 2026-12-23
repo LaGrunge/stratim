@@ -196,6 +196,16 @@ func CanRestartFailed(status StatusValue, workflowStates []StatusValue) bool {
 	return anyNotPassed && (anyFailed || canceled)
 }
 
+// RestartCounts tells whether the pipeline, a restart of failed workflows, is
+// gone on from: not one that a person or a newer push canceled, nor one that
+// was never set up. One canceled by a step of its own ended red.
+func (p *Pipeline) RestartCounts() bool {
+	if p.CancelInfo != nil && p.CancelInfo.CanceledByStep == "" {
+		return false
+	}
+	return p.Status != StatusError || !slices.ContainsFunc(p.Errors, func(e *errors.PipelineError) bool { return e != nil && !e.IsWarning })
+}
+
 // EndedWhole tells that the pipeline ended and none of its own workflows, all
 // loaded, runs any more: a cancel ends it before its agents stop. The
 // workflows it took over from another pipeline are that one's.

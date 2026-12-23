@@ -21,13 +21,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -116,12 +119,16 @@ func (p *sharedPipelines) create(t *testing.T, reused ...*model.ReusedWorkflow) 
 	}
 	p.original = &model.Pipeline{}
 	p.slow = &model.Workflow{Name: "slow", State: model.StatusRunning}
-	create(p.original, &model.Workflow{Name: "flaky", State: model.StatusFailure, Finished: 5}, p.slow)
-	p.restarted = &model.Pipeline{PartialRestart: true, ReusedWorkflows: append(reused, &model.ReusedWorkflow{
+	flaky := &model.Workflow{Name: "flaky", State: model.StatusFailure, Finished: 5}
+	create(p.original, flaky, p.slow)
+	p.restarted = &model.Pipeline{PartialRestart: true, Parent: p.original.Number, ReusedWorkflows: append(reused, &model.ReusedWorkflow{
 		Name: "slow", PipelineNumber: p.original.Number, WorkflowID: p.slow.ID, State: model.StatusRunning,
 	})}
 	p.rerun = &model.Workflow{Name: "flaky", State: model.StatusRunning}
 	create(p.restarted, p.rerun)
+	won, err := s.WorkflowsSupersede(map[int64]int64{flaky.ID: 0}, p.restarted.Number)
+	require.NoError(t, err)
+	require.True(t, won)
 }
 
 // end ends a workflow of the pipeline as its agent's report does.
@@ -235,37 +242,40 @@ func TestFindRestartSource(t *testing.T) {
 		require.NoError(t, err)
 		return workflows[0]
 	}
-	supersede := func(p *sharedPipelines, w *model.Workflow, by int64) {
+	// next is a restart of flaky, made out of the restart before
+	next := func(p *sharedPipelines, parent *model.Pipeline, was *model.Workflow, state model.StatusValue) (*model.Pipeline, *model.Workflow) {
 		t.Helper()
-		won, err := p.store.WorkflowsSupersede(map[int64]int64{w.ID: w.SupersededBy}, by)
+		pl := &model.Pipeline{Status: state, RepoID: p.repo.ID, PartialRestart: true, Parent: parent.Number}
+		require.NoError(t, p.store.CreatePipeline(pl))
+		run := &model.Workflow{Name: "flaky", State: state, PipelineID: pl.ID, PID: 1}
+		require.NoError(t, p.store.WorkflowsCreate([]*model.Workflow{run}))
+		won, err := p.store.WorkflowsSupersede(map[int64]int64{was.ID: 0}, pl.Number)
 		require.NoError(t, err)
 		require.True(t, won)
+		return pl, run
 	}
 
 	for _, tt := range []struct {
 		name     string
 		status   model.StatusValue
-		canceled bool
+		canceled *model.CancelInfo
 		restart  bool // of the restart, else of the pipeline
 	}{
-		{"not started", model.StatusPending, false, true},
-		{"running", model.StatusRunning, false, true},
-		{"failed", model.StatusFailure, false, true},
-		{"failed with an error", model.StatusError, false, true},
-		{"a workflow of it was killed", model.StatusKilled, false, true},
-		{"canceled", model.StatusKilled, true, false},
-		{"canceled before it started", model.StatusCanceled, true, false},
-		{"passed", model.StatusSuccess, false, false},
+		{"not started", model.StatusPending, nil, true},
+		{"running", model.StatusRunning, nil, true},
+		{"failed", model.StatusFailure, nil, true},
+		{"failed with an error", model.StatusError, nil, true},
+		{"a workflow of it was killed", model.StatusKilled, nil, true},
+		{"canceled", model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}, false},
+		{"a newer push came", model.StatusKilled, &model.CancelInfo{SupersededBy: 9}, false},
+		{"a step of it canceled it", model.StatusKilled, &model.CancelInfo{CanceledByStep: "lint"}, true},
+		{"canceled before it started", model.StatusCanceled, &model.CancelInfo{}, false},
+		{"passed", model.StatusSuccess, nil, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p := newSharedPipelines(t)
-			assert.Equal(t, p.original.ID, find(p, p.original).pipeline.ID, "not restarted")
-			supersede(p, flaky(p), p.restarted.Number)
 			restarted := p.get(t, p.restarted)
-			restarted.Status = tt.status
-			if tt.canceled {
-				restarted.CancelInfo = &model.CancelInfo{}
-			}
+			restarted.Status, restarted.CancelInfo = tt.status, tt.canceled
 			require.NoError(t, p.store.UpdatePipeline(restarted))
 
 			source := find(p, p.original)
@@ -283,35 +293,91 @@ func TestFindRestartSource(t *testing.T) {
 
 	t.Run("the newest", func(t *testing.T) {
 		p := newSharedPipelines(t)
-		supersede(p, flaky(p), p.restarted.Number)
-		next := &model.Pipeline{Status: model.StatusRunning, RepoID: p.repo.ID}
-		require.NoError(t, p.store.CreatePipeline(next))
-		supersede(p, p.rerun, next.Number)
-		assert.Equal(t, next.ID, find(p, p.original).pipeline.ID)
-		assert.Equal(t, next.ID, find(p, p.restarted).pipeline.ID)
+		newest, _ := next(p, p.restarted, p.rerun, model.StatusRunning)
+		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID)
+		assert.Equal(t, newest.ID, find(p, p.restarted).pipeline.ID)
 
 		// canceled: the one before it
-		next.Status, next.CancelInfo = model.StatusKilled, &model.CancelInfo{}
-		require.NoError(t, p.store.UpdatePipeline(next))
+		newest.Status, newest.CancelInfo = model.StatusKilled, &model.CancelInfo{}
+		require.NoError(t, p.store.UpdatePipeline(newest))
 		assert.Equal(t, p.restarted.ID, find(p, p.original).pipeline.ID)
 	})
 
-	t.Run("deleted", func(t *testing.T) {
+	t.Run("never set up", func(t *testing.T) {
 		p := newSharedPipelines(t)
-		supersede(p, flaky(p), 999)
+		broken := &model.Pipeline{
+			Status: model.StatusError, RepoID: p.repo.ID, PartialRestart: true, Parent: p.restarted.Number,
+			Errors: []*pipeline_errors.PipelineError{{Message: "the config does not parse"}},
+		}
+		require.NoError(t, p.store.CreatePipeline(broken))
+		assert.Equal(t, p.restarted.ID, find(p, p.original).pipeline.ID)
+	})
+
+	t.Run("those between deleted", func(t *testing.T) {
+		p := newSharedPipelines(t)
+		third, run := next(p, p.restarted, p.rerun, model.StatusFailure)
+		newest, _ := next(p, third, run, model.StatusRunning)
+		require.NoError(t, p.store.DeletePipeline(p.get(t, p.restarted)))
+		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID)
+		require.NoError(t, p.store.DeletePipeline(third))
+		assert.Equal(t, newest.ID, find(p, p.original).pipeline.ID)
+		require.NoError(t, p.store.DeletePipeline(newest))
 		assert.Equal(t, p.original.ID, find(p, p.original).pipeline.ID)
 	})
+
+	t.Run("not of another run of the commit", func(t *testing.T) {
+		p := newSharedPipelines(t)
+		whole := &model.Pipeline{Status: model.StatusFailure, RepoID: p.repo.ID, Parent: p.original.Number}
+		require.NoError(t, p.store.CreatePipeline(whole))
+		other := &model.Pipeline{Status: model.StatusRunning, RepoID: p.repo.ID, PartialRestart: true, Parent: whole.Number}
+		require.NoError(t, p.store.CreatePipeline(other))
+		assert.Equal(t, p.restarted.ID, find(p, p.original).pipeline.ID)
+		assert.Equal(t, other.ID, find(p, whole).pipeline.ID)
+	})
+}
+
+// The source of a pipeline of many workflows restarted three times is found at
+// once.
+func TestFindRestartSourceOfMany(t *testing.T) {
+	const workflows = 400
+	s := newMigratedStore(t)
+	repo := &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}
+	require.NoError(t, s.CreateRepo(repo))
+	var first, last *model.Pipeline
+	for range 4 {
+		p := &model.Pipeline{RepoID: repo.ID, Status: model.StatusKilled}
+		if last != nil {
+			p.PartialRestart, p.Parent = true, last.Number
+			p.CancelInfo = &model.CancelInfo{}
+		}
+		require.NoError(t, s.CreatePipeline(p))
+		rows := make([]*model.Workflow, workflows)
+		for i := range rows {
+			rows[i] = &model.Workflow{PipelineID: p.ID, PID: i + 1, Name: "w", Environ: map[string]string{"N": strconv.Itoa(i)}, State: model.StatusKilled}
+		}
+		require.NoError(t, s.WorkflowsCreate(rows))
+		if first == nil {
+			first = p
+		}
+		last = p
+	}
+	best := time.Hour
+	for range 5 {
+		start := time.Now()
+		source, err := findRestartSource(s, repo, first)
+		best = min(best, time.Since(start))
+		require.NoError(t, err)
+		require.Len(t, source.laterRuns, workflows)
+		require.Len(t, source.laterRuns[source.workflows[0].key()], 3)
+	}
+	t.Logf("found in %s", best)
+	assert.Less(t, best, time.Second)
 }
 
 // A restart is claimed with the pipeline it is made out of, whichever of the
 // two is asked for, and both are let go.
 func TestClaimRestartSource(t *testing.T) {
 	p := newSharedPipelines(t)
-	workflows, err := p.store.WorkflowList(p.original)
-	require.NoError(t, err)
-	won, err := p.store.WorkflowsSupersede(map[int64]int64{workflows[0].ID: 0}, p.restarted.Number)
-	require.NoError(t, err)
-	require.True(t, won)
 	original, restarted := p.get(t, p.original), p.get(t, p.restarted)
 
 	for _, of := range []*model.Pipeline{original, restarted} {
@@ -329,26 +395,36 @@ func TestClaimRestartSource(t *testing.T) {
 	release()
 }
 
-// The failed workflows tell a restart asked again from one of a workflow that
-// failed since.
-func TestFailedWorkflows(t *testing.T) {
+// A restart asked again is told from one of something else that failed.
+func TestRestartRequestOf(t *testing.T) {
 	p := newSharedPipelines(t)
-	failed := func(of *model.Pipeline) []int64 {
+	end := WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}
+	of := func(of *model.Pipeline) *RestartRequest {
 		t.Helper()
-		ids, err := FailedWorkflows(p.store, p.get(t, of))
+		r, err := RestartRequestOf(p.store, p.repo, p.get(t, of))
 		require.NoError(t, err)
-		return ids
+		return r
 	}
-	before := failed(p.original)
-	require.Len(t, before, 1)
-	assert.Empty(t, failed(p.restarted))
-	won, err := p.store.WorkflowsSupersede(map[int64]int64{before[0]: 0}, p.restarted.Number)
-	require.NoError(t, err)
-	require.True(t, won)
-	assert.Equal(t, before, failed(p.original), "restarted")
-	p.end(t, WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}}, p.original, p.slow, model.StatusFailure, 20)
-	assert.Equal(t, append(before, p.slow.ID), failed(p.original))
-	assert.Equal(t, []int64{p.slow.ID}, failed(p.restarted), "taken over")
+	keys := make(map[string]bool)
+	isNew := func(r *RestartRequest) {
+		t.Helper()
+		assert.Nil(t, r.Made)
+		assert.False(t, keys[r.Key])
+		keys[r.Key] = true
+	}
+
+	require.Equal(t, p.restarted.ID, of(p.original).Made.ID, "flaky runs there")
+	assert.Nil(t, of(p.restarted).Made)
+	p.end(t, end, p.original, p.slow, model.StatusFailure, 20)
+	isNew(of(p.original))
+	assert.Equal(t, of(p.original), of(p.original), "asked again")
+	p.end(t, end, p.restarted, p.rerun, model.StatusFailure, 30)
+	isNew(of(p.original)) // flaky failed again
+
+	canceled := p.get(t, p.restarted)
+	canceled.Status, canceled.CancelInfo = model.StatusKilled, &model.CancelInfo{}
+	require.NoError(t, p.store.UpdatePipeline(canceled))
+	isNew(of(p.original)) // nothing runs flaky any more
 }
 
 // A restart being set up, what it took over written and its workflows not yet,

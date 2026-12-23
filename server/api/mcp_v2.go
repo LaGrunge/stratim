@@ -16,12 +16,10 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -299,20 +297,22 @@ func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, rea
 	}
 	session.SetBotAuditReason(b.c, audit)
 	// a client that sends a restart again gets the pipeline the first made,
-	// unless another workflow failed since: that one is not restarted yet
-	key := func(pl *model.Pipeline) (string, error) { //nolint:contextcheck // the store has the context of the request
+	// unless there is something to restart that it does not run
+	once := func(pl *model.Pipeline, repo *model.Repo) (string, int64, error) { //nolint:contextcheck // the store has the context of the request
 		if !failedOnly {
-			return fmt.Sprintf("mcp-restart/%d/all", id), nil
+			return fmt.Sprintf("mcp-restart/%d/all", id), 0, nil
 		}
-		failed, err := pipeline.FailedWorkflows(store.FromContext(b.c), pl)
+		would, err := pipeline.RestartRequestOf(store.FromContext(b.c), repo, pl)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
-		slices.Sort(failed)
-		return fmt.Sprintf("mcp-restart/%d/%x", id, sha256.Sum256(fmt.Append(nil, failed))), nil
+		if would.Made != nil && time.Since(time.Unix(would.Made.Created, 0)) <= dedup {
+			return "", would.Made.ID, nil
+		}
+		return fmt.Sprintf("mcp-restart/%d/%s", id, would.Key), 0, nil
 	}
 	//nolint:contextcheck // the restart is of the request, as over API v2
-	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, key, dedup)
+	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, once, dedup)
 }
 
 func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {
