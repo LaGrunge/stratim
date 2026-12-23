@@ -337,6 +337,8 @@ function LogTab({
   const [active, setActive] = useState<LogQuery | undefined>();
   /** on a phone the field is a button until it is used, and then has the bar */
   const [finding, setFinding] = useState(false);
+  /** and the errors have it while they are gone through; the same button ends it */
+  const stepping = phone && !finding && active?.kind === 'errors';
   const [note, setNote] = useState<{ text: string; bad?: boolean } | undefined>();
   const [follow, setFollow] = useState(() => running && !range && !causeLine);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
@@ -471,7 +473,7 @@ function LogTab({
           </div>
         </div>
       )}
-      <div className={'tb' + (phone ? ' own-bar' : '') + (finding ? ' finding' : '')}>
+      <div className={'tb' + (phone ? ' own-bar' : '') + (finding ? ' finding' : stepping ? ' stepping' : '')}>
         {onTree && (
           <button type="button" className="btn steps-b" aria-label="Steps" aria-haspopup="dialog" onClick={onTree}>
             <Icon name="pipes" />
@@ -507,6 +509,8 @@ function LogTab({
             className={'rx' + (regex ? ' on' : '')}
             aria-pressed={regex}
             title={regex ? 'Regular expression (RE2): on' : 'Regular expression (RE2): off'}
+            // the field keeps the focus, and the keyboard
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setRegex((r) => !r);
               resetSearch();
@@ -588,7 +592,12 @@ function LogTab({
           <button
             className={mode === 'errors' ? 'on' : undefined}
             title="Lines that look like errors: error, fatal, fail, panic, exception, assertion, abort, segfault. Enter or the arrows step through them."
+            aria-pressed={phone ? mode === 'errors' : undefined}
             onClick={() => {
+              if (stepping) {
+                setActive(undefined);
+                return resetSearch();
+              }
               lastHit.current = mode === 'errors' ? lastHit.current : undefined;
               void step_({ kind: 'errors' }, 1);
             }}
@@ -615,7 +624,11 @@ function LogTab({
           {note?.text ??
             (lineCount !== undefined
               ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
-              : 'reading the log…')}
+              : meta.isError
+                ? meta.error instanceof HttpError && meta.error.status === 404
+                  ? 'no log'
+                  : 'the log could not be read'
+                : 'reading the log…')}
         </span>
       </div>
       {range && (!phone || picked) && (
@@ -681,7 +694,7 @@ function LogTab({
           </button>
         </div>
       )}
-      {lineCount !== undefined ? (
+      {lineCount ? (
         <LogView
           ref={viewRef}
           stepId={step.id}
@@ -699,7 +712,17 @@ function LogTab({
           compact={phone}
         />
       ) : (
-        <div className="logw" />
+        <div className="logw">
+          {(lineCount === 0 || meta.isError) && (
+            <p className="log-none">
+              {lineCount === undefined
+                ? 'There is no log to show.'
+                : running
+                  ? 'No lines yet.'
+                  : 'The step wrote no lines.'}
+            </p>
+          )}
+        </div>
       )}
     </>
   );

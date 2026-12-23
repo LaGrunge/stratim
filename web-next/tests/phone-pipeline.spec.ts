@@ -155,6 +155,87 @@ test('the question before a cancel is in the bar, with who waits, and both answe
   }
 });
 
+/** The parts of a bar whose words do not fit in them, or that are over one another. */
+const tight = (page: Page, bar: string) =>
+  page.locator(bar).evaluate((el) => {
+    const all = [...el.querySelectorAll<HTMLElement>('.btn, .seg button, .grep, .sel-bar > span')].filter(
+      (e) => e.offsetWidth && getComputedStyle(e).display !== 'inline',
+    );
+    if (el.matches('.sel-bar')) all.push(...el.querySelectorAll<HTMLElement>(':scope > span:first-child'));
+    const out = all.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth);
+    const over = all.filter((e) =>
+      all.some((o) => {
+        const [a, b] = [e.getBoundingClientRect(), o.getBoundingClientRect()];
+        return (
+          o !== e &&
+          !e.contains(o) &&
+          a.left < b.right - 1 &&
+          b.left < a.right - 1 &&
+          a.top < b.bottom - 1 &&
+          b.top < a.bottom - 1
+        );
+      }),
+    );
+    return [...out, ...over].map((e) => e.textContent || e.className);
+  });
+
+test('the words of the bar fit: without a pull request, with two actions, with larger text', async ({ page }) => {
+  const bar = '.acts-bar';
+  const one = async () => {
+    expect(await tight(page, bar)).toEqual([]);
+    expect((await page.locator(bar).boundingBox())!.height).toBeLessThan(64);
+  };
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    // a push, whose commit is under More
+    await page.goto(REPO + 4517);
+    await expect(page.getByTestId('restart')).toHaveText(/^Restart failed/);
+    await one();
+    await page.getByTestId('more').tap();
+    await expect(page.getByRole('menuitem', { name: /^Commit/ })).toBeVisible();
+  }
+  await page.route('**/api/v2/pipelines/9119', async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    p.workflows[0].status = 'failure';
+    p.workflows[0].finished_at = p.started_at;
+    for (const s of p.workflows[0].steps) s.status = 'failure';
+    await route.fulfill({ response: res, json: p });
+  });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(P4519);
+    await expect(page.getByTestId('restart')).toHaveText(/^Restart failed/);
+    await expect(page.getByTestId('cancel')).toBeVisible();
+    await one();
+  }
+  await page.goto(P4518);
+  await page.getByTestId('restart').waitFor();
+  await page.locator(bar).evaluate((el) => {
+    for (const b of el.querySelectorAll<HTMLElement>('.btn'))
+      b.style.fontSize = parseFloat(getComputedStyle(b).fontSize) * 2 + 'px';
+  });
+  expect(await tight(page, bar)).toEqual([]);
+});
+
+test('a refusal makes the bar higher, and the page ends over it all the same', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.route('**/restart*', (route) =>
+    route.fulfill({ status: 403, json: { code: 'forbidden', message: 'not allowed to restart' } }),
+  );
+  await page.goto(P4518);
+  await page.getByTestId('restart').tap();
+  await expect(page.getByTestId('action-error')).toBeVisible();
+  const end = page.locator('.ppl .runs .row').last();
+  await expect
+    .poll(async () => {
+      await page.locator('.ppl').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+      const { y, height } = (await end.boundingBox())!;
+      return y + height - (await page.locator('.acts-bar').boundingBox())!.y;
+    })
+    .toBeLessThanOrEqual(0);
+});
+
 test('two quick taps on Cancel ask, and cancel nothing', async ({ page }) => {
   let sent = 0;
   await page.route('**/cancel', (route) => {
@@ -401,6 +482,78 @@ test('Cause, Errors and the search lead through the log', async ({ page }) => {
   expect(Number(await field.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)))).toBeGreaterThanOrEqual(16);
   await page.getByRole('button', { name: 'Close the search' }).tap();
   await expect(page.getByRole('button', { name: 'Steps', exact: true })).toBeVisible();
+});
+
+test('the search can be told to be a regex before a word is in it', async ({ page }) => {
+  await openStep(page);
+  await page.getByTestId('grep').tap();
+  await page.getByTestId('regex-toggle').tap();
+  await expect(page.getByTestId('regex-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('grep')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Steps', exact: true })).toBeHidden();
+});
+
+test('Errors are gone through in one line of tools, and left by the same button', async ({ page }) => {
+  for (const [width, at] of [
+    [320, `${P4518}?step=${MTR}`],
+    [390, `${P4519}?step=${stepOf(9119, 1, 35)}`],
+  ] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.goto(at);
+    await page.locator('.ln').first().waitFor();
+    const errors = page.getByTestId('errors');
+    const { height } = (await page.locator('.tb').boundingBox())!;
+    await errors.tap();
+    await expect(errors).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('next-match')).toBeInViewport({ ratio: 1 });
+    expect((await page.locator('.tb').boundingBox())!.height).toBe(height);
+    expect(await tight(page, '.tb')).toEqual([]);
+    await errors.tap();
+    await expect(errors).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('next-match')).toHaveCount(0);
+  }
+});
+
+test('the lines picked are told whole', async ({ page }) => {
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    await openStep(page);
+    await page.locator(`.ln[data-n="${CAUSE}"]`).tap();
+    await page.getByRole('button', { name: 'Extend' }).tap();
+    expect(await tight(page, '.sel-bar')).toEqual([]);
+    await page.locator(`.ln[data-n="${CAUSE + 3}"]`).tap();
+    await expect(page.getByTestId('selection')).toContainText('4 lines');
+    expect(await tight(page, '.sel-bar')).toEqual([]);
+  }
+});
+
+test('a step without lines, or without a log, says so', async ({ page }) => {
+  await page.route('**/log/meta', (route) =>
+    route.fulfill({ json: { step_id: UNIT, line_count: 0, bytes: 0, last_line_t_s: 0, step_status: 'success' } }),
+  );
+  const ok = `${REPO}4502?step=${stepOf(9102, 0, 3)}`;
+  await page.goto(ok);
+  await expect(page.getByText('The step wrote no lines.')).toBeVisible();
+  await expect(page.getByTestId('first-line')).toHaveCount(0);
+  await page.unroute('**/log/meta');
+  await page.route('**/log/meta', (route) =>
+    route.fulfill({ status: 404, json: { code: 'not_found', message: 'no log' } }),
+  );
+  await page.goto(ok);
+  await expect(page.getByText('There is no log to show.')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('log-note')).toHaveText('no log');
+});
+
+test('on its side: the search has room, and the text of a line picks it', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto(`${P4519}?step=${stepOf(9119, 1, 35)}`);
+  await expect(page.getByTestId('follow')).toBeVisible();
+  expect((await page.getByTestId('grep').boundingBox())!.width).toBeGreaterThan(50);
+  expect(await tight(page, '.tb')).toEqual([]);
+  await openStep(page);
+  const text = (await page.locator(`.ln[data-n="${CAUSE - 1}"] .x`).boundingBox())!;
+  await page.touchscreen.tap(text.x + 60, text.y + 11);
+  await expect(page).toHaveURL(new RegExp(`L=${CAUSE - 1}$`));
 });
 
 test('the keyboard covers nothing that is needed: the search stays over it, the log is lower', async ({ page }) => {

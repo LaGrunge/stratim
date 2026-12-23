@@ -16,7 +16,7 @@
 // what can be done with it: restart or cancel, its pull request or commit on
 // the forge, and a menu of the rest. Restart and cancel are shown to everyone
 // (the summary does not say who may act); a refusal says why under the header.
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
@@ -216,7 +216,9 @@ export const Header = memo(function Header({
           <kbd>u</kbd>
         </Link>
       ) : (
-        primary && (
+        // a phone has it under More
+        primary &&
+        !phone && (
           <a className="btn" href={primary.href} target="_blank" rel="noopener noreferrer" data-testid="forge-primary">
             {primary.label}
             {primary.mono && <span className="mono">{primary.mono}</span>}
@@ -238,6 +240,18 @@ export const Header = memo(function Header({
     </div>
   );
 
+  // the page ends over the bar, however high a question or a refusal makes it
+  const barRef = useRef<HTMLDivElement>(null);
+  const bar = phone && !compact;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    const page = el?.closest<HTMLElement>('.ppl');
+    if (!bar || !el || !page) return;
+    const ro = new ResizeObserver(() => page.style.setProperty('--acts', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [bar]);
+
   // a phone has the whole of its window for the step
   if (phone && compact) return null;
   return (
@@ -254,7 +268,7 @@ export const Header = memo(function Header({
       </div>
       {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}
       {phone ? (
-        <div className="own-bar acts-bar">
+        <div className="own-bar acts-bar" ref={barRef}>
           {refused}
           <div className="r">
             {question || (
