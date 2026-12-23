@@ -26,6 +26,10 @@ import (
 // tell whether it is broken.
 const MainBreakRuns = 20
 
+// MainGreenRuns are the runs of a broken default branch, at most, that its last
+// green one is looked for in.
+const MainGreenRuns = 1000
+
 // MainBreak is a default branch that is broken: its last run is red, and one
 // before it since it was green failed one of the same steps. A single red run
 // may be a flake.
@@ -33,11 +37,14 @@ const MainBreakRuns = 20
 // It is kept of each repo whose default branch is broken, of the others nothing.
 type MainBreak struct {
 	RepoID int64 `xorm:"pk 'repo_id'"`
+	// Branch is the default branch it tells of: the repo may have another since.
+	Branch string `xorm:"NOT NULL VARCHAR(255) 'branch'"`
 	// Owner is who is to repair it, who pushed to it last: not always who broke
 	// it, but somebody.
 	Owner string `xorm:"NOT NULL VARCHAR(255) 'owner'"`
 	// GreenAt is when its last green run was made, 0 when none was: a pipeline
-	// made before may have had none of it.
+	// made before may have had none of it. With none among the last MainGreenRuns
+	// it is when the oldest of these was: broken at least since then.
 	GreenAt int64 `xorm:"NOT NULL DEFAULT 0 'green_at'"`
 	// Failed are the steps its last run failed, by FailedStep.Key, in order.
 	Failed []string `xorm:"json LONGTEXT 'failed'"`
@@ -53,7 +60,7 @@ func (b *MainBreak) Equal(o *MainBreak) bool {
 	if b == nil || o == nil {
 		return b == o
 	}
-	return b.RepoID == o.RepoID && b.Owner == o.Owner && b.GreenAt == o.GreenAt && slices.Equal(b.Failed, o.Failed)
+	return b.RepoID == o.RepoID && b.Branch == o.Branch && b.Owner == o.Owner && b.GreenAt == o.GreenAt && slices.Equal(b.Failed, o.Failed)
 }
 
 // FailedStep is a step that failed, and not one whose failure is ignored.
@@ -102,7 +109,7 @@ func NewMainBreak(runs []*Pipeline, failed FailedSteps) *MainBreak {
 		return nil
 	}
 	last := failed[red[0].ID]
-	b := &MainBreak{RepoID: red[0].RepoID, Failed: slices.Sorted(maps.Keys(last))}
+	b := &MainBreak{RepoID: red[0].RepoID, Branch: red[0].Branch, Failed: slices.Sorted(maps.Keys(last))}
 	if len(red) < len(runs) {
 		b.GreenAt = runs[len(red)].Created
 	}

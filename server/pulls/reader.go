@@ -161,8 +161,9 @@ type Reader struct {
 	mu sync.Mutex
 	// ended are the repos whose default branch had a run end, to be judged
 	ended map[int64]bool
-	// mainMu is held while a default branch is judged
-	mainMu sync.Mutex
+	// mains has a mutex of each repo, by id, held while its default branch is
+	// judged
+	mains sync.Map
 }
 
 // New makes a Reader that writes with writer.

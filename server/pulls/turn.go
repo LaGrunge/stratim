@@ -20,6 +20,7 @@ package pulls
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -125,11 +126,13 @@ func (s *Reader) judgeEnded(ctx context.Context) {
 }
 
 // judgeMain tells how the default branch of the repo is broken, nil when it is
-// not, and keeps that for the writes of its pull requests: one at a time, so that
-// what is kept is of the last runs.
+// not, and keeps that for the writes of its pull requests: one at a time of a
+// repo, so that what is kept is of the last runs.
 func (s *Reader) judgeMain(repo *model.Repo) (*model.MainBreak, error) {
-	s.mainMu.Lock()
-	defer s.mainMu.Unlock()
+	of, _ := s.mains.LoadOrStore(repo.ID, new(sync.Mutex))
+	mu, _ := of.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
 	return s.store.PullMainJudge(repo)
 }
 

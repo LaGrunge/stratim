@@ -150,7 +150,7 @@ func flakesBenchStore(b *testing.B) (*storage, *model.User, []int64) {
 	return s, user, repoIDs
 }
 
-func insertAll[T any](b *testing.B, s *storage, rows []T, batch int) {
+func insertAll[T any](b testing.TB, s *storage, rows []T, batch int) {
 	b.Helper()
 	for chunk := range slices.Chunk(rows, batch) {
 		_, err := s.engine.NoAutoTime().Insert(chunk)

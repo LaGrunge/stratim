@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -108,7 +109,7 @@ func TestPullMainOwner(t *testing.T) {
 	unit := model.FailedStep{Workflow: "test", Environ: map[string]string{"db": "maria", "arch": "arm"}, Step: "unit"}
 	e2e := unit
 	e2e.Step = "e2e"
-	assert.Equal(t, &model.MainBreak{RepoID: repo.ID, Owner: "dora", GreenAt: 100, Failed: []string{e2e.Key(), unit.Key()}}, judge())
+	assert.Equal(t, &model.MainBreak{RepoID: repo.ID, Branch: "main", Owner: "dora", GreenAt: 100, Failed: []string{e2e.Key(), unit.Key()}}, judge())
 	judge()
 	assert.Equal(t, []string{"dora", "", "", "", "", "dora"}, owners(), "neither stopped nor running tells")
 
@@ -122,12 +123,123 @@ func TestPullMainOwner(t *testing.T) {
 	assert.EqualValues(t, 100, judge().GreenAt, "before those read")
 	assert.Equal(t, []string{"hugo", "", "", "", "", ""}, owners(), "nobody sent it")
 
+	// the pull requests are into the branch that is the default one by now
+	_, err := store.engine.Exec("UPDATE main_breaks SET branch = 'master'")
+	require.NoError(t, err)
+	assert.Equal(t, nobody, owners(), "told of another branch")
+	judge()
+	assert.Equal(t, []string{"hugo", "", "", "", "", ""}, owners())
+
 	main(200, "fred", model.StatusSuccess)
 	assert.Nil(t, judge())
 	assert.Equal(t, nobody, owners())
 	n, err := store.engine.Count(new(model.MainBreak))
 	require.NoError(t, err)
 	assert.Zero(t, n)
+}
+
+// TestPullMainGreenAt: the last green run is looked for in the last
+// MainGreenRuns: with none there, the branch is broken since the oldest of them,
+// at least.
+func TestPullMainGreenAt(t *testing.T) {
+	store, repo := newPullStore(t)
+	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
+	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
+	repo.Branch = "main"
+	number := int64(0)
+	main := func(n int, status model.StatusValue) {
+		t.Helper()
+		runs := make([]*model.Pipeline, n)
+		for i := range runs {
+			number++
+			runs[i] = &model.Pipeline{RepoID: repo.ID, Number: number, Event: model.EventPush, Branch: "main", Sender: "bert", Status: status}
+		}
+		insertAll(t, store, runs, 100)
+	}
+	// the last two fail the same step, whatever is before them
+	broken := func() {
+		t.Helper()
+		for range 2 {
+			main(1, model.StatusFailure)
+			require.NoError(t, store.WorkflowsCreate([]*model.Workflow{{
+				PipelineID: number, PID: 1, Name: "test", State: model.StatusFailure,
+				Children: []*model.Step{{UUID: fmt.Sprint(number), PipelineID: number, PID: 2, PPID: 1, Name: "unit", State: model.StatusFailure}},
+			}}))
+		}
+		_, err := store.engine.Exec("UPDATE pipelines SET created = number")
+		require.NoError(t, err)
+	}
+	greenAt := func() int64 {
+		t.Helper()
+		b, err := store.PullMainJudge(repo)
+		require.NoError(t, err)
+		require.NotNil(t, b)
+		return b.GreenAt
+	}
+	main(1, model.StatusFailure)
+	main(1, model.StatusSuccess)
+	main(model.MainGreenRuns-3, model.StatusFailure)
+	broken()
+	assert.EqualValues(t, 2, greenAt(), "the oldest looked at")
+	main(1, model.StatusKilled)
+	broken()
+	assert.EqualValues(t, number-model.MainGreenRuns, greenAt(), "none is green, and the killed one is not looked at")
+
+	_, err := store.engine.Exec("DELETE FROM pipelines WHERE number <= 100")
+	require.NoError(t, err)
+	assert.Zero(t, greenAt(), "it has no more, and none is green")
+}
+
+// TestPullMainPlan: MariaDB reads the runs of a default branch in the order of
+// their index, and their steps and workflows by the pipelines.
+func TestPullMainPlan(t *testing.T) {
+	if driver, _ := testDriverConfig(); driver != "mysql" {
+		t.Skip("of MariaDB")
+	}
+	store, repo := newPullStore(t)
+	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
+	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
+	repo.Branch = "main"
+	const n = 6000
+	var (
+		runs      []*model.Pipeline
+		workflows []*model.Workflow
+		steps     []*model.Step
+	)
+	for i := range int64(n) {
+		// every other one is of the branch: it may seem as cheap to read all by id
+		branch := []string{"main", "other"}[i%2]
+		runs = append(runs, &model.Pipeline{RepoID: repo.ID, Number: i + 1, Event: model.EventPush, Branch: branch, Sender: "bert", Status: model.StatusFailure})
+		workflows = append(workflows, &model.Workflow{PipelineID: i + 1, PID: 1, Name: "test", State: model.StatusFailure})
+		steps = append(steps, &model.Step{UUID: fmt.Sprint(i), PipelineID: i + 1, PID: 2, PPID: 1, Name: "unit", State: model.StatusFailure})
+	}
+	insertAll(t, store, runs, 100)
+	insertAll(t, store, workflows, 100)
+	insertAll(t, store, steps, 100)
+	_, err := store.engine.Query("ANALYZE TABLE pipelines, workflows, steps")
+	require.NoError(t, err)
+
+	asked := &askedQueries{all: true}
+	store.engine.AddHook(asked)
+	b, err := store.mainBreak(repo)
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	keys := map[string][]string{
+		"pipelines": {"IDX_pipelines_pipelines_repo_event_branch"},
+		"steps":     {"IDX_steps_pipeline_id", "UQE_steps_s"},
+		"workflows": {"IDX_workflows_pipeline_id", "UQE_workflows_s"},
+	}
+	var read []string
+	for _, query := range slices.Clone(asked.queries) {
+		plan := explained(t, store.engine, query)
+		require.Len(t, plan, 1, query.sql)
+		table := plan[0]["table"]
+		read = append(read, table)
+		assert.Contains(t, keys[table], plan[0]["key"], "%s: %v", query.sql, plan[0])
+		assert.NotEqual(t, "index", plan[0]["type"], "%s: %v", query.sql, plan[0])
+		assert.NotContains(t, plan[0]["Extra"], "filesort", query.sql)
+	}
+	assert.Equal(t, []string{"pipelines", "steps", "workflows", "pipelines"}, read)
 }
 
 // TestPullMainJudgeOf: only the runs of the pushes to the default branch by its

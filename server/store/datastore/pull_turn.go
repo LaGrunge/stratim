@@ -76,7 +76,7 @@ func (s storage) PullMainJudge(repo *model.Repo) (*model.MainBreak, error) {
 }
 
 // keptBreak is how the default branch of the repo was last told to be broken,
-// nil when it is not.
+// nil when it was not. The repo may have another default branch since.
 func keptBreak(sess *xorm.Session, repoID int64) (*model.MainBreak, error) {
 	b := new(model.MainBreak)
 	if broken, err := sess.Where("repo_id = ?", repoID).Get(b); err != nil || !broken {
@@ -92,7 +92,7 @@ func mainOwner(sess *xorm.Session, repo *model.Repo, row *model.Pull) (string, e
 		return "", nil
 	}
 	b, err := keptBreak(sess, repo.ID)
-	if err != nil || b == nil {
+	if err != nil || b == nil || b.Branch != repo.Branch {
 		return "", err
 	}
 	failed, err := failedSteps(sess, row.HeadPipelineID)
@@ -120,14 +120,16 @@ func (s storage) mainBreak(repo *model.Repo) (*model.MainBreak, error) {
 		return nil, err
 	}
 	b := model.NewMainBreak(runs, failed)
-	if b != nil && len(red) == len(runs) {
-		green, err := s.mainRuns(repo, 1, model.StatusSuccess)
-		if err != nil {
-			return nil, err
-		}
-		if len(green) > 0 {
-			b.GreenAt = green[0].Created
-		}
+	if b == nil || len(red) < model.MainBreakRuns {
+		return b, nil
+	}
+	if runs, err = s.mainRuns(repo, model.MainGreenRuns, ranStatuses...); err != nil {
+		return nil, err
+	}
+	if red = model.RedRuns(runs); len(red) < len(runs) {
+		b.GreenAt = runs[len(red)].Created
+	} else if len(runs) == model.MainGreenRuns {
+		b.GreenAt = runs[len(runs)-1].Created
 	}
 	return b, nil
 }
@@ -138,7 +140,7 @@ func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusV
 	if repo.Branch == "" {
 		return nil, nil
 	}
-	sess := s.engine.Cols("id", "repo_id", "status", "created", "sender", "author", "parent").
+	sess := s.engine.Cols("id", "repo_id", "branch", "status", "created", "sender", "author", "parent").
 		Where(builder.Eq{"repo_id": repo.ID, "event": model.EventPush, "branch": repo.Branch}.And(builder.In("status", statuses)))
 	order := "id DESC"
 	switch s.engine.Dialect().URI().DBType {

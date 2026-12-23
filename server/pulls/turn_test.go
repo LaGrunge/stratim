@@ -108,6 +108,39 @@ func TestTurnRefold(t *testing.T) {
 	assert.Equal(t, row.Rev, fx.pull(t, 1).Rev)
 }
 
+// TestTurnRefoldAgain: of rows that are right, one of a pull request that waits
+// for the owner of the default branch too, none is written.
+func TestTurnRefoldAgain(t *testing.T) {
+	fx, _ := newPagedFixture(t)
+	fx.repo.Branch = "main"
+	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	run := func(p model.Pipeline) {
+		t.Helper()
+		p.RepoID, p.Status, p.Finished = fx.repo.ID, model.StatusFailure, 9
+		require.NoError(t, fx.store.CreatePipeline(&p))
+		require.NoError(t, fx.store.WorkflowsCreate([]*model.Workflow{{
+			PipelineID: p.ID, PID: 1, Name: "test", State: p.Status,
+			Children: []*model.Step{{UUID: p.Commit, PipelineID: p.ID, PID: 2, PPID: 1, Name: "unit", State: p.Status, Failure: model.FailureFail}},
+		}}))
+	}
+	for number := range int64(3) {
+		require.NoError(t, savePull(fx.store, fx.repo, &model.Pull{Number: number + 1, State: model.PullOpen, Author: "anna", HeadSHA: "h", BaseRef: "main", LastPushAt: 7}))
+	}
+	run(model.Pipeline{Event: model.EventPull, PullRequest: "1", Ref: "refs/pull/1/head", Commit: "h", Branch: "main"})
+	for _, commit := range []string{"m1", "m2"} {
+		run(model.Pipeline{Event: model.EventPush, Branch: "main", Ref: "refs/heads/main", Sender: "bert", Commit: commit})
+	}
+	st := &failingStore{PullStore: fx.store}
+	fx.writer.store = st
+	require.NoError(t, fx.refold(t.Context(), fx.repo))
+	assert.ElementsMatch(t, []int64{1, 2, 3}, st.tried)
+	assert.Equal(t, model.PullGroupMainRed, fx.group(t))
+	st.tried = nil
+	fx.at = fx.at.Add(time.Second)
+	require.NoError(t, fx.refold(t.Context(), fx.repo))
+	assert.Empty(t, st.tried)
+}
+
 // TestTurnOfMain: the end of a run of the default branch has the red pull
 // requests judged again.
 func TestTurnOfMain(t *testing.T) {
