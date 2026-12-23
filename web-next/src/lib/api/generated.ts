@@ -586,6 +586,12 @@ export interface OutputsPage {
   taken_over?: TakenOverFiles[];
 }
 
+export interface PathScopeView {
+  everything?: string;
+  since?: number[];
+  unrun?: number;
+}
+
 export interface PeopleList {
   errors?: RepoError[];
   items?: PersonView[];
@@ -637,6 +643,7 @@ export interface PipelineSummary {
   finished_at?: string;
   id?: number;
   number?: number;
+  path_scope?: PathScopeView;
   pull_request?: string;
   pull_request_url?: string;
   repo?: string;
@@ -674,6 +681,7 @@ export interface PipelineView {
   finished_at?: string;
   id?: number;
   number?: number;
+  path_scope?: PathScopeView;
   pull_request?: string;
   pull_request_url?: string;
   repo?: string;

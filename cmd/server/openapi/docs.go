@@ -9896,6 +9896,75 @@ const docTemplate = `{
                 }
             }
         },
+        "PathScope": {
+            "type": "object",
+            "properties": {
+                "before": {
+                    "description": "Before is the commit the branch was at before the push; blank if the\nforge does not tell it, zeros of a new branch.",
+                    "type": "string"
+                },
+                "everything": {
+                    "description": "Everything is why the filters match whatever changed, if they do.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathsEverything"
+                        }
+                    ]
+                },
+                "files_unknown": {
+                    "description": "FilesUnknown: the forge did not tell all changed files of the push.",
+                    "type": "boolean"
+                },
+                "since": {
+                    "description": "Since are the numbers of the pipelines of the earlier pushes counted, the\noldest first; Unrun the ids of those without a pipeline.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "unrun": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "PathScopeView": {
+            "type": "object",
+            "properties": {
+                "everything": {
+                    "description": "Everything is set when the filters matched whatever changed: no push\nwhose filters counted all changes before it passed yet (none_passed), or\nnone among the last 50 pipelines (too_many_pipelines), more than 5000\nfiles changed since one did (too_many_files), or not all pushes since and\ntheir files are known (files_unknown). More may come.",
+                    "type": "string"
+                },
+                "since": {
+                    "description": "Since are the numbers of the pipelines of the earlier pushes to the\nbranch whose changed files counted, the oldest first: none passed since.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "unrun": {
+                    "description": "Unrun is how many pushes without a pipeline counted too: skipped by\ntheir commit message, or without a config.",
+                    "type": "integer"
+                }
+            }
+        },
+        "PathsEverything": {
+            "type": "string",
+            "enum": [
+                "none_passed",
+                "too_many_pipelines",
+                "too_many_files",
+                "files_unknown"
+            ],
+            "x-enum-varnames": [
+                "PathsNonePassed",
+                "PathsTooManyPipelines",
+                "PathsTooManyFiles",
+                "PathsFilesUnknown"
+            ]
+        },
         "PeopleList": {
             "type": "object",
             "properties": {
@@ -10054,6 +10123,14 @@ const docTemplate = `{
                 "partial_restart": {
                     "description": "set if the pipeline only reruns the failed workflows of its parent",
                     "type": "boolean"
+                },
+                "path_scope": {
+                    "description": "PathScope is what its path filters count beside ChangedFiles, of a push to\nthe default branch; nil for others.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScope"
+                        }
+                    ]
                 },
                 "pr_draft": {
                     "type": "boolean"
@@ -10300,6 +10377,14 @@ const docTemplate = `{
                 "number": {
                     "type": "integer"
                 },
+                "path_scope": {
+                    "description": "PathScope is what the path filters of a push to the default branch\ncounted beside its own changed files, if anything: more ran than those\nfiles ask for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScopeView"
+                        }
+                    ]
+                },
                 "pull_request": {
                     "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
                     "type": "string"
@@ -10438,6 +10523,14 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                },
+                "path_scope": {
+                    "description": "PathScope is what the path filters of a push to the default branch\ncounted beside its own changed files, if anything: more ran than those\nfiles ask for.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PathScopeView"
+                        }
+                    ]
                 },
                 "pull_request": {
                     "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
@@ -10973,6 +11066,10 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cancel_previous_default_branch": {
+                    "description": "a push cancels those of the default branch too",
+                    "type": "boolean"
+                },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
                     "items": {
@@ -11104,6 +11201,10 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string"
                 },
+                "cancel_previous_default_branch": {
+                    "description": "a push cancels those of the default branch too",
+                    "type": "boolean"
+                },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
                     "items": {
@@ -11230,6 +11331,9 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "cancel_previous_default_branch": {
+                    "type": "boolean"
                 },
                 "cancel_previous_pipeline_events": {
                     "type": "array",
@@ -12948,6 +13052,14 @@ const docTemplate = `{
                 "milestone": {
                     "type": "string"
                 },
+                "open_pushes": {
+                    "description": "OpenPushes are the changes before the commit that no pipeline of the\ndefault branch passed with: path filters count them too.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/metadata.OpenPushes"
+                        }
+                    ]
+                },
                 "ref": {
                     "type": "string"
                 },
@@ -13024,6 +13136,31 @@ const docTemplate = `{
                 },
                 "workflow": {
                     "$ref": "#/definitions/metadata.Workflow"
+                }
+            }
+        },
+        "metadata.OpenPushes": {
+            "type": "object",
+            "properties": {
+                "changed_files": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "everything": {
+                    "description": "Everything matches every path filter.",
+                    "type": "boolean"
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "no_files": {
+                    "description": "NoFiles: one of the pushes changed no file.",
+                    "type": "boolean"
                 }
             }
         },

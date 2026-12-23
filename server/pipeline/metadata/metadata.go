@@ -160,6 +160,10 @@ func metadataPipelineFromModelPipeline(pipeline *model.Pipeline, includeParent b
 		Avatar: pipeline.Avatar,
 	}
 
+	if open := pipeline.OpenPushes; open != nil {
+		metadata.Commit.OpenPushes = openPushes(open)
+	}
+
 	if pipeline.Release != nil {
 		metadata.Release.Title = pipeline.Release.Title
 		metadata.Release.IsPrerelease = pipeline.Release.IsPrerelease
@@ -172,4 +176,10 @@ func metadataPipelineFromModelPipeline(pipeline *model.Pipeline, includeParent b
 	}
 
 	return metadata
+}
+
+func openPushes(open *model.OpenPushes) *metadata.OpenPushes {
+	return &metadata.OpenPushes{
+		Everything: open.Everything, ChangedFiles: open.ChangedFiles, NoFiles: open.NoFiles, Messages: open.Messages,
+	}
 }

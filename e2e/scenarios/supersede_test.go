@@ -40,7 +40,7 @@ func supersedeStart(t *testing.T, events []model.WebhookEvent, first func(env *s
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	repo := env.Fixtures.Repo
 	repo.Branch = "main"
-	repo.CancelPreviousPipelineEvents = events
+	repo.CancelPreviousPipelineEvents, repo.CancelPreviousDefaultBranch = events, true
 	require.NoError(t, env.Store.UpdateRepo(repo))
 
 	running := first(env)

@@ -70,6 +70,8 @@ func metadataFromContext(_ context.Context, c *cli.Command, axis matrix.Axis) (*
 			}
 		}
 		m.Curr.Commit.ChangedFiles = changedFiles
+		// these alone: not those of earlier pushes of the metadata file too
+		m.Curr.Commit.OpenPushes = nil
 	}, c.String)
 	if err != nil {
 		return nil, err

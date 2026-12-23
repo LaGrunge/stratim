@@ -370,6 +370,37 @@ func agentText(a *view.AgentView) string {
 	return fmt.Sprintf("%s (%d)", oneLine(a.Name), a.ID)
 }
 
+// pathScopeLine tells why more ran than the changed files of the push ask for.
+func pathScopeLine(p *view.PipelineView) string {
+	s := p.PathScope
+	if s == nil {
+		return ""
+	}
+	switch model.PathsEverything(s.Everything) {
+	case "":
+		const told = 5
+		numbers := make([]string, 0, told+1)
+		for _, n := range s.Since[:min(told, len(s.Since))] {
+			numbers = append(numbers, fmt.Sprintf("#%d", n))
+		}
+		if more := len(s.Since) - told; more > 0 {
+			numbers = append(numbers, fmt.Sprintf("%d more", more))
+		}
+		if s.Unrun > 0 {
+			numbers = append(numbers, fmt.Sprintf("%d without a pipeline", s.Unrun))
+		}
+		return "path filters: also count the files of " + strings.Join(numbers, ", ") + ": no push to " + oneLine(p.Branch) + " passed since"
+	case model.PathsNonePassed:
+		return "path filters: all match, no push to " + oneLine(p.Branch) + " that counted all changes before it passed yet"
+	case model.PathsTooManyPipelines:
+		return fmt.Sprintf("path filters: all match, no push to %s passed in the last %d pipelines", oneLine(p.Branch), model.MaxOpenPushes)
+	case model.PathsTooManyFiles:
+		return fmt.Sprintf("path filters: all match, over %d files changed since a push to %s passed", model.MaxOpenFiles, oneLine(p.Branch))
+	default:
+		return "path filters: all match, not all pushes to " + oneLine(p.Branch) + " since one passed, or their files, are known"
+	}
+}
+
 // checkoutLine tells the other repositories a pipeline checks out, and
 // which moved since the previous pipeline of its line:
 //

@@ -16,11 +16,13 @@ package constraint
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"go.yaml.in/yaml/v4"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	yaml_base_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types/base"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/optional"
 )
@@ -97,11 +99,31 @@ func (c Path) MarshalYAML() (any, error) {
 	}, nil
 }
 
+// matchCommit matches the files of the commit, and those of the pushes before it
+// that nothing passed with: with them it matches more, never less.
+func (c *Path) matchCommit(commit *metadata.Commit) bool {
+	if c.Match(commit.ChangedFiles, commit.Message) {
+		return true
+	}
+	open := commit.OpenPushes
+	switch {
+	case open == nil:
+		return false
+	case open.Everything:
+		return true
+	case open.NoFiles && c.Match(nil, ""):
+		return true
+	case len(open.ChangedFiles) > 0 && c.Match(slices.Concat(open.ChangedFiles, commit.ChangedFiles), ""):
+		return true
+	}
+	return slices.ContainsFunc(open.Messages, c.ignores)
+}
+
 // Match returns true if file paths in string slice matches the include and not exclude patterns
 // or if commit message contains ignore message.
 func (c *Path) Match(v []string, message string) bool {
 	// ignore file pattern matches if the commit message contains a pattern
-	if len(c.IgnoreMessage) > 0 && strings.Contains(strings.ToLower(message), strings.ToLower(c.IgnoreMessage)) {
+	if c.ignores(message) {
 		return true
 	}
 
@@ -117,6 +139,11 @@ func (c *Path) Match(v []string, message string) bool {
 		return false
 	}
 	return true
+}
+
+// ignores tells whether the message has all paths match.
+func (c *Path) ignores(message string) bool {
+	return len(c.IgnoreMessage) > 0 && strings.Contains(strings.ToLower(message), strings.ToLower(c.IgnoreMessage))
 }
 
 // Includes returns true if the string matches any of the include patterns.
