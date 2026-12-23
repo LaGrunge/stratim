@@ -17,6 +17,7 @@
 package outputs
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -33,6 +34,8 @@ import (
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -599,7 +602,10 @@ func TestStoreAway(t *testing.T) {
 }
 
 func TestStores(t *testing.T) {
-	t.Parallel()
+	var out bytes.Buffer
+	logger := log.Logger
+	log.Logger = zerolog.New(&out)
+	defer func() { log.Logger = logger }()
 	synctest.Test(t, func(t *testing.T) {
 		s, err := &stores{wait: time.Minute}, errors.New("away")
 		final := func() bool { return errors.Is(s.failed("a", time.Now(), err), backoff.ErrPermanent) }
@@ -614,6 +620,14 @@ func TestStores(t *testing.T) {
 		time.Sleep(time.Hour)
 		assert.False(t, final(), "nobody asked it since")
 	})
+	warned := make(map[string]int)
+	for line := range strings.Lines(out.String()) {
+		var told struct{ Level, Host string }
+		require.NoError(t, json.Unmarshal([]byte(line), &told))
+		assert.Equal(t, "warn", told.Level)
+		warned[told.Host]++
+	}
+	assert.Equal(t, map[string]int{"a": 3, "b": 1}, warned, "once until it answers, or was not asked for long")
 }
 
 // TestAgentStops: the server and the log are told that the files are not kept.
@@ -641,6 +655,21 @@ func TestAgentStops(t *testing.T) {
 	w.Keep(w.keeper.ctx, w.steps[0].Step, nil, true)
 	w.keeper.Wait()
 	assert.Contains(t, f.told()["logs"], "failed: ")
+}
+
+// TestAgentStopsLater: it is told also of files still sent after their workflow
+// ended.
+func TestAgentStopsLater(t *testing.T) {
+	t.Parallel()
+	f := &fakeServer{t: t, put: func(int) error { return status.Error(codes.Unavailable, "away") }}
+	w := f.run(true, twoFiles, []*backend_types.Output{out("logs", "logs")}, func(k *Keeper) { k.endWait = 50 * time.Millisecond })
+	assert.Empty(t, f.told())
+	assert.Contains(t, f.log(), "still being sent")
+	f.stop()
+	w.keeper.Wait()
+	assert.Equal(t, map[string]string{"logs": "failed: the agent stopped before the files were sent"}, f.told())
+	assert.Contains(t, f.log(), "outputs: logs: not kept: the agent stopped before the files were sent")
+	assert.Zero(t, w.keeper.disk.Used())
 }
 
 // TestLost: of a step that ran and could not be ended it is told so.

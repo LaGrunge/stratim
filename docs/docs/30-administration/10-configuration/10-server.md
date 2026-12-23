@@ -1513,7 +1513,7 @@ How long the outputs of a step are kept: the files it leaves, which the server k
 
 With another blob store, as after a change from `file` to `s3`, the files kept before are not there: they are answered with 404, unless you copy the objects with it, and new ones are written anew. The object `store-id` tells the server which store it has. The server deletes only from the store it has: files of the old one that expire are deleted if it is set again, else what is left in it is yours to delete.
 
-Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes` `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`, and `woodpecker_outputs_published_total`, what agents told of the outputs of steps, by `state`: `kept`, `empty`, `skipped` or `failed`. The log of an agent has a warning with the reason of each that failed.
+Prometheus gets the metrics `woodpecker_outputs_bytes`, `woodpecker_outputs_pending_bytes`, `woodpecker_outputs_limit_bytes`, `woodpecker_outputs_refused_total`, by `reason`: `total`, `disk` or `store`, and `woodpecker_outputs_published_total`, what agents told of the outputs of steps, by `state`: `kept`, `empty`, `skipped` or `failed`. The log of an agent has a warning with the reason of each that failed.
 
 ---
 

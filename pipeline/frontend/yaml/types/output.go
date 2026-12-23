@@ -109,8 +109,8 @@ func (o *Outputs) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// checkQuoted finds a path after a ! Without quotes, which YAML takes for the
-// type of what comes after it.
+// checkQuoted finds a path left out with an exclamation mark but without quotes:
+// YAML takes it for the type of what comes after it.
 func checkQuoted(node *yaml.Node) error {
 	if tag := node.Tag; strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!") {
 		path := tag
