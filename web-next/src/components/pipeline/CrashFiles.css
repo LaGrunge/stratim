@@ -51,10 +51,14 @@
     font-weight: 650;
     margin-right: 4px;
   }
+  /* a name goes to the next line as a whole before it breaks */
+  .ppl .of-core .t .mono {
+    display: inline-block;
+    margin-right: 10px;
+  }
   .ppl .of-core .d {
     color: var(--ink2);
     font-size: 13.5px;
-    margin-left: 10px;
   }
   .ppl .of-rest {
     justify-self: start;

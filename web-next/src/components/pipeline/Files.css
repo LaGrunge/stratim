@@ -69,6 +69,9 @@
     display: block;
     font-weight: 650;
   }
+  .ppl .of-h .a b {
+    font-weight: inherit;
+  }
   .ppl .of-h .s {
     display: block;
     color: var(--ink2);

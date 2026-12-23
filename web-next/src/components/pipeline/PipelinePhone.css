@@ -28,9 +28,6 @@
   .ppl .chip {
     flex: none;
   }
-  .ppl .chip {
-    white-space: nowrap;
-  }
   .ppl .cmeta {
     order: 9;
     flex: 1 0 100%;
@@ -58,6 +55,9 @@
     height: 44px;
   }
   /* the counts go on out of the window: the files come right after what failed */
+  .ppl .chips {
+    flex-wrap: nowrap;
+  }
   .ppl .chip.on {
     order: -2;
   }

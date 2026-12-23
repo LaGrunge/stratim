@@ -49,6 +49,8 @@
     height: 44px;
   }
   .ppl :is(.of-bar, .of-top) .seg {
+    /* its border is around the 44 px of a button */
+    height: 46px;
     padding: 0;
     gap: 0;
   }
