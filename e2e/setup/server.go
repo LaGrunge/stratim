@@ -53,6 +53,7 @@ import (
 	server_rpc "go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/chunked"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
@@ -230,7 +231,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 	server.Config.Services.Logs = logging.New()
 	ps := memory.New()
-	explainer := explain.New(memStore, explain.Options{Tests: memStore})
+	blobs := newBlobs(ctx, t)
+	logs := chunked.New(memStore, memStore, blobs)
+	explainer := explain.New(logs, explain.Options{Tests: memStore})
 	// as the server does (cmd/server): the ends of pipelines kept for the
 	// metrics of agents
 	ends := events.NewEndIndex(nil)
@@ -249,8 +252,8 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService(memStore)
 	server.Config.Services.Manager = mgr
-	server.Config.Services.LogStore = explain.ForgetDeleted(memStore, explainer, memStore)
-	server.Config.Services.LogWindows = explain.NewWindows(memStore, explainer)
+	server.Config.Services.LogStore = explain.ForgetDeleted(logs, explainer, memStore)
+	server.Config.Services.LogWindows = explain.NewWindows(logs, explainer)
 	friction, counters, objectives, err := mcp.Setup(prometheus.NewRegistry(), ends)
 	require.NoError(t, err)
 	server.Config.Services.MCP = friction
@@ -259,7 +262,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)
 
-	blobs := newBlobs(ctx, t)
 	server.Config.Services.Blobs = blobs
 	server.Config.Services.Outputs = newOutputs(t, memStore, blobs) //nolint:contextcheck
 

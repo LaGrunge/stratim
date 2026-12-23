@@ -338,6 +338,35 @@ func TestWriterTellsAFailedWrite(t *testing.T) {
 	}
 }
 
+// Who reads on until it has enough does not ask for all there is, and has no read
+// open meanwhile, however long it takes.
+func TestReadsByAFewChunks(t *testing.T) {
+	log := numbered(200_000)
+	b, sum := write(t, log)
+	require.Greater(t, sum.Size, int64(12*firstRead))
+	o := &object{b: b}
+	r, err := OpenCatalog(o.source, sum.Size, sum.Catalog)
+	require.NoError(t, err)
+
+	stop := errors.New("enough")
+	require.ErrorIs(t, r.Lines(t.Context(), 100_000, all, func(*model.LogEntry) error { return stop }), stop)
+	require.Equal(t, 1, o.reads)
+	require.LessOrEqual(t, o.bytes, int64(firstRead))
+
+	o.reads, o.bytes = 0, 0
+	n := 0
+	require.NoError(t, r.Lines(t.Context(), 0, all, func(*model.LogEntry) error {
+		if o.open != 0 {
+			return errors.New("a read is open")
+		}
+		n++
+		return nil
+	}))
+	require.Equal(t, len(log), n)
+	require.Equal(t, sum.Size-int64(len(sum.Catalog)), o.bytes, "each once")
+	require.LessOrEqual(t, o.reads, 7, "more with each read")
+}
+
 func TestLinesOfARange(t *testing.T) {
 	log := numbered(30_000)
 	for i, entry := range log {
