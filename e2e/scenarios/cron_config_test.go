@@ -92,7 +92,7 @@ func TestCronFromConfig(t *testing.T) {
 	assert.Equal(t, "nightly", cron.Workflow)
 
 	// what the cron scheduler creates when it fires
-	_, run, err := cron_scheduler.CreatePipeline(t.Context(), env.Store, cron)
+	_, run, err := cron_scheduler.CreatePipeline(t.Context(), env.Store, cron, 0)
 	require.NoError(t, err)
 	created, err := pipeline.Create(t.Context(), env.Store, repo, run)
 	require.NoError(t, err)

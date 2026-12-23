@@ -57,6 +57,9 @@ type PipelineBuilder struct {
 	RunSelected bool
 	// ListOnly reports the workflows that could run instead of building them.
 	ListOnly bool
+	// ListSteps, with ListOnly, leaves out the workflows none of whose steps
+	// could run.
+	ListSteps bool
 	// Checkout resolves the revisions of the workflows' checkouts; none
 	// outside the server.
 	Checkout CheckoutResolver
@@ -197,6 +200,10 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		return nil, multierr.Append(errorsAndWarnings, err)
 	}
 
+	if b.ListOnly && b.ListSteps && !stepCouldRun(parsed, workflowMetadata, environ) {
+		return nil, nil
+	}
+
 	// a parameter's options matter to a workflow that runs; listing the
 	// workflows of a manual run, none is given yet
 	if invalidParams != nil {
@@ -276,6 +283,16 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 	item.Labels[pipeline.LabelEvent] = string(workflowMetadata.Curr.Event)
 
 	return item, errorsAndWarnings
+}
+
+// stepCouldRun tells whether the when of a step matches, but for its evaluate.
+func stepCouldRun(parsed *yaml_types.Workflow, m metadata.Metadata, environ map[string]string) bool {
+	for _, s := range parsed.Steps.ContainerList {
+		if match, err := s.When.MatchIgnoringEvaluate(m, false, environ); match || err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis matrix.Axis) map[string]string {

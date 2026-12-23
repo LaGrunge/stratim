@@ -37,6 +37,9 @@ var (
 	// ErrRateLimited is a forge refusing calls for a while: the ones made
 	// with the same token wait.
 	ErrRateLimited = errors.New("rate limited by the forge")
+	// ErrTokenRefused is a forge that does not take the token of the user, or
+	// for that call.
+	ErrTokenRefused = errors.New("the forge refused the access token")
 )
 
 // RateLimitError is ErrRateLimited (errors.Is tells it) of a forge that

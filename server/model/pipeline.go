@@ -89,6 +89,10 @@ type Pipeline struct {
 	// were not read. It is not stored.
 	Restarted map[int64]int64 `json:"-" xorm:"-"`
 
+	// NeverRuns: nothing in the config can run on the cron the pipeline is of. It
+	// is not stored.
+	NeverRuns bool `json:"-" xorm:"-"`
+
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
 

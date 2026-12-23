@@ -247,6 +247,8 @@ func cancelPreviousPipelines(
 		switch pipeline.Event {
 		case model.EventPush:
 			return pipeline.Branch == active.Branch
+		case model.EventCron:
+			return pipeline.Cron == active.Cron && pipeline.Branch == active.Branch
 		default:
 			return pipeline.Refspec == active.Refspec
 		}

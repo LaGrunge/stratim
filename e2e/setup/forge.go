@@ -93,6 +93,9 @@ func newMockForge(t *testing.T, files *Files, statuses *Statuses, pulls *OpenPul
 	// deadbeef, for crons.
 	m.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *model.User, r *model.Repo, branch string) (*model.Commit, error) {
+			if err := remotes.failed(); err != nil {
+				return nil, err
+			}
 			if sha, err, ok := remotes.head(r.FullName, branch); ok {
 				return &model.Commit{SHA: sha}, err
 			}
@@ -264,6 +267,34 @@ type Remotes struct {
 	defaults map[string]string
 	heads    map[string]map[string]string
 	calls    int
+	fail     func() error
+	asked    int
+}
+
+// Fail makes the forge call fail for the head of any branch, and give the error
+// if there is one; nil has it answer again.
+func (r *Remotes) Fail(fail func() error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.fail = fail
+}
+
+// Asked is how often the server asked for the head of a branch.
+func (r *Remotes) Asked() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.asked
+}
+
+func (r *Remotes) failed() error {
+	r.mu.Lock()
+	r.asked++
+	fail := r.fail
+	r.mu.Unlock()
+	if fail == nil {
+		return nil
+	}
+	return fail() // it may wait
 }
 
 // Set makes the repository full name, of the default branch def, have the

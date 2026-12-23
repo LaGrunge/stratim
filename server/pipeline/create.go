@@ -35,7 +35,14 @@ import (
 type CreateOption func(*createOptions)
 
 type createOptions struct {
-	onStored func(*model.Pipeline)
+	beforeStore func() error
+	onStored    func(*model.Pipeline)
+}
+
+// BeforeStore has Create call fn right before it stores the pipeline, and store
+// none but return the error if fn gives one.
+func BeforeStore(fn func() error) CreateOption {
+	return func(o *createOptions) { o.beforeStore = fn }
 }
 
 // OnStored has Create call fn once the pipeline is stored, before its
@@ -85,6 +92,11 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	pipeline.Status = model.StatusCreated
 	pipeline.Version = version.String()
 	setApprovalState(repo, pipeline)
+	if options.beforeStore != nil {
+		if err := options.beforeStore(); err != nil {
+			return nil, err
+		}
+	}
 	err = _store.CreatePipeline(pipeline)
 	if err != nil {
 		msg := fmt.Errorf("failed to save pipeline for %s", repo.FullName)
@@ -107,7 +119,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete pipeline without config")
 		}
 
-		return nil, ErrFiltered
+		return nil, ErrNoConfig
 	case configFetchErr != nil && forgeYamlConfigs != nil:
 		// unexpected status code from config endpoint - using previous config as fallback
 		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", repo.Config, pipeline.Ref, repoUser.Login)
@@ -158,6 +170,12 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 			log.Error().Str("repo", repo.FullName).Err(err).Msg("failed to delete empty pipeline")
 		}
 
+		if len(forgeYamlConfigs) == 0 {
+			return nil, ErrNoConfig
+		}
+		if pipeline.NeverRuns {
+			return nil, ErrNeverRuns
+		}
 		return nil, ErrFiltered
 	}
 

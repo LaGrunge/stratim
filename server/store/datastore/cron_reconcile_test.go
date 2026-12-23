@@ -86,7 +86,7 @@ func TestCronApplyConfig(t *testing.T) {
 
 	// the scheduler moves next_exec and a user disables it meanwhile: a new
 	// variable in the config keeps both
-	nightly.Enabled, nightly.NextExec = false, 12345
+	nightly.Enabled, nightly.NextExec, nightly.Rescheduled = false, 12345, true
 	require.NoError(t, store.CronUpdate(repo, nightly))
 	changed := managed("test/nightly", "0 3 * * *")
 	changed.Variables = map[string]string{"TIER": "full"}
@@ -101,7 +101,7 @@ func TestCronApplyConfig(t *testing.T) {
 	// enabling a managed cron saves enabled and next_exec only: what the
 	// config owns stays as the store has it, even from an older copy
 	toggled := *nightly
-	toggled.Enabled, toggled.NextExec, toggled.Variables = true, 777, nil
+	toggled.Enabled, toggled.NextExec, toggled.Variables, toggled.Rescheduled = true, 777, nil, true
 	require.NoError(t, store.CronSetEnabled(repo, &toggled))
 	got := byName()["test/nightly"]
 	assert.True(t, got.Enabled)

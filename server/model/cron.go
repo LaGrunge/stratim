@@ -43,6 +43,22 @@ type Cron struct {
 	// the server keeps it in line with; only its being enabled is changed
 	// otherwise.
 	Managed bool `json:"managed" xorm:"managed NOT NULL DEFAULT FALSE"`
+
+	// DueAt is when the run the cron still owes was due, 0 when it owes none. It
+	// is tried again at RetryAt, or by who finds that passed when a try never
+	// told how it ended; not after RetryUntil. Tries are those that failed.
+	DueAt      int64 `json:"-" xorm:"due_at NOT NULL DEFAULT 0"`
+	RetryAt    int64 `json:"-" xorm:"retry_at NOT NULL DEFAULT 0"`
+	RetryUntil int64 `json:"-" xorm:"retry_until NOT NULL DEFAULT 0"`
+	Tries      int   `json:"-" xorm:"tries NOT NULL DEFAULT 0"`
+	// MissedAt is when the last run was due that could not start, and why, until
+	// one starts.
+	MissedAt     int64      `json:"-" xorm:"missed_at NOT NULL DEFAULT 0"`
+	MissedReason CronMissed `json:"-" xorm:"VARCHAR(32) missed_reason NOT NULL DEFAULT ''"`
+
+	// Rescheduled has CronUpdate and CronSetEnabled save NextExec, and the cron
+	// owe no run any more. It is not stored.
+	Rescheduled bool `json:"-" xorm:"-"`
 } //	@name	Cron
 
 // TableName returns the database table name for xorm.

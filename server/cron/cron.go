@@ -16,6 +16,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -23,9 +24,10 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const (
@@ -54,19 +56,31 @@ func Run(ctx context.Context, store store.Store) error {
 	}
 }
 
-// RunDue runs the crons due at now, as Run does every checkTime.
+// RunDue runs the crons due at now, and those that could not start and are to be
+// tried again, as Run does every checkTime.
 func RunDue(ctx context.Context, store store.Store, now time.Time) {
 	log.Trace().Msg("cron: fetch next crons")
 
+	r := &round{store: store, now: now, began: time.Now()}
 	crons, err := store.CronListNextExecute(now.Unix(), checkItems)
 	if err != nil {
 		log.Error().Err(err).Int64("now", now.Unix()).Msg("obtain cron list")
 		return
 	}
-
 	for _, cron := range crons {
-		if err := runCron(ctx, store, cron, now); err != nil {
+		if err := r.start(ctx, cron); err != nil {
 			log.Error().Err(err).Int64("cronID", cron.ID).Msg("run cron failed")
+		}
+	}
+
+	crons, err = store.CronListRetry(now.Unix(), checkItems)
+	if err != nil {
+		log.Error().Err(err).Int64("now", now.Unix()).Msg("obtain list of crons to try again")
+		return
+	}
+	for _, cron := range crons {
+		if err := r.retry(ctx, cron); err != nil {
+			log.Error().Err(err).Int64("cronID", cron.ID).Msg("run cron again failed")
 		}
 	}
 }
@@ -76,52 +90,31 @@ func CalcNewNext(schedule, tzLoc string, now time.Time) (time.Time, error) {
 	return model.NextAfter(schedule, tzLoc, now)
 }
 
-func runCron(ctx context.Context, store store.Store, cron *model.Cron, now time.Time) error {
-	log.Trace().Msgf("cron: run id[%d]", cron.ID)
-
-	newNext, err := CalcNewNext(cron.Schedule, cron.Timezone, now)
-	if err != nil {
-		return err
-	}
-
-	// try to get lock on cron
-	gotLock, err := store.CronGetLock(cron, newNext.Unix())
-	if err != nil {
-		return err
-	}
-	if !gotLock {
-		// another go routine caught it
-		return nil
-	}
-
-	repo, newPipeline, err := CreatePipeline(ctx, store, cron)
-	if err != nil {
-		return err
-	}
-
-	_, err = pipeline.Create(ctx, store, repo, newPipeline)
-	return err
-}
-
-func CreatePipeline(ctx context.Context, store store.Store, cron *model.Cron) (*model.Repo, *model.Pipeline, error) {
+// CreatePipeline gives the pipeline of a run of the cron that was due at due, not
+// stored. Its errors tell why the cron cannot start (missedError).
+func CreatePipeline(ctx context.Context, store store.Store, cron *model.Cron, due int64) (*model.Repo, *model.Pipeline, error) {
 	repo, err := store.GetRepo(cron.RepoID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, missed(model.CronMissedStore, err)
 	}
 
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, missed(model.CronMissedForge, err)
 	}
 
-	if cron.Branch == "" {
+	branch := cron.Branch
+	if branch == "" {
 		// fallback to the repos default branch
-		cron.Branch = repo.Branch
+		branch = repo.Branch
 	}
 
 	repoUser, err := store.GetUser(repo.UserID)
+	if errors.Is(err, store_types.ErrRecordNotExist) {
+		return nil, nil, missed(model.CronMissedOwner, err)
+	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, missed(model.CronMissedStore, err)
 	}
 
 	// If the forge has a refresh token, the current access token
@@ -129,17 +122,24 @@ func CreatePipeline(ctx context.Context, store store.Store, cron *model.Cron) (*
 	// the pipeline.
 	forge.Refresh(ctx, _forge, store, repoUser)
 
-	commit, err := _forge.BranchHead(ctx, repoUser, repo, cron.Branch)
-	if err != nil {
-		return nil, nil, err
+	commit, err := _forge.BranchHead(ctx, repoUser, repo, branch)
+	switch {
+	case errors.Is(err, forge_types.ErrTokenRefused):
+		return nil, nil, missed(model.CronMissedToken, err)
+	case errors.Is(err, forge_types.ErrBranchNotFound):
+		return nil, nil, missed(model.CronMissedBranch, err)
+	case err != nil:
+		return nil, nil, missed(model.CronMissedForge, err)
+	case commit == nil:
+		return nil, nil, missed(model.CronMissedForge, errors.New("the forge told no head of the branch"))
 	}
 
 	return repo, &model.Pipeline{
 		Event:               model.EventCron,
 		Commit:              commit.SHA,
-		Ref:                 "refs/heads/" + cron.Branch,
-		Branch:              cron.Branch,
-		Timestamp:           cron.NextExec,
+		Ref:                 "refs/heads/" + branch,
+		Branch:              branch,
+		Timestamp:           due,
 		Cron:                cron.Name,
 		ForgeURL:            commit.ForgeURL,
 		AdditionalVariables: cron.Variables,

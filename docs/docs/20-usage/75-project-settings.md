@@ -79,4 +79,4 @@ After this timeout a pipeline has to finish or will be treated as timed out. A w
 
 ## Cancel previous pipelines
 
-By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one.
+By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one. The context of a cron is its name and its branch: a run cancels those before it of the same cron, not of another one.

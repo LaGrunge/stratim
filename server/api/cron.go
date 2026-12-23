@@ -84,7 +84,7 @@ func RunCron(c *gin.Context) {
 		return
 	}
 
-	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron)
+	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", id, err)
 		return
@@ -96,6 +96,14 @@ func RunCron(c *gin.Context) {
 		return
 	}
 
+	// it is the run the cron owed, unless the scheduler made that meanwhile
+	if cron.DueAt != 0 || cron.MissedAt != 0 {
+		started := *cron
+		started.Started()
+		if _, err := _store.CronSetRun(cron, &started); err != nil {
+			log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
+		}
+	}
 	c.JSON(http.StatusOK, pl)
 }
 
@@ -237,8 +245,10 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
 				return
 			}
+			if tz != cron.Timezone {
+				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
+			}
 			cron.Timezone = tz
-			cron.NextExec = nextExec.Unix()
 		}
 	}
 	if in.Schedule != nil {
@@ -248,8 +258,10 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
 				return
 			}
+			if schedule != cron.Schedule {
+				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
+			}
 			cron.Schedule = schedule
-			cron.NextExec = nextExec.Unix()
 		}
 	}
 	if in.Name != nil {
@@ -262,15 +274,16 @@ func PatchCron(c *gin.Context) {
 		}
 	}
 	if in.Enabled != nil {
+		switched := cron.Enabled != *in.Enabled
 		cron.Enabled = *in.Enabled
 		// if we re-enable a cron we have to calc NextExec because it was not while disabled
-		if cron.Enabled {
+		if cron.Enabled && switched {
 			nextExec, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, time.Now())
 			if err != nil {
 				c.String(http.StatusInternalServerError, "Cron schedule could not parsed: %s", err)
 				return
 			}
-			cron.NextExec = nextExec.Unix()
+			cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
 		}
 	}
 	if in.Variables != nil {

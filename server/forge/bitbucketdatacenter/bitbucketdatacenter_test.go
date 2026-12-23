@@ -653,6 +653,9 @@ func TestBranchHead(t *testing.T) {
 			case "broken":
 				fail(http.StatusInternalServerError)
 				return
+			case "refused":
+				fail(http.StatusUnauthorized)
+				return
 			case "limited":
 				w.Header().Set("Retry-After", "120")
 				fail(http.StatusTooManyRequests)
@@ -702,6 +705,11 @@ func TestBranchHead(t *testing.T) {
 	assert.Error(t, err)
 	assert.NotErrorIs(t, err, forge_types.ErrBranchNotFound, "a 500 is not a branch not found")
 	assert.NotErrorIs(t, err, forge_types.ErrRateLimited)
+
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused)
+
+	_, err = c.BranchHead(t.Context(), fakeUser, repo, "refused")
+	assert.ErrorIs(t, err, forge_types.ErrTokenRefused)
 
 	before := time.Now()
 	_, err = c.BranchHead(t.Context(), fakeUser, repo, "limited")

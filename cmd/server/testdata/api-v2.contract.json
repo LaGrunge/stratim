@@ -3184,6 +3184,23 @@
         }
       }
     },
+    "HeadMissed": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "retry_at": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
     "HeadView": {
       "type": "object",
       "properties": {
@@ -3201,6 +3218,13 @@
         },
         "last_green": {
           "$ref": "#/definitions/PipelineRef"
+        },
+        "missed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadMissed"
+            }
+          ]
         },
         "name": {
           "type": "string"

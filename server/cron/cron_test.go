@@ -59,7 +59,7 @@ func TestCreatePipeline(t *testing.T) {
 
 	_, pipeline, err := CreatePipeline(ctx, store, &model.Cron{
 		Name: "test",
-	})
+	}, 0)
 	assert.NoError(t, err)
 	assert.EqualValues(t, &model.Pipeline{
 		Branch:   "default",
@@ -73,7 +73,8 @@ func TestCreatePipeline(t *testing.T) {
 	// a cron of a workflow's config runs that workflow, with its variables
 	_, pipeline, err = CreatePipeline(ctx, store, &model.Cron{
 		Name: "nightly/full", Workflow: "nightly", Managed: true, Variables: map[string]string{"TIER": "full"},
-	})
+	}, 7)
+	assert.EqualValues(t, 7, pipeline.Timestamp)
 	assert.NoError(t, err)
 	assert.Equal(t, "nightly", pipeline.SelectedWorkflow)
 	assert.Equal(t, "nightly/full", pipeline.Cron)

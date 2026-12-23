@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -75,26 +76,124 @@ func TestCronListNextExecute(t *testing.T) {
 	assert.Len(t, jobs, 4)
 }
 
-func TestCronGetLock(t *testing.T) {
+// The longest due come first: those that cannot start do not keep the others
+// from it.
+func TestCronListOrder(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Cron), new(model.Repo))
+	defer closer()
+	repo := &model.Repo{Name: "a", Owner: "a", FullName: "a/a", ForgeRemoteID: "1", IsActive: true}
+	off := &model.Repo{Name: "b", Owner: "a", FullName: "a/b", ForgeRemoteID: "2"}
+	require.NoError(t, store.CreateRepo(repo))
+	require.NoError(t, store.CreateRepo(off))
+	for _, c := range []*model.Cron{
+		{Name: "later", RepoID: repo.ID, NextExec: 300, DueAt: 200, RetryAt: 220, Enabled: true},
+		{Name: "first", RepoID: repo.ID, NextExec: 100, Enabled: true},
+		{Name: "second", RepoID: repo.ID, NextExec: 200, DueAt: 100, RetryAt: 210, Enabled: true},
+		{Name: "disabled", RepoID: repo.ID, NextExec: 50, DueAt: 100, RetryAt: 210},
+		{Name: "inactive", RepoID: off.ID, NextExec: 50, DueAt: 100, RetryAt: 210, Enabled: true},
+	} {
+		c.Schedule = "@daily"
+		require.NoError(t, store.CronCreate(c))
+	}
+	names := func(crons []*model.Cron, err error) (names []string) {
+		require.NoError(t, err)
+		for _, c := range crons {
+			names = append(names, c.Name)
+		}
+		return names
+	}
+	assert.Equal(t, []string{"first", "second"}, names(store.CronListNextExecute(300, 2)))
+	assert.Equal(t, []string{"first"}, names(store.CronListNextExecute(150, 2)))
+	assert.Equal(t, []string{"second", "later"}, names(store.CronListRetry(220, 2)))
+	assert.Equal(t, []string{"second"}, names(store.CronListRetry(219, 2)))
+	assert.Empty(t, names(store.CronListRetry(209, 2)))
+}
+
+// Of those that read the same, one changes when the cron runs. What a user saves
+// meanwhile and what the scheduler does leave each other alone.
+func TestCronSetRun(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Cron))
 	defer closer()
+	repo := &model.Repo{ID: 1}
+	require.NoError(t, store.CronCreate(&model.Cron{RepoID: 1, Name: "nightly", NextExec: 1000, Schedule: "@daily", Enabled: true, Managed: true}))
+	get := func() *model.Cron {
+		c, err := store.CronFind(repo, 1)
+		require.NoError(t, err)
+		return c
+	}
+	set := func(was *model.Cron, change func(*model.Cron)) bool {
+		is := *was
+		change(&is)
+		ok, err := store.CronSetRun(was, &is)
+		require.NoError(t, err)
+		return ok
+	}
+	owe := func(c *model.Cron) {
+		c.DueAt, c.NextExec, c.RetryAt, c.RetryUntil, c.Tries = 1000, 2000, 1060, 1700, 1
+		c.MissedAt, c.MissedReason = 1000, model.CronMissedForge
+	}
 
-	nonExistingJob := &model.Cron{ID: 1000, Name: "locales", NextExec: 10000}
-	gotLock, err := store.CronGetLock(nonExistingJob, time.Now().Unix()+100)
-	assert.NoError(t, err)
-	assert.False(t, gotLock)
+	read := get()
+	assert.True(t, set(read, owe))
+	assert.False(t, set(read, owe), "another did")
+	got := get()
+	assert.EqualValues(t, []int64{1000, 2000, 1060, 1700, 1, 1000},
+		[]int64{got.DueAt, got.NextExec, got.RetryAt, got.RetryUntil, int64(got.Tries), got.MissedAt})
+	assert.Equal(t, model.CronMissedForge, got.MissedReason)
 
-	cron1 := &model.Cron{RepoID: 1, Name: "some-title", NextExec: 10000, Schedule: "@every 1h"}
-	assert.NoError(t, store.CronCreate(cron1))
+	// a setting saved from what was read before
+	read.Branch = "next"
+	require.NoError(t, store.CronUpdate(repo, read))
+	assert.Equal(t, "next", get().Branch)
+	assert.EqualValues(t, 1000, get().DueAt)
+	assert.EqualValues(t, 2000, get().NextExec)
 
-	oldJob := *cron1
-	gotLock, err = store.CronGetLock(cron1, cron1.NextExec+1000)
-	assert.NoError(t, err)
-	assert.True(t, gotLock)
-	assert.NotEqualValues(t, oldJob.NextExec, cron1.NextExec)
+	// the scheduler, from what it read before, does not undo it
+	assert.True(t, set(got, func(c *model.Cron) { c.RetryAt++ }))
+	assert.Equal(t, "next", get().Branch)
 
-	gotLock, err = store.CronGetLock(&oldJob, oldJob.NextExec+1000)
-	assert.NoError(t, err)
-	assert.False(t, gotLock)
-	assert.EqualValues(t, oldJob.NextExec, oldJob.NextExec)
+	// a new schedule: no run is owed any more, one is still missed
+	owing, changed := get(), get()
+	changed.Schedule, changed.NextExec, changed.Rescheduled = "@hourly", 3000, true
+	require.NoError(t, store.CronUpdate(repo, changed))
+	got = get()
+	assert.EqualValues(t, []int64{0, 3000, 0, 0, 0, 1000},
+		[]int64{got.DueAt, got.NextExec, got.RetryAt, got.RetryUntil, int64(got.Tries), got.MissedAt})
+	assert.False(t, set(owing, func(c *model.Cron) { c.RetryAt++ }))
+
+	// disabled: the same
+	assert.True(t, set(get(), owe))
+	owing = get()
+	off := get()
+	off.Enabled = false
+	require.NoError(t, store.CronSetEnabled(repo, off))
+	assert.Zero(t, get().DueAt)
+	assert.EqualValues(t, 2000, get().NextExec)
+	assert.False(t, set(owing, func(c *model.Cron) { c.RetryAt++ }))
+
+	assert.True(t, set(get(), func(c *model.Cron) { c.NextExec++; c.Started() }))
+	assert.Zero(t, get().MissedAt)
+	assert.Empty(t, get().MissedReason)
+}
+
+func TestCronRunMade(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Cron), new(model.Repo), new(model.Pipeline))
+	defer closer()
+	for _, p := range []*model.Pipeline{
+		{RepoID: 1, Number: 1, Event: model.EventCron, Cron: "nightly", Timestamp: 900},
+		{RepoID: 1, Number: 2, Event: model.EventCron, Cron: "other", Timestamp: 1000},
+		{RepoID: 1, Number: 3, Event: model.EventPush, Cron: "nightly", Timestamp: 1000},
+		{RepoID: 2, Number: 1, Event: model.EventCron, Cron: "nightly", Timestamp: 1000},
+	} {
+		_, err := store.engine.Insert(p)
+		require.NoError(t, err)
+	}
+	cron := &model.Cron{RepoID: 1, Name: "nightly", DueAt: 1000}
+	_, err := store.CronRunMade(cron)
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
+	_, err = store.engine.Insert(&model.Pipeline{RepoID: 1, Number: 4, Event: model.EventCron, Cron: "nightly", Timestamp: 1000})
+	require.NoError(t, err)
+	p, err := store.CronRunMade(cron)
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, p.Number)
 }

@@ -797,6 +797,37 @@ func TestGitLabReposKeepsProjectWhenFullProjectLookupFails(t *testing.T) {
 	assert.False(t, repos[1].Perm.Push)
 }
 
+// GitLab asks for the project first: a token it refuses is told there or of the
+// branch.
+func TestBranchHeadTokenRefused(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v4/projects/4", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":4,"path_with_namespace":"diaspora/diaspora-client"}`))
+	})
+	answer := func(path string, code int) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) })
+	}
+	answer("/api/v4/projects/5", http.StatusUnauthorized)
+	answer("/api/v4/projects/4/repository/branches/refused", http.StatusForbidden)
+	answer("/api/v4/projects/4/repository/branches/gone", http.StatusNotFound)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := load(server.URL + "?client_id=test&client_secret=test")
+
+	for _, tt := range []struct {
+		id     model.ForgeRemoteID
+		branch string
+		want   error
+	}{
+		{"5", "main", types.ErrTokenRefused},
+		{"4", "refused", types.ErrTokenRefused},
+		{"4", "gone", types.ErrBranchNotFound},
+	} {
+		_, err := client.BranchHead(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{ForgeRemoteID: tt.id, Owner: "o", Name: "r"}, tt.branch)
+		assert.ErrorIs(t, err, tt.want, "%s %s", tt.id, tt.branch)
+	}
+}
+
 func TestGitLabStatusIgnoresRejectedTransition(t *testing.T) {
 	tests := []struct {
 		name    string
