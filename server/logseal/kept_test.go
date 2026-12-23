@@ -17,6 +17,7 @@ package logseal
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"path/filepath"
 	"testing"
@@ -87,7 +88,7 @@ func TestGapFilledWhileSealed(t *testing.T) {
 		// the other began when there were 2200 lines
 		storeID, err := blob.ID(t.Context(), e.blobs)
 		require.NoError(t, err)
-		object := &model.LogObject{StepID: e.step.ID, Attempt: 1, RepoID: 1, PipelineID: e.step.PipelineID, Key: "logs/other", StoreID: storeID}
+		object := &model.LogObject{StepID: e.step.ID, Attempt: 1, RepoID: 1, PipelineID: e.step.PipelineID, Key: fmt.Sprint("logs/other-", e.step.ID), StoreID: storeID}
 		require.NoError(t, e.db.LogObjectCreate(t.Context(), object))
 		sum, err := Seal(t.Context(), e.blobs, object.Key, func(_ context.Context, fn func(*model.LogEntry) error) error {
 			for _, entry := range lines(e.step, 0, 2200) {
@@ -236,7 +237,7 @@ func (e *env) orphan(from, n int) *model.LogObject {
 	storeID, err := blob.ID(e.t.Context(), e.blobs)
 	require.NoError(e.t, err)
 	object := &model.LogObject{
-		StepID: e.step.ID, Attempt: 1, RepoID: 1, PipelineID: e.step.PipelineID, Key: "logs/orphan", StoreID: storeID, Created: e.now.Unix(),
+		StepID: e.step.ID, Attempt: 1, RepoID: 1, PipelineID: e.step.PipelineID, Key: fmt.Sprint("logs/orphan-", e.step.ID), StoreID: storeID, Created: e.now.Unix(),
 	}
 	require.NoError(e.t, e.db.LogObjectCreate(e.t.Context(), object))
 	_, err = Seal(e.t.Context(), e.blobs, object.Key, func(_ context.Context, fn func(*model.LogEntry) error) error {
