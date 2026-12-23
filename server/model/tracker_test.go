@@ -25,7 +25,7 @@ import (
 )
 
 func inForce(trackers map[string]Tracker) SettingsInForce {
-	return ResolveSettings([]LevelSettings{{SettingsSource: SettingsSource{Level: SettingsRepo}, Trackers: trackers}})
+	return ResolveSettings([]LevelSettings{{Level: SettingsRepo, Trackers: trackers}})
 }
 
 func TestTickets(t *testing.T) {

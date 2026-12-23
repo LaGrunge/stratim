@@ -33,9 +33,9 @@ type settingsStore struct {
 
 func (s *settingsStore) RepoSettings(ids ...int64) (map[int64]model.SettingsInForce, error) {
 	s.asked = append(s.asked, ids)
-	is := model.ResolveSettings([]model.LevelSettings{{Settings: model.Settings{
+	is := model.ResolveSettings([]model.LevelSettings{{
 		Trackers: map[string]model.Tracker{"ABC": {URL: "https://jira.example.com/{key}"}},
-	}}})
+	}})
 	return map[int64]model.SettingsInForce{1: is, 2: is}, s.err
 }
 
