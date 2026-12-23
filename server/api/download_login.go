@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -96,7 +95,7 @@ func writeDownloadLogin(c *gin.Context) {
 	}{Root: server.Config.Server.RootPath, File: shownName(file)}
 	for _, f := range forges {
 		data.Logins = append(data.Logins, forgeLogin{
-			Name: forgeName(f, forges),
+			Name: forgeName(f),
 			URL: data.Root + "/authorize?" + url.Values{
 				"forge_id": {strconv.FormatInt(f.ID, 10)}, returnToParam: {back},
 			}.Encode(),
@@ -130,37 +129,16 @@ func shownName(file string) string {
 	return string(name)
 }
 
-var forgeNames = map[model.ForgeType]string{
-	model.ForgeTypeGithub:              "GitHub",
-	model.ForgeTypeGitlab:              "GitLab",
-	model.ForgeTypeGitea:               "Gitea",
-	model.ForgeTypeForgejo:             "Forgejo",
-	model.ForgeTypeBitbucket:           "Bitbucket",
-	model.ForgeTypeBitbucketDatacenter: "Bitbucket Data Center",
-}
-
-// forgeName names a forge, with its host if others are of the same type.
-func forgeName(f *model.Forge, all []*model.Forge) string {
-	name := forgeNames[f.Type]
-	alone := !slices.ContainsFunc(all, func(o *model.Forge) bool { return o.ID != f.ID && o.Type == f.Type })
-	if name != "" && alone {
-		return name
-	}
-	host := f.URL
+// forgeName names a forge by its host.
+func forgeName(f *model.Forge) string {
 	if u, err := url.Parse(f.URL); err == nil && u.Host != "" {
-		host = u.Host
+		return u.Host
 	}
-	switch {
-	case name == "" && host == "":
-		return "forge " + strconv.FormatInt(f.ID, 10)
-	case name == "" || host == "":
-		return name + host
-	}
-	return name + " (" + host + ")"
+	return "forge " + strconv.FormatInt(f.ID, 10)
 }
 
 const (
-	// returnToParam names where a login leads to once it is done, in the
+	// The parameter that names where a login leads to once it is done, in the
 	// request that starts it and in its state.
 	returnToParam = "return_to"
 	// The state goes to the forge and back in an address.

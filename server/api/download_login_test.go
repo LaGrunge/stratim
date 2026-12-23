@@ -72,16 +72,16 @@ func TestDownloadLogin(t *testing.T) {
 			file := func(id int64, rest string) string { return fmt.Sprintf("steps/%d/outputs/%s", id, rest) }
 
 			// the page is the same whether there is such a file or not
-			resp, there := env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), browserAccepts, false)
+			resp, there := env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), browserAccepts, false) //nolint:bodyclose // visit closes it
 			assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 			assert.Equal(t, "text/html; charset=utf-8", resp.Header.Get("Content-Type"))
 			assert.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
 			assert.Contains(t, resp.Header.Get("Content-Security-Policy"), "default-src 'none'")
 			assert.Contains(t, there, "Log in to download")
 			assert.Contains(t, there, "<bdi>a.log</bdi>")
-			assert.Contains(t, there, "Log in with GitHub</a>")
+			assert.Contains(t, there, "Log in with github.com</a>")
 			for _, path := range []string{file(env.theirs.ID, "logs/files/other/a.log"), file(env.theirs.ID, "none/files/dir/a.log"), file(9999, "logs/files/dir/a.log")} {
-				resp, page := env.visit(t, path, browserAccepts, false)
+				resp, page := env.visit(t, path, browserAccepts, false) //nolint:bodyclose // visit closes it
 				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 				back := func(path string) string { return url.QueryEscape("/api/v2/" + path) }
 				assert.Equal(t, strings.ReplaceAll(there, back(file(env.theirs.ID, "logs/files/dir/a.log")), back(path)), page)
@@ -92,7 +92,7 @@ func TestDownloadLogin(t *testing.T) {
 				if !public {
 					want = http.StatusUnauthorized
 				}
-				resp, _ := env.visit(t, path, browserAccepts, false)
+				resp, _ := env.visit(t, path, browserAccepts, false) //nolint:bodyclose // visit closes it
 				assert.Equal(t, want, resp.StatusCode)
 				assert.Equal(t, !public, strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html"))
 			}
@@ -100,15 +100,15 @@ func TestDownloadLogin(t *testing.T) {
 			// scripts, and lists of files, are answered as ever
 			none := map[bool]int{false: http.StatusUnauthorized, true: http.StatusNotFound}[public]
 			for _, accept := range []string{"*/*", "application/json", ""} {
-				resp, body := env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), accept, false)
+				resp, body := env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), accept, false) //nolint:bodyclose // visit closes it
 				assert.Equal(t, none, resp.StatusCode)
 				assert.True(t, strings.HasPrefix(body, `{"error":`), body)
 			}
-			resp, body := env.visit(t, file(env.theirs.ID, "logs"), browserAccepts, false)
+			resp, body := env.visit(t, file(env.theirs.ID, "logs"), browserAccepts, false) //nolint:bodyclose // visit closes it
 			assert.Equal(t, none, resp.StatusCode)
 			assert.True(t, strings.HasPrefix(body, `{"error":`), body)
 			// who is logged in and may not read it is told what the API tells
-			resp, body = env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), browserAccepts, true)
+			resp, body = env.visit(t, file(env.theirs.ID, "logs/files/dir/a.log"), browserAccepts, true) //nolint:bodyclose // visit closes it
 			assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			assert.True(t, strings.HasPrefix(body, `{"error":`), body)
 		})
@@ -119,8 +119,9 @@ func TestDownloadLogin(t *testing.T) {
 func TestDownloadLoginNames(t *testing.T) {
 	env := newOutputsV2Env(t, false)
 	for _, f := range []*model.Forge{
-		{Type: model.ForgeTypeGitea, URL: "https://one.example.com"}, {Type: model.ForgeTypeGitea, URL: "https://two.example.com/git"},
-		{Type: model.ForgeTypeAddon, URL: "https://own.example.com"}, {Type: model.ForgeTypeAddon},
+		{Type: model.ForgeTypeGitea, URL: "https://one.example.com"},
+		{Type: model.ForgeTypeGitea, URL: "https://two.example.com/git"},
+		{Type: model.ForgeTypeAddon},
 	} {
 		require.NoError(t, env.store.ForgeCreate(f))
 	}
@@ -137,7 +138,7 @@ func TestDownloadLoginNames(t *testing.T) {
 		assert.NotContains(t, page, "<script")
 	}
 	_, page := env.visit(t, "steps/1/outputs/logs/files/a", browserAccepts, false)
-	for _, name := range []string{"Gitea (one.example.com)", "Gitea (two.example.com)", "own.example.com", "forge 4"} {
+	for _, name := range []string{"one.example.com", "two.example.com", "forge 3"} {
 		assert.Contains(t, page, "Log in with "+name)
 	}
 }
@@ -222,7 +223,7 @@ func TestReturnTo(t *testing.T) {
 	for root, addresses := range map[string]map[string]bool{
 		"": {
 			"/": true, "/r/a/b/p/1?step=2#x": true, "/a%2F%2Fb": true, "": false, "a": false, "//evil.example.com": false, "///evil.example.com": false,
-			`/\evil.example.com`: false, `/\/evil.example.com`: false, "/\t/evil.example.com": false, "/\n/evil.example.com": false, " //evil.example.com": false,
+			`/\evil.example.com`: false, `/\/evil.example.com`: false, "/\t/evil.example.com": false, "/\n/evil.example.com": false, "%20//evil.example.com": false,
 			"https://evil.example.com/": false, "https:/evil.example.com": false, "javascript:alert(1)": false, "@evil.example.com": false, "/%zz": false,
 			"/" + strings.Repeat("a", maxReturnTo): false,
 		},

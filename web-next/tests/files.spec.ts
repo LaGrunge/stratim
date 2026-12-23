@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// cspell:ignore отчёт прогоне
+
 // The files the steps left, against the fixture server: the core at its cause,
 // the Files tab with what became of each output, the list of all files, and
 // all of them in the window of a phone.

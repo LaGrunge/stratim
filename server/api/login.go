@@ -68,7 +68,7 @@ func HandleAuth(c *gin.Context) {
 	state := c.Request.FormValue("state")
 	isCallback := code != "" && state != ""
 	var forgeID int64
-	next := "" // where the login leads to
+	var next string // where the login leads to
 
 	if isCallback { // validate the state token
 		stateToken, err := token.Parse([]token.Type{token.OAuthStateToken}, state, func(_ *token.Token) (string, error) {
