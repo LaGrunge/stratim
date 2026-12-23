@@ -303,6 +303,22 @@ func (e *local) TailStep(_ context.Context, step *types.Step, taskUUID string) (
 }
 
 func (e *local) DestroyStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	if err := e.StopStep(ctx, step, taskUUID); err != nil {
+		return err
+	}
+	workflowState, err := e.getWorkflowState(taskUUID)
+	if errors.Is(err, ErrWorkflowStateNotFound) {
+		return nil // the workflow was destroyed meanwhile
+	} else if err != nil {
+		return err
+	}
+
+	workflowState.stepState.Delete(step.UUID)
+	return nil
+}
+
+// StopStep implements snapshot.Backend.
+func (e *local) StopStep(ctx context.Context, step *types.Step, taskUUID string) error {
 	state, err := e.getStepState(taskUUID, step.UUID)
 	if err != nil {
 		if errors.Is(err, ErrStepStateNotFound) {
@@ -316,14 +332,6 @@ func (e *local) DestroyStep(ctx context.Context, step *types.Step, taskUUID stri
 	if cmd := state.kill(); cmd != nil {
 		waitProcessGroupGone(ctx, cmd)
 	}
-	workflowState, err := e.getWorkflowState(taskUUID)
-	if errors.Is(err, ErrWorkflowStateNotFound) {
-		return nil // the workflow was destroyed meanwhile
-	} else if err != nil {
-		return err
-	}
-
-	workflowState.stepState.Delete(step.UUID)
 	return nil
 }
 

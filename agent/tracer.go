@@ -61,7 +61,10 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 			stepState.Error = state.CurrStepState.Error.Error()
 		}
 		if state.CurrStepState.Exited {
-			stepState.Finished = time.Now().Unix()
+			stepState.Finished = state.CurrStepState.Finished
+			if stepState.Finished == 0 {
+				stepState.Finished = time.Now().Unix()
+			}
 		}
 
 		stepLogger.Debug().Msg("update step status")

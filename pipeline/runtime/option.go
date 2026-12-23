@@ -17,7 +17,9 @@ package runtime
 import (
 	"context"
 
+	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/tracing"
 )
 
@@ -35,6 +37,24 @@ func WithLogger(logger logging.Logger) Option {
 func WithTracer(tracer tracing.Tracer) Option {
 	return func(r *Runtime) {
 		r.tracer = tracer
+	}
+}
+
+// OutputKeeper keeps the outputs of steps.
+type OutputKeeper interface {
+	// Keep takes the files of a step that ended, was stopped and told of, and
+	// returns once the steps after it may start. What becomes of the files
+	// changes nothing for the step. files is nil with a backend that has none
+	// to give.
+	Keep(ctx context.Context, step *backend_types.Step, files snapshot.Backend, succeeded bool)
+	// Lost is told of a step that ran and whose files cannot be taken.
+	Lost(step *backend_types.Step, err error)
+}
+
+// WithOutputs sets who keeps the outputs of steps.
+func WithOutputs(outputs OutputKeeper) Option {
+	return func(r *Runtime) {
+		r.outputs = outputs
 	}
 }
 

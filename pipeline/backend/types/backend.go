@@ -53,7 +53,9 @@ import (
 //     - StartStep() launches the step
 //     - TailStep() streams logs (async, in background)
 //     - WaitStep() blocks until completion
-//     - DestroyStep() cleans up step resources
+//     - DestroyStep() cleans up step resources; of a step with outputs, a
+//     backend that is a snapshot.Backend is asked for StopStep() and
+//     Snapshot() before it
 //
 //  4. Workflow cleanup (once per workflow, may be called concurrently):
 //     - DestroyWorkflow() removes workflow environment

@@ -62,6 +62,9 @@ const (
 	// EnvKeyStepTick makes the step write "tick N" every so long while it
 	// sleeps (see EnvKeyStepSleep): SLEEP/TICK lines after its output.
 	EnvKeyStepTick = "TICK"
+	// EnvKeyStepFiles are the files the step leaves in the workspace, as the
+	// JSON of a list of File.
+	EnvKeyStepFiles = "STEP_FILES"
 
 	// Internal const.
 	stepStateStarted   = "started"
