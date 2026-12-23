@@ -1037,6 +1037,7 @@ export interface StepView {
   finished_at?: string;
   id?: number;
   ignored?: boolean;
+  image_digest?: string;
   name?: string;
   pid?: number;
   started_at?: string;
