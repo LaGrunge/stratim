@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -187,4 +188,61 @@ func TestSettingsUnreadableTold(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(told.String(), "\n"), told.String())
 	assert.Contains(t, told.String(), "by_two")
 	assert.Contains(t, told.String(), `"name":"o"`)
+}
+
+// TestPullSettingsWait: once PullSettings tells the settings, every write of a pull
+// request that took older ones is done, so that a read of the rows after it misses
+// none.
+func TestPullSettingsWait(t *testing.T) {
+	store, repo := newPullStore(t)
+	org := &model.Org{Name: "o", ForgeID: 1}
+	require.NoError(t, store.OrgCreate(org))
+	repo.OrgID = org.ID
+	require.NoError(t, store.UpdateRepo(repo))
+
+	settling, release, wrote := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	go func() {
+		_, _, err := store.PullApply(repo, 1, 0, func(row *model.Pull) bool {
+			row.State = model.PullOpen
+			return true
+		}, func(row *model.Pull, around model.PullAround) bool {
+			row.Title = string(around.Settings.ReviewBeforeMerge.Value)
+			once.Do(func() { close(settling) })
+			<-release
+			return true
+		})
+		wrote <- err
+	}()
+	<-settling
+
+	type read struct {
+		rule model.ReviewRule
+		rows []*model.Pull
+		err  error
+	}
+	done := make(chan read, 1)
+	go func() {
+		var got read
+		if got.err = store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)); got.err == nil {
+			var is model.SettingsInForce
+			if is, got.err = store.PullSettings(repo); got.err == nil {
+				got.rule = is.ReviewBeforeMerge.Value
+				got.rows, got.err = store.PullsOpen(repo.ID)
+			}
+		}
+		done <- got
+	}()
+	select {
+	case got := <-done:
+		done <- got // it did not wait: what it read tells
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	require.NoError(t, <-wrote)
+	got := <-done
+	require.NoError(t, got.err)
+	assert.Equal(t, model.ReviewNotRequired, got.rule)
+	require.Len(t, got.rows, 1, "the write was over")
+	assert.Equal(t, string(model.ReviewRequired), got.rows[0].Title, "by the older settings")
 }

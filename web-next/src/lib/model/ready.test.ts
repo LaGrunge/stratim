@@ -31,6 +31,7 @@ const pull = (group: string | undefined, extra: Partial<PullView> = {}): PullVie
   workflows: [],
   group: group as PullView['group'],
   mover_role: 'author',
+  mergeable: 'yes',
   ...extra,
 });
 
@@ -57,5 +58,19 @@ describe('ready to merge', () => {
       expect(nextMove(p).label).toBe('green');
       expect(myMoves([p])).toBe(0);
     }
+  });
+
+  it('is none whose head no run is of, while another ran: CI is to run', () => {
+    const p = pull('approved_merge', { bucket: 'rerun_ci', also: ['ci_outdated'] });
+    expect(isReady(p)).toBe(false);
+    expect(nextMove(p)).toEqual({ t: 'run', label: 'Run CI' });
+    expect(myMoves([p])).toBe(1);
+    // one that never had any may be
+    expect(isReady(pull('approved_merge', { bucket: 'rerun_ci', also: ['no_ci'] }))).toBe(true);
+  });
+
+  it('is none while the forge does not tell that it merges', () => {
+    for (const mergeable of ['unknown', 'no', undefined])
+      expect(isReady(pull('approved_merge', { mergeable })), mergeable).toBe(false);
   });
 });

@@ -15,6 +15,7 @@
 package pulls
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +89,15 @@ func TestReviewNotRequired(t *testing.T) {
 		"a comment answered": {func(f *Facts) {
 			f.Reviewers = bert(Reviewer{State: model.PullReviewCommented, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - day})
 		}, model.PullGroupApprovedMerge, now - 2*day, true},
+		"asked, commented and answered": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{RequestedAt: now - 3*day, State: model.PullReviewCommented, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - day})
+		}, model.PullGroupAwaitingReview, now - day, false},
+		"asked, and the approval dismissed": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{RequestedAt: now - 3*day, State: model.PullReviewDismissed, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - day})
+		}, model.PullGroupAwaitingReview, now - day, false},
+		"asked, commented and withdrawn": {func(f *Facts) {
+			f.Reviewers = bert(Reviewer{WithdrawnAt: now - day, State: model.PullReviewCommented, StateAt: now - 2*day, ReviewedAt: now - 2*day, AnsweredAt: now - 2*day})
+		}, model.PullGroupApprovedMerge, now - 2*day, true},
 		"no pipeline at all": {func(f *Facts) {
 			f.CI, f.NoRun, f.HeadFinished, f.HeadCreated = CINone, true, now-4*day, 0
 		}, model.PullGroupApprovedMerge, now - 4*day, true},
@@ -102,6 +112,12 @@ func TestReviewNotRequired(t *testing.T) {
 			assert.Equal(t, tt.unreviewed, v.Unreviewed)
 			if tt.unreviewed {
 				assert.Equal(t, []string{"anna"}, v.Movers)
+			}
+			if strings.HasPrefix(name, "asked, ") && !tt.unreviewed {
+				assert.Equal(t, []string{"bert"}, v.Movers)
+				if assert.Len(t, v.Tasks, 1) {
+					assert.Equal(t, model.PullTaskReReview, v.Tasks[0].Kind)
+				}
 			}
 			if f.ReviewNotRequired {
 				assert.NotContains(t, v.Also, model.PullTagNoReviewer)
@@ -266,4 +282,30 @@ func TestJudgeGone(t *testing.T) {
 	fx, _ := newReviewFixture(t)
 	require.NoError(t, fx.Judge(model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID + 100}))
 	assert.Equal(t, 1, fx.judged(t))
+}
+
+// orderStore tells the order of what is read of it.
+type orderStore struct {
+	store.Store
+	read []string
+}
+
+func (s *orderStore) PullSettings(repo *model.Repo) (model.SettingsInForce, error) {
+	s.read = append(s.read, "settings")
+	return s.Store.PullSettings(repo)
+}
+
+func (s *orderStore) PullsOpen(repoID int64) ([]*model.Pull, error) {
+	s.read = append(s.read, "rows")
+	return s.Store.PullsOpen(repoID)
+}
+
+// TestJudgeReadsSettingsFirst: a row written by older settings after the rows were
+// read would stay as it is.
+func TestJudgeReadsSettingsFirst(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	order := &orderStore{Store: fx.store}
+	fx.Reader.store = order
+	require.NoError(t, fx.refold(t.Context(), fx.repo))
+	assert.Equal(t, []string{"settings", "rows"}, order.read)
 }

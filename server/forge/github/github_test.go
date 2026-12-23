@@ -788,6 +788,26 @@ func TestOrgMembership(t *testing.T) {
 	assert.Equal(t, &model.OrgPerm{Member: false, Admin: false}, perm)
 }
 
+// TestOrgMembershipOfOthers: who is no member may do nothing there, which is no
+// error; what else GitHub answers is one.
+func TestOrgMembershipOfOthers(t *testing.T) {
+	status := http.StatusNotFound
+	ctx := mockedContext(t, t.Context(), github_mock.WithRequestMatchHandler(
+		github_mock.GetOrgsMembershipsByOrgByUsername,
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }),
+	))
+	c := &client{API: defaultAPI, url: defaultURL}
+	user := &model.User{Login: "octocat", AccessToken: "token"}
+
+	perm, err := c.OrgMembership(ctx, user, "org")
+	require.NoError(t, err)
+	assert.Equal(t, new(model.OrgPerm), perm)
+
+	status = http.StatusInternalServerError
+	_, err = c.OrgMembership(ctx, user, "org")
+	assert.Error(t, err)
+}
+
 func TestOrg(t *testing.T) {
 	ctx := mockedContext(
 		t, t.Context(),

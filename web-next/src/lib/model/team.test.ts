@@ -176,6 +176,16 @@ describe('who has the move and who waits for whom', () => {
     }
   });
 
+  it('what no CI ran on is not told as green', () => {
+    const free = { unreviewed: true };
+    const no = (tag: 'no_ci' | 'ci_outdated', extra = {}) =>
+      pull('a', 'approved_merge', 'author', { also: [tag], ...extra });
+    expect([moveOf(no('no_ci')).verb, whyOf(no('no_ci'))]).toEqual(['Merge', 'approved, no CI ran']);
+    expect(whyOf(no('no_ci', free))).toBe('no review is required, no CI ran');
+    for (const p of [no('ci_outdated'), no('ci_outdated', free)])
+      expect([moveOf(p).verb, whyOf(p)]).toEqual(['Run CI', 'no run on its head commit']);
+  });
+
   it('a head without a run is run, one whose run was stopped is run again', () => {
     expect(moveOf(pull('a', 'no_ci', 'author')).verb).toBe('Run CI');
     expect(moveOf(pull('a', 'draft_no_ci', 'author', { head: {} as never })).verb).toBe('Rerun CI');

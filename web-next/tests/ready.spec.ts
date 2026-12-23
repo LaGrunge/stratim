@@ -35,7 +35,7 @@ async function judge(page: Page) {
     green.forEach((p, i) => {
       judged.push(p.number);
       const group = i === 0 ? 'approved_merge' : 'approved_blocked';
-      Object.assign(p, { group, mover_role: 'author', movers: [p.author], unreviewed: true });
+      Object.assign(p, { group, mover_role: 'author', movers: [p.author], unreviewed: true, mergeable: 'yes' });
     });
     await route.fulfill({ response, json: list });
   });

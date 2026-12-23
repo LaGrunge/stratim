@@ -81,7 +81,7 @@ func situationOf(f *Facts, at int64) situation {
 				if approves {
 					approval, approvedAt = true, max(approvedAt, r.StateAt)
 				}
-				free = free && !toReview && !approves && r.State != model.PullReviewChangesRequested
+				free = free && !toReview && !approves && !r.Requested && r.RequestedAt == 0 && r.State != model.PullReviewChangesRequested
 				freeAt = max(freeAt, r.ReviewedAt)
 				continue
 			}

@@ -570,11 +570,12 @@ func (f *Facts) approved() bool {
 }
 
 // unreviewed: nobody approves, and nobody has to: the repo asks for no review,
-// and no person does for this one. Who was asked for one, a team too, or who
-// requests changes, is waited for in any repo.
+// and no person does for this one. Who was asked for one, a team too, is waited
+// for in any repo until they approve, whatever else they said, unless the request
+// was withdrawn; so is who requests changes.
 func (f *Facts) unreviewed() bool {
 	return f.ReviewNotRequired && !f.TeamAsked && !f.approved() && !slices.ContainsFunc(f.Reviewers, func(r Reviewer) bool {
-		return r.State == model.PullReviewChangesRequested || r.asked(f.LastPush)
+		return r.State == model.PullReviewChangesRequested || r.Requested || r.RequestedAt != 0
 	})
 }
 

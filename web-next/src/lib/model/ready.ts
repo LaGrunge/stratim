@@ -15,13 +15,15 @@
 // A pull request its author has only to merge, as the server judges it: the
 // forge lets it, and it is approved or its repository asks for no review. One
 // the forge blocks, or that is behind its base, is not (approved_blocked,
-// approved_behind).
+// approved_behind), nor is one whose CI ran on an older commit only, or while
+// the forge works out anew whether it merges.
 import type { PullView } from '../api/types';
 
 export const READY = 'Ready to merge';
 
 /** The move is always the author's in this group. */
-export const isReady = (p: Pick<PullView, 'group'>): boolean => p.group === 'approved_merge';
+export const isReady = (p: Pick<PullView, 'group' | 'also' | 'mergeable'>): boolean =>
+  p.group === 'approved_merge' && p.mergeable === 'yes' && !p.also?.includes('ci_outdated');
 
 /** Why it needs no more. */
 export const readyWhy = (p: Pick<PullView, 'unreviewed'>): string =>

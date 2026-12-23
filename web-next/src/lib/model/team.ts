@@ -126,6 +126,12 @@ function ownOf(p: PullView): Own {
   if (group === 'no_ci' || group === 'draft_no_ci') return p.head ? OWN.no_ci! : NO_RUN;
   if (group === 'no_reviewer' && p.reviewers?.some((r) => r.team && r.requested))
     return ['warn', 'sort', 'Ask a reviewer', 'no reviewer', 'only a team was asked to review it'];
+  if (group === 'approved_merge' && p.also?.includes('ci_outdated')) return NO_RUN;
+  if (group === 'approved_merge' && p.also?.includes('no_ci'))
+    return [
+      ...OWN.approved_merge!.slice(0, 4),
+      (p.unreviewed ? 'no review is required' : 'approved') + ', no CI ran',
+    ] as Own;
   if (p.unreviewed && Object.hasOwn(UNREVIEWED, group)) {
     const [tone, slot, verb, words] = OWN[group]!;
     return [tone, slot, verb, words, UNREVIEWED[group]!];
