@@ -20,6 +20,7 @@ package view
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -60,6 +61,8 @@ type HeadView struct {
 	// Schedule and NextAt are a cron's, told to those who may push.
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
+	// Missed is the last run of a cron that could not start, until one does.
+	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is that of the newest run that ended green or red, or running
 	// while the newest run runs or waits (to start, or for an approval);
 	// none without one.
@@ -144,6 +147,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		for _, r := range rows {
 			v := r.view
 			if r.cron != nil {
+				v.Missed = newHeadMissed(repo, r.cron, time.Now())
 				if !asked {
 					mayPush, asked = a.CanPush(repo), true
 				}

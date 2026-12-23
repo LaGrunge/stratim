@@ -78,3 +78,16 @@ func (e ErrConflict) Is(target error) bool {
 }
 
 var ErrFiltered = errors.New("ignoring hook: 'when' filters filtered out all steps")
+
+// These two are ErrFiltered, by errors.Is, and tell more: there is no config, or
+// nothing in it can run on the cron, whatever its evaluate say another time.
+var (
+	ErrNoConfig  error = &filteredError{"there is no config"}
+	ErrNeverRuns error = &filteredError{"no workflow can run on the cron"}
+)
+
+type filteredError struct{ why string }
+
+func (e *filteredError) Error() string { return ErrFiltered.Error() + ": " + e.why }
+
+func (*filteredError) Unwrap() error { return ErrFiltered }
