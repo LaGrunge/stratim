@@ -34,6 +34,7 @@ import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
+import { Unread } from '../Unread';
 import './MainPage.css';
 
 const headKey = (h: HeadView) => `${h.repo}/${h.kind}/${h.name}`;
@@ -107,15 +108,15 @@ export function MainPage() {
       <div className="cols2 mn-cols">
         <div className="mn-l">
           <div className="sec-h">
-            <h2>
-              Default branches and crons <span className="c">{items.length}</span>
-            </h2>
+            <h2>Default branches and crons {headsQ.data && <span className="c">{items.length}</span>}</h2>
             <span className="hint">last 30 runs · height is duration · newest on the right</span>
           </div>
           {headsQ.isError && !hasData ? (
-            <div className="mn-empty">
-              <b>The branches could not be read.</b> {headsQ.error.message}
-            </div>
+            <Unread
+              title="The branches could not be read."
+              error={headsQ.error}
+              onRetry={() => void headsQ.refetch()}
+            />
           ) : !hasData ? (
             <Skeleton />
           ) : !items.length ? (

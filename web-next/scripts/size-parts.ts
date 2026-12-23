@@ -45,6 +45,41 @@ export const BUDGETS: Record<string, Budget> = {
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
 };
 
+/**
+ * kB of gzip of the CSS a narrow window loads besides, by the name of its file:
+ * index.html or the loader of a route asks for it, beside the CSS of its part.
+ */
+export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
+  ShellPhone: { name: 'every page', css: 2.4 },
+  PipelinePhone: { name: 'a pipeline', css: 0.35 },
+  PullPhone: { name: 'a pull request', css: 0.2 },
+  StatsPhone: { name: 'Stats', css: 0.2 },
+  FlakesPhone: { name: 'Flakes', css: 0.2 },
+  PipelinesPhone: { name: 'Pipelines', css: 0.36 },
+};
+
+export interface Sheet {
+  file: string;
+  name: string;
+  css: number;
+}
+
+/** ShellPhone-TNtkPTmK.css → ShellPhone */
+const sheetOf = (file: string) => file.replace(/-[\w-]{8}\.css$/, '');
+const isNarrow = (file: string) => sheetOf(file).endsWith('Phone');
+
+/** The CSS of narrow windows among the files, each with its budget. */
+export function narrowSheets(files: readonly string[], budgets = NARROW_BUDGETS): Sheet[] {
+  const sheets = files.filter(isNarrow).map((file) => {
+    const budget = budgets[sheetOf(file)];
+    if (!budget) throw new Error(`${file} has no budget: give it one in NARROW_BUDGETS of scripts/size-parts.ts`);
+    return { file, ...budget };
+  });
+  const gone = Object.keys(budgets).filter((n) => !files.some((f) => sheetOf(f) === n));
+  if (gone.length) throw new Error('a budget of what is not in the build: ' + gone.join(', '));
+  return sheets;
+}
+
 export interface Part {
   /** of its chunk, as in BUDGETS */
   chunk: string;
@@ -121,14 +156,17 @@ export function partsOf(
   return parts;
 }
 
+/** The CSS of narrow windows in a directory, dist/. */
+export const builtSheets = (dist: string) => narrowSheets(readdirSync(`${dist}/assets`));
+
 /** The parts of the build in a directory, dist/. */
 export function builtParts(dist: string): Part[] {
-  const files = readdirSync(`${dist}/assets`);
+  const files = readdirSync(`${dist}/assets`).filter((f) => !isNarrow(f));
   const js = files.filter((f) => f.endsWith('.js'));
   const html = readFileSync(`${dist}/index.html`, 'utf8');
   return partsOf(
     Object.fromEntries(js.map((f) => [f, readFileSync(`${dist}/assets/${f}`, 'utf8')])),
     files.filter((f) => f.endsWith('.css')),
-    [...html.matchAll(/\/assets\/([^"/]+\.css)"/g)].map((m) => m[1]!),
+    [...html.matchAll(/\/assets\/([^"/]+\.css)"/g)].map((m) => m[1]!).filter((f) => !isNarrow(f)),
   );
 }

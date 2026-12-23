@@ -218,6 +218,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0))
+      lightningcss:
+        specifier: ^1.33.0
+        version: 1.33.0
       prettier:
         specifier: 3.6.2
         version: 3.6.2

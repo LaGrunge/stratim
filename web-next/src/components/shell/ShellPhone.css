@@ -1,0 +1,541 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * The frame in a window too narrow for the full pages: a tablet has the rail
+ * of icons, a phone a bar of screens at the thumb and sheets from below.
+ * index.html loads it, for such windows only; a screen has a *Phone.css of
+ * its own, and nothing of a screen is here (scripts/page-css.ts). For them:
+ * .ph-clamp   text of two lines at most (--lines), on a phone
+ * .ph-side    a strip that goes sideways in its place
+ * .ph-full    what scrolls takes the whole width of a phone
+ */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --bar-h: 56px;
+}
+body {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the frame of the field tells the focus */
+:is(.find, .jump-in) input:focus-visible {
+  outline: 0;
+}
+
+/* as global.css has them, which comes later: the first to name them orders them */
+@layer theme, base, components, utilities, phone;
+@layer phone {
+  .app {
+    height: 100dvh;
+    padding-right: var(--sar);
+  }
+  .keys,
+  kbd,
+  .rail-toggle,
+  .fb-url {
+    display: none !important;
+  }
+  /* smaller, and a phone zooms the page in to type */
+  input {
+    font-size: 16px !important;
+  }
+
+  /* targets of a finger */
+  .btn,
+  .btn.sm,
+  .fl,
+  .find {
+    height: 44px;
+    min-width: 44px;
+    justify-content: center;
+  }
+  .btn.icon,
+  .btn.sm.icon {
+    width: 44px;
+  }
+  .segs,
+  .fb-seg {
+    height: 46px;
+    padding: 0;
+    gap: 0;
+  }
+  :is(.segs, .fb-seg) button {
+    flex: none;
+    min-width: 44px;
+    height: 44px;
+    justify-content: center;
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background-clip: padding-box;
+  }
+  .pop-i,
+  .jump-l li {
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .pop-add input {
+    height: 44px;
+  }
+  .how > button {
+    width: 44px;
+    height: 44px;
+    margin: -10px;
+  }
+  /* a link in a text: the finger's area is larger than the word */
+  :is(.crumbs a, .lnk, .side-h .r) {
+    position: relative;
+  }
+  :is(.crumbs a, .lnk, .side-h .r)::after {
+    content: '';
+    position: absolute;
+    inset: -12px -4px;
+  }
+
+  .ph-side {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ph-side > * {
+    flex: none;
+  }
+  /* the header of a pipeline or a pull request */
+  .meta,
+  .crumbs {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  /* ---- a sheet: over the page, modal; from the side, on a phone from below ---- */
+  .sheet {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(420px, 100% - 64px);
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    padding: calc(8px + var(--sat)) calc(8px + var(--sar)) calc(12px + var(--sab)) 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: solid var(--line2);
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    background: var(--s1);
+    color: var(--ink);
+    animation-name: sheet;
+    animation-duration: 160ms;
+    animation-timing-function: ease-out;
+    --from: 24px 0;
+  }
+  .sheet::backdrop {
+    background: rgb(6 6 9 / 62%);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet {
+      animation-name: none;
+    }
+  }
+  .sh-h {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 52px;
+    padding: 0 0 4px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sh-h b {
+    flex: 1;
+    font: 650 17px/24px var(--sans);
+  }
+  /* named in the head already */
+  .sh-h + :is(.pop-h, b) {
+    display: none;
+  }
+
+  /* ---------- a tablet, or a phone on its side ---------- */
+  @media (width >= 700px) {
+    :root .app {
+      grid-template-columns: calc(56px + var(--sal)) minmax(0, 1fr);
+    }
+    :root .rail {
+      padding: calc(10px + var(--sat)) 6px calc(8px + var(--sab)) calc(6px + var(--sal));
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+    :root .rail > *,
+    :root .rail nav a {
+      flex: none;
+    }
+    :root :is(.cmd, .rail nav a, .scope) {
+      width: 44px;
+      height: 44px;
+    }
+    .cmd {
+      margin: 12px 0 8px;
+    }
+    .rail .pop {
+      position: fixed;
+      left: calc(64px + var(--sal));
+      bottom: 12px;
+      width: 320px;
+    }
+    main.page {
+      padding-top: var(--sat);
+    }
+    /* by its button it may not fit: in the corner instead */
+    .how .pop {
+      position: fixed;
+      inset: auto calc(24px + var(--sar)) calc(20px + var(--sab)) auto;
+      width: 360px;
+    }
+    @media (max-height: 500px) {
+      .phd {
+        padding-top: 8px;
+      }
+      .filter-bar {
+        margin-top: 4px;
+        padding-bottom: 8px;
+      }
+      .cmd {
+        margin: 4px 0;
+      }
+    }
+  }
+
+  /* ---------- a phone ---------- */
+  @media (width < 700px) {
+    .app {
+      grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+      padding-right: 0;
+    }
+    main.page {
+      padding: var(--sat) 16px 0;
+    }
+
+    .tabbar {
+      display: grid;
+      /* as wide as their names */
+      grid-template-columns: repeat(5, auto);
+      column-gap: 2px;
+      height: calc(var(--bar-h) + var(--sab));
+      padding: 0 4px var(--sab);
+      background: var(--bar);
+      border-top: 1px solid var(--line);
+    }
+    .tabbar :is(a, button) {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: var(--ink3);
+      min-width: 0;
+      font: 500 11.5px/14px var(--sans);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .tabbar .t {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tabbar :is(a, button):focus-visible {
+      outline-offset: -3px;
+      border-radius: 10px;
+    }
+    .tabbar .on {
+      color: var(--ink);
+      font-weight: 650;
+    }
+    .tabbar .i {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 24px;
+      border-radius: 12px;
+    }
+    .tabbar .on .i {
+      background: color-mix(in srgb, var(--accent) 14%, var(--bar));
+      box-shadow: inset 0 0 0 1px var(--accent);
+      color: var(--accent);
+    }
+    .tabbar .n {
+      position: absolute;
+      left: 33px;
+      top: -4px;
+      min-width: 18px;
+      padding: 0 4px;
+      border-radius: 6px;
+      background: var(--s3);
+      color: var(--ink);
+      font: 600 11.5px/16px var(--mono);
+      text-align: center;
+      box-shadow: 0 0 0 2px var(--bar);
+    }
+    .tabbar .n.mine {
+      background: var(--gold);
+      color: var(--on-gold);
+      font-weight: 700;
+    }
+    .tabbar .n.alert {
+      background: var(--fail);
+      color: var(--bg);
+      font-weight: 700;
+    }
+
+    /* of 4.5 to 1 with its figures in a light theme too */
+    :root:is([data-theme='porcelain'], [data-theme='linen']) .tabbar .n.alert {
+      background: color-mix(in srgb, var(--fail) 90%, #000);
+    }
+
+    /* no higher than leaves some of the page to tap */
+    .sheet {
+      inset: auto 0 0;
+      width: 100%;
+      max-height: 85dvh;
+      padding: 8px 8px calc(12px + var(--sab));
+      border-width: 1px 0 0;
+      border-radius: 16px 16px 0 0;
+      --from: 0 24px;
+    }
+    .pop-h {
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .pop-i {
+      padding: 0 12px;
+    }
+    .pop-add {
+      padding: 12px 8px 4px;
+    }
+    .fb-hint {
+      max-width: none;
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .how .pop {
+      width: 100%;
+      max-height: 85dvh;
+      padding: 8px 20px calc(24px + var(--sab));
+      font-size: 15px;
+      line-height: 22px;
+      white-space: normal;
+    }
+    .how .sh-h {
+      margin: 0 -12px 14px;
+    }
+
+    /* ---- the menu ---- */
+    .sheet.rail {
+      display: block;
+      padding: 8px 12px calc(12px + var(--sab));
+      background: var(--bar);
+    }
+    .rail .brand {
+      height: 52px;
+      padding: 0 4px;
+    }
+    .rail .brand img {
+      width: 36px;
+      height: 36px;
+    }
+    .rail .cmd {
+      height: 48px;
+      margin: 8px 0;
+      font-size: 16px;
+    }
+    .rail nav a,
+    .rail .scope {
+      height: 48px;
+      padding: 0 12px;
+      gap: 14px;
+      font-size: 16px;
+    }
+    .rail .bot {
+      margin-top: 8px;
+      padding-top: 8px;
+    }
+    .rail .me {
+      height: 52px;
+      padding: 0 0 0 10px;
+      gap: 12px;
+      font-size: 16px;
+    }
+    .me .theme-anchor > .btn {
+      width: auto;
+      padding: 0 14px;
+      border-color: var(--line2);
+      color: var(--ink2);
+    }
+    .me .theme-anchor > .btn::after {
+      content: 'Theme';
+    }
+
+    /* ---- the head of a screen, and its filters ---- */
+    .phd {
+      flex-wrap: wrap;
+      gap: 0 12px;
+      min-height: 56px;
+      padding: 12px 0 8px;
+    }
+    .phd h1 {
+      flex-shrink: 1;
+      min-height: 44px;
+      white-space: normal;
+      font-size: 22px;
+    }
+    .phd > p {
+      order: 9;
+      flex: 1 0 100%;
+      font-size: 14px;
+      line-height: 20px;
+      white-space: normal;
+    }
+    .filter-bar {
+      margin-top: 2px;
+      padding-bottom: 10px;
+      border-bottom: 0;
+    }
+    /* the search is a button until it is used */
+    .filter-bar .find {
+      order: 9;
+      flex: none;
+      position: relative;
+      width: 44px;
+      min-width: 0;
+      padding: 0;
+      justify-content: center;
+      background: var(--s1);
+      color: var(--ink2);
+    }
+    .find .ic {
+      width: 17px;
+      height: 17px;
+    }
+    .find input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .filter-bar .find:has(input:is(:focus, :not(:placeholder-shown))) {
+      order: -1;
+      flex: 1 0 100%;
+      padding: 0 12px;
+      background: var(--inset);
+    }
+    .find input:is(:focus, :not(:placeholder-shown)) {
+      position: static;
+      height: 100%;
+      opacity: 1;
+    }
+    .fl {
+      max-width: 100%;
+      font-size: 14px;
+    }
+    .ph-clamp {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: var(--lines, 2);
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    .cols2,
+    .rp-body,
+    .ph-full {
+      margin: 0 -16px;
+      padding: 0 16px 24px;
+      overscroll-behavior: contain;
+    }
+    .sec-h {
+      flex-wrap: wrap;
+      gap: 0 8px;
+      padding: 14px 4px 6px;
+    }
+    .sec-h .hint {
+      margin-left: 0;
+    }
+    .unread {
+      flex-wrap: wrap;
+      padding: 16px;
+    }
+    .unread p {
+      flex: 1 0 100%;
+    }
+
+    .off {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+      margin: 0 -16px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--fail-l);
+      background: var(--fail-t);
+    }
+    .off .ic {
+      color: var(--fail);
+    }
+
+    /* ---- Jump to: the whole window, its field over the keyboard ---- */
+    .jump-veil {
+      padding: 0;
+      background: var(--bg);
+    }
+    .jump {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      padding-top: var(--sat);
+      border: 0;
+      border-radius: 0;
+      background: var(--bg);
+    }
+    .jump-in {
+      height: 60px;
+      padding: 0 4px 0 16px;
+    }
+    .jump-l {
+      flex: 1;
+      max-height: none;
+      padding: 8px;
+    }
+    .jump-l .jh {
+      max-width: 45%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+@keyframes sheet {
+  from {
+    translate: var(--from);
+    opacity: 0;
+  }
+}

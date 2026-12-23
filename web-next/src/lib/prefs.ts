@@ -16,6 +16,7 @@
 // scope. Kept in localStorage, which may be missing (a private window,
 // blocked site data): then the choice lasts for the tab.
 import { useSyncExternalStore } from 'react';
+import { getLayout, onLayout } from './layout';
 import { parseRepos } from './model/repos';
 
 export const THEMES = ['graphite', 'espresso', 'porcelain', 'linen'] as const;
@@ -75,16 +76,28 @@ export const useTheme = () => useSyncExternalStore(theme.subscribe, theme.get);
 
 /**
  * The rail at its full width with labels, or narrow: icons only. The choice
- * is kept; index.html applies it before the first paint.
+ * is kept, for where there is one: a tablet has room for the narrow one only,
+ * and a phone has the menu in its place, with labels. index.html applies it
+ * before the first paint.
  */
 export type Rail = 'wide' | 'narrow';
-const rail = store<Rail>(document.documentElement.dataset.rail === 'narrow' ? 'narrow' : 'wide');
+let chosenRail: Rail = load('stratim.rail') === 'narrow' ? 'narrow' : 'wide';
+const railNow = (): Rail => ({ phone: 'wide', tablet: 'narrow', wide: chosenRail })[getLayout()] as Rail;
+const rail = store<Rail>(railNow());
 
-export function setRail(r: Rail) {
+function applyRail() {
+  const r = railNow();
   if (r === 'narrow') document.documentElement.dataset.rail = 'narrow';
   else delete document.documentElement.dataset.rail;
-  save('stratim.rail', r);
   rail.set(r);
+}
+applyRail();
+onLayout(applyRail);
+
+export function setRail(r: Rail) {
+  chosenRail = r;
+  save('stratim.rail', r);
+  applyRail();
 }
 export const useRail = () => useSyncExternalStore(rail.subscribe, rail.get);
 

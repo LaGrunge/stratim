@@ -16,7 +16,8 @@
 
 /* Stratim web-next: the four themes as tokens (UI-DECISIONS §6), the base, and the atoms every page uses. */
 /* The CSS of a component sits next to it, in the components folder. */
-@layer theme, base, components, utilities;
+/* phone: the *Phone.css files, over what the others say of a wide window. */
+@layer theme, base, components, utilities, phone;
 @import 'tailwindcss/preflight.css' layer(base);
 /* No source is scanned: the pages are styled by their component CSS, and */
 /* words of the code (collapse, filter, ring) only made stray utilities. */
@@ -226,7 +227,6 @@ body {
   background: var(--bg);
   font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
-  min-width: 1180px;
   overflow: hidden;
   scrollbar-color: var(--line2) var(--bg);
 }
@@ -608,6 +608,21 @@ body {
     border-radius: 12px;
     box-shadow: var(--card-shadow);
     overflow: hidden;
+  }
+  /* what could not be read: why, and a button to try again */
+  .unread {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 16px;
+    padding: 18px 20px;
+    color: var(--ink2);
+  }
+  .unread p {
+    flex: 1;
+  }
+  .unread b {
+    color: var(--ink);
   }
   /* when a run began, first in its line */
   .bgn {

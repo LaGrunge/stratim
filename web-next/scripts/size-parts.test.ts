@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { partsOf } from './size-parts';
+import { narrowSheets, partsOf } from './size-parts';
 
 const BUILD = {
   'index-AAAAAAAA.js':
@@ -67,5 +67,22 @@ describe('partsOf', () => {
     expect(() => partsOf(BUILD, [...CSS, 'old-33333333.css'], FIRST, BUDGETS)).toThrow(
       'in no budget: old-33333333.css',
     );
+  });
+});
+
+describe('narrowSheets', () => {
+  const budgets = { MainPhone: { name: 'Main', css: 1 } };
+
+  it('counts the sheets of narrow windows, each by its own budget, and no others', () => {
+    expect(narrowSheets(['main-AAAAAAAA.css', 'MainPhone-Ab-_1234.css', 'MainPhone.js'], budgets)).toEqual([
+      { file: 'MainPhone-Ab-_1234.css', name: 'Main', css: 1 },
+    ]);
+  });
+
+  it('a sheet without a budget fails, and a budget without a sheet', () => {
+    expect(() => narrowSheets(['MainPhone-AAAAAAAA.css', 'TeamPhone-AAAAAAAA.css'], budgets)).toThrow(
+      'TeamPhone-AAAAAAAA.css has no budget',
+    );
+    expect(() => narrowSheets([], budgets)).toThrow('not in the build: MainPhone');
   });
 });

@@ -18,8 +18,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Icon, type IconName } from '../glyphs';
-import { isBuilt, NAV } from './Shell';
+import { isBuilt, NAV } from './nav';
+import { Close } from '../Sheet';
+import { useLayout } from '../../lib/layout';
 import { useScope } from '../../lib/scope';
+import { useBackCloses } from '../../lib/sheets';
 import { repoTag } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import './JumpTo.css';
@@ -38,10 +41,23 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
+  /** what had the focus, to give it back when nothing is chosen */
+  const from = useRef<Element>(null);
+  useEffect(() => {
+    from.current ??= document.activeElement;
+    input.current?.focus();
+  }, []);
+  const layout = useLayout();
+  const phone = layout === 'phone';
+  const close = () => {
+    onClose();
+    if (from.current instanceof HTMLElement) from.current.focus();
+  };
+  useBackCloses(close, phone);
 
   const entries = useMemo(() => {
-    const all: Entry[] = NAV.map(({ to, label, icon }) => ({
+    const places = layout === 'wide' ? NAV : NAV.filter((n) => isBuilt(n.to));
+    const all: Entry[] = places.map(({ to, label, icon }) => ({
       key: to,
       label,
       hint: isBuilt(to) ? 'screen' : 'screen · later step',
@@ -70,7 +86,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
         }),
       );
     return t ? all.filter((e) => e.label.toLowerCase().includes(t) || e.hint.includes(t)) : all;
-  }, [navigate, scope, text]);
+  }, [navigate, scope, text, layout]);
 
   const pick = (e: Entry | undefined) => {
     if (!e) return;
@@ -80,14 +96,16 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
   const cur = Math.min(at, Math.max(0, entries.length - 1));
 
   return (
-    <div className="jump-veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="jump-veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="jump" role="dialog" aria-label="Jump to" aria-modal="true">
         <div className="jump-in">
           <Icon name="search" size={16} />
           <input
             ref={input}
             value={text}
-            placeholder="Jump to a screen, a repository, or a pipeline number…"
+            placeholder={
+              phone ? 'Screen, repository or number' : 'Jump to a screen, a repository, or a pipeline number…'
+            }
             aria-label="Jump to"
             spellCheck={false}
             onChange={(e) => {
@@ -98,7 +116,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                onClose();
+                close();
               } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
                 const d = e.key === 'ArrowDown' ? 1 : -1;
@@ -109,7 +127,7 @@ export default function JumpTo({ onClose }: { onClose: () => void }) {
               }
             }}
           />
-          <kbd>Esc</kbd>
+          {phone ? <Close onClick={close} /> : <kbd>Esc</kbd>}
         </div>
         <ul className="jump-l" role="listbox" aria-label="Places">
           {entries.map((e, i) => (

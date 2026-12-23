@@ -1,0 +1,57 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A pipeline in a narrow window: its columns one under another, and what is wider goes sideways in its place. */
+@layer phone {
+  .ppl .cols {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .ppl :is(.chips, .cmeta, .tb, .tf, .bars, .sums, .panel .tabs) {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ppl :is(.tb, .tf, .panel .tabs) > *,
+  .ppl .chip {
+    flex: none;
+  }
+  .ppl .chip {
+    white-space: nowrap;
+  }
+  .ppl .cmeta {
+    order: 9;
+    flex: 1 0 100%;
+  }
+  .ppl .head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ppl .head h1 {
+    flex: 1 0 calc(100% - 40px);
+  }
+  .ppl .phead.compact .head h1 {
+    flex: 1 1 0;
+  }
+  /* the steps, and the step under them */
+  .ppl .open {
+    grid-template: 320px 100% / minmax(0, 1fr);
+    gap: 12px;
+    overflow-y: auto;
+  }
+  .ppl .open.wide {
+    grid-template-rows: minmax(0, 1fr);
+  }
+}

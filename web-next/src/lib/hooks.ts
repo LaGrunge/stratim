@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { q } from './api/client';
 import type { Whoami } from './api/types';
+import { useStyled } from './layout';
 import { moveCursor } from './model/cursor';
 
 /** True once the first content is painted: what is not needed for it waits until then. */
@@ -194,4 +195,20 @@ export function useListCursor(keys: readonly string[], view = '', onMove?: (i: n
     select,
     shortcuts: { j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1) },
   };
+}
+
+/**
+ * For a strip of radio buttons that goes sideways in a narrow window: keeps
+ * the chosen one in view. css: the styles that make it so; at: what moves it.
+ */
+export function useChosenInView<T extends HTMLElement>(css: string, at: string): RefObject<T | null> {
+  const box = useRef<T>(null);
+  const styled = useStyled(css);
+  useEffect(() => {
+    const on = box.current?.querySelector('[aria-checked="true"]')?.getBoundingClientRect();
+    if (!on) return;
+    const { left, width } = box.current!.getBoundingClientRect();
+    box.current!.scrollLeft += on.left + on.width / 2 - left - width / 2;
+  }, [styled, at]);
+  return box;
 }

@@ -199,7 +199,7 @@ test('more than three repositories of an address are one tag', async ({ page }) 
   await page.goto(`/pipelines?repo=${STR},${COL},a/b,c/d`);
   await expect(only(page)).toHaveText('Only 4 repositories');
   // two of them are not there: the page says so, and goes back
-  await expect(page.locator('.pls-empty')).toContainText('could not be read');
+  await expect(page.locator('.pls').getByRole('alert')).toContainText('could not be read');
   await page.getByRole('button', { name: 'Show the repositories in scope' }).click();
   await expect(rows(page).first()).toBeVisible();
 });

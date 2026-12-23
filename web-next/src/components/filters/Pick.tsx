@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import type { IconName } from '../glyphs';
+import { Pop } from '../Sheet';
 import { Trigger } from './Trigger';
 
 /** A menu that sets one value, each with how many have it; with any, one that sets none. */
@@ -61,7 +62,7 @@ export function Pick({
         btnRef={button}
       />
       {open && (
-        <div className={'pop' + (end ? ' end' : '')} role="dialog" aria-label={label}>
+        <Pop className={end ? 'end' : undefined} onClose={() => setOpen(false)} role="dialog" name={label}>
           {all.map((o) => (
             <button
               key={o.value ?? ''}
@@ -79,7 +80,7 @@ export function Pick({
               {o.count !== undefined && <span className="c">{o.count}</span>}
             </button>
           ))}
-        </div>
+        </Pop>
       )}
     </div>
   );

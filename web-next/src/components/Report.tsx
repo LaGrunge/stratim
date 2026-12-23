@@ -16,6 +16,7 @@
 import type { ReactNode } from 'react';
 import { dayLabel, dayStart, hhmm } from '../lib/model/days';
 import type { Report } from '../lib/useReport';
+import { reasonOf } from '../lib/reason';
 import './Report.css';
 
 /** The numbers shown are of an earlier read: the last one failed. */
@@ -24,7 +25,7 @@ export function Stale({ at, error, busy, onRetry }: { at: number; error: Error; 
   const when = (day === today ? '' : dayLabel(day, today) + ', ') + hhmm(new Date(at).toISOString());
   return (
     <p className="rp-old" role="alert" data-testid="report-stale">
-      These numbers were read at {when}; the last read failed: {error.message}.{' '}
+      These numbers were read at {when}; the last read failed: {reasonOf(error)}{' '}
       <button type="button" aria-disabled={busy} onClick={() => !busy && onRetry()}>
         Try again
       </button>
@@ -47,7 +48,7 @@ export function ReadError({
   return (
     <div className="card rp-e" role="alert" data-testid="report-error">
       <h2>{what} could not be read</h2>
-      <p>{error.message}</p>
+      <p>{reasonOf(error)}</p>
       <button type="button" className="btn sm mv" disabled={busy} onClick={onRetry}>
         Try again
       </button>

@@ -17,6 +17,7 @@
 // and search params written as people write them.
 import { createRouter } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
+import { PageError } from './components/Unread';
 import { routeTree } from './routeTree.gen';
 import { ROUTER_BASE } from './lib/base';
 import type { LiveStream } from './lib/live/stream';
@@ -34,6 +35,8 @@ export function createAppRouter(queryClient: QueryClient, live: LiveStream) {
     defaultPreloadStaleTime: 0,
     defaultPendingMs: 400,
     scrollRestoration: false,
+    // what a page's loader could not read is told in its place, with the menu around it
+    defaultErrorComponent: PageError,
   });
 }
 

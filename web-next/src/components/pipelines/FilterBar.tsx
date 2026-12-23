@@ -20,12 +20,16 @@ import { useState, type RefObject } from 'react';
 import { OnlyRepos } from '../filters/OnlyRepos';
 import { Trigger } from '../filters/Trigger';
 import { Icon, type IconName } from '../glyphs';
-import { usePopover } from '../../lib/hooks';
+import { Pop, Sheet, SheetHead } from '../Sheet';
+import { useChosenInView, usePopover } from '../../lib/hooks';
+import { useLayout } from '../../lib/layout';
 import { EVENT_LABEL, EVENTS, STATUS_LABEL, STATUSES, type ListSearch, type Scope } from '../../lib/model/pipelines';
 import { type ListCounts } from '../../lib/model/pipelineList';
 import './FilterBar.css';
 
 export interface FilterBarProps {
+  /** the address of the styles of a narrow window */
+  css: string;
   search: ListSearch;
   counts: ListCounts;
   /** The address of the list as it stands, to show that filters live in it. */
@@ -42,7 +46,16 @@ const SCOPE_LABEL: [Scope | undefined, string][] = [
   ['crons', 'Crons'],
 ];
 
-export function FilterBar({ search, counts, href, firstRef, onChange }: FilterBarProps) {
+/** The filters of the sheet, none of them set. */
+const NONE: Partial<ListSearch> = {
+  branch: undefined,
+  branch_contains: undefined,
+  event: undefined,
+  author: undefined,
+  status: undefined,
+};
+
+export function FilterBar({ css, search, counts, href, firstRef, onChange }: FilterBarProps) {
   const set = (patch: Partial<ListSearch>) => {
     const next: ListSearch = { ...search, ...patch };
     for (const k of Object.keys(next) as (keyof ListSearch)[]) {
@@ -52,9 +65,15 @@ export function FilterBar({ search, counts, href, firstRef, onChange }: FilterBa
     onChange(next);
   };
   const scopeCount: Partial<Record<Scope, number>> = { mine: counts.mine, 'failed-today': counts.failedToday };
-  return (
-    <div className="filter-bar" role="toolbar" aria-label="Filters">
-      <OnlyRepos repos={search.repo} onChange={(repo) => set({ repo })} />
+  const phone = useLayout() === 'phone';
+  const [sheet, setSheet] = useState(false);
+  if (sheet && !phone) setSheet(false);
+  const scopes = useChosenInView<HTMLDivElement>(css, [search.scope, counts.mine, counts.failedToday].join());
+  const setCount = [search.branch ?? search.branch_contains, search.event, search.author, search.status].filter(
+    Boolean,
+  ).length;
+  const filters = (
+    <>
       <Text
         label="Branch"
         icon="pr"
@@ -92,7 +111,39 @@ export function FilterBar({ search, counts, href, firstRef, onChange }: FilterBa
         show={(v) => v.map((s) => STATUS_LABEL[s] ?? s).join(', ')}
         onChange={(status) => set({ status })}
       />
-      <div className="fb-seg" role="radiogroup" aria-label="Quick scope">
+    </>
+  );
+  return (
+    <div className="filter-bar" role="toolbar" aria-label="Filters">
+      <OnlyRepos repos={search.repo} onChange={(repo) => set({ repo })} />
+      {phone ? (
+        <button
+          ref={firstRef}
+          type="button"
+          className={'fl fb-open' + (setCount ? ' set' : '')}
+          aria-haspopup="dialog"
+          aria-expanded={sheet}
+          onClick={() => setSheet(true)}
+        >
+          <Icon name="filter" />
+          <b>Filters{setCount > 0 && ` ${setCount}`}</b>
+        </button>
+      ) : (
+        filters
+      )}
+      {sheet && (
+        <Sheet className="fb-more" aria-label="Filters" onClose={() => setSheet(false)}>
+          <SheetHead title="Filters" onClose={() => setSheet(false)}>
+            {setCount > 0 && (
+              <button type="button" className="btn quiet" onClick={() => set(NONE)}>
+                Clear
+              </button>
+            )}
+          </SheetHead>
+          {filters}
+        </Sheet>
+      )}
+      <div className="fb-seg ph-side" ref={scopes} role="radiogroup" aria-label="Quick scope">
         {SCOPE_LABEL.map(([s, label]) => {
           const on = search.scope === s;
           const n = s ? scopeCount[s] : undefined;
@@ -159,7 +210,7 @@ function Multi({
         onClick={() => setOpen(!open)}
       />
       {open && (
-        <div className="pop fb-pop" role="dialog" aria-label={label}>
+        <Pop className="fb-pop" onClose={() => setOpen(false)} role="dialog" name={label}>
           <button type="button" className={'pop-i' + (chosen.size ? '' : ' on')} onClick={() => onChange(undefined)}>
             <span className="pop-t">Any</span>
             {!chosen.size && <Icon name="check" size={14} />}
@@ -177,7 +228,7 @@ function Multi({
               {chosen.has(v) && <Icon name="check" size={14} />}
             </button>
           ))}
-        </div>
+        </Pop>
       )}
     </div>
   );
@@ -219,7 +270,7 @@ function Text({
         btnRef={btnRef}
       />
       {open && (
-        <div className="pop fb-pop" role="dialog" aria-label={label}>
+        <Pop className="fb-pop" onClose={() => setOpen(false)} role="dialog" name={label}>
           <AddText
             placeholder={placeholder}
             label={label}
@@ -243,7 +294,7 @@ function Text({
               <span className="pop-t">Clear: {empty}</span>
             </button>
           )}
-        </div>
+        </Pop>
       )}
     </div>
   );
@@ -274,6 +325,7 @@ function AddText({
     >
       <input
         autoFocus
+        data-first
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder={placeholder}

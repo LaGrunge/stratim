@@ -46,6 +46,7 @@ import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { repoName } from '../../lib/model/kind';
 import { useScope } from '../../lib/scope';
+import { reasonOf } from '../../lib/reason';
 import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
 import { useSameTagged } from '../RepoTag';
@@ -56,15 +57,14 @@ import { PullsRow } from './PullsRow';
 import './PullsPage.css';
 
 const route = getRouteApi('/pulls');
-
-/** A list longer than this is not kept for the next reload: writing it takes longer than it saves. */
-const MAX_KEPT = 500;
 /** A row, and about what its details add. */
 const ROW_PX = 61;
 const DETAILS_PX = 290;
 /** The tabs and the names of the columns, which stay over the rows. */
 const HEAD_PX = 82;
 
+/** A list longer than this is not kept for the next reload: writing it takes longer than it saves. */
+const MAX_KEPT = 500;
 export function PullsPage() {
   const search = route.useSearch();
   const navigate = useNavigate();
@@ -209,7 +209,7 @@ export function PullsPage() {
       >
         {!list ? (
           pullsQ.isError ? (
-            <None icon="pr" title="The pull requests could not be read" text={pullsQ.error.message} alert>
+            <None icon="pr" title="The pull requests could not be read" text={reasonOf(pullsQ.error)} alert>
               <button type="button" className="btn sm" onClick={() => void pullsQ.refetch()}>
                 Try again
               </button>
@@ -523,7 +523,7 @@ function Table({
   });
 
   return (
-    <div className="sc" ref={scroller} data-testid="pulls-scroll">
+    <div className="sc ph-full" ref={scroller} data-testid="pulls-scroll">
       {notes}
       <div className="tbl">
         <div className="thd">

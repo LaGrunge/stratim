@@ -25,7 +25,8 @@
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
-// access) until a reset; POST /__fixture/pulls?crowd=190 opens as many more
+// access) until a reset; POST /__fixture/cut breaks the event streams off;
+// POST /__fixture/pulls?crowd=190 opens as many more
 // pull requests (200 in all) until a reset; POST /__fixture/merge?number=
 // merges one, with its event, and POST /__fixture/touch?number= sends the
 // event alone; POST /__fixture/stats?mode= sets
@@ -1005,6 +1006,11 @@ createServer((req, res) => {
   }
   if (u.pathname.startsWith('/__fixture/avatar/')) {
     avatarSVG(res, u.pathname.slice('/__fixture/avatar/'.length));
+    return;
+  }
+  if (u.pathname === '/__fixture/cut' && req.method === 'POST') {
+    for (const c of clients.keys()) c.destroy();
+    res.writeHead(204).end();
     return;
   }
   if (u.pathname === '/__fixture/deny' && req.method === 'POST') {
