@@ -35,8 +35,8 @@ import (
 )
 
 const (
-	// retryFor is how long a cron that cannot start is tried again, unless its
-	// next run is due before.
+	// A cron that cannot start is tried again for retryFor, unless its next run
+	// is due before.
 	retryFor = 2 * time.Hour
 	// It is tried again after a minute, then twice as long each time,
 	// maxRetryWait at most.
@@ -50,9 +50,9 @@ const (
 )
 
 var (
-	// errTaken: the run is not owed any more, or another makes it.
+	// The run is not owed any more, or another makes it.
 	errTaken = errors.New("the run of the cron was taken over, or is not wanted any more")
-	// errStopped is what a pipeline ends with that was stored and not started.
+	// What a pipeline ends with that was stored and not started.
 	errStopped = errors.New("the server could not start this pipeline: restart it")
 )
 

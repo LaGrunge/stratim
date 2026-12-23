@@ -374,8 +374,8 @@ func TestCronServerEndedMeanwhile(t *testing.T) {
 // A server that stops while it asks the forge has the run tried again at once.
 func TestCronServerStops(t *testing.T) {
 	r := startCron(t, "0 3 * * *", "when: {event: cron}")
-	ctx, stop := context.WithCancel(r.ctx())
-	r.env.Remotes.Fail(func() error { stop(); return ctx.Err() })
+	ctx, stop := context.WithCancelCause(r.ctx())
+	r.env.Remotes.Fail(func() error { stop(nil); return ctx.Err() })
 	cron_scheduler.RunDue(ctx, r.env.Store, cronNight)
 	cron := r.read()
 	assert.Zero(t, cron.Tries)
