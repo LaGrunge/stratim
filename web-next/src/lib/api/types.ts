@@ -302,7 +302,7 @@ export type PullDetail = Req<Omit<G.PullDetail, 'pull' | 'commits'>, 'rows' | 'e
 };
 
 /** G.PersonView: an account of a forge. */
-export type PersonView = Req<G.PersonView, 'login'>;
+export type PersonView = Req<G.PersonView, 'login' | 'forge_id'>;
 
 /** G.PeopleList: GET /api/v2/people */
 export type PeopleList = Req<Omit<G.PeopleList, 'items' | 'errors'>, 'since'> & {

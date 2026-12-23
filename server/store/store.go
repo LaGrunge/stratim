@@ -539,11 +539,13 @@ type PullStore interface {
 	// PullPeople gives who took part in the pull requests of the repos since
 	// then (unix seconds), by login, one of each repo they did.
 	PullPeople(repoIDs []int64, since int64) ([]*model.PullPerson, error)
+	// PullReviewSyncs tells how the reads of the reviews of repos stand: none of a
+	// repo whose reviews were never asked for.
+	PullReviewSyncs(repoIDs []int64) ([]*model.PullReviewSync, error)
 	// PullSyncSave stores how a read of the pull requests of the repo went,
 	// and tells whether they were asked to be read again meanwhile. Nothing is
 	// stored of a repo that is gone or of another repo of the forge now, nor
-	// over a later read: types.ErrPullReadOver once one began. A read that
-	// counted another of HistoryAsks has the History read at its HistoryDueAt.
+	// over a later read: types.ErrPullReadOver once one began.
 	PullSyncSave(*model.Repo, *model.PullSync) (again bool, err error)
 	// PullSyncAsk makes the pull requests of the repo due to be read at the
 	// time of the ask, or, after a read that failed, once retry seconds passed
@@ -605,26 +607,56 @@ type PullStore interface {
 	// PullsKept gives the pull requests kept of those of the repo with the
 	// numbers.
 	PullsKept(repoID int64, numbers ...int64) ([]*model.Pull, error)
-	// PullsHistoryUnread gives the numbers of at most limit pull requests of the
-	// repo that ended since whose History is to be read at now, as it is not of
-	// how the forge last told of them, the last ended first; none the forge fails
-	// to tell of since failed or before. All unix seconds.
-	PullsHistoryUnread(repoID, since, failed, now int64, limit int) ([]int64, error)
+	// PullsHistoryUnread gives at most limit pull requests whose History is to be
+	// read at now (unix seconds), their Number and ReviewFailedAt and nothing
+	// else: those the forge did not fail to tell of before the others, the last
+	// ended first.
+	PullsHistoryUnread(of *model.PullHistoryQuery, now int64, limit int) ([]*model.Pull, error)
 	// PullHistoryNext tells whether any of those are left, whenever they are to
 	// be read, and when the first is.
-	PullHistoryNext(repoID, since, failed int64) (at int64, left bool, err error)
-	// PullHistoriesDue lists at most limit active repos the History of whose pull
-	// requests is due to be read at now (unix seconds), the longest due first:
-	// none of except.
+	PullHistoryNext(of *model.PullHistoryQuery) (at int64, left bool, err error)
+	// PullHistoryProbe gives the number of the pull request of the repo whose
+	// review the forge last told, else of any of those, but not of except: one to
+	// ask for to know whether the forge tells of any. 0 for none.
+	PullHistoryProbe(of *model.PullHistoryQuery, except int64) (int64, error)
+	// PullsReopened tells whether any pull request of the repo that ended is
+	// open again since then (unix seconds), or was seen as open for the first time
+	// since, made before.
+	PullsReopened(repoID, since int64) (bool, error)
+	// PullHistorySync tells how far the pull requests of the repo that ended are
+	// known: not at all when nothing is kept.
+	PullHistorySync(repoID int64) (*model.PullHistorySync, error)
+	// PullHistorySyncs tells that of repos at once: none of a repo of which
+	// nothing is kept.
+	PullHistorySyncs(repoIDs []int64) ([]*model.PullHistorySync, error)
+	// PullHistorySyncSave stores that. Nothing is stored of a repo that is gone
+	// or of another repo of the forge now.
+	PullHistorySyncSave(repo *model.Repo, sync *model.PullHistorySync) error
+	// PullHistoriesDue lists at most limit active repos whose pull requests that
+	// ended are to be read at now (unix seconds), the longest due first: one of
+	// each user that may be read, none of the users of the repos of except.
 	PullHistoriesDue(now int64, except []int64, limit int) ([]int64, error)
-	// PullHistorySave stores how a read of that went: sync's HistoryDueAt, and
-	// HistoryReadAt unless one is kept. Nothing when they were asked for since
-	// sync was read (HistoryAsks), or the repo is gone or of another repo of the
-	// forge now.
-	PullHistorySave(repo *model.Repo, sync *model.PullSync) error
-	// PullReviewLimitSave keeps what the forge told of the limit of the calls
-	// that tell of reviews with the token of the user: limit's Review fields.
-	PullReviewLimitSave(limit *model.PullLimit) error
+	// PullHistoriesBehind counts the active repos whose pull requests that ended
+	// are not all known, and tells since when the read of those of a repo that is
+	// the longest due at now (unix seconds) is, 0 when none is.
+	PullHistoriesBehind(now int64) (n, since int64, err error)
+	// PullHistoryTurn takes the turn to read the pull requests that ended of a
+	// repo of the user, until then at the latest: false while another has it, or
+	// the user's pause lasts, or a review of theirs is read or waits to be, for at
+	// most yield seconds after that pause.
+	PullHistoryTurn(userID, now, until, yield int64) (bool, error)
+	// PullHistoryTurnOver gives the turn back: the next is at until, down since
+	// when the forge does not answer them, 0 when it does.
+	PullHistoryTurnOver(userID, until, down int64) error
+	// PullReviewLimited keeps that the forge takes no calls that tell of reviews
+	// with the token of the user until then, unless it is known not to for longer.
+	PullReviewLimited(userID, until int64) error
+	// PullReviewBudget keeps what the forge told of the limit of those calls as it
+	// answered one: they are not limited, unless it was told since until was read.
+	// Before one reset the fewest left count, whichever answer comes last.
+	PullReviewBudget(userID, until int64, budget model.PullBudget) error
+	// PullListBudget keeps what the forge told of the limit of its other calls.
+	PullListBudget(userID int64, budget model.PullBudget) error
 }
 
 // TestsStore keeps the tests read of the steps' logs.

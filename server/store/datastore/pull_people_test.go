@@ -15,6 +15,8 @@
 package datastore
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -78,6 +80,36 @@ func TestPullPeople(t *testing.T) {
 	assert.NotContains(t, people(0, repo.ID), "else")
 	assert.Contains(t, people(0, repo.ID, other.ID), "else")
 	assert.Empty(t, people(0))
+
+	write(repo, 5, func(row *model.Pull) { row.Author, row.CreatedAt = "Copilot", 20*day })
+	require.Contains(t, people(0, repo.ID), "Copilot")
+	write(repo, 5, func(row *model.Pull) { row.AuthorBot = true })
+	assert.NotContains(t, people(0, repo.ID), "Copilot", "its forge told it is a bot")
+}
+
+// TestPullPeopleOfAnyLogin: whatever the collation of the database takes for the
+// same, two logins are two people, and none makes the write of its pull request
+// fail.
+func TestPullPeopleOfAnyLogin(t *testing.T) {
+	store, repo := newPullStore(t)
+	logins := []string{
+		"ann", "ànn", "ann ", "an\u0131", "ani", "\u0130ann", "strasse", "straße", "李", "a%b", "a_b", "ａnn",
+		strings.Repeat("и", 200), strings.Repeat("и", 199) + "й",
+	}
+	for i, login := range append(slices.Clone(logins), "ANN", strings.Repeat("x", 256)) {
+		_, _, err := store.PullApply(repo, int64(i+1), 0, func(row *model.Pull) bool {
+			row.State, row.Reviewers = model.PullOpen, []model.PullReviewer{{Login: login, ReviewedAt: 5}}
+			return true
+		}, nil)
+		require.NoError(t, err, login)
+	}
+	found, err := store.PullPeople([]int64{repo.ID}, 0)
+	require.NoError(t, err)
+	var kept []string
+	for _, p := range found {
+		kept = append(kept, p.Login)
+	}
+	assert.ElementsMatch(t, logins, kept)
 }
 
 func TestPullSyncs(t *testing.T) {

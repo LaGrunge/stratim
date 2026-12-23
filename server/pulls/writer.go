@@ -159,8 +159,8 @@ func shown(was, is *model.Pull) bool {
 		s.ReadySince, s.WithdrawnAt, s.Threads = 0, 0, 0
 		// that it was read is seen once: before, nothing is told of its review
 		s.ReviewOf, s.ReviewReadAt, s.ReviewAskedAt = min(s.ReviewOf, 1), 0, 0
-		s.ReviewFailedAt, s.ReviewRetryAt = 0, 0
-		s.History, s.HistoryOf = nil, 0
+		s.ReviewFailedAt, s.ReviewRetryAt, s.ReviewTries = 0, 0, 0
+		s.History, s.HistoryOf, s.HistoryVersion = nil, 0, 0
 		s.Reviewers = nil
 		for _, r := range p.Reviewers {
 			s.Reviewers = append(s.Reviewers, model.PullReviewer{
@@ -274,18 +274,25 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 				if row.Rev != 0 {
 					row.ReopenedAt = now.Unix()
 				}
-				row.History, row.HistoryOf = nil, 0
+				row.History, row.HistoryOf, row.HistoryVersion = nil, 0, 0
 			}
 			row.State, changed = told.State, true
 		}
 		text(&row.Title, told.Title, told.Partial)
 		text(&row.Author, told.Author, told.Partial)
 		text(&row.AuthorAvatar, told.AuthorAvatar, told.Partial)
+		if told.AuthorBot != row.AuthorBot && (told.AuthorBot || !told.Partial) {
+			row.AuthorBot, changed = told.AuthorBot, true
+		}
 		text(&row.URL, told.URL, told.Partial)
 		text(&row.HeadSHA, told.HeadSHA, told.Partial)
 		text(&row.HeadRef, told.SourceBranch, told.Partial)
 		text(&row.BaseRef, told.TargetBranch, told.Partial)
 		number(&row.CreatedAt, told.CreatedAt, told.Partial)
+		if told.UpdatedAt > row.ForgeUpdatedAt && told.State != model.PullOpen {
+			// it failed to tell of it as it was: what it is now is to be asked for
+			row.ReviewFailedAt, row.ReviewRetryAt, row.ReviewTries = 0, 0, 0
+		}
 		number(&row.ForgeUpdatedAt, told.UpdatedAt, told.Partial)
 		number(&row.ClosedAt, cmp.Or(told.ClosedAt, told.MergedAt), false)
 		number(&row.MergedAt, told.MergedAt, false)

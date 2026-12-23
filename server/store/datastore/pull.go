@@ -282,8 +282,7 @@ func (s storage) PullSyncGet(repoID int64) (*model.PullSync, error) {
 
 // PullSyncSave stores how a read of the pull requests of the repo went. It
 // tells whether they were asked to be read again since sync was read; they
-// are due still then, but for a read that failed. When the read counted another
-// of HistoryAsks the reviews of those that ended are due as sync tells. Nothing is stored of a repo
+// are due still then, but for a read that failed. Nothing is stored of a repo
 // that is gone or of another repo of the forge now, nor over a later read:
 // types.ErrPullReadOver once one began.
 func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, error) {
@@ -311,14 +310,8 @@ func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, err
 			if again = now.Asks != sync.Asks; again && sync.ErrorAt == 0 {
 				row.DueAt = min(row.DueAt, now.DueAt)
 			}
-			cols := []string{
-				"seeded_at", "list_synced_at", "error", "error_at", "due_at", "tried_at", "calls",
-				"closed_synced_at", "closed_began_at", "closed_page", "closed_retry_at",
-			}
-			if now.HistoryAsks != sync.HistoryAsks { // only the reads ask
-				cols = append(cols, "history_due_at", "history_asks")
-			}
-			_, err = sess.Where("repo_id = ?", repo.ID).Cols(cols...).Update(&row)
+			_, err = sess.Where("repo_id = ?", repo.ID).
+				Cols("seeded_at", "list_synced_at", "error", "error_at", "due_at", "tried_at", "calls", "resumed_at").Update(&row)
 			return lockErr(err)
 		})
 	})
@@ -496,7 +489,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.PullHistorySync), new(model.MainBreak), new(model.PullPerson)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

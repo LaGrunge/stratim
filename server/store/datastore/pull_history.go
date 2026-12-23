@@ -15,10 +15,15 @@
 package datastore
 
 import (
+	"errors"
+	"fmt"
+	"slices"
+
 	"xorm.io/builder"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // PullsKept gives the pull requests kept of those of the repo with the numbers,
@@ -32,68 +37,204 @@ func (s storage) PullsKept(repoID int64, numbers ...int64) ([]*model.Pull, error
 	return rows, err
 }
 
-// unread are the pull requests of the repo that ended since and whose History is
-// not of how the forge last told of them, but for those it fails to tell of since
-// failed or before.
-func unread(repoID, since, failed int64) builder.Cond {
+// unread are the pull requests of the repo that ended whose History is to be read,
+// see model.Pull.HistoryUnread.
+func unread(of *model.PullHistoryQuery) builder.Cond {
 	return builder.And(
-		builder.Eq{"repo_id": repoID},
-		builder.Gte{"closed_at": since},
+		builder.Eq{"repo_id": of.RepoID},
+		builder.Gte{"closed_at": of.Since},
 		builder.In("state", model.PullClosed, model.PullMerged),
-		builder.Expr("history_of < forge_updated_at"),
-		builder.Or(builder.Eq{"review_failed_at": 0}, builder.Gt{"review_failed_at": failed}),
+		builder.Expr("(history_of < forge_updated_at OR history_version < ?)", model.PullHistoryVersion),
+		builder.Expr("(review_failed_at = 0 OR review_failed_at > ? OR review_tries < ?)", of.FailedBy, of.Tries),
+		builder.Expr("(review_asked_at <= ? OR review_asked_at < review_read_at)", of.AskedBy),
 	)
 }
 
-// PullsHistoryUnread gives the numbers of at most limit pull requests of the repo
-// that ended since whose History is to be read at now, the last ended first; none
-// the forge fails to tell of since failed or before. All unix seconds.
-func (s storage) PullsHistoryUnread(repoID, since, failed, now int64, limit int) ([]int64, error) {
-	numbers := []int64{}
-	err := s.engine.Table("pulls").Cols("number").Where(unread(repoID, since, failed)).And("review_retry_at <= ?", now).
-		Desc("closed_at", "number").Limit(limit).Find(&numbers)
-	return numbers, err
+// PullsHistoryUnread gives at most limit pull requests whose History is to be
+// read at now (unix seconds), their Number and ReviewFailedAt and nothing else:
+// those the forge did not fail to tell of before the others, the last ended first.
+func (s storage) PullsHistoryUnread(of *model.PullHistoryQuery, now int64, limit int) ([]*model.Pull, error) {
+	rows := []*model.Pull{}
+	err := s.engine.Cols("number", "review_failed_at").Where(unread(of)).And("review_retry_at <= ?", now).
+		OrderBy("CASE WHEN review_failed_at = 0 THEN 0 ELSE 1 END, closed_at DESC, number DESC").Limit(limit).Find(&rows)
+	return rows, err
 }
 
-// PullHistoryNext tells whether any of those of PullsHistoryUnread are left,
-// whenever they are to be read, and when the first is.
-func (s storage) PullHistoryNext(repoID, since, failed int64) (at int64, left bool, err error) {
+// PullHistoryNext tells whether any of those are left, whenever they are to be
+// read, and when the first is.
+func (s storage) PullHistoryNext(of *model.PullHistoryQuery) (at int64, left bool, err error) {
 	var row struct {
 		N  int64 `xorm:"'n'"`
 		At int64 `xorm:"'at'"`
 	}
-	_, err = s.engine.Table("pulls").Select("COUNT(*) AS n, COALESCE(MIN(review_retry_at), 0) AS at").
-		Where(unread(repoID, since, failed)).Get(&row)
+	_, err = s.engine.Table("pulls").Select("COUNT(*) AS n, COALESCE(MIN(review_retry_at), 0) AS at").Where(unread(of)).Get(&row)
 	return row.At, row.N > 0, err
 }
 
-// PullHistoriesDue lists at most limit active repos the History of whose pull
-// requests is due to be read at now (unix seconds), the longest due first: none
-// of except.
-func (s storage) PullHistoriesDue(now int64, except []int64, limit int) ([]int64, error) {
-	ids := []int64{}
-	q := s.engine.Table("pull_syncs").Select("pull_syncs.repo_id").
-		Join("INNER", "repos", "pull_syncs.repo_id = repos.id").
-		Where(builder.Eq{"repos.active": true}).
-		And("pull_syncs.history_due_at > 0 AND pull_syncs.history_due_at <= ?", now)
-	if len(except) > 0 {
-		q = q.NotIn("pull_syncs.repo_id", except)
+// PullHistoryProbe gives the number of the pull request of the repo whose review
+// the forge last told, or of any of those of PullsHistoryUnread, but not of
+// except: one to ask for to know whether the forge tells of any. 0 for none.
+func (s storage) PullHistoryProbe(of *model.PullHistoryQuery, except int64) (int64, error) {
+	var number int64
+	exist, err := s.engine.Table("pulls").Cols("number").
+		Where("repo_id = ? AND number <> ? AND review_of <> 0 AND review_failed_at = 0", of.RepoID, except).
+		Desc("review_read_at", "number").Limit(1).Get(&number)
+	if err != nil || exist {
+		return number, err
 	}
-	err := q.OrderBy("pull_syncs.history_due_at, pull_syncs.repo_id").Limit(limit).Find(&ids)
-	return ids, err
+	_, err = s.engine.Table("pulls").Cols("number").Where(unread(of)).And("number <> ? AND review_failed_at = 0", except).
+		Asc("closed_at", "number").Limit(1).Get(&number)
+	return number, err
 }
 
-// PullHistorySave stores how a read of the History of pull requests of the repo
-// went: sync's HistoryDueAt, and HistoryReadAt unless one is kept. Nothing when
-// they were asked for since sync was read, or the repo is gone or of another repo
-// of the forge now.
-func (s storage) PullHistorySave(repo *model.Repo, sync *model.PullSync) error {
+// PullsReopened tells whether any pull request of the repo that ended is open
+// again since then (unix seconds), or was seen as open for the first time since,
+// made before.
+func (s storage) PullsReopened(repoID, since int64) (bool, error) {
+	return s.engine.Table("pulls").
+		Where("repo_id = ? AND (reopened_at >= ? OR state = ? AND open_since > ? AND created_at < ?)", repoID, since, model.PullOpen, since, since).Exist()
+}
+
+// PullHistorySync tells how far the pull requests of the repo that ended are
+// known: not at all when nothing is kept.
+func (s storage) PullHistorySync(repoID int64) (*model.PullHistorySync, error) {
+	sync := new(model.PullHistorySync)
+	if err := wrapGet(s.engine.Where("repo_id = ?", repoID).Get(sync)); err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+		return nil, err
+	}
+	sync.RepoID = repoID
+	return sync, nil
+}
+
+// PullHistorySyncs tells that of repos at once: none of a repo of which nothing is
+// kept.
+func (s storage) PullHistorySyncs(repoIDs []int64) ([]*model.PullHistorySync, error) {
+	syncs := []*model.PullHistorySync{}
+	if len(repoIDs) == 0 {
+		return syncs, nil
+	}
+	err := s.engine.In("repo_id", repoIDs).Find(&syncs)
+	return syncs, err
+}
+
+// PullHistorySyncSave stores that. Nothing is stored of a repo that is gone or of
+// another repo of the forge now.
+func (s storage) PullHistorySyncSave(repo *model.Repo, sync *model.PullHistorySync) error {
 	return retryWrite(func() error {
 		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
-			_, err := sess.Exec(`UPDATE pull_syncs SET history_due_at = ?,
-history_read_at = CASE WHEN history_read_at = 0 THEN ? ELSE history_read_at END
-WHERE repo_id = ? AND history_asks = ?`, sync.HistoryDueAt, sync.HistoryReadAt, repo.ID, sync.HistoryAsks)
+			row := *sync
+			row.RepoID = repo.ID
+			exist, err := sess.Where("repo_id = ?", repo.ID).Exist(new(model.PullHistorySync))
+			if err != nil {
+				return lockErr(err)
+			}
+			if !exist {
+				_, err := sess.Insert(&row)
+				return wrapInsert(0, err)
+			}
+			_, err = sess.Where("repo_id = ?", repo.ID).AllCols().Omit("repo_id").Update(&row)
 			return lockErr(err)
 		})
 	})
+}
+
+// historyDue are the active repos, joined with pull_syncs and pull_history_syncs,
+// whose pull requests that ended are to be read: once the open ones were, and
+// again after these were not for long.
+func historyDue(now int64) builder.Cond {
+	return builder.And(
+		builder.Eq{"repos.active": true},
+		builder.Gt{"pull_syncs.seeded_at": 0},
+		builder.Expr(`(COALESCE(pull_history_syncs.due_at, 0) <= ?
+OR pull_history_syncs.began_at = 0 AND pull_history_syncs.listed_at < pull_syncs.resumed_at)`, now),
+	)
+}
+
+func (s storage) historyRepos() *xorm.Session {
+	return s.engine.Table("repos").
+		Join("INNER", "pull_syncs", "pull_syncs.repo_id = repos.id").
+		Join("LEFT", "pull_history_syncs", "pull_history_syncs.repo_id = repos.id")
+}
+
+// PullHistoriesDue lists at most limit active repos whose pull requests that ended
+// are to be read at now (unix seconds), the longest due first: one of each user
+// that may be read, none of the users of except.
+func (s storage) PullHistoriesDue(now int64, except []int64, limit int) ([]int64, error) {
+	var due []struct {
+		ID     int64 `xorm:"'id'"`
+		UserID int64 `xorm:"'user_id'"`
+	}
+	q := s.historyRepos().Select("repos.id, repos.user_id").
+		Join("LEFT", "pull_limits", "pull_limits.user_id = repos.user_id").
+		Where(historyDue(now)).And("COALESCE(pull_limits.history_until, 0) <= ?", now)
+	if len(except) > 0 {
+		q = q.And(builder.NotIn("repos.user_id", builder.Select("user_id").From("repos").Where(builder.In("id", except))))
+	}
+	if err := q.OrderBy("COALESCE(pull_history_syncs.due_at, 0), repos.id").Find(&due); err != nil {
+		return nil, err
+	}
+	ids, users := []int64{}, []int64{}
+	for _, repo := range due {
+		if len(ids) == limit {
+			break
+		}
+		if !slices.Contains(users, repo.UserID) {
+			ids, users = append(ids, repo.ID), append(users, repo.UserID)
+		}
+	}
+	return ids, nil
+}
+
+// PullHistoriesBehind counts the active repos whose pull requests that ended are
+// not all known, and tells since when the read of those of a repo that is the
+// longest due at now (unix seconds) is, 0 when none is.
+func (s storage) PullHistoriesBehind(now int64) (n, since int64, err error) {
+	var row struct {
+		N     int64 `xorm:"'n'"`
+		Since int64 `xorm:"'since'"`
+	}
+	_, err = s.historyRepos().Select(fmt.Sprintf(`COALESCE(SUM(CASE WHEN COALESCE(pull_history_syncs.read_at, 0) = 0 OR pull_history_syncs.read_at < pull_syncs.resumed_at THEN 1 ELSE 0 END), 0) AS n,
+COALESCE(MIN(CASE WHEN COALESCE(pull_history_syncs.due_at, 0) = 0 THEN pull_syncs.seeded_at WHEN pull_history_syncs.due_at <= %d THEN pull_history_syncs.due_at END), 0) AS since`, now)).
+		Where(builder.Eq{"repos.active": true}).And("pull_syncs.seeded_at > 0").Get(&row)
+	return row.N, row.Since, err
+}
+
+// PullHistoryTurn takes the turn to read the pull requests that ended of a repo of
+// the user, until then at the latest: false while another has it, or the user's
+// pause lasts, or a review of theirs is read or waits to be, for at most yield
+// seconds after that pause.
+func (s storage) PullHistoryTurn(userID, now, until, yield int64) (bool, error) {
+	let := false
+	err := retryWrite(func() error {
+		exist, err := s.engine.Where("user_id = ?", userID).Exist(new(model.PullLimit))
+		if err == nil && !exist {
+			_, err = s.engine.Insert(&model.PullLimit{UserID: userID})
+			err = wrapInsert(0, err)
+		}
+		if err != nil {
+			return lockErr(err)
+		}
+		reviews := builder.Select("1").From("pull_review_syncs").InnerJoin("repos", "repos.id = pull_review_syncs.repo_id").
+			Where(builder.And(builder.Eq{"repos.user_id": userID, "repos.active": true}, builder.Expr("pull_review_syncs.due_at > 0 AND pull_review_syncs.due_at <= ?", now)))
+		sql, args, err := reviews.ToSQL()
+		if err != nil {
+			return err
+		}
+		res, err := s.engine.Exec(append([]any{`UPDATE pull_limits SET history_until = ? WHERE user_id = ? AND history_until <= ?
+AND (history_until <= ? OR NOT EXISTS (` + sql + `))`, until, userID, now, now - yield}, args...)...)
+		if err != nil {
+			return lockErr(err)
+		}
+		n, err := res.RowsAffected()
+		let = n == 1
+		return err
+	})
+	return let, err
+}
+
+// PullHistoryTurnOver gives the turn back: the next is at until, down since when
+// the forge does not answer them, 0 when it does.
+func (s storage) PullHistoryTurnOver(userID, until, down int64) error {
+	return s.pullLimit(&model.PullLimit{UserID: userID, HistoryUntil: until, HistoryDownSince: down},
+		`UPDATE pull_limits SET history_until = ?, history_down_since = ? WHERE user_id = ?`, until, down, userID)
 }

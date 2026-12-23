@@ -49,7 +49,7 @@ func (_m *MockPullRequestClosedLister) EXPECT() *MockPullRequestClosedLister_Exp
 }
 
 // PullRequestClosedPage provides a mock function for the type MockPullRequestClosedLister
-func (_mock *MockPullRequestClosedLister) PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*types.PullRequest, bool, error) {
+func (_mock *MockPullRequestClosedLister) PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*types.PullRequest, bool, types.CallBudget, error) {
 	ret := _mock.Called(ctx, u, r, p)
 
 	if len(ret) == 0 {
@@ -58,8 +58,9 @@ func (_mock *MockPullRequestClosedLister) PullRequestClosedPage(ctx context.Cont
 
 	var r0 []*types.PullRequest
 	var r1 bool
-	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) ([]*types.PullRequest, bool, error)); ok {
+	var r2 types.CallBudget
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) ([]*types.PullRequest, bool, types.CallBudget, error)); ok {
 		return returnFunc(ctx, u, r, p)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) []*types.PullRequest); ok {
@@ -74,12 +75,17 @@ func (_mock *MockPullRequestClosedLister) PullRequestClosedPage(ctx context.Cont
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) error); ok {
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) types.CallBudget); ok {
 		r2 = returnFunc(ctx, u, r, p)
 	} else {
-		r2 = ret.Error(2)
+		r2 = ret.Get(2).(types.CallBudget)
 	}
-	return r0, r1, r2
+	if returnFunc, ok := ret.Get(3).(func(context.Context, *model.User, *model.Repo, *model.ListOptions) error); ok {
+		r3 = returnFunc(ctx, u, r, p)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
 }
 
 // MockPullRequestClosedLister_PullRequestClosedPage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullRequestClosedPage'
@@ -124,12 +130,12 @@ func (_c *MockPullRequestClosedLister_PullRequestClosedPage_Call) Run(run func(c
 	return _c
 }
 
-func (_c *MockPullRequestClosedLister_PullRequestClosedPage_Call) Return(pulls []*types.PullRequest, more bool, err error) *MockPullRequestClosedLister_PullRequestClosedPage_Call {
-	_c.Call.Return(pulls, more, err)
+func (_c *MockPullRequestClosedLister_PullRequestClosedPage_Call) Return(pulls []*types.PullRequest, more bool, budget types.CallBudget, err error) *MockPullRequestClosedLister_PullRequestClosedPage_Call {
+	_c.Call.Return(pulls, more, budget, err)
 	return _c
 }
 
-func (_c *MockPullRequestClosedLister_PullRequestClosedPage_Call) RunAndReturn(run func(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*types.PullRequest, bool, error)) *MockPullRequestClosedLister_PullRequestClosedPage_Call {
+func (_c *MockPullRequestClosedLister_PullRequestClosedPage_Call) RunAndReturn(run func(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*types.PullRequest, bool, types.CallBudget, error)) *MockPullRequestClosedLister_PullRequestClosedPage_Call {
 	_c.Call.Return(run)
 	return _c
 }

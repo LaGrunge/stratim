@@ -15,18 +15,21 @@
 package pulls
 
 // The pull requests that ended before the server saw them, or while it did not
-// look: the forges that list them (forge.PullRequestClosedLister) are read
-// HistoryFor back once, page by page after the open ones, and once a day from
-// where the last read began. Then their reviews are, by jobs of their own.
+// look: of the forges that list them (forge.PullRequestClosedLister) they are read
+// HistoryFor back once, and once a day from where the last pass began. The pages
+// of the list are first, then the reviews, a call at a time, by jobs of their own.
 //
-// Nobody waits for them: they take of the forge's limit only what is spare, no
-// read of an open one waits behind them, and they are not told as events.
+// Nobody waits for them. They take what is spare of the forge's limits and leave
+// the open ones more than these leave themselves; the repos of one owner take
+// turns, with a pause between two calls, and give way to the reviews of the open
+// ones; no event tells of them.
 
 import (
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -46,188 +49,62 @@ const (
 	// that lists them, and who took part in them is told.
 	HistoryFor = 90 * 24 * time.Hour
 
-	// HistoryJobKind is the kind of the jobs that read the reviews of the pull
-	// requests of a repo that ended.
+	// HistoryJobKind is the kind of the jobs that read the pull requests of a repo
+	// that ended.
 	HistoryJobKind = "pulls.history"
 
-	// One read of the open ones reads closedPagesAtOnce pages of those that ended
-	// after them; the next, askRetry later, goes on. They are read anew after
-	// closedEvery, from closedOverlap before the last such read began: the
-	// clocks of the server and the forge may differ.
-	closedPagesAtOnce = 3
-	closedEvery       = 24 * time.Hour
-	closedOverlap     = time.Hour
+	// They are listed anew after closedEvery, from closedOverlap before the last
+	// pass began: the clocks of the server and the forge may differ.
+	closedEvery   = 24 * time.Hour
+	closedOverlap = time.Hour
 
-	// A server runs one read of historyAtOnce reviews at once: one call of the
-	// forge, so that the repos take turns.
+	// Of its limits they leave the forge's calls historyLeaves, twice what the
+	// reads that make sure of the open ones do.
+	historyLeaves = 60 // percent
+
+	// A server makes one such read at once, and of all repos of an owner one is
+	// made at a time, historyPause after the last. It gives way to the reviews of
+	// the owner's open ones for historyYields at most: with enough of these there
+	// is always one to read.
 	historyReadsAtOnce = 1
-	historyAtOnce      = 10
-	historyTimeout     = time.Minute
+	historyPause       = 3 * time.Second
+	historyYields      = time.Minute
+
+	// One read is a call for a page, or for historyAtOnce reviews; for one more
+	// when a single pull request may be why that fails: historyTurn is enough for
+	// both.
+	historyAtOnce  = 10
+	historyTimeout = time.Minute
+	historyTurn    = 2*historyTimeout + callTimeout + time.Minute
 
 	// A forge that fails to tell of those that ended is asked again after
-	// pastRetry: they do not change.
-	pastRetry = 30 * time.Minute
+	// pastRetry: they do not change. One it fails to tell of is given up after
+	// askKeep, once it was asked for historyTries times.
+	pastRetry    = 30 * time.Minute
+	historyTries = 5
+
+	// They are told as not all known historyLate after they last were: a day's
+	// pass was missed.
+	historyLate = 2 * closedEvery
 )
 
-// closedRead is how far the read of the pull requests that ended came.
-type closedRead struct {
-	// began is when it did, page the last read; 0 once all are
-	began int64
-	page  int
-	// retry is when to go on after the forge failed to tell them, 0 when it did
-	// not
-	retry int64
-	// all tells the last of them was read
-	all bool
+// HistoryReading: not all pull requests that ended are known, with who took part.
+const HistoryReading Trouble = "history_reading"
+
+// HistoryTroubleOf is HistoryReading while at now the pull requests of a repo that
+// ended lately are not all known: they are read for the first time, or those that
+// ended while the repo was not read for long are, or that fails. The repo's reads
+// went as sync and history tell, nil for none made; it is of a forge that lists
+// them.
+func HistoryTroubleOf(sync *model.PullSync, history *model.PullHistorySync, now time.Time) Trouble {
+	if history == nil || history.ReadAt == 0 || sync != nil && history.ReadAt < sync.ResumedAt ||
+		now.Sub(time.Unix(history.ReadAt, 0)) >= historyLate {
+		return HistoryReading
+	}
+	return ""
 }
 
-// goesOn tells whether the next read of the open ones is to read more of them.
-func (c *closedRead) goesOn() bool { return c != nil && !c.all && c.retry == 0 }
-
-// save notes it in the sync of a read that began then, and has the reviews read.
-func (c *closedRead) save(sync *model.PullSync, began time.Time) {
-	sync.ClosedBeganAt, sync.ClosedPage, sync.ClosedRetryAt = c.began, c.page, c.retry
-	if c.all {
-		sync.ClosedSyncedAt, sync.ClosedBeganAt, sync.ClosedPage = c.began, 0, 0
-	}
-	sync.HistoryAsks++
-	sync.HistoryDueAt = began.Unix()
-}
-
-// readClosed reads the next pages of the pull requests that ended, if they are
-// due and the forge lists them; nil if not. It tells why the forge did not tell
-// only when it limits the token: the open ones were read, whatever else fails.
-// Its error is the store's.
-func (r *reading) readClosed(ctx context.Context, was *model.PullSync, began time.Time) (c *closedRead, failed, err error) {
-	lister, ok := r.src.forge.(forge.PullRequestClosedLister)
-	now := began.Unix()
-	if !ok || was.ClosedRetryAt > now || was.ClosedBeganAt == 0 && was.ClosedSyncedAt > began.Add(-closedEvery).Unix() {
-		return nil, nil, nil
-	}
-	c = &closedRead{began: cmp.Or(was.ClosedBeganAt, now), page: was.ClosedPage}
-	window := time.Unix(c.began, 0).Add(-HistoryFor).Unix()
-	since := max(window, was.ClosedSyncedAt-int64(closedOverlap/time.Second))
-	// the last page read is again: others may have moved to the next since
-	for page := max(c.page, 1); ; page++ {
-		pulls, more, callErr := r.src.closed(ctx, lister, page)
-		if callErr != nil {
-			if errors.Is(ctx.Err(), context.Canceled) {
-				return c, callErr, nil // the server stops, the forge did not fail
-			}
-			if errors.Is(callErr, forge_types.ErrRateLimited) {
-				r.past.WithLabelValues("list", "limited").Inc()
-				return c, callErr, nil
-			}
-			r.past.WithLabelValues("list", "failed").Inc()
-			c.retry = began.Add(pastRetry).Unix()
-			log.Warn().Err(callErr).Str("repo", r.src.repo.FullName).Msg("pulls: the forge does not tell the pull requests of a repo that ended")
-			return c, nil, nil
-		}
-		if err := r.keepClosed(pulls, window); err != nil {
-			return c, nil, err
-		}
-		c.page = page
-		if !more || len(pulls) == 0 || slices.ContainsFunc(pulls, func(told *forge_types.PullRequest) bool {
-			return told.UpdatedAt != 0 && told.UpdatedAt < since
-		}) {
-			c.all = true
-			break
-		}
-		if page >= max(was.ClosedPage, 1)+closedPagesAtOnce-1 {
-			break
-		}
-	}
-	r.past.WithLabelValues("list", "ok").Inc()
-	return c, nil, nil
-}
-
-// closed asks for a page of the pull requests that ended.
-func (src *source) closed(ctx context.Context, lister forge.PullRequestClosedLister, page int) ([]*forge_types.PullRequest, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	src.calls++
-	pulls, more, err := lister.PullRequestClosedPage(ctx, src.user, src.repo, &model.ListOptions{Page: page, PerPage: pullsPerPage})
-	if err != nil {
-		return nil, false, err
-	}
-	for _, told := range pulls {
-		if _, err := numberOf(&told.PullRequest); err != nil {
-			return nil, false, err
-		}
-		if err := src.ofRepo(told); err != nil {
-			return nil, false, err
-		}
-		if told.State != model.PullClosed && told.State != model.PullMerged {
-			return nil, false, fmt.Errorf("the forge lists %q as ended, state %q", told.Index, told.State)
-		}
-	}
-	return pulls, more, nil
-}
-
-// keepClosed writes the pull requests told that ended since, and those kept
-// already.
-func (r *reading) keepClosed(pulls []*forge_types.PullRequest, since int64) error {
-	numbers := make([]int64, len(pulls))
-	for i, told := range pulls {
-		numbers[i], _ = numberOf(&told.PullRequest) // looked at as it was told
-	}
-	rows, err := r.store.PullsKept(r.src.repo.ID, numbers...)
-	if err != nil {
-		return err
-	}
-	kept := make(map[int64]*model.Pull, len(rows))
-	for _, row := range rows {
-		kept[row.Number] = row
-	}
-	quiet := r.writer.quietly()
-	for i, told := range pulls {
-		row := kept[numbers[i]]
-		if row == nil && cmp.Or(told.ClosedAt, told.MergedAt) < since {
-			continue
-		}
-		if _, err := quiet.Apply(r.src.repo, numbers[i], row, merge(told, r.now)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// historyOf is what is kept of the events the forge told of a pull request that
-// ended: no words, and nothing of bots but that they pushed or made it ready.
-func historyOf(told []forge_types.PullEvent) []model.PullHistoryEvent {
-	var events []model.PullHistoryEvent
-	for i := range told {
-		e := &told[i]
-		is := model.PullHistoryEvent{Kind: model.PullHistoryKind(e.Kind), At: e.At}
-		who := e.Actor
-		switch e.Kind {
-		case forge_types.PullEventForcePush, forge_types.PullEventReady, forge_types.PullEventDraft:
-			if !userOf(who).person() {
-				who.Login = ""
-			}
-		case forge_types.PullEventRequested, forge_types.PullEventUnrequested:
-			who, is.Team = e.Subject.PullUser, e.Subject.Team
-			if !is.Team && !userOf(who).person() {
-				continue
-			}
-		case forge_types.PullEventReview:
-			if !userOf(who).person() || !submitted(e.State) {
-				continue
-			}
-			is.State = e.State
-			if e.State == model.PullReviewDismissed {
-				is.State = cmp.Or(e.Dismissed, e.State)
-			}
-		default:
-			continue
-		}
-		is.Who = who.Login
-		events = append(events, is)
-	}
-	return events[max(0, len(events)-model.PullHistoryMax):]
-}
-
-// sweepHistory queues reads of the reviews of those that ended that are due.
+// sweepHistory queues reads of those that ended that are due.
 func (s *Reader) sweepHistory() {
 	err := func() error {
 		except, limit, err := s.toQueue(HistoryJobKind)
@@ -252,15 +129,14 @@ func (s *Reader) runHistory(ctx context.Context, job jobs.Job) error {
 	if err := job.Decode(&p); err != nil {
 		return err
 	}
-	defer s.sweepHistory()
 	return s.SyncHistory(ctx, p.RepoID)
 }
 
-// SyncHistory reads the reviews of the pull requests of the repo that ended in
-// the last HistoryFor and whose reviews are not known as they are now, the last
-// ended first, historyAtOnce at most. A forge that fails is noted, not an error:
-// they are due again later.
-func (s *Reader) SyncHistory(ctx context.Context, repoID int64) error {
+// SyncHistory makes the next read of the pull requests of the repo that ended, if
+// it is due and the turn of the repo's owner: of a page of their list, or of the
+// reviews of some. A forge that fails is noted, not an error: they are due again
+// later.
+func (s *Reader) SyncHistory(ctx context.Context, repoID int64) (err error) {
 	repo, err := s.store.GetRepo(repoID)
 	if errors.Is(err, types.ErrRecordNotExist) || err == nil && !repo.IsActive {
 		return nil
@@ -268,95 +144,443 @@ func (s *Reader) SyncHistory(ctx context.Context, repoID int64) error {
 	if err != nil {
 		return err
 	}
-	sync, err := s.store.PullSyncGet(repoID)
-	if errors.Is(err, types.ErrRecordNotExist) {
-		return nil
+	open, err := s.store.PullSyncGet(repoID)
+	if errors.Is(err, types.ErrRecordNotExist) || err == nil && open.SeededAt == 0 {
+		return nil // the open ones first
 	}
 	if err != nil {
 		return err
 	}
-	r := &reviewing{Reader: s, writer: s.writer.quietly(), repo: repo, began: s.now()}
-	if sync.HistoryDueAt == 0 || sync.HistoryDueAt > r.began.Unix() {
-		return nil // read since the job was queued
+	r := &past{Reader: s, writer: s.writer.quietly(), repo: repo, began: s.now(), open: open}
+	if due, err := r.due(); err != nil || !due {
+		return err // read since the job was queued
 	}
-	if r.sync, err = s.store.PullReviewSync(repoID); err != nil { // read only: its reads are others
+	yield := int64(historyYields / time.Second)
+	turn, err := s.store.PullHistoryTurn(repo.UserID, r.began.Unix(), r.began.Add(historyTurn).Unix(), yield)
+	if err != nil || !turn {
 		return err
 	}
 	if r.limit, err = s.store.PullLimit(repo.UserID); err != nil {
 		return err
 	}
-	due, err := r.readHistory(ctx)
-	if err != nil {
+	r.down = r.limit.HistoryDownSince
+	until := time.Time{}
+	defer func() {
+		// also of a server that stops: the turn is not left to run out
+		until = latest(until, s.now().Add(historyPause))
+		err = errors.Join(err, s.store.PullHistoryTurnOver(repo.UserID, until.Unix(), r.down))
+	}()
+	// again: another may have had the turn
+	if due, err := r.due(); err != nil || !due {
 		return err
 	}
-	sync.HistoryDueAt = 0
-	if !due.IsZero() {
-		sync.HistoryDueAt = due.Unix()
-	} else if sync.ClosedSyncedAt != 0 {
-		sync.HistoryReadAt = r.began.Unix()
+	if r.sync, err = s.store.PullReviewSync(repoID); err != nil { // read only: its reads are others
+		return err
 	}
-	return s.store.PullHistorySave(repo, sync)
+	if until, err = r.read(ctx); err != nil {
+		return err
+	}
+	return s.store.PullHistorySyncSave(repo, &r.at)
 }
 
-// readHistory reads the next reviews, and tells when to go on, zero when none is
-// left. Its error is the store's, or that the server stops.
-func (r *reviewing) readHistory(ctx context.Context) (time.Time, error) {
-	if until := r.refusedUntil(); !until.IsZero() {
-		return until, nil
+// past is one read of the pull requests of a repo that ended.
+type past struct {
+	reviewing
+	// open is how the reads of the open ones stand, at how these do
+	open *model.PullSync
+	at   model.PullHistorySync
+	// down is since when the forge does not answer these, 0 when it does
+	down int64
+	// lists tells the forge lists them, unlisted that it does not: neither until
+	// it is known
+	lists, unlisted bool
+}
+
+// due reads how the reads stand, and tells whether one is due.
+func (r *past) due() (bool, error) {
+	at, err := r.store.PullHistorySync(r.repo.ID)
+	if err != nil {
+		return false, err
 	}
-	if until := r.waits(false); !until.IsZero() {
-		return until, nil
+	r.at = *at
+	return r.at.DueAt <= r.began.Unix() || r.missed(), nil
+}
+
+// missed tells whether a pass over the list is to begin at once: some may have
+// ended while the open ones were not read.
+func (r *past) missed() bool { return r.at.BeganAt == 0 && r.at.ListedAt < r.open.ResumedAt }
+
+// read makes the read and notes in at how it went and when to go on; until is
+// when a repo of the owner may be read again, zero for after the usual pause. Its
+// error is the store's, or that the server stops.
+func (r *past) read(ctx context.Context) (until time.Time, err error) {
+	was := r.at
+	retry := &r.at.ReviewRetryAt
+	failed, ofList, err := r.step(ctx)
+	if ofList {
+		retry = &r.at.ListRetryAt
 	}
-	failed, err := r.askHistory(ctx)
 	if err == nil {
 		err = context.Cause(ctx) // stopped, the forge did not fail
 	}
-	switch {
-	case err != nil:
-		return time.Time{}, err
-	case errors.Is(failed, forge_types.ErrRateLimited):
-		r.past.WithLabelValues("reviews", "limited").Inc()
-		return r.limited(failed)
-	case failed != nil:
-		r.past.WithLabelValues("reviews", "failed").Inc()
-		log.Warn().Err(failed).Str("repo", r.repo.FullName).Msg("pulls: the forge does not tell the reviews of the pull requests of a repo that ended")
-		return r.began.Add(pastRetry), nil
-	case r.from == nil:
-		return time.Time{}, nil
+	if err != nil {
+		return until, err
 	}
-	r.past.WithLabelValues("reviews", "ok").Inc()
-	at, left, err := r.store.PullHistoryNext(r.repo.ID, r.historySince(), r.givenUp())
-	if err != nil || !left {
-		return time.Time{}, err
+	r.at.TriedAt = r.began.Unix()
+	logger := log.With().Str("repo", r.repo.FullName).Logger()
+	if failed == nil {
+		r.at.Error, r.at.ErrorAt = "", 0
+		if was.ErrorAt != 0 {
+			logger.Info().Msg("pulls: the forge tells the pull requests of a repo that ended again")
+		}
+	} else {
+		r.at.Error = errorText(failed)
+		r.at.ErrorAt = cmp.Or(was.ErrorAt, r.began.Unix())
+		since := time.Unix(r.at.ErrorAt, 0)
+		switch {
+		case errors.Is(failed, forge_types.ErrRateLimited):
+			// until when is of the limit
+		case unanswered(failed):
+			// what failed is not what the forge is asked for first next
+			*retry = r.began.Add(askRetry).Unix()
+			if ofList && was.ErrorAt != 0 {
+				*retry = r.began.Add(pastRetry).Unix()
+			}
+			r.down = cmp.Or(r.down, r.began.Unix())
+			until = r.began.Add(failedFor(time.Unix(r.down, 0), r.began))
+		default:
+			*retry = r.began.Add(pastRetry).Unix()
+		}
+		hour := func(at time.Time) int64 { return int64(at.Sub(since) / logEvery) }
+		if r.at.Error != was.Error || hour(r.began) != hour(time.Unix(was.TriedAt, 0)) {
+			logger.Warn().Err(failed).Time("since", since).Msg("pulls: the forge does not tell the pull requests of a repo that ended")
+		}
 	}
-	return latest(latest(time.Unix(at, 0), r.now()), r.waits(false)), nil
+	return until, r.next()
 }
 
-// historySince is since when those ended whose reviews are read.
-func (r *reviewing) historySince() int64 { return r.began.Add(-HistoryFor).Unix() }
-
-// givenUp is since when the forge fails to tell of those that are no longer asked
-// for: their history stays empty.
-func (r *reviewing) givenUp() int64 { return r.began.Add(-askKeep).Unix() }
-
-// askHistory asks the forge for the next reviews and writes them. It tells why
-// the forge did not tell, but for single ones, and the error of the store. A panic
-// of the forge's client is a failure of the forge.
-func (r *reviewing) askHistory(ctx context.Context) (failed, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			log.Error().Int64("repo", r.repo.ID).Interface("panic", p).Str("stack", string(debug.Stack())).
-				Msg("pulls: a read of the pull requests of a repo that ended panicked")
-			failed, err = fmt.Errorf("the read of the reviews panicked: %v", p), nil
-		}
-	}()
-	if failed, err := r.connect(ctx); failed != nil || err != nil || r.from == nil {
-		return failed, err
+// step makes the one call that is due first, if any may be made. It tells why the
+// forge did not tell, whether of the list, and the error of the store. A panic of
+// the forge's client is a failure of the forge.
+func (r *past) step(ctx context.Context) (failed error, ofList bool, err error) {
+	defer r.recovered(&failed, &err)
+	if failed, err := r.connect(ctx); failed != nil || err != nil {
+		return failed, true, err
 	}
-	numbers, err := r.store.PullsHistoryUnread(r.repo.ID, r.historySince(), r.givenUp(), r.began.Unix(), historyAtOnce)
+	lister, ok := r.forge.(forge.PullRequestClosedLister)
+	if !ok {
+		// what the server saw open is all that is ever known
+		r.unlisted = true
+		return nil, false, nil
+	}
+	r.lists = true
+	if err := r.pass(); err != nil {
+		return nil, false, err
+	}
+	now := r.began.Unix()
+	if r.toList() && r.at.ListRetryAt <= now {
+		if r.listWaits().IsZero() {
+			ofList = true // also when it panics
+			failed, err = r.list(ctx, lister)
+			return failed, ofList, err
+		}
+		r.past.WithLabelValues("list", "waiting").Inc()
+	}
+	if r.at.ReviewRetryAt > now {
+		return nil, false, nil
+	}
+	numbers, err := r.unread()
 	if err != nil || len(numbers) == 0 {
+		return nil, false, err
+	}
+	if !r.reviewsWait().IsZero() {
+		r.past.WithLabelValues("reviews", "waiting").Inc()
+		return nil, false, nil
+	}
+	failed, err = r.review(ctx, numbers)
+	return failed, false, err
+}
+
+func (r *past) recovered(failed, err *error) {
+	if p := recover(); p != nil {
+		log.Error().Int64("repo", r.repo.ID).Interface("panic", p).Str("stack", string(debug.Stack())).
+			Msg("pulls: a read of the pull requests of a repo that ended panicked")
+		*failed, *err = fmt.Errorf("the read of the pull requests that ended panicked: %v", p), nil
+	}
+}
+
+// next notes when to go on, and whether all is known: as far as it is, whatever
+// the forge's limits are.
+func (r *past) next() error {
+	if r.unlisted {
+		// what the server saw open is all that is ever known
+		now := r.began.Unix()
+		r.at = model.PullHistorySync{ListedAt: now, ReadAt: now, DueAt: r.began.Add(closedEvery).Unix(), TriedAt: now}
+		return nil
+	}
+	now := r.now()
+	var due time.Time
+	by := func(at time.Time, retry int64) {
+		if at = latest(latest(at, now), time.Unix(retry, 0)); due.IsZero() || at.Before(due) {
+			due = at
+		}
+	}
+	switch {
+	case !r.lists: // it was not asked
+		by(now, r.at.ListRetryAt)
+	case r.toList():
+		by(r.listWaits(), r.at.ListRetryAt)
+	case r.at.BeganAt != 0:
+		by(now.Add(askRetry), 0) // until the open ones were listed
+	default:
+		by(time.Unix(r.at.ListedAt, 0).Add(closedEvery), r.at.ListRetryAt)
+	}
+	left := !r.lists // not known
+	if r.from != nil && r.lists {
+		of := r.unreadOf()
+		at, some, err := r.store.PullHistoryNext(of)
+		if err != nil {
+			return err
+		}
+		if some {
+			by(latest(time.Unix(at, 0), r.reviewsWait()), r.at.ReviewRetryAt)
+		}
+		of.AskedBy = now.Unix()
+		if _, left, err = r.store.PullHistoryNext(of); err != nil {
+			return err
+		}
+		if left && !some {
+			by(now.Add(askRetry), 0) // until the reads of the open ones told of them
+		}
+	}
+	if !left && r.at.BeganAt == 0 {
+		r.at.ReadAt = r.at.ListedAt
+	}
+	r.at.DueAt = due.Unix()
+	return nil
+}
+
+// pass ends the pass over the list whose last page was read once the open ones
+// were listed after it, and begins one that is due. One of those that ended that
+// was opened again meanwhile left its page, and the first of the next moved to it
+// unread: then the pass is made again.
+func (r *past) pass() error {
+	if r.at.EndedAt != 0 && r.open.ListSyncedAt > r.at.EndedAt {
+		again, err := r.store.PullsReopened(r.repo.ID, r.at.BeganAt)
+		if err != nil {
+			return err
+		}
+		if again {
+			r.at.BeganAt = r.began.Unix()
+		} else {
+			r.at.ListedAt, r.at.BeganAt = r.at.BeganAt, 0
+		}
+		r.at.Page, r.at.EndedAt = 0, 0
+	}
+	if r.at.BeganAt == 0 && (r.missed() || !time.Unix(r.at.ListedAt, 0).Add(closedEvery).After(r.began)) {
+		r.at.BeganAt = r.began.Unix()
+	}
+	return nil
+}
+
+// toList tells whether a page of the list is to be read.
+func (r *past) toList() bool { return r.at.BeganAt != 0 && r.at.EndedAt == 0 }
+
+// listWaits and reviewsWait are until when the calls for the list and for the
+// reviews wait for the forge's limits, zero when they do not.
+func (r *past) listWaits() time.Time {
+	if until := time.Unix(r.limit.Until, 0); until.After(r.now()) {
+		return until
+	}
+	return waitsFor(r.limit.ListBudget(), historyLeaves, r.now())
+}
+
+func (r *past) reviewsWait() time.Time {
+	return latest(r.refusedUntil(), waitsFor(r.limit.ReviewBudget(), historyLeaves, r.now()))
+}
+
+// list reads the next page of the list.
+func (r *past) list(ctx context.Context, lister forge.PullRequestClosedLister) (failed, err error) {
+	// what is of before then is known, or of no interest
+	window := time.Unix(r.at.BeganAt, 0).Add(-HistoryFor).Unix()
+	since := max(window, r.at.ListedAt-int64(closedOverlap/time.Second))
+	pulls, more, failed, err := r.page(ctx, lister, r.at.Page+1)
+	if err != nil {
 		return nil, err
 	}
+	if failed != nil {
+		if errors.Is(failed, forge_types.ErrRateLimited) {
+			r.past.WithLabelValues("list", "limited").Inc()
+			// of all calls with the token
+			r.limit.Until = r.began.Add(limitedFor(failed, r.began)).Unix()
+			return failed, r.store.PullLimitSave(r.repo.UserID, r.limit.Until)
+		}
+		r.past.WithLabelValues("list", "failed").Inc()
+		return failed, nil
+	}
+	r.past.WithLabelValues("list", "ok").Inc()
+	r.down = 0
+	if err := r.keepListed(pulls, window); err != nil {
+		return nil, err
+	}
+	r.at.Page++
+	if !more || len(pulls) == 0 || pulls[len(pulls)-1].UpdatedAt < since {
+		r.at.EndedAt = r.now().Unix()
+	}
+	return nil, nil
+}
+
+// page asks for a page of the list, and keeps what the forge tells of its limit.
+func (r *past) page(ctx context.Context, lister forge.PullRequestClosedLister, page int) (pulls []*forge_types.PullRequest, more bool, failed, err error) {
+	call, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	pulls, more, budget, failed := lister.PullRequestClosedPage(call, r.user, r.repo, &model.ListOptions{Page: page, PerPage: pullsPerPage})
+	if !budget.Reset.IsZero() {
+		b := budgetOf(budget)
+		r.limit.ListLimit, r.limit.ListLeft, r.limit.ListReset = b.Limit, b.Left, b.Reset
+		if err := r.store.PullListBudget(r.repo.UserID, b); err != nil {
+			return nil, false, failed, err
+		}
+	}
+	if failed != nil {
+		return nil, false, failed, nil
+	}
+	for _, told := range pulls {
+		if _, failed = numberOf(&told.PullRequest); failed == nil {
+			failed = ofRepo(r.repo, told)
+		}
+		if failed == nil && (told.State != model.PullClosed && told.State != model.PullMerged || told.UpdatedAt == 0 || endedAt(told) == 0) {
+			failed = fmt.Errorf("the forge lists %q as ended, state %q, and not when it ended or was updated", told.Index, told.State)
+		}
+		if failed != nil {
+			return nil, false, failed, nil
+		}
+	}
+	return pulls, more, nil, nil
+}
+
+func endedAt(told *forge_types.PullRequest) int64 { return cmp.Or(told.ClosedAt, told.MergedAt) }
+
+// keepListed writes the pull requests listed that ended since, and those kept
+// already.
+func (r *past) keepListed(pulls []*forge_types.PullRequest, since int64) error {
+	numbers := make([]int64, len(pulls))
+	for i, told := range pulls {
+		numbers[i], _ = numberOf(&told.PullRequest) // looked at as it was told
+	}
+	rows, err := r.store.PullsKept(r.repo.ID, numbers...)
+	if err != nil {
+		return err
+	}
+	kept := make(map[int64]*model.Pull, len(rows))
+	for _, row := range rows {
+		kept[row.Number] = row
+	}
+	ended := false
+	for i, told := range pulls {
+		row := kept[numbers[i]]
+		if row == nil && endedAt(told) < since {
+			continue
+		}
+		change := merge(told, r.now())
+		if _, err := r.writer.Apply(r.repo, numbers[i], row, func(row *model.Pull) bool {
+			open := row.State == model.PullOpen
+			changed := change(row)
+			ended = ended || open && row.State != model.PullOpen
+			return changed
+		}); err != nil {
+			return err
+		}
+	}
+	if ended {
+		// as of one a webhook tells of: its last review may be told
+		r.askReviews(r.repo, 0)
+	}
+	return nil
+}
+
+// unreadOf are those whose reviews are to be read: that ended in the last
+// HistoryFor, but for those given up, and those the reads of the open ones were
+// asked for, which tell of them.
+func (r *past) unreadOf() *model.PullHistoryQuery {
+	return &model.PullHistoryQuery{
+		RepoID: r.repo.ID, Since: r.began.Add(-HistoryFor).Unix(),
+		FailedBy: r.began.Add(-askKeep).Unix(), Tries: historyTries, AskedBy: r.began.Add(-askKeep).Unix(),
+	}
+}
+
+// unread are the numbers of the next to be asked for: none that the forge failed
+// to tell of with others.
+func (r *past) unread() ([]int64, error) {
+	if r.from == nil {
+		return nil, nil
+	}
+	rows, err := r.store.PullsHistoryUnread(r.unreadOf(), r.began.Unix(), cmp.Or(r.at.Batch, historyAtOnce))
+	if err != nil {
+		return nil, err
+	}
+	var numbers []int64
+	for _, row := range rows {
+		if row.ReviewFailedAt == 0 || len(numbers) == 0 {
+			numbers = append(numbers, row.Number)
+		}
+		if row.ReviewFailedAt != 0 {
+			break
+		}
+	}
+	return numbers, nil
+}
+
+// review reads the reviews of those with the numbers. When that fails, but for a
+// limit, fewer are asked for next, down to one: then another is asked for, to know
+// whether the forge fails to tell of that one or of any.
+func (r *past) review(ctx context.Context, numbers []int64) (failed, err error) {
+	failed, err = r.ask(ctx, numbers)
+	switch {
+	case err != nil || ctx.Err() != nil:
+		return failed, err
+	case failed == nil:
+		r.past.WithLabelValues("reviews", "ok").Inc()
+		r.down = 0
+		if r.at.Batch *= 2; r.at.Batch >= historyAtOnce {
+			r.at.Batch = 0
+		}
+		return nil, nil
+	case errors.Is(failed, forge_types.ErrRateLimited):
+		r.past.WithLabelValues("reviews", "limited").Inc()
+		_, err := r.limited(failed)
+		return failed, err
+	}
+	r.past.WithLabelValues("reviews", "failed").Inc()
+	if len(numbers) > 1 {
+		r.at.Batch = len(numbers) / 2 //nolint:mnd
+		if r.down != 0 && unanswered(failed) {
+			return failed, nil // of no call it is known to answer
+		}
+		log.Debug().Err(failed).Str("repo", r.repo.FullName).Ints64("pulls", numbers).Msg("pulls: the forge does not tell of pull requests that ended, fewer are asked for")
+		return nil, nil
+	}
+	other, err := r.store.PullHistoryProbe(r.unreadOf(), numbers[0])
+	if err != nil {
+		return failed, err
+	}
+	if other != 0 {
+		if ofAny, err := r.ask(ctx, []int64{other}); ofAny != nil || err != nil || ctx.Err() != nil {
+			if errors.Is(ofAny, forge_types.ErrRateLimited) {
+				_, err = r.limited(ofAny)
+			}
+			return ofAny, err
+		}
+	}
+	r.down, r.at.Batch = 0, 0
+	return nil, r.untold(numbers[0], failed, (*model.Pull).HistoryUnread)
+}
+
+// ask asks the forge for the reviews of those with the numbers and writes what it
+// tells. It tells why the forge did not tell, but for single ones, and the error
+// of the store.
+func (r *past) ask(ctx context.Context, numbers []int64) (failed, err error) {
+	defer r.recovered(&failed, &err)
 	threads, err := r.store.PullThreads(r.repo.ID, numbers...)
 	if err != nil {
 		return nil, err
@@ -366,10 +590,8 @@ func (r *reviewing) askHistory(ctx context.Context) (failed, err error) {
 		return failed, err
 	}
 	r.sync.Automation = append(slices.Clone(r.sync.Automation), reporters(answer.Told, r.sync.Automation)...)
-	untold := answer.Failed
-	if untold == nil {
-		untold = make(map[int64]error)
-	}
+	untold := make(map[int64]error, len(answer.Failed)+len(answer.Missing))
+	maps.Copy(untold, answer.Failed)
 	for _, number := range answer.Missing {
 		untold[number] = forge_types.ErrPullRequestNotFound
 	}
@@ -382,8 +604,15 @@ func (r *reviewing) askHistory(ctx context.Context) (failed, err error) {
 			untold[number] = errBehind
 		}
 	}
+	if failed == nil {
+		for _, number := range numbers {
+			if told[number] == nil && untold[number] == nil {
+				untold[number] = errSilent
+			}
+		}
+	}
 	for number, why := range untold {
-		if err := r.untold(number, why); err != nil {
+		if err := r.untold(number, why, (*model.Pull).HistoryUnread); err != nil {
 			return failed, err
 		}
 	}
@@ -392,3 +621,45 @@ func (r *reviewing) askHistory(ctx context.Context) (failed, err error) {
 
 // errBehind is a forge that tells of a pull request as it was before.
 var errBehind = errors.New("the forge tells of it as it was before")
+
+// errSilent is a forge that leaves out one it was asked for.
+var errSilent = errors.New("the forge does not tell of it")
+
+// historyOf is what is kept of the events the forge told of a pull request that
+// ended: no words, and nothing of bots but that they pushed, closed it or the
+// like. Who is not told is kept without a name.
+func historyOf(told []forge_types.PullEvent) []model.PullHistoryEvent {
+	var events []model.PullHistoryEvent
+	for i := range told {
+		e := &told[i]
+		is := model.PullHistoryEvent{Kind: model.PullHistoryKind(e.Kind), At: e.At}
+		who, needed := e.Actor, false
+		switch e.Kind {
+		case forge_types.PullEventForcePush, forge_types.PullEventReady, forge_types.PullEventDraft,
+			forge_types.PullEventClosed, forge_types.PullEventReopened:
+		case forge_types.PullEventRequested, forge_types.PullEventUnrequested:
+			who, is.Team, needed = e.Subject.PullUser, e.Subject.Team, true
+		case forge_types.PullEventReview:
+			if !submitted(e.State) {
+				continue
+			}
+			needed, is.State = true, e.State
+			if e.State == model.PullReviewDismissed {
+				is.State = cmp.Or(e.Dismissed, e.State)
+			}
+		case forge_types.PullEventDismissed:
+			who, needed, is.State = e.Subject.PullUser, true, e.State
+		default:
+			continue
+		}
+		if !is.Team && (who.Bot || model.IsBot(who.Login)) {
+			if needed {
+				continue
+			}
+			who.Login = ""
+		}
+		is.Who = who.Login
+		events = append(events, is)
+	}
+	return events[max(0, len(events)-model.PullHistoryMax):]
+}

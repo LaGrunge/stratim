@@ -14,6 +14,10 @@
 
 package model
 
+// PullHistoryVersion is that of what a History tells: one of an earlier version
+// is read again. It grows when more is kept of a pull request.
+const PullHistoryVersion = 1
+
 // PullHistoryKind is what an event of the history of a pull request tells.
 type PullHistoryKind string
 
@@ -32,6 +36,12 @@ const (
 	// PullHistoryReview: Who gave a review of the State. One of the author
 	// answers the others.
 	PullHistoryReview PullHistoryKind = "review"
+	// PullHistoryDismissed: the review of Who, of the State, was dismissed.
+	PullHistoryDismissed PullHistoryKind = "dismissed"
+	// PullHistoryClosed: Who closed it, also by merging it; PullHistoryReopened:
+	// Who opened it again.
+	PullHistoryClosed   PullHistoryKind = "closed"
+	PullHistoryReopened PullHistoryKind = "reopened"
 )
 
 // PullHistoryMax is how many events are kept of a pull request, the last ones.
@@ -42,10 +52,63 @@ type PullHistoryEvent struct {
 	Kind PullHistoryKind `json:"kind"`
 	// At is when it happened, by the forge's clock, unix seconds.
 	At int64 `json:"at"`
-	// Who is the login of a person or, with Team, the name of a team. Empty when
-	// the account is deleted, or a bot's.
+	// Who is the login of a person or, with Team, the name of a team. It is empty
+	// when the forge does not tell it: the account was deleted, or the token may
+	// not read the team; and for a bot, whose reviews and requests are left out.
 	Who  string `json:"who,omitempty"`
 	Team bool   `json:"team,omitempty"`
 	// State is what a review was when it was given, also if it was dismissed.
 	State PullReviewState `json:"state,omitempty"`
+}
+
+// PullHistorySync tells how far the pull requests of a repo that ended are known:
+// first the pages of their list are read, then their reviews. Times are unix
+// seconds, by the server's clock.
+type PullHistorySync struct {
+	RepoID int64 `xorm:"pk 'repo_id'"`
+	// DueAt is when the next of them are read.
+	DueAt int64 `xorm:"NOT NULL DEFAULT 0 'due_at'"`
+	// ListedAt is when the pass over the list began that last told all of them, 0
+	// until one did.
+	ListedAt int64 `xorm:"NOT NULL DEFAULT 0 'listed_at'"`
+	// BeganAt is when the pass under way began, 0 when none is, Page the last page
+	// it read. EndedAt is when it read the last one: whether one was opened again
+	// meanwhile, which moves the others to pages already read, is to be known yet.
+	BeganAt int64 `xorm:"NOT NULL DEFAULT 0 'began_at'"`
+	Page    int   `xorm:"NOT NULL DEFAULT 0 'page'"`
+	EndedAt int64 `xorm:"NOT NULL DEFAULT 0 'ended_at'"`
+	// ListRetryAt and ReviewRetryAt are when the forge is asked again for the list
+	// and for reviews after it failed.
+	ListRetryAt   int64 `xorm:"NOT NULL DEFAULT 0 'list_retry_at'"`
+	ReviewRetryAt int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
+	// Batch is how many reviews the next call asks for, fewer after one that
+	// failed; 0 for as many as ever.
+	Batch int `xorm:"NOT NULL DEFAULT 0 'batch'"`
+	// ReadAt is the ListedAt all of which were read with their reviews, but for
+	// those the forge does not tell of; 0 until then.
+	ReadAt int64 `xorm:"NOT NULL DEFAULT 0 'read_at'"`
+	// Error is why the last read failed, empty when it did not; ErrorAt is when
+	// the reads began to, TriedAt when the last was.
+	Error   string `xorm:"TEXT 'error'"`
+	ErrorAt int64  `xorm:"NOT NULL DEFAULT 0 'error_at'"`
+	TriedAt int64  `xorm:"NOT NULL DEFAULT 0 'tried_at'"`
+}
+
+// TableName returns the database table name for xorm.
+func (PullHistorySync) TableName() string {
+	return "pull_history_syncs"
+}
+
+// PullHistoryQuery finds the pull requests of a repo that ended since then whose
+// History is unread. All times are unix seconds.
+type PullHistoryQuery struct {
+	RepoID int64
+	Since  int64
+	// Left out are those the forge failed to tell of Tries times or more, the first
+	// time at FailedBy or before.
+	FailedBy int64
+	Tries    int
+	// Left out are those whose review was asked for after AskedBy, and not read
+	// since: another read tells of them.
+	AskedBy int64
 }

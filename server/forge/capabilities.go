@@ -71,8 +71,9 @@ type PullRequestLister interface {
 type PullRequestClosedLister interface {
 	// PullRequestClosedPage is the page of the closed and merged pull requests
 	// of the repo, the last updated first, and whether another follows. Each is
-	// told whole, with its State and when it ended.
-	PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) (pulls []*types.PullRequest, more bool, err error)
+	// told whole, with its State, UpdatedAt, and ClosedAt or MergedAt: a page with
+	// one without is not taken. The budget is of the calls of Forge.
+	PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) (pulls []*types.PullRequest, more bool, budget types.CallBudget, err error)
 }
 
 // PullRequestHooker is a forge whose webhooks tell what changed of a pull

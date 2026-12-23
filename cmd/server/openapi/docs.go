@@ -9884,7 +9884,7 @@ const docTemplate = `{
                     }
                 },
                 "items": {
-                    "description": "Items are by login, each once however many of the repos they took part in.",
+                    "description": "Items are by login, each account once however many of the repos it took\npart in.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/PersonView"
@@ -9925,6 +9925,10 @@ const docTemplate = `{
                 "avatar": {
                     "description": "Avatar is the URL of their picture on the forge.",
                     "type": "string"
+                },
+                "forge_id": {
+                    "description": "ForgeID is the forge it is of: another forge's of the same login is\nsomebody else.",
+                    "type": "integer"
                 },
                 "login": {
                     "type": "string"

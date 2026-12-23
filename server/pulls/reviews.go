@@ -367,20 +367,17 @@ func (r *reviewing) read(ctx context.Context) error {
 func (r *reviewing) limited(failed error) (time.Time, error) {
 	until := r.began.Add(limitedFor(failed, r.began))
 	r.limit.ReviewUntil = until.Unix()
-	return until, r.store.PullReviewLimitSave(r.limit)
+	return until, r.store.PullReviewLimited(r.repo.UserID, r.limit.ReviewUntil)
 }
 
-// connect finds the forge of the repo and the user it is asked as. It tells why
-// it cannot be asked, and the error of the store; from is nil when it does not
-// tell of reviews.
+// connect finds the forge of the repo and the user it is asked as, from too unless
+// it does not tell of reviews. It tells why it cannot be asked, and the error of
+// the store.
 func (r *reviewing) connect(ctx context.Context) (failed, err error) {
 	if r.forge, failed = r.forgeOf(r.repo); failed != nil {
 		return failed, nil
 	}
-	var ok bool
-	if r.from, ok = r.forge.(forge.PullSnapshotter); !ok {
-		return nil, nil
-	}
+	r.from, _ = r.forge.(forge.PullSnapshotter)
 	if r.user, err = r.store.GetUser(r.repo.UserID); errors.Is(err, types.ErrRecordNotExist) {
 		return fmt.Errorf("the owner of the repo: %w", err), nil
 	} else if err != nil {
@@ -482,11 +479,21 @@ func (r *reviewing) waits(changed bool) time.Time {
 	if changed {
 		leaves = allLeave
 	}
-	reset := time.Unix(r.limit.ReviewReset, 0)
-	if !reset.After(r.now()) || r.limit.ReviewLeft*100 > r.limit.ReviewLimit*leaves {
+	return waitsFor(r.limit.ReviewBudget(), leaves, r.now())
+}
+
+// waitsFor is until when a read that leaves so many percent of the budget waits at
+// now, zero when it does not.
+func waitsFor(b model.PullBudget, leaves int64, now time.Time) time.Time {
+	reset := time.Unix(b.Reset, 0)
+	if !reset.After(now) || b.Left*100 > b.Limit*leaves {
 		return time.Time{}
 	}
 	return reset.Add(time.Second)
+}
+
+func budgetOf(told forge_types.CallBudget) model.PullBudget {
+	return model.PullBudget{Limit: told.Limit, Left: told.Left, Reset: told.Reset.Unix()}
 }
 
 // told keeps what the forge told of the limit of its calls.
@@ -494,9 +501,9 @@ func (r *reviewing) told(budget forge_types.CallBudget) error {
 	if budget.Reset.IsZero() {
 		return nil
 	}
-	r.limit.ReviewUntil = 0
-	r.limit.ReviewLimit, r.limit.ReviewLeft, r.limit.ReviewReset = budget.Limit, budget.Left, budget.Reset.Unix()
-	return r.store.PullReviewLimitSave(r.limit)
+	until, b := r.limit.ReviewUntil, budgetOf(budget)
+	r.limit.ReviewUntil, r.limit.ReviewLimit, r.limit.ReviewLeft, r.limit.ReviewReset = 0, b.Limit, b.Left, b.Reset
+	return r.store.PullReviewBudget(r.repo.UserID, until, b)
 }
 
 // updateHook has the webhook of the repo tell of reviews, and looks whether it
@@ -601,14 +608,14 @@ func (r *reviewing) snapshots(ctx context.Context, rows []*model.Pull) (failed, 
 		}
 	}
 	for _, number := range answer.Missing {
-		if err := r.untold(number, forge_types.ErrPullRequestNotFound); err != nil {
+		if err := r.untold(number, forge_types.ErrPullRequestNotFound, func(*model.Pull) bool { return true }); err != nil {
 			return failed, err
 		}
 		// the list tells how it is, and whether the repo is still
 		r.Changed(model.PullAsk{RepoID: r.repo.ID, Number: number})
 	}
 	for number, why := range answer.Failed {
-		if err := r.untold(number, why); err != nil {
+		if err := r.untold(number, why, func(*model.Pull) bool { return true }); err != nil {
 			return failed, err
 		}
 	}
@@ -663,14 +670,16 @@ func (r *reviewing) keep(number int64, told *forge_types.PullSnapshot, threads [
 }
 
 // untold has a pull request the forge did not tell asked for again later: what
-// is kept of its review stays, as does that it is not known.
-func (r *reviewing) untold(number int64, why error) error {
+// is kept of its review stays, as does that it is not known. Not one that still
+// tells it does not have to be: another read may have told of it meanwhile.
+func (r *reviewing) untold(number int64, why error, still func(*model.Pull) bool) error {
 	first := false
 	now := r.now()
 	_, err := r.writer.Apply(r.repo, number, nil, func(row *model.Pull) bool {
-		if row.Rev == 0 {
+		if row.Rev == 0 || !still(row) {
 			return false
 		}
+		row.ReviewTries++
 		first = row.ReviewFailedAt == 0
 		row.ReviewFailedAt = cmp.Or(row.ReviewFailedAt, now.Unix())
 		wait := min(max(askRetry, now.Sub(time.Unix(row.ReviewFailedAt, 0))), reviewRetryMax)

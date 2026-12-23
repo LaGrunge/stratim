@@ -185,7 +185,7 @@ func New(st store.Store, forgeOf func(*model.Repo) (forge.Forge, error), writer 
 		past: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "woodpecker",
 			Name:      "pull_history_reads_total",
-			Help:      "Reads of the pull requests of a repo that ended from its forge, by what was read, list or reviews, and outcome: ok, limited or failed.",
+			Help:      "Reads of the pull requests of a repo that ended from its forge, by what was read, list or reviews, and outcome: ok, waiting (for the limit of the forge's calls), limited or failed.",
 		}, []string{"of", "outcome"}),
 	}
 }
@@ -211,7 +211,7 @@ func (s *Reader) Register(runner *jobs.Runner, registerer prometheus.Registerer)
 		return err
 	}
 	if err := runner.Handle(HistoryJobKind, s.runHistory, jobs.KindOptions{
-		Timeout: historyTimeout + time.Minute, AtOnce: historyReadsAtOnce, Lease: lease, MaxRetry: retryMax,
+		Timeout: historyTurn, AtOnce: historyReadsAtOnce, Lease: lease, MaxRetry: retryMax,
 	}); err != nil {
 		return err
 	}
@@ -490,13 +490,13 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 	next.TriedAt = began.Unix()
 	next.Calls = out.calls
 	if out.listed {
+		if was.ListSyncedAt != 0 && IsStale(was.ListSyncedAt, began) {
+			next.ResumedAt = began.Unix()
+		}
 		next.ListSyncedAt = began.Unix()
 		if next.SeededAt == 0 {
 			next.SeededAt = next.ListSyncedAt
 		}
-	}
-	if out.closed != nil {
-		out.closed.save(&next, began)
 	}
 	logger := log.With().Str("repo", repo.FullName).Logger()
 	if limit.DownSince != 0 && out.calls > 0 && !out.down {
@@ -524,8 +524,8 @@ func (s *Reader) next(repo *model.Repo, was *model.PullSync, out *outcome, limit
 			every = syncEveryHooked
 		}
 		wait := min(max(every, time.Duration(calls)*callShare), syncEveryMax)
-		if out.behind || out.closed.goesOn() {
-			wait = min(wait, askRetry)
+		if out.behind {
+			wait = askRetry
 		}
 		next.DueAt = began.Add(wait).Unix()
 		return &next, nil
@@ -614,8 +614,6 @@ type outcome struct {
 	calls int64
 	// hooked tells its webhooks tell what changed
 	hooked bool
-	// closed is how the read of those that ended went, nil when none was made
-	closed *closedRead
 }
 
 // read reads the open pull requests of the repo and those no longer open or
@@ -692,11 +690,6 @@ func (s *Reader) read(ctx context.Context, repo *model.Repo, was *model.PullSync
 		return out, err
 	}
 	out.behind = r.behind
-	if out.failed == nil && !out.more {
-		if out.closed, out.failed, err = r.readClosed(ctx, was, began); err != nil {
-			return out, err
-		}
-	}
 	return out, s.reviewsAfterRead(repo, src.forge)
 }
 

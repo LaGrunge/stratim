@@ -43,6 +43,9 @@ func getPulls(c *gin.Context) {
 			c.String(http.StatusBadRequest, "")
 			return
 		}
+		c.Header("X-RateLimit-Limit", "5000")
+		c.Header("X-RateLimit-Remaining", "4321")
+		c.Header("X-RateLimit-Reset", "1796117400")
 		if c.Query("page") == "1" {
 			c.Header("Link", `<https://api.github.com/repos/octocat/paged/pulls?page=2>; rel="next"`)
 		}
@@ -60,6 +63,7 @@ var pullPayloads = map[string]string{
 	"1": `{"number": 1, "title": "Open", "state": "open", "head": {"sha": "a1"}, "updated_at": "2026-12-01T09:30:00Z"}`,
 	"2": `{"number": 2, "title": "Closed", "state": "closed", "merged": false, "closed_at": "2026-12-01T09:30:00Z"}`,
 	"3": `{"number": 3, "title": "Merged", "state": "closed", "merged": true, "closed_at": "2026-12-01T09:30:00Z", "merged_at": "2026-12-01T09:30:00Z"}`,
+	"4": `{"number": 4, "title": "Machine", "state": "open", "user": {"login": "Copilot", "type": "Bot"}}`,
 }
 
 func getPull(c *gin.Context) {

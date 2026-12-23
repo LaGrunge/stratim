@@ -3834,6 +3834,9 @@
         "avatar": {
           "type": "string"
         },
+        "forge_id": {
+          "type": "integer"
+        },
         "login": {
           "type": "string"
         }

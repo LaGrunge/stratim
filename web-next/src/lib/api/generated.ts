@@ -589,6 +589,7 @@ export interface PeopleList {
 
 export interface PersonView {
   avatar?: string;
+  forge_id?: number;
   login?: string;
 }
 

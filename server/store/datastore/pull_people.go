@@ -44,10 +44,27 @@ func (s storage) PullSyncs(repoIDs []int64) ([]*model.PullSync, error) {
 	return syncs, err
 }
 
+// PullReviewSyncs tells how the reads of the reviews of the repos stand: none of a
+// repo whose reviews were never asked for.
+func (s storage) PullReviewSyncs(repoIDs []int64) ([]*model.PullReviewSync, error) {
+	syncs := []*model.PullReviewSync{}
+	if len(repoIDs) == 0 {
+		return syncs, nil
+	}
+	err := s.engine.In("repo_id", repoIDs).Find(&syncs)
+	return syncs, err
+}
+
 // keepPeople keeps who took part in the pull request, in the transaction that
 // writes it. One known to have since is not written again, see
 // model.PullPersonStep.
 func keepPeople(sess *xorm.Session, row *model.Pull) error {
+	if row.AuthorBot && row.Author != "" {
+		// taken for a person until its forge told
+		if _, err := sess.Where("repo_id = ? AND login_key = ?", row.RepoID, model.PersonKey(row.Author)).Delete(new(model.PullPerson)); err != nil {
+			return lockErr(err)
+		}
+	}
 	people := row.People()
 	if len(people) == 0 {
 		return nil
