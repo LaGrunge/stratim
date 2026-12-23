@@ -227,6 +227,7 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 	defer cancel()
 
 	w := &watcher{client: client, target: target, opt: opt, served: opt.served, checks: make(chan checkResult, 1), status: target.Status}
+	w.tellNext = func() { w.superseded(ctx) }
 	w.header()
 	w.blockedNote()
 	code, err := w.run(ctx)
@@ -243,6 +244,9 @@ func Watch(ctx context.Context, client woodpecker.Client, target Target, opt Opt
 }
 
 type watcher struct {
+	// tellNext tells, as the pipeline ended, the one to go on with, if there is.
+	tellNext func()
+
 	client woodpecker.Client
 	target Target
 	// endStatus is the status the pipeline ended with, seen while the cause
@@ -632,7 +636,7 @@ func (w *watcher) endMet(status, summary string, met bool) int {
 func (w *watcher) verdict(line string, code int, status, summary string) int {
 	w.line(w.now(), "done", "", status, fmt.Sprintf("exit %d: %s", code, summary))
 	if code != ExitSuccess && strings.HasPrefix(line, verdict.End+" ") {
-		w.superseded()
+		w.tellNext()
 	}
 	w.errMu.Lock()
 	fmt.Fprintln(w.opt.Out, line)
@@ -648,8 +652,8 @@ const supersededTimeout = 5 * time.Second
 
 // superseded tells the pipeline to go on with, if this one ended and restarts
 // ran again all of it that did not pass: read now, as no event tells it.
-func (w *watcher) superseded() {
-	ctx, cancel := context.WithTimeout(context.Background(), supersededTimeout)
+func (w *watcher) superseded(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, supersededTimeout)
 	defer cancel()
 	res, err := w.client.PipelineWaitContext(ctx, w.target.PipelineID, woodpecker.PipelineWaitOptions{Until: ExitOnFinished, TimeoutS: checkTimeoutS})
 	if err != nil || res.Pipeline.SupersededBy == 0 {

@@ -21,7 +21,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
-import { actionError, canCancel, restartableWorkflows, restartOffer, type Action } from '../../lib/model/actions';
+import {
+  actionError,
+  cancelNote,
+  canCancel,
+  restartableWorkflows,
+  restartOffer,
+  type Action,
+} from '../../lib/model/actions';
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
 import { type Counts } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
@@ -123,6 +130,12 @@ export const Header = memo(function Header({
     }
   };
 
+  const askCancel = () => {
+    setConfirming(true);
+    // who waits for it, no event tells
+    void qc.invalidateQueries({ queryKey: keys.pipeline(p.id), exact: true });
+  };
+
   const cancel = async () => {
     if (busy) return;
     setConfirming(false);
@@ -145,7 +158,7 @@ export const Header = memo(function Header({
   useShortcuts({
     r: () => void restart(),
     u: () => (pr ? toPull() : primary && openExternal(primary.href)),
-    C: () => cancelable && !busy && setConfirming(true),
+    C: () => cancelable && !busy && askCancel(),
   });
 
   return (
@@ -180,11 +193,11 @@ export const Header = memo(function Header({
         )}
         {cancelable &&
           (confirming ? (
-            <CancelConfirm onYes={() => void cancel()} onNo={() => setConfirming(false)} />
+            <CancelConfirm note={cancelNote(p)} onYes={() => void cancel()} onNo={() => setConfirming(false)} />
           ) : (
             <button
               className="btn"
-              onClick={() => setConfirming(true)}
+              onClick={askCancel}
               disabled={!!busy}
               aria-busy={busy === 'cancel'}
               data-testid="cancel"
@@ -363,7 +376,7 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
 }
 
 /** In place of the Cancel button: "Cancel pipeline? Yes / No"; Esc is No. */
-function CancelConfirm({ onYes, onNo }: { onYes: () => void; onNo: () => void }) {
+function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void; onNo: () => void }) {
   const noRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     noRef.current?.focus();
@@ -379,7 +392,14 @@ function CancelConfirm({ onYes, onNo }: { onYes: () => void; onNo: () => void })
   }, [onNo]);
   return (
     <div className="confirm" role="group" aria-label="Cancel the pipeline?" data-testid="cancel-confirm">
-      <span>Cancel pipeline?</span>
+      <span>
+        Cancel pipeline?
+        {note && (
+          <span className="note" data-testid="cancel-note">
+            {note}
+          </span>
+        )}
+      </span>
       <button className="btn sm danger" onClick={onYes} data-testid="cancel-yes">
         Yes, cancel
       </button>

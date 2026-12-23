@@ -35,9 +35,9 @@ type rows struct {
 func (r *rows) PipelineFind(_ int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	r.finds++
 	var found []*model.Pipeline
-	for i := len(r.pipelines) - 1; i >= 0; i-- {
-		if r.pipelines[i].ID > q.After {
-			found = append(found, r.pipelines[i])
+	for _, p := range slices.Backward(r.pipelines) {
+		if p.ID > q.After {
+			found = append(found, p)
 		}
 	}
 	return found, nil
@@ -159,4 +159,16 @@ func TestRestartCounts(t *testing.T) {
 	} {
 		assert.Equal(t, tt.want, tt.p.RestartCounts(), "%+v", tt.p)
 	}
+}
+
+func TestAnnotate(t *testing.T) {
+	r, first, _, third := chain()
+	Annotate(r, first)
+	assert.Nil(t, first.Restarted, "it ended: all of it can be restarted")
+	first.Status = model.StatusRunning
+	Annotate(r, first)
+	assert.Equal(t, map[int64]int64{10: 2, 11: 3}, first.Restarted)
+	third.Status, third.CancelInfo = model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}
+	Annotate(r, first)
+	assert.Equal(t, map[int64]int64{10: 2}, first.Restarted)
 }

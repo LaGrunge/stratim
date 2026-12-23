@@ -631,10 +631,13 @@ export interface PipelineSummary {
   steps_failed?: number;
   steps_ok?: number;
   steps_total?: number;
+  superseded_by?: number;
+  superseded_by_id?: number;
   target_branch?: string;
   title?: string;
   trigger?: string;
   url?: string;
+  waited_for_by?: WaiterView[];
   warnings?: number;
   workflows?: WorkflowView[];
 }
@@ -664,6 +667,8 @@ export interface PipelineView {
   steps_failed?: number;
   steps_ok?: number;
   steps_total?: number;
+  superseded_by?: number;
+  superseded_by_id?: number;
   target_branch?: string;
   title?: string;
   trigger?: string;
@@ -796,6 +801,7 @@ export interface ReusedView {
   pipeline_number?: number;
   status?: string;
   superseded_by?: number;
+  variant?: string;
   workflow_id?: number;
 }
 
@@ -1081,6 +1087,12 @@ export interface WaitResult {
   v?: number;
 }
 
+export interface WaiterView {
+  id?: number;
+  number?: number;
+  workflows?: string[];
+}
+
 export interface Whoami {
   bot?: BotToken;
   csrf?: string;
@@ -1120,6 +1132,7 @@ export interface WorkflowView {
   stopping?: boolean;
   stopping_since?: string;
   superseded_by?: number;
+  variant?: string;
 }
 
 export interface CauseLine {

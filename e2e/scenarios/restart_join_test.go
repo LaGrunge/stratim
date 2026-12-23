@@ -373,3 +373,31 @@ func TestCancelTellsWhoWaits(t *testing.T) {
 	told = other.s.tool("ci_status", map[string]any{"pipeline": other.original.ID})
 	assert.NotContains(t, told, "second in #", "a canceled restart runs nothing again")
 }
+
+// TestRestartTakesTheVariablesAsked: a restart has the variables of the pipeline
+// it is asked of and those given with it, not those of the restart it goes on
+// from.
+func TestRestartTakesTheVariablesAsked(t *testing.T) {
+	j := newRestartJoinOf(t, joinFile("first"), &forge_types.FileMeta{Name: ".woodpecker/second.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: second-fails
+    image: dummy
+    commands: [echo second]
+    environment:
+      STEP_EXIT_CODE: '1'
+`)})
+	j.firstPasses()
+	j.failSecond(t)
+	setup.WaitForPipeline(t, j.env.Store, j.original.ID)
+	joined, err := restartFailed(t, j.env, j.original, map[string]string{"TIER": "full"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"TIER": "full"}, joined.AdditionalVariables)
+	waitForState(t, j.env, joined, "second", model.StatusFailure)
+
+	last, err := restartFailed(t, j.env, reload(t, j.env, j.original), map[string]string{"SEED": "7"})
+	require.NoError(t, err)
+	assert.Equal(t, joined.Number, last.Parent)
+	assert.Equal(t, map[string]string{"SEED": "7"}, last.AdditionalVariables)
+	setup.WaitForPipeline(t, j.env.Store, last.ID)
+}

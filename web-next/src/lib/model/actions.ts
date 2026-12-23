@@ -61,6 +61,26 @@ export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workf
   return p.workflows.filter(failed).length + (p.reused ?? []).filter((r) => !r.awaits_rerun && failed(r)).length;
 }
 
+/** What canceling the pipeline does to others, for the question: who waits for it, and what it waits for that runs on. */
+export function cancelNote(p: Pick<PipelineSummary, 'waited_for_by' | 'reused'>): string | undefined {
+  const some = (names: string[]) => (names.length > 2 ? `${names.length} workflows` : names.join(' and '));
+  const waiters = p.waited_for_by ?? [];
+  const lines: string[] = [];
+  if (waiters.length === 1)
+    lines.push(`#${waiters[0]!.number} waits for ${some(waiters[0]!.workflows)} here and will not pass`);
+  else if (waiters.length > 1)
+    lines.push(`${waiters.map((w) => '#' + w.number).join(', ')} wait for it and will not pass`);
+  const on = (p.reused ?? []).filter((r) => !r.awaits_rerun && canCancel(r.status));
+  if (on.length > 0) {
+    const where = [...new Set(on.map((r) => '#' + r.pipeline_number))].join(', ');
+    lines.push(`${some(on.map((r) => nameOf(r)))} ${on.length > 1 ? 'run' : 'runs'} on in ${where}`);
+  }
+  return lines.length > 0 ? lines.join('; ') : undefined;
+}
+
+/** A workflow by its name, one of a matrix with its variables. */
+const nameOf = (w: { name: string; variant?: string }): string => (w.variant ? `${w.name} ${w.variant}` : w.name);
+
 /** One line about a failed action, for the note under the header. */
 export function actionError(action: Action, repo: string, e: unknown): string {
   const verb = action === 'restart' ? 'restart' : 'cancel';
