@@ -18,25 +18,31 @@ package view
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 // PersonView is an account of a forge. How much somebody did, or when, is not
 // told: the list is of who there is.
 type PersonView struct {
 	Login string `json:"login"`
+	// ForgeID is the forge it is of: another forge's of the same login is
+	// somebody else.
+	ForgeID int64 `json:"forge_id"`
 	// Avatar is the URL of their picture on the forge.
 	Avatar string `json:"avatar,omitempty"`
 } //	@name	PersonView
 
 // PeopleList is who took part in the pull requests of repos lately.
 type PeopleList struct {
-	// Items are by login, each once however many of the repos they took part in.
+	// Items are by login, each account once however many of the repos it took
+	// part in.
 	Items []PersonView `json:"items"`
 	// Since is from when on they took part. Alone it does not change an ETag.
 	Since string `json:"since"`
@@ -51,21 +57,18 @@ func (l *PeopleList) ETag() string {
 	return ETagOf(c)
 }
 
-// troubleHistory tells of a repo whose pull requests that ended are still being
-// read.
-const troubleHistory = "history_reading"
-
 // People is who worked on a pull request of the repos the user may read as its
-// author, was asked for a review or gave one in the last pulls.HistoryFor, bots left out. No forge
-// is asked.
+// author, was asked for a review or gave one in the last pulls.HistoryFor, bots
+// left out. No forge is asked.
 func (s *Service) People(a *Access, repoRefs []string) (*PeopleList, error) {
 	repos, err := scopeRepos(a, repoRefs)
 	if err != nil {
 		return nil, err
 	}
 	ids := make([]int64, len(repos))
+	forgeOf := make(map[int64]int64, len(repos))
 	for i, repo := range repos {
-		ids[i] = repo.ID
+		ids[i], forgeOf[repo.ID] = repo.ID, repo.ForgeID
 	}
 	now := time.Now()
 	since := now.Add(-pulls.HistoryFor)
@@ -73,35 +76,82 @@ func (s *Service) People(a *Access, repoRefs []string) (*PeopleList, error) {
 	if err != nil {
 		return nil, err
 	}
-	syncs, err := a.Store().PullSyncs(ids)
+	reads, err := readsOf(a.Store(), ids)
 	if err != nil {
 		return nil, err
 	}
-	syncOf := make(map[int64]*model.PullSync, len(syncs))
-	for _, sync := range syncs {
-		syncOf[sync.RepoID] = sync
-	}
-	list := &PeopleList{Items: people(found), Since: TimeAt(since.Unix())}
+	list := &PeopleList{Items: people(found, forgeOf), Since: TimeAt(since.Unix())}
 	for _, repo := range repos {
-		if code := s.peopleTrouble(repo, syncOf[repo.ID], now); code != "" {
-			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: code})
+		trouble, err := s.peopleTrouble(a.Store(), repo, reads, now)
+		if err != nil {
+			return nil, err
+		}
+		if trouble != "" {
+			list.Errors = append(list.Errors, RepoError{Repo: repo.FullName, Code: string(trouble)})
 		}
 	}
 	return list, nil
 }
 
-// peopleTrouble is why not all who took part in the repo may be told.
-func (s *Service) peopleTrouble(repo *model.Repo, sync *model.PullSync, now time.Time) string {
+// repoReads is how the reads of the pull requests of repos went, by repo: of the
+// open ones, of their reviews and of those that ended.
+type repoReads struct {
+	open    map[int64]*model.PullSync
+	reviews map[int64]*model.PullReviewSync
+	history map[int64]*model.PullHistorySync
+}
+
+func readsOf(st store.Store, repoIDs []int64) (*repoReads, error) {
+	open, err := st.PullSyncs(repoIDs)
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := st.PullReviewSyncs(repoIDs)
+	if err != nil {
+		return nil, err
+	}
+	history, err := st.PullHistorySyncs(repoIDs)
+	if err != nil {
+		return nil, err
+	}
+	reads := &repoReads{
+		open: make(map[int64]*model.PullSync), reviews: make(map[int64]*model.PullReviewSync), history: make(map[int64]*model.PullHistorySync),
+	}
+	for _, sync := range open {
+		reads.open[sync.RepoID] = sync
+	}
+	for _, sync := range reviews {
+		reads.reviews[sync.RepoID] = sync
+	}
+	for _, sync := range history {
+		reads.history[sync.RepoID] = sync
+	}
+	return reads, nil
+}
+
+// peopleTrouble is why not all who took part in the repo may be told: that not all
+// that ended are known goes before that a review of one open is not.
+func (s *Service) peopleTrouble(st store.Store, repo *model.Repo, reads *repoReads, now time.Time) (pulls.Trouble, error) {
 	if !repo.IsActive {
-		return string(troubleInactive)
+		return troubleInactive, nil
 	}
-	if t := pulls.TroubleOf(sync, now); t != "" {
-		return string(t)
+	open, reviews := reads.open[repo.ID], reads.reviews[repo.ID]
+	if t := pulls.TroubleOf(open, now); t != "" {
+		return t, nil
 	}
-	if sync.HistoryReadAt == 0 && s.listsClosed(repo) {
-		return troubleHistory
+	if s.listsClosed(repo) {
+		if t := pulls.HistoryTroubleOf(open, reads.history[repo.ID], now); t != "" {
+			return t, nil
+		}
 	}
-	return ""
+	if !pulls.ReviewReadsAreStale(reviews, now) {
+		return "", nil
+	}
+	rows, err := st.PullsOpen(repo.ID)
+	if slices.ContainsFunc(rows, func(row *model.Pull) bool { return pulls.ReviewsAreStale(reviews, row, now) }) {
+		return pulls.ReviewsStale, err
+	}
+	return "", err
 }
 
 // listsClosed tells whether the forge of the repo lists the pull requests that
@@ -119,22 +169,25 @@ func (s *Service) listsClosed(repo *model.Repo) bool {
 }
 
 // people are the accounts of those found, each once, with the picture they last
-// took part with.
-func people(found []*model.PullPerson) []PersonView {
-	last := make(map[string]*model.PullPerson, len(found))
+// took part with; forgeOf tells the forge of a repo: a login is of one.
+func people(found []*model.PullPerson, forgeOf map[int64]int64) []PersonView {
+	type account struct {
+		login string
+		forge int64
+	}
+	last := make(map[account]*model.PullPerson, len(found))
 	for _, p := range found {
-		if was := last[p.LoginKey]; was == nil || cmp.Or(cmp.Compare(p.LastAt, was.LastAt), cmp.Compare(p.RepoID, was.RepoID)) > 0 {
-			last[p.LoginKey] = p
+		of := account{model.LoginKey(p.Login), forgeOf[p.RepoID]}
+		if was := last[of]; was == nil || cmp.Or(cmp.Compare(p.LastAt, was.LastAt), cmp.Compare(p.RepoID, was.RepoID)) > 0 {
+			last[of] = p
 		}
 	}
-	keys := make([]string, 0, len(last))
-	for key := range last {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	views := make([]PersonView, len(keys))
-	for i, key := range keys {
-		views[i] = PersonView{Login: last[key].Login, Avatar: last[key].Avatar}
+	accounts := slices.SortedFunc(maps.Keys(last), func(a, b account) int {
+		return cmp.Or(cmp.Compare(a.login, b.login), cmp.Compare(a.forge, b.forge))
+	})
+	views := make([]PersonView, len(accounts))
+	for i, of := range accounts {
+		views[i] = PersonView{Login: last[of].Login, ForgeID: of.forge, Avatar: last[of].Avatar}
 	}
 	return views
 }

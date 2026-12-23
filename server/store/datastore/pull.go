@@ -34,9 +34,12 @@ func (s storage) PullFind(repoID, number int64) (*model.Pull, error) {
 // PullsOpen gives the open pull requests of the repo, by number.
 func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 	pulls := []*model.Pull{}
-	err := s.engine.Where("repo_id = ? AND state = ?", repoID, model.PullOpen).Asc("number").Find(&pulls)
+	err := s.engine.Where("repo_id = ? AND state = ?", repoID, model.PullOpen).Omit(notListed).Asc("number").Find(&pulls)
 	return pulls, err
 }
+
+// notListed is the column of a pull request that lists do not read, for its size.
+const notListed = "history"
 
 // PullApply has change change the pull request of the repo with the number and
 // writes it, with the CI of its head as the pipelines are then: when change
@@ -308,7 +311,7 @@ func (s storage) PullSyncSave(repo *model.Repo, sync *model.PullSync) (bool, err
 				row.DueAt = min(row.DueAt, now.DueAt)
 			}
 			_, err = sess.Where("repo_id = ?", repo.ID).
-				Cols("seeded_at", "list_synced_at", "error", "error_at", "due_at", "tried_at", "calls").Update(&row)
+				Cols("seeded_at", "list_synced_at", "error", "error_at", "due_at", "tried_at", "calls", "resumed_at").Update(&row)
 			return lockErr(err)
 		})
 	})
@@ -486,7 +489,7 @@ func (s storage) PullDownClear(userID int64) error {
 
 // deletePulls deletes what is kept of the pull requests of the repo.
 func deletePulls(sess *xorm.Session, repoID int64) error {
-	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson)} {
+	for _, bean := range []any{new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullThread), new(model.PullReviewSync), new(model.PullHistorySync), new(model.MainBreak), new(model.PullPerson)} {
 		if _, err := sess.Where("repo_id = ?", repoID).Delete(bean); err != nil {
 			return err
 		}

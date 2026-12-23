@@ -24,8 +24,6 @@ import (
 // one time. Times are unix seconds, 0 when not told.
 type PullSnapshot struct {
 	PullRequest
-	// AuthorBot tells the author is a bot.
-	AuthorBot bool
 	// HeadCommittedAt is when the head commit was made, by the clock of who
 	// made it: before it was pushed.
 	HeadCommittedAt int64
@@ -100,6 +98,12 @@ const (
 	PullEventUnrequested PullEventKind = "unrequested"
 	// PullEventReview: Actor reviewed, with State and Body.
 	PullEventReview PullEventKind = "review"
+	// PullEventDismissed: Actor dismissed the review of Subject, which was State.
+	PullEventDismissed PullEventKind = "dismissed"
+	// PullEventClosed: Actor closed it, also by merging it; PullEventReopened:
+	// Actor opened it again.
+	PullEventClosed   PullEventKind = "closed"
+	PullEventReopened PullEventKind = "reopened"
 	// PullEventComment: Actor wrote Body, not on a line of the code.
 	PullEventComment PullEventKind = "comment"
 )

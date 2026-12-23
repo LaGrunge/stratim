@@ -373,23 +373,40 @@ func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo,
 // PullRequestPage is a page of the open pull requests of the repo, and
 // whether another follows (forge.PullRequestLister).
 func (c *client) PullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, error) {
+	pulls, more, _, err := c.pullRequestPage(ctx, u, r, p, &github.PullRequestListOptions{State: "open"})
+	return pulls, more, err
+}
+
+// PullRequestClosedPage is a page of the closed and merged pull requests of the
+// repo, the last updated first, and whether another follows
+// (forge.PullRequestClosedLister).
+func (c *client) PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*forge_types.PullRequest, bool, forge_types.CallBudget, error) {
+	return c.pullRequestPage(ctx, u, r, p, &github.PullRequestListOptions{State: "closed", Sort: "updated", Direction: "desc"})
+}
+
+func (c *client) pullRequestPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions, of *github.PullRequestListOptions) ([]*forge_types.PullRequest, bool, forge_types.CallBudget, error) {
 	client, err := c.newClientToken(ctx, common.UserToken(ctx, r, u))
 	if err != nil {
-		return nil, false, err
+		return nil, false, forge_types.CallBudget{}, err
 	}
-	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, &github.PullRequestListOptions{
-		Page:    p.Page,
-		PerPage: perPage(p.PerPage),
-		State:   "open",
-	})
+	of.Page, of.PerPage = p.Page, perPage(p.PerPage)
+	pullRequests, resp, err := client.PullRequests.List(ctx, r.Owner, r.Name, of)
 	if err != nil {
-		return nil, false, rateLimited(resp, err)
+		return nil, false, budgetOf(resp), rateLimited(resp, err)
 	}
 	result := make([]*forge_types.PullRequest, len(pullRequests))
 	for i, pr := range pullRequests {
 		result[i] = toPullRequest(pr)
 	}
-	return result, resp.NextPage > 0, nil
+	return result, resp.NextPage > 0, budgetOf(resp), nil
+}
+
+// budgetOf is what GitHub told with an answer of how many calls it still takes.
+func budgetOf(resp *github.Response) forge_types.CallBudget {
+	if resp == nil || resp.Rate.Limit == 0 {
+		return forge_types.CallBudget{}
+	}
+	return forge_types.CallBudget{Limit: int64(resp.Rate.Limit), Left: int64(resp.Rate.Remaining), Reset: resp.Rate.Reset.Time}
 }
 
 // PullRequest is a pull request of the repo, open or not
@@ -437,6 +454,7 @@ func toPullRequest(pr *github.PullRequest) *forge_types.PullRequest {
 	case pr.GetState() == "open":
 		told.State = model.PullOpen
 	}
+	told.AuthorBot = pr.GetUser().GetType() == "Bot"
 	if told.Author == ghost {
 		told.Author, told.AuthorAvatar = "", ""
 	}

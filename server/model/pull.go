@@ -29,7 +29,7 @@ const (
 // ended. Times are unix seconds, 0 when not told.
 type Pull struct {
 	ID     int64     `xorm:"pk autoincr 'id'"`
-	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) 'repo_id'"`
+	RepoID int64     `xorm:"NOT NULL UNIQUE(pull_number) INDEX(pull_state) INDEX(pull_closed) 'repo_id'"`
 	Number int64     `xorm:"NOT NULL UNIQUE(pull_number) 'number'"`
 	State  PullState `xorm:"NOT NULL VARCHAR(10) INDEX(pull_state) INDEX(pull_flip) 'state'"`
 	Title  string    `xorm:"TEXT 'title'"`
@@ -50,7 +50,7 @@ type Pull struct {
 	// older ForgeUpdatedAt is not taken.
 	CreatedAt      int64 `xorm:"'created_at'"`
 	ForgeUpdatedAt int64 `xorm:"'forge_updated_at'"`
-	ClosedAt       int64 `xorm:"'closed_at'"`
+	ClosedAt       int64 `xorm:"INDEX(pull_closed) 'closed_at'"`
 	MergedAt       int64 `xorm:"'merged_at'"`
 	// LastPushAt and LastAuthorAt are when it was last pushed to and when its
 	// author last did anything, by the forge's clock: a push is of when the
@@ -115,10 +115,19 @@ type Pull struct {
 	// has it, 0 when it does; it is not asked for before ReviewRetryAt then.
 	ReviewFailedAt int64 `xorm:"NOT NULL DEFAULT 0 'review_failed_at'"`
 	ReviewRetryAt  int64 `xorm:"NOT NULL DEFAULT 0 'review_retry_at'"`
+	// ReviewTries is how often it failed to since.
+	ReviewTries int `xorm:"NOT NULL DEFAULT 0 'review_tries'"`
 	// OpenSince is since when the server keeps it as open, by its own clock.
 	OpenSince int64 `xorm:"NOT NULL DEFAULT 0 'open_since'"`
 	// ReopenedAt is when it was last opened again, 0 when it never was.
 	ReopenedAt int64 `xorm:"NOT NULL DEFAULT 0 'reopened_at'"`
+	// History is, of one that ended, what happened to it while it was reviewed,
+	// the oldest first, as of its ForgeUpdatedAt HistoryOf: 0 until that was read.
+	// Lists do not read it. HistoryVersion is the PullHistoryVersion it was made
+	// with. Of one open all are empty: its review is still to come.
+	History        []PullHistoryEvent `xorm:"json LONGTEXT 'history'"`
+	HistoryOf      int64              `xorm:"NOT NULL DEFAULT 0 'history_of'"`
+	HistoryVersion int                `xorm:"NOT NULL DEFAULT 0 'history_version'"`
 	// PullTurn is what it waits for while it is open, zero else.
 	PullTurn `xorm:"extends"`
 	// SyncedAt is when the row was last written of what the forge told.
@@ -137,6 +146,12 @@ func (Pull) TableName() string {
 
 // ByBot tells whether its author is a bot, also before its forge told so.
 func (p *Pull) ByBot() bool { return p.AuthorBot || IsBot(p.Author) }
+
+// HistoryUnread tells whether it ended and its History is not known as its forge
+// last told of it.
+func (p *Pull) HistoryUnread() bool {
+	return p.State != PullOpen && (p.HistoryOf < p.ForgeUpdatedAt || p.HistoryVersion < PullHistoryVersion)
+}
 
 // FoldHead takes the newest pipeline on its head, nil for none, and how many
 // ran there. It tells whether that is new.
@@ -174,19 +189,9 @@ type PullSync struct {
 	// Reads counts the reads that began, the number of the last: what an
 	// earlier one writes since is refused.
 	Reads int64 `xorm:"NOT NULL DEFAULT 0 'read_no'"`
-	// ClosedSyncedAt is when the read of those that ended began that last told
-	// all of them, 0 until one did. One takes several reads of the open ones:
-	// ClosedBeganAt is when that under way began, ClosedPage the last of its
-	// pages read; both 0 when none is.
-	ClosedSyncedAt int64 `xorm:"NOT NULL DEFAULT 0 'closed_synced_at'"`
-	ClosedBeganAt  int64 `xorm:"NOT NULL DEFAULT 0 'closed_began_at'"`
-	ClosedPage     int   `xorm:"NOT NULL DEFAULT 0 'closed_page'"`
-	// ClosedRetryAt is when those are asked for again after the forge failed to
-	// tell them.
-	ClosedRetryAt int64 `xorm:"NOT NULL DEFAULT 0 'closed_retry_at'"`
-	// HistoryReadAt is when the reviews of all those that ended were first
-	// known, 0 until then.
-	HistoryReadAt int64 `xorm:"NOT NULL DEFAULT 0 'history_read_at'"`
+	// ResumedAt is when they were first listed again after they were not for so
+	// long that some may have come and gone unseen, 0 when that never was.
+	ResumedAt int64 `xorm:"NOT NULL DEFAULT 0 'resumed_at'"`
 }
 
 // TableName returns the database table name for xorm.
@@ -231,6 +236,31 @@ type PullLimit struct {
 	ReviewLimit int64 `xorm:"NOT NULL DEFAULT 0 'review_limit'"`
 	ReviewLeft  int64 `xorm:"NOT NULL DEFAULT 0 'review_left'"`
 	ReviewReset int64 `xorm:"NOT NULL DEFAULT 0 'review_reset'"`
+	// ListLeft of ListLimit were left of the other calls when a list of those that
+	// ended last told, until ListReset.
+	ListLimit int64 `xorm:"NOT NULL DEFAULT 0 'list_limit'"`
+	ListLeft  int64 `xorm:"NOT NULL DEFAULT 0 'list_left'"`
+	ListReset int64 `xorm:"NOT NULL DEFAULT 0 'list_reset'"`
+	// Of those that ended one read of all repos of the user is made at a time,
+	// none before HistoryUntil. HistoryDownSince is since when the forge does not
+	// answer them, 0 when it does.
+	HistoryUntil     int64 `xorm:"NOT NULL DEFAULT 0 'history_until'"`
+	HistoryDownSince int64 `xorm:"NOT NULL DEFAULT 0 'history_down_since'"`
+}
+
+// PullBudget is how many calls of one kind a forge told it takes with a token:
+// Left of Limit until Reset, unix seconds.
+type PullBudget struct {
+	Limit, Left, Reset int64
+}
+
+// ReviewBudget and ListBudget are those kept.
+func (l *PullLimit) ReviewBudget() PullBudget {
+	return PullBudget{Limit: l.ReviewLimit, Left: l.ReviewLeft, Reset: l.ReviewReset}
+}
+
+func (l *PullLimit) ListBudget() PullBudget {
+	return PullBudget{Limit: l.ListLimit, Left: l.ListLeft, Reset: l.ListReset}
 }
 
 // TableName returns the database table name for xorm.

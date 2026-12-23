@@ -16,7 +16,11 @@ package model
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"fmt"
+	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // PullPerson is somebody who took part in the pull requests of a repo: worked
@@ -24,8 +28,7 @@ import (
 type PullPerson struct {
 	ID     int64 `xorm:"pk autoincr 'id'"`
 	RepoID int64 `xorm:"NOT NULL UNIQUE(pull_person) 'repo_id'"`
-	// LoginKey is what the logins of one account have in common, see LoginKey;
-	// Login is as the forge told it.
+	// LoginKey is PersonKey of the Login, which is as the forge told it.
 	LoginKey string `xorm:"NOT NULL VARCHAR(255) UNIQUE(pull_person) 'login_key'"`
 	Login    string `xorm:"NOT NULL VARCHAR(255) 'login'"`
 	// Avatar is the URL of their picture, empty when not told.
@@ -50,14 +53,27 @@ func LoginKey(login string) string {
 	return strings.ToLower(login)
 }
 
+// PersonKey is LoginKey in letters every database compares as Go does, whatever
+// its collation: two people never have the same.
+func PersonKey(login string) string {
+	key := url.QueryEscape(LoginKey(login))
+	if len(key) > personMax {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+	}
+	return key
+}
+
+// personMax is how long the columns of a login are.
+const personMax = 255
+
 // People are who took part in the pull request, each once.
 func (p *Pull) People() []*PullPerson {
 	var people []*PullPerson
 	add := func(login, avatar string, at int64) {
-		if login == "" || IsBot(login) {
+		if login == "" || IsBot(login) || utf8.RuneCountInString(login) > personMax {
 			return
 		}
-		key := LoginKey(login)
+		key := PersonKey(login)
 		for _, known := range people {
 			if known.LoginKey == key {
 				known.LastAt, known.Avatar = max(known.LastAt, at), cmp.Or(known.Avatar, avatar)

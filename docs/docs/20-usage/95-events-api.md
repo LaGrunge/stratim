@@ -469,7 +469,9 @@ The list is in the order of the buckets, then the longest waiting first: `since`
 }
 ```
 
-The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open`, `closed` or `merged`, as the forge last told; `unknown` when only its pipelines tell of it (it ended before the server kept the pull requests of the repository; it was opened and ended between two reads and its webhook did not come; or its forge does not tell how one ended: GitHub does), or when it was open as its repository was deactivated; 404 when neither does.
+The commits are those with pipelines, the oldest first, and the head commit last, also when no pipeline ran on it. In a commit the attempts are the oldest first. `superseded` marks a pipeline that was killed or canceled while a newer one of the pull request was made: replaced, not red. `flaky` marks a workflow that succeeded after it failed in an earlier attempt of the same commit. `rows` are the names of the workflows of all attempts, those that failed in the newest attempt on the head first. `state` is `open`, `closed` or `merged`, as the forge last told; `unknown` when only its pipelines tell of it (it ended before the server kept the pull requests of the repository, or was opened and ended between two reads and its webhook did not come; or its forge does not tell how one ended: GitHub does), or when it was open as its repository was deactivated; 404 when neither does.
+
+Of GitHub the server also reads the pull requests that ended in the last 90 days, once after a repository is activated, with who reviewed them, and once a day those that changed since: it then tells of one it never saw open as of any other. It takes a while: some 10 minutes for one repository with a thousand of them. The repositories of one owner, whose token is used, take turns: with many of them it takes hours or days. It asks the forge only while more than 60 % of the token's hourly limit are left, the rest is for the open ones, and no `pr.updated` tells of them. An administrator sees how many repositories are not read yet in the metric `woodpecker_pull_histories_behind`. What was read stays as long as the repository is kept.
 
 ## People
 
@@ -477,13 +479,13 @@ The commits are those with pipelines, the oldest first, and the head commit last
 
 ```json
 {
-  "items": [{ "login": "octocat", "avatar": "https://avatars.example.com/u/1" }],
+  "items": [{ "login": "octocat", "forge_id": 1, "avatar": "https://avatars.example.com/u/1" }],
   "since": "2026-01-01T12:00:00Z",
   "errors": [{ "repo": "owner/name", "code": "history_reading" }]
 }
 ```
 
-Each is told once, by login, however many of the repositories they took part in. Bots and teams are left out, and it is not told how much somebody did. The server answers from what it keeps, the forge is not asked. `errors` has the codes of the list of pull requests, and `history_reading` while the pull requests that ended before the server knew the repository are being read: who took part in none but those is missing until then. GitHub lists them; with the other forges somebody is known once they took part in a pull request the server saw open.
+Each is told once, by login, however many of the repositories they took part in; an account of another forge with the same login, told by `forge_id`, is somebody else. Bots and teams are left out, and it is not told how much somebody did. The server answers from what it keeps, the forge is not asked. `errors` has the codes of the list of pull requests, and `history_reading` while the pull requests that ended before the server knew the repository, or while it could not read it, are being read with their reviews, or that fails: who took part in none but those is missing until then. GitHub lists them; with the other forges somebody is known once they took part in a pull request the server saw open.
 
 ## Default branches and crons
 

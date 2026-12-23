@@ -239,8 +239,9 @@ type PullsOptions struct {
 
 // PersonView is an account of a forge.
 type PersonView struct {
-	Login  string `json:"login"`
-	Avatar string `json:"avatar,omitempty"`
+	ForgeID int64  `json:"forge_id"`
+	Login   string `json:"login"`
+	Avatar  string `json:"avatar,omitempty"`
 }
 
 // PeopleList is who took part in the pull requests of repos since Since, by
