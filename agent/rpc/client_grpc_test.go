@@ -352,9 +352,10 @@ func (u *updateRecorderClient) Update(_ context.Context, in *proto.UpdateRequest
 	return &proto.Empty{}, nil
 }
 
-func TestUpdateSendsBuiltCommit(t *testing.T) {
+func TestUpdateSendsWhatABackendTells(t *testing.T) {
 	server := &updateRecorderClient{}
 	c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
-	require.NoError(t, c.Update(t.Context(), "1", 2, rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc"}))
+	require.NoError(t, c.Update(t.Context(), "1", 2, rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc", ImageDigest: "sha256:abc"}))
 	assert.Equal(t, "abc", server.state.GetBuiltCommit())
+	assert.Equal(t, "sha256:abc", server.state.GetImageDigest())
 }

@@ -52,6 +52,7 @@ import (
 //  3. Step execution (once per step, may run concurrently):
 //     - StartStep() launches the step
 //     - TailStep() streams logs (async, in background)
+//     - ImageDigest() is asked of a backend that is an ImageDigester
 //     - WaitStep() blocks until completion
 //     - DestroyStep() cleans up step resources; of a step with outputs, a
 //     backend that is a snapshot.Backend is asked for StopStep() and
@@ -167,6 +168,20 @@ type Backend interface {
 	// This function may be called concurrently for different workflows
 	// and must be thread-safe.
 	DestroyWorkflow(ctx context.Context, conf *Config, taskUUID string) error
+}
+
+// ImageDigester is a Backend that can tell which image a step ran in.
+type ImageDigester interface {
+	// ImageDigest is the digest the registry of the step's image has the image
+	// by that the step runs or ran in, so that <repository>@<digest> is this
+	// very image on an agent of the same platform, wherever its tag points by
+	// then. It is "" if that is not known for sure, as for an image that was
+	// built or loaded on the machine and is in no registry.
+	//
+	// It is called once per step, after StartStep and TailStep and beside the
+	// step that runs, or ended already. A step is stopped, and its end told,
+	// only after it returned: it must not take long.
+	ImageDigest(ctx context.Context, step *Step, taskUUID string) string
 }
 
 // BackendInfo represents the reported information of a loaded backend.

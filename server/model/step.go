@@ -53,6 +53,9 @@ type Step struct {
 	// (see Workflow.Attempt): do not take one for the other. Only
 	// WorkflowAttemptEnd raises it: a write of a Step does not.
 	Attempt int `json:"attempt" xorm:"NOT NULL DEFAULT 1 'attempt'"`
+	// ImageDigest is the digest the image the step ran in has in its registry,
+	// told with the end of the step; "" if it is not known.
+	ImageDigest string `json:"-" xorm:"varchar(160) NOT NULL DEFAULT '' 'image_digest'"`
 } //	@name	Step
 
 // StallNever is the StallAfter of a step never told stalled.

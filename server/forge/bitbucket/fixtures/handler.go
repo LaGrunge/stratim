@@ -145,6 +145,8 @@ func getBranchHead(c *gin.Context) {
 		c.String(http.StatusTooManyRequests, `{"error": {"message": "Rate limit for this resource has been exceeded"}}`)
 	case "branch_limited_bare":
 		c.String(http.StatusTooManyRequests, "")
+	case "branch_refused":
+		c.String(http.StatusUnauthorized, "")
 	case "branch_broken":
 		c.String(http.StatusInternalServerError, "")
 	default:

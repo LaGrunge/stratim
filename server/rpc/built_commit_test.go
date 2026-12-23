@@ -63,8 +63,9 @@ func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusVal
 		write = &builtCommitWrite{commit, first}
 		return storeErr
 	}).Maybe()
-	mockStore.EXPECT().StepReport(mock.Anything, mock.Anything).RunAndReturn(func(*model.Step, model.StatusValue) (bool, error) {
+	mockStore.EXPECT().StepReport(mock.Anything, mock.Anything).RunAndReturn(func(reported *model.Step, _ model.StatusValue) (bool, error) {
 		ended = true
+		assert.Equal(t, state.GetImageDigest(), reported.ImageDigest)
 		return true, nil
 	}).Maybe()
 
@@ -146,4 +147,12 @@ func TestUpdateBuiltCommitReportLost(t *testing.T) {
 			assert.Equal(t, &builtCommitWrite{sha, c.first}, got)
 		})
 	}
+}
+
+// The digest of the image, on the wire, is written with the end of the step.
+func TestUpdateStoresImageDigest(t *testing.T) {
+	_, ended, err := updateStep(t, model.StepTypeCommands, model.StatusRunning,
+		&proto.StepState{Exited: true, ExitCode: 1, ImageDigest: "sha256:" + strings.Repeat("a", 64)}, nil)
+	require.NoError(t, err)
+	assert.True(t, ended)
 }

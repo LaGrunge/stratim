@@ -85,6 +85,8 @@ type StepAttempt struct {
 	Error    string      `json:"error,omitempty"`
 	Started  int64       `json:"started,omitempty"`
 	Finished int64       `json:"finished,omitempty"`
+
+	ImageDigest string `json:"image_digest,omitempty"`
 }
 
 // LogEntryRetried is a line of the log of a step run again: the lines of its

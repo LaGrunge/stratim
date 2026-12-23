@@ -442,12 +442,20 @@ func TestFileAndDir(t *testing.T) {
 
 func TestBranchHead(t *testing.T) {
 	g := newTestForge(t, map[string]http.HandlerFunc{
-		"/api/v1/repos/owner/repo/branches/main": respond(http.StatusOK, `{"name":"main","commit":{"id":"abc","url":"https://gitea.example.com/owner/repo/commit/abc"}}`),
+		"/api/v1/repos/owner/repo/branches/main":    respond(http.StatusOK, `{"name":"main","commit":{"id":"abc","url":"https://gitea.example.com/owner/repo/commit/abc"}}`),
+		"/api/v1/repos/owner/repo/branches/refused": respond(http.StatusUnauthorized, `{"message":"token is expired"}`),
+		"/api/v1/repos/owner/repo/branches/broken":  respond(http.StatusInternalServerError, `{"message":"broken"}`),
 	})
 
 	commit, err := g.BranchHead(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{Owner: "owner", Name: "repo"}, "main")
 	require.NoError(t, err)
 	assert.Equal(t, &model.Commit{SHA: "abc", ForgeURL: "https://gitea.example.com/owner/repo/commit/abc"}, commit)
+
+	_, err = g.BranchHead(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{Owner: "owner", Name: "repo"}, "refused")
+	assert.ErrorIs(t, err, forge_types.ErrTokenRefused)
+	_, err = g.BranchHead(t.Context(), &model.User{AccessToken: "token"}, &model.Repo{Owner: "owner", Name: "repo"}, "broken")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused)
 }
 
 func TestToPermWithoutPermissions(t *testing.T) {

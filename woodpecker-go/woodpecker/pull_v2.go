@@ -198,12 +198,23 @@ type HeadView struct {
 	Branch   string `json:"branch"`
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
+	// Missed is the last run of a cron that could not start, until one does.
+	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is green, red, running or none.
 	State       string       `json:"state"`
 	RedSince    *PipelineRef `json:"red_since"`
 	LastGreen   *PipelineRef `json:"last_green"`
 	Runs        []RunCell    `json:"runs"`
 	FailedSteps []StepView   `json:"failed_steps"`
+}
+
+// HeadMissed is a run of a cron that could not start: when it was due, why, as
+// a code and in words, and when it is tried again, if it is.
+type HeadMissed struct {
+	At      string `json:"at"`
+	Code    string `json:"code"`
+	Text    string `json:"text"`
+	RetryAt string `json:"retry_at,omitempty"`
 }
 
 // PipelineRef is a pipeline by its id and number.
