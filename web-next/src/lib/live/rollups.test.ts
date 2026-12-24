@@ -226,3 +226,16 @@ it('has a list that failed to be read read again, though no event came', async (
   await vi.waitFor(() => expect(apply).toHaveBeenCalledWith([]));
   off();
 });
+
+it('reads a list again that failed before it was there', async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await qc.prefetchQuery({ queryKey: keys.pulls({}), queryFn: () => Promise.reject(new Error('away')) });
+  const apply = vi.fn();
+  createRollupLive(
+    qc,
+    0,
+    () => {},
+    async () => ({ apply }),
+  );
+  await vi.waitFor(() => expect(apply).toHaveBeenCalledWith([]));
+});

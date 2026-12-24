@@ -19,7 +19,8 @@
 // ends: until then the tab asks again.
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, keys } from '../../lib/api/client';
+import { keys } from '../../lib/api/client';
+import { readTestHistory, readTests } from '../../lib/api/outputs';
 import { readLog } from '../../lib/api/logs';
 import type { Step, TestResult, TestRun, TestsPage } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
@@ -75,7 +76,7 @@ export function useStepTests(step: Step, kind: Kind, filter: TestFilter, now: nu
   const ended = TERMINAL.has(kind);
   const q = useQuery({
     queryKey: keys.tests(step.id, status),
-    queryFn: ({ signal }) => api.tests(step.id, { status, limit: TESTS_LISTED }, signal),
+    queryFn: ({ signal }) => readTests(step.id, { status, limit: TESTS_LISTED }, signal),
     enabled: ended,
     refetchInterval: (query) =>
       testsState(query.state.data, step, Date.now(), () => true) === 'reading' ? READ_POLL_MS : false,
@@ -303,7 +304,7 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
   });
   const history = useQuery({
     queryKey: keys.testHistory(stepId, r.name, r.framework),
-    queryFn: ({ signal }) => api.testHistory(stepId, r.name, r.framework, HISTORY_RUNS, signal),
+    queryFn: ({ signal }) => readTestHistory(stepId, r.name, r.framework, HISTORY_RUNS, signal),
     staleTime: 60_000,
   });
   const { copy, state } = useCopy();

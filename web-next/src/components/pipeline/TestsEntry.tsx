@@ -17,7 +17,8 @@
 // a failed test, else of the first with tests.
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api, keys } from '../../lib/api/client';
+import { keys } from '../../lib/api/client';
+import { readPipelineTests } from '../../lib/api/outputs';
 import type { PipelineSummary } from '../../lib/api/types';
 import { num } from '../../lib/model/words';
 import { Glyph, Icon } from '../glyphs';
@@ -33,7 +34,7 @@ export function TestsEntry({ p, onOpen }: { p: PipelineSummary; onOpen: (stepId:
   const tests = useQuery({
     queryKey: keys.pipelineTests(p.id),
     // the first failed test names the step to open
-    queryFn: ({ signal }) => api.pipelineTests(p.id, { status: 'failed,flaky', limit: 1 }, signal),
+    queryFn: ({ signal }) => readPipelineTests(p.id, { status: 'failed,flaky', limit: 1 }, signal),
     enabled: ended && painted,
     staleTime: 30_000,
   });

@@ -32,7 +32,7 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useLocation, useRouter } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
+import { reportsQ } from '../../lib/api/reports';
 import { withModifier } from '../../lib/focus';
 import { count, hours, long } from '../../lib/format';
 import { useShortcuts } from '../../lib/hooks';
@@ -175,7 +175,7 @@ export default function TimeMap({ s, rows, by, superseded, open, switched, focus
   const [under, low] = way?.small ?? [0, 0];
 
   const opened = workflows ? rows.find((r) => r.key === open) : undefined;
-  const stepsOf = (r: Row | undefined) => q.statsSteps(r?.repoId ?? 0, r?.name ?? '', s.dates.length);
+  const stepsOf = (r: Row | undefined) => reportsQ.statsSteps(r?.repoId ?? 0, r?.name ?? '', s.dates.length);
   const steps = useQuery({
     ...stepsOf(opened),
     enabled: !!opened,

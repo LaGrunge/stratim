@@ -39,7 +39,7 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.pull._number': { name: 'a pull request', js: 11.15, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 23.7, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 50.05, css: 5.1 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 50.3, css: 5.1 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 22.6, css: 3.75 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 32.8, css: 3.1 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 32.8, css: 3.1 },
@@ -61,6 +61,7 @@ export const BUDGETS: Record<string, Budget> = {
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
+  tabLive: { name: 'the event stream of the tab', js: 3.95 },
 };
 
 /**

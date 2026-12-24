@@ -22,7 +22,8 @@
 // list nobody looks at is marked stale, and held to the same once one does.
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { keys, type PullsQuery } from '../api/client';
-import { BUCKETS, type PipelineEvent, type PullList, type PullView } from '../api/types';
+import { type PipelineEvent, type PullList, type PullView } from '../api/types';
+import { BUCKETS } from '../model/pullsSearch';
 
 export interface PullsLiveDeps {
   qc: QueryClient;

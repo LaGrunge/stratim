@@ -19,10 +19,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { createAppRouter } from './router';
-import { api } from './lib/api/client';
-import { createListLive } from './lib/live/lists';
-import { createRollupLive } from './lib/live/rollups';
-import { createLiveStream } from './lib/live/stream';
+import { createLiveLater } from './lib/live/later';
 import { mark } from './lib/perf';
 import { watchSheets } from './lib/sheets';
 
@@ -40,20 +37,9 @@ const queryClient = new QueryClient({
   },
 });
 
-const rollups = createRollupLive(queryClient);
-const lists = createListLive({ qc: queryClient, fetchOne: (repo, number) => api.pipelineByNumber(repo, number) });
-
-/** The tab's one event stream (EventSource sends the session cookie of the same origin). */
-const live = createLiveStream({
-  qc: queryClient,
-  openSource: (url) => new EventSource(url),
-  onEvent: (ev) => {
-    if (ev.type === 'step.failed' && ev.step_id) mark('sse:step.failed:' + ev.step_id);
-  },
-  onBatch: (evs) => {
-    lists.apply(evs);
-    rollups.apply(evs);
-  },
+/** The tab's one event stream. */
+const live = createLiveLater(queryClient, {
+  load: async () => (await import('./lib/live/tabLive')).openLive(queryClient),
 });
 
 // it hears of a step in the history before the router, as it captures; older browsers go by the order alone

@@ -16,7 +16,6 @@
 // CI (the server decides them; this orders and names them), the short ages,
 // and the matrix of checks × commits with a verdict per check.
 import {
-  BUCKETS,
   type Bucket,
   type Cause,
   type Pipeline,
@@ -26,6 +25,7 @@ import {
   type Step,
   type WorkflowCell,
 } from '../api/types';
+import { BUCKETS } from './pullsSearch';
 import { KIND_WORD } from './words';
 import { kindOf, type Kind } from './kind';
 import { BUCKET_META, type BucketMeta } from './moves';

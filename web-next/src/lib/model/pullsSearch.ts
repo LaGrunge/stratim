@@ -14,8 +14,12 @@
 
 // The filters of the pull requests as URL search params: what the router needs of them on every page.
 import type { PullList } from '../api/types';
+import type * as G from '../api/generated';
 import { firstOf } from '../search';
 import { REPO_RE, textParam } from './pipelines';
+
+/** The buckets of Actions v0, in their order: CI only, before the PR store. */
+export const BUCKETS = ['fix_ci', 'rerun_ci', 'approve', 'running', 'green'] as const satisfies readonly G.Bucket[];
 
 /** The states of the tabs, in their order: the server's buckets, rerun_ci cut in two by whether the head has a run. */
 export const PULL_STATES = ['failing', 'stopped', 'norun', 'approve', 'running', 'passed'] as const;

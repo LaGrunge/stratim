@@ -18,7 +18,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Icon } from '../glyphs';
-import { q } from '../../lib/api/client';
+import { reportsQ } from '../../lib/api/reports';
 import { focusRow, useMore } from '../../lib/focus';
 import { count, hours, long } from '../../lib/format';
 import { useShortcuts } from '../../lib/hooks';
@@ -292,7 +292,7 @@ function Bar({ r, max, superseded }: { r: Row; max: number; superseded: boolean 
 function Steps({ row, days, superseded }: { row: Row; days: number; superseded: boolean }) {
   const { all, box, more: showAll } = useMore<HTMLDivElement>('.tr');
   const { data, dataUpdatedAt, error, isPending, isFetching, refetch } = useQuery({
-    ...q.statsSteps(row.repoId ?? 0, row.name, days),
+    ...reportsQ.statsSteps(row.repoId ?? 0, row.name, days),
     select: readSteps,
   });
   // the button goes once they are read: the focus is on the row meanwhile

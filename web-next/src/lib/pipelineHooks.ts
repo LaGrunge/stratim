@@ -17,6 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
+import { outputsQ } from './api/outputs';
 import type { Pipeline, PipelineSummary } from './api/types';
 import { useAfterPaint } from './hooks';
 import { mayStart } from './model/pipeline';
@@ -92,7 +93,7 @@ function useAgain(key: string, after: readonly number[], read: () => unknown) {
 export function useOutputs(p: PipelineSummary): { outputs?: PipelineOutputs; error: boolean } {
   const ready = useAfterPaint();
   const { data, isError, refetch } = useQuery({
-    ...q.outputs(p.id),
+    ...outputsQ.all(p.id),
     enabled: ready,
     refetchInterval: ({ state }) => outputsPoll(state.data && outputsOf(state.data, p), p, Date.now()),
   });
