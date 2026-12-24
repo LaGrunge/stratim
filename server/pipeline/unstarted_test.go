@@ -1,0 +1,269 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
+	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
+	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+// unstarted are pipelines and a server that sweeps them.
+type unstarted struct {
+	*testing.T
+	store store.Store
+	repo  *model.Repo
+	end   WorkflowEnd
+	sweep unstartedSweep
+}
+
+func newUnstarted(t *testing.T) *unstarted {
+	t.Helper()
+	u := &unstarted{T: t, store: newMigratedStore(t), repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r", Branch: "main"}}
+	require.NoError(t, u.store.CreateRepo(u.repo))
+	scheduler := scheduler_mocks.NewMockScheduler(t)
+	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	withScheduler(t, scheduler)
+	u.end = WorkflowEnd{Store: u.store, Publisher: &recordedEvents{}}
+	return u
+}
+
+// add stores a pipeline with workflows of these states, and a task of each whose
+// state is in queued.
+func (u *unstarted) add(status model.StatusValue, queued []int, states ...model.StatusValue) *model.Pipeline {
+	u.Helper()
+	p := &model.Pipeline{RepoID: u.repo.ID, Status: status, Branch: "main", Event: model.EventPush}
+	require.NoError(u, u.store.CreatePipeline(p))
+	for i, state := range states {
+		p.Workflows = append(p.Workflows, &model.Workflow{
+			PipelineID: p.ID, PID: 10 * (i + 1), Name: fmt.Sprint("w", i), State: state,
+			Children: []*model.Step{{UUID: fmt.Sprintf("%d-%d", p.ID, i), PipelineID: p.ID, PPID: 10 * (i + 1), PID: 10*(i+1) + 1, State: state}},
+		})
+	}
+	if len(p.Workflows) > 0 {
+		require.NoError(u, u.store.WorkflowsCreate(p.Workflows))
+	}
+	for _, i := range queued {
+		require.NoError(u, u.store.TaskInsert(&model.Task{ID: fmt.Sprint(p.Workflows[i].ID), PipelineID: p.ID}))
+	}
+	return p
+}
+
+func (u *unstarted) run(times int) {
+	u.Helper()
+	for range times {
+		require.NoError(u, u.sweep.run(u.Context(), u.end))
+	}
+}
+
+func (u *unstarted) load(id int64) *model.Pipeline {
+	u.Helper()
+	p, err := u.store.GetPipeline(id)
+	require.NoError(u, err)
+	p.Workflows, err = u.store.WorkflowGetTree(p)
+	require.NoError(u, err)
+	return p
+}
+
+// A pipeline that was stored and did not reach the queue ends with an error that says
+// so; one that did, or that waits for an approval, stays as it is.
+func TestSweepUnstarted(t *testing.T) {
+	const pending, running, success = model.StatusPending, model.StatusRunning, model.StatusSuccess
+	u := newUnstarted(t)
+	left := map[string]*model.Pipeline{
+		"created":                       u.add(model.StatusCreated, nil),
+		"created with workflows":        u.add(model.StatusCreated, nil, pending),
+		"pending without workflows":     u.add(pending, nil),
+		"pending, none queued":          u.add(pending, nil, pending, pending),
+		"pending, one of two is queued": u.add(pending, []int{0}, pending, pending),
+	}
+	stay := map[string]*model.Pipeline{
+		"queued":                     u.add(pending, []int{0, 1}, pending, pending),
+		"runs":                       u.add(running, []int{0, 1}, running, pending),
+		"blocked":                    u.add(model.StatusBlocked, nil, model.StatusBlocked),
+		"blocked, without workflows": u.add(model.StatusBlocked, nil),
+		"ended":                      u.add(model.StatusKilled, nil, pending),
+	}
+	started := u.add(running, []int{0}, running, pending, success)
+
+	u.run(1)
+	for name, p := range left {
+		assert.Equal(t, p.Status, u.load(p.ID).Status, "%s: it may be on its way", name)
+	}
+	u.run(1)
+	for name, p := range left {
+		t.Run(name, func(t *testing.T) {
+			now := u.load(p.ID)
+			assert.Equal(t, model.StatusError, now.Status)
+			assert.NotZero(t, now.Finished)
+			require.Len(t, now.Errors, 1)
+			assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+			for _, w := range now.Workflows {
+				assert.Equal(t, model.StatusError, w.State)
+				assert.Equal(t, ErrNotStarted.Error(), w.Error)
+				assert.True(t, w.Children[0].State.IsDone())
+			}
+		})
+	}
+	for name, p := range stay {
+		now := u.load(p.ID)
+		assert.Equal(t, p.Status, now.Status, name)
+		for i, w := range now.Workflows {
+			assert.Equal(t, p.Workflows[i].State, w.State, name)
+		}
+	}
+	tasks, err := u.store.TaskList()
+	require.NoError(t, err)
+	assert.Len(t, tasks, 5, "that of a pipeline that ended is gone")
+
+	now := u.load(started.ID)
+	assert.Equal(t, running, now.Status, "what did reach the queue goes on")
+	assert.Equal(t, running, now.Workflows[0].State)
+	assert.Equal(t, model.StatusKilled, now.Workflows[1].State)
+	assert.Equal(t, ErrNotStarted.Error(), now.Workflows[1].Error)
+
+	ids, err := u.store.PipelinesLeftUnstarted()
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+}
+
+// One that got there between two sweeps is not ended by the second.
+func TestSweepUnstartedMeanwhile(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusPending, nil, model.StatusPending)
+	u.run(1)
+	require.NoError(t, u.store.TaskInsert(&model.Task{ID: fmt.Sprint(p.Workflows[0].ID), PipelineID: p.ID}))
+	u.run(2)
+	assert.Equal(t, model.StatusPending, u.load(p.ID).Status)
+}
+
+// The failed workflows of a pipeline can be restarted again if their restart did not
+// reach the queue.
+func TestSweepUnstartedRestart(t *testing.T) {
+	for _, stored := range []bool{true, false} { // its workflows are
+		t.Run(fmt.Sprintf("workflows stored: %t", stored), func(t *testing.T) { testUnstartedRestart(t, stored) })
+	}
+}
+
+func testUnstartedRestart(t *testing.T, stored bool) {
+	t.Helper()
+	u := newUnstarted(t)
+	shared := &sharedPipelines{store: u.store, repo: u.repo}
+	shared.create(t)
+	shared.rerun.State = model.StatusPending
+	if !stored {
+		shared.rerun.PipelineID = u.add(model.StatusKilled, nil).ID
+	}
+	require.NoError(t, u.store.WorkflowUpdate(shared.rerun))
+	shared.restarted.Status = model.StatusPending
+	require.NoError(t, u.store.UpdatePipeline(shared.restarted))
+	require.NoError(t, u.store.TaskInsert(&model.Task{ID: fmt.Sprint(shared.slow.ID)}))
+	u.run(2)
+	require.Equal(t, model.StatusError, u.load(shared.restarted.ID).Status)
+	source, err := findRestartSource(u.store, u.repo, u.load(shared.original.ID))
+	require.NoError(t, err)
+	assert.NoError(t, source.refusal(shared.original))
+}
+
+// hookedConfigs calls hook as the config of a pipeline is stored.
+type hookedConfigs struct {
+	store.Store
+	hook func()
+}
+
+func (s *hookedConfigs) ConfigPersist(*model.Config) (*model.Config, error) {
+	s.hook()
+	return nil, errors.New("no room")
+}
+
+// A pipeline that is only being created, restarted or approved is left alone, however
+// long that takes.
+func TestSweepLeavesWhatIsBeingCreated(t *testing.T) {
+	u := newUnstarted(t)
+	require.NoError(t, u.store.CreateUser(&model.User{ID: 1, Login: "octocat"}))
+	old := u.add(model.StatusFailure, nil)
+	blocked := u.add(model.StatusBlocked, nil)
+	manager := manager_mocks.NewMockManager(t)
+	previous := server.Config.Services.Manager
+	server.Config.Services.Manager = manager
+	t.Cleanup(func() { server.Config.Services.Manager = previous })
+	swept := 0
+	sweep := func() {
+		ids, err := u.store.PipelinesLeftUnstarted()
+		require.NoError(t, err)
+		require.Len(t, ids, 1)
+		u.run(3)
+		assert.Empty(t, u.sweep.seen)
+		assert.False(t, u.load(ids[0]).Status.IsDone())
+		swept++
+	}
+	configs := config_service_mocks.NewMockService(t)
+	files := []*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte("steps: []")}}
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(files, nil)
+	manager.EXPECT().ConfigServiceFromRepo(mock.Anything).Return(configs)
+	approving := false
+	manager.EXPECT().ForgeFromRepo(mock.Anything).RunAndReturn(func(*model.Repo) (forge.Forge, error) {
+		if approving {
+			assert.True(t, creating.has(blocked.ID))
+			return nil, errors.New("away")
+		}
+		return forge_mocks.NewMockForge(t), nil
+	})
+	hooked := &hookedConfigs{Store: u.store, hook: sweep}
+	user := &model.User{ID: 1}
+
+	for name, create := range map[string]func(context.Context) error{
+		"create": func(ctx context.Context) error {
+			_, err := Create(ctx, hooked, u.repo, &model.Pipeline{Event: model.EventPush, Ref: "refs/heads/main", Branch: "main"})
+			return err
+		},
+		"restart": func(ctx context.Context) error {
+			_, err := Restart(ctx, hooked, old, user, u.repo, nil)
+			return err
+		},
+	} {
+		swept = 0
+		require.Error(t, create(t.Context()), name)
+		assert.Equal(t, 1, swept, name)
+		// what it left ends, if it left something
+		u.run(2)
+		ids, err := u.store.PipelinesLeftUnstarted()
+		require.NoError(t, err)
+		assert.Empty(t, ids, name)
+	}
+
+	approving = true
+	_, err := Approve(t.Context(), hooked, blocked, user, u.repo)
+	require.Error(t, err)
+	assert.Empty(t, creating.ids)
+}

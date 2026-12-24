@@ -11387,6 +11387,61 @@ func (_c *MockStore_PipelinesLeftUnended_Call) RunAndReturn(run func(endedBefore
 	return _c
 }
 
+// PipelinesLeftUnstarted provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesLeftUnstarted() ([]int64, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesLeftUnstarted")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]int64, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []int64); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesLeftUnstarted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesLeftUnstarted'
+type MockStore_PipelinesLeftUnstarted_Call struct {
+	*mock.Call
+}
+
+// PipelinesLeftUnstarted is a helper method to define mock.On call
+func (_e *MockStore_Expecter) PipelinesLeftUnstarted() *MockStore_PipelinesLeftUnstarted_Call {
+	return &MockStore_PipelinesLeftUnstarted_Call{Call: _e.mock.On("PipelinesLeftUnstarted")}
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) Run(run func()) *MockStore_PipelinesLeftUnstarted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) Return(int64s []int64, err error) *MockStore_PipelinesLeftUnstarted_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) RunAndReturn(run func() ([]int64, error)) *MockStore_PipelinesLeftUnstarted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullApply provides a mock function for the type MockStore
 func (_mock *MockStore) PullApply(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (*model.Pull, *model.Pull, error) {
 	ret := _mock.Called(repo, number, read, change, settle)

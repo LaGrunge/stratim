@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"slices"
+	"strconv"
 
 	"xorm.io/builder"
 
@@ -189,6 +190,40 @@ func (s storage) PipelinesLeftUnended(endedBefore int64, limit int) ([]*model.Pi
 		OrderBy("id").
 		Limit(limit).
 		Find(&pipelines)
+}
+
+func (s storage) PipelinesLeftUnstarted() ([]int64, error) {
+	var left []int64
+	if err := s.engine.Table("pipelines").Cols("id").
+		Where("status = ? OR status = ? AND NOT EXISTS (SELECT 1 FROM workflows WHERE workflows.pipeline_id = pipelines.id)",
+			model.StatusCreated, model.StatusPending).
+		Find(&left); err != nil {
+		return nil, err
+	}
+	var pending []struct {
+		ID         int64 `xorm:"'id'"`
+		PipelineID int64 `xorm:"'pipeline_id'"`
+	}
+	if err := s.engine.SQL(`SELECT w.id, w.pipeline_id FROM workflows w INNER JOIN pipelines p ON p.id = w.pipeline_id
+WHERE w.state = ? AND p.status IN (?, ?)`, model.StatusPending, model.StatusPending, model.StatusRunning).Find(&pending); err != nil {
+		return nil, err
+	}
+	// without their configs
+	var tasks []string
+	if err := s.engine.Table("tasks").Cols("id").Find(&tasks); err != nil {
+		return nil, err
+	}
+	queued := make(map[string]struct{}, len(tasks))
+	for _, id := range tasks {
+		queued[id] = struct{}{}
+	}
+	for _, w := range pending {
+		if _, ok := queued[strconv.FormatInt(w.ID, 10)]; !ok {
+			left = append(left, w.PipelineID)
+		}
+	}
+	slices.Sort(left)
+	return slices.Compact(left), nil
 }
 
 // WorkflowsRunning lists, by ID, at most limit workflows running whose ID is

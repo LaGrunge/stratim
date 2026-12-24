@@ -28,10 +28,63 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
+// ErrNotStarted is what a pipeline ends with that was stored and did not reach the
+// queue, or whose workflow did not.
+var ErrNotStarted = errors.New("the server could not start this pipeline: restart it")
+
+// creating are the pipelines being created, restarted or approved: they are on their
+// way to the queue.
+var creating = inProgress{ids: make(map[int64]struct{})}
+
+// hold keeps the sweep off a pipeline on its way to the queue, until release is
+// called.
+func hold(id int64) (release func()) {
+	if !creating.start(id) {
+		return func() {} // another holds it
+	}
+	return func() { creating.done(id) }
+}
+
+// unstartedSweep ends the pipelines that did not reach the queue, as when the server
+// stopped before.
+type unstartedSweep struct {
+	// seen are those the last run found: what is on its way, or ends, is gone from
+	// the list by the next one.
+	seen map[int64]bool
+}
+
+// run ends those found by the last run too, at most SweepBatch of them.
+func (s *unstartedSweep) run(ctx context.Context, end WorkflowEnd) error {
+	left, err := end.Store.PipelinesLeftUnstarted()
+	if err != nil {
+		return err
+	}
+	seen := make(map[int64]bool, len(left))
+	ended := 0
+	for _, id := range left {
+		if creating.has(id) {
+			continue
+		}
+		seen[id] = true
+		if !s.seen[id] || ended == SweepBatch {
+			continue
+		}
+		ended++
+		logger := log.With().Int64("pipeline_id", id).Logger()
+		if err := EndUnstarted(ctx, end, id, false, ErrNotStarted); err != nil {
+			logger.Error().Err(err).Msg("cannot end a pipeline that did not reach the queue")
+			continue
+		}
+		logger.Warn().Msg("ended a pipeline that did not reach the queue")
+	}
+	s.seen = seen
+	return nil
+}
+
 // EndUnstarted ends the pipeline of id with reason if it was stored and never
 // reached the queue: it is still created, or pending with a workflow the queue
 // has no task of, and no workflow of it started. Of one that did start, the
-// workflows without a task are killed, and the others go on. A pipeline the
+// workflows without a task are killed with that reason, and the others go on. A pipeline the
 // queue has, or that ended, stays as it is. With failed, creating it is known to
 // have failed: the tasks stored of it, if any, do not count.
 func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, reason error) error {
@@ -56,10 +109,9 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 			case err != nil:
 				return err
 			}
-		case model.StatusSkipped:
-			// as this leaves them, if it was stopped halfway
 		default:
-			started = true
+			// one that never started may be what this left, stopped halfway
+			started = started || w.Started != 0 || w.State != model.StatusError
 		}
 	}
 
@@ -67,7 +119,9 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 	case started:
 		var errs []error
 		for _, w := range lost {
-			errs = append(errs, end.KillAndEnd(ctx, log.Logger, w))
+			errs = append(errs, end.endBy(ctx, log.Logger, w, func(_store store.Store, w *model.Workflow) (bool, error) {
+				return endWorkflow(_store, w, model.StatusKilled, reason.Error())
+			}))
 		}
 		return errors.Join(errs...)
 	case len(lost) == 0 && len(pending) > 0:
@@ -78,17 +132,13 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 		return err
 	}
 	for _, w := range pending {
-		_, won, err := UpdateWorkflowToStatusSkipped(end.Store, *w)
+		// failed, not skipped: a restart of the failed workflows runs them
+		won, err := endWorkflow(end.Store, w, model.StatusError, reason.Error())
 		if err != nil {
 			return err
 		}
 		if !won {
 			return fmt.Errorf("workflow %d started meanwhile", w.ID)
-		}
-		for _, step := range w.Children {
-			if _, _, err := UpdateStepToStatusSkipped(end.Store, *step, 0, model.StatusCanceled); err != nil {
-				return err
-			}
 		}
 	}
 	repo, err := end.Store.GetRepo(p.RepoID)

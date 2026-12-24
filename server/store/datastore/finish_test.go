@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -408,6 +409,46 @@ func TestPipelinesLeftUnended(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pipelines, 1, "a batch at most")
 	assert.Equal(t, unended.ID, pipelines[0].ID, "by ID")
+}
+
+func TestPipelinesLeftUnstarted(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Task))
+	defer closer()
+	createTestRepo(t, store)
+	const pending, running = model.StatusPending, model.StatusRunning
+	add := func(status model.StatusValue, queued int, states ...model.StatusValue) int64 {
+		t.Helper()
+		p := &model.Pipeline{RepoID: 1, Status: status}
+		require.NoError(t, store.CreatePipeline(p))
+		for i, state := range states {
+			w := &model.Workflow{PipelineID: p.ID, PID: i + 1, Name: "w", State: state}
+			require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+			if i < queued {
+				require.NoError(t, store.TaskInsert(&model.Task{ID: strconv.FormatInt(w.ID, 10), PipelineID: p.ID}))
+			}
+		}
+		return p.ID
+	}
+	ids, err := store.PipelinesLeftUnstarted()
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+
+	left := []int64{
+		add(pending, 1, pending, pending, pending), // told once
+		add(model.StatusCreated, 0),
+		add(pending, 0),
+		add(running, 1, running, pending),
+		add(model.StatusCreated, 0, pending),
+	}
+	add(pending, 2, pending, pending)
+	add(running, 0, running) // its task is another's to see to
+	add(model.StatusBlocked, 0)
+	add(model.StatusBlocked, 0, model.StatusBlocked)
+	add(model.StatusKilled, 0, pending)
+	add(model.StatusSuccess, 0)
+	ids, err = store.PipelinesLeftUnstarted()
+	require.NoError(t, err)
+	assert.Equal(t, left, ids)
 }
 
 // What a pipeline took over is written with its end, or before it while it

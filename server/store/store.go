@@ -390,6 +390,12 @@ type Store interface {
 	// seconds, their finished): their ends not written, as the store failed
 	// when their last workflow ended.
 	PipelinesLeftUnended(endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// PipelinesLeftUnstarted lists the IDs, in order, of the pipelines that did not
+	// end and are not, or not whole, in the queue: still created, or pending
+	// without a workflow, or with a workflow pending that has no task. Some are only
+	// being created, or a workflow of them is just ending. One waiting for an
+	// approval is none of them.
+	PipelinesLeftUnstarted() ([]int64, error)
 	// WorkflowsRunning lists, by ID, at most limit workflows running whose
 	// ID is above afterID: a page, the next one after its last.
 	WorkflowsRunning(afterID int64, limit int) ([]*model.Workflow, error)

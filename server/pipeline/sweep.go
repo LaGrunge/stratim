@@ -89,15 +89,20 @@ func SweepUnendedPipelines(ctx context.Context, end WorkflowEnd, now time.Time) 
 	return nil
 }
 
-// RunCanceledWorkflowsSweep sweeps the canceled workflows, and the
-// pipelines left unended, now and then every interval, until ctx ends.
+// RunCanceledWorkflowsSweep sweeps the canceled workflows, the pipelines left
+// unended, and those that did not reach the queue, now and then every interval,
+// until ctx ends.
 func RunCanceledWorkflowsSweep(ctx context.Context, end WorkflowEnd, interval time.Duration) {
+	var unstarted unstartedSweep
 	for {
 		if err := SweepCanceledWorkflows(ctx, end, time.Now()); err != nil {
 			log.Error().Err(err).Msg("cannot sweep the workflows of canceled pipelines")
 		}
 		if err := SweepUnendedPipelines(ctx, end, time.Now()); err != nil {
 			log.Error().Err(err).Msg("cannot sweep the pipelines left unended")
+		}
+		if err := unstarted.run(ctx, end); err != nil {
+			log.Error().Err(err).Msg("cannot sweep the pipelines that did not reach the queue")
 		}
 		select {
 		case <-ctx.Done():
