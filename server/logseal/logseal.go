@@ -164,9 +164,8 @@ type Sealer struct {
 	mu sync.Mutex
 	// mismatches counts the objects of a log that read back wrong, by job.
 	mismatches map[string]int
-	// left are the logs known to be left in the log store, by job; true for those
-	// that no other run of this server would seal: the scan does not queue them.
-	left map[string]bool
+	// left are the logs known to be left in the log store, by job.
+	left map[string]leftLog
 
 	// What follows is for the jobs of SweepKind, of which one runs at a time.
 
@@ -188,7 +187,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	}
 	return &Sealer{
 		store: store, logs: logs, blobs: blobs, opts: opts,
-		mismatches: make(map[string]int), left: make(map[string]bool), unknowns: make(map[int64]time.Time),
+		mismatches: make(map[string]int), left: make(map[string]leftLog), unknowns: make(map[int64]time.Time),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
 			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial, left.",
@@ -339,11 +338,11 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	}
 	switch outcome {
 	case outcomeUnreadable, outcomeMismatch, outcomePartial:
-		s.left[p.key()] = true
+		s.left[p.key()] = leftToStay
 	case "", outcomeDropped:
 		delete(s.left, p.key())
 	default:
-		s.left[p.key()] = false
+		s.left[p.key()] = leftToRetry
 	}
 	return err
 }

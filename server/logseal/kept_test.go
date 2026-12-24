@@ -380,12 +380,12 @@ func TestScan(t *testing.T) {
 	}
 	key := func(step *model.Step, attempt int) string { return payload{Step: step.ID, Attempt: attempt}.key() }
 	e.now = start.Add(time.Hour)
-	add(model.StatusSuccess, 1, start.Add(-scanFor)) // too long ago, and not known to be left
+	add(model.StatusSuccess, 1, start.Add(-scanFor-tellFor)) // too long ago, and not known to be left
 	killed := add(model.StatusKilled, 2, start.Add(time.Minute))
 	running := add(model.StatusRunning, 1, time.Unix(0, 0))
 	stays := add(model.StatusSuccess, 1, start.Add(time.Minute))
 	fresh := add(model.StatusSuccess, 1, e.now.Add(-time.Minute))
-	e.left[key(stays, 1)] = true
+	e.left[key(stays, 1)] = leftToStay
 	assert.Equal(t, []string{key(killed, 1), key(killed, 2)}, scan())
 	assert.Equal(t, killed.ID-1, e.after)
 
@@ -558,6 +558,65 @@ func TestScanTriesAgain(t *testing.T) {
 	require.Equal(t, 1, e.count(outcomePartial))
 	assert.Empty(t, e.scanned())
 	e.restart()
+	assert.Equal(t, []string{e.key(1)}, e.scanned())
+}
+
+// The server restarts before a log is let go: the next one tells of it, once, and
+// it is deleted by its age. It does not look for long.
+func TestScanLetsGoAfterARestart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		after time.Duration
+		told  int
+	}{
+		"soon": {scanFor + time.Hour, 1},
+		"late": {scanFor + tellFor + time.Hour, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file") // it runs, and holds the position
+			e.step.State = model.StatusRunning
+			require.NoError(t, e.db.StepUpdate(e.step))
+			first, err := e.db.GetPipeline(e.step.PipelineID)
+			require.NoError(t, err)
+			first.Status = model.StatusRunning
+			require.NoError(t, e.db.UpdatePipeline(first))
+			e.addStep()
+			e.ended()
+			e.add(0, 10)
+			e.now = e.now.Add(time.Hour)
+			require.Equal(t, []string{e.key(1)}, e.scanned())
+			e.now = e.now.Add(tc.after - time.Hour)
+			e.restart()
+			for range 2 {
+				assert.Empty(t, e.scanned())
+				assert.Equal(t, tc.told, e.count(outcomeLeft))
+			}
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+			require.NoError(t, err)
+			assert.Len(t, rows, tc.told)
+			first.Status = model.StatusSuccess
+			require.NoError(t, e.db.UpdatePipeline(first))
+			assert.Empty(t, e.scanned())
+			assert.Equal(t, e.step.ID, e.after)
+			assert.Equal(t, tc.told, e.count(outcomeLeft))
+			assert.Empty(t, e.left)
+		})
+	}
+}
+
+// A step that ended without a time of its own, as one that never started, may have
+// lines: its log is found once the pipeline is over.
+func TestScanFindsAStepWithoutAnEnd(t *testing.T) {
+	e := newEnv(t, "file")
+	e.add(0, 10)
+	pipeline, err := e.db.GetPipeline(e.step.PipelineID)
+	require.NoError(t, err)
+	pipeline.Status = model.StatusRunning
+	require.NoError(t, e.db.UpdatePipeline(pipeline))
+	assert.Empty(t, e.scanned(), "it may get more lines")
+	pipeline.Status, pipeline.Finished = model.StatusKilled, e.now.Unix()
+	require.NoError(t, e.db.UpdatePipeline(pipeline))
+	assert.Empty(t, e.scanned())
+	e.now = e.now.Add(time.Hour)
 	assert.Equal(t, []string{e.key(1)}, e.scanned())
 }
 
