@@ -109,3 +109,35 @@ func TestStepStopKillsContainer(t *testing.T) {
 		})
 	}
 }
+
+// A container runs until it ended: one that died while nobody waited for it, or that is
+// gone, does not. That the daemon does not answer tells neither.
+func TestStepRunning(t *testing.T) {
+	for name, c := range map[string]struct {
+		status  int
+		body    string
+		running bool
+		fails   bool
+	}{
+		"runs":          {status: http.StatusOK, body: `{"State":{"Status":"running","Running":true}}`, running: true},
+		"ended":         {status: http.StatusOK, body: `{"State":{"Status":"exited","ExitCode":3}}`},
+		"gone":          {status: http.StatusNotFound, body: `{"message":"no such container"}`},
+		"no answer":     {status: http.StatusInternalServerError, body: `{"message":"no"}`, fails: true},
+		"out of memory": {status: http.StatusOK, body: `{"State":{"Status":"exited","OOMKilled":true,"ExitCode":137}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.True(t, strings.HasSuffix(r.URL.Path, "/containers/wp_db-uuid/json"), r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer srv.Close()
+			cl, err := client.New(client.WithHost("tcp://"+srv.Listener.Addr().String()), client.WithAPIVersion("1.51"))
+			require.NoError(t, err)
+			running, err := (&docker{client: cl}).StepRunning(t.Context(), &backend_types.Step{Name: "db", UUID: "db-uuid"}, "task")
+			assert.Equal(t, c.fails, err != nil, err)
+			assert.Equal(t, c.running, running)
+		})
+	}
+}

@@ -141,6 +141,12 @@ type Backend interface {
 	// This function must be thread-safe for concurrent calls.
 	WaitStep(ctx context.Context, step *Step, taskUUID string) (*State, error)
 
+	// StepRunning reports whether a step that was started still runs: false once
+	// it ended by itself, also if WaitStep was not called yet, or is gone. It is
+	// asked of the steps in the background before they are stopped.
+	// This function must be thread-safe for concurrent calls.
+	StepRunning(ctx context.Context, step *Step, taskUUID string) (bool, error)
+
 	// DestroyStep cleans up resources associated with a step.
 	// This is called after WaitStep completes, or if the workflow is canceled.
 	//

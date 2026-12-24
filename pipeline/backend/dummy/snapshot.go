@@ -45,7 +45,12 @@ type File struct {
 }
 
 // StopStep implements snapshot.Backend.
-func (e *dummy) StopStep(context.Context, *backend_types.Step, string) error { return nil }
+func (e *dummy) StopStep(_ context.Context, step *backend_types.Step, taskUUID string) error {
+	if started := e.started(taskUUID, step.UUID); started != nil {
+		started.stop(nil)
+	}
+	return nil
+}
 
 // Snapshot implements snapshot.Backend.
 func (e *dummy) Snapshot(ctx context.Context, step *backend_types.Step, taskUUID string, req snapshot.Request) (snapshot.Snapshot, error) {

@@ -41,14 +41,15 @@ services:
 
 ## Stopping
 
-Services that are no longer needed receive a **SIGTERM** signal. If they do not respond, they are forcibly terminated with **SIGKILL**.
-If there are services that do not shut down properly and this doesn't matter, you can simply ignore the error:
+Services that are no longer needed receive a **SIGTERM** signal. If they do not respond, they are forcibly terminated with **SIGKILL**. Whatever code a service ends with then, it is no failure. The same goes for a [detached](./20-workflow-syntax.md#detach) step that still runs when all others ended.
+
+A service that ends before that with another code than `0`, or runs out of memory, is a failure of the workflow. If this doesn't matter, you can simply ignore the error:
 
 ```diff
  services:
    - name: database
      image: mysql
-+    failure: ignore # we don't care how mysql exits
++    failure: ignore # we don't care whether mysql crashes
      ports:
        - 3306
 ```

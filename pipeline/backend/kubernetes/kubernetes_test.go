@@ -635,3 +635,31 @@ func TestDestroyLeavesNoSecrets(t *testing.T) {
 		assert.Zero(t, secrets())
 	}
 }
+
+func TestStepRunning(t *testing.T) {
+	ended := []kube_core_v1.ContainerStatus{{State: kube_core_v1.ContainerState{Terminated: &kube_core_v1.ContainerStateTerminated{ExitCode: 3}}}}
+	for name, c := range map[string]struct {
+		status  *kube_core_v1.PodStatus
+		running bool
+	}{
+		"runs":                     {status: &kube_core_v1.PodStatus{Phase: kube_core_v1.PodRunning}, running: true},
+		"starts":                   {status: &kube_core_v1.PodStatus{Phase: kube_core_v1.PodPending}, running: true},
+		"failed":                   {status: &kube_core_v1.PodStatus{Phase: kube_core_v1.PodFailed}},
+		"ended, the phase is late": {status: &kube_core_v1.PodStatus{Phase: kube_core_v1.PodRunning, ContainerStatuses: ended}},
+		"gone":                     {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := fake.NewClientset()
+			step := makeStep("db")
+			podName, err := stepToPodName(step)
+			require.NoError(t, err)
+			if c.status != nil {
+				_, err := client.CoreV1().Pods("test-ns").Create(t.Context(), &kube_core_v1.Pod{Name: podName, Namespace: "test-ns", Status: *c.status}, kube_meta_v1.CreateOptions{})
+				require.NoError(t, err)
+			}
+			running, err := makeEngine(client).StepRunning(t.Context(), step, "task-1")
+			require.NoError(t, err)
+			assert.Equal(t, c.running, running)
+		})
+	}
+}

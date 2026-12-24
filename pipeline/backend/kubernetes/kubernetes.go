@@ -535,6 +535,26 @@ func (e *kube) TailStep(ctx context.Context, step *types.Step, taskUUID string) 
 	return rc, nil
 }
 
+// StepRunning implements types.Backend.
+func (e *kube) StepRunning(ctx context.Context, step *types.Step, _ string) (bool, error) {
+	podName, err := stepToPodName(step)
+	if err != nil {
+		return false, err
+	}
+	pod, err := e.client.CoreV1().Pods(e.config.GetNamespace(step.OrgID)).Get(ctx, podName, kube_meta_v1.GetOptions{})
+	if kube_errors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	// the phase can come later than the end of the container
+	if len(pod.Status.ContainerStatuses) > 0 && pod.Status.ContainerStatuses[0].State.Terminated != nil {
+		return false, nil
+	}
+	return pod.Status.Phase == kube_core_v1.PodRunning || pod.Status.Phase == kube_core_v1.PodPending, nil
+}
+
 func (e *kube) DestroyStep(ctx context.Context, step *types.Step, taskUUID string) error {
 	var errs []error
 	log.Trace().Str("taskUUID", taskUUID).Msgf("Stopping step: %s", step.Name)
