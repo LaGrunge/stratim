@@ -126,7 +126,7 @@ func (r *Renderer) keep(key [sha256.Size]byte, res result) {
 	switch {
 	case errors.Is(res.err, ErrUnavailable):
 		return
-	case isTransient(res.err):
+	case IsTransient(res.err):
 		res.until = r.now().Add(briefly)
 	}
 	for _, f := range res.files {
@@ -185,7 +185,8 @@ type transient struct{ err error }
 func (t *transient) Error() string { return t.err.Error() }
 func (t *transient) Unwrap() error { return t.err }
 
-func isTransient(err error) bool {
+// IsTransient tells whether a config that did not evaluate may do so another time.
+func IsTransient(err error) bool {
 	var t *transient
 	return errors.Is(err, ErrUnavailable) || errors.As(err, &t)
 }

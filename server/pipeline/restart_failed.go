@@ -45,6 +45,11 @@ type ranWorkflow struct {
 	// workflow.
 	AwaitsRerun  bool
 	SupersededBy int64
+	// Changed: its own config, as it goes into the compiler, is not the one the restart
+	// runs with; that of another workflow does not count. OtherVariables are
+	// those that are not: see model.ReusedWorkflow.
+	Changed        bool
+	OtherVariables []string
 	// Gone: it was deleted with its pipeline.
 	Gone bool
 }
@@ -109,7 +114,7 @@ func effectiveWorkflows(_store store.Store, pipeline *model.Pipeline) ([]ranWork
 			ID: r.WorkflowID, Name: r.Name, Environ: r.Environ, AxisID: r.AxisID,
 			State: r.State, PipelineNumber: r.PipelineNumber,
 			Live: taken.live[r.WorkflowID], AwaitsRerun: r.AwaitsRerun,
-			SupersededBy: supersededBy, Gone: !exists,
+			SupersededBy: supersededBy, Gone: !exists, OtherVariables: r.OtherVariables,
 		}
 		if _, ok := covered[w.key()]; ok {
 			continue
@@ -239,6 +244,8 @@ type restartPlan struct {
 //     ones, and skipped ones, as canceling a pipeline skips all workflows that
 //     did not start yet; and the ones of a canceled pipeline still running
 //     their finalizers. Matrix variants are matched one by one.
+//   - the workflows that ran with another config than the restart has: what they passed
+//     with is not what it tells of.
 //   - the workflows that did not exist when the pipeline ran, as they never
 //     passed.
 //   - every workflow depending on a rerun one, directly or transitively, in
@@ -287,15 +294,15 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 		wf, existed := oldByKey[key]
 		if wf.Live {
 			held[item.Workflow.Name] = struct{}{}
-			if wf.AwaitsRerun {
+			if wf.AwaitsRerun || wf.Changed {
 				// since an earlier restart: it will be skipped where it is, or
-				// runs on what failed there
+				// runs on what failed there; or it runs with another config
 				affected[key] = struct{}{}
 				names[item.Workflow.Name] = struct{}{}
 			}
 			continue
 		}
-		if !existed || wf.State != model.StatusSuccess || wf.AwaitsRerun {
+		if !existed || wf.State != model.StatusSuccess || wf.AwaitsRerun || wf.Changed {
 			affected[key] = struct{}{}
 			names[item.Workflow.Name] = struct{}{}
 		}
@@ -361,6 +368,7 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 			PipelineNumber: wf.PipelineNumber,
 			WorkflowID:     wf.ID,
 			State:          wf.State,
+			OtherVariables: wf.OtherVariables,
 		})
 		reusedByName[wf.Name] = append(reusedByName[wf.Name], wf)
 	}
@@ -433,6 +441,43 @@ func (p *restartPlan) awaitingWarning() *pipeline_errors.PipelineError {
 			strings.Join(slices.Compact(slices.Sorted(slices.Values(p.awaiting))), ", ")),
 	}
 }
+
+// otherVariablesWarning tells the workflows taken over that ran with other variables,
+// nil for none. Variables given with a restart are for what failed: what passed does not
+// run again for them.
+func (p *restartPlan) otherVariablesWarning() *pipeline_errors.PipelineError {
+	// those with the same names together
+	workflows := make(map[string][]string)
+	list := func(names []string, separator string) string {
+		names = slices.Compact(slices.Sorted(slices.Values(names)))
+		if more := len(names) - maxNamesTold; more > 0 {
+			return fmt.Sprintf("%s and %d more", strings.Join(names[:maxNamesTold], separator), more)
+		}
+		return strings.Join(names, separator)
+	}
+	for _, r := range p.reused {
+		if !r.AwaitsRerun && len(r.OtherVariables) > 0 { // else it does run again
+			variables := list(r.OtherVariables, ", ")
+			workflows[variables] = append(workflows[variables], r.Name)
+		}
+	}
+	if len(workflows) == 0 {
+		return nil
+	}
+	var told []string
+	for variables, names := range workflows {
+		told = append(told, fmt.Sprintf("%s (%s)", list(names, ", "), variables))
+	}
+	return &pipeline_errors.PipelineError{
+		Type:      pipeline_errors.PipelineErrorTypeGeneric,
+		IsWarning: true,
+		Message: fmt.Sprintf("ran with other variables than this restart has, and not run again: %s. Restart the whole pipeline to have them run with these",
+			list(told, "; ")),
+	}
+}
+
+// maxNamesTold is how many names a warning has, at most.
+const maxNamesTold = 10
 
 // dependsOnAny reports whether the item depends on a workflow with one of the
 // names.

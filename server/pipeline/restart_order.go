@@ -211,7 +211,15 @@ func wantCommit(item *builder.Item, commit string) {
 // parsePipeline, it returns the diagnostics of the config as parseErr; planErr is
 // a config the restart can't be planned for.
 func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *restartItems, parseErr, planErr error) {
-	old := o.source.workflows
+	runs := ran.New(o.store)
+	steps := newStepsPlanner(o, runs)
+	old, err := steps.compared(ctx, o.source.workflows)
+	if err != nil && notBuilt(ctx, o.repo, err) != nil {
+		return nil, err, nil // told as that of a build
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	parse := func(opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
 		return parseInTurn(ctx, o.turn, o.forge, o.store, pipeline, o.user, o.repo, o.is, o.files, o.envs, opts...)
 	}
@@ -228,8 +236,6 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 	}
 	pipeline.ReusedWorkflows = first.reused
 
-	runs := ran.New(o.store)
-	steps := newStepsPlanner(o, runs)
 	if _, err := steps.settle(first.filter(items)); err != nil {
 		return nil, parseErr, err
 	}
@@ -259,8 +265,10 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 			Msg("the workflows of the config depend on CI_PIPELINE_REUSED_WORKFLOWS, which may not match the workflows that run")
 	}
 	pipeline.ReusedWorkflows = plan.reused
-	if w := plan.awaitingWarning(); w != nil {
-		pipeline.Errors = append(pipeline.Errors, w)
+	for _, w := range []*pipeline_errors.PipelineError{plan.awaitingWarning(), plan.otherVariablesWarning()} {
+		if w != nil {
+			pipeline.Errors = append(pipeline.Errors, w)
+		}
 	}
 	planned := &restartItems{items: plan.filter(items), depStatus: plan.depStatus}
 	for _, item := range planned.items {

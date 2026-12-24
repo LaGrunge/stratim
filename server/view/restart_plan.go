@@ -150,7 +150,7 @@ type StepTiming struct {
 func NewReusedView(r *model.ReusedWorkflow) ReusedView {
 	return ReusedView{
 		WorkflowID: r.WorkflowID, Name: r.Name, Variant: VariantOf(r.Environ), PipelineNumber: r.PipelineNumber,
-		Status: string(r.State), AwaitsRerun: r.AwaitsRerun,
+		Status: string(r.State), AwaitsRerun: r.AwaitsRerun, OtherVariables: r.OtherVariables,
 	}
 }
 

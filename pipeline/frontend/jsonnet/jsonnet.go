@@ -181,7 +181,7 @@ func expand(files []*File, vars map[string]string, evaluate evaluator) ([]*File,
 			}
 		}
 		errs = append(errs, &Error{File: f.Name, Err: err})
-		if isTransient(err) {
+		if IsTransient(err) {
 			break
 		}
 	}

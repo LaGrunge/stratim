@@ -26,6 +26,7 @@ import (
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/continuation"
@@ -316,6 +317,36 @@ func sameFiles(a, b []*forge_types.FileMeta) bool {
 	})
 }
 
+// workflowConfigs are the configs as they go into the compiler, by the name of the
+// workflow: those of jsonnet are what it evaluates to with the variables of the restart,
+// one for each workflow of it. None if they do not evaluate; an *errUnavailable if they
+// may another time. It waits for its turn, as each build of a config.
+func (o *restartOrder) workflowConfigs(ctx context.Context, files []*forge_types.FileMeta) (map[string][]byte, error) {
+	if o.turn != nil {
+		done, err := o.turn(ctx)
+		if err != nil {
+			return nil, &errNoTurn{err}
+		}
+		defer done()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sources := make([]*builder.YamlFile, 0, len(files))
+	for _, f := range files {
+		sources = append(sources, &builder.YamlFile{Name: f.Name, Data: f.Data})
+	}
+	expanded, err := jsonnet.ExpandWith(sources, o.variables)
+	if jsonnet.IsTransient(err) {
+		return nil, &errUnavailable{cause: err, told: "the config could not be evaluated now: try again"}
+	}
+	configs := make(map[string][]byte, len(expanded)) // not nil: they are known
+	for _, f := range expanded {
+		configs[builder.SanitizePath(f.Name)] = f.Data
+	}
+	return configs, nil
+}
+
 // errReadRuns is a failure to read how the workflows ran.
 type errReadRuns struct{ cause error }
 
@@ -329,14 +360,19 @@ func (e *errReadRuns) Unwrap() error { return e.cause }
 type stepsPlanner struct {
 	order   *restartOrder
 	planned map[string]*PlannedWorkflow // by workflowKey
-	// ranWith are the pipelines the workflows ran in, by id: why a workflow of it
-	// cannot go on, if it cannot.
-	ranWith map[int64]*continuation.Whole
+	// configs are those of the restart, see workflowConfigs; nil until one that ran
+	// with other files is compared.
+	configs map[string][]byte
+	// ranWith are the pipelines the workflows ran in, by id.
+	ranWith map[int64]ranWith
 	ran     *ran.Steps
 }
 
 func newStepsPlanner(order *restartOrder, runs *ran.Steps) *stepsPlanner {
-	return &stepsPlanner{order: order, planned: make(map[string]*PlannedWorkflow), ranWith: make(map[int64]*continuation.Whole), ran: runs}
+	return &stepsPlanner{
+		order: order, planned: make(map[string]*PlannedWorkflow), ran: runs,
+		ranWith: make(map[int64]ranWith),
+	}
 }
 
 // settle plans the workflows to run, given as they are compiled now. One it has not
@@ -622,41 +658,109 @@ func (p *stepsPlanner) workflow(w *PlannedWorkflow, before ranWorkflow, row *mod
 	if why := runsAfter(w.whole, runs); why != nil {
 		return whole(*why)
 	}
-	differs, err := p.differs(row.PipelineID)
-	if err != nil {
-		return err
-	}
-	if differs != nil {
-		return whole(*differs)
+	if why := p.differs(row.PipelineID, before.Name).whole(); why != nil {
+		return whole(*why)
 	}
 	return p.bySteps(w, wanted)
 }
 
-// differs tells how what the pipeline with the id ran with is not what the
-// restart runs with, nil if it is.
-func (p *stepsPlanner) differs(pipelineID int64) (*continuation.Whole, error) {
-	if why, known := p.ranWith[pipelineID]; known {
-		return why, nil
+// ranWith is what a pipeline ran with.
+type ranWith struct {
+	same bool // its files are those of the restart
+	// configs are its own if not, with the variables of the restart: what differs is
+	// then the config, not what it makes of them.
+	configs   map[string][]byte
+	variables []string // the names of those the restart has otherwise
+}
+
+// ranOtherwise is how what a workflow ran with is not what the restart runs with.
+type ranOtherwise struct {
+	config    bool
+	variables []string // the names of those that are not the same
+}
+
+// whole is why a workflow of the pipeline cannot go on from a step, nil if it can.
+func (o ranOtherwise) whole() *continuation.Whole {
+	switch {
+	case o.config:
+		return &continuation.Whole{Code: continuation.WholeConfig}
+	case len(o.variables) > 0:
+		return &continuation.Whole{Code: continuation.WholeVariables, Of: o.variables}
+	}
+	return nil
+}
+
+// read reads what the pipeline with the id ran with, and evaluates it only if its files
+// are others.
+func (p *stepsPlanner) read(ctx context.Context, pipelineID int64) error {
+	if _, known := p.ranWith[pipelineID]; known {
+		return nil
 	}
 	ranIn, err := p.order.store.GetPipeline(pipelineID)
 	if err != nil {
-		return nil, err
+		return &errReadRuns{err}
 	}
 	files, err := pipelineConfigs(p.order.store, pipelineID)
 	if err != nil {
-		return nil, err
+		return &errReadRuns{err}
 	}
-	var why *continuation.Whole
-	switch {
-	case !sameFiles(files, p.order.files):
-		why = &continuation.Whole{Code: continuation.WholeConfig}
-	default:
-		if names := otherVariables(ranIn.AdditionalVariables, p.order.variables); len(names) > 0 {
-			why = &continuation.Whole{Code: continuation.WholeVariables, Of: names}
+	with := ranWith{same: sameFiles(files, p.order.files), variables: otherVariables(ranIn.AdditionalVariables, p.order.variables)}
+	if !with.same {
+		if p.configs == nil {
+			if p.configs, err = p.order.workflowConfigs(ctx, p.order.files); err != nil {
+				return err
+			}
+		}
+		if with.configs, err = p.order.workflowConfigs(ctx, files); err != nil {
+			return err
 		}
 	}
-	p.ranWith[pipelineID] = why
-	return why, nil
+	p.ranWith[pipelineID] = with
+	return nil
+}
+
+// differs tells how the workflow of the name ran otherwise in the pipeline with the id,
+// which was read, than the restart does. Its config is what goes into the compiler,
+// before variables are put in: neither what the server adds nor the settings of the repo
+// are compared.
+func (p *stepsPlanner) differs(pipelineID int64, name string) ranOtherwise {
+	with := p.ranWith[pipelineID]
+	was, had := with.configs[name]
+	is, has := p.configs[name]
+	return ranOtherwise{config: !with.same && (!had || !has || !bytes.Equal(was, is)), variables: with.variables}
+}
+
+// compared are the workflows, each with how it ran otherwise than the restart runs. One
+// that was deleted is told by the pipeline that took it over.
+func (p *stepsPlanner) compared(ctx context.Context, old []ranWorkflow) ([]ranWorkflow, error) {
+	old = slices.Clone(old)
+	var ids []int64
+	for _, wf := range old {
+		if wf.ID != 0 {
+			ids = append(ids, wf.ID)
+		}
+	}
+	rows, err := p.order.store.WorkflowsByID(ids...)
+	if err != nil {
+		return nil, &errReadRuns{err}
+	}
+	for i := range old {
+		wf := &old[i]
+		if wf.ID == 0 {
+			continue // it never ran
+		}
+		ranIn, known := p.order.source.pipeline.ID, wf.OtherVariables
+		if row := rows[wf.ID]; row != nil {
+			ranIn, known = row.PipelineID, nil
+		}
+		if err := p.read(ctx, ranIn); err != nil {
+			return nil, err
+		}
+		how := p.differs(ranIn, wf.Name)
+		wf.Changed = how.config
+		wf.OtherVariables = slices.Compact(slices.Sorted(slices.Values(slices.Concat(known, how.variables))))
+	}
+	return old, nil
 }
 
 // goesOn is how a workflow goes on, see builder.PipelineBuilder.

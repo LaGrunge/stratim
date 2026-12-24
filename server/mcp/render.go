@@ -16,6 +16,8 @@ package mcp
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -324,8 +326,10 @@ func agentLines(workflows []view.WorkflowView, now time.Time) []string {
 //	waits for: slow in #12
 //	taken over, not passed: slow failure in #12
 //	awaits another restart: deploy
+//	not run again, with other variables (DEBUG): lint
 func restartLines(sum *view.PipelineSummary) []string {
 	var restarted, waits, failed, awaits []string
+	otherwise := make(map[string][]string) // by the names of the variables
 	for i := range sum.Workflows {
 		if w := &sum.Workflows[i]; w.SupersededBy != 0 {
 			restarted = append(restarted, fmt.Sprintf("%s in #%d", nameOf(w.Name, w.Variant), w.SupersededBy))
@@ -333,6 +337,10 @@ func restartLines(sum *view.PipelineSummary) []string {
 	}
 	for i := range sum.Reused {
 		r := &sum.Reused[i]
+		if len(r.OtherVariables) > 0 && !r.AwaitsRerun {
+			variables := namesOf(r.OtherVariables)
+			otherwise[variables] = append(otherwise[variables], nameOf(r.Name, r.Variant))
+		}
 		status := model.StatusValue(r.Status)
 		switch {
 		case r.SupersededBy != 0:
@@ -359,10 +367,18 @@ func restartLines(sum *view.PipelineSummary) []string {
 	if more := goes - maxAgentWorkflows; more > 0 {
 		lines = append(lines, fmt.Sprintf("and %d more workflows run again", more))
 	}
-	for _, l := range []struct {
+	type line struct {
 		what  string
 		names []string
-	}{{"restarted", restarted}, {"waits for", waits}, {"taken over, not passed", failed}, {"awaits another restart", awaits}} {
+	}
+	kinds := []line{{"restarted", restarted}, {"waits for", waits}, {"taken over, not passed", failed}, {"awaits another restart", awaits}}
+	for i, variables := range slices.Sorted(maps.Keys(otherwise)) {
+		if i == maxAgentWorkflows {
+			break
+		}
+		kinds = append(kinds, line{"not run again, with other variables (" + variables + ")", otherwise[variables]})
+	}
+	for _, l := range kinds {
 		if len(l.names) == 0 {
 			continue
 		}
@@ -373,6 +389,16 @@ func restartLines(sum *view.PipelineSummary) []string {
 		lines = append(lines, l.what+": "+strings.Join(l.names, " · ")+more)
 	}
 	return lines
+}
+
+// namesOf are the names, each once, in a line: of many the first.
+func namesOf(names []string) string {
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	more := ""
+	if n := len(names) - maxAgentWorkflows; n > 0 {
+		names, more = names[:maxAgentWorkflows], fmt.Sprintf(" and %d more", n)
+	}
+	return oneLine(strings.Join(names, ", ")) + more
 }
 
 // nameOf names a workflow, one of a matrix with its variables.

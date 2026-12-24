@@ -163,7 +163,10 @@ When one workflow out of many fails, for example because of a flaky test or a ne
 
 - the workflows that did not pass: the ones that failed, errored or timed out, and the ones that were canceled or skipped. Canceling a pipeline skips every workflow that had not started yet, so restarting a canceled pipeline picks up everything that did not finish. For a [matrix workflow](./30-matrix-workflows.md) only the variants that did not pass run again.
 - every workflow that depends on one of them, directly or through other workflows, as the configuration of the restart declares it. `depends_on` is never skipped: a deploy that waits for the tests runs again together with them.
-- workflows added to the configuration since, as they never passed.
+- workflows added to the configuration since, as they never passed;
+- workflows that passed with another configuration of their own than the restart has, as a [configuration extension](./72-extensions/40-configuration-extension.md) may answer otherwise. The YAML of the workflow is compared, of a jsonnet configuration what it evaluates to for this workflow; a change to another workflow does not matter. What else may differ is not compared: the default clone plugin of the server and the settings of the repository.
+
+Variables you give with the restart are for what it runs: a workflow that passed is not run again for them. The new pipeline warns which workflows ran with other variables, and of the names of these; restart the whole pipeline to have all of them run with yours.
 
 The other workflows of the configuration are not run again; a workflow that is no longer in the configuration is left out. The new pipeline links to the one it was restarted from and lists the workflows it took over with the pipeline each of them ran in, where their logs are. This list is recorded when the restart is created: deleting an earlier pipeline does not change what a later restart takes over, it only removes the logs of the workflows that ran in it. In the forge their statuses stay as they are, so a commit turns green once the restarted workflows pass.
 
