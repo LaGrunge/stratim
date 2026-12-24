@@ -1,0 +1,118 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package rpc
+
+import (
+	"context"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
+	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
+	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+)
+
+// A call whose handler panics is answered with an error that tells nothing of
+// the panic, and the server serves on: calls and streams, also before the agent
+// is known.
+func TestPanicOfAHandler(t *testing.T) {
+	const jwtSecret = "panic-test-secret"
+	store := store_mocks.NewMockStore(t)
+	boom := func(mock.Arguments) { panic("boom") } //nolint:forbidigo
+	store.On("WorkflowLoad", mock.Anything).Run(boom).Return(nil, nil)
+	store.On("StepByUUID", mock.Anything).Run(boom).Return(nil, nil)
+	store.On("AgentFindByToken", mock.Anything).Run(boom).Return(nil, nil).Maybe()
+	sched := mocks.NewMockScheduler(t)
+	sched.On("SetCanceledExpiredHandler", mock.Anything).Maybe()
+	sched.On("SetAttemptEndedHandler", mock.Anything).Maybe()
+
+	lis := bufconn.Listen(1024 * 1024)
+	ctx, stop := context.WithCancelCause(t.Context())
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, ServeConfig{Listener: lis, Store: store, Scheduler: sched, JWTSecret: jwtSecret, Outputs: new(outputs.Service)})
+	}()
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer conn.Close()
+	token, err := NewJWTManager(jwtSecret).Generate(1)
+	require.NoError(t, err)
+	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token)
+	client, files := proto.NewWoodpeckerClient(conn), proto.NewStratimOutputsClient(conn)
+
+	for name, call := range map[string]func() error{
+		"Done": func() error {
+			_, err := client.Done(agent, &proto.DoneRequest{Id: "1", Attempt: 1, State: new(proto.WorkflowState)})
+			return err
+		},
+		"Wait": func() error {
+			_, err := client.Wait(agent, &proto.WaitRequest{Id: "1", Attempt: 1})
+			return err
+		},
+		"Update": func() error {
+			_, err := client.Update(agent, &proto.UpdateRequest{Id: "1", Attempt: 1, State: new(proto.StepState)})
+			return err
+		},
+		"Auth": func() error {
+			_, err := proto.NewWoodpeckerAuthClient(conn).Auth(t.Context(), &proto.AuthRequest{AgentToken: "token", AgentId: -1})
+			return err
+		},
+		"Put": func() error {
+			stream, err := files.Put(agent)
+			if err != nil {
+				return err
+			}
+			// the server may have answered already: what it says comes below
+			_ = stream.Send(&proto.OutputPutRequest{Part: &proto.OutputPutRequest_Start_{Start: &proto.OutputPutRequest_Start{Step: new(proto.OutputStep)}}})
+			_, err = stream.CloseAndRecv()
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := testutil.ToFloat64(panics.WithLabelValues(name))
+			for range 2 {
+				err := call()
+				assert.Equal(t, codes.Internal, status.Code(err), "%v", err)
+				assert.NotContains(t, err.Error(), "boom")
+			}
+			assert.InDelta(t, 2, testutil.ToFloat64(panics.WithLabelValues(name))-before, 0)
+		})
+	}
+	_, err = client.Version(agent, new(proto.Empty))
+	require.NoError(t, err)
+
+	stop(nil)
+	select {
+	case err := <-served:
+		assert.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server does not stop")
+	}
+}

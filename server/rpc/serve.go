@@ -73,9 +73,10 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	defer cancel(nil)
 
 	grpcServer := grpc.NewServer(
-		grpc.StreamInterceptor(authorizer.StreamInterceptor),
+		grpc.ChainStreamInterceptor(recoverStream, authorizer.StreamInterceptor),
 		grpc.ChainUnaryInterceptor(
 			timingInterceptor(time.Now),
+			recoverUnary,
 			answerStoreErrors,
 			authorizer.UnaryInterceptor,
 			releaseOnShutdownInterceptor(grpcCtx),

@@ -184,8 +184,10 @@ func (l *logger) Tail(c context.Context, stepID int64, receiver LogChan) error {
 }
 
 func (l *logger) Close(_ context.Context, stepID int64) error {
+	// taken out at once: of two that close it, only one has it to close
 	l.Lock()
 	s, ok := l.streams[stepID]
+	delete(l.streams, stepID)
 	l.Unlock()
 	if !ok {
 		return ErrNotFound
@@ -194,9 +196,5 @@ func (l *logger) Close(_ context.Context, stepID int64) error {
 	s.Lock()
 	close(s.done)
 	s.Unlock()
-
-	l.Lock()
-	delete(l.streams, stepID)
-	l.Unlock()
 	return nil
 }
