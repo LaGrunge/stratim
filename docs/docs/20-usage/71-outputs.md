@@ -133,6 +133,25 @@ inputs:
 - **Expired files are not made again.** The step fails and tells when they expired. Restart the whole pipeline then, as a restart of the failed workflows only takes the same files again. A longer `keep` of the output prevents it.
 - **A restart of the failed workflows** gives them the files of the workflows that passed, from the pipeline those ran in.
 
+Files that are brought are checked against their SHA-256, and put in the workspace once all of them are there. One that is there already under the same name is replaced; others stay. They keep their mode, are of the time the step started, and with Docker belong to `root`. The log of the step starts with what became of them:
+
+```text
+inputs: build/packages: getting 2 files, 310.4 MiB, for 16 min at most
+inputs: build/packages: 2 files, 310.4 MiB of pipeline #812 (2.1s)
+```
+
+If something does not work it is tried again, and what broke off is read on from there. The limits are:
+
+| Waiting for                                | At most                                            |
+| ------------------------------------------ | -------------------------------------------------- |
+| files that are still sent by another agent | 10 minutes from the end of the step that left them |
+| room on the disk of the agent              | 5 minutes                                          |
+| the files                                  | 10 minutes, and a second more for each MiB         |
+
+This time is not that of the step, but the workflow's timeout goes on.
+
+**A file has to be where the step finds it.** The step fails before it starts if a directory on the way is a symbolic link out of the workspace, or if the step has a volume or a `tmpfs` of its own there.
+
 A step has 50 inputs at most. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have any.
 
 Only an agent that is able to bring files gets a workflow with such inputs. While none of the connected agents that have the labels of the workflow is, it stays pending and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells so. `woodpecker-cli exec` has only the files that are in the workspace anyway, and refuses the others.
@@ -166,10 +185,10 @@ steps:
 
 ## Backends
 
-| Backend    | Outputs                                                             |
-| ---------- | ------------------------------------------------------------------- |
-| Docker     | kept                                                                |
-| Local      | kept, from the working directory only: a path that leaves it is not |
-| Kubernetes | not kept yet; the log of the step tells so                          |
+| Backend    | Outputs                                                             | Inputs of other workflows, or with a `path`              |
+| ---------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
+| Docker     | kept                                                                | brought                                                  |
+| Local      | kept, from the working directory only: a path that leaves it is not | brought, to the working directory only                   |
+| Kubernetes | not kept yet; the log of the step tells so                          | not brought yet: such a workflow waits for another agent |
 
 An agent of an older version keeps none: the outputs are `failed` in the API, with that as the `reason`. `woodpecker-cli exec` leaves the files where they are.
