@@ -410,7 +410,8 @@ export function CronForm({
   const taken = nameProblem && crons.find((c) => c.name === form.name.trim() && c.id !== was?.id);
   return (
     <>
-      {cron && !gone && (
+      {/* a new one has its title till it has its own address */}
+      {given && cron && !gone && (
         <CronHead repo={repo.full_name} cron={cron} does={does} asks={asks} unsaved={unsaved} onAsk={setAsks} />
       )}
       {leaving.status === 'blocked' && <Leaving onStay={leaving.reset} onLeave={leaving.proceed} />}
