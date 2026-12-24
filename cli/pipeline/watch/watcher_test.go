@@ -551,9 +551,13 @@ func TestWatchEvilType(t *testing.T) {
 func TestWatchOddFrames(t *testing.T) {
 	// a reset without a reason, an event of another pipeline, an end that
 	// does not decode: the state read again ends the watch
+	finished := finishedAnswer("success", 3)
+	// the reset has the state read again as well: its answer comes after the
+	// frames that follow, or the watch ends before it has read them
+	finished.delay = 500 * time.Millisecond
 	got, srv := runWatch(t.Context(), t, &fakeServer{
 		streams: []string{"odd.sse"}, hold: true,
-		waits: []waitAnswer{{status: http.StatusNoContent}, finishedAnswer("success", 3)},
+		waits: []waitAnswer{{status: http.StatusNoContent}, finished},
 	}, Options{})
 	require.NoError(t, got.err)
 	assert.Equal(t, ExitSuccess, got.code)
