@@ -8968,6 +8968,154 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/steps/{step_id}/outputs/{output}/text/{path}": {
+            "get": {
+                "description": "The lines of the file as those of a step's log, with the same parameters: up to lines lines from the\nline from on, at most max_bytes bytes of them, without escape sequences; with grep or regex only those\nthat match. A gzip is unpacked. kind is binary for a file that is no text, which has no lines.\nThe lines of a large file are not counted for it: read from its end they are numbered from there, -1\nthe last, and such a number is as good for from and around. line_count is there once they are counted.\nnext_from is the line to ask from for the next window, and stopped_by tells what ended this one before\nthe end of the file: lines, max_bytes, timeout, or, of a gzip that cannot be read on, unpack_limit or damaged. The lines\nare text of the file: the window is marked untrusted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "A window of a text file of an output",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the step",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the name of the output",
+                        "name": "output",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the path of the file in the output",
+                        "name": "path",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the attempt of the step, the current one by default",
+                        "name": "attempt",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "the first line, from 1; negative counts from the end",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 100,
+                        "description": "the most lines, at most 500",
+                        "name": "lines",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 8192,
+                        "description": "the most bytes of the lines' text, 32 more counted for each line; from 256 to 1048576",
+                        "name": "max_bytes",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "only the lines that contain this text, at most 256 bytes",
+                        "name": "grep",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "only the lines that match this regular expression (RE2), at most 256 bytes; not with grep",
+                        "name": "regex",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "grep or regex ignoring the case",
+                        "name": "ignore_case",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "description": "lines before and after each line that matches grep or regex, at most 20",
+                        "name": "context",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "line:N: the lines around it instead of from on; not with from, grep or regex",
+                        "name": "around",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OutputText"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/steps/{step_id}/tests": {
             "get": {
                 "description": "The tests the step ran, counted, and those that failed or were flaky, as GET\n/v2/pipelines/{pipeline_id}/tests tells them for each step.",
@@ -12283,6 +12431,69 @@ const docTemplate = `{
                 "when": {
                     "description": "When is the outcome of the step its files are kept after: always, success\nor failure; left out of one kept before the server told it.",
                     "type": "string"
+                }
+            }
+        },
+        "OutputText": {
+            "type": "object",
+            "properties": {
+                "around": {
+                    "description": "Around is the line the window is around, of a window asked around one.",
+                    "type": "integer"
+                },
+                "attempt": {
+                    "type": "integer"
+                },
+                "eof": {
+                    "description": "EOF tells the window ends at the end of the file.",
+                    "type": "boolean"
+                },
+                "gzip": {
+                    "description": "Gzip tells that the file is a gzip, and the text what is in it.",
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "Kind is text, or binary for a file with no lines to read.",
+                    "type": "string"
+                },
+                "line_count": {
+                    "description": "LineCount are the lines of the file, once they are counted.",
+                    "type": "integer"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TextLine"
+                    }
+                },
+                "next_from": {
+                    "description": "NextFrom is the line to go on from for the next window; none at the end,\nnor where the file cannot be read on.",
+                    "type": "integer"
+                },
+                "not_searched": {
+                    "description": "NotSearched are the lines, of a window filtered by grep or regex, that are\nlonger than a MiB and do not match in it: their rest was not searched.",
+                    "type": "integer"
+                },
+                "output": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Size is that of the file, as it is kept.",
+                    "type": "integer"
+                },
+                "step_id": {
+                    "type": "integer"
+                },
+                "stopped_by": {
+                    "description": "StoppedBy tells what ended the window before the end of the file: lines,\nmax_bytes, timeout, unpack_limit or damaged.",
+                    "type": "string"
+                },
+                "untrusted": {
+                    "description": "Untrusted is always true: the lines are text of the file.",
+                    "type": "boolean"
                 }
             }
         },
@@ -16341,6 +16552,26 @@ const docTemplate = `{
                             "$ref": "#/definitions/TestCounts"
                         }
                     ]
+                }
+            }
+        },
+        "TextLine": {
+            "type": "object",
+            "properties": {
+                "cut": {
+                    "description": "Cut tells that the line is longer than its text here.",
+                    "type": "boolean"
+                },
+                "match": {
+                    "description": "Match marks, of a window filtered by grep or regex, the lines that match,\nas opposed to the lines of context around them.",
+                    "type": "boolean"
+                },
+                "n": {
+                    "description": "N is its number from 1, or from the end if the lines are not counted: -1 is\nthe last.",
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
                 }
             }
         },

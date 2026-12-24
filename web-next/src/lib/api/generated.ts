@@ -783,6 +783,24 @@ export interface OutputSummary {
   when?: string;
 }
 
+export interface OutputText {
+  around?: number;
+  attempt?: number;
+  eof?: boolean;
+  gzip?: boolean;
+  kind?: string;
+  line_count?: number;
+  lines?: TextLine[];
+  next_from?: number;
+  not_searched?: number;
+  output?: string;
+  path?: string;
+  size?: number;
+  step_id?: number;
+  stopped_by?: string;
+  untrusted?: boolean;
+}
+
 export interface OutputsPage {
   outputs?: OutputSummary[];
   taken_over?: TakenOverFiles[];
@@ -1644,6 +1662,13 @@ export interface TestsPage {
   total?: TestCounts;
 }
 
+export interface TextLine {
+  cut?: boolean;
+  match?: boolean;
+  n?: number;
+  text?: string;
+}
+
 export interface Ticket {
   key?: string;
   url?: string;
@@ -2262,6 +2287,25 @@ export interface Paths {
       header: never;
       body: never;
       response: unknown;
+    };
+  };
+  '/v2/steps/{step_id}/outputs/{output}/text/{path}': {
+    get: {
+      path: { step_id: number; output: string; path: string };
+      query: {
+        attempt?: number;
+        from?: number;
+        lines?: number;
+        max_bytes?: number;
+        grep?: string;
+        regex?: string;
+        ignore_case?: boolean;
+        context?: number;
+        around?: string;
+      };
+      header: never;
+      body: never;
+      response: OutputText;
     };
   };
   '/v2/steps/{step_id}/tests': {

@@ -490,19 +490,22 @@ func TestCronTooLate(t *testing.T) {
 		fails error
 		want  model.CronMissed
 	}{{nil, model.CronMissedStopped}, {errForgeDown, model.CronMissedForge}} {
-		r := startCron(t, "0 3 * * *", "when: {event: cron}")
-		if tt.fails == nil {
-			r.owe()
-		} else {
-			r.env.Remotes.Fail(fails(tt.fails))
-			r.round(0)
-			r.env.Remotes.Fail(nil)
-		}
-		r.round(3 * time.Hour)
-		assert.Empty(t, r.runs())
-		assert.Zero(t, r.read().DueAt)
-		assert.Equal(t, cronNight.Unix(), r.read().MissedAt)
-		assert.Equal(t, tt.want, r.read().MissedReason)
+		// a server of its own for each: the one before has stopped then
+		t.Run(string(tt.want), func(t *testing.T) {
+			r := startCron(t, "0 3 * * *", "when: {event: cron}")
+			if tt.fails == nil {
+				r.owe()
+			} else {
+				r.env.Remotes.Fail(fails(tt.fails))
+				r.round(0)
+				r.env.Remotes.Fail(nil)
+			}
+			r.round(3 * time.Hour)
+			assert.Empty(t, r.runs())
+			assert.Zero(t, r.read().DueAt)
+			assert.Equal(t, cronNight.Unix(), r.read().MissedAt)
+			assert.Equal(t, tt.want, r.read().MissedReason)
+		})
 	}
 }
 

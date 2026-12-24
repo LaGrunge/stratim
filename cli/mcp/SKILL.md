@@ -38,7 +38,8 @@ relative, log text after `|`.
      #number, event, status). Decide by the first word of the first line alone, see below.
 3. **Logs in windows.** `ci_log step=N` gives the lines around the first cause (or the end of a step that did not
    fail). Narrow with `grep`/`regex` and `context`, or `around=line:N`; page with `from` only when needed. Never read
-   a whole log.
+   a whole log. What a service or a test wrote to files is read the same way, if the step kept them: `ci_explain`
+   names its outputs, `ci_log step=N file=<output>` lists the files of one, `file=<output>/<path>` reads one.
 4. **More causes:** `ci_explain step=N` for each other failed step the answer names.
    **A test step failed:** `ci_tests pipeline=N` names the tests that failed or were flaky, with their step
    and log line, in one call; then `ci_log step=S around=line:L`.

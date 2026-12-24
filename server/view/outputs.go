@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 )
 
 const (
@@ -31,6 +32,9 @@ const (
 	MaxOutputFiles     = 1000
 
 	outputExpired = "expired"
+
+	// PendingRetryAfter is when to ask again for files that are being sent.
+	PendingRetryAfter = 10 * time.Second
 )
 
 // OutputSummary is an output of a step.
@@ -97,6 +101,17 @@ type OutputPage struct {
 	Next string `json:"next,omitempty"`
 } //	@name	OutputPage
 
+// OutputText is a window of a text file of an output.
+type OutputText struct {
+	StepID  int64  `json:"step_id"`
+	Attempt int    `json:"attempt"`
+	Output  string `json:"output"`
+	Path    string `json:"path"`
+	// Size is that of the file, as it is kept.
+	Size int64 `json:"size"`
+	textfile.Window
+} //	@name	OutputText
+
 // OutputOf tells of an output at now.
 func OutputOf(o *model.StepOutput, now time.Time) OutputSummary {
 	s := OutputSummary{
@@ -136,6 +151,8 @@ func (s OutputSummary) Readable() error {
 		return Errorf(NotFound, "the output expired at %s", s.Expires)
 	case string(model.OutputFailed):
 		return Errorf(NotFound, "the output is not kept: %s", s.Reason)
+	case string(model.OutputPending):
+		return &Error{Kind: NotFound, Msg: "the files of the output are not all sent yet", RetryAfter: PendingRetryAfter}
 	default:
 		return Errorf(NotFound, "the output has no files: it is %s", s.State)
 	}

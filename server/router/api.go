@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
@@ -412,6 +413,13 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, outputsReader, api.StepOutputV2)
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output/files/*path", read(session.BotAuditStep),
 				middleware.LongLived, api.OutputFileReader(server.Config.Server.PublicOutputs), api.StepOutputFileV2(server.Config.Services.Outputs))
+			// the API and MCP read files with the same limits
+			var texts *textfile.Reader
+			if kept := server.Config.Services.Outputs; kept != nil {
+				texts = textfile.New(kept, textfile.Options{})
+			}
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output/text/*path", read(session.BotAuditStep),
+				middleware.Gzip, outputsReader, api.StepOutputTextV2(texts))
 			// restarts made over API v2 and MCP share their idempotency keys
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
@@ -435,7 +443,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Friction: server.Config.Services.MCP}
 			mcpDeps := api.MCPDeps{
 				Views: views, Explain: server.Config.Services.Explain, Windows: server.Config.Services.LogWindows,
-				SLO: server.Config.Services.SLO, Keys: keys, Previews: previews,
+				Texts: texts, SLO: server.Config.Services.SLO, Keys: keys, Previews: previews,
 			}
 			for path, readOnly := range map[string]bool{"/mcp": false, "/mcp/readonly": true} {
 				handler := api.MCPV2(mcpServer, mcpDeps, readOnly)

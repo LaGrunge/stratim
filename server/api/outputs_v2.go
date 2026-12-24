@@ -15,6 +15,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -246,26 +247,9 @@ func StepOutputV2(c *gin.Context) {
 //	@Param			attempt			query	int		false	"the attempt of the step, the current one by default"
 func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		o, err := outputOfStep(c)
-		if err == nil {
-			err = view.OutputOf(o, time.Now()).Readable()
-		}
+		o, file, err := fileOfRequest(c, kept != nil)
 		if err != nil {
 			writeV2Error(c, err)
-			return
-		}
-		if kept == nil {
-			abortV2f(c, view.Unavailable, "the server keeps no outputs")
-			return
-		}
-		path, err := wildcardOf(c)
-		if err != nil {
-			writeV2Error(c, badRequest("path: %s", err))
-			return
-		}
-		file, err := store.FromContext(c).FileSetFile(o.SetID, path)
-		if err != nil {
-			writeV2Error(c, notFoundOr(err))
 			return
 		}
 		ctx := c.Request.Context()
@@ -293,7 +277,7 @@ func StepOutputFileV2(kept *outputs.Service) gin.HandlerFunc {
 		http.ServeContent(c.Writer, c.Request, "", time.Time{}, content)
 		if err := content.Err(); err != nil && ctx.Err() == nil {
 			// the client got less than it was told of
-			log.Error().Err(err).Int64("step", o.StepID).Str("output", o.Name).Str("path", path).Msg("outputs: a file could not be read to its end")
+			log.Error().Err(err).Int64("step", o.StepID).Str("output", o.Name).Str("path", file.Path).Msg("outputs: a file could not be read to its end")
 		}
 	}
 }
@@ -343,27 +327,40 @@ func writeOutputs(c *gin.Context, page view.OutputsPage) {
 	writeTagged(c, page, view.ETagOf(page))
 }
 
+// attemptParams are the step and the attempt of it a request is about, 0 for the
+// current one.
+func attemptParams(c *gin.Context) (id int64, attempt int, err error) {
+	id, err = strconv.ParseInt(c.Param("step_id"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, 0, badRequest("step_id: want a step id")
+	}
+	if s := c.Query("attempt"); s != "" {
+		if attempt, err = strconv.Atoi(s); err != nil || attempt <= 0 {
+			return 0, 0, badRequest("attempt: want a number above 0")
+		}
+	}
+	return id, attempt, nil
+}
+
 // outputsOfStep gives the outputs of all attempts of the step a request is
 // about, that its user may read, and the attempt it asks for or the current one.
 func outputsOfStep(c *gin.Context) ([]*model.StepOutput, int, error) {
-	id, err := strconv.ParseInt(c.Param("step_id"), 10, 64)
-	if err != nil || id <= 0 {
-		return nil, 0, badRequest("step_id: want a step id")
+	id, attempt, err := attemptParams(c)
+	if err != nil {
+		return nil, 0, err
 	}
-	attempt := 0
-	if s := c.Query("attempt"); s != "" {
-		if attempt, err = strconv.Atoi(s); err != nil || attempt <= 0 {
-			return nil, 0, badRequest("attempt: want a number above 0")
-		}
-	}
-	step, err := readableStep(c.Request.Context(), c, id)
+	return outputsOfAttempt(c.Request.Context(), c, id, attempt)
+}
+
+func outputsOfAttempt(ctx context.Context, c *gin.Context, id int64, attempt int) ([]*model.StepOutput, int, error) {
+	step, err := readableStep(ctx, c, id)
 	if err != nil {
 		return nil, 0, err
 	}
 	if attempt == 0 {
 		attempt = step.Attempt
 	}
-	rows, err := store.FromContext(c).OutputsOfStep(id)
+	rows, err := store.FromContext(c).OutputsOfStep(id) //nolint:contextcheck // the store of the request, not a context to read in
 	return rows, attempt, err
 }
 
@@ -377,10 +374,14 @@ func outputOfStep(c *gin.Context) (*model.StepOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	return outputNamed(rows, attempt, c.Param("output"))
+}
+
+func outputNamed(rows []*model.StepOutput, attempt int, name string) (*model.StepOutput, error) {
 	other := 0 // the last of the other attempts that has it
 	for _, o := range rows {
 		switch {
-		case o.Name != c.Param("output"):
+		case o.Name != name:
 		case o.Attempt == attempt:
 			return o, nil
 		default:
@@ -392,3 +393,41 @@ func outputOfStep(c *gin.Context) (*model.StepOutput, error) {
 	}
 	return nil, view.Errorf(view.NotFound, "the step declares no output of the name")
 }
+
+// readableOutput gives the output of the name of a step the user of the request
+// may read, with files that are kept still.
+func readableOutput(ctx context.Context, c *gin.Context, id int64, attempt int, name string) (*model.StepOutput, error) {
+	rows, attempt, err := outputsOfAttempt(ctx, c, id, attempt)
+	if err != nil {
+		return nil, err
+	}
+	o, err := outputNamed(rows, attempt, name)
+	if err != nil {
+		return nil, err
+	}
+	return o, view.OutputOf(o, time.Now()).Readable()
+}
+
+// fileOfRequest gives the file of an output a request is about, if its user may
+// read it and it is kept still; keeps tells whether the server keeps any.
+func fileOfRequest(c *gin.Context, keeps bool) (*model.StepOutput, *model.StoredFile, error) {
+	id, attempt, err := attemptParams(c)
+	if err != nil {
+		return nil, nil, err
+	}
+	o, err := readableOutput(c.Request.Context(), c, id, attempt, c.Param("output"))
+	if err != nil {
+		return nil, nil, err
+	}
+	if !keeps {
+		return nil, nil, errNoOutputs
+	}
+	path, err := wildcardOf(c)
+	if err != nil {
+		return nil, nil, badRequest("path: %s", err)
+	}
+	file, err := store.FromContext(c).FileSetFile(o.SetID, path)
+	return o, file, notFoundOr(err)
+}
+
+var errNoOutputs = view.Errorf(view.Unavailable, "the server keeps no outputs")

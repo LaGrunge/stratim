@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -56,7 +59,9 @@ type MCPDeps struct {
 	Views   *view.Service
 	Explain *explain.Explainer
 	Windows *explain.Windows
-	SLO     *sli.Tracker
+	// Texts read files of outputs; nil if the server keeps none.
+	Texts *textfile.Reader
+	SLO   *sli.Tracker
 	// Keys are the idempotency keys of restarts, shared with the restarts of
 	// API v2.
 	Keys IdempotencyKeys
@@ -261,24 +266,87 @@ func (b *mcpBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
 }
 
 // Outputs implements mcp.Backend.
-func (b *mcpBackend) Outputs(ctx context.Context, stepID int64) ([]view.OutputSummary, error) {
+func (b *mcpBackend) Outputs(ctx context.Context, stepID int64) (all []view.OutputSummary, attempt int, err error) {
 	step := b.explained
 	if step == nil || step.ID != stepID {
-		var err error
 		if step, err = readableStep(ctx, b.c, stepID); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	rows, err := store.FromContext(b.c).OutputsOfStep(stepID) //nolint:contextcheck // the store of the request, not a context to read in
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	now := time.Now()
-	var all []view.OutputSummary
-	for _, o := range ofAttempt(rows, step.Attempt) {
+	for _, o := range rows {
 		all = append(all, view.OutputOf(o, now))
 	}
-	return all, nil
+	return all, step.Attempt, nil
+}
+
+// OutputFiles implements mcp.Backend.
+func (b *mcpBackend) OutputFiles(ctx context.Context, of mcp.OutputOf, dir string, q explain.WindowQuery) (found []view.OutputFile, all int, err error) {
+	o, err := readableOutput(ctx, b.c, of.StepID, of.Attempt, of.Name)
+	if err != nil {
+		return nil, 0, err
+	}
+	var paths []string
+	for after := int64(0); ; {
+		rows, err := store.FromContext(b.c).FileSetFiles(o.SetID, after, view.MaxOutputFiles) //nolint:contextcheck // as above
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, f := range view.OutputPageOf(view.OutputSummary{}, rows, len(rows)).Files {
+			all++
+			if strings.HasPrefix(f.Path, dir) {
+				found, paths = append(found, f), append(paths, f.Path)
+			}
+		}
+		if len(rows) < view.MaxOutputFiles {
+			break
+		}
+		after = rows[len(rows)-1].ID
+	}
+	if q.Grep == "" && q.Regex == nil {
+		return found, all, nil
+	}
+	if b.deps.Texts == nil {
+		return nil, 0, errNoOutputs
+	}
+	ctx, cancel := readContext(b.c, ctx, outputTextTimeout)
+	defer cancel()
+	matching, err := b.deps.Texts.Paths(ctx, readerOf(b.c), fmt.Sprintf("%d %s", o.SetID, dir), paths, q)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) && b.c.Request.Context().Err() == nil:
+		return nil, 0, view.Errorf(view.Timeout, "the paths could not be searched in time; use grep or a simpler regex, or file=<output>/<directory>/")
+	case err != nil:
+		return nil, 0, mcpReadError(textError(b.c, err, q))
+	}
+	// both are by path
+	return slices.DeleteFunc(found, func(f view.OutputFile) bool {
+		if len(matching) == 0 || matching[0] != f.Path {
+			return true
+		}
+		matching = matching[1:]
+		return false
+	}), all, nil
+}
+
+// OutputText implements mcp.Backend.
+func (b *mcpBackend) OutputText(ctx context.Context, of mcp.OutputOf, path string, q explain.WindowQuery) (*view.OutputText, error) {
+	o, err := readableOutput(ctx, b.c, of.StepID, of.Attempt, of.Name)
+	if err != nil {
+		return nil, err
+	}
+	file, err := store.FromContext(b.c).FileSetFile(o.SetID, path) //nolint:contextcheck // as above
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil, mcp.ErrNoFile
+	}
+	if err != nil {
+		return nil, err
+	}
+	w, err := outputText(b.c, ctx, b.deps.Texts, o, file, q)
+	return w, mcpReadError(err)
 }
 
 func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {

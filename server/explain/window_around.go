@@ -59,7 +59,7 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 			return errWindowFull
 		}
 		buf = ansi.StripLine(buf[:0], entry.Data)
-		got = append(got, WindowLine{N: entry.Line + 1, TS: entry.Time, Text: truncateBytes(string(buf), MaxWindowLineBytes)})
+		got = append(got, windowLine(entry.Line+1, entry.Time, buf, false))
 		return nil
 	})
 	switch {
@@ -78,7 +78,7 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 	}
 	cost := func(l WindowLine) int { return lineCost(l.Text) }
 	first := got[at]
-	first.Text = truncateBytes(first.Text, q.MaxBytes-WindowLineBytes)
+	first.cut(q.MaxBytes - WindowLineBytes)
 	got[at] = first
 	lo, hi, used := at, at, cost(first)
 	for grew := true; grew; {

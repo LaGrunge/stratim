@@ -113,7 +113,7 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Param			around			query	string	false	"cause, or line:N: the lines around it instead of from on; not with from, grep or regex"
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		q, err := parseWindowQuery(c)
+		q, err := parseWindowQuery(c, false)
 		if err != nil {
 			writeV2Error(c, view.InvalidError("%s", err.Error()))
 			return
@@ -176,10 +176,10 @@ func writeStepAnswer(c *gin.Context, step *model.Step, v any) {
 	writeTagged(c, v, view.ETagOf(v))
 }
 
-// readContext is the context of reading a log for a request: it ends with
-// the request, after stepLogV2Timeout, or once the server stops.
-func readContext(c *gin.Context, parent context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(parent, stepLogV2Timeout)
+// readContext is the context of reading a log or a file for a request: it ends
+// with the request, after the timeout, or once the server stops.
+func readContext(c *gin.Context, parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	if stopping := middleware.StoppingOf(c); stopping != nil {
 		go func() {
 			select {
@@ -259,7 +259,7 @@ func readStepLog[T any](c *gin.Context, parent context.Context, id int64, read f
 		return none, nil, err
 	}
 	defer release()
-	ctx, cancel := readContext(c, parent)
+	ctx, cancel := readContext(c, parent, stepLogV2Timeout)
 	defer cancel()
 	v, err := read(ctx, step)
 	if err != nil {
@@ -268,7 +268,9 @@ func readStepLog[T any](c *gin.Context, parent context.Context, id int64, read f
 	return v, step, nil
 }
 
-func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
+// parseWindowQuery is the window a request asks for of a log, or of a file: that
+// has no cause, but lines numbered from its end.
+func parseWindowQuery(c *gin.Context, file bool) (explain.WindowQuery, error) {
 	q := explain.WindowQuery{From: 1, Lines: explain.DefaultWindowLines, MaxBytes: explain.DefaultWindowBytes, Grep: c.Query("grep")}
 	if s := c.Query("from"); s != "" {
 		from, err := strconv.Atoi(s)
@@ -311,14 +313,17 @@ func parseWindowQuery(c *gin.Context) (explain.WindowQuery, error) {
 		if c.Query("from") != "" || q.Grep != "" || q.Regex != nil {
 			return q, errors.New("around: not with from, grep or regex")
 		}
-		if around == "cause" {
-			q.AroundCause = true
-		} else {
-			n, err := strconv.Atoi(strings.TrimPrefix(around, "line:"))
-			if !strings.HasPrefix(around, "line:") || err != nil || n < 1 {
-				return q, errors.New("around: want cause, or line:N with a line number from 1")
-			}
+		n, err := strconv.Atoi(strings.TrimPrefix(around, "line:"))
+		isLine := strings.HasPrefix(around, "line:") && err == nil && n != 0
+		switch {
+		case file && !isLine:
+			return q, errors.New("around: want line:N with a line number from 1, or a negative one counting from the end")
+		case file || isLine && n > 0:
 			q.AroundLine = n
+		case around == "cause":
+			q.AroundCause = true
+		default:
+			return q, errors.New("around: want cause, or line:N with a line number from 1")
 		}
 	}
 	return q, nil

@@ -938,16 +938,16 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 
 `GET /api/v2/steps/{step_id}/log` gives a window of a step's log, without escape sequences, as the download of a log does:
 
-| Parameter     | Meaning                                                                                                                                        |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines                                        |
-| `lines`       | the most lines, 100 by default, at most 500                                                                                                    |
-| `max_bytes`   | the most bytes: of the lines' text, and 32 more for each line; 8192 by default, from 256 to 1048576                                            |
-| `grep`        | only the lines that contain this text, at most 256 bytes                                                                                       |
-| `regex`       | only the lines that match this regular expression, at most 256 bytes; [RE2 syntax](https://github.com/google/re2/wiki/Syntax), not with `grep` |
-| `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                            |
-| `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                          |
-| `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`   |
+| Parameter     | Meaning                                                                                                                                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `from`        | the first line, from 1 (the default); a negative one counts from the end: `-100` for the last 100 lines                                                                                                                      |
+| `lines`       | the most lines, 100 by default, at most 500                                                                                                                                                                                  |
+| `max_bytes`   | the most bytes: of the lines' text, and 32 more for each line; 8192 by default, from 256 to 1048576                                                                                                                          |
+| `grep`        | only the lines that contain this text, at most 256 bytes                                                                                                                                                                     |
+| `regex`       | only the lines that match this regular expression, at most 256 bytes; [RE2 syntax](https://github.com/google/re2/wiki/Syntax), not with `grep`. A repetition counts written out: `x{0,100}` as 100, and up to about 1000 fit |
+| `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                                                                                                          |
+| `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                                                                                                        |
+| `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`                                                                                 |
 
 ```json
 {
@@ -968,7 +968,7 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 
 With `grep` or `regex`, `match` marks the lines that match, as opposed to their context. A line that matches comes with all its context before it: when they do not fit together, the next window starts with that context. A window `around` a line has as many lines before it as after it, as many as fit, and the line itself always; `around` tells the line. Of a step with no cause at a line, `around=cause` gives the end of the log, without `around`. `around=cause` explains the step first, within the same 10 seconds; of a step that failed and ended, the explanation is mostly kept from before. A window around a line past the end of the log has no lines.
 
-Only the lines of the window are read, also of a window from the end and of a later window from `next_from`; with `grep` or `regex`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read within 10 seconds gives the lines found by then and the `next_from` to go on from, or 504 `timeout` when it got to none of the window; an explanation not found by then answers 504 too. The server reads 8 logs at once for these routes; a request beyond them answers 429 `overloaded` with `Retry-After` and may be tried again. Of a step that ended, the answers have an `ETag`, and a request with `If-None-Match` and that tag answers 304.
+Only the lines of the window are read, also of a window from the end and of a later window from `next_from`; with `grep` or `regex`, the lines up to the ones that match. A line longer than 4096 bytes is cut and ends with `…`. A log that cannot be read and searched within 10 seconds gives the lines found by then and the `next_from` to go on from, or 504 `timeout` when it got to none of the window; an explanation not found by then answers 504 too. The server reads 8 logs at once for these routes; a request beyond them answers 429 `overloaded` with `Retry-After` and may be tried again. Of a step that ended, the answers have an `ETag`, and a request with `If-None-Match` and that tag answers 304.
 
 `GET /api/v2/steps/{step_id}/log/meta` tells what a log is before it is read:
 
@@ -990,6 +990,7 @@ The [outputs](./71-outputs.md) of a step are the files it leaves that the server
 - `GET /api/v2/steps/{step_id}/outputs`: those of a step
 - `GET /api/v2/steps/{step_id}/outputs/{output}`: one of them with its files, by path: `path`, `size`, `sha256` and `mode`. `limit` is the most files, 100 by default, 1000 at most; `next`, if there is one, is the `cursor` of the next page
 - `GET /api/v2/steps/{step_id}/outputs/{output}/files/{path}`: a file
+- `GET /api/v2/steps/{step_id}/outputs/{output}/text/{path}`: a window of a [text file](#text-files)
 
 An output tells `file_count` and `size` of all its files, `path` if it is one file only, and `when` its files are kept: `always`, or after a `success` or a `failure` of the step.
 
@@ -1006,7 +1007,37 @@ An output tells `file_count` and `size` of all its files, `path` if it is one fi
 
 An output still `pending` an hour after its workflow ended becomes `failed`. `sha256` of an output is the same for the same files: it is that of a line `<sha256> <size> <mode in octal> <path>` for each of them, by path. A step has the outputs of its current attempt, and `attempt` asks for those of another: what an attempt kept before its agent was lost stays there, and is not told to be of the next one. Those it had not sent yet are `failed`. The outputs of a pipeline are of all attempts, each with its `attempt`. Those of the steps that a restart credits come first, with the `step_id` and the `pipeline_number` of the run each passed in: their files are downloaded as any others. A restart of the failed workflows does not take over the outputs of the others: `taken_over` of the outputs of the pipeline tells which of those workflows have files, how many, and the `pipeline_number` of the pipeline that has them.
 
-A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set. A browser without a login that opens the link of a file gets a page to log in from, and the download starts after that; a client that does not accept `text/html` gets the `401` as JSON.
+A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why, with `retryable` and `retry_after_s` while the files are being sent; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set. A browser without a login that opens the link of a file gets a page to log in from, and the download starts after that; a client that does not accept `text/html` gets the `401` as JSON.
+
+### Text files
+
+`GET /api/v2/steps/{step_id}/outputs/{output}/text/{path}` gives a window of a text file, as of a [log](#log-windows) and with the same parameters. Only `around=cause` is not there, as a file has no cause:
+
+```json
+{
+  "step_id": 9911,
+  "attempt": 1,
+  "output": "logs",
+  "path": "var/log/mariadb.log",
+  "size": 48211,
+  "kind": "text",
+  "line_count": 412,
+  "lines": [
+    { "n": 411, "text": "InnoDB: Starting shutdown..." },
+    { "n": 412, "text": "mariadbd: Shutdown complete" }
+  ],
+  "eof": true,
+  "untrusted": true
+}
+```
+
+- **What is a text** the first bytes tell, not the name: a file with a NUL in its first 8 KiB has the `kind` `binary` and no lines. The answer is JSON always, with the lines as plain text without escape sequences.
+- **The lines of a large file**, of more than 16 MiB, are not counted before it is read. If a window is asked for from its end, the lines are numbered from there: `-1` is the last. `from` and `around=line:-120` take such a number, and it stays right. `line_count` is there once something read the file to its end, as a search does, and the numbers are those from the start again.
+- **A gzip** is unpacked, whatever its name, also one of several parts: `gzip` is `true` and the lines are those of what is in it. It can only be read from its start, so its end takes as long as all of it. Of each read 1 GiB is unpacked at most.
+- **`stopped_by`** has two more values, for a gzip that cannot be read on, both without a `next_from`: `unpack_limit`, and `damaged` if it is cut off or broken. What came before is given.
+- **A long line** is cut to 4096 bytes, or to `max_bytes`, and has `cut`. A search looks at the first MiB of a line: `not_searched` tells how many longer lines did not match in it.
+
+A read takes 10 seconds at most, also within one long line. A window that is not full by then has what was found, `stopped_by` `timeout`, and the `next_from` to go on from; if it got to none of its lines the answer is 504 `timeout`, and the same request goes on from where that one came to, unless the file is a gzip. The server reads 8 files at once, 3 of them for the same user or token; one more is answered 429 `overloaded`. Who may download a file may read it, and the errors are the same.
 
 ## Inputs of steps
 

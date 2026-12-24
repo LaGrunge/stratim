@@ -800,15 +800,8 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 // writeFiles tells of the outputs kept of a step, a line each: those kept
 // only as it failed, as a core, first.
 func (env *Env) writeFiles(ctx context.Context, o *out, stepID int64) {
-	outputs, err := env.Backend.Outputs(ctx, stepID)
-	if err != nil {
-		log.Warn().Err(err).Int64("step", stepID).Msg("mcp: cannot read the outputs of a step")
-		return
-	}
-	outputs = slices.DeleteFunc(outputs, func(s view.OutputSummary) bool { return s.State != string(model.OutputKept) })
-	slices.SortStableFunc(outputs, func(a, b view.OutputSummary) int {
-		return cmp.Compare(rankOf(a), rankOf(b))
-	})
+	outputs, pending := env.currentOutputs(ctx, stepID)
+	defer writePending(o, pending)
 	for i, s := range outputs {
 		if i == MaxOutputs {
 			o.linef("and %d more outputs", len(outputs)-MaxOutputs)
@@ -824,6 +817,32 @@ func (env *Env) writeFiles(ctx context.Context, o *out, stepID int64) {
 		// the step chose the names of its files
 		o.dataLine("kept ", 0, fmt.Sprintf("%s, %s, %s: GET %s", s.Name, files, bytesText(s.Size), s.Address()))
 	}
+	if len(outputs) > 0 {
+		o.linef("read a text file of them: ci_log step=%d file=<output>/<path>; file=<output> lists its files", stepID)
+	}
+}
+
+// currentOutputs are the outputs of the current attempt of a step that have files,
+// those kept only as it failed first, and the names of those being sent.
+func (env *Env) currentOutputs(ctx context.Context, stepID int64) (kept []view.OutputSummary, pending []string) {
+	outputs, attempt, err := env.Backend.Outputs(ctx, stepID)
+	if err != nil {
+		log.Warn().Err(err).Int64("step", stepID).Msg("mcp: cannot read the outputs of a step")
+		return nil, nil
+	}
+	for _, s := range outputs {
+		switch {
+		case s.Attempt != attempt:
+		case s.State == string(model.OutputKept):
+			kept = append(kept, s)
+		case s.State == string(model.OutputPending):
+			pending = append(pending, s.Name)
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b view.OutputSummary) int {
+		return cmp.Compare(rankOf(a), rankOf(b))
+	})
+	return kept, pending
 }
 
 // rankOf is the place of an output among those of a step that failed.
@@ -961,15 +980,18 @@ var logTool = &Tool{
 	Name:  "ci_log",
 	Title: "Read a step's log",
 	Description: "A window of a step's log, numbered lines. Without arguments, around the first cause of a failed " +
-		"step, else the end. Filter with grep/regex rather than paging.",
+		"step, else the end; with file, of a text file it kept. Filter with grep/regex rather than paging.",
 	Props: []Prop{
 		propStep,
-		{Name: "from", Type: "integer", Desc: "first line; negative counts from the end"},
+		{Name: "file", Type: "string", Desc: "output/path; output/ lists its files"},
+		{Name: "attempt", Type: "integer", Desc: "for file"},
+		{Name: "from", Type: "integer", Desc: "first line; negative: from the end"},
+		{Name: "to", Type: "integer", Desc: "last line"},
 		{Name: "lines", Type: "integer", Desc: "at most 500", Default: func(Defaults) string { return strconv.Itoa(LogLines) }},
 		{Name: "grep", Type: "string", Desc: "only lines containing this"},
 		{Name: "regex", Type: "string", Desc: "only lines matching this RE2"},
 		{Name: "ignore_case", Type: "boolean", Desc: "for grep/regex"},
-		{Name: "context", Type: "integer", Desc: "lines around each match, at most 20"},
+		{Name: "context", Type: "integer", Desc: "lines around a match, at most 20"},
 		{Name: "around", Type: "string", Desc: "cause or line:N"},
 		{Name: "max_bytes", Type: "integer", Desc: "of text", Default: func(Defaults) string { return strconv.Itoa(LogBytes) }},
 	},
@@ -979,7 +1001,10 @@ var logTool = &Tool{
 
 type logArgs struct {
 	Step       Int  `json:"step"`
+	File       Str  `json:"file"`
+	Attempt    Int  `json:"attempt"`
 	From       Int  `json:"from"`
+	To         Int  `json:"to"`
 	Lines      Int  `json:"lines"`
 	Grep       Str  `json:"grep"`
 	Regex      Str  `json:"regex"`
@@ -993,7 +1018,7 @@ type logArgs struct {
 // ask for none in particular.
 func (a logArgs) window() (q explain.WindowQuery, plain bool, err error) {
 	q = explain.WindowQuery{
-		From: int(a.From), Lines: int(a.Lines), MaxBytes: int(a.MaxBytes), Grep: string(a.Grep),
+		From: int(a.From), To: int(a.To), Lines: int(a.Lines), MaxBytes: int(a.MaxBytes), Grep: string(a.Grep),
 		IgnoreCase: a.IgnoreCase, Context: int(a.Context),
 	}
 	if q.Lines == 0 {
@@ -1029,15 +1054,25 @@ func (a logArgs) window() (q explain.WindowQuery, plain bool, err error) {
 			return q, false, view.InvalidError("around: not with from, grep or regex")
 		}
 		around := strings.TrimPrefix(string(a.Around), "line:")
-		if around == "cause" {
+		n, err := strconv.Atoi(around)
+		switch {
+		case around == "cause" && a.File == "":
 			q.AroundCause = true
-		} else if n, err := strconv.Atoi(around); err == nil && n > 0 {
+		case err == nil && (n > 0 || n < 0 && a.File != ""):
 			q.AroundLine = n
-		} else {
+		case a.File != "":
+			return q, false, view.InvalidError("around: want line:N for a file")
+		default:
 			return q, false, view.InvalidError("around: want cause or line:N")
 		}
 	}
-	plain = a.From == 0 && !filtered && a.Around == ""
+	switch {
+	case q.To != 0 && (a.From != 0 || filtered || a.Around != ""):
+		return q, false, view.InvalidError("to: not with from, around, grep or regex")
+	case q.To < 0 && a.File == "":
+		return q, false, view.InvalidError("to: want a line; only with file it counts from the end")
+	}
+	plain = a.From == 0 && a.To == 0 && !filtered && a.Around == ""
 	if q.From == 0 {
 		q.From = 1
 	}
@@ -1056,7 +1091,16 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 	if err != nil {
 		return "", err
 	}
+	if a.Attempt < 0 || a.Attempt > 0 && a.File == "" {
+		return "", view.InvalidError("attempt: want the number of one, with file; the log is that of the current one")
+	}
 	env.Target(0, int64(a.Step))
+	if a.File != "" {
+		if plain {
+			q.From, q.KeepEnd = -q.Lines, true
+		}
+		return callFile(ctx, env, int64(a.Step), int(a.Attempt), string(a.File), q)
+	}
 	meta, err := env.Backend.LogMeta(ctx, int64(a.Step))
 	if err != nil {
 		return "", err
@@ -1066,7 +1110,7 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 		if model.StatusValue(meta.StepStatus).IsFailure() {
 			q.AroundCause = true
 		} else {
-			q.From = -q.Lines
+			q.From, q.KeepEnd = -q.Lines, true
 		}
 	}
 	w, err := env.Backend.Window(ctx, int64(a.Step), q)
@@ -1087,6 +1131,9 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 			o.linef("%s · no line of %d matches", head, meta.LineCount)
 		default:
 			o.linef("%s · no lines there; the log has %d", head, meta.LineCount)
+		}
+		if q.AroundCause && model.StatusValue(w.StepStatus).IsDone() {
+			env.writeFileNames(ctx, &o, w.StepID)
 		}
 		return o.text(), nil
 	}
@@ -1115,10 +1162,13 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 		more = append(more, "end of the log so far, the step runs")
 	}
 	if !filtered && first > 1 {
-		more = append(more, fmt.Sprintf("before: from=%d", max(first-q.Lines, 1)))
+		more = append(more, fmt.Sprintf("before: to=%d", first-1))
 	}
 	if len(more) > 0 {
 		o.linef("%s", strings.Join(more, " · "))
+	}
+	if q.AroundCause && model.StatusValue(w.StepStatus).IsDone() {
+		env.writeFileNames(ctx, &o, w.StepID)
 	}
 	return o.text(), nil
 }
