@@ -363,6 +363,9 @@ type Store interface {
 	// PipelineStart writes a pipeline's start (status, started) if it still
 	// is pending.
 	PipelineStart(*model.Pipeline) (bool, error)
+	// PipelineErrorsUpdate writes the errors of a pipeline if it still is pending or
+	// running.
+	PipelineErrorsUpdate(*model.Pipeline) (bool, error)
 	// PipelineFinish writes a pipeline's end (status, finished, and the
 	// workflows it took over if any) if it still is pending or running.
 	PipelineFinish(*model.Pipeline) (bool, error)

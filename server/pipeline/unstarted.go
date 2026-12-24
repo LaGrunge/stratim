@@ -18,9 +18,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/rs/zerolog/log"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
@@ -84,12 +86,13 @@ func (s *unstartedSweep) run(ctx context.Context, end WorkflowEnd) error {
 // EndUnstarted ends the pipeline of id with reason if it was stored and never
 // reached the queue: it is still created, or pending with a workflow the queue
 // has no task of, and no workflow of it started. Of one that did start, the
-// workflows without a task are killed with that reason, and the others go on. A pipeline the
-// queue has, or that ended, stays as it is. With failed, creating it is known to
-// have failed: the tasks stored of it, if any, do not count.
+// workflows without a task end with that reason, which the pipeline tells too, and the
+// others go on; those that depend on them see them killed. A pipeline the queue has, or
+// that ended, stays as it is. With failed, creating it is known to have failed: the
+// tasks stored of it, if any, do not count.
 func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, reason error) error {
 	p, err := end.Store.GetPipeline(id)
-	if err != nil || p.Status.IsDone() {
+	if err != nil || p.Status.IsDone() || p.Status == model.StatusBlocked {
 		return err
 	}
 	workflows, err := end.Store.WorkflowGetTree(p)
@@ -117,13 +120,7 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 
 	switch {
 	case started:
-		var errs []error
-		for _, w := range lost {
-			errs = append(errs, end.endBy(ctx, log.Logger, w, func(_store store.Store, w *model.Workflow) (bool, error) {
-				return endWorkflow(_store, w, model.StatusKilled, reason.Error())
-			}))
-		}
-		return errors.Join(errs...)
+		return endLost(ctx, end, p, lost, reason)
 	case len(lost) == 0 && len(pending) > 0:
 		return nil
 	}
@@ -148,7 +145,44 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 	if p.Workflows, err = end.Store.WorkflowGetTree(p); err != nil {
 		return err
 	}
-	return updatePipelineWithErr(ctx, end.Store, p, repo, reason)
+	ended, err := UpdateToStatusError(InjectWorkflowEnd(ctx, end), end.Store, *p, reason)
+	if err != nil {
+		return err
+	}
+	if end.Statuses != nil {
+		end.Statuses.Pipeline(ended.ID)
+	}
+	if err := end.Publisher.PublishPipelineEvent(ctx, repo, ended); err != nil {
+		log.Error().Err(err).Int64("pipeline_id", ended.ID).Msg("cannot tell of the end of a pipeline that did not start")
+	}
+	return nil
+}
+
+// endLost ends the workflows of a pipeline that never reached the queue, while others
+// of it did, with reason.
+func endLost(ctx context.Context, end WorkflowEnd, p *model.Pipeline, lost []*model.Workflow, reason error) error {
+	if len(lost) == 0 {
+		return nil
+	}
+	// the queue first: were it not told after their end, nobody would find them again,
+	// and it would run or hold what depends on them
+	if err := evict(ctx, end.Store, lost); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(p.Errors, func(e *pipeline_errors.PipelineError) bool { return e != nil && e.Message == reason.Error() }) {
+		p.Errors = append(p.Errors, pipeline_errors.GetPipelineErrors(reason)...)
+		if _, err := end.Store.PipelineErrorsUpdate(p); err != nil {
+			return err
+		}
+	}
+	var errs []error
+	for _, w := range lost {
+		errs = append(errs, end.endBy(ctx, log.Logger, w, func(_store store.Store, w *model.Workflow) (bool, error) {
+			// an error, not killed: the pipeline did not end as asked to
+			return endWorkflow(_store, w, model.StatusError, reason.Error())
+		}))
+	}
+	return errors.Join(errs...)
 }
 
 // DropUnstarted deletes a pipeline whose creation failed, as if it was never

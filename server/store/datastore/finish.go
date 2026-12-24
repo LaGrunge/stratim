@@ -20,6 +20,7 @@ import (
 
 	"xorm.io/builder"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -76,6 +77,11 @@ func (s storage) StepReport(step *model.Step, from model.StatusValue) (bool, err
 
 func (s storage) PipelineStart(pipeline *model.Pipeline) (bool, error) {
 	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusPending}, "status", "started")
+}
+
+func (s storage) PipelineErrorsUpdate(pipeline *model.Pipeline) (bool, error) {
+	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
+	return s.statusUpdate(pipeline, unfinished, "errors")
 }
 
 func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {

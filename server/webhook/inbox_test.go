@@ -34,6 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -375,6 +376,13 @@ func TestProcessAfterAStop(t *testing.T) {
 	fx.inbox.end.Jobs = told
 	half := &model.Pipeline{RepoID: fx.repo.ID, Status: model.StatusCreated, Event: model.EventPush}
 	require.NoError(t, fx.store.CreatePipeline(half))
+	require.NoError(t, fx.store.WorkflowsCreate([]*model.Workflow{{PipelineID: half.ID, PID: 1, Name: "build", State: model.StatusPending}}))
+	sched := scheduler_mocks.NewMockScheduler(t)
+	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil)
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	orig := server.Config.Services.Scheduler
+	server.Config.Services.Scheduler, fx.inbox.end.Publisher = sched, sched
+	defer func() { server.Config.Services.Scheduler = orig }()
 	d := fx.receive(t, "g-1")
 
 	// claimed by the server that stopped, its claim expired
@@ -398,6 +406,10 @@ func TestProcessAfterAStop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, model.StatusError, p.Status)
 	assert.Equal(t, []int64{half.ID}, told.pipelines, "its jobs are queued")
+	workflows, err := fx.store.WorkflowGetTree(p)
+	require.NoError(t, err)
+	require.Len(t, workflows, 1)
+	assert.Equal(t, model.StatusError, workflows[0].State, "a restart of the failed ones runs it")
 }
 
 // endedJobs are the pipelines told to have ended.

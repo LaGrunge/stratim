@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -31,6 +32,9 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
+	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
@@ -44,18 +48,33 @@ type unstarted struct {
 	repo  *model.Repo
 	end   WorkflowEnd
 	sweep unstartedSweep
+	// told are the events and statuses of what ended.
+	told     *recordedEvents
+	statuses *recordedStatuses
 }
 
 func newUnstarted(t *testing.T) *unstarted {
 	t.Helper()
 	u := &unstarted{T: t, store: newMigratedStore(t), repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r", Branch: "main"}}
 	require.NoError(t, u.store.CreateRepo(u.repo))
-	scheduler := scheduler_mocks.NewMockScheduler(t)
-	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
-	withScheduler(t, scheduler)
-	u.end = WorkflowEnd{Store: u.store, Publisher: &recordedEvents{}}
+	sched := scheduler_mocks.NewMockScheduler(t)
+	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	withScheduler(t, sched)
+	u.told, u.statuses = &recordedEvents{}, &recordedStatuses{}
+	u.end = WorkflowEnd{Store: u.store, Publisher: u.told, Statuses: u.statuses}
 	return u
+}
+
+// toldOf gives what the events told last of the pipeline, "" if nothing.
+func (u *unstarted) toldOf(id int64) model.StatusValue {
+	var last model.StatusValue
+	for _, p := range u.told.pipelines {
+		if p.ID == id {
+			last = p.Status
+		}
+	}
+	return last
 }
 
 // add stores a pipeline with workflows of these states, and a task of each whose
@@ -128,6 +147,8 @@ func TestSweepUnstarted(t *testing.T) {
 			assert.NotZero(t, now.Finished)
 			require.Len(t, now.Errors, 1)
 			assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+			assert.Equal(t, model.StatusError, u.toldOf(p.ID))
+			assert.Contains(t, u.statuses.pipelines, p.ID)
 			for _, w := range now.Workflows {
 				assert.Equal(t, model.StatusError, w.State)
 				assert.Equal(t, ErrNotStarted.Error(), w.Error)
@@ -138,6 +159,8 @@ func TestSweepUnstarted(t *testing.T) {
 	for name, p := range stay {
 		now := u.load(p.ID)
 		assert.Equal(t, p.Status, now.Status, name)
+		assert.Empty(t, u.toldOf(p.ID), name)
+		assert.NotContains(t, u.statuses.pipelines, p.ID, name)
 		for i, w := range now.Workflows {
 			assert.Equal(t, p.Workflows[i].State, w.State, name)
 		}
@@ -149,12 +172,147 @@ func TestSweepUnstarted(t *testing.T) {
 	now := u.load(started.ID)
 	assert.Equal(t, running, now.Status, "what did reach the queue goes on")
 	assert.Equal(t, running, now.Workflows[0].State)
-	assert.Equal(t, model.StatusKilled, now.Workflows[1].State)
+	assert.Equal(t, model.StatusError, now.Workflows[1].State)
 	assert.Equal(t, ErrNotStarted.Error(), now.Workflows[1].Error)
+	require.Len(t, now.Errors, 1, "the pipeline tells why")
+	assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+	assert.Equal(t, running, u.toldOf(started.ID))
+	assert.Equal(t, [][2]int64{{started.ID, now.Workflows[1].ID}}, u.statuses.workflows)
 
 	ids, err := u.store.PipelinesLeftUnstarted()
 	require.NoError(t, err)
 	assert.Empty(t, ids)
+}
+
+// What a pipeline ends with, some of whose workflows never reached the queue, is an
+// error whatever became of the others: neither a success nor canceled.
+func TestSweepUnstartedOfEnded(t *testing.T) {
+	for _, state := range []model.StatusValue{model.StatusFailure, model.StatusSuccess} {
+		t.Run(string(state), func(t *testing.T) {
+			u := newUnstarted(t)
+			p := u.add(model.StatusRunning, nil, state, model.StatusPending, model.StatusPending)
+			u.run(2)
+			now := u.load(p.ID)
+			assert.Equal(t, model.StatusError, now.Status)
+			assert.Equal(t, state, now.Workflows[0].State)
+			require.Len(t, now.Errors, 1, "once")
+			assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+			assert.Equal(t, model.StatusError, u.toldOf(p.ID))
+			assert.Len(t, u.statuses.workflows, 2)
+		})
+	}
+}
+
+// A workflow that depends on one that never reached the queue waits until the sweep
+// ended that, and does not run then.
+func TestSweepUnstartedTellsDependents(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusRunning, nil, model.StatusSuccess, model.StatusPending, model.StatusPending)
+	test, deploy := fmt.Sprint(p.Workflows[1].ID), fmt.Sprint(p.Workflows[2].ID)
+	require.NoError(t, u.store.TaskInsert(&model.Task{ID: deploy, PipelineID: p.ID, Dependencies: []string{test}, DepStatus: make(map[string]model.StatusValue)}))
+	q, err := queue.New(t.Context(), queue.Config{Backend: queue.TypeMemory, Store: u.store})
+	require.NoError(t, err)
+	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), u.store, q, memory.New())
+	poll := func(wait time.Duration) *model.Task {
+		ctx, cancel := context.WithTimeout(t.Context(), wait)
+		defer cancel()
+		task, _ := q.Poll(ctx, 1, false, func(*model.Task) (bool, int) { return true, 1 })
+		return task
+	}
+	require.Nil(t, poll(500*time.Millisecond))
+	u.run(2)
+	task := poll(5 * time.Second)
+	require.NotNil(t, task)
+	assert.Equal(t, deploy, task.ID)
+	assert.False(t, task.ShouldRun())
+}
+
+// failingStore calls before with each workflow whose end is written, which fails if
+// that does.
+type failingStore struct {
+	store.Store
+	before func(*model.Workflow) error
+}
+
+func (s *failingStore) WorkflowFinish(w *model.Workflow) (bool, error) {
+	if err := s.before(w); err != nil {
+		return false, err
+	}
+	return s.Store.WorkflowFinish(w)
+}
+
+// What cannot be ended does not keep the others from it, and is tried again.
+func TestSweepUnstartedGoesOn(t *testing.T) {
+	u := newUnstarted(t)
+	first, second := u.add(model.StatusPending, nil, model.StatusPending), u.add(model.StatusPending, nil, model.StatusPending)
+	part := u.add(model.StatusRunning, nil, model.StatusSuccess, model.StatusPending, model.StatusPending)
+	away := errors.New("away")
+	broken := map[int64]bool{first.Workflows[0].ID: true, part.Workflows[1].ID: true}
+	u.end.Store = &failingStore{u.store, func(w *model.Workflow) error {
+		if broken[w.ID] {
+			return away
+		}
+		return nil
+	}}
+	u.run(2)
+	assert.Equal(t, model.StatusPending, u.load(first.ID).Status)
+	assert.Equal(t, model.StatusError, u.load(second.ID).Status)
+	now := u.load(part.ID)
+	assert.Equal(t, model.StatusRunning, now.Status)
+	assert.Equal(t, model.StatusPending, now.Workflows[1].State)
+	assert.Equal(t, model.StatusError, now.Workflows[2].State)
+	require.ErrorIs(t, EndUnstarted(t.Context(), u.end, part.ID, false, ErrNotStarted), away)
+
+	clear(broken)
+	u.run(1)
+	assert.Equal(t, model.StatusError, u.load(first.ID).Status)
+	now = u.load(part.ID)
+	assert.Equal(t, model.StatusError, now.Status)
+	assert.Len(t, now.Errors, 1, "told once")
+}
+
+// One that starts just as it is to be ended goes on.
+func TestEndUnstartedThatStarts(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusPending, nil, model.StatusPending)
+	u.end.Store = &startingStore{Store: u.store}
+	require.ErrorContains(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted), "started meanwhile")
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusPending, now.Status)
+	assert.Empty(t, now.Errors)
+	assert.Empty(t, u.told.pipelines)
+}
+
+// startingStore is one whose workflows cannot be ended any more: they started.
+type startingStore struct{ store.Store }
+
+func (startingStore) WorkflowFinish(*model.Workflow) (bool, error) { return false, nil }
+
+// One that waits for an approval is not ended, whoever asks.
+func TestEndUnstartedBlocked(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusBlocked, nil)
+	require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+	assert.Equal(t, model.StatusBlocked, u.load(p.ID).Status)
+}
+
+// A run ends so many at most, and the next those left.
+func TestSweepUnstartedBatch(t *testing.T) {
+	u := newUnstarted(t)
+	for range SweepBatch + 1 {
+		u.add(model.StatusCreated, nil)
+	}
+	left := func() int {
+		ids, err := u.store.PipelinesLeftUnstarted()
+		require.NoError(t, err)
+		return len(ids)
+	}
+	u.run(1)
+	assert.Equal(t, SweepBatch+1, left())
+	u.run(1)
+	assert.Equal(t, 1, left())
+	u.run(1)
+	assert.Zero(t, left(), "it was seen before")
 }
 
 // One that got there between two sweeps is not ended by the second.

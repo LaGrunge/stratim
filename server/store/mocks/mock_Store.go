@@ -10813,6 +10813,66 @@ func (_c *MockStore_PipelineConfigCreate_Call) RunAndReturn(run func(pipelineCon
 	return _c
 }
 
+// PipelineErrorsUpdate provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineErrorsUpdate(pipeline *model.Pipeline) (bool, error) {
+	ret := _mock.Called(pipeline)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineErrorsUpdate")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) (bool, error)); ok {
+		return returnFunc(pipeline)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) bool); ok {
+		r0 = returnFunc(pipeline)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(pipeline)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineErrorsUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineErrorsUpdate'
+type MockStore_PipelineErrorsUpdate_Call struct {
+	*mock.Call
+}
+
+// PipelineErrorsUpdate is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+func (_e *MockStore_Expecter) PipelineErrorsUpdate(pipeline any) *MockStore_PipelineErrorsUpdate_Call {
+	return &MockStore_PipelineErrorsUpdate_Call{Call: _e.mock.On("PipelineErrorsUpdate", pipeline)}
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) Run(run func(pipeline *model.Pipeline)) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) Return(b bool, err error) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) RunAndReturn(run func(pipeline *model.Pipeline) (bool, error)) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineFind provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	ret := _mock.Called(repoID, q)

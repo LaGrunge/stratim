@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -449,6 +450,24 @@ func TestPipelinesLeftUnstarted(t *testing.T) {
 	ids, err = store.PipelinesLeftUnstarted()
 	require.NoError(t, err)
 	assert.Equal(t, left, ids)
+}
+
+func TestPipelineErrorsUpdate(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+	createTestRepo(t, store)
+	for status, writes := range map[model.StatusValue]bool{model.StatusRunning: true, model.StatusPending: true, model.StatusKilled: false} {
+		p := &model.Pipeline{RepoID: 1, Status: status, Message: "is"}
+		require.NoError(t, store.CreatePipeline(p))
+		won, err := store.PipelineErrorsUpdate(&model.Pipeline{ID: p.ID, Message: "was", Errors: []*pipeline_errors.PipelineError{{Message: "broken"}}})
+		require.NoError(t, err)
+		assert.Equal(t, writes, won, status)
+		now, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, writes, len(now.Errors) == 1, status)
+		assert.Equal(t, status, now.Status)
+		assert.Equal(t, "is", now.Message)
+	}
 }
 
 // What a pipeline took over is written with its end, or before it while it
