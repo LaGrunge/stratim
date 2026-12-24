@@ -42,6 +42,7 @@ func TestStepTests(t *testing.T) {
 		return []*model.StepTests{{
 			PipelineID: 1, RepoID: 7, Framework: "mtr", Total: 500, Passed: 500 - failed,
 			Failed: failed, Durations: []byte(`{"main.a":10}`), Created: 100,
+			Repeats: model.TestCounts{Failed: failed, DurationMS: 7},
 		}}
 	}
 	var many []*model.TestResult
@@ -50,7 +51,7 @@ func TestStepTests(t *testing.T) {
 	}
 	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 11, 1, tests(450), many)))
 	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 12, 1, tests(0), []*model.TestResult{
-		{PipelineID: 1, RepoID: 7, Name: "unit.skip", Status: model.TestSkipped, Message: "not here"},
+		{PipelineID: 1, RepoID: 7, Name: "unit.skip", Status: model.TestSkipped, Message: "not here", Repeats: true},
 	})))
 	// not for a step that is not there
 	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 999, 1, tests(1), []*model.TestResult{{Name: "x", Status: model.TestFailed}})))
@@ -59,6 +60,7 @@ func TestStepTests(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, found, 1)
 	assert.Equal(t, 450, found[0].Failed)
+	assert.Equal(t, model.TestCounts{Failed: 450, DurationMS: 7}, found[0].Repeats)
 	assert.Nil(t, found[0].Durations, "the counts read without the durations")
 	none, err := store.StepTestsOfStep(999)
 	require.NoError(t, err)
@@ -77,6 +79,7 @@ func TestStepTests(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, skipped, 1)
 	assert.Equal(t, "not here", skipped[0].Message)
+	assert.True(t, skipped[0].Repeats)
 	limited, err := store.TestResultsFind([]int64{11}, nil, 5)
 	require.NoError(t, err)
 	assert.Len(t, limited, 5)
