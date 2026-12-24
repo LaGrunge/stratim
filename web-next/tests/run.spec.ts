@@ -14,7 +14,7 @@
 
 // A pipeline started by hand: what will start is told before, the start leads
 // to the new pipeline, and a run is repeated with one change in three presses.
-// cspell:ignore tsan ubsan
+// cspell:ignore requestfailed tsan ubsan
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
