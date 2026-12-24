@@ -14,7 +14,7 @@
 
 // What the pipeline page derives from a summary: status kinds, counts, the
 // groups that need attention and the rows of the navigator tree.
-import type { Cause, Pipeline, PipelineSummary, Step, Workflow } from '../api/types';
+import type { Cause, Pipeline, PipelineSummary, Step, Workflow, Waiting } from '../api/types';
 import { kindOf, TERMINAL, type Kind } from './kind';
 import { human, spanSeconds } from './words';
 
@@ -312,16 +312,46 @@ export function workflowKind(w: Workflow): Kind {
   return kindOf(w.status) === 'run' ? 'run' : 'pend';
 }
 
-/** None of the connected agents is able to do what the workflow needs. */
-export function noAgent(w: Pick<Workflow, 'waiting'>): boolean {
-  return w.waiting?.reason === 'no_capable_agent';
+/** Since when a pipeline may start: from its approval, if it had to wait for one. */
+export const queuedAt = (p: Pick<PipelineSummary, 'created_at' | 'approval' | 'status'>): string | undefined =>
+  (p.status !== 'blocked' && p.approval?.at) || p.created_at;
+
+const NO_AGENT = ['no_matching_agent', 'org_agents_only', 'agents_offline', 'no_capable_agent'];
+/** An agent that is brought up when one is needed may not be known yet so long after it is. */
+const COMING = ['no_matching_agent', 'agents_offline'];
+const COMES_WITHIN_MS = 3 * 60_000;
+
+/** No agent there is now will take the workflow, and none seems to be coming: it does not only wait for its turn. */
+export function noAgent(w: Pick<Workflow, 'waiting' | 'status'>, now: number): boolean {
+  const { reason = '', since } = w.waiting ?? {};
+  if (w.status !== 'pending' || !NO_AGENT.includes(reason)) return false;
+  return !COMING.includes(reason) || !since || now - Date.parse(since) >= COMES_WITHIN_MS;
 }
 
+/** Why the workflow does not start, but for others of the pipeline it depends on: that is as its files have it. */
+export const waitsWhy = (w?: Pick<Workflow, 'waiting' | 'status'>): Waiting | undefined =>
+  w?.status === 'pending' && w.waiting?.reason !== 'workflow' ? w.waiting : undefined;
+
+/** Whether a workflow waits for no other of the pipeline to end, whether it is told why or not. */
+export const mayStart = (p: Pick<PipelineSummary, 'status' | 'workflows'>): boolean =>
+  p.status !== 'blocked' &&
+  p.workflows.some(
+    (w) =>
+      w.status === 'pending' &&
+      !p.workflows.some(
+        (o) => w.waiting?.workflows?.includes(o.name) && (o.status === 'pending' || o.status === 'running'),
+      ),
+  );
+
+/** Nothing of the pipeline runs, also between two workflows or after one lost its agent, and one tells why it waits. */
+export const waitsAlone = (p: Pick<PipelineSummary, 'workflows'>): boolean =>
+  !p.workflows.some((w) => w.status === 'running') && p.workflows.some(waitsWhy);
+
 /** Where a workflow runs or ran, whether its agent is still stopping it, or why none takes it: '' when there is nothing to tell. */
-export function agentNote(w: Pick<Workflow, 'agent' | 'stopping' | 'waiting'>): string {
+export function agentNote(w: Pick<Workflow, 'agent' | 'stopping' | 'waiting' | 'status'>): string {
   const agent = w.agent && (w.agent.name || `#${w.agent.id}`);
   if (w.stopping) return agent ? `Canceled: agent ${agent} is stopping it` : 'Canceled: waiting for it to stop';
-  return agent ? `Agent ${agent}` : w.waiting ? `Waits: ${w.waiting.message}` : '';
+  return agent ? `Agent ${agent}` : w.waiting && w.status === 'pending' ? w.waiting.title : '';
 }
 
 /**

@@ -528,6 +528,11 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
+    .ppl .wf .wt {
+      order: 9;
+      flex: 1 0 100%;
+      padding-left: 26px;
+    }
     .ppl .wf .st {
       order: 9;
       flex: 1 0 100%;

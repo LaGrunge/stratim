@@ -46,9 +46,11 @@ func (s storage) AgentNames(ids ...int64) (map[int64]string, error) {
 	return names, nil
 }
 
-func (s storage) AgentsConnected(since int64) ([]*model.Agent, error) {
+func (s storage) AgentsOf(orgID int64) ([]*model.Agent, error) {
 	var agents []*model.Agent
-	err := s.engine.Cols("id", "org_id", "capabilities", "lacks", "platform", "backend", "custom_labels", "filters").Where("last_contact >= ? AND no_schedule = ?", since, false).Find(&agents)
+	err := s.engine.Cols(
+		"id", "name", "org_id", "capabilities", "lacks", "platform", "backend", "custom_labels", "filters", "capacity", "last_contact", "no_schedule", "created",
+	).In("org_id", orgID, model.IDNotSet).OrderBy("last_contact DESC, id").Find(&agents)
 	return agents, err
 }
 

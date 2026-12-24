@@ -32,7 +32,7 @@ import {
   type Action,
 } from '../../lib/model/actions';
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
-import { type Counts } from '../../lib/model/pipeline';
+import { type Counts, queuedAt } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
 import { clock, human, spanSeconds, statusWord } from '../../lib/model/words';
 import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
@@ -422,7 +422,7 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
       parts.push(`ETA ${hhmm(at)}, in ~${Math.max(1, Math.round(p.eta_s / 60))} min`);
     }
   } else if (p.created_at) {
-    parts.push((p.status === 'blocked' ? 'waiting for approval since ' : 'queued ') + ago(p.created_at, now));
+    parts.push((p.status === 'blocked' ? 'waiting for approval since ' : 'queued ') + ago(queuedAt(p), now));
   }
   return (
     <>

@@ -971,7 +971,24 @@ A file is always an attachment. The server sends it itself, ranges too, or answe
 
 Of a `pending` or `delivered` input `reason` tells what its output left out, as symbolic links.
 
-`waiting` of a pending workflow in the summary tells why it does not start, if that is more than its turn: `reason` is `no_capable_agent` if agents with its labels are connected and none of them is able to do what it needs, and `message` tells it for people. There may be more reasons later. The host name of an agent is not looked at.
+## Why a workflow waits
+
+`waiting` of a pending workflow in the summary of a pipeline tells why it does not start: `title` and `message` in words, `reason` for a program. It is as of the answer and changes without an event, as others end or an agent comes back: read the summary again to follow it. A workflow an agent is about to take has none.
+
+| Reason              | Meaning                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `no_matching_agent` | no agent has the labels it asks for, or its platform: `labels`                                                                |
+| `org_agents_only`   | only agents of the server have its labels, and its organization took none but its own                                         |
+| `agents_offline`    | the agents with its labels are silent or turned off                                                                           |
+| `no_capable_agent`  | none of the agents at work with its labels is able to do what it needs                                                        |
+| `agent_starting`    | none there takes it, but an agent was added in the last 15 minutes and did not connect yet                                    |
+| `host`              | it asks for a `hostname`: whether an agent is there is not known, as the server does not keep the host names                  |
+| `all_busy`          | the agents it may run on have no free place: `places_taken` of `places`, and `ahead` workflows of other pipelines come before |
+| `concurrency_limit` | as many run as its [concurrency limit](./20-workflow-syntax.md#concurrency) allows                                            |
+| `workflow`          | the `workflows` it depends on have to end first                                                                               |
+| `queue_paused`      | an admin of the server paused the queue                                                                                       |
+
+There may be more reasons later. `since` is when it began to wait for an agent, or for its limit. The names of the agents are told to who may see them in the settings; others are told how many there are. An organization that takes only its own agents is told as it was when the run was made: a new run, or a restart, goes by the setting of then.
 
 ## Untrusted text
 

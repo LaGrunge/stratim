@@ -79,6 +79,7 @@ func RenewRights(renewals *session.Renewals) gin.HandlerFunc {
 		c.Next()
 		for _, access := range accessesOf(c) {
 			renewals.Repos(c, access.Due()...)
+			renewals.Orgs(c, access.DueOrgs()...)
 		}
 	}
 }

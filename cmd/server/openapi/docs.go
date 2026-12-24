@@ -16043,13 +16043,53 @@ const docTemplate = `{
         "Waiting": {
             "type": "object",
             "properties": {
+                "ahead": {
+                    "description": "Ahead is how many workflows of other pipelines those agents get before it, of\nall_busy.",
+                    "type": "integer"
+                },
+                "labels": {
+                    "description": "Labels are those no agent has, as name=value, of no_matching_agent.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "message": {
-                    "description": "Message tells more, for people.",
                     "type": "string"
                 },
+                "org_agents_only": {
+                    "description": "OrgAgentsOnly: agents of the server could take it now, but its organization took\nnone but its own when the run was made. A new run goes by the setting of then.",
+                    "type": "boolean"
+                },
+                "places": {
+                    "description": "Places are how many workflows the agents it may run on take at once, and\nPlacesTaken how many of them are taken, of all_busy.",
+                    "type": "integer"
+                },
+                "places_taken": {
+                    "type": "integer"
+                },
                 "reason": {
-                    "description": "Reason is no_capable_agent: none of the agents connected is able to do what\nit needs. There may be more reasons later.",
+                    "description": "Reason is no_matching_agent, org_agents_only, agents_offline, no_capable_agent,\nagent_starting, host, all_busy, concurrency_limit, workflow or queue_paused. There\nmay be more later.",
                     "type": "string"
+                },
+                "settings_of": {
+                    "description": "SettingsOf is where the principal may change the agents, or the queue: org or\nserver; left out for who may not.",
+                    "type": "string"
+                },
+                "since": {
+                    "description": "Since is when it began to wait for an agent, or for the limit.",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title tells it in a sentence, Message tells more, for people.",
+                    "type": "string"
+                },
+                "workflows": {
+                    "description": "Workflows are those that have to end first, of workflow.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -16289,7 +16329,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting": {
-                    "description": "Waiting tells why it does not start, if that is more than its turn.",
+                    "description": "Waiting tells why it does not start.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/Waiting"

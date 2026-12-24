@@ -282,10 +282,11 @@ func TestInputsWithoutAnAgent(t *testing.T) {
 				waiting = w.Waiting
 			}
 		}
-		return waiting != nil
+		// the workflow of build ends a little after its step
+		return waiting != nil && waiting.Reason != view.WaitingWorkflow
 	}, 20*time.Second, 100*time.Millisecond)
 	assert.Equal(t, view.WaitingNoCapableAgent, waiting.Reason)
-	assert.Contains(t, waiting.Message, "no agent with inputs")
+	assert.Contains(t, waiting.Title, "what it needs: inputs")
 	assert.Contains(t, waiting.Message, setup.WhyNoInputs, "what the agent itself tells")
 
 	setup.StartAgent(t, env.GRPCAddr, setup.WithHostname("able"))

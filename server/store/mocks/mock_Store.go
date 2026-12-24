@@ -576,46 +576,46 @@ func (_c *MockStore_AgentUpdate_Call) RunAndReturn(run func(agent *model.Agent) 
 	return _c
 }
 
-// AgentsConnected provides a mock function for the type MockStore
-func (_mock *MockStore) AgentsConnected(since int64) ([]*model.Agent, error) {
-	ret := _mock.Called(since)
+// AgentsOf provides a mock function for the type MockStore
+func (_mock *MockStore) AgentsOf(orgID int64) ([]*model.Agent, error) {
+	ret := _mock.Called(orgID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for AgentsConnected")
+		panic("no return value specified for AgentsOf")
 	}
 
 	var r0 []*model.Agent
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.Agent, error)); ok {
-		return returnFunc(since)
+		return returnFunc(orgID)
 	}
 	if returnFunc, ok := ret.Get(0).(func(int64) []*model.Agent); ok {
-		r0 = returnFunc(since)
+		r0 = returnFunc(orgID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Agent)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
-		r1 = returnFunc(since)
+		r1 = returnFunc(orgID)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockStore_AgentsConnected_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AgentsConnected'
-type MockStore_AgentsConnected_Call struct {
+// MockStore_AgentsOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AgentsOf'
+type MockStore_AgentsOf_Call struct {
 	*mock.Call
 }
 
-// AgentsConnected is a helper method to define mock.On call
-//   - since int64
-func (_e *MockStore_Expecter) AgentsConnected(since any) *MockStore_AgentsConnected_Call {
-	return &MockStore_AgentsConnected_Call{Call: _e.mock.On("AgentsConnected", since)}
+// AgentsOf is a helper method to define mock.On call
+//   - orgID int64
+func (_e *MockStore_Expecter) AgentsOf(orgID any) *MockStore_AgentsOf_Call {
+	return &MockStore_AgentsOf_Call{Call: _e.mock.On("AgentsOf", orgID)}
 }
 
-func (_c *MockStore_AgentsConnected_Call) Run(run func(since int64)) *MockStore_AgentsConnected_Call {
+func (_c *MockStore_AgentsOf_Call) Run(run func(orgID int64)) *MockStore_AgentsOf_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -628,12 +628,12 @@ func (_c *MockStore_AgentsConnected_Call) Run(run func(since int64)) *MockStore_
 	return _c
 }
 
-func (_c *MockStore_AgentsConnected_Call) Return(agents []*model.Agent, err error) *MockStore_AgentsConnected_Call {
+func (_c *MockStore_AgentsOf_Call) Return(agents []*model.Agent, err error) *MockStore_AgentsOf_Call {
 	_c.Call.Return(agents, err)
 	return _c
 }
 
-func (_c *MockStore_AgentsConnected_Call) RunAndReturn(run func(since int64) ([]*model.Agent, error)) *MockStore_AgentsConnected_Call {
+func (_c *MockStore_AgentsOf_Call) RunAndReturn(run func(orgID int64) ([]*model.Agent, error)) *MockStore_AgentsOf_Call {
 	_c.Call.Return(run)
 	return _c
 }

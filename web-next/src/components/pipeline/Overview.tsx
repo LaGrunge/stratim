@@ -26,6 +26,8 @@ import {
   workflowKind,
   type AttentionGroup,
   noAgent,
+  waitsAlone,
+  waitsWhy,
 } from '../../lib/model/pipeline';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
@@ -41,6 +43,7 @@ import { RunDetails, Runs } from './RunDetails';
 import './Overview.css';
 
 const WhyItWaits = lazy(() => import('./WhyItWaits'));
+const WaitsForAgent = lazy(() => import('./WaitsForAgent'));
 
 export function Overview({
   p,
@@ -72,6 +75,7 @@ export function Overview({
   const rest = groups.filter((g) => g !== first);
   const { runs, loaded, scope } = useRuns(p);
   const passed = first ? lastPassed(runs, p) : undefined;
+  const alone = waitsAlone(p);
   // a pipeline that did not run has none: no empty card
   const workflows = p.workflows.length > 0 && (
     <section className="sec wf">
@@ -86,6 +90,8 @@ export function Overview({
             w={w}
             onOpen={onOpen}
             now={w.status === 'running' ? now : 0}
+            none={noAgent(w, now)}
+            why={alone ? undefined : waitsWhy(w)?.title}
             sel={w.id === highlight}
           />
         ))}
@@ -107,6 +113,11 @@ export function Overview({
         {p.status === 'blocked' && (
           <Suspense fallback={null}>
             <WhyItWaits key={p.id} p={p} deciding={deciding} />
+          </Suspense>
+        )}
+        {alone && (
+          <Suspense fallback={null}>
+            <WaitsForAgent p={p} now={now} />
           </Suspense>
         )}
         {showWarnings && !errors && <PipelineErrors p={p} warningsOnly />}
@@ -252,11 +263,16 @@ const WorkflowRow = memo(function WorkflowRow({
   w,
   onOpen,
   now,
+  none,
+  why,
   sel,
 }: {
   w: Workflow;
   onOpen: (s: Step) => void;
   now: number;
+  none: boolean;
+  /** why it waits, when no card tells it */
+  why?: string;
   sel: boolean;
 }) {
   const kind = workflowKind(w);
@@ -281,10 +297,11 @@ const WorkflowRow = memo(function WorkflowRow({
         {w.variant && <span className="var"> {w.variant}</span>}
       </span>
       {w.stopping && <span className="tag">stopping</span>}
-      {noAgent(w) && <span className="tag">no agent</span>}
+      {none && !why && <span className="tag">no agent</span>}
       {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}
+      {why && <span className={none ? 'wt none' : 'wt'}>{why}</span>}
       <span className="st" aria-hidden="true">
-        {w.steps.map((s) => {
+        {(why ? [] : w.steps).map((s) => {
           const k = stepKind(s);
           const secs =
             s.duration_s ?? (k === 'run' && s.started_at ? spanSeconds(s.started_at, undefined, now) : undefined);

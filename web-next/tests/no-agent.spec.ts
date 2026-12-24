@@ -22,11 +22,17 @@ for (const width of [360, 390]) {
     await page.route(/\/api\/v2\/pipelines\/\d+$/, async (route) => {
       const response = await route.fetch();
       const json = await response.json();
+      // nothing runs: the card has the reason, the row the tag
+      for (const w of json.workflows) w.status = w.status === 'running' ? 'success' : w.status;
       const names = ['amd64', 'a-rather-long-name-of-a-workflow', 'arm64'];
       names.forEach((name, i) => {
         const { id, steps } = json.workflows[i];
         for (const s of steps) Object.assign(s, { status: 'pending', started_at: undefined, duration_s: undefined });
-        const waiting = { reason: 'no_capable_agent', message: 'no agent with inputs' };
+        const waiting = {
+          reason: 'no_capable_agent',
+          title: 'No agent is able to do what it needs: inputs.',
+          message: 'Its disk is full.',
+        };
         json.workflows[i] = { id, name, steps, status: 'pending', variant: 'debian-12 amd64 asan', waiting };
       });
       await route.fulfill({ response, json });

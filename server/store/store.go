@@ -319,9 +319,9 @@ type Store interface {
 	// AgentSeen writes when the agent was last there and last at work, and nothing else
 	// of it: what it is able to may change meanwhile.
 	AgentSeen(*model.Agent) error
-	// AgentsConnected are the agents, with what tells which workflows they may
-	// get, that were there since then and take workflows.
-	AgentsConnected(since int64) ([]*model.Agent, error)
+	// AgentsOf are the agents of the organization and of the server, with what
+	// tells which workflows they may get, and whether they are at work.
+	AgentsOf(orgID int64) ([]*model.Agent, error)
 	AgentDelete(*model.Agent) error
 	AgentListForOrg(orgID int64, opt *model.ListOptionsWithAll) ([]*model.Agent, error)
 

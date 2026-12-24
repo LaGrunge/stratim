@@ -116,6 +116,34 @@ func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 	return found
 }
 
+// Waits is told as of the last tick of the queue, but whether it is paused.
+func (q *fifo) Waits(pipelineID int64) *Waits {
+	q.Lock()
+	defer q.Unlock()
+	found := &Waits{Paused: q.paused, Running: make(map[int64]int)}
+	has := false
+	for element := q.pending.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		w, ok := q.waits[task.ID]
+		own := task.PipelineID == pipelineID
+		// one to skip needs no agent
+		if !ok || !task.ShouldRun() || w.reason == sli.ReasonConcurrency && !own {
+			continue
+		}
+		has = has || own
+		told := *task
+		told.DepStatus = nil // changes as the others end
+		found.Tasks = append(found.Tasks, WaitingTask{Task: &told, Limited: w.reason == sli.ReasonConcurrency, Since: w.since})
+	}
+	if !has {
+		return nil
+	}
+	for _, e := range q.running {
+		found.Running[e.item.AgentID]++
+	}
+	return found
+}
+
 // handedOut observes how long the task waited, for each reason it had,
 // and forgets it.
 // Expects the queue to be locked by the caller.

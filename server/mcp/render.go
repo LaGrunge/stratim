@@ -96,11 +96,14 @@ func cleanLine(s string) string {
 
 // oneLine is text of a user, such as a branch, on one line and at most
 // MaxNameRunes long.
-func oneLine(s string) string {
+func oneLine(s string) string { return oneLineTo(s, MaxNameRunes) }
+
+// oneLineTo is oneLine of at most so many characters.
+func oneLineTo(s string, most int) string {
 	s = cleanLine(s)
-	if utf8.RuneCountInString(s) > MaxNameRunes {
+	if utf8.RuneCountInString(s) > most {
 		r := []rune(s)
-		return string(r[:MaxNameRunes]) + "…"
+		return string(r[:most]) + "…"
 	}
 	return s
 }

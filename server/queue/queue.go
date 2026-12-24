@@ -213,6 +213,10 @@ type Queue interface {
 	// nothing else then. The rest are left out.
 	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
 
+	// Waits tells what the queued tasks of a pipeline wait for, and what
+	// stands before them; nil if it has none.
+	Waits(pipelineID int64) *Waits
+
 	// Pause stops the queue from handing out new work items in Poll
 	Pause()
 
@@ -221,6 +225,27 @@ type Queue interface {
 
 	// KickAgentWorkers kicks all workers for a given agent.
 	KickAgentWorkers(agentID int64)
+}
+
+// Waits is what the queued tasks of a pipeline wait for, as of now.
+type Waits struct {
+	// Paused: no task is given out.
+	Paused bool
+	// Tasks are its tasks, and those of others that wait for an agent, in the
+	// order they are given out; without those its others are to end before.
+	Tasks []WaitingTask
+	// Running is how many tasks each agent runs, by its id.
+	Running map[int64]int
+}
+
+// WaitingTask is a queued task.
+type WaitingTask struct {
+	// Task is a copy, without its DepStatus.
+	Task *model.Task
+	// Limited: it waits for a place among those of its concurrency limit.
+	Limited bool
+	// Since is when it began to wait for that.
+	Since time.Time
 }
 
 // Config holds the configuration for the queue.

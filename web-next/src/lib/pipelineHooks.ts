@@ -19,10 +19,29 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { q } from './api/client';
 import type { Pipeline, PipelineSummary } from './api/types';
 import { useAfterPaint } from './hooks';
+import { mayStart } from './model/pipeline';
 import { outputsOf, outputsPoll, type PipelineOutputs } from './model/outputs';
 
 /** Runs of the pull request (or branch) the right column lists. */
 const RUNS = 8;
+
+/** How often a restart is read again while a workflow it took over runs. */
+const TAKEN_OVER_MS = 10_000;
+
+/** How often a pipeline is read again while a workflow could start: why it does not changes without an event. */
+const WAITS_MS = 15_000;
+
+/** The pipeline of the page, read again by itself for what no event of it tells. */
+export function usePipeline(id: number): PipelineSummary | undefined {
+  return useQuery({
+    ...q.pipeline(id),
+    refetchInterval: ({ state: { data: p } }) => {
+      // the events of a workflow it took over are of the pipeline that runs it
+      if (p?.reused?.some((r) => r.status === 'running' || r.status === 'pending')) return TAKEN_OVER_MS;
+      return p && mayStart(p) && WAITS_MS;
+    },
+  }).data;
+}
 
 /** A clock that ticks only while something runs. */
 export function useNow(running: boolean): number {

@@ -240,7 +240,7 @@ type WorkflowView struct {
 	StartedAt  string `json:"started_at,omitempty"`
 	FinishedAt string `json:"finished_at,omitempty"`
 	Error      string `json:"error,omitempty"`
-	// Waiting tells why it does not start, if that is more than its turn.
+	// Waiting tells why it does not start.
 	Waiting *Waiting `json:"waiting,omitempty"`
 	// Agent is the agent that runs it or ran it, once one took it.
 	Agent *AgentView `json:"agent,omitempty"`
@@ -408,19 +408,6 @@ func creditedOf(st interface {
 	return steps
 }
 
-// WaitingNoCapableAgent is the reason of a Waiting: none of the agents connected is
-// able to do what the workflow needs.
-const WaitingNoCapableAgent = "no_capable_agent"
-
-// Waiting is why a workflow does not start.
-type Waiting struct {
-	// Reason is no_capable_agent: none of the agents connected is able to do what
-	// it needs. There may be more reasons later.
-	Reason string `json:"reason"`
-	// Message tells more, for people.
-	Message string `json:"message"`
-} //	@name	Waiting
-
 // ReusedView is a workflow a restart of the failed workflows did not run
 // again but took over from the pipeline it ran in, or still runs in.
 type ReusedView struct {
@@ -578,7 +565,7 @@ type pipelineInputs struct {
 	agents map[int64]string
 	// variables: the user is to be told the values of its variables.
 	variables bool
-	// waiting tells why no agent takes a workflow, by id: see waitingOf.
+	// waiting tells why a workflow does not start, by id: see waitingOf.
 	waiting map[int64]*Waiting
 	// restarts is how its workflows that did not pass stand, by its id: see
 	// restartsOf.

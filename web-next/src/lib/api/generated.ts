@@ -1599,8 +1599,17 @@ export interface WaiterView {
 }
 
 export interface Waiting {
+  ahead?: number;
+  labels?: string[];
   message?: string;
+  org_agents_only?: boolean;
+  places?: number;
+  places_taken?: number;
   reason?: string;
+  settings_of?: string;
+  since?: string;
+  title?: string;
+  workflows?: string[];
 }
 
 export interface Whoami {

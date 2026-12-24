@@ -61,6 +61,7 @@ type Access struct {
 	perms   map[int64]*model.Perm
 	checked time.Time
 	due     []int64
+	dueOrgs []*model.Org
 }
 
 type accessEntry struct {
@@ -248,6 +249,10 @@ func (a *Access) toActBy(repo *model.Repo) (*model.Perm, perm.State) {
 // Due are the repos whose rights the answer needed, and the forge is to be asked
 // for again.
 func (a *Access) Due() []int64 { return a.due }
+
+// DueOrgs are the organizations of which the answer needed the rights, and the forge is
+// to be asked for again.
+func (a *Access) DueOrgs() []*model.Org { return a.dueOrgs }
 
 // effective is what the principal may do on the repo, but read it, by what of the
 // permission stored counts, nil for none. A bot token administers nothing, and

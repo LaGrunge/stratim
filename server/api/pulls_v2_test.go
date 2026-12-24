@@ -35,6 +35,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -836,6 +837,8 @@ func TestHeadsV2Waiting(t *testing.T) {
 
 // agentWaits are the pipelines that wait for an agent, as the queue tells them.
 type agentWaits map[int64]time.Time
+
+func (agentWaits) Waits(int64) *queue.Waits { return nil }
 
 func (w agentWaits) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 	found := make(map[int64]time.Time)

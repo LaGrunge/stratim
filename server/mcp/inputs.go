@@ -25,10 +25,8 @@ import (
 // maxInputs are the most inputs an answer tells.
 const maxInputs = 6
 
-// inputLines tell why a workflow waits that no agent is able to take, and what
-// the steps have as input:
+// inputLines tell what the steps have as input:
 //
-//	waiting: mtr: no agent with inputs: ...
 //	inputs of mtr/test: packages sha256:c41d5e6f7a8b from #27 pkg/build
 //	inputs of mtr/test: packages of pkg/build failed: its files expired on ...
 //	inputs of mtr/test: packages of pkg/build: the step waits for its files, ...
@@ -39,9 +37,6 @@ func inputLines(sum *view.PipelineSummary) []string {
 	steps := make(map[int64]string)
 	for i := range sum.Workflows {
 		w := &sum.Workflows[i]
-		if w.Waiting != nil && len(lines) < maxAgentWorkflows {
-			lines = append(lines, fmt.Sprintf("waiting: %s: %s", nameOf(w.Name, w.Variant), w.Waiting.Message))
-		}
 		for _, s := range w.Steps {
 			steps[s.ID] = oneLine(w.Name) + "/" + oneLine(s.Name)
 		}
