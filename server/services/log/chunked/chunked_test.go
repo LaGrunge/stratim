@@ -134,7 +134,11 @@ func (e *env) seal() *model.LogObject {
 	_, err = e.blobs.Put(ctx, object.Key, &b, sum.Size, blob.PutOptions{})
 	require.NoError(e.t, err)
 	object.Size, object.RawSize, object.LineCount, object.LastLine, object.Catalog = sum.Size, sum.Text, sum.Lines, sum.LastLine, sum.Catalog
-	sealed, err := e.db.LogObjectSeal(ctx, object)
+	from := int64(0)
+	if before, err := e.db.LogObjectFind(ctx, e.step.ID, e.step.Attempt, false); err == nil && before != nil {
+		from = before.ID
+	}
+	sealed, err := e.db.LogObjectSeal(ctx, object, from)
 	require.NoError(e.t, err)
 	require.True(e.t, sealed)
 	return object
