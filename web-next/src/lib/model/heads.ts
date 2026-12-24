@@ -14,7 +14,7 @@
 
 // The default branches and the crons (Main and the strips on Actions): what
 // each says in a word.
-import type { HeadMissed, HeadView, RunCell } from '../api/types';
+import type { HeadMissed, HeadView, MissedCode, RunCell } from '../api/types';
 import { shortAgo } from '../time';
 import { kindOf } from './kind';
 
@@ -63,7 +63,7 @@ export function streak(runs: readonly RunCell[]): number {
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 /** Why a run did not start, short; the server's words tell what to do about it. */
-const MISSED: Record<string, string> = {
+const MISSED: Record<MissedCode, string> = {
   forge: 'the forge did not answer',
   token: 'the forge refused the token',
   branch: 'the forge has no such branch',
@@ -85,7 +85,7 @@ function missedWord(m: HeadMissed, now: number): HeadWord {
   const then = m.retry_at ? `next try at ${clockTime(m.retry_at)}` : m.code === 'late' ? '' : 'not tried again';
   return {
     text: 'Did not start ' + at(m.at, now),
-    sub: [MISSED[m.code] ?? m.text, then].filter(Boolean).join(' · '),
+    sub: [MISSED[m.code], then].filter(Boolean).join(' · '),
     tone: 'fail',
   };
 }

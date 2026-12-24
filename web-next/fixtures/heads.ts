@@ -102,10 +102,10 @@ function head(
     red_since: red ? ref(redSince) : null,
     last_green: red ? ref(lastGreen) : null,
     runs: last.map(runCell),
-    failed_steps: red && finished ? (view(finished).failed_steps ?? []).slice(0, 20) : undefined,
-    failed_steps_total: red && finished ? (view(finished).failed_steps ?? []).length : undefined,
-    break: red ? breakOf(done, base.kind, lastGreen, redSince!) : undefined,
-    commit: newest && { sha: newest.commit!, url: newest.commit_url, author: newest.author, title: newest.title },
+    failed_steps: red && finished ? (view(finished).failed_steps ?? []).slice(0, 20) : [],
+    failed_steps_total: red && finished ? (view(finished).failed_steps ?? []).length : 0,
+    break: red ? breakOf(done, base.kind, lastGreen, redSince!) : null,
+    commit: newest ? { sha: newest.commit!, url: newest.commit_url, author: newest.author, title: newest.title } : null,
   };
 }
 
@@ -160,7 +160,7 @@ export function headList(
 
 /** GET /api/v2/repos/state, of the heads and the pull requests of the fixture. */
 export function repoStates(heads: HeadView[], pulls: PullView[]): { items: RepoState[] } {
-  const items = [...new Set(heads.map((h) => h.repo))].map((repo) => {
+  const items = [...new Set(heads.map((h) => h.repo))].map((repo): RepoState => {
     const of = heads.filter((h) => h.repo === repo && !h.disabled);
     const branch = of.find((h) => h.kind === 'branch');
     const main = branch?.red_since ? 'red' : (branch?.runs.length ?? 0) > 0 ? 'green' : 'none';
@@ -271,9 +271,9 @@ function inMode(items: HeadView[], mode: HeadsMode, now: number): HeadView[] {
       state: 'green',
       red_since: null,
       last_green: null,
-      break: undefined,
-      failed_steps: undefined,
-      failed_steps_total: undefined,
+      break: null,
+      failed_steps: [],
+      failed_steps_total: 0,
       runs: branch
         ? cells('ggggrggggggrgggggggggggggggggg', col ? 4522 : 184, col ? 41 * 60_000 : 2 * HOUR, HOUR, now)
         : cells(col ? 'gggrgggggggggggggggggrgggggg' : 'grgggggrggg', col ? 4516 : 175, 9 * HOUR, 24 * HOUR, now),
@@ -367,9 +367,9 @@ function inMode(items: HeadView[], mode: HeadsMode, now: number): HeadView[] {
     next_at: undefined,
     red_since: null,
     last_green: null,
-    break: undefined,
+    break: null,
     missed: undefined,
-    failed_steps: undefined,
+    failed_steps: [],
     runs: cells('ggrrg', 4388, 12 * 24 * HOUR, 7 * 24 * HOUR, now),
     commit: commit(4388, '', 'Bump the pin of the storage library (#3281)'),
   };

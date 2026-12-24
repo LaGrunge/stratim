@@ -60,7 +60,7 @@ export function Incident({
   onToggle: () => void;
 }) {
   const b = h.break!;
-  const first = h.failed_steps?.[0];
+  const first = h.failed_steps[0];
   // the failed steps are of the newest red run
   const red = h.runs.findLast((r) => kindOf(r.status) === 'fail')?.number ?? b.red_since.number;
   return (
@@ -123,10 +123,10 @@ export function Incident({
 
 function Details({ h, id, now, red }: { h: HeadView; id: string; now: number; red: number }) {
   const b = h.break!;
-  const all = h.failed_steps ?? [];
+  const all = h.failed_steps;
   const steps = useFirst(all, FIRST_STEPS);
   const suspects = useFirst(b.suspects, FIRST_SUSPECTS);
-  const total = h.failed_steps_total ?? all.length;
+  const total = h.failed_steps_total;
   const workflows = new Set(all.map((s) => s.workflow)).size;
   return (
     <div className="det" id={id} role="group" aria-label={`Details of ${h.name}`}>

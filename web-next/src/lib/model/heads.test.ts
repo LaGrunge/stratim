@@ -28,7 +28,7 @@ const run = (number: number, status: string, duration_s?: number): RunCell => ({
   duration_s,
 });
 
-function head(state: string, runs: RunCell[], extra: Partial<HeadView> = {}): HeadView {
+function head(state: HeadView['state'], runs: RunCell[], extra: Partial<HeadView> = {}): HeadView {
   return {
     repo: 'o/r',
     repo_id: 1,
@@ -38,6 +38,10 @@ function head(state: string, runs: RunCell[], extra: Partial<HeadView> = {}): He
     state,
     red_since: null,
     last_green: null,
+    break: null,
+    commit: null,
+    failed_steps: [],
+    failed_steps_total: 0,
     runs,
     ...extra,
   };
@@ -147,7 +151,6 @@ describe('streak and headWord', () => {
     expect(missed({}).sub).toBe('the forge did not answer · not tried again');
     expect(missed({ retry_at: ago(-9) }).sub).toMatch(/· next try at \d\d:\d\d$/);
     expect(missed({ code: 'late' }).sub).toBe('the server has not tried yet');
-    expect(missed({ code: 'of a newer server' }).sub).toBe('the forge did not answer as it should · not tried again');
   });
 
   it('a cron that is off is off, whatever its last runs were', () => {

@@ -474,8 +474,8 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 	return out, upTo, nil
 }
 
-// asDisabled takes from the row of a cron that is off what tells of now: whoever
-// does not know of Disabled is not to take it for red, green or running.
+// asDisabled takes from the row of a cron that is off what tells of now: it is
+// neither red, green nor running.
 func (v *HeadView) asDisabled() {
 	v.State, v.WaitingSince, v.RedSince, v.LastGreen = HeadNone, "", nil, nil
 	v.FailedSteps, v.FailedStepsTotal = []StepView{}, 0

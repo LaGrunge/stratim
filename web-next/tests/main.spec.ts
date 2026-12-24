@@ -16,6 +16,7 @@
 // tells, what opens under one that is broken, and that nothing read moves away.
 import { test, expect, type Page } from '@playwright/test';
 import type { HeadList } from '../src/lib/api/types';
+import { contrast } from './contrast.ts';
 import { clashes } from './text';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
@@ -289,4 +290,24 @@ for (const width of [1920, 1600, 1280, 1181, 1000, 999, 768, 700, 390, 360, 320]
         expect(await clashes(page.locator('.mn .hr')), mode).toEqual([]);
       }
     });
+  });
+
+for (const theme of ['graphite', 'espresso', 'porcelain', 'linen'])
+  test(`the text is read in ${theme}`, async ({ page }) => {
+    test.slow();
+    await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
+    const TEXT =
+      '.mn :is(.nm b, .s, .st > *, .st small, .nw, .nw small, .sha, .by, .cm .t, .who, .facts, .why, .why b, .path, h3, h3 .c, .tt, .n, .lnk, .hint, .mn-hd p)';
+    for (const width of [1600, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const mode of ['both', 'missed', 'waits', 'held']) {
+        await open(page, mode);
+        for (const b of await page.locator('.xp[aria-expanded="false"]').all()) await b.click();
+        for (const el of await page.locator(TEXT).all())
+          if (await el.isVisible())
+            expect
+              .soft(await contrast(el), `${mode} ${await el.evaluate((e) => e.className + ': ' + e.textContent)}`)
+              .toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
