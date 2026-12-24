@@ -1,0 +1,305 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The crons of a repository: the broken first, with why and since when; run
+// now, turned off and on, deleted. Those of files and those made by hand are
+// told apart. They are made and edited in the old UI until the form is here.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRouteApi, Link } from '@tanstack/react-router';
+import { HttpError, keys, q } from '../../lib/api/client';
+import { cronsFormUrl } from '../../lib/api/cronActions';
+import { cronsKey, cronsQuery } from '../../lib/api/crons';
+import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
+import { useLayout, useStyled } from '../../lib/layout';
+import { runLink } from '../../lib/links';
+import { useLive } from '../../lib/live/useLive';
+import { cronRow, cronsApart, hold, inPlace, isOf, matches } from '../../lib/model/crons';
+import { SHOWS, type CronsSearch, type Show } from '../../lib/model/cronsSearch';
+import { repoTag } from '../../lib/model/kind';
+import { mark, markPainted } from '../../lib/perf';
+import { reasonOf } from '../../lib/reason';
+import { useKeep } from '../../lib/routeData';
+import { Find, useUrlText } from '../filters/Find';
+import { NotFound } from '../notfound/NotFound';
+import { Segments } from '../Segments';
+import { Sign } from '../Sign';
+import { Unread } from '../Unread';
+import { CronItem } from './CronItem';
+import narrow from './CronsPhone.css?url';
+import './CronsPage.css';
+
+const route = getRouteApi('/r/$owner/$repo/settings/crons');
+
+/** Counts up each time the reader comes back to the tab: what they have not seen may move. */
+function useReturns(): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && setN((n) => n + 1);
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
+  return n;
+}
+
+export function CronsPage() {
+  const { owner, repo: name } = route.useParams();
+  const repo = `${owner}/${name}`;
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const qc = useQueryClient();
+  const headsQ = useQuery(q.heads([repo]));
+  useKeep(q.heads([repo]).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  useRereadOnReturn(headsQ);
+  const repoId = headsQ.data?.items[0]?.repo_id;
+  const cronsQ = useQuery({ ...cronsQuery(repoId ?? 0), enabled: repoId !== undefined });
+  const styled = useStyled(narrow);
+  const phone = useLayout() === 'phone';
+  const now = useClock(30_000);
+
+  const live = useLive();
+  const eventId = headsQ.data?.event_id;
+  useEffect(() => {
+    if (eventId !== undefined) live.start(eventId);
+  }, [live, eventId]);
+
+  // null: the reader may not push; undefined: not known yet, or it could not be read
+  const crons = cronsQ.data;
+  const main = headsQ.data?.items.find((h) => h.kind === 'branch')?.name;
+  const heads = useMemo(() => headsQ.data?.items.filter((h) => h.kind === 'cron'), [headsQ.data]);
+  const rows = useMemo(() => {
+    const by = new Map(crons?.map((c) => [c.name, c]));
+    return heads?.map((h) => cronRow(h, by.get(h.name), now, main));
+  }, [heads, crons, now, main]);
+
+  // changed elsewhere, as by a push of its file: no event tells of it, so both are read again, once for each change
+  const differs = crons && heads && cronsApart(heads, crons);
+  useEffect(() => {
+    if (!differs || repoId === undefined) return;
+    void qc.invalidateQueries({ queryKey: keys.heads([repo]) });
+    void qc.invalidateQueries({ queryKey: cronsKey(repoId) });
+  }, [differs, repo, repoId, qc]);
+
+  const show: Show = search.show ?? 'all';
+  const returns = useReturns();
+  // the rows of the last visit are laid out anew once they are read
+  const [old] = useState(headsQ.isStale);
+  const fresh = !old || headsQ.isFetchedAfterMount;
+  const ready = rows !== undefined && (repoId === undefined || !cronsQ.isPending);
+  const latest = useRef(rows);
+  latest.current = rows;
+  // laid out anew in another view and when the reader comes back; an update leaves the rows where they are
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const held = useMemo(() => (ready ? hold(latest.current ?? []) : undefined), [repo, show, returns, ready, fresh]);
+
+  const { text, setText, wrote } = useUrlText(search.q);
+  const typed = text.trim() || undefined;
+  const shown = useMemo(
+    () => (held && rows ? inPlace(rows, held).filter((r) => isOf(show, r, held) && matches(r, typed)) : []),
+    [rows, held, show, typed],
+  );
+  const go = useCallback(
+    (next: CronsSearch, replace = false) => {
+      wrote(next.q);
+      void navigate({ search: next, replace });
+    },
+    [navigate, wrote],
+  );
+  const onText = (t: string) => {
+    setText(t);
+    go({ show: search.show, q: t.trim() || undefined }, true);
+  };
+
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const names = useMemo(() => shown.map((r) => r.name), [shown]);
+  const { at, select, shortcuts } = useListCursor(names, [repo, show, typed].join('\n'), (i) =>
+    list.current?.children[i]?.scrollIntoView({ block: 'nearest' }),
+  );
+  useShortcuts({
+    ...shortcuts,
+    f: () => input.current?.select(),
+    Enter: () => {
+      const newest = shown[at]?.h.runs.at(-1);
+      if (newest) void navigate(runLink(repo, newest.number));
+    },
+  });
+
+  const hasRows = !!held && styled;
+  useEffect(() => {
+    if (!hasRows) return;
+    mark('crons:commit');
+    markPainted('crons:content');
+  }, [hasRows]);
+  // the one a link leads to: once, when it is first there
+  const led = useRef<string>(undefined);
+  const to = search.cron;
+  useEffect(() => {
+    if (!hasRows || !to || led.current === to) return;
+    led.current = to;
+    const i = names.indexOf(to);
+    if (i < 0) return;
+    select(to);
+    list.current?.children[i]?.scrollIntoView({ block: 'center' });
+  }, [hasRows, to, names, select]);
+
+  /** Told to who does not see the row change. */
+  const [said, setSaid] = useState('');
+  const changed = useCallback(
+    async (what: string) => {
+      setSaid(what);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.allHeads }),
+        repoId !== undefined && qc.invalidateQueries({ queryKey: cronsKey(repoId) }),
+      ]);
+    },
+    [qc, repoId],
+  );
+  const gone = useCallback(() => list.current?.focus(), []);
+
+  const mayPush = !!crons;
+  const form = mayPush && repoId !== undefined ? cronsFormUrl(repoId) : undefined;
+  const count = (s: Show) => rows?.filter((r) => isOf(s, r)).length ?? 0;
+  const word: Record<Show, string> = {
+    all: 'All',
+    files: phone ? 'Files' : 'From files',
+    here: 'Made here',
+    broken: 'Broken',
+  };
+  const newCron = form && (
+    <a className="btn pri" href={form} data-testid="new-cron">
+      New cron
+    </a>
+  );
+
+  // one that is not there, and one the reader may not see, are told alike
+  if (headsQ.error instanceof HttpError && headsQ.error.status === 404) return <NotFound />;
+  return (
+    <div className="crons ph-full">
+      <div className="crumbs">
+        <Sign icon="cron" small />
+        <span className={'tag' + (repoTag(repo) === 'col' ? '' : ' n')}>{repoTag(repo)}</span>
+        <Link to="/pipelines" search={{ repo: [repo] }}>
+          {phone ? name : repo}
+        </Link>
+        <span>/</span>
+        <span>Settings</span>
+      </div>
+      <div className="cr-h">
+        <div>
+          <h1>Crons</h1>
+          <p>
+            Pipelines that start by the clock.
+            {rows?.length !== 0 &&
+              ' The broken come first, then those that run, then by the next start. A time is in UTC unless a zone stands by it.'}
+            {crons === null && ' To run or change them you need push access.'}
+          </p>
+        </div>
+        {!!rows?.length && newCron}
+      </div>
+      <p className="vh" role="status">
+        {said}
+      </p>
+      {headsQ.isError && !headsQ.data ? (
+        <Unread title="The crons could not be read." error={headsQ.error} onRetry={() => void headsQ.refetch()} />
+      ) : !hasRows || !rows ? (
+        <Skeleton />
+      ) : !rows.length ? (
+        <div className="card cr-n" data-testid="no-crons">
+          <p>
+            <b>No crons yet.</b> A night run finds what a pull request has no time for.{' '}
+            {mayPush ? 'Make one here, or write it' : 'Write one'} into a workflow under{' '}
+            <span className="mono">crons</span>: it then shows up here by itself.
+          </p>
+          {newCron}
+        </div>
+      ) : (
+        <div className="card cr-c">
+          <div className="cr-f">
+            <Find
+              text={text}
+              label="Find a cron"
+              inputRef={input}
+              onText={onText}
+              onEscape={(e) => (text ? onText('') : e.blur())}
+            />
+            <Segments
+              label="Which crons"
+              value={show}
+              options={SHOWS.map((s) => [s, `${word[s]} ${count(s)}`] as const)}
+              onChange={(s) => go({ show: s === 'all' ? undefined : s, q: typed })}
+            />
+          </div>
+          {cronsQ.isError && !crons && (
+            <div className="cr-u" role="alert">
+              <span>
+                <b>They cannot be run or changed from here now.</b> {reasonOf(cronsQ.error)}
+              </span>
+              <button type="button" className="btn sm" onClick={() => void cronsQ.refetch()}>
+                Try again
+              </button>
+            </div>
+          )}
+          <div role="list" aria-label="Crons" ref={list} tabIndex={-1} data-testid="crons">
+            {shown.map((r, i) => (
+              <CronItem
+                key={r.name}
+                r={r}
+                repo={repo}
+                form={form}
+                now={now}
+                phone={phone}
+                known={mayPush}
+                boxed={held.boxed.has(r.name)}
+                calm={!held.open.has(r.name)}
+                led={r.name === to}
+                selected={i === at}
+                onChanged={changed}
+                onGone={gone}
+              />
+            ))}
+          </div>
+          {!shown.length && (
+            <div className="cr-n" data-testid="no-match">
+              <p>{typed ? `No cron has “${typed}”.` : show === 'broken' ? 'None is broken.' : 'There is none.'}</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setText('');
+                  go({});
+                }}
+              >
+                Show all
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const Skeleton = () => (
+  <div className="card sk" aria-hidden="true">
+    {[0, 1, 2, 3, 4].map((i) => (
+      <div key={i} className="cr-r">
+        <i />
+        <i style={{ height: 28 }} />
+        <i />
+        <i />
+      </div>
+    ))}
+  </div>
+);

@@ -22,10 +22,10 @@ import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
-import { runLink } from '../../lib/links';
+import { cronLink, runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
+import { clockTime, headCounts, headWord, median, until } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged } from '../../lib/model/kind';
 import { shortAge } from '../../lib/time';
@@ -40,15 +40,6 @@ import narrow from './MainPhone.css?url';
 import './MainPage.css';
 
 const headKey = (h: HeadView) => `${h.repo}/${h.kind}/${h.name}`;
-
-/** The median of the durations of the finished runs. */
-function median(h: HeadView): number | undefined {
-  const d = h.runs
-    .map((r) => r.duration_s)
-    .filter((x): x is number => x !== undefined)
-    .sort((a, b) => a - b);
-  return d.length ? d[Math.floor(d.length / 2)] : undefined;
-}
 
 export function MainPage() {
   const repo = useChosenScope() ?? askedRepos();
@@ -142,7 +133,9 @@ export function MainPage() {
                     <Icon name="clock" size={15} />
                     <RepoTag repo={h.repo} />
                     <RepoName repo={h.repo} names={names} />
-                    <span className="nm">{h.name}</span>
+                    <Link className="nm" {...cronLink(h.repo, h.name)}>
+                      {h.name}
+                    </Link>
                     <span className="mono w">
                       {clockTime(h.next_at)} · {until(h.next_at, now)}
                     </span>
@@ -188,7 +181,7 @@ function HeadRow({
   const newest = h.runs.at(-1);
   const kind = h.state === 'red' ? 'fail' : h.state === 'running' ? 'run' : h.state === 'green' ? 'ok' : 'pend';
   const cause = h.state === 'red' ? h.failed_steps?.[0] : undefined;
-  const med = median(h);
+  const med = median(h.runs);
   return (
     <div
       role="listitem"
@@ -198,7 +191,7 @@ function HeadRow({
     >
       <Glyph kind={kind} size={22} label={h.state} />
       <div className="nm">
-        <b>{h.name}</b>
+        <b>{h.kind === 'cron' ? <Link {...cronLink(h.repo, h.name)}>{h.name}</Link> : h.name}</b>
         <div className="s">
           <RepoTag repo={h.repo} />
           <RepoName repo={h.repo} names={names} />

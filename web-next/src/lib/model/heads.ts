@@ -43,6 +43,15 @@ export function stripBars(runs: readonly RunCell[], last?: number): StripBar[] {
   });
 }
 
+/** The median of the durations of the finished runs. */
+export function median(runs: readonly RunCell[]): number | undefined {
+  const d = runs
+    .map((r) => r.duration_s)
+    .filter((x): x is number => x !== undefined)
+    .sort((a, b) => a - b);
+  return d.length ? d[Math.floor(d.length / 2)] : undefined;
+}
+
 export interface HeadWord {
   /** the main word: Running #184, Green, Red since #4510 */
   text: string;

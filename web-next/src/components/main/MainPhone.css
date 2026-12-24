@@ -16,13 +16,13 @@
 
 /* Main in a narrow window: the strip has a line of its own, the width of its row. */
 @layer phone {
-  .mn .hr .st a {
+  .mn :is(.hr .st a, .hr .nm a, .ns a.nm) {
     position: relative;
   }
-  .mn .hr .st a::after {
+  .mn :is(.hr .st a, .hr .nm a, .ns a.nm)::after {
     content: '';
     position: absolute;
-    inset: -12px -4px;
+    inset: -13px -4px;
   }
   .mn .hr .strip {
     touch-action: manipulation;

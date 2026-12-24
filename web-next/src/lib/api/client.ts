@@ -309,7 +309,7 @@ export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
  * token with (the session was renewed since whoami was read): whoami is then
  * read again, and the POST sent once more if that gives another token.
  */
-async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
+export async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
   const csrf = await csrfOf(qc);
   try {
     return await send(csrf);

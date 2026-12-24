@@ -29,6 +29,13 @@ export const runLink = (repo: string, number: number, step?: number, line?: numb
   search: { step, L: line ? String(line) : undefined },
 });
 
+/** A cron in the settings of its repository. */
+export const cronLink = (repo: string, cron: string) => ({
+  to: '/r/$owner/$repo/settings/crons' as const,
+  params: repoParams(repo),
+  search: { cron },
+});
+
 /** Where the first cause is read: the log of its step, or the run that tells why it stopped. */
 export function causeLink(p: PullView) {
   const head = p.head;

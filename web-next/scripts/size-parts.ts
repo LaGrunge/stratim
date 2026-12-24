@@ -34,12 +34,13 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 124.3, css: 5.9 },
-  routes: { name: 'Actions', js: 14.1, css: 1.9 },
+  routes: { name: 'Actions', js: 14.2, css: 1.9 },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 9.75, css: 1.5 },
   main: { name: 'Main', js: 8.25, css: 0.95 },
   pipelines: { name: 'Pipelines', js: 22.1, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 47.2, css: 5.1 },
+  'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 15.75, css: 2.05 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
@@ -63,6 +64,7 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   PipelinePhone: { name: 'a pipeline', css: 3.3 },
   FilesPhone: { name: 'the files of a pipeline', css: 0.8 },
   PullPhone: { name: 'a pull request', css: 0.2 },
+  CronsPhone: { name: 'the crons of a repository', css: 0.74 },
   StatsPhone: { name: 'Stats', css: 0.24 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
   PipelinesPhone: { name: 'Pipelines', css: 1 },
