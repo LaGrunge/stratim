@@ -71,7 +71,12 @@ func changeCron(c *gin.Context, repo *model.Repo, id int64, in *model.CronPatch)
 		if err := now.CheckPatch(in); err != nil {
 			return view.Errorf(view.Conflict, "%s: %s", now.Name, err)
 		}
-		if problems := patchCron(now, in); len(problems) > 0 {
+		was := *now
+		problems := patchCron(now, in)
+		if err := runsHidden(c, &was, now, in); err != nil {
+			return err
+		}
+		if len(problems) > 0 {
 			return badRequest("%s", problems[0])
 		}
 		now.CreatorID = session.User(c).ID
@@ -83,6 +88,24 @@ func changeCron(c *gin.Context, repo *model.Repo, id int64, in *model.CronPatch)
 	}
 	cronsChanged(repo)
 	return cron, nil
+}
+
+// runsHidden refuses a change of what a cron runs, as its name, branch, workflow and
+// variables tell it, while it keeps variables whose values the login of the request is not
+// told: what runs then might tell them.
+func runsHidden(c *gin.Context, was, is *model.Cron, in *model.CronPatch) error {
+	if v2Access(c).TellsValues() || was.Name == is.Name && was.Branch == is.Branch && was.Workflow == is.Workflow && len(in.Variables) == 0 {
+		return nil
+	}
+	for name := range was.Variables {
+		if _, given := in.Variables[name]; !given {
+			return &view.Error{
+				Kind: view.MissingScope, Scope: string(model.BotScopeRestart),
+				Msg: "missing scope: restart: the cron has variables whose values the token is not told: its name, branch, workflow and variables change only with each of them given anew, or removed",
+			}
+		}
+	}
+	return nil
 }
 
 // deleteCron deletes a cron of the repo that was made in its settings.
@@ -107,7 +130,12 @@ func deleteCron(c *gin.Context, repo *model.Repo, id int64) error {
 // keep the rest from being changed.
 func checkCron(c *gin.Context, repo *model.Repo, cron *model.Cron, in *model.CronPatch) error {
 	branch := cron.Branch
-	if problems := patchCron(cron, in); len(problems) > 0 {
+	was := *cron
+	problems := patchCron(cron, in)
+	if err := runsHidden(c, &was, cron, in); err != nil {
+		return err
+	}
+	if len(problems) > 0 {
 		return badRequest("%s", problems[0])
 	}
 	if cron.Branch == "" || cron.Branch == branch {

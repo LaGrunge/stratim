@@ -226,7 +226,7 @@ type textContent struct {
 
 // callTool calls a tool: what it tells, or its error, as text.
 func (s *Server) callTool(ctx context.Context, call *Call, tool *Tool, params callParams) (res toolResult) {
-	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, Now: s.now()}
+	env := &Env{Backend: call.Backend, defaults: call.defaultsOf, readOnly: call.ReadOnly, Now: s.now()}
 	defer func() {
 		if p := recover(); p != nil {
 			log.Error().Str("tool", tool.Name).Str("recovered", fmt.Sprint(p)).Msg("mcp: a tool broke")

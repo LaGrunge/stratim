@@ -339,14 +339,14 @@ func TestSettingsOfSections(t *testing.T) {
 	pusher, admin := &model.Perm{Synced: now, Pull: true, Push: true}, &model.Perm{Synced: now, Pull: true, Push: true, Admin: true}
 	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: now}))
 	for name, who := range map[string]struct {
-		auth    http.Header
-		right   model.SettingRight
-		changes bool
+		auth  http.Header
+		right model.SettingRight
+		bot   bool
 	}{
-		"writer": {personalAuth(t, env.person(t, "writer", false, pusher)), model.SettingForPushers, true},
-		"admin":  {personalAuth(t, env.person(t, "admin", false, admin)), model.SettingForAdmins, true},
-		"root":   {personalAuth(t, env.person(t, "root", true, nil)), model.SettingForServerAdmins, true},
-		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForPushers, false},
+		"writer": {personalAuth(t, env.person(t, "writer", false, pusher)), model.SettingForPushers, false},
+		"admin":  {personalAuth(t, env.person(t, "admin", false, admin)), model.SettingForAdmins, false},
+		"root":   {personalAuth(t, env.person(t, "root", true, nil)), model.SettingForServerAdmins, false},
+		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForPushers, true},
 	} {
 		w := env.do(http.MethodGet, path, who.auth)
 		require.Equal(t, http.StatusOK, w.Code, name)
@@ -355,7 +355,11 @@ func TestSettingsOfSections(t *testing.T) {
 		for _, spec := range schema.Settings {
 			is, there := got[spec.Key]
 			assert.Equal(t, spec.Sees(model.SettingsRepo, who.right), there, "%s sees %s", name, spec.Key)
-			assert.Equal(t, who.changes && spec.Changes(model.SettingsRepo, who.right), is.CanChange, "%s changes %s", name, spec.Key)
+			changes := spec.Changes(model.SettingsRepo, who.right)
+			if who.bot { // its owner administers nothing
+				changes = false
+			}
+			assert.Equal(t, changes, is.CanChange, "%s changes %s", name, spec.Key)
 
 			body := fmt.Sprintf(`{"settings":{%q:null},"dry_run":true}`, spec.Key)
 			want := http.StatusForbidden
@@ -370,6 +374,8 @@ func TestSettingsOfSections(t *testing.T) {
 	assert.NotContains(t, text, "extensions")
 	assert.NotContains(t, text, "example.com")
 }
+
+var agoInText = regexp.MustCompile(`\d+\w* ago|just now`)
 
 // TestSettingsToldByRight: wherever something of a repo is told, a setting makes a
 // difference only to those who may see it. That holds for each setting there is.
@@ -396,7 +402,7 @@ func TestSettingsToldByRight(t *testing.T) {
 		}
 		if auth.Get(bottoken.Header) != "" {
 			text, _ := env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
-			all = append(all, "ci_settings "+text)
+			all = append(all, "ci_settings "+agoInText.ReplaceAllString(text, "ago")) // the clock goes on meanwhile
 		}
 		return all
 	}

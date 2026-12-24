@@ -59,6 +59,9 @@ type Cron struct {
 	// Rescheduled has CronUpdate save NextExec, and the cron
 	// owe no run any more. It is not stored.
 	Rescheduled bool `json:"-" xorm:"-"`
+	// Given are the variables a change gave a value, by name, the same or another. It is
+	// not stored.
+	Given []string `json:"-" xorm:"-"`
 	// Renamed has CronUpdate save that the cron owes no run any more: its
 	// pipeline would be looked for by the new name. It is not stored.
 	Renamed bool `json:"-" xorm:"-"`

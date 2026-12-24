@@ -229,8 +229,13 @@ func RegistryEntry(was, is *Registry) *SettingsEntry {
 }
 
 // CronEntry is the entry of a change of a cron, nil for one that is not there; nil when
-// nothing is another. Of its variables the names are told, of those that are others.
+// nothing is another. Of its variables the names are told, of those that are others or
+// were given, though it be the same value: by the journal nobody finds out which it is.
 func CronEntry(was, is *Cron) *SettingsEntry {
+	var given []string
+	if is != nil {
+		given = is.Given
+	}
 	of := func(c *Cron, other map[string]string) (string, fields) {
 		if c == nil {
 			return "", nil
@@ -245,7 +250,7 @@ func CronEntry(was, is *Cron) *SettingsEntry {
 		// one that has another value is told of both
 		maps.DeleteFunc(variables, func(name, value string) bool {
 			same, ok := other[name]
-			return ok && same == value
+			return ok && same == value && !slices.Contains(given, name)
 		})
 		if len(variables) > 0 {
 			all["variables"] = slices.Sorted(maps.Keys(variables))

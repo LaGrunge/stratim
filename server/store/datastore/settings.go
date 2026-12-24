@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -36,6 +37,12 @@ func (s storage) Settings(of model.SettingsOf) ([]model.LevelSettings, error) {
 }
 
 func (s storage) settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings, error) {
+	// before the settings: of a change in between they are newer than the version, and a
+	// change that names it is refused rather than made for others than were told
+	version, err := settingsVersion(sess, of)
+	if err != nil {
+		return nil, err
+	}
 	var levels []model.LevelSettings
 	add := func(source model.SettingsSource, stored string) {
 		levels = append(levels, levelOf(source, stored))
@@ -59,7 +66,17 @@ func (s storage) settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.Le
 		return nil, err
 	}
 	add(model.SettingsSource{Level: model.SettingsOrg, ID: orgID, Name: org.Name}, org.Settings) // none of a repo without one
+	levels[0].Version = version
 	return s.server.Below(levels, repo), nil
+}
+
+// settingsVersion is the last change of the settings of the level in the journal, which
+// has each. Were the journal ever pruned, the newest entry of each level has to stay:
+// without it the version would be one there was before.
+func settingsVersion(sess *xorm.Session, of model.SettingsOf) (string, error) {
+	var last int64
+	_, err := sess.Table("settings_log").Where(settingsJournal(of)).Select("COALESCE(MAX(id), 0)").Get(&last)
+	return strconv.FormatInt(last, 10), err
 }
 
 // repoSettingsCols are what the settings of a repo are read of.
@@ -100,7 +117,7 @@ func levelOf(source model.SettingsSource, stored string) model.LevelSettings {
 	if err != nil {
 		tellSkipped(source, err)
 	}
-	return model.LevelSettings{SettingsSource: source, Settings: is, Version: model.SettingsVersion(stored)}
+	return model.LevelSettings{SettingsSource: source, Settings: is}
 }
 
 // skippedSettings are those told of, so that not every write of a pull request
@@ -190,11 +207,15 @@ func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch mo
 	}
 	after = slices.Clone(before)
 	after[0] = levelOf(before[0].SettingsSource, next)
+	after[0].Version = before[0].Version
 	if next == stored.String {
 		return before, after, nil
 	}
 	if _, err = row().Update(map[string]any{"settings": next}); err == nil {
 		err = logSettings(sess, by, of, model.SettingsEntries(before, after))
+	}
+	if err == nil {
+		after[0].Version, err = settingsVersion(sess, of)
 	}
 	return before, after, err
 }

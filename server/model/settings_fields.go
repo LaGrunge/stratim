@@ -59,7 +59,7 @@ var (
 
 // ReviewBeforeMerge tells whether a pull request is to be reviewed before it is merged.
 var ReviewBeforeMerge = judges(oneOf(SettingSpec{
-	Key: "review_before_merge", Section: sectionPulls, Title: "Review before merge", Levels: ofPulls, Holds: HoldsAtOnce,
+	Key: "review_before_merge", Section: sectionPulls, Title: "Review before merge", Levels: ofPulls, Holds: HoldsAtOnce, Token: true,
 	About: "Whether a pull request nobody was asked to review waits for a reviewer.",
 	Words: []string{"approve", "reviewer", "merge", "required"},
 	Options: []SettingOption{
@@ -75,7 +75,7 @@ var (
 	// TimeoutMinutes is how long a pipeline may take. Above the most of the server
 	// only its admins set it.
 	TimeoutMinutes = timeout(SettingSpec{
-		Key: "timeout_minutes", Section: sectionBuilds, Title: "Timeout", Levels: ofBuilds, Holds: HoldsNextPipeline,
+		Key: "timeout_minutes", Section: sectionBuilds, Title: "Timeout", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "How many minutes a workflow may run before it is ended. A workflow may set a shorter time itself.",
 		Words: []string{"limit", "minutes", "time", "hang"},
 	})
@@ -86,22 +86,22 @@ var (
 		Words: []string{"path", "yaml", "woodpecker", "folder", "config"},
 	}, nil)
 	AcceptPulls = boolean(SettingSpec{
-		Key: "accept.pull_requests", Section: sectionBuilds, Title: "Run pull requests", Levels: ofBuilds, Holds: HoldsNextPipeline,
+		Key: "accept.pull_requests", Section: sectionBuilds, Title: "Run pull requests", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "Whether pull requests start pipelines.",
 		Words: []string{"pr", "allow", "webhook", "event"},
 	}, true)
 	AcceptDeployments = boolean(SettingSpec{
-		Key: "accept.deployments", Section: sectionBuilds, Title: "Allow deployments", Levels: ofRepoBuilds, Holds: HoldsAtOnce,
+		Key: "accept.deployments", Section: sectionBuilds, Title: "Allow deployments", Levels: ofRepoBuilds, Holds: HoldsAtOnce, Token: true,
 		About: "Whether who may push may start a deployment from a pipeline that passed. A deployment gets the secrets of deployments.",
 		Words: []string{"deploy", "allow", "event", "production"},
 	}, false)
 	CancelPreviousEvents = events(SettingSpec{
-		Key: "cancel_previous.events", Section: sectionBuilds, Title: "Cancel previous pipelines", Levels: ofBuilds, Holds: HoldsNextPipeline,
+		Key: "cancel_previous.events", Section: sectionBuilds, Title: "Cancel previous pipelines", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "The events whose new pipeline cancels the older ones of the same branch or pull request. A push to the default branch cancels none, unless that is set too.",
 		Words: []string{"supersede", "abort", "stop", "push", "duplicate"},
 	}, []WebhookEvent{EventPush, EventPull})
 	CancelPreviousMain = boolean(SettingSpec{
-		Key: "cancel_previous.default_branch", Section: sectionBuilds, Title: "Cancel on the default branch too", Levels: ofBuilds, Holds: HoldsNextPipeline,
+		Key: "cancel_previous.default_branch", Section: sectionBuilds, Title: "Cancel on the default branch too", Levels: ofBuilds, Holds: HoldsNextPipeline, Token: true,
 		About: "Whether a push to the default branch cancels the older pipelines there: then not each of its commits has a result.",
 		Words: []string{"main", "master", "supersede", "abort"},
 	}, false)

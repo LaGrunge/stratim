@@ -612,7 +612,7 @@ A setting is one of the repository; its organization may set it for the reposito
 
 `value` is the rule, not what comes of it for one pull request: that is its `group` and `unreviewed`. More settings, more values of one and more places a value comes from may be added, so pass over what you do not know, and the default of a setting may change: set the value you rely on.
 
-`PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. `settings` has those to change, `null`, and nothing else, has one inherited again, those left out stay:
+`PATCH` of the same paths changes them, for admins of the repository or of the organization. A [bot token](./96-bot-tokens.md) of an admin of the repository changes there, with the `settings` scope, those whose `token` is `true` in the schema: those of pull requests and builds, but `config_file`. `settings` has those to change, `null`, and nothing else, has one inherited again, those left out stay:
 
 ```json
 { "settings": { "timeout_minutes": 120, "review_before_merge": null }, "version": "9657a53e88f7ad83" }
@@ -658,7 +658,8 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
         { "level": "org", "see": "read", "change": "admin" }
       ],
       "default": "required",
-      "holds": "at_once"
+      "holds": "at_once",
+      "token": true
     }
   ]
 }
@@ -668,6 +669,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - `default` is what holds when nobody sets it, as the server is set to; `visibility` has none, as it is then as on the forge.
 - `holds` is from when a change holds: `at_once`, or `next_pipeline`, from the next pipeline or restart on.
 - `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
+- `token` is whether a [bot token](./96-bot-tokens.md) with the `settings` scope may change it, of a repository its owner administers.
 - `words` are others to search by. A section without settings is a list, as `secrets` is.
 
 ### Who changed what
@@ -832,7 +834,7 @@ The three answers have an `ETag`, which `synced_at` and `reviews_read_at` alone 
 
 `branch` is empty for the default one, `workflow` for all. `managed` tells of one of the [config](./45-cron.md#crons-in-the-config): it can only be turned on and off; `file` is the one it is written in and `key` its name there. `problems` keep it from running, as a repository that is turned off. `variables` are told to those who may push; a bot token needs the `restart` scope as well. `missed` is as that of `/heads`.
 
-`POST` of the same path makes a cron: `name` and `schedule`, and any of `timezone`, `branch`, `workflow`, `variables` and `enabled`. `PATCH /api/v2/repos/{repo_id}/crons/{cron_id}` changes what is given and leaves the rest: an empty `branch` is the default one again, an empty `workflow` all, and `variables` are changed by name: a value is set, `null` removes the variable, and one that is not named stays. `DELETE` deletes it. A field that is wrong, or that there is none of, is answered with 400 and its name as `param`, a name taken, or a change of a cron of the config, with 409. A bot token changes no crons.
+`POST` of the same path makes a cron: `name` and `schedule`, and any of `timezone`, `branch`, `workflow`, `variables` and `enabled`. `PATCH /api/v2/repos/{repo_id}/crons/{cron_id}` changes what is given and leaves the rest: an empty `branch` is the default one again, an empty `workflow` all, and `variables` are changed by name: a value is set, `null` removes the variable, and one that is not named stays. `DELETE` deletes it. A field that is wrong, or that there is none of, is answered with 400 and its name as `param`, a name taken, or a change of a cron of the config, with 409. A bot token needs the `settings` scope for these.
 
 `POST /api/v2/repos/{repo_id}/crons/preview` takes the fields of a cron, and the `id` of the one they would change, and stores nothing:
 

@@ -115,7 +115,7 @@ func (env *botRouterEnv) do(method, path string, header http.Header) *httptest.R
 	return w
 }
 
-var allScopes = []model.BotScope{model.BotScopeRead, model.BotScopeRestart, model.BotScopeAnnotate}
+var allScopes = []model.BotScope{model.BotScopeRead, model.BotScopeRestart, model.BotScopeSettings, model.BotScopeAnnotate}
 
 // Bot tokens are open on these routes only: a route added to them is
 // added here on purpose.
@@ -124,6 +124,7 @@ func TestBotRoutes(t *testing.T) {
 	assert.Equal(t, []string{
 		"DELETE /api/v2/mcp",
 		"DELETE /api/v2/mcp/readonly",
+		"DELETE /api/v2/repos/:repo_id/crons/:cron_id",
 		"GET /api/v2/events",
 		"GET /api/v2/flakes",
 		"GET /api/v2/flakes/steps/:flaky_step_id",
@@ -163,10 +164,13 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/steps/:step_id/tests/history",
 		"GET /api/v2/wait",
 		"GET /api/v2/whoami",
+		"PATCH /api/v2/repos/:repo_id/crons/:cron_id",
+		"PATCH /api/v2/repos/:repo_id/settings",
 		"POST /api/v2/mcp",
 		"POST /api/v2/mcp/readonly",
 		"POST /api/v2/pipelines/:pipeline_id/cancel",
 		"POST /api/v2/pipelines/:pipeline_id/restart",
+		"POST /api/v2/repos/:repo_id/crons",
 		"POST /api/v2/repos/:repo_id/crons/preview",
 	}, env.bots.Keys())
 }
@@ -214,6 +218,10 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 
 	foreign := map[string]string{
 		"GET /api/v2/repos/:repo_id/crons":                       fmt.Sprintf("/api/v2/repos/%d/crons", env.other.ID),
+		"POST /api/v2/repos/:repo_id/crons":                      fmt.Sprintf("/api/v2/repos/%d/crons", env.other.ID),
+		"PATCH /api/v2/repos/:repo_id/crons/:cron_id":            fmt.Sprintf("/api/v2/repos/%d/crons/1", env.other.ID),
+		"DELETE /api/v2/repos/:repo_id/crons/:cron_id":           fmt.Sprintf("/api/v2/repos/%d/crons/1", env.other.ID),
+		"PATCH /api/v2/repos/:repo_id/settings":                  fmt.Sprintf("/api/v2/repos/%d/settings", env.other.ID),
 		"POST /api/v2/repos/:repo_id/crons/preview":              fmt.Sprintf("/api/v2/repos/%d/crons/preview", env.other.ID),
 		"GET /api/v2/repos/:repo_id/settings/history":            fmt.Sprintf("/api/v2/repos/%d/settings/history", env.other.ID),
 		"GET /api/v2/repos/:repo_id/settings":                    fmt.Sprintf("/api/v2/repos/%d/settings", env.other.ID),

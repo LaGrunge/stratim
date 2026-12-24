@@ -157,8 +157,12 @@ func TestStalePermTold(t *testing.T) {
 		w := env.doBody(http.MethodPatch, settings, "{}", auth)
 		assert.Equal(t, http.StatusServiceUnavailable, w.Code, "they may well be an admin")
 		assert.Contains(t, w.Body.String(), `"retry_after_s":`)
-		bot := http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
-		assert.Equal(t, http.StatusForbidden, env.doBody(http.MethodPatch, settings, "{}", bot).Code, "whatever the forge tells")
+		for code, scopes := range map[int][]model.BotScope{
+			http.StatusForbidden: {model.BotScopeRead, model.BotScopeRestart}, http.StatusServiceUnavailable: allScopes,
+		} {
+			bot := http.Header{bottoken.Header: {env.token(t, scopes, env.mine.ID)}}
+			assert.Equal(t, code, env.doBody(http.MethodPatch, settings, "{}", bot).Code, "%v", scopes)
+		}
 		for _, list := range lists {
 			assert.Contains(t, env.do(http.MethodGet, list, auth).Body.String(), "owner/mine", list)
 		}

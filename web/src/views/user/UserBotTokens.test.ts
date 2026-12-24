@@ -103,10 +103,10 @@ describe('userBotTokens', () => {
     const form = wrapper.find('[data-test="bot-token-form"]');
     await form.find('input:not([type="checkbox"])').setValue(' agent ');
     const checkboxes = form.findAll('input[type="checkbox"]');
-    // read (checked by default), restart, org/one, org/two
-    expect(checkboxes).toHaveLength(4);
+    // read (checked by default), restart, settings, org/one, org/two
+    expect(checkboxes).toHaveLength(5);
     await checkboxes[1].trigger('click');
-    await checkboxes[2].trigger('click');
+    await checkboxes[3].trigger('click');
     await form.find('select').setValue('90');
     await form.trigger('submit');
     await flushPromises();
@@ -137,7 +137,7 @@ describe('userBotTokens', () => {
     const submit = form.find('button[type="submit"]');
     expect(submit.attributes('disabled')).toBeDefined();
 
-    await form.findAll('input[type="checkbox"]')[3].trigger('click');
+    await form.findAll('input[type="checkbox"]')[4].trigger('click');
     expect(form.find('button[type="submit"]').attributes('disabled')).toBeUndefined();
   });
 

@@ -178,7 +178,48 @@ func TestTrackersMerge(t *testing.T) {
 	require.NoError(t, long.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
 	_, err = long.Apply("")
 	require.ErrorAs(t, err, &refused)
-	assert.ErrorContains(t, refused, "65535 bytes at most")
+	assert.ErrorContains(t, refused, "trackers: too long: want 32767 bytes at most")
+}
+
+// TestSettingsSizeToldApart: whether what a bot token changes fits does not depend on
+// the settings it does not see.
+func TestSettingsSizeToldApart(t *testing.T) {
+	logins := func(n int) []string {
+		all := make([]string, n)
+		for i := range all {
+			all[i] = fmt.Sprintf("%d%s", i, strings.Repeat("a", 480))
+		}
+		return all
+	}
+	hidden := func(n int) string {
+		stored, err := ApprovalNeverFor.Patch(logins(n)).Apply("")
+		require.NoError(t, err)
+		return stored
+	}
+	refused, fits := 0, 0
+	for n := range 80 {
+		trackers := make(map[string]Tracker)
+		for i := range 50 {
+			trackers[fmt.Sprintf("P%d", i)] = Tracker{URL: "https://a.b/{key}" + strings.Repeat("&", 90+n/4) + strings.Repeat("a", n%4)}
+		}
+		change, err := json.Marshal(trackers)
+		require.NoError(t, err)
+		patch := SettingsPatch{SettingTrackers: change}
+		_, short := patch.Apply(hidden(1))
+		next, long := patch.Apply(hidden(60))
+		assert.Equal(t, short, long)
+		if long == nil {
+			fits++
+			assert.LessOrEqual(t, len(next), maxStoredSettings, "both fit")
+		} else {
+			refused++
+		}
+	}
+	assert.Positive(t, fits)
+	assert.Positive(t, refused, "the limit is among them")
+
+	_, err := ApprovalNeverFor.Patch(logins(80)).Apply("")
+	assert.ErrorContains(t, err, "approval.never_for: too long")
 }
 
 // TestTrackersRead: one that cannot be read does not take the others with it.

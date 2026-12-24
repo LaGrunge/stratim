@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // the scopes and statuses are open: a newer server may tell others
-export type BotScope = 'read' | 'restart' | (string & {});
+export type BotScope = 'read' | 'restart' | 'settings' | (string & {});
 
 export type BotTokenStatus = 'active' | 'expired' | 'revoked' | (string & {});
 

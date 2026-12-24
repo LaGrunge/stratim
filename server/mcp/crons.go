@@ -97,7 +97,7 @@ var cronSetTool = &Tool{
 		{Name: "dry_run", Type: "boolean", Desc: "only tell what would be"},
 	},
 	Destructive: true,
-	Refused:     func(b Backend) error { return b.CronsRefused() },
+	Refused:     Backend.SettingsRefused,
 	Call:        callCronSet,
 }
 

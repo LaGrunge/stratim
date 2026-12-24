@@ -5066,7 +5066,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be. Requires the session of a web browser.",
+                "description": "Creates a bot token of the user. The response carries the token, which the server never tells again.\nScopes: read, restart, settings. A token never may more than its owner; it can be restricted to some repos, and\nan admin's has to be. Requires the session of a web browser.",
                 "produces": [
                     "application/json"
                 ],
@@ -5791,7 +5791,7 @@ const docTemplate = `{
         },
         "/v2/mcp": {
             "post": {
-                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope, nor ci_settings_set and ci_cron_set without the settings scope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5842,7 +5842,7 @@ const docTemplate = `{
         },
         "/v2/mcp/readonly": {
             "post": {
-                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope, nor ci_settings_set and ci_cron_set without the settings scope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7462,7 +7462,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Makes a cron, turned on unless told otherwise. It needs a name and a schedule. Needs push access to the\nrepo, not with a bot token. What it would start is told by /v2/repos/{repo_id}/crons/preview.",
+                "description": "Makes a cron, turned on unless told otherwise. It needs a name and a schedule. Needs push access to the\nrepo, and the settings scope of a bot token. What it would start is told by /v2/repos/{repo_id}/crons/preview.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7644,7 +7644,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/crons/{cron_id}": {
             "delete": {
-                "description": "Deletes a cron; the pipelines it started stay. One of the config is deleted there: 409. Needs push access\nto the repo, not with a bot token.",
+                "description": "Deletes a cron; the pipelines it started stay. One of the config is deleted there: 409. Needs push access\nto the repo, and the settings scope of a bot token.",
                 "produces": [
                     "application/json"
                 ],
@@ -7713,7 +7713,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes what is given of a cron, and leaves the rest. An empty branch has it run on the default one again,\nan empty workflow on all. Of the variables those named are set, or removed by null, and the others stay.\nA cron of the config can only be turned on and off: 409. Needs push access to\nthe repo, not with a bot token.",
+                "description": "Changes what is given of a cron, and leaves the rest. An empty branch has it run on the default one again,\nan empty workflow on all. Of the variables those named are set, or removed by null, and the others stay.\nA cron of the config can only be turned on and off: 409. Needs push access to\nthe repo, and the settings scope of a bot token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8052,7 +8052,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only\nfor those of the server, not with a bot token. A setting there is not, or a value it cannot have, is\nrefused, and nothing is changed. With the version of the settings read before, a change is refused once\nsomebody else changed some meanwhile: 409, with the settings as they are now. With dry_run all is told as\nit would be, but the version, which is the one that holds, and nothing is written.",
+                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only\nfor those of the server; with the settings scope a bot token of an admin changes those whose token the\nschema tells. A setting there is not, or a value it cannot have, is\nrefused, and nothing is changed. With the version of the settings read before, a change is refused once\nsomebody else changed some meanwhile: 409, with the settings as they are now. With dry_run all is told as\nit would be, but the version, which is the one that holds, and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9612,7 +9612,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scopes": {
-                    "description": "Scopes are read and restart; the scopes are open.",
+                    "description": "Scopes are read, restart and settings; the scopes are open.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -9713,7 +9713,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "scopes": {
-                    "description": "Scopes are read and restart; the scopes are open.",
+                    "description": "Scopes are read, restart and settings; the scopes are open.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -9760,7 +9760,7 @@ const docTemplate = `{
                     }
                 },
                 "scopes": {
-                    "description": "Scopes are read and restart; the scopes are open.",
+                    "description": "Scopes are read, restart and settings; the scopes are open.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -15163,6 +15163,10 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                },
+                "token": {
+                    "description": "Token tells whether a bot token with the scope settings may change it, of a repo\nthat its owner may change it of. Every other is for people.",
+                    "type": "boolean"
                 },
                 "type": {
                     "description": "Type is bool, one_of, some_of (any of the options, a list), minutes, text, list\n(of words, changed as a whole) or map (changed entry by entry). More may come.",

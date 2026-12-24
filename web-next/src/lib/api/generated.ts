@@ -1310,6 +1310,7 @@ export interface SettingSpec {
   options?: SettingOption[];
   section?: string;
   title?: string;
+  token?: boolean;
   type?: string;
   words?: string[];
 }

@@ -115,16 +115,21 @@ func patchRegistry(in *model.Registry) func(*model.Registry) error {
 	}
 }
 
-// handleUpdateErrorf answers 404 for what was deleted meanwhile, 422 with the text for a
-// change that is invalid, else 500 with it.
+// handleUpdateErrorf answers 404 for what was deleted meanwhile, 422 with what is
+// wrong for a change that is invalid, and with the text 409 for one to what there is
+// already, else 500.
 func handleUpdateErrorf(c *gin.Context, err error, format string, args ...any) {
 	if errors.Is(err, types.ErrRecordNotExist) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
 	status := http.StatusInternalServerError
-	if _, invalid := errors.AsType[invalidError](err); invalid {
-		status = http.StatusUnprocessableEntity
+	if invalid, ok := errors.AsType[invalidError](err); ok {
+		c.String(http.StatusUnprocessableEntity, "%s", invalid)
+		return
+	}
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		status = http.StatusConflict
 	}
 	c.String(status, format, args...)
 }

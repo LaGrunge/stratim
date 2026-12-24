@@ -17,8 +17,6 @@ package model
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -157,7 +155,8 @@ type SettingsSource struct {
 type LevelSettings struct {
 	SettingsSource
 	Settings
-	// Version is another once the level sets others.
+	// Version is another once the level sets others. Of the level asked for alone, and
+	// never made of what is set: who is told it may not see all of that.
 	Version string
 }
 
@@ -279,6 +278,10 @@ const SettingTrackers = "trackers"
 // maxStoredSettings are the most bytes of the settings of a level: what a TEXT
 // column holds in every database.
 const maxStoredSettings = 1<<16 - 1
+
+// maxStoredAlike are the most bytes of those of them that a bot token may change, and of
+// all others.
+const maxStoredAlike = maxStoredSettings / 2
 
 // SettingError is what is wrong with a change of the settings.
 type SettingError struct{ err error }
@@ -462,13 +465,6 @@ func storedSettings(stored string) (map[string]json.RawMessage, error) {
 // inherited again. Those not in it stay.
 type SettingsPatch map[string]json.RawMessage
 
-// SettingsVersion names what a level stores.
-func SettingsVersion(stored string) string {
-	const length = 8 // bytes: it is told apart from the versions of one level alone
-	sum := sha256.Sum256([]byte(stored))
-	return hex.EncodeToString(sum[:length])
-}
-
 // SettingsStale is of a change made for other settings than those the level has now.
 type SettingsStale struct {
 	// Now are the levels as they are.
@@ -512,6 +508,26 @@ func (p SettingsPatch) Validate(level SettingsLevel, right SettingRight, server 
 		if needed, err := of.needs(is.values[key], server); !needed.Within(right) {
 			return fmt.Errorf("%s: %w", key, err)
 		}
+	}
+	return nil
+}
+
+// ErrSettingToken is of a setting only people change.
+var ErrSettingToken = errors.New("no bot token changes it")
+
+// ForToken tells whether a bot token may change all of the settings, of a repo, and
+// whom to ask when not. The rest Validate tells.
+func (p SettingsPatch) ForToken() error {
+	for _, key := range sortedKeys(p) {
+		of := settingOf(key)
+		if of == nil || of.spec.Token {
+			continue
+		}
+		admin := "repo"
+		if at := of.spec.at(SettingsRepo); at != nil && at.Change == SettingForServerAdmins {
+			admin = "server"
+		}
+		return fmt.Errorf("%s: %w: ask an admin of the %s", key, ErrSettingToken, admin)
 	}
 	return nil
 }
@@ -568,11 +584,38 @@ func (p SettingsPatch) Apply(stored string) (string, error) {
 	if len(values) == 0 {
 		return "", nil
 	}
-	next, err := json.Marshal(values)
-	if len(next) > maxStoredSettings {
-		return "", &SettingError{fmt.Errorf("the settings would take %d bytes, want %d bytes at most", len(next), maxStoredSettings)}
+	if err := p.checkSize(values); err != nil {
+		return "", err
 	}
+	next, err := json.Marshal(values)
 	return string(next), err
+}
+
+// checkSize limits what the settings take that a bot token may change, and all others,
+// each on its own, so that both fit: a refusal tells who asks nothing of settings they
+// do not see. Only what the patch changes is checked.
+func (p SettingsPatch) checkSize(values map[string]json.RawMessage) error {
+	byToken := func(key string) bool {
+		of := settingOf(key)
+		return of != nil && of.spec.Token
+	}
+	for _, token := range []bool{true, false} {
+		if !slices.ContainsFunc(sortedKeys(p), func(key string) bool { return byToken(key) == token }) {
+			continue
+		}
+		some := make(map[string]json.RawMessage, len(values))
+		for key, value := range values {
+			if byToken(key) == token {
+				some[key] = value
+			}
+		}
+		if stored, err := json.Marshal(some); err != nil {
+			return err
+		} else if len(stored) > maxStoredAlike {
+			return &SettingError{fmt.Errorf("%s: too long: want %d bytes at most, with the settings like it", strings.Join(sortedKeys(p), ", "), maxStoredAlike)}
+		}
+	}
+	return nil
 }
 
 func sortedKeys[M ~map[string]V, V any](m M) []string { return slices.Sorted(maps.Keys(m)) }

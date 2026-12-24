@@ -153,7 +153,7 @@ func TestCronSet(t *testing.T) {
 func TestCronSetRefused(t *testing.T) {
 	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_cron_set","arguments":{"cron":"nightly","enabled":false}}}`
 	h := cronHarness(t)
-	h.backend.cronsRefused = view.Errorf(view.Forbidden, "a bot token changes no crons")
+	h.backend.settingsRefused = view.Errorf(view.Forbidden, "a bot token changes no crons")
 	assert.NotContains(t, toolNames(t, h), "ci_cron_set")
 	assert.Contains(t, toolNames(t, h), "ci_crons")
 	assert.Contains(t, toolNames(t, h), "ci_restart")
