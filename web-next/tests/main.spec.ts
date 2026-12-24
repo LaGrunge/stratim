@@ -312,8 +312,8 @@ for (const width of [1280, 390])
   test(`a row that is opened again stays where it is, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 700 });
     await open(page, 'both');
-    await details(page, NIGHTLY).click();
-    await details(page, MAIN).click();
+    // main opened by choice, then nightly under it, and main closed
+    for (const id of [MAIN, MAIN, NIGHTLY, MAIN]) await details(page, id).click();
     await expect(details(page, MAIN)).toHaveAttribute('aria-expanded', 'false');
     const before = await top(page, MAIN);
     await details(page, MAIN).click();
