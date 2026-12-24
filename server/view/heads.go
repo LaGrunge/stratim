@@ -621,10 +621,10 @@ func failedStepsOf(p *model.Pipeline, causes Causes) (steps []StepView, total in
 	return steps, total
 }
 
-// headRank puts the red rows first, then the crons that did not start, then the
+// headRank puts the red rows first, also while a newer run of theirs runs, then the crons that did not start, then the
 // running ones; those that are off come last.
 func headRank(v *HeadView) int {
-	return slices.Index([]bool{v.State == HeadRed, v.Missed != nil, v.State == HeadRunning, !v.Disabled, true}, true)
+	return slices.Index([]bool{v.State == HeadRed || v.RedSince != nil, v.Missed != nil, v.State == HeadRunning, !v.Disabled, true}, true)
 }
 
 func sortHeads(items []HeadView) {
