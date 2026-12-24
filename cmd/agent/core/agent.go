@@ -392,7 +392,7 @@ func flushLogs(client rpc.Peer) {
 	if client, ok := client.(agent.LogFlusher); ok {
 		ctx, cancel := agent.GetShutdownContext()
 		defer cancel()
-		client.FlushLogs(ctx, "")
+		client.FlushLogs(ctx, "", 0)
 	}
 }
 
