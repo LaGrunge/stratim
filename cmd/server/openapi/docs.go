@@ -8797,6 +8797,12 @@ const docTemplate = `{
                         "description": "only the lines of that part of a step with an after, with their numbers in the whole log",
                         "name": "part",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "the colors of the lines too, in s; the text stays without escape sequences, and max_bytes does not count them",
+                        "name": "styles",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -12056,6 +12062,16 @@ const docTemplate = `{
                 "n": {
                     "description": "N is its number as the UI shows it, from 1.",
                     "type": "integer"
+                },
+                "s": {
+                    "description": "Styles are, of a window asked with styles, the colored pieces of the\ntext, in order: of each its start, its end and its style. The offsets\ncount UTF-16 code units. The style has in the bits 0-4 the color of the\ntext, 1 to 16 for the 16 colors of a terminal or 0 for none, in the bits\n5-8 the color behind it, 1 to 8 or 0, and then a bit each for bold, dim\nand underlined. A line has 16 at most.",
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
                 },
                 "t_s": {
                     "description": "TS is its time, in seconds since the step started.",

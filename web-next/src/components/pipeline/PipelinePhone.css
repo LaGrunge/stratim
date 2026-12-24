@@ -159,15 +159,13 @@
     opacity: 1;
   }
   :root:is([data-theme='porcelain'], [data-theme='linen']) .ppl {
-    & :is(.s-fail, .st-fail, .tt-note.bad),
-    & .ln :is(.f, .rm, .err .x),
-    & .ex :is(.f, .rm) {
+    & :is(.s-fail, .st-fail, .tt-note.bad) {
       color: var(--fail-ink);
     }
     & :is(.s-ok, .st-ok) {
       color: var(--ok-ink);
     }
-    & :is(.s-run, .st-run, .hk, .tag:not(.n)) {
+    & :is(.s-run, .st-run, .tag:not(.n)) {
       color: var(--run-ink);
     }
   }

@@ -324,7 +324,7 @@ func TestStepsV2LogWindowBadRequests(t *testing.T) {
 		"max_bytes=255", "max_bytes=1048577", "max_bytes=x",
 		"regex=(", "regex=" + strings.Repeat("g", explain.MaxGrepBytes+1), "regex=a&grep=a",
 		"context=1", "context=21&grep=a", "context=-1&grep=a",
-		"around=x", "around=line:0", "around=line:x", "around=line:", "around=2",
+		"styles=x", "around=x", "around=line:0", "around=line:x", "around=line:", "around=2",
 		"around=cause&from=1", "around=line:2&grep=a", "around=line:2&regex=a",
 	} {
 		status, _ := env.get(t, fmt.Sprintf("steps/%d/log?%s", env.mine.ID, query), true)
@@ -360,6 +360,24 @@ func TestStepsV2LogWindowsV2(t *testing.T) {
 	assert.Equal(t, 2, w.Around)
 	assert.Equal(t, 4, w.NextFrom)
 	assert.Equal(t, explain.StoppedByLines, w.StoppedBy)
+}
+
+// The colors of the lines are given only if asked for: nothing else of the
+// answer differs.
+func TestStepsV2LogWindowStyles(t *testing.T) {
+	env := newStepsV2Env(t)
+	path := fmt.Sprintf("steps/%d/log?from=3&lines=2", env.mine.ID)
+	status, plain := env.get(t, path, true)
+	require.Equal(t, http.StatusOK, status)
+	assert.Contains(t, plain, `{"n":3,"t_s":0,"text":"Expected equality"}`)
+	for _, on := range []string{"1", "true"} {
+		status, styled := env.get(t, path+"&styles="+on, true)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, strings.Replace(plain, `"Expected equality"`, `"Expected equality","s":[[0,17,2]]`, 1), styled)
+	}
+	status, off := env.get(t, path+"&styles=0", true)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, plain, off)
 }
 
 func TestStepsV2LogMeta(t *testing.T) {

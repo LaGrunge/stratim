@@ -16,7 +16,10 @@ package explain
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -50,13 +53,16 @@ type windowFiller struct {
 	after       int
 	full        bool
 	buf         []byte
+	// styler, if set, keeps the styles of the line in buf.
+	styler *ansi.Styler
 }
 
-// contextLine is a line of the ring of a filler, its text reused.
+// contextLine is a line of the ring of a filler, its text and spans reused.
 type contextLine struct {
-	n    int
-	t    int64
-	text []byte
+	n     int
+	t     int64
+	text  []byte
+	spans []ansi.Span
 }
 
 func newWindowFiller(ctx context.Context, step *model.Step, q WindowQuery) *windowFiller {
@@ -66,6 +72,7 @@ func newWindowFiller(ctx context.Context, step *model.Step, q WindowQuery) *wind
 		limit:  q.Lines,
 		budget: q.MaxBytes,
 		match:  q.Matcher(ctx),
+		styler: q.styler(),
 	}
 	if f.match != nil {
 		f.context = q.Context
@@ -74,18 +81,53 @@ func newWindowFiller(ctx context.Context, step *model.Step, q WindowQuery) *wind
 	return f
 }
 
-// windowLine is the line n at time t of a window, its text cut.
-func windowLine(n int, t int64, text []byte, match bool) WindowLine {
-	l := WindowLine{N: n, TS: t, Text: string(text), Match: match}
+// styler keeps the styles of the lines of the window, if it is asked for them.
+func (q *WindowQuery) styler() *ansi.Styler {
+	if !q.Styles {
+		return nil
+	}
+	return &ansi.Styler{}
+}
+
+// spansOf appends the spans of the line stripped last, as far as a window may
+// have of it.
+func spansOf(dst []ansi.Span, styler *ansi.Styler, text []byte) []ansi.Span {
+	return styler.AppendSpans(dst, text[:min(len(text), MaxWindowLineBytes)])
+}
+
+// windowLine is the line n at time t of a window, its text cut; the spans are
+// its own.
+func windowLine(n int, t int64, text []byte, spans []ansi.Span, match bool) WindowLine {
+	l := WindowLine{N: n, TS: t, Text: string(text), Styles: spans, Match: match}
 	l.cut(MaxWindowLineBytes)
 	return l
 }
 
-// cut cuts the text to at most n bytes.
+// cut cuts the text to at most n bytes, and its spans with it.
 func (l *WindowLine) cut(n int) {
-	if len(l.Text) > n {
-		l.Text, l.Cut = truncateBytes(l.Text, n), true
+	if len(l.Text) <= n {
+		return
 	}
+	l.Text, l.Cut = truncateBytes(l.Text, n), true
+	if len(l.Styles) == 0 {
+		return
+	}
+	end := 0
+	for _, r := range strings.TrimSuffix(l.Text, ellipsis) {
+		end += utf16.RuneLen(r)
+	}
+	for i := range l.Styles {
+		if l.Styles[i][0] >= end {
+			l.Styles = l.Styles[:i]
+			break
+		}
+		l.Styles[i][1] = min(l.Styles[i][1], end)
+	}
+}
+
+// line is the line in buf.
+func (f *windowFiller) line(n int, t int64, match bool) WindowLine {
+	return windowLine(n, t, f.buf, spansOf(nil, f.styler, f.buf), match)
 }
 
 // add adds the line n at time t to the window if it is kept; false, with
@@ -95,21 +137,21 @@ func (f *windowFiller) add(n int, t int64, data []byte) bool {
 	if f.full {
 		return false
 	}
-	f.buf = ansi.StripLine(f.buf[:0], data)
+	f.buf = f.styler.StripLine(f.buf[:0], data)
 	if f.match == nil {
-		return f.put(windowLine(n, t, f.buf, false))
+		return f.put(f.line(n, t, false))
 	}
 	matches := f.match(f.buf)
 	if f.err = f.ctx.Err(); f.err != nil {
 		return false
 	}
 	if matches {
-		return f.matched(windowLine(n, t, f.buf, true))
+		return f.matched(f.line(n, t, true))
 	}
 	switch {
 	case f.after > 0:
 		f.after--
-		return f.put(windowLine(n, t, f.buf, false))
+		return f.put(f.line(n, t, false))
 	case f.context > 0:
 		i := (f.start + f.held) % f.context
 		if f.held == f.context {
@@ -118,7 +160,11 @@ func (f *windowFiller) add(n int, t int64, data []byte) bool {
 			f.held++
 		}
 		// enough to be cut as windowLine cuts it
-		f.before[i] = contextLine{n: n, t: t, text: append(f.before[i].text[:0], f.buf[:min(len(f.buf), MaxWindowLineBytes+1)]...)}
+		f.before[i] = contextLine{
+			n: n, t: t,
+			text:  append(f.before[i].text[:0], f.buf[:min(len(f.buf), MaxWindowLineBytes+1)]...),
+			spans: spansOf(f.before[i].spans[:0], f.styler, f.buf),
+		}
 	}
 	return true
 }
@@ -131,7 +177,7 @@ func (f *windowFiller) matched(line WindowLine) bool {
 	cost := lineCost(line.Text)
 	for i := range f.held {
 		b := f.before[(f.start+i)%f.context]
-		context[i] = windowLine(b.n, b.t, b.text, false)
+		context[i] = windowLine(b.n, b.t, b.text, slices.Clone(b.spans), false)
 		cost += lineCost(context[i].Text)
 	}
 	f.start, f.held = 0, 0

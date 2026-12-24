@@ -19,7 +19,6 @@ import (
 	"errors"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/shared/ansi"
 )
 
 // causeLine is the line of the first cause of the step at a line, 0 if it
@@ -50,6 +49,7 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 	var got []WindowLine
 	more, cut := false, false
 	var buf []byte
+	styler := q.styler()
 	err := w.logs.LogStreamFrom(ctx, step, from-1, func(entry *model.LogEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -58,8 +58,8 @@ func (w *Windows) around(ctx context.Context, step *model.Step, q WindowQuery, n
 			more = true
 			return errWindowFull
 		}
-		buf = ansi.StripLine(buf[:0], entry.Data)
-		got = append(got, windowLine(entry.Line+1, entry.Time, buf, false))
+		buf = styler.StripLine(buf[:0], entry.Data)
+		got = append(got, windowLine(entry.Line+1, entry.Time, buf, spansOf(nil, styler, buf), false))
 		return nil
 	})
 	switch {

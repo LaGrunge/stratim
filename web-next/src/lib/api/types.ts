@@ -40,7 +40,7 @@ export type Status =
 export type Confidence = 'high' | 'medium' | 'low' | (string & {});
 
 /** A log line quoted by a cause: text of the log, untrusted. */
-export type CauseLine = Req<G.LogLine, 'n' | 'text'>;
+export type CauseLine = Req<G.LogLine, 'n' | 'text'> & Pick<LogLine, 's'>;
 
 /**
  * The first cause of a failed step: G.StepCause on steps (no excerpt), G.ExplainCause
@@ -177,7 +177,10 @@ export type ExplainResult = Req<Omit<G.StepExplanation, 'causes' | 'step_status'
 };
 
 /** G.LogWindowLine */
-export type LogLine = Req<G.LogWindowLine, 'n' | 't_s' | 'text'>;
+export type LogLine = Req<Omit<G.LogWindowLine, 's'>, 'n' | 't_s' | 'text'> & {
+  /** the colored pieces of the text, of a window asked with styles: from, to and the style */
+  s?: [number, number, number][];
+};
 
 /** G.LogWindow: GET /api/v2/steps/{step_id}/log */
 export type LogWindow = Req<Omit<G.LogWindow, 'lines' | 'step_status' | 'stopped_by'>, 'step_id' | 'eof'> & {

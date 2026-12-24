@@ -63,6 +63,7 @@ import {
   GO_FAILED,
   GO_PACKAGE,
   lineOf,
+  stylesOf,
   logs,
   logSpec,
   type LogSpec,
@@ -503,7 +504,8 @@ function logWindow(step: Step, u: URL): LogWindow {
       out.stopped_by = 'max_bytes';
       break;
     }
-    out.lines.push(l);
+    const s = u.searchParams.get('styles') === '1' ? stylesOf(spec, l) : undefined;
+    out.lines.push(s ? { ...l, s } : l);
   }
   if (n > spec.lines) out.eof = true;
   else {

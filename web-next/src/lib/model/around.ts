@@ -15,6 +15,8 @@
 // The lines of a log around a cause, as the first cause card shows them: a
 // window of lines read from the pages the log view reads too.
 
+import { withDiffs } from '../diff';
+
 /** Lines of the log the card shows around the cause: a few before it, more after. */
 export const AROUND_BEFORE = 4;
 export const AROUND_AFTER = 9;
@@ -40,6 +42,7 @@ export function aroundWindow(line: number | undefined, pageSize: number): Around
 interface Line {
   n: number;
   text: string;
+  s?: [number, number, number][];
 }
 
 /**
@@ -55,7 +58,7 @@ export function aroundLines(
   excerpt: readonly Line[],
 ): Line[] {
   if (!w || pages.length !== w.pages.length || pages.some((p) => !p)) return [...excerpt];
-  const lines = pages.flatMap((p) => p!.lines).filter((l) => l.n >= w.from && l.n <= w.to);
+  const lines = withDiffs(pages.flatMap((p) => p!.lines)).lines.filter((l) => l.n >= w.from && l.n <= w.to);
   if (!lines.some((l) => l.n === line)) return [...excerpt];
-  return lines.map((l) => ({ n: l.n, text: l.text }));
+  return lines.map((l) => ({ n: l.n, text: l.text, ...(l.s && { s: l.s }) }));
 }

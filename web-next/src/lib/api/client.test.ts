@@ -25,9 +25,9 @@ const lines = (from: number, n: number) => Array.from({ length: n }, (_, i) => (
 
 describe('fetchLogPage', () => {
   it('completes a page the server cut by max_bytes', async () => {
-    const asks: { from?: number; lines?: number }[] = [];
+    const asks: { from?: number; lines?: number; styles?: 1 }[] = [];
     const page = await fetchLogPage(7, 2, undefined, async (_id, q) => {
-      asks.push({ from: q.from, lines: q.lines });
+      asks.push({ from: q.from, lines: q.lines, styles: q.styles });
       const n = asks.length === 1 ? 120 : q.lines!;
       const w: LogWindow = {
         step_id: 7,
@@ -40,8 +40,8 @@ describe('fetchLogPage', () => {
       return w;
     });
     expect(asks).toEqual([
-      { from: 2 * LOG_PAGE + 1, lines: LOG_PAGE },
-      { from: 2 * LOG_PAGE + 121, lines: LOG_PAGE - 120 },
+      { from: 2 * LOG_PAGE + 1, lines: LOG_PAGE, styles: 1 },
+      { from: 2 * LOG_PAGE + 121, lines: LOG_PAGE - 120, styles: 1 },
     ]);
     expect(page.lines).toHaveLength(LOG_PAGE);
     expect(page.lines.at(-1)!.n).toBe(3 * LOG_PAGE);

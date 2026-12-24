@@ -30,6 +30,7 @@ import { useCopy } from '../../lib/clipboard';
 import type { PipelineOutputs } from '../../lib/model/outputs';
 import { Glyph, Icon } from '../glyphs';
 import { CrashFiles } from './CrashFiles';
+import { withDiffs } from '../../lib/diff';
 import { paint } from '../../lib/paint';
 import { useBrief } from './useBrief';
 import './CauseCard.css';
@@ -64,7 +65,7 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
     };
   }, [qc, stepId, line, excerpt, key]);
   // the excerpt until the window is read, or when it cannot be
-  return read?.key === key && read.lines.length ? read.lines : (excerpt ?? []);
+  return read?.key === key && read.lines.length ? read.lines : withDiffs(excerpt ?? []).lines;
 }
 
 /** So many lines a phone has room for, with one more for that of the cause, which may wrap. */
@@ -162,9 +163,7 @@ export function CauseCard({
           {lines.map((l) => (
             <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
               <span className="n">{l.n}</span>
-              <span className={l.n > (cause?.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
-                {paint(l.text)}
-              </span>
+              <span>{paint(l)}</span>
             </div>
           ))}
         </div>

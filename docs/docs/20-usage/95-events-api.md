@@ -1023,6 +1023,7 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 | `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                                                                                                        |
 | `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`                                                                                 |
 | `part`        | `commands` or `after`: only the lines of that part of a step with an [`after`](./20-workflow-syntax.md#after), numbered as in the whole log, whose end is then that of the part                                              |
+| `styles`      | `1` or `true` gives the colors of the lines too, in `s`; `text` and the bounds of the window stay the same                                                                                                                   |
 
 ```json
 {
@@ -1040,6 +1041,14 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 ```
 
 `t_s` is the time of a line in seconds since the step started. `next_from` is the `from` of the next window and `stopped_by` what ended this one: `lines`, `max_bytes` or `timeout`; both are left out at the end of the log, where `eof` is `true`. Of a step that still runs (`step_status`), more lines may come after the end. The first line of a window is cut to `max_bytes` if it is longer; any later line that does not fit starts the next window.
+
+With `styles`, a line with colors has `s`, its colored pieces in order: `"s": [[2, 7, 2]]` is red from 2 up to 7. Each is the start, the end and the style. The offsets count UTF-16 code units of `text`, as strings do in JavaScript and Java: an emoji is 2, and a letter of any alphabet is mostly 1. The style is a number of bits:
+
+- `style & 31`: the color of the text, 1 to 16 for the 16 colors of a terminal (1 black, 2 red, … 9 bright black, … 16 bright white), 0 for none. One of 256 colors or a true color is given as the nearest of the 16, by its hue.
+- `style >> 5 & 15`: the color behind the text, 1 to 8, 0 for none. Inverse text has its color here.
+- `style & 512`: bold, `style & 1024`: dim, `style & 2048`: underlined.
+
+A line has 16 pieces at most, and its end has no style if there are more. Every line starts without a style, also when the one before it did not reset its own. Text that is cut loses the pieces that were cut off, and the `…` has none.
 
 With `grep` or `regex`, `match` marks the lines that match, as opposed to their context. A line that matches comes with all its context before it: when they do not fit together, the next window starts with that context. A window `around` a line has as many lines before it as after it, as many as fit, and the line itself always; `around` tells the line. Of a step with no cause at a line, `around=cause` gives the end of the log, without `around`. `around=cause` explains the step first, within the same 10 seconds; of a step that failed and ended, the explanation is mostly kept from before. A window around a line past the end of the log has no lines.
 
@@ -1086,7 +1095,7 @@ A file is always an attachment. The server sends it itself, ranges too, or answe
 
 ### Text files
 
-`GET /api/v2/steps/{step_id}/outputs/{output}/text/{path}` gives a window of a text file, as of a [log](#log-windows) and with the same parameters. Only `around=cause` is not there, as a file has no cause:
+`GET /api/v2/steps/{step_id}/outputs/{output}/text/{path}` gives a window of a text file, as of a [log](#log-windows) and with the same parameters. Only `around=cause`, `part` and `styles` are not there: a file has no cause and no parts, and its colors are left out:
 
 ```json
 {

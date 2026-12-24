@@ -98,20 +98,6 @@
   .ppl .ex .hit .n {
     color: var(--gold-ink);
   }
-  .ppl .ex .f,
-  .ppl .ex .rm {
-    color: var(--fail);
-  }
-  .ppl .ex .f {
-    font-weight: 700;
-  }
-  .ppl .ex .ad,
-  .ppl .ex .p {
-    color: var(--ok);
-  }
-  .ppl .ex .hk {
-    color: var(--accent);
-  }
   .ppl .cause.nostep {
     border-color: var(--fail-l);
     background: var(--fail-t);

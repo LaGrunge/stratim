@@ -109,10 +109,12 @@ test('what can be done is at the thumb, in one line, and nothing of the page is 
     await page.goto(P4518);
     const bar = page.locator('.acts-bar');
     await expect(bar.getByTestId('restart')).toHaveText(/^Restart from failed/);
+    // what the button does comes a moment later, and takes lines of the bar
+    await expect(bar.getByTestId('plan-line')).toBeVisible();
     const { x, y, height, width: w } = (await bar.boundingBox())!;
     expect([x, w, y + height]).toEqual([0, width, 740]);
     // what it does is told over it
-    expect(height).toBeLessThan(170);
+    expect(height).toBeLessThan(width < 360 ? 180 : 170);
     expect((await bar.locator('.r').boundingBox())!.height).toBeLessThan(50);
     for (const b of await bar.locator('.btn:visible').all())
       expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
