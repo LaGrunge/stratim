@@ -615,6 +615,48 @@ A setting that is a list is an object of its entries by key, never an array, and
 
 The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for and the tickets they name are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
+`GET /api/v2/settings/schema` tells which settings there are, for a client that shows or searches them, and the lists beside them, as the secrets are: no values, and the same for everybody. It rarely changes, so read it once and keep it with its `ETag`.
+
+```json
+{
+  "sections": [
+    {
+      "key": "pull_requests",
+      "title": "Pull requests",
+      "about": "What a pull request waits for before it is merged, and where its tickets are.",
+      "words": ["pr", "merge", "review", "tickets"],
+      "levels": [
+        { "level": "repo", "see": "read", "change": "admin" },
+        { "level": "org", "see": "read", "change": "admin" }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "review_before_merge",
+      "section": "pull_requests",
+      "title": "Review before merge",
+      "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
+      "words": ["approve", "reviewer", "merge", "required"],
+      "type": "one_of",
+      "options": [
+        { "value": "required", "title": "Required", "about": "somebody is asked, and approves" },
+        { "value": "not_required", "title": "Not required", "about": "its author may merge it" }
+      ],
+      "levels": [
+        { "level": "repo", "see": "read", "change": "admin" },
+        { "level": "org", "see": "read", "change": "admin" }
+      ],
+      "default": "required"
+    }
+  ]
+}
+```
+
+- `type` is `one_of` the `options`, or `map`, a list of entries by key. More types, sections and settings may come.
+- `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
+- `words` are others to search by. A section without settings is a list, as `secrets` is.
+
 ## Default branches and crons
 
 `GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its crons, with their last 30 runs. `repo` selects the repositories as for pull requests.

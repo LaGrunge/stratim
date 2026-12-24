@@ -70,6 +70,25 @@ func RepoSettingsV2(views *view.Service) gin.HandlerFunc {
 	}
 }
 
+// SettingsSchemaV2 tells the settings there are.
+//
+//	@Summary		The settings there are
+//	@Description	Each setting of repos and organizations with its key, type, levels, default and words to search it by,
+//	@Description	and the sections they are shown in, those that are lists too, as secrets. Each level tells who sees and who
+//	@Description	changes it there: whether that is the user follows from their rights, as /v2/repos and /v2/orgs tell them.
+//	@Description	The same for everybody, and no values. With If-None-Match and the ETag of a schema that did not change, 304.
+//	@Router			/v2/settings/schema [get]
+//	@Produce		json
+//	@Success		200	{object}	model.SettingsSchema
+//	@Success		304
+//	@Failure		401	{object}	apiv2.Error
+//	@Tags			Settings
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+func SettingsSchemaV2(views *view.Service) gin.HandlerFunc {
+	etag := view.ETagOf(views.SettingsSchema)
+	return func(c *gin.Context) { writeTagged(c, views.SettingsSchema, etag) }
+}
+
 // PatchRepoSettingsV2 changes the settings of a repo itself.
 //
 //	@Summary		Change the settings of a repo
@@ -222,7 +241,16 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) bool {
 		abortV2f(c, view.Invalid, "body: want a JSON object of settings")
 		return false
 	}
-	if err := patch.Validate(); err != nil {
+	// the caller let nobody but the admins of the level come here
+	right := model.SettingForAdmins
+	if session.User(c).Admin {
+		right = model.SettingForServerAdmins
+	}
+	switch err := patch.Validate(of.Level, right); {
+	case errors.Is(err, model.ErrSettingRight):
+		abortV2f(c, view.Forbidden, "%s", err)
+		return false
+	case err != nil:
 		abortV2f(c, view.Invalid, "%s", err)
 		return false
 	}
