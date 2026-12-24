@@ -37,7 +37,8 @@ const LATEST = 12;
 export function Side({ repo, now }: { repo: string[]; now: number }) {
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
-  const names = sameTagged(headsQ.data?.items.map((h) => h.repo) ?? []);
+  const heads = headsQ.data?.items.filter((h) => !h.disabled) ?? [];
+  const names = sameTagged(heads.map((h) => h.repo));
   return (
     <aside className="act-r">
       <section className="side">
@@ -48,10 +49,8 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
           </Link>
         </h2>
         <div className="card" data-testid="side-heads">
-          {headsQ.data?.items.length ? (
-            headsQ.data.items.map((h) => (
-              <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />
-            ))
+          {heads.length ? (
+            heads.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />)
           ) : (
             <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
           )}

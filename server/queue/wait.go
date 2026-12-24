@@ -15,6 +15,7 @@
 package queue
 
 import (
+	"slices"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -92,6 +93,28 @@ func (q *fifo) trackWaits() {
 			delete(q.waits, id)
 		}
 	}
+}
+
+// WaitingForAgent is told as of the last tick of the queue.
+func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
+	found := make(map[int64]time.Time)
+	q.Lock()
+	defer q.Unlock()
+	for element := q.pending.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		w, ok := q.waits[task.ID]
+		if !ok || w.reason != sli.ReasonAgent || !slices.Contains(pipelineIDs, task.PipelineID) {
+			continue
+		}
+		var since time.Time
+		if len(w.spent) > 0 {
+			since = w.since
+		}
+		if first, ok := found[task.PipelineID]; !ok || since.Before(first) {
+			found[task.PipelineID] = since
+		}
+	}
+	return found
 }
 
 // handedOut observes how long the task waited, for each reason it had,

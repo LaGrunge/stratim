@@ -93,6 +93,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"PersonView":       reflect.TypeFor[PersonView](),
 		"PeopleList":       reflect.TypeFor[PeopleList](),
 		"HeadList":         reflect.TypeFor[HeadList](),
+		"RepoState":        reflect.TypeFor[RepoState](),
+		"RepoStateList":    reflect.TypeFor[RepoStateList](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
 	} {
 		def, ok := contract.Definitions[name]

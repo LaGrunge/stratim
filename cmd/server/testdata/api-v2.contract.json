@@ -1461,6 +1461,50 @@
         }
       }
     },
+    "/v2/repos/state": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/RepoStateList"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos/{repo_id}/settings": {
       "get": {
         "produces": [
@@ -3522,6 +3566,9 @@
             }
           ]
         },
+        "disabled": {
+          "type": "boolean"
+        },
         "failed_steps": {
           "type": "array",
           "items": {
@@ -3573,6 +3620,9 @@
           "type": "string"
         },
         "state": {
+          "type": "string"
+        },
+        "waiting_since": {
           "type": "string"
         }
       }
@@ -4854,6 +4904,58 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/RepoView"
+          }
+        }
+      }
+    },
+    "RepoState": {
+      "type": "object",
+      "properties": {
+        "crons_missed": {
+          "type": "integer"
+        },
+        "crons_red": {
+          "type": "integer"
+        },
+        "main": {
+          "type": "string"
+        },
+        "main_running": {
+          "type": "boolean"
+        },
+        "pulls_open": {
+          "type": "integer"
+        },
+        "pulls_red": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "RepoStateList": {
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoError"
+          }
+        },
+        "event_id": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoState"
           }
         }
       }
