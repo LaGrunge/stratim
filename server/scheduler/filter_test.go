@@ -24,6 +24,27 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
+func TestLabelsFit(t *testing.T) {
+	task := func(labels ...string) *model.Task {
+		t := &model.Task{Labels: map[string]string{"repo": "a/b", "org-id": "3"}}
+		for i := 0; i < len(labels); i += 2 {
+			t.Labels[labels[i]] = labels[i+1]
+		}
+		return t
+	}
+	agent := &model.Agent{OrgID: model.IDNotSet, Platform: "linux/arm64", Backend: "docker", CustomLabels: map[string]string{"gpu": "yes"}}
+	assert.True(t, LabelsFit(task(), agent))
+	assert.True(t, LabelsFit(task("platform", "linux/arm64", "backend", "docker", "gpu", "yes"), agent))
+	assert.True(t, LabelsFit(task("hostname", "box"), agent), "which one it has is not known")
+	assert.False(t, LabelsFit(task("platform", "linux/amd64"), agent))
+	assert.False(t, LabelsFit(task("disk", "big"), agent))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: 4}), "of another organization")
+	assert.True(t, LabelsFit(task(), &model.Agent{OrgID: 3}))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: model.IDNotSet, Filters: map[string]string{"repo": "a/c"}}))
+	assert.False(t, LabelsFit(task(), &model.Agent{OrgID: model.IDNotSet, CustomLabels: map[string]string{"!gpu": "yes"}}))
+	assert.Equal(t, map[string]string{"gpu": "yes"}, agent.CustomLabels)
+}
+
 func TestCreateFilterFunc(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -357,4 +378,26 @@ func TestFilterHeldBefore(t *testing.T) {
 		got, _ := createFilterFunc(tc.agent, rpc.Filter{Labels: labels, Attempts: tc.named})(task)
 		assert.Equal(t, tc.want, got, "agent %d, named %t", tc.agent, tc.named)
 	}
+}
+
+// A workflow that requires something of its agent is given to none without; one
+// to skip runs on none, so any may take it.
+func TestFilterCapabilities(t *testing.T) {
+	filter := func(capabilities ...string) FilterFn {
+		return createFilterFunc(1, rpc.Filter{Labels: map[string]string{"repo": "*"}, Capabilities: capabilities})
+	}
+	task := &model.Task{Labels: map[string]string{"repo": "a"}, Requires: []string{rpc.CapabilityInputs}}
+	for _, tc := range []struct {
+		capabilities []string
+		want         bool
+	}{{nil, false}, {[]string{rpc.CapabilityOutputs}, false}, {[]string{rpc.CapabilityOutputs, rpc.CapabilityInputs}, true}} {
+		got, _ := filter(tc.capabilities...)(task)
+		assert.Equal(t, tc.want, got, "%v", tc.capabilities)
+	}
+	task.Dependencies, task.DepStatus = []string{"1"}, map[string]model.StatusValue{"1": model.StatusFailure}
+	got, _ := filter()(task)
+	assert.True(t, got, "it is skipped")
+	task.Requires, task.Dependencies = nil, nil
+	got, _ = filter()(task)
+	assert.True(t, got)
 }

@@ -357,3 +357,22 @@ func TestWorkflowBuiltCommitAtStart(t *testing.T) {
 		})
 	}
 }
+
+// Only a workflow with files to be brought requires that of its agent.
+func TestRequiredCapabilities(t *testing.T) {
+	item := func(inputs ...*backend_types.Input) *builder.Item {
+		return &builder.Item{
+			Workflow: &builder.Workflow{PID: 1, Name: "test"},
+			Config:   &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{{Name: "a"}, {Name: "b", Inputs: inputs}}}}},
+		}
+	}
+	here := &backend_types.Input{Step: "a", Output: "p"}
+	workflows := workflowsFromPipelineBuilder(&model.Pipeline{ID: 1}, []*builder.Item{
+		item(), item(here), item(here, &backend_types.Input{Step: "a", Output: "p", Workflow: "pkg"}), item(&backend_types.Input{Step: "a", Output: "p", Path: "."}),
+	})
+	var got [][]string
+	for _, w := range workflows {
+		got = append(got, w.Requires)
+	}
+	assert.Equal(t, [][]string{nil, nil, {"inputs"}, {"inputs"}}, got)
+}

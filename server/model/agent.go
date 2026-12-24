@@ -39,6 +39,9 @@ type Agent struct {
 	Version      string            `json:"version"       xorm:"'version'"`
 	NoSchedule   bool              `json:"no_schedule"   xorm:"no_schedule"`
 	CustomLabels map[string]string `json:"custom_labels" xorm:"JSON 'custom_labels'"`
+	// Capabilities are what the agent told it is able to as it connected, as
+	// inputs: a workflow that requires one is given to no agent without.
+	Capabilities []string `json:"capabilities" xorm:"JSON 'capabilities'"`
 	// OrgID is counted as unset if set to -1, this is done to ensure a new(Agent) still enforce the OrgID check by default
 	OrgID int64 `json:"org_id" xorm:"INDEX 'org_id'"`
 	// Server side enforced agent filters

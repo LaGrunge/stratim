@@ -280,6 +280,9 @@ type Store interface {
 	AgentFindByToken(string) (*model.Agent, error)
 	AgentList(p *model.ListOptionsWithAll) ([]*model.Agent, error)
 	AgentUpdate(*model.Agent) error
+	// AgentsConnected are the agents, with what tells which workflows they may
+	// get, that were there since then and take workflows.
+	AgentsConnected(since int64) ([]*model.Agent, error)
 	AgentDelete(*model.Agent) error
 	AgentListForOrg(orgID int64, opt *model.ListOptionsWithAll) ([]*model.Agent, error)
 
@@ -888,6 +891,21 @@ type OutputStore interface {
 	// OutputsOfWorkflows count the files of the workflows that are kept at now;
 	// a workflow without any is left out.
 	OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error)
+	OutputGet(id int64) (*model.StepOutput, error)
+	// InputsOfStep are the inputs of the step, in its order, InputsOfPipeline
+	// those of its steps: from when the agent of one asked for them.
+	InputsOfStep(stepID int64) ([]*model.StepInput, error)
+	InputsOfPipeline(pipelineID int64) ([]*model.StepInput, error)
+	// InputsKeep keeps those of the inputs of the attempt of the step that it
+	// does not have, by their positions, or has as waiting, and gives all it has
+	// then:
+	// types.ErrStepAttemptOver if the step is at another attempt,
+	// types.ErrRecordNotExist without one.
+	InputsKeep(ctx context.Context, stepID int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error)
+	// InputsSettle tells what became of pending inputs of the attempt of the
+	// step; one told of already is left as it is. Its errors are those of
+	// InputsKeep, types.ErrRecordNotExist also for an input it does not have.
+	InputsSettle(ctx context.Context, stepID int64, attempt int, results []*model.InputResult, now int64) error
 	// OutputsPublish tells what became of outputs of the attempt of the step,
 	// all of them or none; the blobs of their files, written before, are ready
 	// from then on. It gives the SHA-256 of the files none of the blobs in scope

@@ -97,6 +97,26 @@ steps:
 	require.NoError(t, err)
 }
 
+// TestExecInputs: an input only a server can bring is refused; one that is
+// where its step left it is there.
+func TestExecInputs(t *testing.T) {
+	clearEnv(t)
+	run := func(input string) error {
+		dir := t.TempDir()
+		workflow := filepath.Join(dir, "workflow.yaml")
+		require.NoError(t, os.WriteFile(workflow, []byte(`
+when:
+  - event: manual
+steps:
+  - { name: build, image: alpine, commands: [make], outputs: { p: a/p } }
+  - { name: test, image: alpine, commands: [test], inputs: [`+input+`] }
+`), 0o600))
+		return Command.Run(t.Context(), []string{"woodpecker-cli", "--backend-engine", "dummy", "--repo-path", dir, workflow})
+	}
+	assert.NoError(t, run("build/p"))
+	assert.ErrorContains(t, run("{ step: build, output: p, path: q }"), "workflow 'workflow': step 'test' has the input 'build/p', which only a server can bring")
+}
+
 func clearEnv(t *testing.T) {
 	t.Helper()
 	osEnv := os.Environ()

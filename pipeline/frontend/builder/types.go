@@ -36,6 +36,16 @@ type Item struct {
 	// Timeout is the workflow's own timeout, 0 if it sets none.
 	Timeout time.Duration
 	Config  *backend_types.Config
+	// Steps are those the config has run, services and clones not among them. The
+	// Config may lack some that ran before.
+	Steps []SelectedStep
+}
+
+// SelectedStep is a step of a workflow the config has run.
+type SelectedStep struct {
+	Name string
+	// Outputs are the names of its outputs.
+	Outputs []string
 }
 
 type Workflow struct {

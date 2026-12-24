@@ -244,18 +244,20 @@ func TestPathsOfForcePush(t *testing.T) {
 // last one or one before others.
 func TestPathsOfDeleted(t *testing.T) {
 	for _, between := range []bool{false, true} {
-		e := newPathScopes(t)
-		broken := e.push("break", "server/a.go")
-		e.ended(broken, model.StatusFailure)
-		if between {
-			// it fails too, by what it counts of the one before
-			e.ended(e.push("break", "docs/a.md"), model.StatusFailure)
-		}
-		require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
-		next := e.push("", "web/a.ts")
-		assert.Equal(t, []string{"lint", "server", "web"}, e.ended(next, model.StatusSuccess), between)
-		assert.Contains(t, e.status(next), "path filters: all match")
-		assert.Equal(t, []string{"lint", "web"}, e.ended(e.push("", "web/b.ts"), model.StatusSuccess), "from then on it is as before")
+		t.Run(fmt.Sprintf("between=%t", between), func(t *testing.T) {
+			e := newPathScopes(t)
+			broken := e.push("break", "server/a.go")
+			e.ended(broken, model.StatusFailure)
+			if between {
+				// it fails too, by what it counts of the one before
+				e.ended(e.push("break", "docs/a.md"), model.StatusFailure)
+			}
+			require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
+			next := e.push("", "web/a.ts")
+			assert.Equal(t, []string{"lint", "server", "web"}, e.ended(next, model.StatusSuccess), between)
+			assert.Contains(t, e.status(next), "path filters: all match")
+			assert.Equal(t, []string{"lint", "web"}, e.ended(e.push("", "web/b.ts"), model.StatusSuccess), "from then on it is as before")
+		})
 	}
 }
 
@@ -299,22 +301,25 @@ func TestPathsOfNewBranch(t *testing.T) {
 // all once that is not known any more, and tells so.
 func TestPathsOfApproved(t *testing.T) {
 	for _, deleted := range []bool{false, true} {
-		e := newPathScopes(t)
-		broken := e.push("break", "server/a.go")
-		e.ended(broken, model.StatusFailure)
-		e.env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
-		require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
-		docs := e.push("", "docs/a.md")
-		require.Equal(t, model.StatusBlocked, docs.Status)
-		want, told := []string{"lint", "server"}, fmt.Sprintf("path filters: also count the files of #%d:", broken.Number)
-		if deleted {
-			require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
-			want, told = []string{"lint", "server", "web"}, "path filters: all match, not all pushes"
-		}
-		approved, err := pipeline.Approve(pipeline.InjectWorkflowEnd(t.Context(), e.env.WorkflowEnd), e.env.Store, reload(t, e.env, docs), e.env.Fixtures.Owner, e.env.Fixtures.Repo)
-		require.NoError(t, err)
-		assert.Equal(t, want, e.ended(approved, model.StatusSuccess))
-		assert.Contains(t, e.status(approved), told)
+		// a test of its own: its server stops before the next one starts
+		t.Run(fmt.Sprintf("deleted=%t", deleted), func(t *testing.T) {
+			e := newPathScopes(t)
+			broken := e.push("break", "server/a.go")
+			e.ended(broken, model.StatusFailure)
+			e.env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+			require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
+			docs := e.push("", "docs/a.md")
+			require.Equal(t, model.StatusBlocked, docs.Status)
+			want, told := []string{"lint", "server"}, fmt.Sprintf("path filters: also count the files of #%d:", broken.Number)
+			if deleted {
+				require.NoError(t, e.env.Store.DeletePipeline(reload(t, e.env, broken)))
+				want, told = []string{"lint", "server", "web"}, "path filters: all match, not all pushes"
+			}
+			approved, err := pipeline.Approve(pipeline.InjectWorkflowEnd(t.Context(), e.env.WorkflowEnd), e.env.Store, reload(t, e.env, docs), e.env.Fixtures.Owner, e.env.Fixtures.Repo)
+			require.NoError(t, err)
+			assert.Equal(t, want, e.ended(approved, model.StatusSuccess))
+			assert.Contains(t, e.status(approved), told)
+		})
 	}
 }
 

@@ -120,12 +120,13 @@ func (b *PipelineBuilder) workflowDependencies(src *workflowSource) (constraint.
 	var dependencies constraint.DependsOn
 	for _, axis := range axes {
 		workflow := &Workflow{Name: SanitizePath(src.file.Name), Environ: axis}
-		config, err := b.parseWorkflow(src, axis, b.GetWorkflowMetadata(workflow))
+		workflowMetadata := b.GetWorkflowMetadata(workflow)
+		config, err := b.parseWorkflow(src, axis, workflowMetadata)
 		if err != nil {
 			return nil, err
 		}
 		parsed := config.parsed
-		dependencies = append(dependencies, parsed.DependsOn...)
+		dependencies = append(dependencies, dependOnInputs(parsed.DependsOn, inputWorkflows(parsed, workflowMetadata, config.environ, false), false)...)
 	}
 	return dependencies, nil
 }

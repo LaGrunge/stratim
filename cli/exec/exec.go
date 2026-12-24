@@ -245,6 +245,9 @@ func runExec(ctx context.Context, c *cli.Command, yamls []*builder.YamlFile, rep
 	if len(items) == 0 {
 		return fmt.Errorf("no workflows to execute (all filtered out)")
 	}
+	if err := checkInputs(items); err != nil {
+		return err
+	}
 
 	backendCtx := context.WithValue(ctx, backend_types.CliCommand, c)
 	backendEngine, err := backend.FindBackend(backendCtx, backends, c.String("backend-engine"))
@@ -288,6 +291,24 @@ func runExec(ctx context.Context, c *cli.Command, yamls []*builder.YamlFile, rep
 		fmt.Println("")
 	}
 	return execErr
+}
+
+// checkInputs refuses inputs whose files the server would bring: here there is
+// none that keeps outputs, and a step without its files would do something else.
+func checkInputs(items []*builder.Item) error {
+	for _, item := range items {
+		for _, stage := range item.Config.Stages {
+			for _, step := range stage.Steps {
+				for _, in := range step.Inputs {
+					if !in.InWorkspace() {
+						return fmt.Errorf("workflow '%s': step '%s' has the input '%s/%s', which only a server can bring: "+
+							"here a step has only the files of its own workflow, where they were left", item.Workflow.Name, step.Name, in.Step, in.Output)
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // convertPathForWindows converts a path to use slash separators
