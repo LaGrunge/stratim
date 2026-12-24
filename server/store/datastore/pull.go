@@ -31,6 +31,20 @@ func (s storage) PullFind(repoID, number int64) (*model.Pull, error) {
 	return pull, wrapGet(s.engine.Where("repo_id = ? AND number = ?", repoID, number).Get(pull))
 }
 
+func (s storage) PullHeads(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error) {
+	heads := make(map[model.InRepo]*model.Pull)
+	return heads, eachInRepos(numbers, func(cond builder.Cond) error {
+		var found []*model.Pull
+		if err := s.engine.Cols("repo_id", "number", "head_sha", "forge_updated_at").Where(cond).Find(&found); err != nil {
+			return err
+		}
+		for _, pull := range found {
+			heads[model.InRepo{RepoID: pull.RepoID, Number: pull.Number}] = pull
+		}
+		return nil
+	})
+}
+
 // PullsOpen gives the open pull requests of the repo, by number.
 func (s storage) PullsOpen(repoID int64) ([]*model.Pull, error) {
 	pulls := []*model.Pull{}

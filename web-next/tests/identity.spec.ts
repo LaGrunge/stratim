@@ -252,7 +252,8 @@ test.describe('Tab goes as the eye does', () => {
     expect(seen[1]!.name).toContain('replay from the cursor');
     expect(seen[2]!.name).toBe('Open cause');
     expect(seen[1]!.x).toBeGreaterThan(seen[0]!.x);
-    // the keys of the list do what they did
+    // the keys of the list do what they did, the one to approve first
+    await page.keyboard.press('j');
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await expect(page.getByTestId('pull-3312')).toHaveAttribute('aria-current', 'true');
@@ -401,6 +402,9 @@ test.describe('Pipelines: the first cell of a row', () => {
         json: { ...json, next_cursor: undefined, items: [{ ...p, status, created_at, started_at, finished_at }] },
       });
     });
+    await page.route('**/api/v2/approvals*', (route) =>
+      route.fulfill({ json: { items: [], total: 0, asking: [], event_id: 0 } }),
+    );
     await page.goto('/pipelines');
     const when = page.getByTestId('pipeline-4518').locator('.wh');
     await when.waitFor();
@@ -460,8 +464,8 @@ test.describe('Pipelines: the first cell of a row', () => {
 
 test('Pipelines: while other repositories are read the keys work and the selection stays', async ({ page }) => {
   await open(page, SCREENS[3]);
-  await page.keyboard.press('j');
-  await page.keyboard.press('j');
+  // one of a repository that is chosen below
+  for (let i = 0; i < 3; i++) await page.keyboard.press('j');
   const chosen = page.locator('.prow[aria-current="true"]');
   const id = await chosen.getAttribute('data-id');
   let go = () => {};
@@ -496,7 +500,7 @@ test('two repositories with one tag have their names beside it', async ({ page }
     await page.setViewportSize({ width, height: 900 });
     for (const [at, rows] of [
       ['/main', '.mn .hr'],
-      ['/', '.act .pr'],
+      ['/', '.act .pr[data-testid^="pull-"]'],
       ['/', '.side .br'],
     ] as const) {
       await page.goto(at);
@@ -538,7 +542,7 @@ test('the items of the narrow rail are named with their counts', async ({ page }
   await page.addInitScript(() => localStorage.setItem('stratim.rail', 'narrow'));
   await page.goto('/main');
   const names = () => page.locator('.rail nav a').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
-  await expect.poll(names).toEqual(['Actions 3', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team']);
+  await expect.poll(names).toEqual(['Actions 4', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team']);
   for (const name of (await names()) as string[])
     await expect(page.getByRole('link', { name, exact: true })).toHaveCount(1);
 });

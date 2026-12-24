@@ -17,7 +17,7 @@
 // title and not in the link that it may be itself.
 import type { MouseEvent } from 'react';
 import { Link, type LinkProps } from '@tanstack/react-router';
-import type { PullView, Ticket } from '../lib/api/types';
+import type { Ticket } from '../lib/api/types';
 import { splitTicket } from '../lib/model/words';
 
 type Titled = { title?: string; tickets?: Ticket[] };
@@ -72,7 +72,7 @@ function RowTickets({ of }: { of: Ticket[] }) {
 }
 
 /** The title of a row, the link that the row is (openRow); by: what tells more of it, by id. */
-export function PullTitle({ p, to, id, by }: { p: PullView; to: LinkProps; id?: string; by?: string }) {
+export function PullTitle({ p, to, id, by }: { p: Titled; to: LinkProps; id?: string; by?: string }) {
   return (
     <>
       <RowTickets of={p.tickets ?? []} />

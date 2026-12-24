@@ -34,11 +34,11 @@ export interface Budget {
 /** kB of gzip by the name of the chunk: the size when it was set and about 5 %. */
 export const BUDGETS: Record<string, Budget> = {
   [ENTRY]: { name: 'every page', js: 126, css: 5.9 },
-  routes: { name: 'Actions', js: 16.7, css: 1.9 },
+  routes: { name: 'Actions', js: 17.5, css: 1.9 },
   pulls: { name: 'Pull requests', js: 29.45, css: 3.4 },
   'r._owner._repo.pull._number': { name: 'a pull request', js: 10.9, css: 1.5 },
   main: { name: 'Main', js: 10.6, css: 1.75 },
-  pipelines: { name: 'Pipelines', js: 23.1, css: 2.2 },
+  pipelines: { name: 'Pipelines', js: 23.7, css: 2.2 },
   'r._owner._repo.p._number': { name: 'a pipeline', js: 48.8, css: 5.1 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 16.4, css: 2.2 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 30.9, css: 3.1 },

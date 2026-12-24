@@ -122,7 +122,7 @@ func newerCommit(st store.Store, repo *model.Repo, p *model.Pipeline) string {
 		}
 		return ""
 	}
-	if p.IsCommit(pull.HeadSHA) {
+	if newerHead(pull, p, 0) == "" {
 		return ""
 	}
 	made := p.Created
@@ -135,7 +135,13 @@ func newerCommit(st store.Store, repo *model.Repo, p *model.Pipeline) string {
 			log.Error().Err(err).Int64("pipeline", p.ID).Msg("view: cannot read the first pipeline of a restart that waits for an approval")
 		}
 	}
-	if pull.ForgeUpdatedAt <= made {
+	return newerHead(pull, p, made)
+}
+
+// newerHead is the head of the pull request of a pipeline, whose commit was the newest
+// at made: "" unless it was read since that it is another.
+func newerHead(pull *model.Pull, p *model.Pipeline, made int64) string {
+	if p.IsCommit(pull.HeadSHA) || pull.ForgeUpdatedAt <= made {
 		return ""
 	}
 	return pull.HeadSHA

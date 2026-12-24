@@ -59,9 +59,9 @@ test('lists everybody’s, in the server’s order, with the counts of the state
   const counts = await page.locator('.tabs [data-tab] .c').allTextContents();
   expect(Number(counts[0])).toBe(10);
   expect(counts.slice(1).reduce((n, c) => n + Number(c), 0)).toBe(10);
-  // the rail counts them, and the user's moves among them, from that one answer
+  // the rail counts them, and the user's moves among them with what is to approve
   await expect(page.locator('.rail nav a.on')).toContainText('Pull requests10');
-  await expect(page.locator('.rail nav .n.mine')).toHaveText('3');
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('4');
   await page.waitForTimeout(300);
   expect(lists).toEqual(['']);
 });

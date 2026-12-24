@@ -61,8 +61,34 @@ test('declined, it tells by whom, there and on a page open beside', async ({ pag
   for (const p of [page, other]) {
     await expect(why(p)).toHaveCount(0);
     await expect(state(p)).toHaveText(/Declined/i);
-    await expect(p.locator('.det')).toContainText('Declined');
+    await expect(p.locator('.det')).toContainText(/Declined\s*by lagrunge/i);
+    await expect(p.getByTestId('pipeline-header')).toContainText('by lagrunge', { ignoreCase: true });
+    // it waited for a person, and was in no queue
+    await expect(p.locator('.det')).not.toContainText('for agents');
+    await expect(p.locator('.det')).not.toContainText('queued');
   }
+});
+
+test('decided by somebody else, the status has the focus a button had, and takes it from nothing', async ({
+  page,
+  context,
+}) => {
+  await page.goto(URL_);
+  const other = await context.newPage();
+  await other.goto(URL_);
+  await page.getByTestId('approve').focus();
+  await other.getByTestId('decline').click();
+  await expect(state(page)).toHaveText(/Declined/i);
+  await expect(state(page)).toBeFocused();
+
+  await page.request.post('/__fixture/reset');
+  await page.goto(URL_);
+  await other.goto(URL_);
+  const changes = page.getByTestId('pull-link');
+  await changes.focus();
+  await other.getByTestId('decline').click();
+  await expect(state(page)).toHaveText(/Declined/i);
+  await expect(changes).toBeFocused();
 });
 
 test('one who may not push is told who may, and has no button; the setting is no link', async ({ page }) => {
@@ -83,6 +109,55 @@ test('rights not known yet are asked for, and the buttons come', async ({ page }
   await expect(page.getByTestId('who-decides')).toHaveText(`Asking GitHub whether you may push to ${REPO}…`);
   await expect(page.getByTestId('approve')).toBeVisible({ timeout: 6000 });
   await expect(page.getByTestId('who-decides')).toHaveCount(0);
+});
+
+test('rights that nobody tells are not asked for without end', async ({ page }) => {
+  await page.clock.install();
+  await rights(page, 'away');
+  await page.goto(URL_);
+  const who = page.getByTestId('who-decides');
+  await expect(who).toHaveText(`Asking GitHub whether you may push to ${REPO}…`);
+  await expect(async () => {
+    await page.clock.runFor(31_000);
+    await expect(who).toHaveText(
+      `GitHub does not tell now whether you may push to ${REPO}. Load the page again later.`,
+      {
+        timeout: 500,
+      },
+    );
+  }).toPass();
+});
+
+test('refused, the page reads what became of it, though no event tells', async ({ page }) => {
+  await page.route('**/api/v2/events*', (route) => route.abort());
+  await page.goto(URL_);
+  await page.route('**/approve', async (route) => {
+    // declined by another meanwhile
+    await route.fetch({
+      url: route
+        .request()
+        .url()
+        .replace(/approve$/, 'decline'),
+    });
+    await route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'anna declined it already' } } });
+  });
+  await page.getByTestId('approve').click();
+  await expect(page.getByTestId('action-error')).toContainText('anna declined it already.', { ignoreCase: true });
+  await expect(state(page)).toHaveText(/Declined/i);
+  await expect(why(page)).toHaveCount(0);
+});
+
+test('what was refused of one is not told on the page of the one that took its place', async ({ page }) => {
+  await told(page, { newer_pipeline: 4523 });
+  await page.route('**/decline', (route) =>
+    route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'the forge does not answer' } } }),
+  );
+  await page.goto(URL_);
+  await page.getByTestId('decline').click();
+  await expect(page.getByTestId('action-error')).toBeVisible();
+  await page.getByTestId('outdated').getByRole('link').click();
+  await expect(page.getByTestId('pipeline-header')).toContainText('#4523');
+  await expect(page.getByTestId('action-error')).toHaveCount(0);
 });
 
 test('somebody was faster: what became of it is told, and shown', async ({ page }) => {
@@ -213,12 +288,64 @@ test('the list has it by itself, and follows the approval', async ({ page, conte
   await expect(row).toContainText('waits for approval');
   await expect(row).not.toContainText('in line');
   await expect(row).not.toContainText('agent');
-  await expect(page.locator('.grp', { hasText: 'Waiting for approval' })).toContainText('1');
+  await expect(page.locator('.grp').first()).toContainText('To approve1');
+  await expect(page.locator('.pls-hd')).toContainText('1 to approve');
   const other = await context.newPage();
   await other.goto(URL_);
   await other.getByTestId('approve').click();
-  await expect(page.locator('.grp', { hasText: 'Waiting for approval' })).toHaveCount(0);
+  await expect(page.locator('.grp', { hasText: 'To approve' })).toHaveCount(0);
   await expect(row).toContainText('running', { timeout: 8000 });
+});
+
+test('the list has all to approve first, one older than its first page too, as many as Actions tells', async ({
+  page,
+}) => {
+  await page.route('**/api/v2/approvals*', async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { items: Record<string, unknown>[]; total: number };
+    const [one] = list.items;
+    const old = [...Array(9).keys()].map((i) => ({
+      ...one,
+      id: 100 + i,
+      number: 101 + i,
+      created_at: '2026-01-02T03:04:05Z',
+    }));
+    await route.fulfill({ response, json: { ...list, items: [...old, ...list.items], total: 10 } });
+  });
+  const pages: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/v2/pipelines?') && pages.push(r.url()));
+  await page.goto('/pipelines');
+  await expect(page.locator('.grp').first()).toContainText('To approve10');
+  await expect(page.getByTestId('pipeline-101')).toBeVisible();
+  await expect(page.locator('.pls-hd')).toContainText('10 to approve');
+  expect(pages).toHaveLength(1);
+  await expect(page.locator('.grp', { hasText: 'Waiting for approval' })).toHaveCount(0);
+  await page.goto('/pipelines?status=failure');
+  await expect(page.locator('.pls-body .prow').first()).toBeVisible();
+  await expect(page.locator('.grp', { hasText: 'To approve' })).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.locator('[data-bucket="held"]')).toContainText('10');
+});
+
+test('where more wait than are told, each list says so', async ({ page }) => {
+  await page.route('**/api/v2/approvals*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...((await response.json()) as object), total: 240 } });
+  });
+  const said = 'the 1 that wait longest of 240';
+  await page.goto('/');
+  await expect(page.locator('[data-bucket="held"]')).toContainText('239 more, shown as these are decided');
+  await expect(page.locator('[data-bucket="held"] .n').first()).toHaveText('240');
+  await page.goto('/pipelines');
+  await expect(page.locator('.grp').first()).toContainText('To approve240');
+  await expect(page.locator('.grp').first()).toContainText(said);
+});
+
+test('one that waits for somebody else is told apart, and counted as none to approve', async ({ page }) => {
+  await rights(page, 'pull');
+  await page.goto('/pipelines');
+  await expect(page.locator('.grp', { hasText: 'Waiting for approval' })).toContainText('until somebody decides');
+  await expect(page.locator('.pls-hd')).not.toContainText('to approve');
 });
 
 test('a login that ended is told', async ({ page }) => {
@@ -229,12 +356,6 @@ test('a login that ended is told', async ({ page }) => {
   await page.getByTestId('approve').click();
   await expect(page.getByTestId('action-error')).toContainText('Sign in to approve pipelines.');
   await expect(page.getByTestId('approve')).toHaveAttribute('aria-disabled', 'false');
-});
-
-test('Actions leads to the pull requests to approve', async ({ page }) => {
-  await page.goto('/');
-  await page.getByTestId('to-approve').click();
-  await expect(page).toHaveURL(/\/pulls\?state=approve$/);
 });
 
 test('the forge is away: it waits on, and can be tried again', async ({ page }) => {
@@ -252,6 +373,8 @@ test('the forge is away: it waits on, and can be tried again', async ({ page }) 
 });
 
 test('a pull request that waits leads to the page of its pipeline', async ({ page }) => {
+  // of one who may not approve it: else it is among those to approve
+  await page.request.post('/__fixture/rights?mode=pull');
   // anna's too
   await page.route('**/api/v2/pulls?author=*', async (route) =>
     route.fulfill({ response: await route.fetch({ url: route.request().url().replace(/\?.*/, '') }) }),
@@ -295,6 +418,17 @@ for (const width of [390, 360]) {
       await expect(page.getByTestId('cancel')).toBeVisible();
     });
 
+    test('one who may push, and administers nothing, has both buttons and no link to the setting', async ({ page }) => {
+      await rights(page, 'push');
+      await page.goto(URL_);
+      const bar = page.locator('.acts-bar');
+      await expect(bar.getByTestId('approve')).toBeVisible();
+      await expect(bar.getByTestId('decline')).toBeVisible();
+      await expect(why(page).getByRole('link', { name: 'Wait for approval: Forks' })).toHaveCount(0);
+      await expect(why(page)).toContainText('Wait for approval: Forks');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    });
+
     test('the list and Actions tell of it', async ({ page }) => {
       await page.goto('/pipelines');
       const row = page.getByTestId('pipeline-4524');
@@ -302,7 +436,7 @@ for (const width of [390, 360]) {
       await expect(row).not.toContainText('in line');
       await expect(row).not.toContainText('agent');
       await page.goto('/');
-      const link = page.getByTestId('to-approve');
+      const link = page.locator('[data-bucket="held"]').getByRole('link', { name: 'Review' });
       await expect(link).toBeVisible();
       expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

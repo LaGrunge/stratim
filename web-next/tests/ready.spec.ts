@@ -79,7 +79,7 @@ test('what is ready counts as a move of yours', async ({ page }) => {
   await judge(page);
   await page.goto('/');
   await expect(page.getByTestId('ready')).toHaveCount(1);
-  // two failed, one stopped, one ready
-  await expect(page.locator('.act-hd p')).toContainText('4 moves are yours');
-  await expect(page.locator('.rail nav .n.mine')).toHaveText('4');
+  // two failed, one stopped, one ready, one to approve
+  await expect(page.locator('.act-hd p')).toContainText('5 moves are yours');
+  await expect(page.locator('.rail nav .n.mine')).toHaveText('5');
 });

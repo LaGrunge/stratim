@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // The pipelines list (mockup H): live counts, the filters (all in the URL),
-// then Running, Waiting for approval and Queued and a card a day, newest first, loading older
-// pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
+// then what the user is to approve, Running and Queued and a card a day, newest first,
+// loading older pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -30,16 +30,20 @@ import {
   moveSelection,
   noneText,
   scopeFilter,
+  toApprove,
   uniqueItems,
   type ListRow,
 } from '../../lib/model/pipelineList';
 import { listQuery, repoParams, type ListSearch } from '../../lib/model/pipelines';
 import { mark, markPainted } from '../../lib/perf';
+import { useChosenScope } from '../../lib/prefs';
+import { askedRepos } from '../../lib/routeData';
 import { defaultBranches, useScope } from '../../lib/scope';
+import { unfoldTo, useUnfolded } from '../../lib/unfold';
 import { useSameTagged } from '../RepoTag';
 import { RunButton } from '../RunButton';
 import { ScreenTitle } from '../Sign';
-import { Unread } from '../Unread';
+import { HELD_UNREAD, Unread } from '../Unread';
 import { pipelineRow } from '../rowSizes';
 import { ShowScope } from '../filters/OnlyRepos';
 import { FilterBar } from './FilterBar';
@@ -63,6 +67,9 @@ export function PipelinesPage() {
   const live = useLive();
   const query = listQuery(search, scope, me);
   const list = useInfiniteQuery({ ...q.pipelines(query ?? NO_QUERY), enabled: query !== undefined });
+  // as Actions and the rail read them, so that all tell one number
+  const chosen = useChosenScope() ?? askedRepos();
+  const approvals = useQuery({ ...q.approvals(search.repo ?? chosen), enabled: query !== undefined });
   const who = useQuery({ ...q.whoami(), enabled: false });
   // what the list waits for is read before it: the login, the user's repositories
   const unread: { error: Error | null; retry: () => void } =
@@ -86,15 +93,19 @@ export function PipelinesPage() {
   }, [live, firstEvent]);
 
   const all = useMemo(() => uniqueItems(list.data?.pages ?? []), [list.data]);
-  const items = useMemo(() => {
-    const keep = scopeFilter(search, now, defaults);
-    return keep ? all.filter(keep) : all;
-  }, [all, search, now, defaults]);
-  const rows = useMemo(
-    () => listRows(items, now, { hasMore: !!list.hasNextPage, loading: list.isFetchingNextPage || list.isLoading }),
-    [items, now, list.hasNextPage, list.isFetchingNextPage, list.isLoading],
+  const keep = useMemo(() => scopeFilter(search, now, defaults), [search, now, defaults]);
+  const items = useMemo(() => (keep ? all.filter(keep) : all), [all, keep]);
+  const mine = useMemo(
+    () => toApprove(approvals.data, listQuery(search, scope, me), keep, all),
+    [approvals.data, search, scope, me, keep, all],
   );
-  const names = useSameTagged(all);
+  const [unfolded, unfold] = useUnfolded('pipelines');
+  const loading = list.isFetchingNextPage || list.isLoading;
+  const rows = useMemo(
+    () => listRows(items, now, { hasMore: !!list.hasNextPage, loading, unfolded }, mine),
+    [items, now, list.hasNextPage, loading, unfolded, mine],
+  );
+  const names = useSameTagged(useMemo(() => [...mine.items, ...all], [mine, all]));
   const counts = useMemo(() => listCounts(all, now, me), [all, now, me]);
 
   const hasData = list.data !== undefined;
@@ -112,7 +123,7 @@ export function PipelinesPage() {
         <ScreenTitle icon="pipes">Pipelines</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
-            <span className="run">{counts.running} running</span> · {counts.held > 0 && `${counts.held} to approve · `}
+            <span className="run">{counts.running} running</span> · {mine.total > 0 && `${mine.total} to approve · `}
             {counts.queued} queued · <b>{counts.finishedToday}</b> finished today
             {counts.redToday ? `, ${counts.redToday} red` : ''}
           </p>
@@ -139,23 +150,30 @@ export function PipelinesPage() {
           the repository switcher {phone ? 'under More' : 'at the bottom of the rail'}.
         </div>
       ) : (
-        <ListBody
-          rows={rows}
-          loading={waits || list.isLoading || !styled}
-          view={JSON.stringify([search, query])}
-          accentRepo={(search.repo ?? scope)[0]}
-          names={names}
-          more={() => {
-            if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
-          }}
-          onFilter={() => filterRef.current?.focus()}
-          none={
-            <>
-              {noneText(search)}
-              <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
-            </>
-          }
-        />
+        <>
+          {approvals.error && !approvals.data && (
+            <Unread title={HELD_UNREAD} error={approvals.error} onRetry={() => void approvals.refetch()} />
+          )}
+          <ListBody
+            rows={rows}
+            // what comes first is not put in above the rows later
+            loading={waits || list.isLoading || approvals.isLoading || !styled}
+            view={JSON.stringify([search, query])}
+            accentRepo={(search.repo ?? scope)[0]}
+            names={names}
+            more={() => {
+              if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
+            }}
+            onUnfold={unfold}
+            onFilter={() => filterRef.current?.focus()}
+            none={
+              <>
+                {noneText(search)}
+                <ShowScope repos={search.repo} onChange={(repo) => setSearch({ ...search, repo })} />
+              </>
+            }
+          />
+        </>
       )}
     </div>
   );
@@ -185,7 +203,7 @@ const estimate = (r: ListRow | undefined, { row, more }: { row: number; more: nu
       ? r.first
         ? 56
         : 36
-      : r.t === 'tail'
+      : r.t === 'tail' || r.t === 'fold'
         ? 64
         : row + (r.p.failed_steps?.length || r.p.error ? more : 0);
 
@@ -197,6 +215,7 @@ function ListBody({
   accentRepo,
   names,
   more,
+  onUnfold,
   onFilter,
   none,
 }: {
@@ -207,6 +226,7 @@ function ListBody({
   accentRepo: string | undefined;
   names: ReadonlyMap<string, string>;
   more: () => void;
+  onUnfold: () => void;
   onFilter: () => void;
   /** in place of the rows when there are none */
   none: ReactNode;
@@ -240,6 +260,9 @@ function ListBody({
       if (e.key === 'j' || e.key === 'k') {
         e.preventDefault();
         if (loading) return;
+        // else Enter opened the row with the focus, not the one selected
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && focused.matches('a, button')) focused.blur();
         const next = moveSelection(rows, sel, e.key === 'j' ? 1 : -1);
         setSel(next);
         const i = rows.findIndex((r) => r.t === 'pipe' && r.p.id === next);
@@ -276,7 +299,8 @@ function ListBody({
             const prev = rows[it.index - 1];
             const next = rows[it.index + 1];
             const cardStart = r.t === 'head' && r.first;
-            const cardEnd = r.t === 'pipe' && r.last && next?.t !== 'pipe' && (next?.t !== 'head' || next.first);
+            const cardEnd =
+              (r.t === 'pipe' || r.t === 'fold') && r.last && next?.t !== 'pipe' && (next?.t !== 'head' || next.first);
             return (
               <div
                 key={it.key}
@@ -307,6 +331,17 @@ function ListBody({
                       names={names}
                       inLine={r.inLine}
                     />
+                  ) : r.t === 'fold' ? (
+                    <div className="tail">
+                      <button
+                        className="btn sm"
+                        onClick={() =>
+                          unfoldTo(onUnfold, () => scroller.current?.querySelector(`[data-index="${it.index}"]`))
+                        }
+                      >
+                        Show {r.more} more
+                      </button>
+                    </div>
                   ) : (
                     <div className="tail">
                       {r.state === 'loading'

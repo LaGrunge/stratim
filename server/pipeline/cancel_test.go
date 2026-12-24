@@ -394,6 +394,39 @@ func TestCancelPreviousPipelinesByHand(t *testing.T) {
 	}
 }
 
+// The restart of an older pipeline of a pull request is of an older commit: it
+// cancels no pipeline of a newer one, be it waiting for an approval or running.
+func TestCancelPreviousPipelinesByARestart(t *testing.T) {
+	pull := func(number, first int64, status model.StatusValue) *model.Pipeline {
+		return &model.Pipeline{ID: number, Number: number, FirstNumber: first, Event: model.EventPull, Ref: "refs/pull/7/head", Refspec: "fix:main", Status: status}
+	}
+	for _, tt := range []struct {
+		name    string
+		restart *model.Pipeline
+		active  []*model.Pipeline
+		want    []int64
+	}{
+		{"#1 again while the head waits", pull(3, 1, model.StatusPending), []*model.Pipeline{pull(2, 0, model.StatusBlocked)}, nil},
+		{"#1 again while the head runs, and an earlier restart of it", pull(4, 1, model.StatusPending), []*model.Pipeline{pull(3, 1, model.StatusRunning), pull(2, 0, model.StatusRunning)}, []int64{3}},
+		{"the head again", pull(3, 2, model.StatusPending), []*model.Pipeline{pull(2, 0, model.StatusRunning), pull(1, 0, model.StatusRunning)}, []int64{2, 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &model.Repo{ID: 1, Branch: "main", CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPull}}
+			s := store_mocks.NewMockStore(t)
+			s.EXPECT().GetActivePipelineList(repo).Return(tt.active, nil).Once()
+			var canceled []int64
+			// the first thing a cancel does; it goes no further here
+			s.EXPECT().WorkflowGetTree(mock.Anything).RunAndReturn(func(p *model.Pipeline) ([]*model.Workflow, error) {
+				canceled = append(canceled, p.Number)
+				return nil, assert.AnError
+			}).Maybe()
+			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, tt.restart, repo, &model.User{ID: 1}))
+			assert.Equal(t, tt.want, canceled)
+		})
+	}
+}
+
 // A cancel without the server's end of workflows refuses: it could not
 // end the workflows no agent holds.
 func TestCancelWithoutWorkflowEnd(t *testing.T) {

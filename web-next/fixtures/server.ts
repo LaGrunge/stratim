@@ -925,6 +925,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (
     path === '/api/v2/pulls' ||
     path === '/api/v2/heads' ||
+    path === '/api/v2/approvals' ||
     path === '/api/v2/repos/state' ||
     path === '/api/v2/people'
   ) {
@@ -946,6 +947,15 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const numbers = u.searchParams.getAll('number').map(Number);
     const team = path === '/api/v2/pulls' && teamPulls(scope, author, numbers, now, nextId - 1, picture);
     if (team) return send(req, res, 200, team);
+    if (path === '/api/v2/approvals') {
+      const held = [...pipelines.values()]
+        .filter((p) => p.status === 'blocked' && scope.has(p.repo))
+        .sort((a, b) => a.id - b.id);
+      const { push, state } = rights();
+      const asking = push || state === 'fresh' ? [] : [...new Set(held.map((p) => p.repo))];
+      const items = push ? held.map(view) : [];
+      return send(req, res, 200, { items, total: items.length, asking, event_id: nextId - 1 });
+    }
     if (path === '/api/v2/heads')
       return send(
         req,

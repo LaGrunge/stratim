@@ -69,7 +69,9 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
     !p.finished_at && p.eta_s !== undefined && `about ${human(p.eta_s)} to go`,
     // for an approval, not for agents
     wait !== undefined && p.status !== 'blocked' && p.status !== 'declined' && `waited ${human(wait)} for agents`,
-    !p.started_at && p.created_at && `${p.status === 'blocked' ? 'made' : 'queued'} ${ago(p.created_at, now)}`,
+    !p.started_at &&
+      p.created_at &&
+      `${p.approval && p.status !== 'pending' ? 'made' : 'queued'} ${ago(p.created_at, now)}`,
   ].filter(Boolean);
   const trigger = TRIGGER_WORD[p.trigger] ?? p.trigger;
   const rows: [string, React.ReactNode][] = [];

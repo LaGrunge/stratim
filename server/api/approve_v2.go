@@ -33,6 +33,36 @@ import (
 // awayRetryAfter is when to ask again for what the forge did not answer.
 const awayRetryAfter = 30 * time.Second
 
+// ApprovalsV2 lists the pipelines the user is to approve or decline.
+//
+//	@Summary		List the pipelines that wait for your approval
+//	@Description	The pipelines that wait for an approval in the repos given, or in all of the user's, where the user
+//	@Description	may push, that waiting longest first, 100 at most of the total. Those that cannot be approved any more are
+//	@Description	left out: a newer pipeline took their place, or a newer commit of the pull request. asking names the repos of which the server does not know now whether the user may push to them: it asks
+//	@Description	the forge, so ask again. Not for a bot token.
+//	@Router			/v2/approvals [get]
+//	@Produce		json
+//	@Success		200	{object}	view.ApprovalList
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Pipelines
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
+func ApprovalsV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		list, err := views.Approvals(v2Access(c), queryList(c, "repo"))
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
+		writeTagged(c, list, list.ETag())
+	}
+}
+
 // ApprovePipelineV2
 //
 //	@Summary		Approve a pipeline

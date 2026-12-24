@@ -18,14 +18,18 @@ import { askedRepos, loadKept, loadMe, loadScreen } from '../lib/routeData';
 import { ActionsPage } from '../components/actions/ActionsPage';
 import narrow from '../components/actions/ActionsPhone.css?url';
 
-/** The login, then the user's pull requests and the heads, both at once. */
+/** The login, then the user's pull requests, what they are to approve and the heads, all at once. */
 async function loadActions(qc: QueryClient): Promise<{ me: string }> {
   let me = '';
   const read = async () => {
     const repo = askedRepos();
     me = await loadMe(qc);
     // without a login there are no pull requests of the user to ask for
-    await Promise.all([me && loadKept(qc, q.pulls({ repo, author: me })), loadKept(qc, q.heads(repo))]);
+    await Promise.all([
+      me && loadKept(qc, q.pulls({ repo, author: me })),
+      loadKept(qc, q.approvals(repo)),
+      loadKept(qc, q.heads(repo)),
+    ]);
   };
   await loadScreen(narrow, read());
   return { me };

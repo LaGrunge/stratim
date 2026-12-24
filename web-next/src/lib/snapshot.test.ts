@@ -122,7 +122,7 @@ describe('rollups', () => {
     r.apply([ev('pipeline.finished')]);
     expect(timers).toHaveLength(1);
     timers[0]!();
-    expect(spy.mock.calls.map((c) => c[0]?.queryKey?.[0])).toEqual(['pull', 'heads']);
+    expect(spy.mock.calls.map((c) => c[0]?.queryKey?.[0])).toEqual(['pull', 'heads', 'approvals']);
     r.apply([ev('pipeline.created')]);
     expect(timers).toHaveLength(2);
   });

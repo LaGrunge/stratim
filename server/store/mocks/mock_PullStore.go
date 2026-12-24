@@ -867,6 +867,68 @@ func (_c *MockPullStore_PullFind_Call) RunAndReturn(run func(repoID int64, numbe
 	return _c
 }
 
+// PullHeads provides a mock function for the type MockPullStore
+func (_mock *MockPullStore) PullHeads(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error) {
+	ret := _mock.Called(numbers)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullHeads")
+	}
+
+	var r0 map[model.InRepo]*model.Pull
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) (map[model.InRepo]*model.Pull, error)); ok {
+		return returnFunc(numbers)
+	}
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) map[model.InRepo]*model.Pull); ok {
+		r0 = returnFunc(numbers)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[model.InRepo]*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(map[int64][]int64) error); ok {
+		r1 = returnFunc(numbers)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockPullStore_PullHeads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullHeads'
+type MockPullStore_PullHeads_Call struct {
+	*mock.Call
+}
+
+// PullHeads is a helper method to define mock.On call
+//   - numbers map[int64][]int64
+func (_e *MockPullStore_Expecter) PullHeads(numbers any) *MockPullStore_PullHeads_Call {
+	return &MockPullStore_PullHeads_Call{Call: _e.mock.On("PullHeads", numbers)}
+}
+
+func (_c *MockPullStore_PullHeads_Call) Run(run func(numbers map[int64][]int64)) *MockPullStore_PullHeads_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 map[int64][]int64
+		if args[0] != nil {
+			arg0 = args[0].(map[int64][]int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPullStore_PullHeads_Call) Return(inRepoToPull map[model.InRepo]*model.Pull, err error) *MockPullStore_PullHeads_Call {
+	_c.Call.Return(inRepoToPull, err)
+	return _c
+}
+
+func (_c *MockPullStore_PullHeads_Call) RunAndReturn(run func(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error)) *MockPullStore_PullHeads_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullHistoriesBehind provides a mock function for the type MockPullStore
 func (_mock *MockPullStore) PullHistoriesBehind(now int64, late int64) (int64, int64, error) {
 	ret := _mock.Called(now, late)

@@ -4917,6 +4917,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/approvals": {
+            "get": {
+                "description": "The pipelines that wait for an approval in the repos given, or in all of the user's, where the user\nmay push, that waiting longest first, 100 at most of the total. Those that cannot be approved any more are\nleft out: a newer pipeline took their place, or a newer commit of the pull request. asking names the repos of which the server does not know now whether the user may push to them: it asks\nthe forge, so ask again. Not for a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "List the pipelines that wait for your approval",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ApprovalList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/bot-tokens": {
             "get": {
                 "description": "The bot tokens of the user, newest first, a page at a time: next_cursor asks for the next page. An\nadmin lists those of all users with all=true.",
@@ -9052,6 +9115,31 @@ const docTemplate = `{
                 "name": {
                     "description": "Name is told to those who may push to the repo (a bot token needs the\nrestart scope as well); left out for an agent that is gone, as one the\nautoscaler removed.",
                     "type": "string"
+                }
+            }
+        },
+        "ApprovalList": {
+            "type": "object",
+            "properties": {
+                "asking": {
+                    "description": "Asking are the full names of the repos with pipelines that wait of which the\nserver does not know now whether the user may push to them: the forge is asked.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "event_id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineView"
+                    }
+                },
+                "total": {
+                    "description": "Total is how many there are; Items are 100 of them at most.",
+                    "type": "integer"
                 }
             }
         },

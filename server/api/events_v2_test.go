@@ -184,6 +184,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		session.MustUser(), RestartPlanV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), CancelPipelineV2(views))
+	v2.GET("/approvals", middleware.Gzip, session.MustUser(), ApprovalsV2(views))
 	v2.POST("/pipelines/:pipeline_id/approve", session.MustUser(), ApprovePipelineV2(views))
 	v2.POST("/pipelines/:pipeline_id/decline", session.MustUser(), DeclinePipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)

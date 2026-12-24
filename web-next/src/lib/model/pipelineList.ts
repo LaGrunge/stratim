@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The rows of the pipelines list: the sections it is shown in (Running,
+// The rows of the pipelines list: the sections it is shown in (To approve, Running,
 // Queued, then a day at a time), its counts and the keyboard selection. Pure,
 // so it is tested without a browser.
-import type { Pipeline } from '../api/types';
+import { folded } from './fold';
+import type { ApprovalList, Pipeline, PipelinesQuery } from '../api/types';
 import { dayLabel, dayStart, longDate } from './days';
 import { kindOf } from './kind';
-import type { ListSearch } from './pipelines';
+import { matchesQuery, type ListSearch } from './pipelines';
 
 /**
  * Default branches by name: for a repository whose default branch the API
@@ -60,7 +61,7 @@ export function noneText(s: ListSearch): string {
 }
 
 // ---------- sections ----------
-/** held: those that wait for an approval */
+/** held: those that wait for an approval, of the user or of somebody else */
 export type Section = 'running' | 'held' | 'queued' | 'day';
 
 export type ListRow =
@@ -76,6 +77,8 @@ export type ListRow =
       first: boolean;
     }
   | { t: 'pipe'; key: string; p: Pipeline; section: Section; last: boolean; inLine?: number }
+  /** the rest of a section that is folded: so many more */
+  | { t: 'fold'; key: string; more: number; last: boolean }
   | { t: 'tail'; key: string; state: 'loading' | 'more' | 'end' | 'empty' };
 
 /** The day a pipeline belongs to: when it was created. */
@@ -94,21 +97,54 @@ export function uniqueItems(pages: readonly { items: readonly Pipeline[] }[]): P
   return out;
 }
 
+/** Those of a list that wait for the user's approval, and how many there are. */
+export interface ToApprove {
+  items: readonly Pipeline[];
+  total: number;
+  /** that not all that wait were told, and which these are */
+  note?: string;
+}
+
 /**
- * The rows of the list: Running, those that wait for an approval, and Queued in the
- * first card, then a card a day, newest first. Queued pipelines know their place in line (the oldest
- * goes first).
+ * Those the user is to approve that a list with the query and the scope (keep) is of: all
+ * of them, however far down the list they are. loaded are the rows it has, which events
+ * reach sooner.
+ */
+export function toApprove(
+  told: ApprovalList | undefined,
+  query: Omit<PipelinesQuery, 'cursor'> | undefined,
+  keep: ((p: Pipeline) => boolean) | undefined,
+  loaded: readonly Pipeline[],
+): ToApprove {
+  if (!told || !query) return { items: [], total: 0 };
+  const now = new Map(loaded.map((p) => [p.id, p]));
+  const items = told.items
+    .map((p) => now.get(p.id) ?? p)
+    .filter((p) => p.status === 'blocked' && matchesQuery(p, { ...query, repo: [p.repo] }) && (!keep || keep(p)));
+  // there may be more than were told, which no filter can be asked of
+  const [total, among] = items.length === told.items.length ? [told.total, ''] : [items.length, 'among '];
+  const all = told.items.length;
+  return { items, total, note: told.total > all ? `${among}the ${all} that wait longest of ${told.total}` : undefined };
+}
+
+/**
+ * The rows of the list: those the user is to approve, Running, those that wait for
+ * somebody else's approval, and Queued in the first card, then a card a day, newest
+ * first. Queued pipelines know their place in line (the oldest goes first).
  */
 export function listRows(
   items: readonly Pipeline[],
   now: number,
-  more: { hasMore: boolean; loading: boolean },
+  more: { hasMore: boolean; loading: boolean; unfolded?: boolean },
+  mine: ToApprove = { items: [], total: 0 },
 ): ListRow[] {
   const running: Pipeline[] = [];
   const held: Pipeline[] = [];
   const queued: Pipeline[] = [];
   const days = new Map<number, Pipeline[]>();
+  const asked = new Set(mine.items.map((p) => p.id));
   for (const p of items) {
+    if (asked.has(p.id)) continue;
     const k = kindOf(p.status);
     if (k === 'run') running.push(p);
     else if (p.status === 'blocked') held.push(p);
@@ -121,50 +157,35 @@ export function listRows(
     }
   }
   const rows: ListRow[] = [];
-  const pipes = (ps: Pipeline[], section: Section, inLine?: Map<number, number>) =>
+  const pipes = (ps: readonly Pipeline[], section: Section, closes = true, inLine?: Map<number, number>) =>
     ps.forEach((p, i) =>
-      rows.push({ t: 'pipe', key: 'p' + p.id, p, section, last: i === ps.length - 1, inLine: inLine?.get(p.id) }),
+      rows.push({
+        t: 'pipe',
+        key: 'p' + p.id,
+        p,
+        section,
+        last: closes && i === ps.length - 1,
+        inLine: inLine?.get(p.id),
+      }),
     );
-  if (running.length) {
-    rows.push({
-      t: 'head',
-      key: 'h-running',
-      section: 'running',
-      label: 'Running',
-      count: running.length,
-      note: 'live · durations tick',
-      first: true,
-    });
-    pipes(running, 'running');
-    if (held.length || queued.length) (rows[rows.length - 1] as { last: boolean }).last = false;
-  }
-  if (held.length) {
-    rows.push({
-      t: 'head',
-      key: 'h-held',
-      section: 'held',
-      label: 'Waiting for approval',
-      count: held.length,
-      note: 'waiting for a person',
-      first: !running.length,
-    });
-    pipes(held, 'held');
-    if (queued.length) (rows[rows.length - 1] as { last: boolean }).last = false;
-  }
-  if (queued.length) {
-    const order = [...queued].sort((a, b) => Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? ''));
-    const inLine = new Map(order.map((p, i) => [p.id, i + 1]));
-    rows.push({
-      t: 'head',
-      key: 'h-queued',
-      section: 'queued',
-      label: 'Queued',
-      count: queued.length,
-      note: 'waiting for agents',
-      first: !running.length && !held.length,
-    });
-    pipes(queued, 'queued', inLine);
-  }
+  const shown = folded(mine.items, !!more.unfolded);
+  const order = [...queued].sort((a, b) => Date.parse(a.created_at ?? '') - Date.parse(b.created_at ?? ''));
+  const inLine = new Map(order.map((p, i) => [p.id, i + 1]));
+  const first: [key: string, Section, readonly Pipeline[], label: string, note: string, count?: number][] = [
+    ['h-approve', 'held', mine.items, 'To approve', mine.note ?? 'waiting for you, longest first', mine.total],
+    ['h-running', 'running', running, 'Running', 'live · durations tick', running.length],
+    ['h-held', 'held', held, 'Waiting for approval', 'until somebody decides'],
+    ['h-queued', 'queued', queued, 'Queued', 'waiting for agents', queued.length],
+  ];
+  const there = first.filter(([, , ps]) => ps.length);
+  there.forEach(([key, section, ps, label, note, count], i) => {
+    rows.push({ t: 'head', key, section, label, count, note, first: i === 0 });
+    const last = i === there.length - 1;
+    if (ps === mine.items && shown.length < ps.length) {
+      pipes(shown, section, false);
+      rows.push({ t: 'fold', key: 'fold', more: ps.length - shown.length, last });
+    } else pipes(ps, section, last, section === 'queued' ? inLine : undefined);
+  });
   let firstDay = true;
   for (const [day, ps] of [...days].sort((a, b) => b[0] - a[0])) {
     rows.push({
@@ -179,14 +200,13 @@ export function listRows(
     firstDay = false;
     pipes(ps, 'day');
   }
-  const state = more.loading ? 'loading' : more.hasMore ? 'more' : items.length ? 'end' : 'empty';
+  const state = more.loading ? 'loading' : more.hasMore ? 'more' : items.length || mine.items.length ? 'end' : 'empty';
   rows.push({ t: 'tail', key: 'tail', state });
   return rows;
 }
 
 export interface ListCounts {
   running: number;
-  held: number;
   queued: number;
   finishedToday: number;
   redToday: number;
@@ -196,12 +216,11 @@ export interface ListCounts {
 
 export function listCounts(items: readonly Pipeline[], now: number, me?: string): ListCounts {
   const today = dayStart(now);
-  const c: ListCounts = { running: 0, held: 0, queued: 0, finishedToday: 0, redToday: 0, mine: 0, failedToday: 0 };
+  const c: ListCounts = { running: 0, queued: 0, finishedToday: 0, redToday: 0, mine: 0, failedToday: 0 };
   for (const p of items) {
     const k = kindOf(p.status);
     if (k === 'run') c.running++;
-    else if (p.status === 'blocked') c.held++;
-    else if (k === 'pend') c.queued++;
+    else if (k === 'pend') c.queued += p.status === 'blocked' ? 0 : 1;
     else if (dayStart(Date.parse(p.finished_at ?? p.created_at ?? '')) === today) {
       c.finishedToday++;
       if (k === 'fail' || k === 'killed') c.redToday++;

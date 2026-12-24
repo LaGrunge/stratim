@@ -229,6 +229,14 @@ describe('createLiveStream', () => {
     }
   });
 
+  it('what waits for an approval is read again with everything', () => {
+    const { qc, live, sources } = setup();
+    qc.setQueryData(keys.approvals([]), { items: [], total: 0, asking: [], event_id: 1 });
+    live.start(100);
+    sources[0]!.emit('reset', '{}');
+    expect(qc.getQueryState(keys.approvals([]))?.isInvalidated).toBe(true);
+  });
+
   it('reopens a closed stream after a wait, from the last event', () => {
     const { live, sources, timers } = setup();
     live.start(100);

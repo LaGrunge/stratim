@@ -17,6 +17,7 @@ package datastore
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -644,6 +645,53 @@ func (s storage) GetActivePipelineList(repo *model.Repo) ([]*model.Pipeline, err
 		In("status", model.StatusPending, model.StatusRunning, model.StatusBlocked).
 		Desc("number")
 	return pipelines, query.Find(&pipelines)
+}
+
+func (s storage) PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error) {
+	pipelines := make([]*model.Pipeline, 0)
+	if len(repoIDs) == 0 {
+		return pipelines, nil
+	}
+	return pipelines, s.engine.
+		In("repo_id", repoIDs).
+		In("status", model.StatusPending, model.StatusRunning, model.StatusBlocked).
+		Asc("repo_id").Desc("number").
+		Find(&pipelines)
+}
+
+func (s storage) ReposHeld() ([]int64, error) {
+	ids := make([]int64, 0)
+	return ids, s.engine.Table("pipelines").Where("status = ?", model.StatusBlocked).Distinct("repo_id").Asc("repo_id").Find(&ids)
+}
+
+func (s storage) PipelinesCreated(numbers map[int64][]int64) (map[model.InRepo]int64, error) {
+	created := make(map[model.InRepo]int64)
+	return created, eachInRepos(numbers, func(cond builder.Cond) error {
+		var found []*model.Pipeline
+		if err := s.engine.Cols("repo_id", "number", "created").Where(cond).Find(&found); err != nil {
+			return err
+		}
+		for _, p := range found {
+			created[model.InRepo{RepoID: p.RepoID, Number: p.Number}] = p.Created
+		}
+		return nil
+	})
+}
+
+// eachInRepos calls find with the conditions that find the rows with the numbers, by
+// repo: with as many repos in one as each database takes.
+func eachInRepos(numbers map[int64][]int64, find func(cond builder.Cond) error) error {
+	const atOnce = 400
+	for ids := range slices.Chunk(slices.Sorted(maps.Keys(numbers)), atOnce) {
+		cond := builder.NewCond()
+		for _, id := range ids {
+			cond = cond.Or(builder.Eq{"repo_id": id}.And(builder.In("number", numbers[id])))
+		}
+		if err := find(cond); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s storage) GetPipelineCount() (int64, error) {

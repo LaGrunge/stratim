@@ -65,6 +65,9 @@
     color: var(--ink);
     font-weight: 600;
   }
+  .act .act-more {
+    margin-top: 12px;
+  }
   .act .act-err {
     margin-top: 12px;
     color: var(--ink3);
@@ -472,12 +475,6 @@
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .act .act-foot .k a {
-    color: inherit;
-    text-decoration: underline;
-    text-decoration-color: var(--line2);
-    text-underline-offset: 3px;
   }
   .act .act-foot .k i {
     width: 8px;

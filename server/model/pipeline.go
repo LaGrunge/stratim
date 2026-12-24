@@ -466,6 +466,9 @@ func (p *Pipeline) PullNumber() int64 {
 	return p.AnyPullNumber()
 }
 
+// InRepo names what has a number of its own in each repo.
+type InRepo struct{ RepoID, Number int64 }
+
 // OfPull tells whether the commit of the pipeline is one of a pull request: also of a
 // deployment made out of the pipeline of one, which has its branches still.
 func (p *Pipeline) OfPull() bool {

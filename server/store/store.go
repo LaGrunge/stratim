@@ -124,6 +124,14 @@ type Store interface {
 	GetRepoLatestPipelines([]int64) ([]*model.Pipeline, error)
 	// GetActivePipelineList gets a list of the active pipelines for the repository
 	GetActivePipelineList(repo *model.Repo) ([]*model.Pipeline, error)
+	// PipelinesActive are those of the repos that are pending, running or blocked,
+	// the newest first of each repo, in one read.
+	PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error)
+	// ReposHeld are the ids of the repos with a pipeline that waits for an approval.
+	ReposHeld() ([]int64, error)
+	// PipelinesCreated tells when the pipelines with the numbers, by repo, were made. One
+	// not found is left out.
+	PipelinesCreated(numbers map[int64][]int64) (map[model.InRepo]int64, error)
 	// GetPipelineQueue gets a list of pipelines in queue.
 	GetPipelineQueue() ([]*model.Feed, error)
 	// GetPipelineCount gets a count of all pipelines in the system.
@@ -572,6 +580,9 @@ type JobStore interface {
 type PullStore interface {
 	// PullFind finds the pull request of the repo with the number.
 	PullFind(repoID, number int64) (*model.Pull, error)
+	// PullHeads are the pull requests with the numbers, by repo, of which it tells the
+	// head and when the forge changed them. One not found is left out.
+	PullHeads(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error)
 	// PullsOpen gives the open pull requests of the repo, by number.
 	// PullsOpen, PullsKept and PullsEndedUnread leave out their History.
 	PullsOpen(repoID int64) ([]*model.Pull, error)
