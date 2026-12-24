@@ -15,9 +15,12 @@
 package datastore
 
 import (
+	"fmt"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -307,11 +310,14 @@ func TestPermOfWhenTheForgeWasAsked(t *testing.T) {
 
 // writersStore is a store that several connections write into at once: on SQLite a file,
 // elsewhere the database of the tests.
-func writersStore(t *testing.T) *storage {
+func writersStore(t *testing.T, tables ...any) *storage {
 	t.Helper()
+	if len(tables) == 0 {
+		tables = []any{new(model.Perm), new(model.User), new(model.Repo), new(model.Org)}
+	}
 	driver, _ := testDriverConfig()
 	if driver != "sqlite3" {
-		store, closer := newTestStore(t, new(model.Perm), new(model.User), new(model.Repo), new(model.Org))
+		store, closer := newTestStore(t, tables...)
 		store.engine.SetMaxOpenConns(8)
 		t.Cleanup(closer)
 		return store
@@ -319,7 +325,7 @@ func writersStore(t *testing.T) *storage {
 	engine, err := xorm.NewEngine(driver, filepath.Join(t.TempDir(), "test.sqlite")+"?_busy_timeout=5000")
 	require.NoError(t, err)
 	engine.SetMaxOpenConns(8)
-	require.NoError(t, engine.Sync(new(model.Perm), new(model.User), new(model.Repo), new(model.Org)))
+	require.NoError(t, engine.Sync(tables...))
 	t.Cleanup(func() { _ = engine.Close() })
 	return &storage{engine: engine}
 }
@@ -373,6 +379,44 @@ func TestPermUpsertBesidePrune(t *testing.T) {
 		perm, err := store.PermFind(&model.User{ID: 1}, &model.Repo{ID: 7})
 		require.NoError(t, err, i)
 		assert.True(t, perm.Push)
+	}
+}
+
+// TestDeleteUserBesidePermWrites: a user who owns a repo is deleted while their
+// permissions are written; neither fails, however the two meet.
+func TestDeleteUserBesidePermWrites(t *testing.T) {
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		t.Skip("SQLite locks no rows")
+	}
+	store := writersStore(t, append([]any{new(model.User), new(model.Org), new(model.BotToken), new(model.Cron)}, statsTables...)...)
+	for i := range int64(10) {
+		name := fmt.Sprint("a", i)
+		user := &model.User{Login: name, ForgeRemoteID: model.ForgeRemoteID(name), Hash: name}
+		require.NoError(t, store.CreateUser(user))
+		repo := &model.Repo{UserID: user.ID, OrgID: user.OrgID, Owner: name, Name: "r", FullName: name + "/r", ForgeRemoteID: model.ForgeRemoteID(name)}
+		require.NoError(t, store.CreateRepo(repo))
+
+		var written atomic.Int64
+		stop := make(chan struct{})
+		var writers sync.WaitGroup
+		for range 3 {
+			writers.Go(func() {
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+						assert.NoError(t, store.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: written.Add(1)}))
+					}
+				}
+			})
+		}
+		require.Eventually(t, func() bool { return written.Load() > 6 }, 10*time.Second, time.Millisecond)
+		assert.NoError(t, store.DeleteUser(user), "round %d", i)
+		close(stop)
+		writers.Wait()
+		_, err := store.GetUser(user.ID)
+		assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	}
 }
 
