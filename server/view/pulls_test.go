@@ -207,13 +207,16 @@ func TestSortHeads(t *testing.T) {
 		{Repo: "a", Kind: HeadBranch, Name: "main", State: HeadGreen},
 		{Repo: "c", Kind: HeadCron, Name: "asan", State: HeadRunning},
 		{Repo: "d", Kind: HeadBranch, Name: "main", State: HeadRed},
+		{Repo: "a", Kind: HeadCron, Name: "off", State: HeadNone, Disabled: true},
+		{Repo: "f", Kind: HeadBranch, Name: "red before", State: HeadRunning, RedSince: &PipelineRef{}},
+		{Repo: "e", Kind: HeadCron, Name: "late", State: HeadGreen, Missed: &HeadMissed{}},
 	}
 	sortHeads(items)
 	var got []string
 	for _, v := range items {
 		got = append(got, v.Repo+" "+v.Name)
 	}
-	assert.Equal(t, []string{"d main", "c asan", "a main", "a nightly", "b main"}, got)
+	assert.Equal(t, []string{"d main", "f red before", "e late", "c asan", "a main", "a nightly", "b main", "a off"}, got)
 }
 
 func TestAdoptHeadAvatar(t *testing.T) {

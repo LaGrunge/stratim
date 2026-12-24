@@ -180,8 +180,10 @@ func PostCron(c *gin.Context) {
 	c.JSON(http.StatusOK, cron)
 }
 
-// cronsChanged has how the crons of the repo are broken judged again soon.
+// cronsChanged has the rows of the crons of the repo read again at once, and how
+// they are broken judged again soon.
 func cronsChanged(repo *model.Repo) {
+	server.Config.Services.Board.HeadsChanged(repo.ID)
 	if reader := server.Config.Services.Pulls; reader != nil {
 		reader.CronsChanged(repo.ID)
 	}

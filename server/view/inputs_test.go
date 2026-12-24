@@ -52,24 +52,24 @@ func TestWaitingOf(t *testing.T) {
 	needs := func(state model.StatusValue, dependsOn ...string) *model.Workflow {
 		return &model.Workflow{ID: 2, Name: "test", State: state, DependsOn: dependsOn, Requires: []string{"inputs"}}
 	}
-	old, able := &model.Agent{ID: 1}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
-	const why = "no agent with inputs: of the 1 connected with its labels none is able to, they may be of an older version"
+	unable, able := &model.Agent{ID: 1}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
+	const why = "no agent with inputs: of the 1 connected with its labels none is able to: not on Kubernetes, nor if its settings or its disk forbid it to keep files"
 	for name, c := range map[string]struct {
 		workflows []*model.Workflow
 		agents    []*model.Agent
 		want      string
 		reads     int
 	}{
-		"none is able":        {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{old}, why, 1},
-		"one is":              {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{old, able}, "", 1},
+		"none is able":        {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{unable}, why, 1},
+		"one is":              {[]*model.Workflow{needs(model.StatusPending)}, []*model.Agent{unable, able}, "", 1},
 		"no agent at all":     {[]*model.Workflow{needs(model.StatusPending)}, nil, "", 1},
-		"it runs":             {[]*model.Workflow{needs(model.StatusRunning)}, []*model.Agent{old}, "", 0},
-		"it requires nothing": {[]*model.Workflow{{ID: 2, State: model.StatusPending}}, []*model.Agent{old}, "", 0},
+		"it runs":             {[]*model.Workflow{needs(model.StatusRunning)}, []*model.Agent{unable}, "", 0},
+		"it requires nothing": {[]*model.Workflow{{ID: 2, State: model.StatusPending}}, []*model.Agent{unable}, "", 0},
 		"waits for another": {
-			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusRunning}, needs(model.StatusPending, "pkg")}, []*model.Agent{old}, "", 0,
+			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusRunning}, needs(model.StatusPending, "pkg")}, []*model.Agent{unable}, "", 0,
 		},
 		"the other ended": {
-			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusSuccess}, needs(model.StatusPending, "pkg")}, []*model.Agent{old}, why, 1,
+			[]*model.Workflow{{ID: 1, Name: "pkg", State: model.StatusSuccess}, needs(model.StatusPending, "pkg")}, []*model.Agent{unable}, why, 1,
 		},
 	} {
 		rows := &inputRows{agents: c.agents}
@@ -97,7 +97,7 @@ func TestWaitingOfLabels(t *testing.T) {
 		tells  bool
 		tasks  int
 	}{
-		"the old one has them":     {[]*model.Agent{agent("arm64"), agent("amd64", "inputs")}, true, 1},
+		"the unable one has them":  {[]*model.Agent{agent("arm64"), agent("amd64", "inputs")}, true, 1},
 		"the able one has them":    {[]*model.Agent{agent("amd64"), agent("arm64", "inputs")}, false, 1},
 		"none has them":            {[]*model.Agent{agent("amd64")}, false, 1},
 		"all are able: not looked": {[]*model.Agent{agent("amd64", "inputs")}, false, 0},

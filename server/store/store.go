@@ -57,6 +57,10 @@ type Store interface {
 	GetRepoNameFallback(forgeID int64, remoteID model.ForgeRemoteID, fullName string) (*model.Repo, error)
 	// GetRepoName gets a repo by its full name.
 	GetRepoName(string) (*model.Repo, error)
+	// RepoFindMany gets the repos of the ids and of the full names, in any case,
+	// in one read; those there are none of are left out, a name before a repo was
+	// renamed too.
+	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
 	// CreateRepo creates a new repository.
@@ -219,6 +223,8 @@ type Store interface {
 	// Settings are those the levels of what is asked for store, the nearest
 	// first: of a repo its own and those of its organization.
 	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
+	// RepoSettings are the settings that hold for the repos, by id, in two reads.
+	RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error)
 	// SettingsPatch writes the patch, valid, into the settings of one level. Of
 	// two at once one is written after the other: those only one names are as it
 	// told.

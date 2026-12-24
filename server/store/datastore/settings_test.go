@@ -246,3 +246,36 @@ func TestPullSettingsWait(t *testing.T) {
 	require.Len(t, got.rows, 1, "the write was over")
 	assert.Equal(t, string(model.ReviewRequired), got.rows[0].Title, "by the older settings")
 }
+
+// TestRepoSettings: of many repos as of one, whatever they are of.
+func TestRepoSettings(t *testing.T) {
+	store, repo := newPullStore(t)
+	org := &model.Org{Name: "o", ForgeID: 1}
+	require.NoError(t, store.OrgCreate(org))
+	repo.OrgID = org.ID
+	require.NoError(t, store.UpdateRepo(repo))
+	sets, alone := newPullRepo(t, store, "b", true), newPullRepo(t, store, "c", true)
+	sets.OrgID = org.ID
+	require.NoError(t, store.UpdateRepo(sets))
+	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, model.SettingsPatch{
+		model.SettingTrackers: []byte(`{"ABC":{"url":"https://a.b/{key}"}}`),
+	}))
+	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: sets.ID}, model.SettingsPatch{
+		model.SettingTrackers: []byte(`{"ABC":{"off":true}}`), model.SettingReviewBeforeMerge: []byte(`"not_required"`),
+	}))
+
+	all, err := store.RepoSettings(repo.ID, sets.ID, alone.ID, 1000)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	for _, r := range []*model.Repo{repo, sets, alone} {
+		one, err := store.PullSettings(r)
+		require.NoError(t, err)
+		assert.Equal(t, one, all[r.ID], r.FullName)
+	}
+	assert.Equal(t, "https://a.b/{key}", all[repo.ID].Trackers["ABC"].Value.URL)
+	assert.True(t, all[sets.ID].Trackers["ABC"].Value.Off)
+	assert.Empty(t, all[alone.ID].Trackers)
+	all, err = store.RepoSettings()
+	require.NoError(t, err)
+	assert.Empty(t, all)
+}

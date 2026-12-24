@@ -202,6 +202,49 @@ func TestJudge(t *testing.T) {
 	assert.Equal(t, []string{"no_reviewer"}, told())
 }
 
+// TestJudgeTickets: the tickets of a pull request are those of the trackers that
+// hold, told anew as these change.
+func TestJudgeTickets(t *testing.T) {
+	fx, _ := newReviewFixture(t)
+	hub := events.NewHub(events.Options{})
+	fx.writer.hub = hub
+	apply := func(change func(row *model.Pull) bool) {
+		_, err := fx.writer.Apply(fx.repo, 1, nil, change)
+		require.NoError(t, err)
+	}
+	apply(func(row *model.Pull) bool {
+		row.State, row.Title, row.HeadRef = model.PullOpen, "ABC-12 Sort", "abc-13"
+		return true
+	})
+	sub, _ := hub.Subscribe(events.Filter{}, events.Cursor{})
+	defer sub.Close()
+	of := model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID}
+	set := func(value string) ([]model.Ticket, bool) {
+		require.NoError(t, fx.store.SettingsPatch(of, model.SettingsPatch{model.SettingTrackers: []byte(value)}))
+		require.NoError(t, fx.Judge(of))
+		fx.judged(t)
+		_, told, err := sub.TryNext()
+		require.NoError(t, err)
+		return fx.pull(t, 1).Tickets, told
+	}
+
+	tickets, told := set(`{"ABC":{"url":"https://a.b/{key}"}}`)
+	assert.Equal(t, []model.Ticket{{Key: "ABC-12", URL: "https://a.b/ABC-12"}, {Key: "ABC-13", URL: "https://a.b/ABC-13"}}, tickets)
+	assert.True(t, told)
+	_, told = set(`{"DOC":{"url":"https://a.b/{key}"}}`)
+	assert.False(t, told, "nothing of it changed")
+	apply(func(row *model.Pull) bool {
+		row.Title = "Sort"
+		return true
+	})
+	assert.Equal(t, []model.Ticket{{Key: "ABC-13", URL: "https://a.b/ABC-13"}}, fx.pull(t, 1).Tickets, "as it is written")
+	_, _, err := sub.TryNext()
+	require.NoError(t, err)
+	tickets, told = set(`null`)
+	assert.Empty(t, tickets)
+	assert.True(t, told)
+}
+
 // TestJudgeLevels: a setting of an organization holds of its repos that do
 // not set it, each judged by a job of its own.
 func TestJudgeLevels(t *testing.T) {

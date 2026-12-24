@@ -298,6 +298,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			Board:     server.Config.Services.Board,
 			OldUI:     func() bool { return !links.NextServed() },
 		}
+		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
+			views.AgentWaits = scheduler
+		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
 		}
@@ -321,6 +324,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/repos", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.ReposV2(views))
+			bots.Handle(v2, http.MethodGet, "/repos/state", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.RepoStatesV2(views))
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
 				session.MustUser(), api.RepoSettingsV2(views))
 			// settings are changed by people, never with a bot token

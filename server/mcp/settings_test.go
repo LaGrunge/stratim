@@ -51,4 +51,7 @@ func TestPullsUnreviewed(t *testing.T) {
 		WaitingSince: now.Add(-time.Hour).Format(time.RFC3339),
 	}}}
 	assert.Contains(t, h.ok("ci_pulls", nil), "nobody reviewed it, none is required here")
+
+	h.backend.pulls.Items[0].Tickets = []view.TicketView{{Key: "ABC-1", URL: "https://a.b/ABC-1"}, {Key: "ABC-2", URL: "https://a.b/ABC-2"}}
+	assert.Contains(t, h.ok("ci_pulls", nil), " · tickets ABC-1 https://a.b/ABC-1, ABC-2 https://a.b/ABC-2 | Sort")
 }

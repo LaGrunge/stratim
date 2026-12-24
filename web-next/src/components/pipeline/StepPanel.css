@@ -136,6 +136,11 @@
     cursor: default;
   }
 
+  .ppl .log-none {
+    padding: 14px 20px;
+    color: var(--ink2);
+  }
+
   /* the selected lines, and what can be done with them */
   .ppl .sel-bar {
     display: flex;

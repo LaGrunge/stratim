@@ -16,6 +16,7 @@ package logging
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -50,8 +51,40 @@ type stream struct {
 	// attempt is the latest one of the step that wrote
 	attempt int
 	list    []*model.LogEntry
-	subs    map[*subscriber]struct{}
-	done    chan struct{}
+	// seen are the lines in list, as few ranges in order: an agent sends again
+	// those it was not told of.
+	seen []lines
+	subs map[*subscriber]struct{}
+	done chan struct{}
+}
+
+// lines are those from the one to the other.
+type lines struct{ from, to int }
+
+// unseen gives the entries that are not in the list yet, and counts them as seen.
+func (s *stream) unseen(entries []*model.LogEntry) []*model.LogEntry {
+	fresh := make([]*model.LogEntry, 0, len(entries))
+	for _, entry := range entries {
+		// the latest ranges first: most lines go on where the last one ends
+		i := len(s.seen)
+		for i > 0 && s.seen[i-1].from > entry.Line {
+			i--
+		}
+		switch before := i > 0; {
+		case before && entry.Line <= s.seen[i-1].to:
+			continue
+		case before && entry.Line == s.seen[i-1].to+1:
+			s.seen[i-1].to++
+			if i < len(s.seen) && s.seen[i].from == entry.Line+1 {
+				s.seen[i-1].to = s.seen[i].to
+				s.seen = slices.Delete(s.seen, i, i+1)
+			}
+		default:
+			s.seen = slices.Insert(s.seen, i, lines{entry.Line, entry.Line})
+		}
+		fresh = append(fresh, entry)
+	}
+	return fresh
 }
 
 type logger struct {
@@ -103,8 +136,11 @@ func (l *logger) Write(ctx context.Context, stepID int64, entries []*model.LogEn
 		case attempt < s.attempt:
 			return nil // late lines of an attempt that is over
 		case attempt > s.attempt:
-			s.attempt, s.list = attempt, nil
+			s.attempt, s.list, s.seen = attempt, nil, nil
 		}
+	}
+	if entries = s.unseen(entries); len(entries) == 0 {
+		return nil
 	}
 	s.list = append(s.list, entries...)
 	for sub := range s.subs {

@@ -20,7 +20,7 @@
 // status links) opens that workflow's leading failed step.
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/types';
 import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
@@ -36,9 +36,19 @@ import { TestsEntry } from './TestsEntry';
 import { FilesEntry } from './CrashFiles';
 import { AllFiles } from './filesLazy';
 import { Overview } from './Overview';
-import { useStyled } from '../../lib/layout';
+import { Sheet, SheetHead } from '../Sheet';
+import { useLayout, useStyled } from '../../lib/layout';
 import { Unstyled } from '../Unread';
 import narrow from './PipelinePhone.css?url';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** of a step: where in the history the pipeline's page was that it was opened from */
+    over?: number;
+    /** of a step opened from one that has no such page before it: where the first of them is */
+    first?: number;
+  }
+}
 
 const route = getRouteApi('/r/$owner/$repo/p/$number');
 
@@ -132,6 +142,13 @@ function PipelineView({
   const counts = useMemo(() => countSteps(p), [p]);
   const groups = useMemo(() => attention(p, causes), [p, causes]);
   const [wide, setWide] = useState(false);
+  const layout = useLayout();
+  const phone = layout === 'phone';
+  /** a narrow window: the tree is open, in a sheet */
+  const [tree, setTree] = useState(false);
+  useEffect(() => {
+    if (layout === 'wide') setTree(false);
+  }, [layout]);
   const [warnings, setWarnings] = useState(false);
   const toggleWarnings = useCallback(() => setWarnings((w) => !w), []);
 
@@ -139,23 +156,43 @@ function PipelineView({
     for (const g of groups) if (g.cause) for (const s of g.steps) markOnce('cause:shown:' + s.id);
   }, [groups]);
 
+  const { history } = useRouter();
+  const inStep = !!open;
+  const toStep = useCallback(
+    (search: PipelineSearch) =>
+      // it keeps where in the history the page without a step is
+      void navigate({
+        search,
+        state: ({ over, first, __TSR_index: at }) =>
+          !inStep ? { over: at } : over === undefined ? { first: first ?? at } : { over },
+      }),
+    [navigate, inStep],
+  );
   const openStep = useCallback(
     (s: Step, at?: number) => {
       mark('open:click');
-      void navigate({ search: { step: s.id, L: at === undefined ? undefined : String(at) } });
+      setTree(false);
+      toStep({ step: s.id, L: at === undefined ? undefined : String(at) });
     },
-    [navigate],
+    [toStep],
   );
-  const openTests = useCallback(
-    (stepId: number) => void navigate({ search: { step: stepId, tab: 'tests' } }),
-    [navigate],
-  );
-  const close = useCallback(() => void navigate({ search: {} }), [navigate]);
+  const openTests = useCallback((stepId: number) => toStep({ step: stepId, tab: 'tests' }), [toStep]);
+  const close = useCallback(() => {
+    const { over, first, __TSR_index: at } = history.location.state;
+    const toPage = () => void navigate({ search: {}, replace: phone });
+    // a phone has Back on the page too: there it leads on, not into the step again
+    if (phone && over !== undefined && at !== undefined) history.go(over - at);
+    else if (phone && first !== undefined && at !== undefined && first < at) {
+      // the page takes the place of the first of the steps
+      const off = history.subscribe(() => {
+        off();
+        toPage();
+      });
+      history.go(first - at);
+    } else toPage();
+  }, [navigate, history, phone]);
   const files = useOutputs(p);
-  const openFiles = useCallback(
-    (stepId: number) => void navigate({ search: { step: stepId, tab: 'files' } }),
-    [navigate],
-  );
+  const openFiles = useCallback((stepId: number) => toStep({ step: stepId, tab: 'files' }), [toStep]);
   const openAll = useCallback(() => void navigate({ search: { view: 'files' } }), [navigate]);
   const all = search.view === 'files' && !open;
   const qc = useQueryClient();
@@ -166,6 +203,17 @@ function PipelineView({
       () => openStep(s),
     );
 
+  const navigator = open && (
+    <Navigator
+      p={p}
+      groups={groups}
+      outputs={files.outputs}
+      selected={open.id}
+      onOpen={openStep}
+      onClose={close}
+      now={now}
+    />
+  );
   return (
     <div className="ppl">
       <Header
@@ -179,25 +227,22 @@ function PipelineView({
         onWarnings={open ? undefined : toggleWarnings}
       />
       {/* one that did not run has no steps: its errors come right under the header */}
-      {p.workflows.length > 0 && (
+      {p.workflows.length > 0 && !(phone && open) && (
         <StepBar p={p} counts={counts} compact={!!open}>
           <TestsEntry p={p} onOpen={openTests} />
           <FilesEntry outputs={files.outputs} on={all} now={now} onToggle={all ? close : openAll} />
         </StepBar>
       )}
       {open ? (
-        <div className={'open' + (wide ? ' wide' : '')}>
-          {!wide && (
-            <Navigator
-              p={p}
-              groups={groups}
-              outputs={files.outputs}
-              selected={open.id}
-              onOpen={openStep}
-              onClose={close}
-              now={now}
-            />
-          )}
+        <div className={'open whole' + (wide ? ' wide' : '')}>
+          {layout === 'wide'
+            ? !wide && navigator
+            : tree && (
+                <Sheet className="steps" aria-label="Steps" onClose={() => setTree(false)}>
+                  <SheetHead title="Steps" onClose={() => setTree(false)} />
+                  {navigator}
+                </Sheet>
+              )}
           <StepPanel
             key={open.id}
             p={p}
@@ -212,6 +257,7 @@ function PipelineView({
             onClose={close}
             wide={wide}
             onWide={() => setWide((w) => !w)}
+            onTree={layout === 'wide' ? undefined : () => setTree(true)}
             now={now}
           />
         </div>

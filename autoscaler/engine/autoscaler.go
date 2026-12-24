@@ -58,11 +58,6 @@ type Autoscaler struct {
 	// by the MaxAgents footprint as before.
 	pendingDeploys map[string]types.Capability
 
-	// tried are the last agents this autoscaler deployed that connected, by the
-	// capability they were deployed for: the next one is able to what that is.
-	// See worthScaling.
-	tried map[types.Capability]triedAgent
-
 	// answeringSince is when the server answered first since it last did not,
 	// see silent.
 	answeringSince time.Time

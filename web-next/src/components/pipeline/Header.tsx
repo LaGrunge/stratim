@@ -16,7 +16,7 @@
 // what can be done with it: restart or cancel, its pull request or commit on
 // the forge, and a menu of the rest. Restart and cancel are shown to everyone
 // (the summary does not say who may act); a refusal says why under the header.
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
@@ -32,7 +32,7 @@ import {
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
 import { type Counts } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
-import { clock, human, spanSeconds, splitTicket, statusWord } from '../../lib/model/words';
+import { clock, human, spanSeconds, statusWord } from '../../lib/model/words';
 import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
 import { hhmm } from '../../lib/model/days';
 import { repoParams } from '../../lib/model/pipelines';
@@ -40,7 +40,10 @@ import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
+import { useLayout } from '../../lib/layout';
 import { Avatar } from '../avatar';
+import { Back } from '../Back';
+import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
@@ -94,7 +97,6 @@ export const Header = memo(function Header({
   onWarnings?: () => void;
 }) {
   const kind = kindOf(p.status);
-  const [key, title] = splitTicket(p.title);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<Action | undefined>();
@@ -104,6 +106,7 @@ export const Header = memo(function Header({
   const cancelable = canCancel(p.status);
   const links = forgeLinks(p);
   const primary = links[0];
+  const phone = useLayout() === 'phone';
 
   // a new pipeline page starts without the note of the one before
   useEffect(() => {
@@ -162,89 +165,122 @@ export const Header = memo(function Header({
     C: () => cancelable && !busy && askCancel(),
   });
 
+  const question = cancelable && confirming && (
+    <CancelConfirm note={cancelNote(p)} onYes={() => void cancel()} onNo={() => setConfirming(false)} />
+  );
+  const actions = (
+    <>
+      {offer && (
+        <button
+          className={'btn' + (offer === 'failed' ? ' pri' : '')}
+          onClick={() => void restart()}
+          disabled={!!busy}
+          aria-busy={busy === 'restart'}
+          data-testid="restart"
+          title={
+            offer !== 'failed'
+              ? 'Run it again as a new pipeline'
+              : cancelable
+                ? 'Restart the failed workflows now as a new pipeline; the others run on'
+                : 'Restart the failed workflows as a new pipeline'
+          }
+        >
+          <Icon name="restart" />
+          {busy === 'restart' ? 'Restarting…' : offer === 'failed' ? 'Restart failed' : 'Restart'}
+          <kbd>r</kbd>
+        </button>
+      )}
+      {cancelable &&
+        (question || (
+          <button
+            className="btn"
+            onClick={askCancel}
+            disabled={!!busy}
+            aria-busy={busy === 'cancel'}
+            data-testid="cancel"
+            title="Cancel the pipeline (Shift C)"
+          >
+            <Icon name="x" />
+            {busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
+          </button>
+        ))}
+      {pr ? (
+        <Link
+          className="btn"
+          to="/r/$owner/$repo/pull/$number"
+          params={{ owner, repo, number: pr }}
+          aria-label={phone ? `Pull request #${pr}` : undefined}
+          data-testid="pull-link"
+        >
+          {phone ? <Icon name="pr" /> : 'Pull request '}#{pr}
+          <kbd>u</kbd>
+        </Link>
+      ) : (
+        // a phone has it under More
+        primary &&
+        !phone && (
+          <a className="btn" href={primary.href} target="_blank" rel="noopener noreferrer" data-testid="forge-primary">
+            {primary.label}
+            {primary.mono && <span className="mono">{primary.mono}</span>}
+            <kbd>u</kbd>
+          </a>
+        )
+      )}
+      {links.length > 0 && !phone && <ForgeMenu links={links} name={forgeName(primary?.href) ?? 'the forge'} />}
+      <MoreMenu p={p} links={phone ? links : []} />
+    </>
+  );
+  const refused = error && (
+    <div className="act-note" role="alert" data-testid="action-error">
+      <Glyph kind="fail" size={12} />
+      <span>{error}</span>
+      <button className="btn sm icon quiet" aria-label="Dismiss" onClick={() => setError(undefined)}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  );
+
+  // the page ends over the bar, however high a question or a refusal makes it
+  const barRef = useRef<HTMLDivElement>(null);
+  const bar = phone && !compact;
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    const page = el?.closest<HTMLElement>('.ppl');
+    if (!bar || !el || !page) return;
+    const ro = new ResizeObserver(() => page.style.setProperty('--acts', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [bar]);
+
+  // a phone has the whole of its window for the step
+  if (phone && compact) return null;
   return (
     <div className={'phead' + (compact ? ' compact' : '')} data-testid="pipeline-header">
       {!compact && <Crumbs p={p} owner={owner} repo={repo} pr={pr} />}
       <div className="head">
         <Glyph kind={kind} size={compact ? 16 : 22} label={statusWord(p.status, kind)} />
         <h1>
-          {key && <span className="k">{key} </span>}
-          {title || p.commit.slice(0, 7)}
+          {!compact && <Tickets of={p.tickets} />}
+          {p.title ? <Title p={compact ? { title: p.title } : p} /> : p.commit.slice(0, 7)}
         </h1>
         {compact && <CompactMeta p={p} kind={kind} now={now} />}
-        {offer && (
-          <button
-            className={'btn' + (offer === 'failed' ? ' pri' : '')}
-            onClick={() => void restart()}
-            disabled={!!busy}
-            aria-busy={busy === 'restart'}
-            data-testid="restart"
-            title={
-              offer !== 'failed'
-                ? 'Run it again as a new pipeline'
-                : cancelable
-                  ? 'Restart the failed workflows now as a new pipeline; the others run on'
-                  : 'Restart the failed workflows as a new pipeline'
-            }
-          >
-            <Icon name="restart" />
-            {busy === 'restart' ? 'Restarting…' : offer === 'failed' ? 'Restart failed' : 'Restart'}
-            <kbd>r</kbd>
-          </button>
-        )}
-        {cancelable &&
-          (confirming ? (
-            <CancelConfirm note={cancelNote(p)} onYes={() => void cancel()} onNo={() => setConfirming(false)} />
-          ) : (
-            <button
-              className="btn"
-              onClick={askCancel}
-              disabled={!!busy}
-              aria-busy={busy === 'cancel'}
-              data-testid="cancel"
-              title="Cancel the pipeline (Shift C)"
-            >
-              <Icon name="x" />
-              {busy === 'cancel' ? 'Cancelling…' : 'Cancel'}
-            </button>
-          ))}
-        {pr ? (
-          <Link
-            className="btn"
-            to="/r/$owner/$repo/pull/$number"
-            params={{ owner, repo, number: pr }}
-            data-testid="pull-link"
-          >
-            Pull request #{pr}
-            <kbd>u</kbd>
-          </Link>
-        ) : (
-          primary && (
-            <a
-              className="btn"
-              href={primary.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="forge-primary"
-            >
-              {primary.label}
-              {primary.mono && <span className="mono">{primary.mono}</span>}
-              <kbd>u</kbd>
-            </a>
-          )
-        )}
-        {links.length > 0 && <ForgeMenu links={links} name={forgeName(primary?.href) ?? 'the forge'} />}
-        <MoreMenu p={p} />
+        {!phone && actions}
       </div>
       {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}
-      {error && (
-        <div className="act-note" role="alert" data-testid="action-error">
-          <Glyph kind="fail" size={12} />
-          <span>{error}</span>
-          <button className="btn sm icon quiet" aria-label="Dismiss" onClick={() => setError(undefined)}>
-            <Icon name="x" size={14} />
-          </button>
+      {phone ? (
+        <div className="own-bar acts-bar" ref={barRef}>
+          {refused}
+          <div className="r">
+            {question || (
+              <>
+                <Back up={() => (pr ? toPull() : void navigate({ to: '/pipelines' }))} />
+                {actions}
+              </>
+            )}
+          </div>
         </div>
+      ) : (
+        refused
       )}
     </div>
   );
@@ -379,6 +415,12 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
 /** In place of the Cancel button: "Cancel pipeline? Yes / No"; Esc is No. */
 function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void; onNo: () => void }) {
   const noRef = useRef<HTMLButtonElement>(null);
+  // it takes the place of Cancel: the second tap of two on that is no answer
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 500);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     noRef.current?.focus();
     const key = (e: KeyboardEvent) => {
@@ -401,7 +443,7 @@ function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void
           </span>
         )}
       </span>
-      <button className="btn sm danger" onClick={onYes} data-testid="cancel-yes">
+      <button className="btn sm danger" onClick={onYes} disabled={!ready} data-testid="cancel-yes">
         Yes, cancel
       </button>
       <button className="btn sm" ref={noRef} onClick={onNo}>
@@ -411,7 +453,25 @@ function CancelConfirm({ note, onYes, onNo }: { note?: string; onYes: () => void
   );
 }
 
-function ForgeMenu({ links, name }: { links: { label: string; href: string; mono?: string }[]; name: string }) {
+const LinkItems = ({ links, onPick }: { links: ForgeLinks; onPick: () => void }) =>
+  links.map((l) => (
+    <a
+      key={l.href}
+      role="menuitem"
+      className="pop-i"
+      href={l.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onPick}
+    >
+      <span className="pop-t">
+        {l.label} {l.mono && <span className="mono">{l.mono}</span>}
+      </span>
+      <Icon name="ext" size={14} />
+    </a>
+  ));
+
+function ForgeMenu({ links, name }: { links: ForgeLinks; name: string }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   return (
     <div className="pop-anchor" ref={ref}>
@@ -428,29 +488,17 @@ function ForgeMenu({ links, name }: { links: { label: string; href: string; mono
       </button>
       {open && (
         <Pop className="end" onClose={() => setOpen(false)} role="menu" name={'On ' + name}>
-          {links.map((l) => (
-            <a
-              key={l.href}
-              role="menuitem"
-              className="pop-i"
-              href={l.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setOpen(false)}
-            >
-              <span className="pop-t">
-                {l.label} {l.mono && <span className="mono">{l.mono}</span>}
-              </span>
-              <Icon name="ext" size={14} />
-            </a>
-          ))}
+          <LinkItems links={links} onPick={() => setOpen(false)} />
         </Pop>
       )}
     </div>
   );
 }
 
-function MoreMenu({ p }: { p: PipelineSummary }) {
+type ForgeLinks = ReturnType<typeof forgeLinks>;
+
+/** `links`: those of the forge, where they have no menu of their own. */
+function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const { copy, state } = useCopy();
   const word = (k: string, label: string) =>
@@ -469,6 +517,7 @@ function MoreMenu({ p }: { p: PipelineSummary }) {
       </button>
       {open && (
         <Pop className="end" onClose={() => setOpen(false)} role="menu" name="More actions">
+          <LinkItems links={links} onPick={() => setOpen(false)} />
           <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
             <span className="pop-t">{word('link', 'Copy link')}</span>
             {state('link') === 'copied' && <Icon name="check" size={14} />}

@@ -324,7 +324,7 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
         )}
       </div>
       {r.line > 0 && (
-        <pre className="tt-lines" aria-label={'The log from line ' + from}>
+        <pre className="tt-lines" tabIndex={0} aria-label={'The log from line ' + from}>
           {output.data
             ? output.data.lines.map((l) => (
                 <div key={l.n} className={'tt-line' + (l.n === r.line ? ' at' : '')}>

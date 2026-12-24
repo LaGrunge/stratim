@@ -75,8 +75,11 @@ type PullView struct {
 	RepoID int64  `json:"repo_id"`
 	Number int64  `json:"number"`
 	// Title is the forge's title of it: text of whoever wrote it.
-	Title  string `json:"title"`
-	Author string `json:"author,omitempty"`
+	Title string `json:"title"`
+	// Tickets are those of the trackers of its repo that its title or its source
+	// branch names, 8 at most.
+	Tickets []TicketView `json:"tickets,omitempty"`
+	Author  string       `json:"author,omitempty"`
 	// AuthorAvatar is the URL of the author's picture: the forge's, else
 	// that of the head pipeline's author.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
@@ -557,7 +560,7 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),
 	}
 	if repo.IsActive {
-		v.PullTurnView = newPullTurnView(pr)
+		v.PullTurnView, v.Tickets = newPullTurnView(pr), ticketViews(pr.Tickets)
 	}
 	return v
 }

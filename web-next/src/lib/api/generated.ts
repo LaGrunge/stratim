@@ -409,6 +409,7 @@ export interface HeadView {
   branch?: string;
   break?: HeadBreak;
   commit?: HeadCommit;
+  disabled?: boolean;
   failed_steps?: StepView[];
   failed_steps_total?: number;
   kind?: string;
@@ -422,6 +423,7 @@ export interface HeadView {
   runs?: RunCell[];
   schedule?: string;
   state?: string;
+  waiting_since?: string;
 }
 
 export interface InputFrom {
@@ -719,6 +721,7 @@ export interface PipelineSummary {
   superseded_by?: number;
   superseded_by_id?: number;
   target_branch?: string;
+  tickets?: Ticket[];
   title?: string;
   trigger?: string;
   url?: string;
@@ -756,6 +759,7 @@ export interface PipelineView {
   superseded_by?: number;
   superseded_by_id?: number;
   target_branch?: string;
+  tickets?: Ticket[];
   title?: string;
   trigger?: string;
   url?: string;
@@ -849,6 +853,7 @@ export interface PullView {
   synced_at?: string;
   target_branch?: string;
   threads_open?: number;
+  tickets?: Ticket[];
   title?: string;
   unanswered?: PullUnanswered[];
   unreviewed?: boolean;
@@ -865,6 +870,24 @@ export interface RepoError {
 
 export interface RepoList {
   items?: RepoView[];
+}
+
+export interface RepoState {
+  crons_missed?: number;
+  crons_red?: number;
+  main?: string;
+  main_running?: boolean;
+  pulls_open?: number;
+  pulls_red?: number;
+  repo?: string;
+  repo_id?: number;
+  state?: string;
+}
+
+export interface RepoStateList {
+  errors?: RepoError[];
+  event_id?: number;
+  items?: RepoState[];
 }
 
 export interface RepoView {
@@ -941,10 +964,12 @@ export interface SettingValue {
 
 export interface SettingsPatch {
   review_before_merge?: string | null;
+  trackers?: Record<string, Tracker> | null;
 }
 
 export interface SettingsValues {
   review_before_merge?: SettingValue;
+  trackers?: Record<string, TrackerSetting>;
 }
 
 export interface SettingsView {
@@ -1208,6 +1233,25 @@ export interface TestsPage {
   results?: TestResultSummary[];
   steps?: StepTestsSummary[];
   total?: TestCounts;
+}
+
+export interface Ticket {
+  key?: string;
+  url?: string;
+}
+
+export interface Tracker {
+  off?: boolean;
+  url?: string;
+}
+
+export interface TrackerSetting {
+  from?: string;
+  from_id?: number;
+  from_name?: string;
+  inherited?: Tracker;
+  own?: Tracker;
+  value?: Tracker;
 }
 
 export interface WaitResult {
@@ -1542,6 +1586,15 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoList;
+    };
+  };
+  '/v2/repos/state': {
+    get: {
+      path: never;
+      query: { repo?: string };
+      header: never;
+      body: never;
+      response: RepoStateList;
     };
   };
   '/v2/repos/{repo_id}/settings': {

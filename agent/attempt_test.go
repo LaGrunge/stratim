@@ -273,6 +273,8 @@ func TestRunExtendsUntilDoneIsTaken(t *testing.T) {
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, &State{Metadata: make(map[string]Info)}, dummy.New())
 	require.NoError(t, runner.Run(t.Context()))
 	assert.GreaterOrEqual(t, extended.Load(), int32(3), "while its end is sent")
+	// one that was under way when the end was taken may still arrive
+	time.Sleep(constant.TaskTimeout)
 	after := extended.Load()
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, after, extended.Load(), "not after")
