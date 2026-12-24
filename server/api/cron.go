@@ -176,7 +176,15 @@ func PostCron(c *gin.Context) {
 		}
 		return
 	}
+	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
+}
+
+// cronsChanged has how the crons of the repo are broken judged again soon.
+func cronsChanged(repo *model.Repo) {
+	if reader := server.Config.Services.Pulls; reader != nil {
+		reader.CronsChanged(repo.ID)
+	}
 }
 
 // PatchCron
@@ -310,6 +318,7 @@ func PatchCron(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Error updating cron %q. %s", in.Name, err)
 		return
 	}
+	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
 }
 
@@ -365,6 +374,7 @@ func DeleteCron(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
+	cronsChanged(repo)
 	c.Status(http.StatusNoContent)
 }
 

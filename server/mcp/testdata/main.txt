@@ -1,0 +1,16 @@
+lagrunge/stratim main red, a newer run runs since #1205, 3h ago · anna repairs it
+  failed: step 9912 test/unit, step 9913 test/e2e�x, 7 more
+  last green: #1201 aaaaaaa, 5h ago
+  suspects, the newest first:
+  #1205 0000000 · PR 77 · by anna | Fix the�join (#77)
+  #1203 0000000 | Sort
+  22 more
+  compare: https://forge.example.test/compare/a...b
+lagrunge/stratim cron nightly red since #1206, 1h ago · nobody is known to repair it · not confirmed: no earlier run since the last green one failed the same, it may be a flake
+  last green: #1100 a, 25h ago
+  suspects: none, the same commit was green
+lagrunge/stratim cron soak red since #1000, 1h ago · bert repairs it · not confirmed: no earlier run since the last green one failed the same, it may be a flake
+  last green: none known
+lagrunge/stratim cron new red since #1205, ? · not judged yet
+lagrunge/stratim cron fine green · last run #2 success
+lagrunge/stratim cron never none

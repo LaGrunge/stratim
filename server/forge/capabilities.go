@@ -56,6 +56,12 @@ type Linker interface {
 	CommitURL(repo *model.Repo, sha string) string
 }
 
+// Comparer is a forge that has a page of what changed between two commits.
+type Comparer interface {
+	// CompareURL is the page of the commits of the repo after from up to to.
+	CompareURL(repo *model.Repo, from, to string) string
+}
+
 // PullRequestLister is a forge that tells with a page of the open pull
 // requests whether there are more, and all there is of each. Of a forge
 // without it Forge.PullRequests is asked until a page tells none new, and

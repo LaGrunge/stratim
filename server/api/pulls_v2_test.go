@@ -772,6 +772,122 @@ func TestHeadsV2(t *testing.T) {
 	require.Len(t, cron.Runs, 1)
 	assert.Equal(t, nightly.ID, cron.Runs[0].ID)
 	assert.Equal(t, []view.StepView{}, cron.FailedSteps)
+	assert.Equal(t, &view.HeadCommit{SHA: "a4", Author: branch.Commit.Author, Title: "push a4"}, branch.Commit)
+	assert.Nil(t, branch.Break, "not judged yet")
+}
+
+// TestHeadsV2Break: the red rows tell how they are broken, the default branch and
+// each cron on its own, until they are green.
+func TestHeadsV2Break(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	run := func(event model.WebhookEvent, commit, by string, status model.StatusValue) *model.Pipeline {
+		p := model.Pipeline{Event: event, Branch: "main", Commit: commit, Status: status, Message: "Fix " + commit + " (#7)", Author: by, Sender: by}
+		if event == model.EventCron {
+			p.Cron, p.Message = "nightly", ""
+		}
+		return env.makePipeline(t, env.mine, p, wf{"build", status})
+	}
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	run(model.EventPush, "a1", "anna", ok)
+	green := run(model.EventCron, "a1", "", ok)
+	run(model.EventPush, "a2", "bert", ok)
+	red := run(model.EventCron, "a2", "", fail)
+	heads := func() (nightly, main view.HeadView) {
+		_, err := env.store.PullMainJudge(env.mine)
+		require.NoError(t, err)
+		list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
+		require.Len(t, list.Items, 2)
+		if list.Items[0].Kind == view.HeadBranch {
+			return list.Items[1], list.Items[0]
+		}
+		return list.Items[0], list.Items[1]
+	}
+	nightly, main := heads()
+	assert.Nil(t, main.Break)
+	require.NotNil(t, nightly.Break)
+	b := nightly.Break
+	assert.Equal(t, []any{"bert", false, red.ID, green.ID, int64(1)}, []any{b.Owner, b.Confirmed, b.RedSince.ID, b.LastGreen.ID, b.SuspectsTotal})
+	require.Len(t, b.Suspects, 1)
+	assert.Equal(t, []any{"a2", "bert", "Fix a2 (#7)", int64(7)}, []any{b.Suspects[0].Commit, b.Suspects[0].Author, b.Suspects[0].Title, b.Suspects[0].PullRequest})
+
+	run(model.EventPush, "a3", "carl", fail)
+	run(model.EventPush, "a4", "dora", fail)
+	nightly, main = heads()
+	assert.Equal(t, "dora", nightly.Break.Owner)
+	assert.Equal(t, []any{"dora", true}, []any{main.Break.Owner, main.Break.Confirmed})
+
+	run(model.EventCron, "a4", "", ok)
+	nightly, _ = heads()
+	assert.Nil(t, nightly.Break)
+}
+
+// TestHeadsV2OldRestart: a restart of an old push is as old as that: it neither
+// makes a repaired branch red nor hides what broke since. A cron named as the
+// branch is not mistaken for it.
+func TestHeadsV2OldRestart(t *testing.T) {
+	env := newEventsV2Env(t)
+	env.mine.Branch = "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	ok, fail := model.StatusSuccess, model.StatusFailure
+	run := func(commit string, status model.StatusValue, parent *model.Pipeline) *model.Pipeline {
+		p := model.Pipeline{Event: model.EventPush, Branch: "main", Commit: commit, Status: status, Author: "anna", Sender: "anna"}
+		if parent != nil {
+			p.Parent = parent.Number
+		}
+		return env.makePipeline(t, env.mine, p, wf{"build", status})
+	}
+	heads := func() map[string]view.HeadView {
+		_, err := env.store.PullMainJudge(env.mine)
+		require.NoError(t, err)
+		of := make(map[string]view.HeadView)
+		for _, h := range fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items {
+			of[h.Kind] = h
+		}
+		return of
+	}
+	run("a1", ok, nil)
+	a2 := run("a2", fail, nil)
+	a3 := run("a3", ok, nil)
+	run("a2", fail, a2)
+	main := heads()[view.HeadBranch]
+	assert.Equal(t, []any{view.HeadGreen, "a3"}, []any{main.State, main.Commit.SHA})
+	assert.Nil(t, main.RedSince)
+	assert.Equal(t, a3.ID, main.Runs[len(main.Runs)-1].ID)
+
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "main", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "main", Branch: "main", Commit: "a3", Status: ok}, wf{"build", ok})
+	a4 := run("a4", fail, nil)
+	run("a2", ok, a2)
+	of := heads()
+	main = of[view.HeadBranch]
+	assert.Equal(t, []any{view.HeadRed, a4.ID, a3.ID}, []any{main.State, main.RedSince.ID, main.LastGreen.ID})
+	require.NotNil(t, main.Break)
+	assert.Equal(t, "a4", main.Break.RedSince.Commit)
+	assert.Equal(t, view.HeadGreen, of[view.HeadCron].State)
+	assert.Nil(t, of[view.HeadCron].Break)
+
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "main", Branch: "main", Commit: "a3", Status: fail}, wf{"build", fail})
+	of = heads()
+	assert.Equal(t, "a4", of[view.HeadBranch].Break.RedSince.Commit)
+	require.NotNil(t, of[view.HeadCron].Break)
+	assert.Equal(t, "a3", of[view.HeadCron].Break.RedSince.Commit)
+
+	// the red ones are more than are read, and the last green run is a restart
+	a5 := run("a5", fail, nil)
+	a6 := run("a6", fail, nil)
+	for range 60 {
+		run("b", fail, nil)
+	}
+	green := run("a5", ok, a5)
+	run("a2", fail, a2)
+	for range 60 {
+		run("c", fail, nil)
+	}
+	main = heads()[view.HeadBranch]
+	assert.Equal(t, []any{a6.ID, green.ID, a6.ID}, []any{main.RedSince.ID, main.LastGreen.ID, main.Break.RedSince.ID})
 }
 
 // A cron's schedule and next run are told to those who may push, as its

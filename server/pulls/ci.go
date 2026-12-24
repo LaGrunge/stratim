@@ -36,9 +36,7 @@ func unchanged(*model.Pull) bool { return false }
 func (s *Reader) Refold(repo *model.Repo, deleted *model.Pipeline) {
 	number := deleted.PullNumber()
 	if number == 0 {
-		if ofMain(repo, deleted) {
-			s.mainEnded(repo.ID)
-		}
+		s.mainRan(repo, deleted)
 		return
 	}
 	if _, err := s.writer.Apply(repo, number, nil, unchanged); err != nil {
@@ -55,20 +53,28 @@ type HeadObserver struct {
 	mu sync.Mutex
 	// status are the pipelines that did not end, as last written
 	status map[int64]model.StatusValue
+	// ran are the last runs of the default branches and the crons taken as ended,
+	// at most ranKept, ended their ids, the oldest first
+	ran   map[int64]model.StatusValue
+	ended []int64
 }
+
+// ranKept are the runs known to have ended: those stopped have their steps told
+// one after another after that.
+const ranKept = 1000
 
 // NewHeadObserver makes a HeadObserver that writes as reader does, and tells it
 // what else the end of a pipeline changes.
 func NewHeadObserver(reader *Reader) *HeadObserver {
-	return &HeadObserver{reader: reader, status: make(map[int64]model.StatusValue)}
+	return &HeadObserver{reader: reader, status: make(map[int64]model.StatusValue), ran: make(map[int64]model.StatusValue)}
 }
 
 // Observe takes the next snapshot of a pipeline, stored already.
 func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	number := pipeline.PullNumber()
 	if number == 0 {
-		if ofMain(repo, pipeline) && pipeline.Status.IsDone() {
-			o.reader.mainEnded(repo.ID)
+		if pipeline.Status.IsDone() && (pipeline.Event == model.EventCron || ofMain(repo, pipeline)) && o.firstEnd(pipeline) {
+			o.reader.mainRan(repo, pipeline)
 		}
 		return
 	}
@@ -95,6 +101,24 @@ func (o *HeadObserver) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	}
 }
 
+// firstEnd tells whether the pipeline was not taken as ended so yet.
+func (o *HeadObserver) firstEnd(p *model.Pipeline) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	was, known := o.ran[p.ID]
+	if known && was == p.Status {
+		return false
+	}
+	if !known {
+		if o.ended = append(o.ended, p.ID); len(o.ended) > ranKept {
+			delete(o.ran, o.ended[0])
+			o.ended = o.ended[1:]
+		}
+	}
+	o.ran[p.ID] = p.Status
+	return true
+}
+
 // refoldAll writes the CI of the open pull requests of the active repos, and what
 // they wait for, where the rows have another.
 func (s *Reader) refoldAll(ctx context.Context) {
@@ -113,9 +137,10 @@ func (s *Reader) refoldAll(ctx context.Context) {
 	}
 }
 
-// refold is refoldAll of one repo, in nine reads when all rows are right and its
-// default branch is not broken. The settings are read first: a write that took
-// older ones is over then, and its row among those read. A row that fails does not stop the others.
+// refold is refoldAll of one repo, in a few reads and one or two for each cron
+// when all rows are right and neither its default branch nor a cron is red. The
+// settings are read first: a write that took older ones is over then, and its
+// row among those read. A row that fails does not stop the others.
 func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 	broken, err := s.judgeMain(repo)
 	if err != nil {
@@ -142,7 +167,7 @@ func (s *Reader) refold(ctx context.Context, repo *model.Repo) error {
 		h := heads[row.Number]
 		next[i] = *row
 		folded[i] = next[i].FoldHead(h.newest, h.attempts)
-		if broken != nil && next[i].MayBlameMain(repo) {
+		if broken != nil && broken.Confirmed && next[i].MayBlameMain(repo) {
 			red = append(red, next[i].HeadPipelineID)
 		}
 	}
