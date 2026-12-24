@@ -6946,7 +6946,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/pipelines": {
             "post": {
-                "description": "Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or\nof one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with\nthe same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,\nnone is made: 409.",
+                "description": "Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or\nof one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with\nthe same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,\nnone is made: 409. One whose config the forge does not give is made, and has the status error.",
                 "consumes": [
                     "application/json"
                 ],

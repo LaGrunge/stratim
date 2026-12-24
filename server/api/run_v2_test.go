@@ -59,6 +59,7 @@ type runEnv struct {
 	fetched   int
 	headErr   error
 	started   int
+	startErr  error
 	scheduler *scheduler_mocks.MockScheduler
 }
 
@@ -124,7 +125,7 @@ func newRunEnv(t *testing.T) *runEnv {
 	env.scheduler.EXPECT().StartPipeline(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *model.Repo, _ *model.Pipeline, _ []*model.Task) error {
 			env.started++
-			return nil
+			return env.startErr
 		}).Maybe()
 	previous := server.Config.Services.Scheduler
 	server.Config.Services.Scheduler = env.scheduler
@@ -318,6 +319,49 @@ func TestStartRunV2(t *testing.T) {
 	assert.Len(t, pipelines, 1)
 }
 
+// The forge gives the head of the branch, and then not the files: the pipeline is
+// there and tells why, and the same start sent again makes no second one.
+func TestStartRunV2WithoutFiles(t *testing.T) {
+	env := newRunEnv(t)
+	env.fetchErr = errors.New("502")
+	auth := userAuth(t, env.user)
+	maps.Copy(auth, http.Header{IdempotencyKeyHeader: {"k1"}})
+	var ids [2]int64
+	for i := range ids {
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, RunRequest{})
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.EqualValues(t, model.StatusError, p.Status)
+		require.Len(t, p.Errors, 1)
+		assert.Contains(t, p.Errors[0].Message, "could not load config")
+		ids[i] = p.ID
+	}
+	assert.Equal(t, ids[0], ids[1])
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 1)
+}
+
+// A pipeline that was stored and could not be started is there too, ended.
+func TestStartRunV2NotQueued(t *testing.T) {
+	env := newRunEnv(t)
+	env.startErr = errors.New("the queue is closed")
+	env.scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	auth := userAuth(t, env.user)
+	maps.Copy(auth, http.Header{IdempotencyKeyHeader: {"k1"}})
+	var ids [2]int64
+	for i := range ids {
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, RunRequest{})
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.True(t, model.StatusValue(p.Status).IsDone(), p.Status)
+		ids[i] = p.ID
+	}
+	assert.Equal(t, ids[0], ids[1])
+}
+
 func TestRepoBranchesV2(t *testing.T) {
 	env := newRunEnv(t)
 	status, body := env.call(t, http.MethodGet, env.path("branches"), userAuth(t, env.user), nil)
@@ -341,6 +385,8 @@ func TestRunV2Refused(t *testing.T) {
 		{"a bot token", http.MethodPost, start, botAuth(bot.Token), RunRequest{}, nil, http.StatusForbidden, ""},
 		{"another's repo", http.MethodPost, fmt.Sprintf("/api/v2/repos/%d/pipelines", env.theirs.ID), userAuth(t, env.user), RunRequest{}, nil, http.StatusNotFound, "not found"},
 		{"no body", http.MethodPost, preview, userAuth(t, env.user), nil, nil, http.StatusBadRequest, `"param":"body"`},
+		{"a field misspelled, preview", http.MethodPost, preview, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
+		{"a field misspelled", http.MethodPost, start, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
 		{"no such branch", http.MethodPost, preview, userAuth(t, env.user), RunRequest{Branch: "gone"}, nil, http.StatusBadRequest, `"param":"branch"`},
 		{"the forge is away", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusGatewayTimeout, `"retryable":true`},
 		{"the forge is away, a start", http.MethodPost, start, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusGatewayTimeout, `"code":"timeout"`},

@@ -158,7 +158,7 @@ func previewRunV2(c *gin.Context, previews *pipeline.Previewer) (*view.RunPrevie
 //	@Description	Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or
 //	@Description	of one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with
 //	@Description	the same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,
-//	@Description	none is made: 409.
+//	@Description	none is made: 409. One whose config the forge does not give is made, and has the status error.
 //	@Router			/v2/repos/{repo_id}/pipelines [post]
 //	@Accept			json
 //	@Produce		json
@@ -203,14 +203,24 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 		if err != nil {
 			return 0, err
 		}
-		pl, err := pipeline.Create(c, store.FromContext(c), run.repo, tmp)
+		var stored int64
+		_, err = pipeline.Create(c, store.FromContext(c), run.repo, tmp, pipeline.OnStored(func(p *model.Pipeline) { stored = p.ID }))
 		switch {
 		case errors.Is(err, pipeline.ErrFiltered):
 			return 0, view.Errorf(view.Conflict, "no workflow of %s would run", tmp.Branch)
-		case err != nil:
+		case err != nil && stored == 0:
 			return 0, err
+		case err != nil:
+			// it is there, and tells what is wrong: the request sent again makes no second one
+			end, ok := pipeline.WorkflowEndFromContext(c)
+			if !ok {
+				return 0, errors.Join(err, errors.New("no workflow end to end a pipeline with"))
+			}
+			if endErr := pipeline.EndUnstarted(c, end, stored, true, err); endErr != nil {
+				return 0, errors.Join(err, endErr)
+			}
 		}
-		return pl.ID, nil
+		return stored, nil
 	}
 	var id int64
 	if key == "" {
@@ -273,9 +283,8 @@ func runOf(c *gin.Context) (*manualRun, error) {
 // request reads what to start.
 func (r *manualRun) request(c *gin.Context) (*RunRequest, error) {
 	var req RunRequest
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRunBody)
-	if err := c.ShouldBindJSON(&req); err != nil {
-		return nil, badRequest("body: %s", err)
+	if err := strictBody(c, maxRunBody, &req); err != nil {
+		return nil, err
 	}
 	if req.Branch == "" {
 		req.Branch = r.repo.Branch
