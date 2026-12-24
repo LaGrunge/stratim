@@ -29,10 +29,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 func handlePipelineErr(c *gin.Context, err error) {
 	var away *pipeline.ErrUnavailable
+	var refused *view.Error // its turn did not come
 	switch {
 	case errors.Is(err, &pipeline.ErrNotFound{}):
 		c.String(http.StatusNotFound, "%s", err)
@@ -46,6 +48,9 @@ func handlePipelineErr(c *gin.Context, err error) {
 	case errors.As(err, &away):
 		c.Header("Retry-After", strconv.Itoa(int(away.RetryAfter/time.Second)))
 		c.String(http.StatusServiceUnavailable, "%s", err)
+	case errors.As(err, &refused) && refused.Kind == view.Overloaded:
+		c.Header("Retry-After", strconv.Itoa(int(refused.RetryAfter/time.Second)))
+		c.String(http.StatusTooManyRequests, "%s", err)
 	case errors.Is(err, pipeline.ErrFiltered):
 		// for debugging purpose we add a header
 		c.Writer.Header().Add("Pipeline-Filtered", "true")

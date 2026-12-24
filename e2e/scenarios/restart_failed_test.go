@@ -183,7 +183,7 @@ func TestRestartFailedWorkflows(t *testing.T) {
 	}, workflowStates(t, env, original))
 
 	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"FLAKY_EXIT": "0"})
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err, "restart failed workflows")
 	require.NotNil(t, restarted)
 
@@ -231,7 +231,7 @@ func TestRestartFailedWorkflowsChain(t *testing.T) {
 	env := setup.StartServer(t.Context(), t, restartFailedFiles())
 	original := runFailedPipeline(t, env)
 
-	first, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	first, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.NoError(t, err)
 	first = setup.WaitForPipeline(t, env.Store, first.ID)
 	require.Equal(t, model.StatusFailure, first.Status, "without FLAKY_EXIT the test fails again")
@@ -247,7 +247,7 @@ func TestRestartFailedWorkflowsChain(t *testing.T) {
 	require.NoError(t, env.Store.DeletePipeline(original))
 
 	second, err := pipeline.RestartFailed(t.Context(), env.Store, first, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"FLAKY_EXIT": "0"})
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 	assert.Equal(t, first.Number, second.Parent)
 	assert.Equal(t, int64(2), second.RerunCount)
@@ -287,7 +287,7 @@ func TestRestartFailedWorkflowsNoneLeft(t *testing.T) {
 	original := runFailedPipeline(t, env)
 
 	_, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"GONE": "1"})
+		pipeline.FailedRestart{Envs: map[string]string{"GONE": "1"}})
 	require.ErrorIs(t, err, &pipeline.ErrConflict{})
 	assert.ErrorContains(t, err, "none of the failed workflows")
 
@@ -308,7 +308,7 @@ func TestRestartFailedWorkflowsOnFailureDependent(t *testing.T) {
 	require.Equal(t, model.StatusSuccess, workflowStates(t, env, original)["notify"], "notify runs on the failure")
 
 	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"FLAKY_EXIT": "0"})
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
@@ -336,7 +336,7 @@ func TestRestartFailedWorkflowsKeepsDependencyState(t *testing.T) {
 	require.Equal(t, model.StatusSkipped, states["guarded"])
 
 	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"FLAKY_EXIT": "0"})
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
@@ -394,7 +394,7 @@ func TestRestartFailedWorkflowsCanceled(t *testing.T) {
 		[]model.StatusValue{states["one"], states["two"]}, "one workflow was running, the other never started")
 
 	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, canceled, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"WORK_TIME": "0s"})
+		pipeline.FailedRestart{Envs: map[string]string{"WORK_TIME": "0s"}})
 	require.NoError(t, err)
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
 	assert.Equal(t, model.StatusSuccess, finished.Status)
@@ -412,7 +412,7 @@ func TestRestartFailedWorkflowsMatrix(t *testing.T) {
 	})
 	original := runFailedPipeline(t, env)
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.NoError(t, err)
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
 
@@ -437,13 +437,13 @@ func TestRestartFailedWorkflowsRejected(t *testing.T) {
 	succeeded := setup.WaitForPipeline(t, env.Store, created.ID)
 	require.Equal(t, model.StatusSuccess, succeeded.Status)
 
-	_, err = pipeline.RestartFailed(t.Context(), env.Store, succeeded, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	_, err = pipeline.RestartFailed(t.Context(), env.Store, succeeded, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	var badRequest *pipeline.ErrBadRequest
 	require.ErrorAs(t, err, &badRequest, "a pipeline without failed workflows has nothing to restart")
 
 	blocked := *succeeded
 	blocked.Status = model.StatusBlocked
-	_, err = pipeline.RestartFailed(t.Context(), env.Store, &blocked, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	_, err = pipeline.RestartFailed(t.Context(), env.Store, &blocked, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.ErrorAs(t, err, &badRequest, "a blocked pipeline cannot be restarted")
 }
 
@@ -489,13 +489,13 @@ func TestRestartFailedWorkflowsReusedEnv(t *testing.T) {
 	original := runFailedPipeline(t, env)
 	require.Equal(t, int64(1), original.Number)
 
-	first, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	first, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.NoError(t, err)
 	first = setup.WaitForPipeline(t, env.Store, first.ID)
 	require.Equal(t, model.StatusFailure, first.Status, "without FLAKY_EXIT the test fails again")
 
 	second, err := pipeline.RestartFailed(t.Context(), env.Store, first, env.Fixtures.Owner, env.Fixtures.Repo,
-		map[string]string{"FLAKY_EXIT": "0"})
+		pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 	second = setup.WaitForPipeline(t, env.Store, second.ID)
 	assert.Equal(t, model.StatusSuccess, second.Status)
@@ -543,7 +543,7 @@ func TestRestartFailedWorkflowsReusedEnvMatrix(t *testing.T) {
 	original := runFailedPipeline(t, env)
 	require.Equal(t, int64(1), original.Number)
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.NoError(t, err)
 	restarted = setup.WaitForPipeline(t, env.Store, restarted.ID)
 	assert.Equal(t, model.StatusSuccess, stepState(t, env, restarted, "check"),

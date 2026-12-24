@@ -59,8 +59,11 @@ func count(repo *model.Repo, p *model.Pipeline, archOf func(*model.Workflow) str
 		ran = true
 		arch := cut(archOf(w), maxArch)
 		row.AgentS += max(w.Finished-w.Started, 0)
-		days.add(&model.StatsDay{Scope: model.StatsWorkflows, Workflow: w.Name, Arch: arch},
-			took(w.State, w.Started, w.Finished))
+		lasts := took(w.State, w.Started, w.Finished)
+		if len(w.ReusedSteps) > 0 {
+			lasts.lasted = noDuration // of a part of its steps
+		}
+		days.add(&model.StatsDay{Scope: model.StatsWorkflows, Workflow: w.Name, Arch: arch}, lasts)
 		for _, s := range w.Children {
 			// a service, or a step detached, lasts as long as the others
 			if !timed(s.Started, s.Finished) || s.State == model.StatusSkipped ||

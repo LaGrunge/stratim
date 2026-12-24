@@ -75,6 +75,9 @@ func TestCountRules(t *testing.T) {
 		"a restart": {func(p *model.Pipeline) { p.Parent = 1 }, func(r *rows) {
 			r.pipeline.Trunk, r.pipeline.VerdictS, r.event.Durations = false, model.StatsNoVerdict, nil
 		}},
+		"a workflow that went on from a step": {func(p *model.Pipeline) {
+			p.Workflows[0].ReusedSteps = []*model.ReusedStep{{Name: "build"}}
+		}, func(r *rows) { r.workflow.Durations = nil }},
 		"superseded": {func(p *model.Pipeline) {
 			p.Status, p.CancelInfo = model.StatusKilled, &model.CancelInfo{SupersededBy: 8}
 			p.Workflows[0] = ran(model.StatusKilled, created+40, created+100)

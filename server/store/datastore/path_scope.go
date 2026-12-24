@@ -15,10 +15,10 @@
 package datastore
 
 import (
+	"cmp"
 	"slices"
 
 	"xorm.io/builder"
-	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -30,12 +30,12 @@ func (s storage) PipelinePathScopeUpdate(p *model.Pipeline) error {
 }
 
 func (s storage) PushesBefore(repo *model.Repo, p *model.Pipeline, limit int) ([]*model.Pipeline, error) {
-	cond, order := builder.Cond(builder.Lt{"id": p.ID}), "id DESC"
-	if s.engine.Dialect().URI().DBType == schemas.POSTGRES {
-		// the numbers of a repo have an index, and the order of its ids
-		cond, order = builder.Lt{"number": p.Number}, "number DESC"
-	}
-	return s.mainPushes(repo, limit, order, cond, "id", "number", "parent", "commit", "created", "status", "selected_workflow", "path_scope")
+	// by the order each database has an index of. A restart of failed workflows has its
+	// number before pushes that are stored before it: it is before one by both, or not
+	cond := builder.And(builder.Lt{"id": p.ID}, builder.Lt{"number": p.Number})
+	pushes, err := s.mainPushes(repo, limit, "number DESC", cond, "id", "number", "parent", "commit", "created", "status", "selected_workflow", "path_scope")
+	slices.SortFunc(pushes, func(a, b *model.Pipeline) int { return cmp.Compare(b.Number, a.Number) })
+	return pushes, err
 }
 
 func (s storage) PushesChanges(repoID int64, numbers ...int64) ([]*model.Pipeline, error) {

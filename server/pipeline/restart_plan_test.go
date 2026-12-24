@@ -27,7 +27,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
@@ -37,6 +36,7 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
 	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
@@ -83,6 +83,22 @@ func newPlanned(t *testing.T, more ...*forge_types.FileMeta) *planned {
 
 func newPlannedAs(t *testing.T, as func(*model.Workflow), pkg string, more ...*forge_types.FileMeta) *planned {
 	t.Helper()
+	p := storePlanned(t, as, pkg, more...)
+	p.add(t, "pkg", "amd64", "success", "success", "failure", "success")
+	p.add(t, "pkg", "arm64", "failure", "skipped", "skipped", "success")
+	return p
+}
+
+// newPlannedWith has one workflow, pkg, whose steps ended in the states.
+func newPlannedWith(t *testing.T, as func(*model.Workflow), pkg string, states ...model.StatusValue) *planned {
+	t.Helper()
+	p := storePlanned(t, as, pkg)
+	p.add(t, "pkg", "", states...)
+	return p
+}
+
+func storePlanned(t *testing.T, as func(*model.Workflow), pkg string, more ...*forge_types.FileMeta) *planned {
+	t.Helper()
 	s := newMigratedStore(t)
 	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
@@ -96,8 +112,6 @@ func newPlannedAs(t *testing.T, as func(*model.Workflow), pkg string, more ...*f
 		configs = append(configs, config)
 	}
 	require.NoError(t, linkPipelineConfigs(s, configs, p.pipeline.ID))
-	p.add(t, "pkg", "amd64", "success", "success", "failure", "success")
-	p.add(t, "pkg", "arm64", "failure", "skipped", "skipped", "success")
 	return p
 }
 
@@ -106,6 +120,7 @@ func (p *planned) add(t *testing.T, name, arch string, states ...model.StatusVal
 	t.Helper()
 	w := &model.Workflow{
 		PipelineID: p.pipeline.ID, PID: 100 * (len(p.rows) + 1), Name: name, State: model.StatusFailure, AgentID: 1,
+		BuiltCommit: strings.Repeat("a", 40),
 	}
 	if arch != "" {
 		w.Environ = map[string]string{"ARCH": arch}
@@ -164,6 +179,9 @@ func (p *planned) services(t *testing.T) {
 	github.On("BranchHead", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("forge")).Return(&model.Commit{SHA: "new"}, nil).Maybe()
 	github.On("URL").Return("https://github.com").Maybe()
 	manager := manager_mocks.NewMockManager(t)
+	plugins := server.Config.Pipeline.TrustedClonePlugins
+	server.Config.Pipeline.TrustedClonePlugins = []string{"docker.io/woodpeckerci/plugin-git"}
+	t.Cleanup(func() { server.Config.Pipeline.TrustedClonePlugins = plugins })
 	was := server.Config.Services.Manager
 	server.Config.Services.Manager = manager
 	t.Cleanup(func() { server.Config.Services.Manager = was })
@@ -195,7 +213,7 @@ func (p *planned) planned(t *testing.T, wishes StepWishes) (*RestartPlan, error)
 	t.Helper()
 	before, err := p.store.GetPipelineList(p.repo, &model.ListOptionsWithAll{All: true}, nil)
 	require.NoError(t, err)
-	plan, planErr := PlanRestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, wishes, p.turn)
+	plan, planErr := PlanRestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, FailedRestart{Run: wishes, Turn: p.turn})
 	if planErr == nil {
 		for _, w := range plan.Workflows { // it is compiled as planned
 			for _, d := range w.Steps {
@@ -389,6 +407,36 @@ func TestPlanRunsWhole(t *testing.T) {
 	}
 }
 
+// The clone of a pull request that merges the target branch may have other code now.
+func TestPlanOfAMergedPullRequest(t *testing.T) {
+	const config = `
+clone: {git: {image: docker.io/woodpeckerci/plugin-git, settings: {merge_pull_request: true}}}
+steps:
+  - {name: build, image: i, commands: [x]}
+  - {name: smoke, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x], inputs: []}
+`
+	cloned := func(w *model.Workflow) {
+		w.Children = append(w.Children, &model.Step{
+			PipelineID: w.PipelineID, PID: w.PID + 50, PPID: w.PID, Name: "git", UUID: fmt.Sprint(w.PID, "clone"),
+			Type: model.StepTypeClone, State: model.StatusSuccess, Started: 90, Finished: 95,
+		})
+	}
+	for event, code := range map[model.WebhookEvent]continuation.WholeCode{model.EventPull: continuation.WholeMerge, model.EventPush: ""} {
+		p := newPlannedWith(t, cloned, config, model.StatusSuccess, model.StatusSuccess, model.StatusFailure)
+		p.pipeline.Event = event
+		require.NoError(t, p.store.UpdatePipeline(p.pipeline))
+		plan, err := p.plan(t, nil)
+		require.NoError(t, err)
+		if code == "" {
+			assert.Nil(t, plan.Workflows[0].Whole, event)
+			continue
+		}
+		require.NotNil(t, plan.Workflows[0].Whole, event)
+		assert.Equal(t, code, plan.Workflows[0].Whole.Code)
+	}
+}
+
 // restartedAs adds a restart of the pipeline, which ended, with a config and
 // variables of its own.
 func (p *planned) restartedAs(t *testing.T, config string, restart *model.Pipeline) {
@@ -428,9 +476,7 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 			Status: model.StatusFailure, AdditionalVariables: map[string]string{"SANITIZER": "address", "B": "1"},
 			ReusedWorkflows: []*model.ReusedWorkflow{tookOver(p.rows[0], asked.Number)},
 		})
-		won, err := p.store.WorkflowsSupersede(map[int64]int64{p.rows[1].ID: 0}, p.pipeline.Number)
-		require.NoError(t, err)
-		require.True(t, won)
+		restartedBy(t, p.store, p.pipeline.Number, p.rows[1])
 		p.add(t, "pkg", "arm64", "success", "success", "failure", "success")
 		p.pipeline = asked
 		plan, err := p.plan(t, nil)
@@ -552,31 +598,6 @@ func TestPlanComparesACheckout(t *testing.T) {
 	assert.Equal(t, "old", made.Checkout[0].PrevSHA)
 	assert.EqualValues(t, 2, made.Checkout[0].PrevNumber)
 	assert.True(t, made.Checkout[0].Moved)
-}
-
-// A restart runs what it was tried with, unless another pipeline got its number.
-func TestRestartTakesWhatItTried(t *testing.T) {
-	p := newPlanned(t)
-	p.services(t)
-	order, made := p.order(t)
-	require.NoError(t, order.try(t.Context(), made))
-	for name, tt := range map[string]struct {
-		number int64
-		same   bool
-	}{"its number": {number: 2, same: true}, "another": {number: 3}} {
-		t.Run(name, func(t *testing.T) {
-			stored := *made
-			stored.ID, stored.Number, stored.Created = 7, tt.number, 1
-			items, parseErr, err := order.planOf(t.Context(), &stored)
-			require.NoError(t, err)
-			require.False(t, pipeline_errors.HasBlockingErrors(parseErr))
-			assert.Equal(t, tt.same, items == order.tried.items)
-			for _, step := range items.items[0].Config.Stages[0].Steps {
-				assert.Equal(t, fmt.Sprint(tt.number), step.Environment["CI_PIPELINE_NUMBER"])
-				assert.Equal(t, fmt.Sprint(stored.Created), step.Environment["CI_PIPELINE_CREATED"])
-			}
-		})
-	}
 }
 
 // A plan nobody waits for any more is not finished.
@@ -880,15 +901,19 @@ steps:
 				require.NoError(t, p.store.OutputsDeclare([]*model.StepOutput{&o}))
 			}
 			failed := p.add(t, "use", "", model.StatusSuccess, model.StatusFailure)
-			steps := newStepsPlanner(&restartOrder{store: p.store})
+			steps := newStepsPlanner(&restartOrder{store: p.store}, ran.New(p.store))
 			workflow, err := yaml.ParseBytes(use.Data)
 			require.NoError(t, err)
 			config, err := compiler.New(compiler.WithWorkspaceFromURL("/woodpecker", "https://git.example/o/r"),
 				compiler.WithSteps(func(ref compiler.StepRef) bool { return ref.Name == "smoke" })).Compile(workflow)
 			require.NoError(t, err)
 			planned := &PlannedWorkflow{Name: failed.Name, Workflow: new(continuation.Workflow)}
-			item := &builder.Item{Workflow: &builder.Workflow{Name: "use"}, Config: config}
-			require.NoError(t, steps.noteGone([]*builder.Item{item}, []*PlannedWorkflow{planned}, []*model.ReusedWorkflow{taken}))
+			items := &restartItems{
+				items:     []*builder.Item{{Workflow: &builder.Workflow{Name: "use"}, Config: config}},
+				workflows: []*PlannedWorkflow{planned},
+			}
+			_, err = steps.needs(items, []*model.ReusedWorkflow{taken})
+			require.NoError(t, err)
 			var texts []string
 			for _, note := range planned.Mind {
 				assert.Equal(t, continuation.NoteFilesGone, note.Code)
@@ -905,7 +930,8 @@ steps:
 				stage.Steps[0].Inputs[0].Optional = true
 			}
 			planned.Mind = nil
-			require.NoError(t, steps.noteGone([]*builder.Item{item}, []*PlannedWorkflow{planned}, []*model.ReusedWorkflow{taken}))
+			_, err = steps.needs(items, []*model.ReusedWorkflow{taken})
+			require.NoError(t, err)
 			if name != "expired" && name != "its pipeline is deleted" {
 				assert.Empty(t, planned.Mind)
 				return
@@ -1037,6 +1063,6 @@ func TestRestartWithoutItsConfig(t *testing.T) {
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(nil)
-	_, err = PlanRestartFailed(ctx, p.store, p.pipeline, &model.User{ID: 1}, p.repo, nil, nil)
+	_, err = PlanRestartFailed(ctx, p.store, p.pipeline, &model.User{ID: 1}, p.repo, FailedRestart{})
 	assert.Equal(t, context.Canceled, err)
 }

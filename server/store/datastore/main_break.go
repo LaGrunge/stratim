@@ -346,14 +346,15 @@ func (s storage) suspect(b *model.MainBreak, green, red *model.Pipeline, origins
 }
 
 // originID is the id of the pipeline the run is a restart of at first, its own when
-// it is none; of one deleted that of the last before it. The restart is made after
-// later pushes, and has none of them.
+// it is none; of one deleted that of the last before it that is no restart of failed
+// workflows, which may be stored after later pushes. The restart is made after later
+// pushes, and has none of them.
 func (s storage) originID(repoID int64, run *model.Pipeline, origins map[int64]int64) (int64, error) {
 	if run.Parent == 0 {
 		return run.ID, nil
 	}
 	var first model.Pipeline
-	_, err := s.engine.Cols("id").Where(builder.Eq{"repo_id": repoID}.And(builder.Lte{"number": origins[run.ID]})).Desc("number").Get(&first)
+	_, err := s.engine.Cols("id").Where(builder.Eq{"repo_id": repoID}.And(builder.Lte{"number": origins[run.ID]}, builder.Eq{"partial_restart": false})).Desc("number").Get(&first)
 	return first.ID, err
 }
 

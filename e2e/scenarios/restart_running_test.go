@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -101,7 +102,7 @@ func reload(t *testing.T, env *setup.ServerEnv, p *model.Pipeline) *model.Pipeli
 func restartFailed(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, vars map[string]string) (*model.Pipeline, error) {
 	t.Helper()
 	ctx := pipeline.InjectWorkflowEnd(t.Context(), env.WorkflowEnd)
-	return pipeline.RestartFailed(ctx, env.Store, p, env.Fixtures.Owner, env.Fixtures.Repo, vars)
+	return pipeline.RestartFailed(ctx, env.Store, p, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{Envs: vars})
 }
 
 func workflowNamed(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string) *model.Workflow {
@@ -189,15 +190,23 @@ func TestRestartFailedWhileRunningDependent(t *testing.T) {
 	restarted, err := restartFailed(t, env, original, flakyPasses)
 	require.NoError(t, err)
 	failed := setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusFailure, 20*time.Second)
-	require.Len(t, failed.Errors, 1)
-	assert.True(t, failed.Errors[0].IsWarning)
-	assert.Contains(t, failed.Errors[0].Message, "after")
+	waits := func(p *model.Pipeline) (told []string) {
+		for _, e := range p.Errors {
+			assert.True(t, e.IsWarning, e.Message)
+			if e.Type == pipeline_errors.PipelineErrorTypeGeneric { // the others are of the config
+				told = append(told, e.Message)
+			}
+		}
+		return told
+	}
+	require.Len(t, waits(failed), 1)
+	assert.Contains(t, waits(failed)[0], "after")
 
 	again, err := restartFailed(t, env, failed, nil)
 	require.NoError(t, err)
 	finished := setup.WaitForPipelineStatus(t, env.Store, again.ID, model.StatusSuccess, 20*time.Second)
 	assert.Equal(t, map[string]model.StatusValue{"after": model.StatusSuccess}, workflowStates(t, env, finished))
-	assert.Empty(t, finished.Errors, "the warning is not carried over")
+	assert.Empty(t, waits(finished), "the warning is not carried over")
 }
 
 // TestRestartFailedWhileRunningCanceled: canceling the old pipeline ends the

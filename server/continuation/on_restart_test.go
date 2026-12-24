@@ -24,7 +24,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
 )
 
 // The plan goes by what the config says of a step.
@@ -66,6 +69,76 @@ func TestLinterNotesWhatThePlanMisses(t *testing.T) {
 	for range 400 {
 		agrees(t, randomConfig(random))
 	}
+}
+
+// Whatever ran and failed, and however often it was restarted, no step is credited that
+// did not pass, or passed without a whole checkout, or on other code than the clone is
+// held to, or on files that are made again, or after one that runs again.
+func TestCreditsOnlyWhatPassedOnTheCode(t *testing.T) {
+	t.Parallel()
+	random := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // the same restarts each time
+	credited := 0
+	for range 2000 {
+		config := strings.Replace(randomConfig(random), "skip_clone: true\n", "", 1)
+		steps := compile(t, config)
+		for i := range steps {
+			steps[i].Declared = true
+		}
+		on := make(map[int64]string) // the commit of the steps that passed on a whole checkout
+		want := ""                   // that the clone is held to
+		var reused []*model.ReusedStep
+		var id int64
+		runs := func(compiler.StepRef) bool { return true }
+		for number := int64(1); number < 6; number++ {
+			commit := []string{aCommit, aCommit, aCommit, strings.Repeat("b", 40), model.BuiltCommitUnknown, ""}[random.IntN(6)]
+			cloned := random.IntN(4) > 0 && (want == "" || commit == want)
+			var rows []*model.Step
+			for i, s := range steps {
+				if !runs(s.StepRef) {
+					continue
+				}
+				id++
+				row := &model.Step{ID: id, PID: i + 1, Name: s.Name, N: s.N, Started: 1, Finished: 2, State: model.StatusSuccess, Finalizer: s.Kind == compiler.StepKindFinalizer}
+				switch {
+				case s.Role == RoleClone:
+					row.Type = model.StepTypeClone
+					if !cloned {
+						row.State = model.StatusFailure
+					}
+				case random.IntN(4) == 0:
+					row.State = []model.StatusValue{model.StatusFailure, model.StatusSkipped, model.StatusKilled, model.StatusTimeout}[random.IntN(4)]
+				}
+				if cloned && row.State == model.StatusSuccess {
+					on[id] = commit
+				}
+				rows = append(rows, row)
+			}
+			asked := func(ref compiler.StepRef) bool { return int(ref.Name[0])%5 == int(number) }
+			w := Plan(steps, ran.Runs(&model.Workflow{State: model.StatusFailure, ReusedSteps: reused, BuiltCommit: commit}, number, rows), asked, Files{})
+			reused, want = nil, ""
+			for i, d := range w.Steps {
+				if d.Action != Credit {
+					continue
+				}
+				credited++
+				require.True(t, model.IsFullCommit(on[d.Ran.StepID]), "%s of pipeline %d\n%s", d.Name, number, config)
+				require.Contains(t, []string{"", on[d.Ran.StepID]}, want, "%s of pipeline %d\n%s", d.Name, number, config)
+				want = on[d.Ran.StepID]
+				for _, in := range steps[i].Inputs {
+					j := slices.IndexFunc(steps, func(s Step) bool { return s.Name == in.Step })
+					require.NotEqual(t, Run, w.Steps[j].Action, "%s takes files of %s\n%s", d.Name, in.Step, config)
+				}
+				for _, j := range steps[i].Before {
+					before := w.Steps[j]
+					require.False(t, before.Action == Run && before.Code != Asked && before.Code != Beside, "%s after %s\n%s", d.Name, before.Name, config)
+				}
+				step := d.Ran.ReusedStep
+				reused = append(reused, &step)
+			}
+			runs = w.Runs
+		}
+	}
+	assert.Greater(t, credited, 1000)
 }
 
 // agrees checks that the linter notes the steps that some plan misses the inputs of.

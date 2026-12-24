@@ -31,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
@@ -49,12 +50,15 @@ type restartOrder struct {
 	// source is what a restart of the failed workflows is made out of, nil for a
 	// restart of all.
 	source *restartSource
-	// bySteps has the workflows go on from the steps that failed, as the wishes
-	// say; else they run from the start.
-	bySteps bool
-	wishes  StepWishes
+	// The workflows go on from the steps that failed, as the wishes say, or with
+	// fromStart run from the start.
+	fromStart bool
+	wishes    StepWishes
 	// turn is waited for before each build of the config, nil for at once.
 	turn Turn
+
+	// key is that of the plan the request was shown, "" for whatever plan is now.
+	key string
 
 	// variables are those the restart runs with, files its config: see prepare.
 	variables map[string]string
@@ -69,8 +73,9 @@ type restartOrder struct {
 type triedRestart struct {
 	draft *model.Pipeline
 	items *restartItems
-	// parseErr are the warnings of the config.
-	parseErr error
+	// further tells of a canceled restart that got further than this one starts, "" if
+	// none did.
+	further string
 }
 
 // restartForge is the forge to restart the pipeline with.
@@ -160,12 +165,44 @@ type restartItems struct {
 	// depStatus are the states of their dependencies that do not run again, see
 	// pipelineTasks.
 	depStatus map[string]map[string]model.StatusValue
-	// workflows tell what becomes of each step of the items; nil unless bySteps.
+	// workflows tell what becomes of each step of the items, one for each.
 	workflows []*PlannedWorkflow
+	// needs are the outputs the items start with that they do not make themselves, by
+	// id.
+	needs []int64
+}
+
+// rows are the workflows of the pipeline as they are stored, one for each item.
+func (r *restartItems) rows(pipeline *model.Pipeline, repo *model.Repo) []*model.Workflow {
+	enrichPipelineItemSteps(r.items, repo)
+	for i, w := range r.workflows {
+		wantCommit(r.items[i], w.commit())
+	}
+	workflows := workflowsFromPipelineBuilder(pipeline, r.items)
+	for i, w := range r.workflows {
+		workflows[i].Restart, workflows[i].ReusedSteps = w.restart(), w.reusedSteps()
+	}
+	return workflows
+}
+
+// wantCommit holds the clone of the workflow to the commit, if there is one. No failure
+// of it is ignored then: the steps after it would go on without the code of those that
+// passed.
+func wantCommit(item *builder.Item, commit string) {
+	if commit == "" {
+		return
+	}
+	for _, stage := range item.Config.Stages {
+		for _, step := range stage.Steps {
+			if model.StepType(step.Type) == model.StepTypeClone && !step.Checkout {
+				step.WantCommit, step.Failure = commit, model.FailureFail
+			}
+		}
+	}
 }
 
 // plan parses the config of a restart of failed workflows and plans it, and
-// records the reused workflows on the pipeline, which is the one to make.
+// records the reused workflows on the pipeline, a draft of the one to make.
 //
 // The config is parsed twice: once to plan, and again with the reused
 // workflows known to the pipeline, so it sees CI_PIPELINE_REUSED_WORKFLOWS.
@@ -175,17 +212,10 @@ type restartItems struct {
 // a config the restart can't be planned for.
 func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *restartItems, parseErr, planErr error) {
 	old := o.source.workflows
-	// a draft that is out of time, or that nobody waits for, is given up
-	givenUp := func() error {
-		if pipeline.ID != 0 {
-			return nil
-		}
-		return ctx.Err()
-	}
 	parse := func(opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
 		return parseInTurn(ctx, o.turn, o.forge, o.store, pipeline, o.user, o.repo, o.is, o.files, o.envs, opts...)
 	}
-	if err := givenUp(); err != nil {
+	if err := ctx.Err(); err != nil { // out of time, or nobody waits for it
 		return nil, nil, err
 	}
 	items, parseErr := parse()
@@ -198,35 +228,29 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 	}
 	pipeline.ReusedWorkflows = first.reused
 
-	var steps *stepsPlanner
-	var opts []func(*builder.PipelineBuilder) error
-	if o.bySteps {
-		steps = newStepsPlanner(o)
-		if _, err := steps.settle(first.filter(items)); err != nil {
-			return nil, parseErr, err
-		}
-		opts = append(opts, func(b *builder.PipelineBuilder) error {
-			b.GoesOn = steps.goesOn
-			return nil
-		})
+	runs := ran.New(o.store)
+	steps := newStepsPlanner(o, runs)
+	if _, err := steps.settle(first.filter(items)); err != nil {
+		return nil, parseErr, err
+	}
+	goesOn := func(b *builder.PipelineBuilder) error {
+		b.GoesOn = steps.goesOn
+		return nil
 	}
 	var plan *restartPlan
 	for settled := false; !settled; {
-		if err := givenUp(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, parseErr, err
 		}
-		items, parseErr = parse(opts...)
+		items, parseErr = parse(goesOn)
 		if pipeline_errors.HasBlockingErrors(parseErr) {
 			return nil, parseErr, nil
 		}
 		if plan, err = planRestart(old, items); err != nil {
 			return nil, parseErr, err
 		}
-		settled = true
-		if steps != nil {
-			if settled, err = steps.settle(plan.filter(items)); err != nil {
-				return nil, parseErr, err
-			}
+		if settled, err = steps.settle(plan.filter(items)); err != nil {
+			return nil, parseErr, err
 		}
 	}
 	if !slices.EqualFunc(plan.reused, first.reused, sameReusedWorkflow) {
@@ -239,16 +263,14 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		pipeline.Errors = append(pipeline.Errors, w)
 	}
 	planned := &restartItems{items: plan.filter(items), depStatus: plan.depStatus}
-	if steps != nil {
-		for _, item := range planned.items {
-			planned.workflows = append(planned.workflows, steps.told(item))
-		}
-		if err := steps.noteGone(planned.items, planned.workflows, plan.reused); err != nil {
-			return nil, parseErr, err
-		}
-		if err := o.wishes.check(planned.workflows); err != nil {
-			return nil, parseErr, err
-		}
+	for _, item := range planned.items {
+		planned.workflows = append(planned.workflows, steps.told(item))
+	}
+	if planned.needs, err = steps.needs(planned, plan.reused); err != nil {
+		return nil, parseErr, &errReadRuns{err}
+	}
+	if err := o.wishes.check(planned.workflows); err != nil {
+		return nil, parseErr, err
 	}
 	return planned, parseErr, nil
 }
@@ -270,7 +292,7 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	}
 	draft := *made
 	// its config may tell a pipeline by these, and the one before it
-	draft.Number, draft.Created = last[0].Number+1, time.Now().Unix()
+	draft.Number, draft.Created = cmp.Or(made.Number, last[0].Number+1), time.Now().Unix()
 	planned, parseErr, err := o.plan(ctx, &draft)
 	if out := notBuilt(ctx, o.repo, parseErr); out != nil {
 		return out
@@ -293,20 +315,16 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	if len(planned.items) == 0 {
 		return &ErrConflict{Msg: errNothingToRun.Error()}
 	}
-	o.tried = &triedRestart{draft: &draft, items: planned, parseErr: parseErr}
-	return nil
-}
-
-// planOf is the plan of the stored pipeline: the one tried, if the pipeline has the
-// number that was tried with, else a new one.
-func (o *restartOrder) planOf(ctx context.Context, pipeline *model.Pipeline) (_ *restartItems, parseErr, planErr error) {
-	tried := o.tried
-	if tried == nil || tried.draft.Number != pipeline.Number {
-		return o.plan(ctx, pipeline)
+	draft.Errors = append(draft.Errors, pipeline_errors.GetPipelineErrors(parseErr)...)
+	further, err := o.further(planned.workflows)
+	if err != nil {
+		return err
 	}
-	pipeline.ReusedWorkflows, pipeline.Errors = tried.draft.ReusedWorkflows, tried.draft.Errors
-	pipeline.Created = tried.draft.Created // as its steps are told
-	return tried.items, tried.parseErr, nil
+	o.tried = &triedRestart{draft: &draft, items: planned, further: further}
+	if o.key != "" && o.key != o.planKey() {
+		return &ErrPlanChanged{Plan: o.told()}
+	}
+	return nil
 }
 
 const (

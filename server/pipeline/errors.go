@@ -79,6 +79,17 @@ func (e ErrConflict) Is(target error) bool {
 	return ok
 }
 
+// ErrPlanChanged is a restart by a plan that is not what a restart does any more:
+// nothing was made.
+type ErrPlanChanged struct {
+	// Plan is what it does now.
+	Plan *RestartPlan
+}
+
+func (e *ErrPlanChanged) Error() string {
+	return "a restart does not do any more what the plan with this key tells, or was asked for with another `run` or `from_start`: nothing was restarted"
+}
+
 // ErrUnavailable is what a request needs and did not get, as the forge or a service
 // did not answer: nothing was made, and the same may succeed another time.
 type ErrUnavailable struct {

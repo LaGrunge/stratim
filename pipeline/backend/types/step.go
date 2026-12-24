@@ -70,6 +70,9 @@ type Step struct {
 	// OnRestart is run if it runs again in a restart whenever a step after it does,
 	// though it passed; else "". For the server alone.
 	OnRestart string `json:"-"`
+	// WantCommit is the commit a clone step has to leave checked out, "" for any: with
+	// another it fails, as the steps before it in a restart passed on this one.
+	WantCommit string `json:"want_commit,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
 	// NoOutputs tells that its config says it leaves nothing for others. For the server

@@ -288,6 +288,31 @@ func previousToCancel(_store store.Store, repo *model.Repo, is model.SettingsInF
 	return previous, nil
 }
 
+// replacedBy is the pipeline that started while the restart of failed workflows was
+// planned and would have canceled it, had it been stored, nil for none.
+func replacedBy(_store store.Store, repo *model.Repo, is model.SettingsInForce, restart *model.Pipeline) (*model.Pipeline, error) {
+	if !line.Cancels(repo, is, restart) {
+		return nil, nil //nolint:nilnil // none is an answer
+	}
+	active, err := _store.GetActivePipelineList(repo) // the newest first
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range active {
+		if p.Status == model.StatusBlocked || p.CancelInfo != nil || !line.Replaces(p, restart) {
+			continue // one that waits for its approval cancels it when it starts
+		}
+		previous, err := previousToCancel(_store, repo, is, p)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(previous, func(c *model.Pipeline) bool { return c.ID == restart.ID }) {
+			return p, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // as above
+}
+
 // restartedFrom are the numbers of the pipelines a restart of failed workflows
 // is made from: the one it restarts, the one that restarts, and so on while
 // they are active.

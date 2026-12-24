@@ -41,7 +41,7 @@ func compile(t *testing.T, config string) []Step {
 	require.NoError(t, err)
 	compiled, err := compiler.New(compiler.WithPrefix("wp"), compiler.WithWorkspaceFromURL("/woodpecker", "https://git.example/o/r")).Compile(workflow)
 	require.NoError(t, err)
-	return StepsOf(&builder.Item{Config: compiled})
+	return StepsOf(&builder.Item{Config: compiled}, "docker.io/woodpeckerci/plugin-git")
 }
 
 // The rows of the steps as they ran, by the states of their names: a tilde after
@@ -80,8 +80,11 @@ func rows(steps []Step, states map[string]string) []*model.Step {
 
 // ranIn is how the steps ran, as rows has them, in a workflow that failed.
 func ranIn(steps []Step, states map[string]string) map[compiler.StepRef]ran.Run {
-	return ran.Runs(&model.Workflow{State: model.StatusFailure}, 7, rows(steps, states))
+	return ran.Runs(&model.Workflow{State: model.StatusFailure, BuiltCommit: aCommit}, 7, rows(steps, states))
 }
+
+// aCommit is the one the clones of the tests leave.
+var aCommit = strings.Repeat("a", 40)
 
 func told(w *Workflow) []string {
 	var is []string
@@ -134,6 +137,7 @@ steps:
   - {name: b, image: i, commands: [x]}
   - {name: c, image: i, commands: [x]}
 `
+	oneByOneCloned = "steps: [{name: a, image: i, commands: [x]}, {name: b, image: i, commands: [x]}, {name: c, image: i, commands: [x]}]"
 )
 
 func TestPlan(t *testing.T) {
@@ -141,7 +145,9 @@ func TestPlan(t *testing.T) {
 	tests := map[string]struct {
 		config string
 		states map[string]string
-		asks   Asks
+		// credited are the steps that passed in a run before.
+		credited []string
+		asks     Asks
 		// prepare are the steps with on_restart: run.
 		prepare []string
 		// silent are those that do not name their inputs, all others do.
@@ -186,6 +192,16 @@ func TestPlan(t *testing.T) {
 			files: Files{Gone: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
 			want:  []string{"build credit passed", "test run failed"},
 			mind:  []string{"optional_gone test"},
+		},
+		"what took a file, if there was one, runs after what makes it": {
+			config: `
+skip_clone: true
+steps:
+  build: {image: i, commands: [x], depends_on: [], outputs: {packages: out}}
+  test: {image: i, commands: [x], depends_on: [], when: {status: [success, failure]}, inputs: [{step: build, output: packages, path: in, optional: true}]}
+`,
+			states: map[string]string{"build": "failure"}, from: "build",
+			want: []string{"build run failed", "test run after build"},
 		},
 		"those of another output are not needed": {
 			config: brought, states: map[string]string{"test": "failure"}, from: "test",
@@ -341,6 +357,23 @@ steps:
 			whole: "clone_failed", from: "clone",
 			want: []string{"clone run whole", "a run whole"},
 		},
+		"the clone failed of a restart, whose steps passed before": {
+			config: oneByOneCloned, states: map[string]string{"clone": "failure", "b": "skipped", "c": "skipped"}, from: "b",
+			credited: []string{"a"},
+			want:     []string{"clone run clone", "a credit passed", "b run not_run", "c run not_run"},
+		},
+		"the clone alone failed": {
+			config: oneByOneCloned, states: map[string]string{"clone": "failure"}, credited: []string{"a", "b", "c"},
+			want: []string{"clone run clone", "a credit passed", "b credit passed", "c credit passed"},
+		},
+		"what ran after a clone that failed had no checkout": {
+			config: oneByOneCloned, states: map[string]string{"clone": "failure", "b": "failure~", "c": "skipped"}, credited: []string{"a"}, from: "b",
+			want: []string{"clone run clone", "a credit passed", "b run clone_failed", "c run not_run"},
+		},
+		"nothing but that passed": {
+			config: oneByOneCloned, states: map[string]string{"clone": "killed", "a": "success", "b": "skipped", "c": "skipped"}, from: "clone",
+			whole: "clone_failed", want: []string{"clone run whole", "a run whole", "b run whole", "c run whole"},
+		},
 		"a new step": {
 			config: oneByOne, states: map[string]string{"b": "", "c": "failure"}, from: "b",
 			want: []string{"a credit passed", "b run new", "c run failed"},
@@ -349,6 +382,10 @@ steps:
 			config: oneByOne, states: map[string]string{"c": "failure"}, from: "c",
 			asks: asks("a"),
 			want: []string{"a run asked", "b credit passed", "c run failed"},
+		},
+		"what takes the files of one asked for runs on the new ones, and what is after it": {
+			config: brought, states: map[string]string{"docs": "failure"}, from: "docs", asks: asks("build"),
+			want: []string{"clone run clone", "lint credit passed", "build run asked", "docs run failed", "test run after build"},
 		},
 		"two that prepare, one after the other": {
 			config: oneByOne, prepare: []string{"a", "b"}, states: map[string]string{"c": "failure"}, from: "c",
@@ -390,7 +427,12 @@ steps:
 				}
 				steps[i].Declared = !slices.Contains(tt.silent, steps[i].Name)
 			}
-			w := Plan(steps, ranIn(steps, tt.states), tt.asks, tt.files)
+			before := ranIn(steps, tt.states)
+			for ref, r := range before {
+				r.Credited = slices.Contains(tt.credited, ref.Name)
+				before[ref] = r
+			}
+			w := Plan(steps, before, tt.asks, tt.files)
 			assert.Equal(t, tt.want, told(w))
 			assert.Equal(t, tt.from, w.From)
 			whole := ""
@@ -461,7 +503,7 @@ func TestPlanOfCheckouts(t *testing.T) {
 	compiled, err := compiler.New(compiler.WithWorkspaceFromURL("/woodpecker", "https://git.example/o/r"), compiler.WithDefaultClonePlugin("clone"),
 		compiler.WithEnviron(map[string]string{"CI_CHECKOUT_LIB_SHA": "abc", "CI_CHECKOUT_LIB_REMOTE": "https://git.example/o/lib"})).Compile(workflow)
 	require.NoError(t, err)
-	steps := StepsOf(&builder.Item{Config: compiled})
+	steps := StepsOf(&builder.Item{Config: compiled}, "clone")
 	require.Len(t, steps, 4)
 	checkout := steps[0].Name
 	w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
@@ -523,6 +565,120 @@ func TestIgnoredTimeout(t *testing.T) {
 	assert.True(t, Plan(steps, ran.Runs(lost, 7, list), nil, Files{}).Runs(unknown), "what the plan does not know runs")
 }
 
+// A clone that merges the target branch has other code each time it moved. Of what is
+// no pull request there is nothing to merge.
+func TestPlanOfACloneThatMerges(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		event, merge string
+		whole        bool
+	}{
+		"a pull request":           {event: "pull_request", merge: "true", whole: true},
+		"another event of one":     {event: "pull_request_metadata", merge: "true", whole: true},
+		"a push":                   {event: "push", merge: "true"},
+		"one that does not merge":  {event: "pull_request", merge: "false"},
+		"it does not say anything": {event: "pull_request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			settings := ""
+			if tt.merge != "" {
+				settings = ", settings: {merge_pull_request: " + tt.merge + "}"
+			}
+			steps := compile(t, `
+clone: {git: {image: docker.io/woodpeckerci/plugin-git`+settings+`, environment: {CI_PIPELINE_EVENT: `+tt.event+`}}}
+steps:
+  - {name: build, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x], inputs: []}
+`)
+			w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+			if tt.whole {
+				require.NotNil(t, w.Whole)
+				assert.Equal(t, WholeMerge, w.Whole.Code)
+				return
+			}
+			assert.Nil(t, w.Whole)
+			assert.Equal(t, Credit, w.Steps[1].Action)
+		})
+	}
+}
+
+// The commit tells the code only of a clone by the settings of a plugin the server knows.
+func TestPlanOfACloneOfItsOwn(t *testing.T) {
+	t.Parallel()
+	for clone, whole := range map[string]bool{
+		"image: docker.io/woodpeckerci/plugin-git, settings: {depth: 1}":      false,
+		"image: docker.io/woodpeckerci/plugin-git, commands: [git clone x .]": true,
+		"image: docker.io/woodpeckerci/plugin-git, entrypoint: [sh, -c, ls]":  true,
+		"image: example.org/clone, settings: {depth: 1}":                      true,
+	} {
+		steps := compile(t, `
+clone: {git: {`+clone+`}}
+steps:
+  - {name: build, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x], inputs: []}
+`)
+		w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+		if whole {
+			require.NotNil(t, w.Whole, clone)
+			assert.Equal(t, WholeCheckout, w.Whole.Code)
+			assert.Contains(t, w.Whole.Why(), "clone by the settings of the clone plugin")
+			continue
+		}
+		assert.Nil(t, w.Whole, clone)
+	}
+}
+
+// What passed is credited only if it is known to have run on the commit the clone has,
+// which may be that of a run before.
+func TestPlanOfOtherCode(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, `
+steps:
+  - {name: build, image: i, commands: [x]}
+  - {name: smoke, image: i, commands: [x], inputs: []}
+  - {name: test, image: i, commands: [x], inputs: []}
+`)
+	other := strings.Repeat("b", 40)
+	of := map[string]model.StatusValue{"clone": "success", "build": "", "smoke": "success", "test": "failure"}
+	for name, tt := range map[string]struct {
+		before, now string // the commit of build, taken over, and of the last run
+		clone       model.StatusValue
+		want        *Whole
+	}{
+		"the same":                          {before: aCommit, now: aCommit},
+		"another in the run before":         {before: other, now: aCommit, want: &Whole{Code: WholeChanged, Of: []string{other, aCommit}}},
+		"not known then":                    {before: "unknown", now: aCommit, want: &Whole{Code: WholeCheckout}},
+		"not told then":                     {now: aCommit, want: &Whole{Code: WholeCheckout}},
+		"not known now":                     {before: aCommit, now: "unknown", want: &Whole{Code: WholeCheckout}},
+		"the clone failed as it is another": {before: aCommit, now: other, clone: "failure", want: &Whole{Code: WholeChanged, Of: []string{aCommit, other}}},
+		"the clone failed otherwise":        {before: aCommit, clone: "failure"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			states := make(map[string]string)
+			for step, state := range of {
+				states[step] = string(state)
+			}
+			if tt.clone != "" {
+				states["clone"], states["smoke"], states["test"] = string(tt.clone), "skipped", "skipped"
+			}
+			row := &model.Workflow{State: model.StatusFailure, BuiltCommit: tt.now, ReusedSteps: []*model.ReusedStep{
+				{Kind: "step", Name: "build", StepID: 9, PipelineNumber: 1, State: model.StatusSuccess, Commit: tt.before},
+			}}
+			w := Plan(steps, ran.Runs(row, 2, rows(steps, states)), nil, Files{})
+			assert.Equal(t, tt.want, w.Whole)
+			if w.Whole == nil {
+				assert.Equal(t, Credit, w.Steps[1].Action)
+			}
+		})
+	}
+	// without a clone there is no code to be another
+	bare := compile(t, "skip_clone: true\nsteps: [{name: a, image: i, commands: [x]}, {name: b, image: i, commands: [x], inputs: []}]")
+	w := Plan(bare, ran.Runs(&model.Workflow{State: model.StatusFailure}, 7, rows(bare, map[string]string{"b": "failure"})), nil, Files{})
+	assert.Equal(t, []string{"a credit passed", "b run failed"}, told(w))
+}
+
 func TestRefs(t *testing.T) {
 	t.Parallel()
 	steps := compile(t, `
@@ -542,11 +698,11 @@ steps:
 func TestWhy(t *testing.T) {
 	t.Parallel()
 	for _, code := range []WholeCode{
-		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeUndeclared, WholeClone, WholeUnknown,
+		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeUndeclared, WholeClone, WholeMerge, WholeCheckout, WholeChanged, WholeAsked, WholeUnknown,
 	} {
 		why := (&Whole{Code: code, Of: []string{"SANITIZER"}}).Why()
 		assert.NotEqual(t, string(code), why)
-		assert.Equal(t, code == WholeAfter || code == WholeVariables || code == WholeUndeclared, strings.Contains(why, "SANITIZER"), code)
+		assert.Equal(t, code == WholeAfter || code == WholeVariables || code == WholeUndeclared || code == WholeChanged, strings.Contains(why, "SANITIZER"), code)
 	}
 }
 

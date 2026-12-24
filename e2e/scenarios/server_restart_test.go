@@ -17,7 +17,9 @@
 package scenarios
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -25,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -178,6 +181,61 @@ func TestServerRestartEndsWhatIsNotQueued(t *testing.T) {
 			}
 		})
 	}
+}
+
+// So does a restart of the failed workflows, over the API, also that of v1, and over MCP.
+func TestServerRestartKeepsKeysOfFailedRestarts(t *testing.T) {
+	env, created := startInputs(t, bySteps)
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	overAPI := func() int64 {
+		p, err := env.OwnerClient(t).PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{FailedOnly: true, IdempotencyKey: "e2e"})
+		require.NoError(t, err)
+		return p.ID
+	}
+	made := overAPI()
+	require.Equal(t, model.StatusFailure, setup.WaitForPipeline(t, env.Store, made).Status)
+	env.RestartServer(t)
+	assert.Equal(t, made, overAPI())
+
+	plan, err := env.OwnerClient(t).RestartPlan(first.ID, woodpecker.RestartPlanOptions{})
+	require.NoError(t, err)
+	overMCP := func() string {
+		s := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(env.Fixtures.Repo, "", "")})
+		return s.tool("ci_restart", map[string]any{"pipeline": first.ID, "plan_key": plan.Key})
+	}
+	var asked, id int64
+	text := overMCP()
+	_, err = fmt.Sscanf(text, "restarted the failed workflows of pipeline %d as pipeline %d", &asked, &id)
+	require.NoError(t, err, text)
+	setup.WaitForPipeline(t, env.Store, id)
+	env.RestartServer(t)
+	assert.Contains(t, overMCP(), fmt.Sprintf("already restarted pipeline %d as pipeline %d", first.ID, id))
+
+	setup.WaitForPipeline(t, env.Store, id)
+	overV1 := func() (int64, string) {
+		target := fmt.Sprintf("%s/api/repos/%d/pipelines/%d/restart-failed", env.APIURL(t), env.Fixtures.Repo.ID, first.Number)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, target, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
+		req.Header.Set("Idempotency-Key", "v1")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var p model.Pipeline
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&p))
+		assert.True(t, p.PartialRestart)
+		return p.ID, resp.Header.Get("Idempotent-Replayed")
+	}
+	last, replayed := overV1()
+	assert.Empty(t, replayed)
+	env.RestartServer(t)
+	again, replayed := overV1()
+	assert.Equal(t, last, again)
+	assert.Equal(t, "true", replayed)
+	count, err := env.Store.GetPipelineCount()
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, count)
 }
 
 // A client that lost the answer of a restart, as on a deploy, sends it again with its

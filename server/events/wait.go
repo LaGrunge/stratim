@@ -134,7 +134,7 @@ func (u Until) Watch(p *model.Pipeline) func(*Event) bool {
 		for _, w := range p.Workflows {
 			for _, s := range w.Children {
 				known = true
-				if u.matches(w, s) {
+				if u.matches(w, s.Name) {
 					steps[s.ID], workflows[w.ID] = true, true
 				}
 			}
@@ -269,8 +269,8 @@ func checkFailed(p *model.Pipeline, restarted map[int64]int64) Outcome {
 
 // matches tells whether the step of the workflow is the one named: by its
 // name, in any workflow, or by "workflow/step".
-func (u Until) matches(w *model.Workflow, s *model.Step) bool {
-	return s.Name == u.Step || w.Name+"/"+s.Name == u.Step
+func (u Until) matches(w *model.Workflow, step string) bool {
+	return step == u.Step || w.Name+"/"+step == u.Step
 }
 
 // stepStatusOrder orders the end states of steps by how much they matter:
@@ -292,14 +292,14 @@ func StatusRank(s model.StatusValue) int {
 }
 
 // checkStep is met once every step of the name has ended: of a matrix, the
-// step of each of its workflows.
+// step of each of its workflows. One credited has, in the run it passed in.
 func (u Until) checkStep(p *model.Pipeline) Outcome {
 	found, running, anySteps := false, false, false
 	rank := len(stepStatusOrder)
 	for _, w := range p.Workflows {
-		for _, s := range w.Children {
+		for _, s := range w.AllSteps() {
 			anySteps = true
-			if !u.matches(w, s) {
+			if !u.matches(w, s.Name) {
 				continue
 			}
 			found = true

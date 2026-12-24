@@ -23,6 +23,8 @@ import (
 type Run struct {
 	compiler.StepRef
 	model.ReusedStep
+	// Credited: it ran in a run before, and passed there for the one it is told of.
+	Credited bool
 	// Ignored: its failure does not fail its workflow. Not told of one stopped, or
 	// that may have been.
 	Ignored bool
@@ -44,7 +46,7 @@ func Runs(workflow *model.Workflow, number int64, steps []*model.Step) map[compi
 	byItself := workflow.State == model.StatusFailure && workflow.Error == ""
 	for _, r := range workflow.ReusedSteps {
 		ref := compiler.StepRef{Kind: compiler.StepKind(r.Kind), Name: r.Name, N: r.N}
-		runs[ref] = Run{StepRef: ref, ReusedStep: *r, Ignored: r.State.IsFailure()}
+		runs[ref] = Run{StepRef: ref, ReusedStep: *r, Credited: true, Ignored: r.State.IsFailure()}
 	}
 	for _, s := range steps {
 		ref := compiler.StepRef{Kind: kindOf(s), Name: s.Name, N: s.N}
@@ -52,7 +54,7 @@ func Runs(workflow *model.Workflow, number int64, steps []*model.Step) map[compi
 			StepRef: ref,
 			ReusedStep: model.ReusedStep{
 				Kind: string(ref.Kind), Name: ref.Name, N: ref.N,
-				StepID: s.ID, PipelineNumber: number, State: s.State, Started: s.Started, Finished: s.Finished,
+				StepID: s.ID, PipelineNumber: number, State: s.State, Started: s.Started, Finished: s.Finished, Commit: workflow.BuiltCommit,
 			},
 			Ignored: s.Failure == model.FailureIgnore && (s.State != model.StatusTimeout || byItself),
 		}

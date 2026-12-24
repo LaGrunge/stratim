@@ -124,6 +124,27 @@ func rank(r Run) int {
 	return 0
 }
 
+// Kept is the output of a step of the workflow, which is of the pipeline with the
+// number, nil if there are no files of it. The step is found as Find does.
+func (s *Steps) Kept(w *model.Workflow, number int64, name, output string) (*model.StepOutput, error) {
+	_, o, err := s.output(w, number, name, output)
+	if _, gone := errors.AsType[*DeletedError](err); gone || err == nil && (o == nil || o.State != model.OutputKept || o.Expires <= time.Now().Unix()) {
+		return nil, nil //nolint:nilnil // see above
+	}
+	return o, err
+}
+
+// output finds an output, nil if the server was not told of it, and its step, nil if
+// that did not run.
+func (s *Steps) output(w *model.Workflow, number int64, name, output string) (*Step, *model.StepOutput, error) {
+	step, err := s.Find(w, number, name)
+	if err != nil || step == nil || step.State == model.StatusSkipped || step.State == model.StatusCanceled {
+		return nil, nil, err
+	}
+	outputs, err := s.store.OutputsOfStep(step.ID)
+	return step, model.OutputOf(outputs, output, step.Attempt), err
+}
+
 // Lack is what became of the files of an output.
 type Lack struct {
 	// Why there are none, "" if there are, or if the step did not run.
@@ -135,18 +156,13 @@ type Lack struct {
 // Lack tells of the files of an output of a step of the workflow, which is of the
 // pipeline with the number. The step is found as Find does.
 func (s *Steps) Lack(w *model.Workflow, number int64, name, output string) (Lack, error) {
-	step, err := s.Find(w, number, name)
+	step, o, err := s.output(w, number, name, output)
 	if gone, ok := errors.AsType[*DeletedError](err); ok {
 		return Lack{Why: gone.Error(), Ran: true, Had: true}, nil
 	}
-	if err != nil || step == nil || step.State == model.StatusSkipped || step.State == model.StatusCanceled {
+	if err != nil || step == nil {
 		return Lack{}, err
 	}
-	outputs, err := s.store.OutputsOfStep(step.ID)
-	if err != nil {
-		return Lack{}, err
-	}
-	o := model.OutputOf(outputs, output, step.Attempt)
 	why := o.Lack(max(step.Finished, w.Finished), time.Now().Unix())
 	return Lack{Why: why, Ran: true, Had: o != nil && o.State == model.OutputKept}, nil
 }

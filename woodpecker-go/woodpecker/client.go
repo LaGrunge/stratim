@@ -52,6 +52,8 @@ type ClientError struct {
 	RetryAfter time.Duration
 	// Settings are those that hold now, of a change refused as they were others.
 	Settings *SettingsView
+	// Plan is what a restart does now, of a 409 to one with the key of another plan.
+	Plan *RestartPlan
 }
 
 func (e *ClientError) Error() string {
@@ -72,6 +74,7 @@ type apiError struct {
 		RetryAfterS int64  `json:"retry_after_s"`
 
 		Settings *SettingsView `json:"settings"`
+		Plan     *RestartPlan  `json:"plan"`
 	} `json:"error"`
 }
 
@@ -93,6 +96,7 @@ func newClientError(resp *http.Response, body []byte) *ClientError {
 			e.RetryAfter = time.Duration(v2.Error.RetryAfterS) * time.Second
 		}
 		e.Settings = v2.Error.Settings
+		e.Plan = v2.Error.Plan
 	}
 	return e
 }

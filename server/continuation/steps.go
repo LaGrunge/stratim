@@ -19,10 +19,13 @@ package continuation
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/utils"
 )
 
 // Role is what a step is to the plan of a restart.
@@ -52,6 +55,14 @@ func roleOf(kind compiler.StepKind, checkout, detached bool) Role {
 	}
 }
 
+// mergesTarget tells whether a clone checks out the pull request merged with its target
+// branch as that is when it runs, as the setting of the git plugin has it do: the commit
+// it leaves is another each time.
+func mergesTarget(env map[string]string) bool {
+	merges, err := strconv.ParseBool(env["PLUGIN_MERGE_PULL_REQUEST"])
+	return err == nil && merges && strings.HasPrefix(env["CI_PIPELINE_EVENT"], "pull_request")
+}
+
 // Step is a step of the workflow as its config has it.
 type Step struct {
 	compiler.StepRef
@@ -75,6 +86,12 @@ type Step struct {
 	NoOutputs bool
 	// OnFailure tells whether it runs when one did.
 	OnFailure bool
+	// Merges tells of a clone that it merges the target branch as that is by then, so the
+	// next run may have other code.
+	Merges bool
+	// Unknown tells of a clone that is not one by the settings of a clone plugin the
+	// server knows: what it does with the files is its own, whatever commit it leaves.
+	Unknown bool
 	// OnRestart is what its config says of it.
 	OnRestart yaml_types.OnRestart
 }
@@ -82,8 +99,9 @@ type Step struct {
 // Output is an output of a step of the workflow, by the name of the step.
 type Output struct{ Step, Name string }
 
-// StepsOf are the steps of a workflow compiled whole, in the order they are staged.
-func StepsOf(item *builder.Item) []Step {
+// StepsOf are the steps of a workflow compiled whole, in the order they are staged,
+// given the images of the clone plugins the server knows.
+func StepsOf(item *builder.Item, clonePlugins ...string) []Step {
 	config := item.Config
 	var steps []Step
 	dag := make(map[bool]bool) // of the finalizers, and of the others
@@ -107,6 +125,9 @@ func StepsOf(item *builder.Item) []Step {
 				Declared:  s.InputsDeclared,
 				NoOutputs: s.NoOutputs,
 			}
+			step.Merges = step.Role == RoleClone && mergesTarget(s.Environment)
+			step.Unknown = ref.Kind == compiler.StepKindClone && !s.Checkout &&
+				(len(s.Commands) > 0 || len(s.Entrypoint) > 0 || !utils.MatchImageDynamic(s.Image, clonePlugins...))
 			for _, o := range s.Outputs {
 				step.Outputs = append(step.Outputs, o.Name)
 			}

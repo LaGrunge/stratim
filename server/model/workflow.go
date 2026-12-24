@@ -40,7 +40,7 @@ type Workflow struct {
 	StatusNote string `json:"status_note,omitempty" xorm:"TEXT 'status_note'"`
 	// SupersededBy is the number of the pipeline that restarted this workflow,
 	// 0 if none did: its status is that pipeline's to tell the forge from then
-	// on. It has its own writer, WorkflowsSupersede.
+	// on. It has its own writers, CreateRestart and WorkflowsSupersedeUndo.
 	SupersededBy int64 `json:"superseded_by,omitempty" xorm:"NOT NULL DEFAULT 0 'superseded_by'"`
 	// BuiltCommit is the commit the workflow's clone left checked out, as its
 	// agent read it: for a pull request maybe a merge commit, which the
@@ -62,12 +62,46 @@ type Workflow struct {
 	// RequeueReason is why the attempt before ended, "" for a first one.
 	RequeueReason AttemptEnd `json:"requeue_reason,omitempty" xorm:"varchar(32) NOT NULL DEFAULT '' 'requeue_reason'"`
 
+	// Restart is how it was planned to run again, nil if it was not.
+	Restart *WorkflowRestart `json:"-" xorm:"json TEXT 'restart'"`
+
 	// ReusedSteps are the steps it does not run, as they passed in a run before
 	// it, which it goes on from, or had no reason to run there. They have no Step
 	// rows of its own.
 	ReusedSteps []*ReusedStep `json:"-" xorm:"json LONGTEXT 'reused_steps'"`
 
 	Children []*Step `json:"children,omitempty" xorm:"-"`
+}
+
+// WorkflowRestart is how a workflow that did not pass runs again.
+type WorkflowRestart struct {
+	// FromStep is the first step that had to run, but for those asked for; "" if only
+	// those did that run every time.
+	FromStep string `json:"from_step,omitempty"`
+	// WholeReason is why it runs from the start, "" if it goes on, see
+	// continuation.WholeCode; Whole tells it in words, WholeOf are the names it has.
+	WholeReason string   `json:"whole_reason,omitempty"`
+	Whole       string   `json:"whole,omitempty"`
+	WholeOf     []string `json:"whole_of,omitempty"`
+	// Again are steps that passed and run again, though it goes on from another.
+	Again []StepAgain `json:"again,omitempty"`
+	// Mind is what the plan could not settle.
+	Mind []RestartNote `json:"mind,omitempty"`
+}
+
+// StepAgain is a step that passed and runs again: asked, by the request or its config,
+// or files_gone, as another step needs its files. Why tells it in words.
+type StepAgain struct {
+	Step   string `json:"step"`
+	Reason string `json:"reason"`
+	Why    string `json:"why"`
+}
+
+// RestartNote is a note of the plan of a restart, see continuation.Note.
+type RestartNote struct {
+	Code string `json:"code"`
+	Step string `json:"step,omitempty"`
+	Text string `json:"text"`
 }
 
 // ReusedStep is a step a workflow took over from the run that ran it, however
@@ -83,6 +117,31 @@ type ReusedStep struct {
 	State          StatusValue `json:"state"`
 	Started        int64       `json:"started,omitempty"`
 	Finished       int64       `json:"finished,omitempty"`
+	// Commit is the BuiltCommit of the workflow it ran in.
+	Commit string `json:"commit,omitempty"`
+}
+
+// WorkflowStep is a step of a workflow, whichever run it ran in.
+type WorkflowStep struct {
+	// ID is that of its row, with its log and its outputs.
+	ID    int64
+	Name  string
+	State StatusValue
+	// Reused is where it ran, nil of one this workflow has itself.
+	Reused *ReusedStep
+}
+
+// AllSteps are the steps of the workflow, its Children loaded: those it took over from
+// a run before, and its own. Who asks what a workflow did, not what it runs, asks here.
+func (p *Workflow) AllSteps() []WorkflowStep {
+	steps := make([]WorkflowStep, 0, len(p.ReusedSteps)+len(p.Children))
+	for _, s := range p.ReusedSteps {
+		steps = append(steps, WorkflowStep{ID: s.StepID, Name: s.Name, State: s.State, Reused: s})
+	}
+	for _, s := range p.Children {
+		steps = append(steps, WorkflowStep{ID: s.ID, Name: s.Name, State: s.State})
+	}
+	return steps
 }
 
 // TableName return database table name for xorm.

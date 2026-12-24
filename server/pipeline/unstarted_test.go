@@ -535,9 +535,7 @@ func TestSweepUnstartedPartOfRestart(t *testing.T) {
 		{PipelineID: restarted.ID, PID: 1, Name: "w0", State: model.StatusSuccess, Started: 1, Finished: 2},
 		{PipelineID: restarted.ID, PID: 2, Name: "w1", State: model.StatusPending},
 	}))
-	won, err := u.store.WorkflowsSupersede(map[int64]int64{original.Workflows[0].ID: 0, original.Workflows[1].ID: 0}, restarted.Number)
-	require.NoError(t, err)
-	require.True(t, won)
+	restartedBy(t, u.store, restarted.Number, original.Workflows...)
 	u.run(2)
 	require.Equal(t, model.StatusError, u.load(restarted.ID).Status)
 

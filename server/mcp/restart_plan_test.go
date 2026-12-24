@@ -44,7 +44,7 @@ func planOf() *view.RestartPlan {
 		return steps
 	}
 	return &view.RestartPlan{
-		PipelineID: 48213, FromID: 48250, FromNumber: 1250,
+		PipelineID: 48213, FromID: 48250, FromNumber: 1250, Key: "0123456789abcdef", Run: []string{"pkg(ARCH=amd64,OS=a)/login"},
 		Workflows: []view.RestartPlanWorkflow{
 			{
 				Name: "pkg", Variant: "ARCH=amd64", FromStep: "login", Run: 4, Credited: 4, Skipped: 1, EstimateS: new(int64(4200)), WholeS: new(int64(5820)),
@@ -82,13 +82,27 @@ func TestRestartPlan(t *testing.T) {
 	assert.Equal(t, []string{"a,b"}, h.backend.wishes)
 
 	for _, args := range []map[string]any{
-		{"pipeline": 48213, "run": "smoke"},
 		{"pipeline": 48213, "plan": true, "failed_only": false},
+		{"pipeline": 48213, "plan": true, "plan_key": "0123456789abcdef"},
 	} {
 		text, isError := h.call("ci_restart", args)
 		assert.True(t, isError, text)
 	}
-	assert.Empty(t, h.backend.restarts, "nor by what only a plan takes")
+	assert.Empty(t, h.backend.restarts, "nor by what no plan takes")
+
+	h.backend.plan.Run, h.backend.plan.FromStart = nil, true
+	assert.Contains(t, h.ok("ci_restart", map[string]any{"pipeline": 48213, "plan": true, "from_start": true}),
+		"next: ci_restart pipeline=48213 from_start=true plan_key=0123456789abcdef does this")
+
+	// the next call of a plan does it
+	h.ok("ci_restart", map[string]any{"pipeline": 48213, "run": "pkg(ARCH=amd64,OS=a)/login, unit", "plan_key": "0123456789abcdef", "reason": "r"})
+	assert.Equal(t, RestartHow{FailedOnly: true, Run: []string{"pkg(ARCH=amd64,OS=a)/login", "unit"}, PlanKey: "0123456789abcdef", Reason: "r"}, h.backend.how)
+	h.ok("ci_restart", map[string]any{"pipeline": 48213, "from_start": true})
+	assert.Equal(t, RestartHow{FailedOnly: true, FromStart: true}, h.backend.how)
+
+	text := ErrorText(&view.Error{Kind: view.Conflict, Msg: "it changed", Plan: planOf()})
+	assert.True(t, strings.HasPrefix(text, "conflict: it changed\nplan of a restart of the failed workflows of pipeline 48213"), text)
+	assert.Contains(t, text, "\nnext: ci_restart pipeline=48213 run=\"pkg(ARCH=amd64,OS=a)/login\" plan_key=0123456789abcdef does this")
 }
 
 // A plan of a large matrix stays short, and a name of the config on its line.
@@ -107,6 +121,7 @@ func TestRestartPlanIsBounded(t *testing.T) {
 		plan.Workflows = append(plan.Workflows, w)
 	}
 	plan.Warnings = slices.Repeat([]string{strings.Repeat("w", 300)}, 50)
+	plan.ConfigWarnings = 61
 	text := restartPlanText(plan)
 	assert.Less(t, len(text), 8<<10)
 	assert.Contains(t, text, " and 64 more")
@@ -114,6 +129,7 @@ func TestRestartPlanIsBounded(t *testing.T) {
 	assert.Regexp(t, `\nand \d+ more workflows, see GET /api/v2/pipelines/48213/restart-plan\n`, text)
 	assert.Regexp(t, `\nand \d+ more notes, see GET`, text)
 	assert.Regexp(t, `\nand \d+ more warnings, see GET`, text)
+	assert.Contains(t, text, "\nconfig warnings: 61, listed on the pipeline's page\n")
 	assert.True(t, strings.HasSuffix(text, "count from the next push on"), "what to do next is told all the same")
 
 	// one that does not fit is told in part
@@ -126,7 +142,7 @@ func TestRestartPlanIsBounded(t *testing.T) {
 
 // The variants of a workflow have the same notes: each is told once.
 func TestRestartPlanOfVariants(t *testing.T) {
-	plan := &view.RestartPlan{PipelineID: 7, FromID: 7}
+	plan := &view.RestartPlan{PipelineID: 7, FromID: 7, Key: "k"}
 	for i := range 8 {
 		of := fmt.Sprintf("w(OS=%d)", i)
 		plan.Workflows = append(plan.Workflows, view.RestartPlanWorkflow{
@@ -142,5 +158,5 @@ func TestRestartPlanOfVariants(t *testing.T) {
 	for i := range plan.Workflows {
 		plan.Workflows[i].Mind = nil
 	}
-	assert.True(t, strings.HasSuffix(restartPlanText(plan), "\nnext: ci_restart pipeline=7 runs them from the start"))
+	assert.True(t, strings.HasSuffix(restartPlanText(plan), "\nnext: ci_restart pipeline=7 plan_key=k does this, or nothing if it changed"))
 }

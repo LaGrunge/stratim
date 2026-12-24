@@ -145,6 +145,14 @@ type Store interface {
 	RequestKeyDelete(hash string, pipelineID int64) error
 	// RequestKeysDeleteBefore forgets the requests stored before the unix time.
 	RequestKeysDeleteBefore(created int64) error
+	// NextPipelineNumber gives a number for CreateRestart that no other pipeline of the
+	// repo gets, whether it is used or not.
+	NextPipelineNumber(repoID int64) (int64, error)
+	// CreateRestart creates a pipeline that restarts workflows of others, with the
+	// number and the time it has, its workflows and its Request, and takes what it claims, or fails and
+	// writes nothing: with ErrRestarted if another restart took a workflow,
+	// ErrOutputGone if files are not kept any more, and ErrRequestMade as above.
+	CreateRestart(*model.Pipeline, *model.RestartClaim) error
 	// UpdatePipeline updates a pipeline.
 	UpdatePipeline(*model.Pipeline) error
 	// UpdatePipelineStatus updates only the status, errors, started and
@@ -207,6 +215,8 @@ type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	// StepGet gives the step with the id, of whatever pipeline.
 	StepGet(stepID int64) (*model.Step, error)
+	// StepsByID gives those of the steps there are, by id.
+	StepsByID(ids ...int64) (map[int64]*model.Step, error)
 	StepByUUID(uuid string) (*model.Step, error)
 	StepList(pipelineID int64) ([]*model.Step, error)
 	StepUpdate(*model.Step) error
@@ -330,10 +340,6 @@ type Store interface {
 	// WorkflowsByID are the workflows with the ids that exist, by id, without
 	// their steps.
 	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
-	// WorkflowsSupersede writes that the pipeline with the number by restarted
-	// the workflows, given by id with the superseded_by each was read with: all
-	// of them, or none and false if another restart wrote one meanwhile.
-	WorkflowsSupersede(was map[int64]int64, by int64) (bool, error)
 	// WorkflowsSupersedeUndo gives the workflows by restarted what they had
 	// before it.
 	WorkflowsSupersedeUndo(was map[int64]int64, by int64) error

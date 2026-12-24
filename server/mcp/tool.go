@@ -77,10 +77,10 @@ type Backend interface {
 	CronsRefused() error
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
-	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
+	Restart(ctx context.Context, id int64, how RestartHow, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
 	// RestartPlan tells what a restart of the failed workflows of a pipeline has
 	// to run, with the steps named run too, and changes nothing.
-	RestartPlan(ctx context.Context, id int64, run []string) (*view.RestartPlan, error)
+	RestartPlan(ctx context.Context, id int64, how RestartHow) (*view.RestartPlan, error)
 	// Cancel cancels a pending, running or blocked pipeline; one that ended
 	// already is a conflict.
 	Cancel(ctx context.Context, id int64, reason string) (*view.PipelineSummary, error)
@@ -91,6 +91,18 @@ type Backend interface {
 	// CanRestart tells whether the user may restart and cancel pipelines at
 	// all: a bot token needs the restart scope.
 	CanRestart() bool
+}
+
+// RestartHow is how to restart a pipeline.
+type RestartHow struct {
+	// FailedOnly restarts the failed workflows, each from the steps that did not pass:
+	// with those of Run too, or all of its steps if FromStart, or as the plan with
+	// PlanKey told.
+	FailedOnly bool
+	Run        []string
+	FromStart  bool
+	PlanKey    string
+	Reason     string
 }
 
 // Defaults are what an argument not given stands for: the repo, branch and
@@ -255,7 +267,16 @@ func (n *Names) UnmarshalJSON(data []byte) error {
 		return json.Unmarshal(data, (*[]string)(n))
 	}
 	v, err := scalar(data)
-	for name := range strings.SplitSeq(v, ",") {
+	depth := 0 // the commas in the parentheses of a variant are of the name
+	for _, name := range strings.FieldsFunc(v, func(r rune) bool {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		return r == ',' && depth <= 0
+	}) {
 		if name = strings.TrimSpace(name); name != "" {
 			*n = append(*n, name)
 		}
@@ -302,6 +323,9 @@ func ErrorText(err error) string {
 		}
 		if e.PipelineID != 0 {
 			msg += fmt.Sprintf("\nnext: ci_wait pipeline=%d", e.PipelineID)
+		}
+		if e.Plan != nil {
+			msg += "\n" + restartPlanText(e.Plan)
 		}
 		return msg
 	}

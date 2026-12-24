@@ -1125,12 +1125,14 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 var restartTool = &Tool{
 	Name:        "ci_restart",
 	Title:       "Restart a pipeline",
-	Description: "Restart a pipeline as a new one; by default only its failed workflows, at once even while others run: those run on, once. If another fails later, ask again: a new pipeline runs only it; wait for that one. Only when the user asks, or for an infrastructure failure.",
+	Description: "Restart a pipeline as a new one; by default its failed workflows from the steps that did not pass, even while others run on. If another fails later, ask again. Only when the user asks, or for an infrastructure failure.",
 	Props: []Prop{
 		propPipeline,
-		{Name: "failed_only", Type: "boolean", Desc: "only failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
-		{Name: "plan", Type: "boolean", Desc: "only tell which steps would run or be credited, and why"},
-		{Name: "run", Type: "string", Desc: "with plan: passed steps to run too, comma-separated: unit or pkg(ARCH=amd64)/unit"},
+		{Name: "failed_only", Type: "boolean", Desc: "failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
+		{Name: "plan", Type: "boolean", Desc: "only tell what would run, and why"},
+		{Name: "plan_key", Type: "string", Desc: "do that plan or nothing"},
+		{Name: "run", Type: "string", Desc: "passed steps to run too: unit, pkg(ARCH=amd64)/unit"},
+		{Name: "from_start", Type: "boolean", Desc: "run failed workflows whole"},
 		{Name: "reason", Type: "string", Desc: "why, for the audit"},
 	},
 	Call: callRestart,
@@ -1141,7 +1143,9 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 		Pipeline   Int   `json:"pipeline"`
 		FailedOnly *bool `json:"failed_only"`
 		Plan       bool  `json:"plan"`
+		PlanKey    Str   `json:"plan_key"`
 		Run        Names `json:"run"`
+		FromStart  bool  `json:"from_start"`
 		Reason     Str   `json:"reason"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -1155,18 +1159,20 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	switch {
 	case a.Plan && !failedOnly:
 		return "", view.InvalidError("plan: only of the failed workflows; a restart of all runs every step")
+	case a.Plan && a.PlanKey != "":
+		return "", view.InvalidError("plan: not with plan_key; it tells the key to restart with")
 	case a.Plan:
-		plan, err := env.Backend.RestartPlan(ctx, int64(a.Pipeline), a.Run)
+		plan, err := env.Backend.RestartPlan(ctx, int64(a.Pipeline), RestartHow{FailedOnly: true, Run: a.Run, FromStart: a.FromStart})
 		if err != nil {
 			return "", err
 		}
 		return restartPlanText(plan), nil
-	case len(a.Run) > 0:
-		return "", view.InvalidError("run: only with plan=true: a restart runs its workflows from the start for now")
 	}
 	// the same restart asked again soon, as a client that retries does, is
 	// made once
-	sum, replayed, err := env.Backend.Restart(ctx, int64(a.Pipeline), failedOnly, string(a.Reason), RestartDedup)
+	sum, replayed, err := env.Backend.Restart(ctx, int64(a.Pipeline), RestartHow{
+		FailedOnly: failedOnly, Run: a.Run, FromStart: a.FromStart, PlanKey: string(a.PlanKey), Reason: string(a.Reason),
+	}, RestartDedup)
 	if err != nil {
 		return "", err
 	}

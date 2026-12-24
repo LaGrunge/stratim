@@ -26,14 +26,23 @@ type RestartPlan struct {
 	// of the failed workflows, the pipeline itself if there is none.
 	FromID     int64 `json:"from_id"`
 	FromNumber int64 `json:"from_number"`
-	// BySteps tells whether a restart does as the plan says. False: it runs each
-	// workflow of the plan from the start, for now.
-	BySteps bool `json:"by_steps"`
+	// Key names what the plan does: a restart given it as plan_key, and the same run,
+	// does that, or nothing if it would do something else by then.
+	Key string `json:"key"`
+	// Run are the steps asked to run though they passed.
+	Run []string `json:"run,omitempty"`
+	// FromStart tells that it was asked for with the workflows run from the start. A
+	// restart is to be given it as well.
+	FromStart bool `json:"from_start,omitempty"`
 	// Workflows are those to run, Reused those taken over whole.
 	Workflows []RestartPlanWorkflow `json:"workflows"`
 	Reused    []ReusedView          `json:"reused,omitempty"`
-	// Warnings are what the config or the plan warns of, in words.
+	// Warnings are what the restart is to be warned of, in words, each once: those of
+	// the config only about inputs, outputs and on_restart.
 	Warnings []string `json:"warnings,omitempty"`
+	// ConfigWarnings are how many others the config has: the page of the pipeline lists
+	// them.
+	ConfigWarnings int `json:"config_warnings,omitempty"`
 	// Next tells what a restart does now, in words: with which config, too, as lines
 	// added to it do not count for this pipeline.
 	Next string `json:"next"`
@@ -41,7 +50,7 @@ type RestartPlan struct {
 
 // What Next of a plan tells: the second sentence if a note has lines to add.
 const (
-	RestartPlanNext = "a restart runs these workflows from the start, with the config their pipeline ran with"
+	RestartPlanNext = "a restart with this key as plan_key does what the plan tells, with the config the pipeline ran with"
 	RestartPlanAdds = "lines added to the config count from the next push on"
 )
 
@@ -55,12 +64,14 @@ type RestartPlanWorkflow struct {
 	Name           string `json:"name"`
 	// Variant is that of the workflow, as in WorkflowView.
 	Variant string `json:"variant,omitempty"`
-	// FromStep is the first step that has to run; none if only those that run
-	// every time do, as finalizers.
+	// FromStep is the first step that has to run, but for those that passed and are
+	// asked for, which may be before it; none if only those that run every time do, as
+	// finalizers.
 	FromStep string `json:"from_step,omitempty"`
 	// WholeReason is why it runs from the start, absent if it does not have to:
 	// new, run_gone, not_run, config_changed, variables_changed, steps_changed,
-	// after, awaits_rerun, undeclared, clone_failed or unknown. More may come.
+	// after, awaits_rerun, undeclared, clone_failed, merges_target, checkout_unknown,
+	// checkout_changed, asked or unknown. More may come.
 	// Whole tells it in words, WholeOf are the names it has: of the workflow, of
 	// after, the variables, of variables_changed, or the steps that name no
 	// inputs, of undeclared.

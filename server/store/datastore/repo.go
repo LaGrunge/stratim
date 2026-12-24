@@ -267,6 +267,10 @@ func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := wrapDelete(sess.ID(repoID).Delete(new(model.Repo))); err != nil {
 		return err
 	}
+	// after the row of the repo: who takes a number looks for that once it has it
+	if _, err := sess.Where("repo_id = ?", repoID).Delete(new(model.PipelineNumber)); err != nil {
+		return err
+	}
 	if err := deletePulls(sess, repoID); err != nil {
 		return err
 	}

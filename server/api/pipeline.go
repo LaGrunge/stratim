@@ -749,7 +749,7 @@ func postPipeline(c *gin.Context, keys IdempotencyKeys) {
 // PostPipelineRestartFailed
 //
 //	@Summary		Restart the failed workflows of a pipeline
-//	@Description	Creates a new pipeline that only runs the failed workflows and the workflows depending on them. The event and the deployment can't be changed (event, deploy_to and deploy_task are rejected); any other query parameter is passed to the pipeline as a variable, like for a restart.
+//	@Description	Creates a new pipeline that only runs the failed workflows, each from the steps that did not pass, and the workflows depending on them. The event and the deployment can't be changed (event, deploy_to and deploy_task are rejected); any other query parameter is passed to the pipeline as a variable, like for a restart.
 //	@Router			/repos/{repo_id}/pipelines/{pipeline_number}/restart-failed [post]
 //	@Produce		json
 //	@Success		200	{object}	Pipeline
@@ -771,7 +771,7 @@ func postPipelineRestartFailed(c *gin.Context, keys IdempotencyKeys) {
 			return
 		}
 	}
-	restartPipeline(c, keys, "restart-failed", restartRequest{envs: restartEnvs(c)}, pipeline.RestartFailed)
+	restartPipeline(c, keys, "restart-failed", restartRequest{envs: restartEnvs(c)}, restartFailed(pipeline.FailedRestart{}))
 }
 
 // restartRequest is what a restart endpoint read from its request.
@@ -810,6 +810,15 @@ func restartEnvs(c *gin.Context) map[string]string {
 }
 
 type restartFunc func(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error)
+
+// restartFailed restarts the failed workflows as how says, with the variables of the
+// request.
+func restartFailed(how pipeline.FailedRestart) restartFunc {
+	return func(ctx context.Context, store store.Store, last *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
+		how.Envs, how.Turn = envs, restartTurn
+		return pipeline.RestartFailed(ctx, store, last, user, repo, how)
+	}
+}
 
 // restartPipeline restarts the pipeline of the request as req says, with the forge
 // access of the repo's owner, and answers with the new pipeline. What tells the kind of

@@ -54,6 +54,9 @@ type Body struct {
 	// Settings are those there are now, of a change of settings that somebody else
 	// changed meanwhile.
 	Settings *view.SettingsView `json:"settings,omitempty"`
+	// Plan is what a restart does now, of a conflict with the plan whose key it was
+	// given.
+	Plan *view.RestartPlan `json:"plan,omitempty"`
 } //	@name	ErrorBody
 
 // StatusOf is the HTTP status of an error of the kind.
@@ -123,7 +126,7 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	body := Error{Error: Body{
 		Code: string(e.Kind), Message: e.Msg, Param: e.Param, Scope: e.Scope,
 		Retryable: e.Kind.Retryable() || e.RetryAfter > 0, RetryAfterS: int64(e.RetryAfter / time.Second),
-		Settings: e.Settings,
+		Settings: e.Settings, Plan: e.Plan,
 	}}
 	h := w.Header()
 	if body.Error.RetryAfterS > 0 {

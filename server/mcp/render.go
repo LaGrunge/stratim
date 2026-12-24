@@ -346,6 +346,19 @@ func restartLines(sum *view.PipelineSummary) []string {
 		}
 	}
 	var lines []string
+	goes := 0
+	for i := range sum.Workflows {
+		w := &sum.Workflows[i]
+		if w.Restart == nil {
+			continue
+		}
+		if goes++; goes <= maxAgentWorkflows {
+			lines = append(lines, nameOf(w.Name, w.Variant)+" "+cleanLine(w.Restart.Text))
+		}
+	}
+	if more := goes - maxAgentWorkflows; more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more workflows run again", more))
+	}
 	for _, l := range []struct {
 		what  string
 		names []string

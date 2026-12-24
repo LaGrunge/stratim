@@ -54,6 +54,12 @@ var (
 	// ErrBlobLimit is a step that wants to write more than it may.
 	ErrBlobLimit = errors.New("the step has more to write than it may")
 
+	// ErrRestarted is a workflow another pipeline restarted meanwhile.
+	ErrRestarted = errors.New("another pipeline restarted the workflow")
+
+	// ErrOutputGone is an output whose files are not kept any more.
+	ErrOutputGone = errors.New("the files of the output are not kept any more")
+
 	// ErrOutputSettled is an output of a step told of again, and otherwise.
 	ErrOutputSettled = errors.New("the output of the step is told of already")
 )

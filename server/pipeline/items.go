@@ -239,7 +239,7 @@ func handleParseErrors(pipeline *model.Pipeline, parseErr error) (blocking bool)
 
 // The createPipelineItems parses the pipeline config and persists the resulting
 // workflows. It is the shared core of Create and a full Restart; a restart of the
-// failed workflows uses createPartialRestartItems, and Approve writes the
+// failed workflows has a plan of its own, see RestartFailed, and Approve writes the
 // workflows with the approval itself.
 //
 // Returns two errors: parseErr carries pipeline config diagnostics, which

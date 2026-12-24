@@ -65,6 +65,8 @@ const (
 	FromStart Code = "whole"
 	// Passed: it passed.
 	Passed Code = "passed"
+	// NoClone: it ran in a run whose clone did not pass, with no checkout or a part of it.
+	NoClone Code = "clone_failed"
 	// Ignored: it failed, and its failure is ignored.
 	Ignored Code = "ignored"
 	// When: its when did not have it run, and nothing changed of that.
@@ -91,8 +93,8 @@ type Workflow struct {
 	Steps []Decision
 	// Whole tells why it runs from the start, nil if it goes on from a step.
 	Whole *Whole
-	// From is the name of the first step that has to run, "" if only those that
-	// run every time do.
+	// From is the name of the first step that has to run, not of one asked for, "" if
+	// only those that run every time do.
 	From string
 	// Mind are what the plan cannot settle.
 	Mind []Note
@@ -102,7 +104,7 @@ type Workflow struct {
 type Whole struct {
 	Code WholeCode
 	// Of are the names of what the reason names: the workflow of WholeAfter, the
-	// variables of WholeVariables, the steps of WholeUndeclared.
+	// variables of WholeVariables, the steps of WholeUndeclared, the commits of WholeChanged.
 	Of []string
 }
 
@@ -131,7 +133,16 @@ const (
 	WholeUndeclared WholeCode = "undeclared"
 	// WholeClone: a clone of it did not pass, WholeUnknown: no step tells why it did
 	// not.
-	WholeClone   WholeCode = "clone_failed"
+	WholeClone WholeCode = "clone_failed"
+	// WholeMerge: its clone merges the target branch as that is when it runs: what
+	// passed may have run on other code.
+	WholeMerge WholeCode = "merges_target"
+	// WholeCheckout: it is not known which commit its clone checked out, WholeChanged:
+	// that is another now, Whole.Of are the two.
+	WholeCheckout WholeCode = "checkout_unknown"
+	WholeChanged  WholeCode = "checkout_changed"
+	// WholeAsked: the request has it run from the start.
+	WholeAsked   WholeCode = "asked"
 	WholeUnknown WholeCode = "unknown"
 )
 
@@ -149,6 +160,10 @@ func (w *Whole) Why() string {
 		WholeAwaits:     "a workflow it depends on ran again since",
 		WholeUndeclared: "no `inputs` tell what " + of + " would need of the steps that passed",
 		WholeClone:      "a clone of it did not pass",
+		WholeMerge:      "its clone merges the target branch as it is by then, so what passed may have run on other code",
+		WholeCheckout:   "which code its clone checked out is not known, so what passed may have run on other code: clone by the settings of the clone plugin of the server, or name other repositories and their revisions in `checkout`",
+		WholeChanged:    "its clone checks out other code now, the commits are " + of,
+		WholeAsked:      "this request runs it from the start",
 		WholeUnknown:    "none of its steps failed: why it did is not known",
 	}[w.Code], string(w.Code))
 }
@@ -248,10 +263,11 @@ func RunWhole(steps []Step, before map[compiler.StepRef]ran.Run, whole Whole) *W
 
 // Plan decides what becomes of each step of a workflow that did not pass:
 //   - what failed or did not run runs, and all after it;
-//   - what passed is credited, and so is a failure that is ignored;
+//   - what passed is credited, and so is a failure that is ignored, but for what ran after
+//     a clone that did not pass;
 //   - the clone, services, detached steps and finalizers run in every run;
 //   - a step to run on a restart does before those to run: what is after it does
-//     not run for that;
+//     not run for that, but for what takes its files;
 //   - what is credited runs all the same, and all after it, if files it left are to
 //     be brought to one that runs, and are not kept.
 //
@@ -272,6 +288,8 @@ type planner struct {
 	is    []Decision
 	pulls []bool   // it runs, and so does all after it
 	gone  []string // which of its files are, and why
+
+	cloneFailed bool
 }
 
 func (p *planner) plan() *Workflow {
@@ -279,6 +297,15 @@ func (p *planner) plan() *Workflow {
 		return RunWhole(p.steps, p.ran, *whole)
 	}
 	for p.spread() {
+	}
+	if p.cloneFailed && !p.credits() {
+		return RunWhole(p.steps, p.ran, Whole{Code: WholeClone})
+	}
+	if p.credits() && slices.ContainsFunc(p.steps, func(s Step) bool { return s.Merges }) {
+		return RunWhole(p.steps, p.ran, Whole{Code: WholeMerge})
+	}
+	if whole := p.otherCode(); whole != nil {
+		return RunWhole(p.steps, p.ran, *whole)
 	}
 	if w := p.undeclared(); w != nil {
 		return w
@@ -293,6 +320,41 @@ func (p *planner) plan() *Workflow {
 	}
 	w.Mind = p.notes()
 	return w
+}
+
+// otherCode tells why what is credited may not have run on the code the clone has now,
+// nil if it did. All that a restart has not cloned itself is of one commit, which its
+// clone is held to.
+func (p *planner) otherCode() *Whole {
+	if p.credits() && slices.ContainsFunc(p.steps, func(s Step) bool { return s.Unknown }) {
+		return &Whole{Code: WholeCheckout}
+	}
+	cloned, commit := false, ""
+	for i := range p.is {
+		if d := &p.is[i]; p.steps[i].Kind == compiler.StepKindClone {
+			cloned = true
+			if d.Ran != nil {
+				commit = d.Ran.Commit // of the last run, "" if its clone left none
+			}
+		}
+	}
+	if !cloned {
+		return nil
+	}
+	for i := range p.is {
+		if p.is[i].Action != Credit {
+			continue
+		}
+		of := p.is[i].Ran.Commit
+		switch {
+		case !model.IsFullCommit(of) || commit != "" && !model.IsFullCommit(commit):
+			return &Whole{Code: WholeCheckout}
+		case commit != "" && commit != of:
+			return &Whole{Code: WholeChanged, Of: []string{of, commit}}
+		}
+		commit = of
+	}
+	return nil
 }
 
 // undeclared is the plan from the start if steps that have to run do not name their
@@ -419,6 +481,12 @@ func (p *planner) first() *Whole {
 	p.is = make([]Decision, len(p.steps))
 	p.pulls = make([]bool, len(p.steps))
 	p.gone = make([]string, len(p.steps))
+	for i := range p.steps {
+		if p.steps[i].Role == RoleClone {
+			r, existed := p.ran[p.steps[i].StepRef]
+			p.cloneFailed = p.cloneFailed || !existed || r.State != model.StatusSuccess
+		}
+	}
 	some := false // one to run explains that the workflow did not pass
 	for i := range p.steps {
 		s := &p.steps[i]
@@ -429,9 +497,6 @@ func (p *planner) first() *Whole {
 		}
 		switch {
 		case s.Role == RoleClone:
-			if !existed || r.State != model.StatusSuccess {
-				return &Whole{Code: WholeClone}
-			}
 			d.Code = Checkout
 		case s.Role == RoleDaemon:
 			d.Code = Beside
@@ -440,6 +505,8 @@ func (p *planner) first() *Whole {
 			some = some || existed && r.State.IsFailure() && !r.Creditable()
 		case !existed:
 			d.Code, p.pulls[i] = New, true
+		case p.cloneFailed && r.Creditable() && !r.Credited:
+			d.Code, p.pulls[i] = NoClone, true
 		case r.State == model.StatusSuccess:
 			d.Action, d.Code = Credit, Passed
 		case r.Creditable():
@@ -459,7 +526,7 @@ func (p *planner) first() *Whole {
 			}
 		}
 	}
-	if !some {
+	if !some && !p.cloneFailed {
 		return &Whole{Code: WholeUnknown}
 	}
 	return nil
@@ -472,6 +539,10 @@ func (p *planner) spread() (more bool) {
 			continue
 		}
 		d := &p.is[i]
+		if of := p.madeAnew(i); d.Action != Skip && of != "" {
+			d.Action, d.Code, d.Of, p.pulls[i], more = Run, After, of, true, true
+			continue
+		}
 		if slices.ContainsFunc(p.steps[i].Before, func(j int) bool { return p.pulls[j] }) {
 			d.Action, d.Code, p.pulls[i], more = Run, After, true, true
 			continue
@@ -485,6 +556,17 @@ func (p *planner) spread() (more bool) {
 		}
 	}
 	return more
+}
+
+// madeAnew is the step that runs and makes an output again the step at i takes, "" if
+// none does: with other files it may end otherwise.
+func (p *planner) madeAnew(i int) string {
+	for _, in := range slices.Concat(p.steps[i].Inputs, p.steps[i].Optional) {
+		if slices.ContainsFunc(p.is, func(d Decision) bool { return d.Action == Run && d.Name == in.Step }) {
+			return in.Step
+		}
+	}
+	return ""
 }
 
 // lacks tells of files the step at i left that are to be brought to a step that
@@ -534,7 +616,9 @@ func (p *planner) explain() {
 		d := &p.is[i]
 		switch d.Code {
 		case After:
-			d.Of = p.is[p.causeBefore(i)].Name
+			if cause := p.causeBefore(i); cause >= 0 {
+				d.Of = p.is[cause].Name
+			}
 			d.Why = "it comes after " + d.Of + ", which runs"
 		case FilesGone:
 			d.Why = p.gone[i]
@@ -570,6 +654,8 @@ func (p *planner) why(d *Decision) string {
 		return "it is a finalizer, which runs at the end"
 	case Checkout:
 		return "every run starts with a checkout of its own"
+	case NoClone:
+		return "it ran without the whole checkout, as a clone did not pass"
 	case Ignored:
 		return "it failed, which its config ignores"
 	case When:

@@ -140,7 +140,7 @@ func (s *Service) recheck(ctx context.Context, step Step, declared []*Input, inp
 			return err
 		}
 		if reason := s.lack(o); reason != "" {
-			gone = append(gone, &model.InputResult{Position: in.Position, State: declared[in.Position].absent(), Reason: reason})
+			gone = append(gone, &model.InputResult{Position: in.Position, State: declared[in.Position].absent(), Reason: reason + remedy(declared[in.Position], o)})
 		}
 	}
 	if len(gone) == 0 {
@@ -163,16 +163,21 @@ func (s *Service) lack(o *model.StepOutput) string {
 	if o == nil {
 		return "the pipeline that made it was deleted"
 	}
-	return s.lackSince(o, o.Updated)
+	return o.Lack(o.Updated, s.now().Unix())
 }
 
-// lackSince is lack of an output whose step ended then, 0 for not yet.
-func (s *Service) lackSince(o *model.StepOutput, ended int64) string {
-	why := o.Lack(ended, s.now().Unix())
-	if why != "" && o != nil && o.State == model.OutputKept {
-		why += ": restart the whole pipeline to make them again"
+// remedy tells how the files of an input that are gone, those of the output, are made
+// again: "" if there were none. A restart of the failed workflows takes another workflow
+// over as it ran, while it can run a step of the same one again.
+func remedy(in *Input, o *model.StepOutput) string {
+	switch {
+	case o == nil || o.State != model.OutputKept:
+		return ""
+	case in.Workflow == "":
+		return ": restart the failed workflows with run=" + in.Step + " to make them again"
+	default:
+		return ": restart the whole pipeline to make them again"
 	}
-	return why
 }
 
 // looker looks for the inputs of a step, reading once what several are of and
@@ -280,7 +285,8 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 	if o != nil {
 		row.OutputID = o.ID
 	}
-	if row.Reason = l.lackSince(o, ended); row.Reason != "" {
+	if row.Reason = o.Lack(ended, now.Unix()); row.Reason != "" {
+		row.Reason += remedy(in, o)
 		return row, nil
 	}
 	row.State, row.Reason = model.InputPending, o.Reason

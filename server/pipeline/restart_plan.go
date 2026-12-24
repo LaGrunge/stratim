@@ -17,17 +17,22 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/continuation"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
+	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -43,8 +48,17 @@ type RestartPlan struct {
 	Asked, From *model.Pipeline
 	Workflows   []*PlannedWorkflow
 	Reused      []*model.ReusedWorkflow
-	// Warnings are what the config or the plan warns of, in words.
+	// Key names the plan: a restart given it does this, or nothing.
+	Key string
+	// Run are the steps asked to run though they passed.
+	Run StepWishes
+	// FromStart is that of the request.
+	FromStart bool
+	// Warnings are what the config or the plan warns of, in words, first that a restart
+	// of it passed already.
 	Warnings []string
+	// ConfigWarnings are how many others its config has, see aboutRestart.
+	ConfigWarnings int
 }
 
 // PlannedWorkflow is one that runs, whole or from a step.
@@ -82,13 +96,16 @@ type WorkflowRun struct {
 
 // PlanRestartFailed tells what a restart of the failed workflows of the pipeline
 // does step by step, and changes nothing. Its config is built when it has the turn.
-func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipeline, user *model.User, repo *model.Repo, wishes StepWishes, turn Turn) (*RestartPlan, error) {
+func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipeline, user *model.User, repo *model.Repo, how FailedRestart) (*RestartPlan, error) {
+	if how.FromStart && len(how.Run) > 0 {
+		return nil, &ErrBadRequest{Msg: errRunFromStart}
+	}
 	forge, err := restartForge(repo, asked)
 	if err != nil {
 		return nil, err
 	}
 	if NeverApproved(asked) {
-		return nil, &ErrConflict{Msg: fmt.Sprintf("nobody approved #%d, so nothing of it ran: a restart waits for an approval, and all of it runs then", asked.Number)}
+		return nil, errNeverApproved(asked)
 	}
 	source, err := findRestartSource(store, repo, asked)
 	if err != nil {
@@ -96,7 +113,7 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	}
 	order := &restartOrder{
 		forge: forge, store: store, user: user, repo: repo, asked: asked,
-		source: source, bySteps: true, wishes: wishes, turn: turn,
+		source: source, fromStart: how.FromStart, wishes: how.Run, turn: how.Turn, envs: how.Envs,
 	}
 	made, err := order.prepare(ctx)
 	if err != nil {
@@ -105,12 +122,170 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	if err := order.try(ctx, made); err != nil {
 		return nil, err
 	}
-	draft, planned := order.tried.draft, order.tried.items
-	plan := &RestartPlan{Asked: asked, From: source.pipeline, Reused: draft.ReusedWorkflows, Workflows: planned.workflows}
-	for _, w := range draft.Errors { // that some await a rerun of their own
-		plan.Warnings = append(plan.Warnings, w.Message)
+	return order.told(), nil
+}
+
+// errNeverApproved refuses a plan of a pipeline that nobody approved, and a restart by one.
+func errNeverApproved(asked *model.Pipeline) error {
+	return &ErrConflict{Msg: fmt.Sprintf("nobody approved #%d, so nothing of it ran: a restart waits for an approval, and all of it runs then", asked.Number)}
+}
+
+// told is the plan that was tried.
+func (o *restartOrder) told() *RestartPlan {
+	draft := o.tried.draft
+	plan := &RestartPlan{
+		Asked: o.asked, From: o.source.pipeline, Reused: draft.ReusedWorkflows, Workflows: o.tried.items.workflows, Key: o.planKey(), Run: o.wishes, FromStart: o.fromStart,
 	}
-	return plan, nil
+	if newest := restarts.Newest(o.source.later); newest != nil && newest.Status == model.StatusSuccess {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("its failed workflows passed in pipeline %d #%d already", newest.ID, newest.Number))
+	}
+	if o.tried.further != "" {
+		plan.Warnings = append(plan.Warnings, o.tried.further)
+	}
+	for _, w := range draft.Errors {
+		switch {
+		case !aboutRestart(w):
+			plan.ConfigWarnings++
+		case !slices.Contains(plan.Warnings, w.Message):
+			plan.Warnings = append(plan.Warnings, w.Message)
+		}
+	}
+	return plan
+}
+
+// aboutRestart tells whether a warning is of the restart itself, as that some workflows
+// await one of their own, or of what its config says for one: the inputs and outputs.
+func aboutRestart(w *pipeline_errors.PipelineError) bool {
+	if w.Type == pipeline_errors.PipelineErrorTypeGeneric {
+		return true
+	}
+	data := pipeline_errors.GetLinterData(w)
+	return data != nil && slices.ContainsFunc(strings.Split(data.Field, "."), func(part string) bool {
+		return part == "inputs" || part == "outputs" || part == "on_restart"
+	})
+}
+
+// further tells of the newest canceled restart, which this one passes over, if steps
+// passed there that this one runs: who asks for that one has them credited.
+func (o *restartOrder) further(workflows []*PlannedWorkflow) (string, error) {
+	canceled := o.source.canceled()
+	if canceled == nil || o.fromStart {
+		return "", nil
+	}
+	rows, err := o.store.WorkflowGetTree(canceled)
+	if err != nil {
+		return "", &errReadRuns{err}
+	}
+	ran := make(map[string]*model.Workflow, len(rows))
+	for _, row := range rows {
+		ran[workflowKey(row.Name, row.Environ)] = row
+	}
+	var passed []string
+	for _, w := range workflows {
+		row := ran[workflowKey(w.Name, w.Environ)]
+		if row == nil {
+			continue
+		}
+		if row.State == model.StatusSuccess {
+			passed = append(passed, w.Name)
+			continue
+		}
+		if w.Whole != nil {
+			continue
+		}
+		states := make(map[string]model.StatusValue, len(row.Children))
+		cloned := true
+		for _, step := range row.Children {
+			states[step.Name] = step.State
+			cloned = cloned && (step.Type != model.StepTypeClone || step.State == model.StatusSuccess)
+		}
+		for i, d := range w.Steps {
+			if cloned && w.steps[i].Role == continuation.RoleStep && d.Action == continuation.Run && states[d.Name] == model.StatusSuccess &&
+				d.Code != continuation.Asked && d.Code != continuation.FilesGone {
+				passed = append(passed, w.Name+"/"+d.Name)
+			}
+		}
+	}
+	if len(passed) == 0 {
+		return "", nil
+	}
+	told := strings.Join(passed[:min(len(passed), maxPassedTold)], ", ")
+	if more := len(passed) - maxPassedTold; more > 0 {
+		told += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Sprintf("pipeline %d #%d, a restart of it, was canceled and got further: %s passed there. Restart pipeline %d instead to have that credited",
+		canceled.ID, canceled.Number, told, canceled.ID), nil
+}
+
+// maxPassedTold is how many names of what passed in a canceled restart are told.
+const maxPassedTold = 5
+
+// planKey names what the plan that was tried does: which steps run, out of which
+// pipeline, and after which restarts. That settles which runs are credited and taken
+// over too. Not how those that still run stand, nor the words it is told in.
+func (o *restartOrder) planKey() string {
+	h := sha256.New()
+	fmt.Fprintln(h, o.source.pipeline.ID, o.source.lastID())
+	for _, w := range o.tried.items.workflows {
+		fmt.Fprintln(h, workflowKey(w.Name, w.Environ))
+		for _, d := range w.Steps {
+			fmt.Fprintf(h, "%q %d %s %s\n", d.Name, d.N, d.Kind, d.Action)
+		}
+		for _, n := range w.Mind {
+			if n.Code == continuation.NoteFilesGone { // the step fails for want of them
+				fmt.Fprintf(h, "%s %q\n", n.Code, n.Step)
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:planKeyBytes])
+}
+
+// planKeyBytes are enough to tell the plans of a pipeline apart.
+const planKeyBytes = 8
+
+// restart is how the workflow is run again, as it is kept with it.
+func (w *PlannedWorkflow) restart() *model.WorkflowRestart {
+	r := &model.WorkflowRestart{FromStep: w.From}
+	if w.Whole != nil {
+		r.WholeReason, r.Whole, r.WholeOf = string(w.Whole.Code), w.Whole.Why(), w.Whole.Of
+	}
+	for _, d := range w.Steps {
+		if d.Action == continuation.Run && (d.Code == continuation.Asked || d.Code == continuation.FilesGone) {
+			r.Again = append(r.Again, model.StepAgain{Step: d.Name, Reason: string(d.Code), Why: d.Why})
+		}
+	}
+	for _, n := range w.Mind {
+		r.Mind = append(r.Mind, model.RestartNote{Code: string(n.Code), Step: n.Step, Text: n.Text})
+	}
+	return r
+}
+
+// reusedSteps are those the workflow does not run, as they ran before.
+func (w *PlannedWorkflow) reusedSteps() []*model.ReusedStep {
+	var steps []*model.ReusedStep
+	for _, d := range w.Steps {
+		if d.Action != continuation.Run && d.Ran != nil {
+			step := d.Ran.ReusedStep
+			steps = append(steps, &step)
+		}
+	}
+	return steps
+}
+
+// clonePlugins are the images the server knows as clone plugins: its default and those
+// it trusts.
+func clonePlugins() []string {
+	return append([]string{server.Config.Pipeline.DefaultClonePlugin}, server.Config.Pipeline.TrustedClonePlugins...)
+}
+
+// commit is the one the credited steps passed on, all of them, "" if none is credited.
+func (w *PlannedWorkflow) commit() string {
+	for _, d := range w.Steps {
+		if d.Action == continuation.Credit {
+			return d.Ran.Commit
+		}
+	}
+	return ""
 }
 
 // otherVariables are the names of those that are not the same in both.
@@ -160,8 +335,8 @@ type stepsPlanner struct {
 	ran     *ran.Steps
 }
 
-func newStepsPlanner(order *restartOrder) *stepsPlanner {
-	return &stepsPlanner{order: order, planned: make(map[string]*PlannedWorkflow), ranWith: make(map[int64]*continuation.Whole), ran: ran.New(order.store)}
+func newStepsPlanner(order *restartOrder, runs *ran.Steps) *stepsPlanner {
+	return &stepsPlanner{order: order, planned: make(map[string]*PlannedWorkflow), ranWith: make(map[int64]*continuation.Whole), ran: runs}
 }
 
 // settle plans the workflows to run, given as they are compiled now. One it has not
@@ -255,11 +430,22 @@ func (p *stepsPlanner) bySteps(w *PlannedWorkflow, wanted map[continuation.Outpu
 	return nil
 }
 
-// noteGone notes the steps to run whose input is of a workflow that is taken over,
-// and is not there: such a step fails before it starts, or starts without an optional
-// one. That may also be of a step credited here. Of a workflow that still runs
-// elsewhere nothing is known yet.
-func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflow, reused []*model.ReusedWorkflow) error {
+// source is the run an input of a step that runs is of, if no step of the restart makes
+// it: of a workflow taken over, or of a step credited.
+type source struct {
+	// taken is nil for a step credited, goesOn for a workflow taken over.
+	taken  *model.ReusedWorkflow
+	goesOn *PlannedWorkflow
+	row    *model.Workflow // nil if it is gone, or did not run
+	number int64
+}
+
+// needs are the outputs, by id, the steps to run start with that no step of the restart
+// makes. It notes the steps whose input is of a workflow that is taken over, and is not
+// there: such a step fails before it starts, or starts without an optional one. That may
+// also be of a step credited. Of a workflow that still runs elsewhere nothing is known
+// yet.
+func (p *stepsPlanner) needs(planned *restartItems, reused []*model.ReusedWorkflow) ([]int64, error) {
 	taken := make(map[string]*model.ReusedWorkflow, len(reused))
 	var ids []int64
 	for _, r := range reused {
@@ -270,44 +456,69 @@ func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflo
 	}
 	rows, err := p.order.store.WorkflowsByID(ids...)
 	if err != nil {
-		return &errReadRuns{err}
+		return nil, err
 	}
-	for i, item := range items {
+	var needs []int64
+	for i, item := range planned.items {
 		for _, stage := range item.Config.Stages {
 			for _, step := range stage.Steps {
 				for _, in := range step.Inputs {
 					key := workflowKey(in.Workflow, in.Environ)
-					from := taken[key]
-					o := continuation.Output{Step: in.Step, Name: in.Output}
-					if in.Workflow == "" || from == nil && !in.Optional {
+					if in.Workflow == "" {
+						key = workflowKey(item.Workflow.Name, item.Workflow.Environ)
+					}
+					var of source
+					if r := taken[key]; r != nil {
+						of = source{taken: r, row: rows[r.WorkflowID], number: r.PipelineNumber}
+					} else if w := p.planned[key]; w != nil && w.Credits(in.Step) {
+						of = source{goesOn: w, row: w.row, number: w.Ran.PipelineNumber}
+					} else {
 						continue
 					}
-					if from == nil {
-						if err := p.noteCredited(planned[i], step.Name, o, p.planned[key]); err != nil {
-							return &errReadRuns{err}
+					if in.Workflow != "" {
+						if err := p.noteGone(planned.workflows[i], step.Name, in.Workflow, continuation.Output{Step: in.Step, Name: in.Output}, in.Optional, &of); err != nil {
+							return nil, err
 						}
+					}
+					if of.row == nil {
 						continue
 					}
-					lack, err := p.lackOfTaken(from, rows[from.WorkflowID], o)
+					output, err := p.ran.Kept(of.row, of.number, in.Step, in.Output)
 					if err != nil {
-						return &errReadRuns{err}
+						return nil, err
 					}
-					if lack.Why == "" || in.Optional && !lack.Had {
-						continue
+					if output != nil {
+						needs = append(needs, output.ID)
 					}
-					does, code := "needs", continuation.NoteFilesGone
-					if in.Optional {
-						does, code = "starts without its optional input", continuation.NoteOptionalGone
-					}
-					planned[i].Mind = append(planned[i].Mind, continuation.Note{
-						Code: code, Step: step.Name,
-						Text: fmt.Sprintf("step %s %s %s of %s/%s, which is taken over: %s: restart the whole pipeline to make it again",
-							step.Name, does, in.Output, in.Workflow, in.Step, lack.Why),
-					})
 				}
 			}
 		}
 	}
+	return needs, nil
+}
+
+// noteGone notes that there are no files of an input of a step, the output o of the
+// workflow of the name.
+func (p *stepsPlanner) noteGone(w *PlannedWorkflow, step, workflow string, o continuation.Output, optional bool, of *source) error {
+	if of.taken == nil {
+		if !optional {
+			return nil // were it not there, that step would run
+		}
+		return p.noteCredited(w, step, o, of.goesOn)
+	}
+	lack, err := p.lackOfTaken(of.taken, of.row, o)
+	if err != nil || lack.Why == "" || optional && !lack.Had {
+		return err
+	}
+	does, code := "needs", continuation.NoteFilesGone
+	if optional {
+		does, code = "starts without its optional input", continuation.NoteOptionalGone
+	}
+	w.Mind = append(w.Mind, continuation.Note{
+		Code: code, Step: step,
+		Text: fmt.Sprintf("step %s %s %s of %s/%s, which is taken over: %s: restart the whole pipeline to make it again",
+			step, does, o.Name, workflow, o.Step, lack.Why),
+	})
 	return nil
 }
 
@@ -315,9 +526,6 @@ func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflo
 // from credits, as it goes on from a later one. Were it not optional, that would run
 // again.
 func (p *stepsPlanner) noteCredited(w *PlannedWorkflow, step string, o continuation.Output, from *PlannedWorkflow) error {
-	if from == nil || !from.Credits(o.Step) {
-		return nil
-	}
 	lack, err := p.ran.Lack(from.row, from.Ran.PipelineNumber, o.Step, o.Name)
 	if err != nil || lack.Why == "" || !lack.Had {
 		return err
@@ -375,7 +583,7 @@ func runsAfter(item *builder.Item, runs map[string]struct{}) *continuation.Whole
 }
 
 func newPlannedWorkflow(item *builder.Item) *PlannedWorkflow {
-	w := &PlannedWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, whole: item, steps: continuation.StepsOf(item)}
+	w := &PlannedWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, whole: item, steps: continuation.StepsOf(item, clonePlugins()...)}
 	w.Refs = continuation.Refs(w.Name, w.Environ, w.steps)
 	for _, s := range w.steps {
 		w.Daemons = append(w.Daemons, s.Role == continuation.RoleDaemon)
@@ -402,6 +610,9 @@ func (p *stepsPlanner) workflow(w *PlannedWorkflow, before ranWorkflow, row *mod
 		return err
 	}
 	w.row = row
+	if p.order.fromStart {
+		return whole(continuation.Whole{Code: continuation.WholeAsked})
+	}
 	if row.AgentID == 0 && len(row.ReusedSteps) == 0 {
 		return whole(continuation.Whole{Code: continuation.WholeNotRun})
 	}

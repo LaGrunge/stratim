@@ -52,7 +52,8 @@ type fakeBackend struct {
 	waitCommit func(ctx context.Context, commit string, pipelines []view.PipelineView, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error)
 	restarts   map[string]int64
 	plan       *view.RestartPlan
-	wishes     []string         // run of the last plan
+	wishes     []string // run of the last plan
+	how        RestartHow
 	canceled   map[int64]string // the reason of each canceled pipeline
 	repos      []view.RepoView
 	nextID     int64
@@ -437,8 +438,9 @@ func (b *fakeBackend) LogMeta(_ context.Context, stepID int64) (*explain.LogMeta
 	return &explain.LogMeta{StepID: stepID, StepStatus: b.statuses[stepID], LineCount: len(lines), Gone: b.gone[stepID]}, nil
 }
 
-func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ string, _ time.Duration) (*view.PipelineSummary, bool, error) {
-	key := fmt.Sprintf("%d/%t", id, failedOnly)
+func (b *fakeBackend) Restart(_ context.Context, id int64, how RestartHow, _ time.Duration) (*view.PipelineSummary, bool, error) {
+	key := fmt.Sprintf("%d/%t", id, how.FailedOnly)
+	b.how = how
 	if _, err := b.Pipeline(id); err != nil {
 		return nil, false, err
 	}
@@ -457,11 +459,11 @@ func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ st
 	return sum, replayed, nil
 }
 
-func (b *fakeBackend) RestartPlan(_ context.Context, id int64, run []string) (*view.RestartPlan, error) {
+func (b *fakeBackend) RestartPlan(_ context.Context, id int64, how RestartHow) (*view.RestartPlan, error) {
 	if _, err := b.Pipeline(id); err != nil {
 		return nil, err
 	}
-	b.wishes = run
+	b.wishes = how.Run
 	return b.plan, nil
 }
 

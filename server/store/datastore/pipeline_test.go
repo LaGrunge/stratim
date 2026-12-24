@@ -515,7 +515,7 @@ func TestCreatePipelineRetriesSQLiteLocks(t *testing.T) {
 			engine, err := xorm.NewEngine("sqlite3", dsn)
 			require.NoError(t, err)
 			defer engine.Close()
-			require.NoError(t, engine.Sync(new(model.Repo), new(model.Pipeline)))
+			require.NoError(t, engine.Sync(new(model.Repo), new(model.Pipeline), new(model.PipelineNumber)))
 
 			s := storage{engine: engine}
 			repo := &model.Repo{Name: "test", Owner: "test", FullName: "test/test"}

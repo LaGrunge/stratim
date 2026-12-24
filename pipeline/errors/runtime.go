@@ -15,6 +15,7 @@
 package errors
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -52,6 +53,18 @@ func (e *OomError) Error() string {
 	return fmt.Sprintf("uuid=%s: received oom kill", e.UUID)
 }
 
+// A CommitError reports that a clone left another commit than the steps passed on that
+// a restart does not run again.
+type CommitError struct {
+	UUID      string
+	Want, Got string
+}
+
+// Error returns the error message in string format.
+func (e *CommitError) Error() string {
+	return fmt.Sprintf("the code is another: the steps that passed ran on %s, the clone has %s now. Restart the failed workflows again: this one then runs from the start", e.Want, cmp.Or(e.Got, "a commit it does not tell"))
+}
+
 // TimeoutExitCode is the exit code of a step ended by its timeout, as
 // timeout(1) gives it.
 const TimeoutExitCode = 124
@@ -68,11 +81,12 @@ func (e *TimeoutError) Error() string {
 }
 
 // IsStepFailure reports whether err was caused by a step itself terminating
-// unsuccessfully (non-zero exit code, oom kill or its timeout), as opposed to
+// unsuccessfully (non-zero exit code, oom kill, its timeout or a clone of other code), as opposed to
 // the runtime or backend failing to execute the workflow.
 func IsStepFailure(err error) bool {
 	var exitErr *ExitError
 	var oomErr *OomError
 	var timeoutErr *TimeoutError
-	return errors.As(err, &exitErr) || errors.As(err, &oomErr) || errors.As(err, &timeoutErr)
+	var commitErr *CommitError
+	return errors.As(err, &commitErr) || errors.As(err, &exitErr) || errors.As(err, &oomErr) || errors.As(err, &timeoutErr)
 }

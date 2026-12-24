@@ -91,7 +91,7 @@ func TestFlakeOfRestart(t *testing.T) {
 	}
 	require.Equal(t, model.FlakeOutcomeReal, outcome(first), "as far as is known")
 
-	second, err := pipeline.RestartFailed(t.Context(), env.Store, first, env.Fixtures.Owner, env.Fixtures.Repo, nil)
+	second, err := pipeline.RestartFailed(t.Context(), env.Store, first, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 	require.NoError(t, err)
 	second = setup.WaitForPipeline(t, env.Store, second.ID)
 	require.Equal(t, model.StatusSuccess, second.Status)

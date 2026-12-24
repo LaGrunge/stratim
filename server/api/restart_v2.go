@@ -40,6 +40,14 @@ type RestartRequest struct {
 	// FailedOnly restarts only the failed workflows and those depending on
 	// them.
 	FailedOnly bool `json:"failed_only"`
+	// Run are steps to run though they passed, of a restart with failed_only: each by
+	// its ref in the restart plan, or for all it fits by its name or as workflow/step.
+	Run []string `json:"run"`
+	// FromStart runs the failed workflows from the start, though steps of them passed.
+	FromStart bool `json:"from_start"`
+	// PlanKey is the key of a restart plan: the restart does what that told, or
+	// nothing. The plan was made with the same run.
+	PlanKey string `json:"plan_key"`
 	// Reason is recorded in the audit of a call made with a bot token.
 	Reason string `json:"reason"`
 } //	@name	RestartRequest
@@ -55,7 +63,10 @@ type RestartRequest struct {
 //	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
 //	@Description	failed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline
 //	@Description	that waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and
-//	@Description	waits for the approval again; with a bot token that is refused: 403.
+//	@Description	waits for the approval again; with a bot token that is refused: 403. With failed_only a
+//	@Description	workflow goes on from the steps that did not pass: those that passed are credited, if the steps to run name
+//	@Description	their inputs, else it runs from the start, as with from_start; the answer tells which, per workflow. With the
+//	@Description	key of a restart plan it does what the plan told, or answers 409 with the plan of now.
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
 //	@Success		201	{object}	view.PipelineSummary
@@ -123,6 +134,9 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	if len(req.Reason) > restartReasonMaxLen {
 		return nil, false, badRequest("reason: want at most %d bytes", restartReasonMaxLen)
 	}
+	if err := req.check(); err != nil {
+		return nil, false, err
+	}
 	pl, repo, err := pipelineForPush(c, id, "restarting")
 	if err != nil {
 		return nil, false, err
@@ -146,14 +160,14 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		}
 		restart := pipeline.Restart
 		if req.FailedOnly {
-			restart = pipeline.RestartFailed
+			restart = restartFailed(pipeline.FailedRestart{Run: req.Run, FromStart: req.FromStart, PlanKey: req.PlanKey})
 		}
 		p, err := restartPipelineAs(c, owner, repo, pl, restartRequest{envs: make(map[string]string)}, restart)
 		switch {
 		case errors.Is(err, pipeline.ErrFiltered):
 			return 0, view.Errorf(view.Conflict, "the config of the pipeline selects none of its workflows any more")
 		case err != nil:
-			return 0, restartError(err)
+			return 0, restartRefused(c, views, repo.ID, err)
 		}
 		return p.ID, nil
 	}
@@ -163,7 +177,7 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	case key == "":
 		newID, err = restarted(nil)
 	default:
-		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
+		fingerprint := fmt.Sprintf("%d/%t/%t/%s/%q", pl.ID, req.FailedOnly, req.FromStart, req.PlanKey, req.Run)
 		newID, replayed, err = keys.DoWithin(c.Request.Context(), _store, principalOf(principal), key, fingerprint, ttl, restarted)
 	}
 	if err != nil {
@@ -187,6 +201,37 @@ func madePipeline(c *gin.Context, views *view.Service, id int64) (*view.Pipeline
 	e := view.Errorf(view.Timeout, "pipeline %d is made, and could not be read: send it again with the same Idempotency-Key", id)
 	e.PipelineID = id
 	return nil, e
+}
+
+// check refuses what does not go together.
+func (r *RestartRequest) check() error {
+	switch {
+	case len(r.Run) > maxStepWishes:
+		return badRequest("run: want at most %d steps", maxStepWishes)
+	case !r.FailedOnly && len(r.Run) > 0:
+		return badRequest("run: only with failed_only: a restart of all runs every step")
+	case !r.FailedOnly && r.FromStart:
+		return badRequest("from_start: only with failed_only: a restart of all runs every step")
+	case !r.FailedOnly && r.PlanKey != "":
+		return badRequest("plan_key: only with failed_only: a plan is of the failed workflows")
+	case r.FromStart && len(r.Run) > 0:
+		return badRequest("run: not with from_start, which runs every step")
+	}
+	return nil
+}
+
+// restartRefused is the error of a restart as API v2 tells it: with the plan of now, if
+// that is not the one the restart was to do.
+func restartRefused(c *gin.Context, views *view.Service, repoID int64, err error) error {
+	changed, ok := errors.AsType[*pipeline.ErrPlanChanged](err)
+	if !ok {
+		return restartError(err)
+	}
+	plan, timings := restartPlanView(changed.Plan)
+	if err := views.EstimateRestart(v2Access(c), repoID, plan, timings); err != nil {
+		return err
+	}
+	return &view.Error{Kind: view.Conflict, Msg: changed.Error(), Plan: plan}
 }
 
 // conflictError tells a restart that conflicts, and whether to ask again.
