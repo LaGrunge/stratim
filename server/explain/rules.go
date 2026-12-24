@@ -559,6 +559,9 @@ func gtest(in *Input) *Cause {
 	// a ctest run that ended with all tests passed, e.g. repeated until they
 	// did, makes the failures before it none
 	from := lastIndex(in, func(s string) bool { return strings.Contains(s, "% tests passed, 0 tests failed out of ") }) + 1
+	if in.report(testparse.GTest) != nil {
+		from = 0 // the whole log tells which passed: that run may be of others
+	}
 	flaky := in.flaky(testparse.GTest)
 	var names []string
 	first := -1

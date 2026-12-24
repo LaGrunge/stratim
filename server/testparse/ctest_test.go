@@ -314,3 +314,93 @@ func BenchmarkResultCpp(b *testing.B) {
 		})
 	}
 }
+
+// Two build directories have a test of one name: the one that failed is not
+// made good by the other, nor are its tests of GoogleTest.
+func TestCTestOfTwoDirectories(t *testing.T) {
+	failed := []string{
+		"Test project /build/a",
+		"    Start 1: unit",
+		"1/1 Test #1: unit .............***Failed    0.05 sec",
+		"[ RUN      ] A.One",
+		"[  FAILED  ] A.One (2 ms)",
+		"0% tests passed, 1 tests failed out of 1",
+	}
+	passed := []string{
+		"    Start 1: unit",
+		"1/1 Test #1: unit .............   Passed    0.05 sec",
+		"100% tests passed, 0 tests failed out of 1",
+	}
+	other := append(append(append([]string{}, failed...), "Test project /build/b"), passed...)
+	reports := cppReports(other...)
+	assert.Equal(t, Failed, onlyResult(t, reports[GTest]).Status)
+	res := onlyResult(t, reports[CTest])
+	assert.Equal(t, Failed, res.Status)
+	assert.Equal(t, 2, res.Runs)
+
+	same := append(append(append([]string{}, failed...), "Test project /build/a"), passed...)
+	reports = cppReports(same...)
+	assert.Equal(t, Flaky, onlyResult(t, reports[GTest]).Status)
+	assert.Equal(t, Flaky, onlyResult(t, reports[CTest]).Status)
+}
+
+// What fails out of a test is told, and passed once a later run has no word
+// of it.
+func TestGTestOutsideOfTests(t *testing.T) {
+	failed := []string{
+		"[==========] Running 1 test from 1 test suite.",
+		"[----------] Global test environment set-up.",
+		"/src/env.cpp:2: Failure",
+		"no cluster",
+		"",
+		"[----------] 1 test from A",
+		"/src/a.cpp:5: Failure",
+		"no table",
+		"",
+		"[ RUN      ] A.One",
+		"[  SKIPPED ] A.One (0 ms)",
+		"[----------] 1 test from A (0 ms total)",
+		"[==========] 1 test from 1 test suite ran. (0 ms total)",
+		"[  FAILED  ] 0 tests, listed below:",
+		"[  FAILED  ] A: SetUpTestSuite or TearDownTestSuite",
+	}
+	passed := []string{
+		"[==========] Running 1 test from 1 test suite.",
+		"[----------] Global test environment set-up.",
+		"[----------] 1 test from A",
+		"[ RUN      ] A.One",
+		"[       OK ] A.One (0 ms)",
+		"[----------] 1 test from A (0 ms total)",
+		"[==========] 1 test from 1 test suite ran. (0 ms total)",
+		"[  PASSED  ] 1 test.",
+	}
+	results := byName(cppReports(failed...)[GTest])
+	assert.Equal(t, "env.cpp:2: no cluster", results["Global test environment set-up"].Message)
+	assert.Equal(t, Failed, results["Global test environment set-up"].Status)
+	assert.Equal(t, "a.cpp:5: no table", results["A.*"].Message)
+	assert.Equal(t, Failed, results["A.*"].Status)
+
+	results = byName(cppReports(append(failed, passed...)...)[GTest])
+	assert.Equal(t, Flaky, results["Global test environment set-up"].Status)
+	assert.Equal(t, Flaky, results["A.*"].Status)
+	assert.Equal(t, Passed, results["A.One"].Status)
+
+	assert.Len(t, byName(cppReports(passed...)[GTest]), 1)
+}
+
+// A program that crashes before the first test of a suite.
+func TestGTestCrashInSetUp(t *testing.T) {
+	reports := cppReports(
+		"Test project /build",
+		"    Start 1: rows",
+		"1/1 Test #1: rows .............***Exception: SegFault  0.05 sec",
+		"[==========] Running 1 test from 1 test suite.",
+		"[----------] Global test environment set-up.",
+		"[----------] 1 test from A",
+		"opens the table",
+		"",
+		"0% tests passed, 1 tests failed out of 1",
+	)
+	assert.Equal(t, Result{Name: "A.*", Status: Failed, Runs: 1, Line: 4, Message: "Exception: SegFault: opens the table", MessageLine: 7}, onlyResult(t, reports[GTest]))
+	assert.Equal(t, "Exception: SegFault: A.*", onlyResult(t, reports[CTest]).Message)
+}

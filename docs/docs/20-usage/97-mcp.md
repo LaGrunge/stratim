@@ -108,8 +108,8 @@ Of GoogleTest and CTest:
 - A test is named as its tool takes it: `Numbers/Param.Even/1`, `Typed/2.Wide` and `Rows.DISABLED_Later` by `--gtest_filter`, the name `ctest -N` lists by `ctest -R` (which reads it as a regular expression).
 - A program of GoogleTest that `ctest` runs is a result of `ctest`, and each of its tests one of `gtest`: the two are counted apart.
 - A test that started and told no result, as its program crashed, was stopped or ran out of time, is failed: its message has what ctest says of the end and the line of the crash, or the last line printed.
-- A suite that failed out of its tests, in `SetUpTestSuite` or `TearDownTestSuite`, is a failed result named by its filter, `Rows.*`.
-- A test that failed and passed when run again is flaky: in the same log, by `--gtest_repeat`, `--repeat until-pass` or another run. `ctest` prints no output of a program that passed: the tests of it that failed before then passed too. A test of one program that `ctest` runs is not made flaky by one of the same name in another; without `ctest` the log does not tell programs apart, and it is.
+- A suite that failed out of its tests, in `SetUpTestSuite` or `TearDownTestSuite`, is a failed result named by its filter, `Rows.*`. So is a program that crashed there. A global environment that failed is one named `Global test environment set-up` or `Global test environment tear-down`, which no filter takes.
+- A test that failed and passed when run again is flaky: in the same log, by `--gtest_repeat`, `--repeat until-pass` or another run. `ctest` prints no output of a program that passed: the tests of it that failed before then passed too. A test of one program that `ctest` runs is not made flaky by one of the same name in another, nor a test of `ctest` by one of another build directory; without `ctest` the log does not tell programs apart, and it is.
 - With `--gtest_brief=1`, and with `--output-on-failure` of the programs that passed, the log does not list the tests of GoogleTest that passed: the answer says so, as of the short output of `go test`.
 
 ## How agents fare

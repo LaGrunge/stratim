@@ -33,13 +33,12 @@ const CTest = "ctest"
 // again has no count.
 var ctestResult = regexp.MustCompile(`^\s*(?:\d+/\d+\s+)?(?:Test|MemCheck)\s+#(\d+): (.+)$`)
 
-// ctestEnd is what follows the name: dots, *** unless it passed, how it
-// ended and the time, which is on the next line after a regular expression
-// that has a line break.
-var ctestEnd = regexp.MustCompile(`^ \.{2,}(\*\*\*|\s+)(.*?)(?:\s+(\d+\.\d+) sec.*)?$`)
+// ctestTime ends the line, but after a regular expression that has a line
+// break.
+var ctestTime = regexp.MustCompile(`\s+(\d+\.\d+) sec.*$`)
 
 // ctestDots ends a name the log did not tell before.
-var ctestDots = regexp.MustCompile(` \.{3,}(?:\*\*\*|\s)`)
+var ctestDots = regexp.MustCompile(` \.{3,}`)
 
 // ctestListed is a line of the list of the tests that failed:
 // "	  3 - unit_foo (SEGFAULT)", then its labels.
@@ -56,6 +55,15 @@ const (
 	maxCTestDigits = 6
 	decimal        = 10
 )
+
+// ctestStarted is a test of ctest that started.
+type ctestStarted struct {
+	text, program string
+	line          int
+}
+
+// programOf names the program of a test of ctest: of its build directory.
+func (p *cppTests) programOf(name string) string { return p.dir + "\n" + name }
 
 // testSet are tests and their runs, by key.
 type testSet struct {
@@ -95,6 +103,27 @@ func (s *testSet) put(key gtestCase, t *testRuns) {
 	s.order = append(s.order, t)
 }
 
+// merged has each test once: of one that several programs have, one that
+// failed is not made good by another.
+func (s *testSet) merged() testSet {
+	rank := []Status{Disabled, Skipped, Passed, Flaky, Failed}
+	all := testSet{truncated: s.truncated}
+	for _, t := range s.order {
+		old := all.runs[gtestCase{name: t.Name}]
+		if old == nil {
+			first := *t
+			all.put(gtestCase{name: t.Name}, &first)
+			continue
+		}
+		runs := old.Runs + t.Runs
+		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) {
+			*old = *t
+		}
+		old.Runs = runs
+	}
+	return all
+}
+
 func (s *testSet) report(framework string, unlisted bool) *Report {
 	if len(s.order) == 0 && !unlisted {
 		return nil
@@ -120,7 +149,10 @@ type cppTests struct {
 	// ctest tells a run of ctest goes on, started its tests not ended, by
 	// number
 	ctest   bool
-	started map[int]*cppNote
+	started map[int]*ctestStarted
+	// dir is the build directory of the run: another may have tests of the
+	// same names
+	dir string
 	// ended is the result of ctest whose output may follow, endedListed tells
 	// GoogleTest's came before it
 	ended       *Result
@@ -138,7 +170,7 @@ type cppTests struct {
 
 func newCppTests() *cppTests {
 	return &cppTests{
-		output: &cppOutput{}, numbered: make(map[int]*cppOutput), started: make(map[int]*cppNote),
+		output: &cppOutput{}, numbered: make(map[int]*cppOutput), started: make(map[int]*ctestStarted),
 		passedAt: make(map[string]int),
 	}
 }
@@ -209,15 +241,16 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		if len(p.started) == cppMaxNames {
 			return true
 		}
-		p.started[k] = &cppNote{text: string(name), line: n}
-		p.numbered[k] = &cppOutput{program: string(name), used: true}
+		start := &ctestStarted{text: string(name), program: p.programOf(string(name)), line: n}
+		p.started[k] = start
+		p.numbered[k] = &cppOutput{program: start.program, used: true}
 		return true
 	case c == 't' && p.ctest && ctestNext.Match(text):
 		p.endOutput() // -V tells the test it starts next
 		return true
 	case c == 'T' && bytes.HasPrefix(line, []byte("Test project ")):
 		p.endOutput()
-		p.ctest = true
+		p.ctest, p.dir = true, string(line[len("Test project "):])
 		return true
 	case c == 'T' && bytes.HasPrefix(line, []byte("The following tests ")):
 		p.endOutput()
@@ -234,9 +267,9 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 	if p.failedList {
 		if m := ctestListed.FindSubmatch(text); m != nil {
 			name := string(m[2])
-			if p.outer.runs[gtestCase{name: name}] == nil {
+			if key := (gtestCase{p.programOf(name), name}); p.outer.runs[key] == nil {
 				p.listed = true
-				p.outer.add(gtestCase{name: name}, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
+				p.outer.add(key, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
 			}
 			return true
 		}
@@ -264,31 +297,41 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	}
 	var name string
 	start := p.started[k]
-	if start != nil && strings.HasPrefix(rest, start.text+" .") {
+	if start != nil && strings.HasPrefix(rest, start.text+" ..") {
 		name = start.text
-	} else if at := ctestDots.FindStringIndex(rest); at != nil {
+	} else if at := ctestDots.FindStringIndex(rest); at != nil && at[0] > 0 {
 		name, start = rest[:at[0]], nil
 	} else {
 		return false
 	}
-	m := ctestEnd.FindStringSubmatch(rest[len(name):])
-	if m == nil || name == "" {
-		return false
+	end := strings.TrimLeft(rest[len(name)+1:], ".")
+	var took string
+	if m := ctestTime.FindStringSubmatchIndex(end); m != nil {
+		end, took = end[:m[0]], end[m[2]:m[3]]
 	}
-	how := strings.Join(strings.Fields(m[2]), " ")
+	// "   Passed", "***Failed", "***Exception: SegFault", or
+	// "Subprocess aborted***Exception:"
+	what, how, failed := strings.Cut(end, "***")
+	how = strings.Join(strings.Fields(how+" "+what), " ")
 	res := &Result{Name: name, Runs: 1, Line: n}
 	switch {
-	case m[1] != "***" && how == "Passed":
-		res.Status, res.DurationMS = Passed, seconds(m[3])
+	case !failed && how == "Passed":
+		res.Status, res.DurationMS = Passed, seconds(took)
 	case how == "Skipped":
 		res.Status, res.Runs = Skipped, 0
 		p.outer.passed++ // as the totals count it
 	case how == "Not Run (Disabled)":
 		res.Status, res.Runs = Disabled, 0
-	default:
+	case failed:
 		res.Status, res.Message = Failed, how
+	default:
+		return false
 	}
 
+	program := p.programOf(name)
+	if start != nil {
+		program = start.program
+	}
 	before := p.output
 	p.endOutput()
 	p.ctest = true
@@ -296,16 +339,16 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	o := p.numbered[k]
 	delete(p.numbered, k)
 	if o == nil {
-		o = &cppOutput{program: name, used: true}
+		o = &cppOutput{program: program, used: true}
 	}
 	o.reason = how
 	if res.Status == Passed {
 		o.reason = ""
 		p.outer.passed++
 		if len(p.passedAt) < MaxResults {
-			p.passedAt[name] = n
+			p.passedAt[program] = n
 			if start != nil {
-				p.passedAt[name] = start.line
+				p.passedAt[program] = start.line
 			}
 		}
 		p.silent = p.silent || !o.listed
@@ -320,9 +363,15 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 
 // crashedAll keeps the tests of the output that run as failed.
 func (p *cppTests) crashedAll(o *cppOutput) {
+	between := o.open && len(o.running) == 0
 	for len(o.running) > 0 {
 		p.crashed(o, 0)
 	}
+	p.outsideFailed(o)
+	if between && o.failed == 0 {
+		p.crashedOutside(o)
+	}
+	o.open = false
 }
 
 // endOutput ends the output of no number: the result of ctest before it has
@@ -362,7 +411,7 @@ func (p *cppTests) keepCTest(o *cppOutput, res *Result) {
 		res.Message = note.text
 	}
 	res.Message = clip(res.Message)
-	p.outer.add(gtestCase{name: res.Name}, res)
+	p.outer.add(gtestCase{o.program, res.Name}, res)
 }
 
 func more(n int) string {
@@ -383,7 +432,7 @@ func (p *cppTests) unended(k int) {
 	delete(p.started, k)
 	delete(p.numbered, k)
 	if o == nil {
-		o = &cppOutput{}
+		o = &cppOutput{program: start.program}
 	}
 	p.crashedAll(o)
 	p.keepCTest(o, &Result{Name: start.text, Status: Failed, Runs: 1, Line: start.line, Message: "did not end"})
@@ -402,7 +451,8 @@ func (p *cppTests) end() {
 
 func (p *cppTests) Report() *Report {
 	p.end()
-	return p.outer.report(CTest, p.listed || p.outer.claimed > p.outer.passed)
+	merged := p.outer.merged()
+	return merged.report(CTest, p.listed || p.outer.claimed > p.outer.passed)
 }
 
 func sortedKeys[V any](m map[int]V) []int {

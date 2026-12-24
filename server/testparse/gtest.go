@@ -106,6 +106,9 @@ type cppOutput struct {
 	// message is the note whose lines follow, messageLines how many had
 	message      *cppNote
 	messageLines int
+	// open tells GoogleTest runs its tests, since the line openAt
+	open   bool
+	openAt int
 	// last is the last line with text, lastLine its number; ended tells no
 	// more lines are of the tests
 	last     []byte
@@ -320,8 +323,23 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		count, _, _ := strings.Cut(rest, " ")
 		p.inner.claimed += count64(count)
 	case gtestSuite:
-		if _, suite, ok := strings.Cut(rest, " from "); ok && !strings.HasSuffix(rest, " total)") {
+		_, suite, ok := strings.Cut(rest, " from ")
+		switch {
+		case ok && strings.HasSuffix(rest, " total)"):
+			p.outsidePassed(o, n, o.suite+".*", o.suite)
+		case ok:
 			o.suite, _, _ = strings.Cut(suite, ",")
+		case strings.HasPrefix(rest, gtestEnvironment):
+			o.suite = strings.TrimSuffix(rest, ".")
+		}
+	case gtestAll:
+		if o.open = strings.HasPrefix(rest, "Running "); o.open {
+			o.suite, o.openAt = "", n
+			break
+		}
+		p.outsideFailed(o)
+		for _, part := range gtestEnvironments {
+			p.outsidePassed(o, n, part, part)
 		}
 	}
 	return true
@@ -399,6 +417,50 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	return true
 }
 
+// What GoogleTest calls the parts of a run before all suites and after them.
+const gtestEnvironment = "Global test environment "
+
+var gtestEnvironments = []string{gtestEnvironment + "set-up", gtestEnvironment + "tear-down"}
+
+// outsideFailed keeps the global environments that failed: GoogleTest fails
+// the run then, and lists no test for it.
+func (p *cppTests) outsideFailed(o *cppOutput) {
+	for _, part := range gtestEnvironments {
+		note := o.notes[part]
+		if note == nil || note.skip {
+			continue
+		}
+		delete(o.notes, part)
+		p.keepGTest(o, &Result{Name: part, Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
+	}
+}
+
+// outsidePassed keeps that what failed out of a test before, a suite or an
+// environment, did not in the run of the line n.
+func (p *cppTests) outsidePassed(o *cppOutput, n int, name, part string) {
+	t := p.inner.runs[gtestCase{o.program, name}]
+	if t != nil && t.failedAt < o.openAt && o.notes[part] == nil {
+		t.add(&Result{Name: name, Status: Passed, Runs: 1, Line: n})
+	}
+}
+
+// crashedOutside keeps where a program was when it ended out of its tests, as
+// in the set up of a suite.
+func (p *cppTests) crashedOutside(o *cppOutput) {
+	name := o.suite
+	switch {
+	case name == "":
+		return // before it said anything
+	case !strings.HasPrefix(name, gtestEnvironment):
+		name += ".*"
+	}
+	res := &Result{Name: name, Status: Failed, Runs: 1, Line: o.openAt, Message: cmp.Or(o.reason, "did not end")}
+	if o.lastLine > o.openAt {
+		res.Message, res.MessageLine = clip(res.Message+": "+string(o.last)), o.lastLine
+	}
+	p.keepGTest(o, res)
+}
+
 // suiteFailed keeps a suite that failed out of its tests, which may all have
 // passed, as its filter: "Suite.*".
 func (p *cppTests) suiteFailed(o *cppOutput, n int, suite string) {
@@ -458,31 +520,16 @@ type gtestReport struct{ *cppTests }
 
 func (gtestReport) Line(int, []byte) {}
 
-// Report has each test once: of one that several programs of a ctest run
-// have, one that failed is not made good by another.
 func (r gtestReport) Report() *Report {
 	r.end()
 	p := &r.inner
-	merged := testSet{truncated: p.truncated}
-	rank := []Status{Disabled, Skipped, Passed, Flaky, Failed}
 	for _, t := range p.order {
-		t = &testRuns{Result: t.Result, program: t.program, failedAt: t.failedAt}
 		if t.Status == Failed && r.passedAt[t.program] > t.failedAt {
 			// ctest ran the program again, and prints no output of one that passed
 			t.Status = Flaky
 			t.Runs++
 		}
-		old := merged.runs[gtestCase{name: t.Name}]
-		if old == nil {
-			merged.put(gtestCase{name: t.Name}, t)
-			continue
-		}
-		runs := old.Runs + t.Runs
-		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) {
-			*old = *t
-		}
-		old.Runs = runs
 	}
-	unlisted := p.claimed > p.passed || (r.outputOfFailed && r.silent)
-	return merged.report(GTest, unlisted)
+	merged := p.merged()
+	return merged.report(GTest, p.claimed > p.passed || (r.outputOfFailed && r.silent))
 }
