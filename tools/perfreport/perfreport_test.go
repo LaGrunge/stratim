@@ -129,6 +129,36 @@ func TestUI(t *testing.T) {
 	require.ErrorContains(t, err, "scroll-frame in 1 of 6 runs")
 }
 
+// TestUIWithoutBudget: a measure of budget 0 is held to main alone.
+func TestUIWithoutBudget(t *testing.T) {
+	dir := t.TempDir()
+	run := func(pr ...string) (metric.Metric, error) {
+		for side, values := range map[string][]string{"main": {"52", "50", "53", "51", "52"}, "pr": pr} {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, side), 0o755))
+			for i, v := range values {
+				line := `{"name":"scroll-fps","value":` + v + `,"unit":"fps","budget":0}`
+				require.NoError(t, os.WriteFile(filepath.Join(dir, side, string(rune('a'+i))+".jsonl"), []byte(line+"\n"), 0o644))
+			}
+		}
+		out := filepath.Join(dir, "out")
+		err := runUI([]string{"-as-main", "-main", filepath.Join(dir, "main"), "-pr", filepath.Join(dir, "pr"), "-out", out})
+		ms, rerr := readMetrics(out)
+		require.NoError(t, rerr)
+		require.Len(t, ms, 1)
+		return ms[0], err
+	}
+
+	m, err := run("50", "51", "49", "52", "50")
+	require.NoError(t, err)
+	assert.Equal(t, "ok", verdict(m))
+	assert.NotContains(t, line(m), "budget")
+
+	m, err = run("38", "37", "39", "38", "36")
+	require.ErrorIs(t, err, errFailed)
+	assert.True(t, m.Regressed())
+	assert.False(t, m.OverBudget())
+}
+
 // TestUIAsMain: with -as-main a measure over its budget as main is (the
 // CI agent slow that run) passes, told so, and so does one over it by a
 // little noise; over it where main is within it fails, and so does a
