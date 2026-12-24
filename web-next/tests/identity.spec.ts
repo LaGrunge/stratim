@@ -136,6 +136,8 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test.describe('a row begins with what the screen is about', () => {
   test('Actions: the move, then the state and the title', async ({ page }) => {
     await open(page, SCREENS[0]);
@@ -638,7 +640,7 @@ test('two repositories with one tag have their names in the rows of Pipelines an
     }
   }
   // told apart by the tag alone: no names
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   await page.goto('/pipelines');
   await page.locator('.prow').first().waitFor();
   await expect(page.locator('.repo-n')).toHaveCount(0);

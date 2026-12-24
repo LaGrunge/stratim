@@ -40,9 +40,9 @@ export function Sheet({
   return (
     <dialog
       ref={ref}
-      role="dialog"
       aria-modal="true"
       {...rest}
+      role={rest.role ?? 'dialog'}
       className={'sheet' + (className ? ' ' + className : '')}
       // by Esc, or by what a phone has for it; the browser does not always ask
       // first (cancel). React tells of a sheet within too, and late of a
@@ -102,9 +102,16 @@ export function Pop({
 }) {
   const cls = 'pop' + (className ? ' ' + className : '');
   return useLayout() === 'phone' ? (
-    <Sheet className={cls} onClose={onClose} role={role} aria-label={name}>
+    <Sheet className={cls} onClose={onClose} role={role === 'menu' ? undefined : role} aria-label={name}>
       <SheetHead title={name} onClose={onClose} />
-      {children}
+      {/* a menu has nothing but its items: the button that closes the sheet is outside of it */}
+      {role === 'menu' ? (
+        <div role="menu" aria-label={name}>
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </Sheet>
   ) : (
     <Card className={cls} role={role} aria-label={role === 'note' ? undefined : name}>

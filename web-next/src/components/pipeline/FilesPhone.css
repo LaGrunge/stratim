@@ -16,24 +16,7 @@
 
 /* The files of a step and of a pipeline in a narrow window. */
 @layer phone {
-  /* the page goes with the files: under its head there is no room for them */
-  .ppl:has(.of) {
-    overflow-y: auto;
-    margin: 0 -16px;
-    padding: 0 16px 24px;
-  }
-  .ppl:has(.of) > * {
-    flex: none;
-  }
-  .ppl:has(.of) .open {
-    grid-template-rows: 320px auto;
-    overflow: visible;
-  }
-  .ppl:has(.of) .open.wide {
-    grid-template-rows: auto;
-  }
-  .ppl .of-page,
-  .ppl .panel .of {
+  .ppl .of-page {
     overflow: visible;
     margin: 0;
     padding: 0;
@@ -45,24 +28,12 @@
     height: 44px;
     margin-right: -8px;
   }
-  .ppl :is(.of-bar, .of-top) :is(.grep, .seg) {
-    height: 44px;
-  }
-  .ppl :is(.of-bar, .of-top) .seg {
-    /* its border is around the 44 px of a button */
-    height: 46px;
-    padding: 0;
-    gap: 0;
-  }
-  .ppl :is(.of-bar, .of-top) .seg button {
-    justify-content: center;
-    border: 2px solid transparent;
-    border-radius: 8px;
-    background-clip: padding-box;
-    white-space: nowrap;
-  }
   .ppl .of :is(.of-d button, .of-fr) {
     min-height: 48px;
+  }
+  .ppl .panel > .of {
+    padding-bottom: calc(16px + var(--sab));
+    overscroll-behavior: contain;
   }
   .ppl .of .of-early {
     min-height: 48px;
