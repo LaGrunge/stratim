@@ -701,7 +701,8 @@ func (c *client) sendLogs(ctx context.Context, spool *logSpool, entries []*proto
 		_, err := c.client.Log(ctx, req)
 		err = internal.limit(classifyRPCErr(ctx, err))
 		notStored, _ := proto.IsLogNotStored(err)
-		tired := spool.answered(time.Now(), err == nil, notStored || status.Code(err) == codes.Internal)
+		failed := status.Code(err) == codes.Internal
+		tired := spool.answered(time.Now(), err == nil, notStored || failed, failed)
 		if err == nil || ctx.Err() != nil || errors.Is(err, backoff.ErrPermanent) {
 			return err
 		}
