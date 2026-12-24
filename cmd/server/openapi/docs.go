@@ -6208,6 +6208,67 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/orgs/{org_id}/settings/overrides": {
+            "get": {
+                "description": "By key the settings of the organization, each with how many active repos there are and those that set it\nthemselves, with what they set and who changed it last. Told are the repos, and of each the settings, that\nthe user may see. A setting that is changed entry by entry is left out. For the members of the organization.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Which repos of an organization set their own",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsOverrides"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/people": {
             "get": {
                 "description": "Who worked on a pull request of the repos given, or of the user's repos (20 at most), as its author,\nwas asked for a review or gave one in the last 90 days, by login, each once; no bots and no teams. Not told is how\nmuch or when. A repo whose pull requests were not all read yet is told in errors: history_reading\nwhile those that ended are. With If-None-Match and the ETag of a list that did not change, 304:\nsince alone does not change it.",
@@ -15544,6 +15605,41 @@ const docTemplate = `{
                 }
             }
         },
+        "SettingOverride": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "description": "CanChange tells whether who asks may change it there.",
+                    "type": "boolean"
+                },
+                "changed": {
+                    "$ref": "#/definitions/SettingChangedBy"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "value": {}
+            }
+        },
+        "SettingOverrides": {
+            "type": "object",
+            "properties": {
+                "own": {
+                    "description": "Own are those of them that set their own, by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingOverride"
+                    }
+                },
+                "repos": {
+                    "description": "Repos are how many active repos of the organization there are of which the user\nsees the setting.",
+                    "type": "integer"
+                }
+            }
+        },
         "SettingSpec": {
             "type": "object",
             "properties": {
@@ -15799,6 +15895,18 @@ const docTemplate = `{
                 "was_from": {
                     "description": "WasFrom and IsFrom are the levels that set it: repo, org or default. Absent of\nwhat is no setting.",
                     "type": "string"
+                }
+            }
+        },
+        "SettingsOverrides": {
+            "type": "object",
+            "properties": {
+                "settings": {
+                    "description": "Settings are by key those the organization may set, but the maps. One the user\nsees of no repo is absent.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SettingOverrides"
+                    }
                 }
             }
         },

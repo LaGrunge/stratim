@@ -283,9 +283,10 @@ type Store interface {
 	// changes of settings, secrets, registries and crons write it, each with itself: of
 	// both there are both or none.
 	SettingsLog(of model.SettingsOf, q model.SettingsLogQuery) ([]*model.SettingsEntry, error)
-	// SettingsLast are the last entries of the settings of a level, one for each and for
-	// each entry of a map, without what was and is.
-	SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error)
+	// SettingsLast are the last entries of the settings of the repos, or of the
+	// organizations: of each one for every setting, and for every entry of a map,
+	// without what was and is.
+	SettingsLast(level model.SettingsLevel, ids ...int64) ([]*model.SettingsEntry, error)
 	// BackfillGet is how far the backfill named is, its zero before it began.
 	BackfillGet(key string) (model.Backfill, error)
 	BackfillSet(key string, progress model.Backfill) error

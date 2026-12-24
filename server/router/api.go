@@ -366,6 +366,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
 			v2.GET("/orgs/:org_id/settings/history", middleware.Gzip, session.MustUser(), api.OrgSettingsHistoryV2(views))
+			v2.GET("/orgs/:org_id/settings/overrides", middleware.Gzip, session.MustUser(), api.OrgSettingsOverridesV2(views))
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))

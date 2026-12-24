@@ -245,7 +245,7 @@ func (v *SettingsView) TellLastChanges(st store.Store, levels []model.LevelSetti
 		if level.ID == 0 {
 			continue
 		}
-		log, err := st.SettingsLast(model.SettingsOf{Level: level.Level, ID: level.ID})
+		log, err := st.SettingsLast(level.Level, level.ID)
 		if err != nil {
 			return err
 		}

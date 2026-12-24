@@ -12,17 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The settings of a repository and of an organization: read and changed here
-// alone. Apart from client.ts: only the pages of the settings need them.
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { get, keys, post, postHeaders, withCsrf } from './client';
-import type { LevelSettings, OrgList, RepoList, SettingsPatch, SettingsSchema } from './types';
+// The settings of a repository and of an organization, as they are read. Apart
+// from client.ts: only the pages of the settings need them.
+import { queryOptions } from '@tanstack/react-query';
+import { apiPath } from '../base';
+import { get, HttpError, keys } from './client';
+import type { SettingsOverrides } from './generated';
+import type { LevelSettings, OrgList, RepoList, SettingsSchema } from './types';
 
 /** Who sets: a repository, or an organization for all of its own. */
 export type SetsAt = 'repo' | 'org';
 
-const path = (at: SetsAt, id: number) => `api/v2/${at}s/${id}/settings`;
-const all = ['settings'] as const;
+export const settingsPath = (at: SetsAt, id: number) => `api/v2/${at}s/${id}/settings`;
+/** The key of all of them. */
+export const allSettings = ['settings'] as const;
 
 /** The most repositories an answer has. */
 export const MOST_REPOS = 200;
@@ -30,8 +33,8 @@ export const MOST_REPOS = 200;
 export const settingsQ = {
   of: (at: SetsAt, id: number) =>
     queryOptions({
-      queryKey: [...all, at, id],
-      queryFn: ({ signal }) => get<LevelSettings>(path(at, id), signal),
+      queryKey: [...allSettings, at, id],
+      queryFn: ({ signal }) => get<LevelSettings>(settingsPath(at, id), signal),
       // the forge is asked for the rights as the settings are read: seldom, when it does not answer
       refetchInterval: ({ state: { data, dataUpdateCount } }) =>
         !data || data.rights_state === 'fresh' ? false : dataUpdateCount < 5 ? 3_000 : 30_000,
@@ -43,6 +46,23 @@ export const settingsQ = {
       queryFn: ({ signal }) => get<SettingsSchema>('api/v2/settings/schema', signal),
       staleTime: Infinity,
       retry: false,
+    }),
+  /** Which repositories of an organization set their own. */
+  overrides: (org: number) =>
+    queryOptions({
+      queryKey: [...allSettings, 'overrides', org],
+      queryFn: ({ signal }) => get<SettingsOverrides>(settingsPath('org', org) + '/overrides', signal),
+    }),
+  /** What the extensions check with that a request is of this server. */
+  publicKey: () =>
+    queryOptions({
+      queryKey: ['public-key'],
+      queryFn: async ({ signal }) => {
+        const res = await fetch(apiPath('api/signature/public-key'), { signal, credentials: 'same-origin' });
+        if (!res.ok) throw new HttpError(res.status, 'http_' + res.status, res.statusText);
+        return res.text();
+      },
+      staleTime: Infinity,
     }),
   orgs: () =>
     queryOptions({
@@ -58,18 +78,3 @@ export const settingsQ = {
       staleTime: 5 * 60_000,
     }),
 };
-
-/** Changes what is given; null: inherited again. */
-export async function changeSettings(qc: QueryClient, at: SetsAt, id: number, patch: SettingsPatch) {
-  const now = await withCsrf(qc, (csrf) =>
-    post<LevelSettings>(path(at, id), { settings: patch }, postHeaders(csrf), undefined, 'PATCH'),
-  );
-  const { queryKey } = settingsQ.of(at, id);
-  // a read that began before would bring back what was
-  await qc.cancelQueries({ queryKey });
-  qc.setQueryData(queryKey, now);
-  // what the repositories inherit, and what their pull requests wait for
-  void qc.invalidateQueries({ queryKey: all, predicate: (q) => q.queryKey[1] !== at });
-  void qc.invalidateQueries({ queryKey: keys.allPulls });
-  void qc.invalidateQueries({ queryKey: keys.allPull });
-}

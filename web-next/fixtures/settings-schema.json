@@ -1,0 +1,677 @@
+{
+  "sections": [
+    {
+      "key": "pull_requests",
+      "title": "Pull requests",
+      "about": "What a pull request waits for before it is merged, and where its tickets are.",
+      "words": ["pr", "merge", "review", "tickets"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ]
+    },
+    {
+      "key": "builds",
+      "title": "Builds",
+      "about": "What starts a pipeline, where its configuration is and when it is ended.",
+      "words": ["pipeline", "timeout", "config", "cancel"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ]
+    },
+    {
+      "key": "access",
+      "title": "Access",
+      "about": "Who sees the pipelines, whose wait for an approval and what containers may do.",
+      "words": ["visibility", "approval", "trusted", "permissions"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        }
+      ]
+    },
+    {
+      "key": "secrets",
+      "title": "Secrets",
+      "about": "Values that steps get by name.",
+      "words": ["password", "token", "key", "variable", "environment"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "push",
+          "change": "push"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "server",
+          "see": "read",
+          "change": "server_admin"
+        }
+      ]
+    },
+    {
+      "key": "registries",
+      "title": "Registries",
+      "about": "Logins that steps pull their images with.",
+      "words": ["docker", "image", "login", "password", "pull"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "push",
+          "change": "push"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "server",
+          "see": "read",
+          "change": "server_admin"
+        }
+      ]
+    },
+    {
+      "key": "crons",
+      "title": "Crons",
+      "about": "Pipelines that start by the clock.",
+      "words": ["schedule", "nightly", "timer", "time zone"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "push",
+          "change": "push"
+        }
+      ]
+    },
+    {
+      "key": "extensions",
+      "title": "Extensions",
+      "about": "Services of your own that are asked when a pipeline starts.",
+      "words": ["http", "service", "webhook", "endpoint"],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ]
+    },
+    {
+      "key": "agents",
+      "title": "Agents",
+      "about": "Machines that run the pipelines.",
+      "words": ["runner", "worker", "machine", "labels", "platform", "capacity"],
+      "levels": [
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "server",
+          "see": "server_admin",
+          "change": "server_admin"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "review_before_merge",
+      "section": "pull_requests",
+      "title": "Review before merge",
+      "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
+      "words": ["approve", "reviewer", "merge", "required"],
+      "type": "one_of",
+      "options": [
+        {
+          "value": "required",
+          "title": "Required",
+          "about": "somebody is asked, and approves"
+        },
+        {
+          "value": "not_required",
+          "title": "Not required",
+          "about": "its author may merge it"
+        }
+      ],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": "required",
+      "token": true,
+      "holds": "at_once"
+    },
+    {
+      "key": "trackers",
+      "section": "pull_requests",
+      "title": "Task links",
+      "about": "A ticket named in the title or the branch of a pull request becomes a link: the address of the tracker by the prefix of its keys.",
+      "words": ["tracker", "jira", "ticket", "issue", "link"],
+      "type": "map",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "token": true,
+      "holds": "at_once"
+    },
+    {
+      "key": "timeout_minutes",
+      "section": "builds",
+      "title": "Timeout",
+      "about": "How many minutes a workflow may run before it is ended. A workflow may set a shorter time itself.",
+      "words": ["limit", "minutes", "time", "hang"],
+      "type": "minutes",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": 60,
+      "max": 480,
+      "token": true,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "config_file",
+      "section": "builds",
+      "title": "Configuration file",
+      "about": "The file, or with a slash at its end the folder, of the workflows. Empty: .woodpecker/, then .woodpecker.yaml and .woodpecker.yml.",
+      "words": ["path", "yaml", "woodpecker", "folder", "config"],
+      "type": "text",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": "",
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "accept.pull_requests",
+      "section": "builds",
+      "title": "Run pull requests",
+      "about": "Whether pull requests start pipelines.",
+      "words": ["pr", "allow", "webhook", "event"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": true,
+      "token": true,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "accept.deployments",
+      "section": "builds",
+      "title": "Allow deployments",
+      "about": "Whether who may push may start a deployment from a pipeline that passed. A deployment gets the secrets of deployments.",
+      "words": ["deploy", "allow", "event", "production"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": true,
+      "holds": "at_once"
+    },
+    {
+      "key": "cancel_previous.events",
+      "section": "builds",
+      "title": "Cancel previous pipelines",
+      "about": "The events whose new pipeline cancels the older ones of the same branch or pull request. A push to the default branch cancels none, unless that is set too.",
+      "words": ["supersede", "abort", "stop", "push", "duplicate"],
+      "type": "some_of",
+      "options": [
+        {
+          "value": "push",
+          "title": "Push"
+        },
+        {
+          "value": "pull_request",
+          "title": "Pull request"
+        },
+        {
+          "value": "pull_request_closed",
+          "title": "Pull request closed"
+        },
+        {
+          "value": "pull_request_metadata",
+          "title": "Pull request edited"
+        },
+        {
+          "value": "tag",
+          "title": "Tag"
+        },
+        {
+          "value": "release",
+          "title": "Release"
+        },
+        {
+          "value": "deployment",
+          "title": "Deployment"
+        },
+        {
+          "value": "cron",
+          "title": "Cron"
+        },
+        {
+          "value": "manual",
+          "title": "Started by hand"
+        }
+      ],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": ["push", "pull_request"],
+      "token": true,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "cancel_previous.default_branch",
+      "section": "builds",
+      "title": "Cancel on the default branch too",
+      "about": "Whether a push to the default branch cancels the older pipelines there: then not each of its commits has a result.",
+      "words": ["main", "master", "supersede", "abort"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "read",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "read",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": true,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "visibility",
+      "section": "access",
+      "title": "Who sees the pipelines",
+      "about": "Who sees the pipelines, their logs and artifacts. When not set, as on the forge.",
+      "words": ["public", "private", "guest", "read", "anonymous"],
+      "type": "one_of",
+      "options": [
+        {
+          "value": "public",
+          "title": "Public",
+          "about": "everybody, even without a login"
+        },
+        {
+          "value": "internal",
+          "title": "Internal",
+          "about": "every user of this server"
+        },
+        {
+          "value": "private",
+          "title": "Private",
+          "about": "who may read the repository on the forge"
+        }
+      ],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "token": false,
+      "holds": "at_once"
+    },
+    {
+      "key": "approval.required_for",
+      "section": "access",
+      "title": "Wait for approval",
+      "about": "Whose pipelines wait until somebody who may push approves them.",
+      "words": ["approve", "gated", "fork", "blocked"],
+      "type": "one_of",
+      "options": [
+        {
+          "value": "none",
+          "title": "No one's",
+          "about": "every pipeline runs at once, also of pull requests of anybody, with what the repository gives its pipelines"
+        },
+        {
+          "value": "forks",
+          "title": "Pull requests from forks"
+        },
+        {
+          "value": "pull_requests",
+          "title": "All pull requests"
+        },
+        {
+          "value": "all_events",
+          "title": "Everything from the forge",
+          "about": "all but crons and what is started by hand"
+        }
+      ],
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": "forks",
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "approval.never_for",
+      "section": "access",
+      "title": "Never wait for approval",
+      "about": "The logins on the forge whose pipelines never wait for an approval.",
+      "words": ["approve", "users", "allowed", "trusted", "bot"],
+      "type": "list",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": [],
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "trusted.network",
+      "section": "access",
+      "title": "Containers may use networks of the host",
+      "about": "Whether a step may join networks of the machine it runs on, and set its DNS.",
+      "words": ["trusted", "network", "dns", "host"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "server_admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "trusted.volumes",
+      "section": "access",
+      "title": "Containers may mount volumes of the host",
+      "about": "Whether a step may mount folders of the machine it runs on.",
+      "words": ["trusted", "volumes", "mount", "docker socket", "cache"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "server_admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "trusted.security",
+      "section": "access",
+      "title": "Containers may run privileged",
+      "about": "Whether a step may run with all rights on the machine it runs on.",
+      "words": ["trusted", "privileged", "security", "root"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "server_admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "git_credentials.images",
+      "section": "access",
+      "title": "Images that get the Git login",
+      "about": "The images of clone steps that get the login the repository is cloned with, beside those of the server.",
+      "words": ["netrc", "clone", "plugin", "trusted"],
+      "type": "list",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        },
+        {
+          "level": "org",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": [],
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.config.url",
+      "section": "extensions",
+      "title": "Configuration service",
+      "about": "The address of a service of yours that gives the configuration of a pipeline.",
+      "words": ["extension", "config", "endpoint", "http"],
+      "type": "text",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": "",
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.config.only",
+      "section": "extensions",
+      "title": "Only the configuration service",
+      "about": "Whether the files of the repository are not read: the service alone gives the configuration.",
+      "words": ["extension", "config", "exclusive"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.config.netrc",
+      "section": "extensions",
+      "title": "Git login for the configuration service",
+      "about": "Whether the service is sent the login the repository is cloned with.",
+      "words": ["extension", "config", "netrc", "credentials"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.registry.url",
+      "section": "extensions",
+      "title": "Registry service",
+      "about": "The address of a service of yours that gives logins of image registries.",
+      "words": ["extension", "registry", "docker", "endpoint", "http"],
+      "type": "text",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": "",
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.registry.netrc",
+      "section": "extensions",
+      "title": "Git login for the registry service",
+      "about": "Whether the service is sent the login the repository is cloned with.",
+      "words": ["extension", "registry", "netrc", "credentials"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.secrets.url",
+      "section": "extensions",
+      "title": "Secret service",
+      "about": "The address of a service of yours that gives secrets.",
+      "words": ["extension", "secrets", "vault", "endpoint", "http"],
+      "type": "text",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": "",
+      "token": false,
+      "holds": "next_pipeline"
+    },
+    {
+      "key": "extensions.secrets.netrc",
+      "section": "extensions",
+      "title": "Git login for the secret service",
+      "about": "Whether the service is sent the login the repository is cloned with.",
+      "words": ["extension", "secrets", "netrc", "credentials"],
+      "type": "bool",
+      "levels": [
+        {
+          "level": "repo",
+          "see": "admin",
+          "change": "admin"
+        }
+      ],
+      "default": false,
+      "token": false,
+      "holds": "next_pipeline"
+    }
+  ]
+}

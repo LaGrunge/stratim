@@ -113,11 +113,11 @@ var (
 	// that cannot be read is private. It is of the repo alone: that method, asked of each
 	// repo of a list, knows no organization.
 	Visibility = visibility(oneOf(SettingSpec{
-		Key: "visibility", Section: sectionAccess, Title: "Who sees the project", Levels: ofRepoAccess, Holds: HoldsAtOnce,
+		Key: "visibility", Section: sectionAccess, Title: "Who sees the pipelines", Levels: ofRepoAccess, Holds: HoldsAtOnce,
 		About: "Who sees the pipelines, their logs and artifacts. When not set, as on the forge.",
 		Words: []string{"public", "private", "guest", "read", "anonymous"},
 		Options: []SettingOption{
-			{Value: string(VisibilityPublic), Title: "Public", About: "everybody, without a login too"},
+			{Value: string(VisibilityPublic), Title: "Public", About: "everybody, even without a login"},
 			{Value: string(VisibilityInternal), Title: "Internal", About: "every user of this server"},
 			{Value: string(VisibilityPrivate), Title: "Private", About: "who may read the repository on the forge"},
 		},
@@ -127,7 +127,7 @@ var (
 		About: "Whose pipelines wait until somebody who may push approves them.",
 		Words: []string{"approve", "gated", "fork", "blocked"},
 		Options: []SettingOption{
-			{Value: string(RequireApprovalNone), Title: "Nobody's", About: "every pipeline runs at once"},
+			{Value: string(RequireApprovalNone), Title: "No one's", About: "every pipeline runs at once, also of pull requests of anybody, with what the repository gives its pipelines"},
 			{Value: string(RequireApprovalForks), Title: "Pull requests from forks"},
 			{Value: string(RequireApprovalPullRequests), Title: "All pull requests"},
 			{Value: string(RequireApprovalAllEvents), Title: "Everything from the forge", About: "all but crons and what is started by hand"},

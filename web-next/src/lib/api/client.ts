@@ -27,6 +27,7 @@ import type {
   ExplainResult,
   ApprovalList,
   HeadList,
+  LevelSettings,
   RepoStateList,
   Output,
   PeopleList,
@@ -50,11 +51,14 @@ export class HttpError extends Error {
   readonly code: string;
   /** of a restart that was to do another plan than the one of now */
   readonly plan?: RestartPlan;
-  constructor(status: number, code: string, message: string, plan?: RestartPlan) {
+  /** of a change of settings somebody else changed meanwhile: those of now */
+  readonly settings?: LevelSettings;
+  constructor(status: number, code: string, message: string, plan?: RestartPlan, settings?: LevelSettings) {
     super(message);
     this.status = status;
     this.code = code;
     this.plan = plan;
+    this.settings = settings;
   }
 }
 
@@ -88,15 +92,16 @@ async function answer<T>(res: Response): Promise<T> {
     let code = 'http_' + res.status;
     let message = res.statusText;
     let plan: RestartPlan | undefined;
+    let settings: LevelSettings | undefined;
     try {
       const body = (await res.json()) as ApiError;
       code = body.error.code;
       message = body.error.message;
-      plan = body.error.plan;
+      ({ plan, settings } = body.error);
     } catch {
       // not an API v2 error body
     }
-    throw new HttpError(res.status, code, message, plan);
+    throw new HttpError(res.status, code, message, plan, settings);
   }
   const body = (await res.json()) as T;
   // of an answer that did not change (304) the browser gives the body it kept:

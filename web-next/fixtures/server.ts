@@ -38,7 +38,7 @@
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
-// POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers= who asks for the settings, and what is set (SettingsMode),
+// POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
 // POST /__fixture/rights?mode= what the user may do: push, pull, asking (told once the summary was read twice) or
@@ -82,9 +82,12 @@ import { failedPipelines, movePlan, planOf, resetPlans } from './restart.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import {
   changeSettings,
+  isServerAdmin,
+  overridesOf,
+  PUBLIC_KEY,
+  settingsName,
   orgList,
   orgOf,
-  ORGS,
   setSettings,
   settingsMode,
   settingsOf,
@@ -940,7 +943,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if ((m = /^\/api\/v2\/(repo|org)s\/(\d+)\/settings$/.exec(path))) {
     const level = m[1] as 'repo' | 'org';
     const id = Number(m[2]);
-    const name = level === 'repo' ? repoOf(m[2]!) : ORGS.find((o) => o.id === id)?.name;
+    const name = settingsName(level, id);
     if (!name) return notFound(req, res);
     if (settingsMode() === 'down')
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
@@ -948,10 +951,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       if (refused(req, res)) return;
       if (settingsMode() === 'refused')
         return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin changes the settings' } });
-      const wrong = changeSettings(level, id, (await body(req)).settings as SettingsPatch);
-      if (wrong) return send(req, res, 400, { error: { code: 'bad_request', message: wrong } });
+      const change: { settings?: SettingsPatch; version?: string; dry_run?: boolean } = await body(req);
+      const wrong = changeSettings(level, id, change);
+      if (wrong) {
+        const { status, ...error } = wrong;
+        const settings = status === 409 ? settingsOf(level, id, name) : undefined;
+        return send(req, res, status, { error: { ...error, settings } });
+      }
     }
     return send(req, res, 200, settingsOf(level, id, name));
+  }
+  if ((m = /^\/api\/v2\/orgs\/(\d+)\/settings\/overrides$/.exec(path)))
+    return send(req, res, 200, overridesOf(Number(m[1])));
+  if (path === '/api/signature/public-key') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(PUBLIC_KEY);
+    return;
   }
   if ((m = /^\/api\/repos\/(\d+)\/cron(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
@@ -1077,7 +1091,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if (path === '/api/v2/whoami') {
-    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: settingsMode() !== 'reader' };
+    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin() };
     return send(req, res, 200, { user, csrf: CSRF });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {

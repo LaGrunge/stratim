@@ -1000,6 +1000,55 @@
         }
       }
     },
+    "/v2/orgs/{org_id}/settings/overrides": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsOverrides"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/people": {
       "get": {
         "produces": [
@@ -7819,6 +7868,38 @@
         }
       }
     },
+    "SettingOverride": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "changed": {
+          "$ref": "#/definitions/SettingChangedBy"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "value": {}
+      }
+    },
+    "SettingOverrides": {
+      "type": "object",
+      "properties": {
+        "own": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingOverride"
+          }
+        },
+        "repos": {
+          "type": "integer"
+        }
+      }
+    },
     "SettingSpec": {
       "type": "object",
       "properties": {
@@ -8029,6 +8110,17 @@
         "was": {},
         "was_from": {
           "type": "string"
+        }
+      }
+    },
+    "SettingsOverrides": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingOverrides"
+          }
         }
       }
     },

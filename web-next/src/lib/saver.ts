@@ -18,7 +18,7 @@
 // the settings are read again, as the change may hold all the same.
 import { HttpError } from './api/client';
 import type { LevelSettings, SettingsPatch } from './api/types';
-import { holds, ownIn } from './model/settings';
+import { holds, madeAnew, ownIn } from './model/settings';
 
 export interface Saving {
   /** asked for and not answered: what the page shows meanwhile */
@@ -29,6 +29,8 @@ export interface Saving {
   undo?: () => void;
   failed?: {
     error: unknown;
+    /** the settings it was about */
+    keys: string[];
     /** no: there was no answer, and the settings were not read since */
     known: boolean;
     /** of several, the ones before it were taken */
@@ -36,14 +38,19 @@ export interface Saving {
     /** none while it is found out what holds */
     again?: () => void;
   };
+  /** of: the setting of a change that is asked about before it is sent */
+  asks?: { of: string; yes: () => void; no: () => void };
 }
 
 export interface SaverOf {
-  send: (patch: SettingsPatch) => Promise<unknown>;
+  /** mine: changes before it that had no answer, and may hold */
+  send: (patch: SettingsPatch, mine: readonly SettingsPatch[]) => Promise<unknown>;
   /** as they are now, from the server */
   read: () => Promise<LevelSettings>;
   /** as the page has them */
   now: () => LevelSettings | undefined;
+  /** The setting it is asked about first; pending: what is on its way. */
+  asks?: (patch: SettingsPatch, pending?: SettingsPatch) => string | undefined;
 }
 
 interface Change {
@@ -60,14 +67,23 @@ interface Series {
   last?: boolean;
   /** there was no answer to one, and the settings were not read since */
   unsure?: boolean;
+  /** those that were taken, or may have been */
+  made?: readonly SettingsPatch[];
+  /** those without an answer */
+  mine?: readonly SettingsPatch[];
 }
 
 /** The server told that it did not take it; of its own trouble it cannot tell. */
 const refused = (e: unknown) => e instanceof HttpError && e.status < 500;
+/** Somebody else set the same meanwhile. */
+const isTheirs = (e: unknown) => e instanceof HttpError && e.status === 409;
 
 export class Saver {
   private state: Saving = {};
   private next?: Change;
+  /** what the last change left as set: an undo is of that alone */
+  private kept?: SettingsPatch;
+  private question?: Saving['asks'];
   private busy = false;
   private readonly heard = new Set<() => void>();
   private readonly of: SaverOf;
@@ -82,17 +98,52 @@ export class Saver {
     return () => void this.heard.delete(on);
   };
   private set(state: Saving) {
-    this.state = state;
+    this.state = this.question ? { ...state, asks: this.question } : state;
     this.heard.forEach((on) => on());
   }
 
   /** Whether it holds in the end; no when it is left to a change that is on its way. */
-  readonly save = (patch: SettingsPatch, said?: string): Promise<boolean> => this.start({ patch, said });
+  readonly save = (patch: SettingsPatch, said?: string): Promise<boolean> => this.ask({ patch, said });
 
   /** What was told of the last change is over. */
   readonly clear = () => {
-    if (!this.busy) this.set({});
+    if (this.busy) return;
+    this.question = undefined;
+    this.set({});
   };
+
+  /** The settings are read anew: what somebody else has changed since is not told as set, nor undone. */
+  readonly check = () => {
+    const { said, undo, failed } = this.state;
+    if (this.busy || !(said || undo) || this.isKept()) return;
+    this.set(failed ? { failed: { ...failed, last: false } } : {});
+  };
+  private isKept(): boolean {
+    const is = this.of.now();
+    return !is || !this.kept || holds(is, this.kept);
+  }
+
+  /** Sends it, or asks about it first. */
+  private ask(change: Change, so?: Series): Promise<boolean> {
+    const { asks: _, ...state } = this.state;
+    this.question = undefined;
+    const of = this.of.asks?.(change.patch, state.pending);
+    if (!of) return this.start(change, so);
+    const answer = (does?: () => void) => () => {
+      this.question = undefined;
+      const { asks: _, ...now } = this.state;
+      this.set(now);
+      does?.();
+    };
+    this.question = { of, yes: answer(() => void this.start(change, so)), no: answer() };
+    this.set(state);
+    return Promise.resolve(false);
+  }
+
+  /** Tries it again, of the settings as they are then; was: those it was made of. */
+  private anew({ patch, said }: Change, was: LevelSettings | undefined, so?: Series) {
+    return () => void this.ask({ patch: madeAnew(patch, was, this.of.now()), said }, so);
+  }
 
   private take(): Change {
     const change = this.next!;
@@ -107,33 +158,55 @@ export class Saver {
     this.set({ pending: change.patch });
     if (this.busy) return false;
     this.busy = true;
-    let { back, last = false, unsure = false } = so;
+    let { back, last = false, unsure = false, made = [], mine = [] } = so;
     for (;;) {
-      const { patch, said } = this.take();
+      const change = this.take();
+      const { patch, said } = change;
       const was = this.of.now();
       const before = was && ownIn(was, patch);
+      const keys = Object.keys(patch);
       let error: unknown;
       let taken = true;
       try {
-        await this.of.send(patch);
+        await this.of.send(patch, mine);
         unsure = false;
+        mine = [];
+        made = [...made, patch];
       } catch (e) {
         error = e;
         taken = false;
+        if (isTheirs(e)) {
+          // theirs is shown: neither this one nor one that waits is sent without another word
+          const { patch: latest, said } = this.next ?? change;
+          this.next = undefined;
+          this.busy = false;
+          this.set({
+            failed: { error, keys, known: true, last: false, again: this.anew({ patch: latest, said }, was) },
+          });
+          return false;
+        }
         const lost = !refused(e);
+        const earlier = made;
+        if (lost) {
+          mine = [...mine, patch];
+          made = [...made, patch];
+        }
         if (lost && said !== undefined) back ??= before;
         unsure ||= lost;
         if (!unsure) {
           // the right to change it is gone, or what is set is another by now
           void this.of.read().catch(() => {});
         } else if (!this.waits()) {
-          this.set({ failed: { error, known: false, last } });
+          this.set({ failed: { error, keys, known: false, last } });
           const is = await this.of.read().catch(() => undefined);
           if (is) {
             unsure = false;
+            mine = [];
             taken = holds(is, patch);
             // one before it, whose answer was lost too, may be what holds
-            last = !!back && !holds(is, back);
+            last = !taken && !!back && !holds(is, back) && earlier.some((m) => holds(is, m));
+            // none of them holds: what was before the next one is what was read
+            if (!taken && !last) [back, made] = [undefined, []];
           }
         }
       }
@@ -143,11 +216,13 @@ export class Saver {
         continue;
       }
       this.busy = false;
-      const undo = back && (() => void this.start({ patch: back! }));
+      const now = this.of.now();
+      this.kept = now && ownIn(now, patch);
+      const undo = back && (() => (this.isKept() ? void this.ask({ patch: back! }) : this.check()));
       if (taken) this.set(said === undefined ? {} : { said, undo });
       else {
-        const again = () => void this.start({ patch, said }, { back, last, unsure });
-        this.set({ undo: last ? undo : undefined, failed: { error, known: !unsure, last, again } });
+        const again = this.anew(change, was, { back, last, unsure, made, mine });
+        this.set({ undo: last ? undo : undefined, failed: { error, keys, known: !unsure, last, again } });
       }
       return taken;
     }

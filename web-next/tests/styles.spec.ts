@@ -31,7 +31,7 @@ const SCREENS: { name: string; at: string; tab?: string; ready: string }[] = [
   { name: 'the map of Flakes', at: '/flakes?view=map&step=1', ready: '.fk .cls button.cl' },
   { name: 'Stats', at: '/stats', ready: '.stats .ans' },
   { name: 'the form that starts a pipeline', at: P + '/run', ready: '.rnp .wfs' },
-  { name: 'the settings of a repository', at: P + '/settings', ready: '.stg .foot' },
+  { name: 'the settings of a repository', at: P + '/settings', ready: '.stg .found' },
   { name: 'all settings', at: '/settings', ready: '.stg .hub .card a' },
   { name: 'the crons', at: P + '/settings/crons', ready: '.crons .cr-r .nm' },
   { name: 'a pull request', at: P + '/pull/3312', ready: '.mx' },
@@ -81,6 +81,8 @@ async function open(page: Page, s: (typeof SCREENS)[number], inApp: boolean) {
   if (s.tab) await page.getByRole('tab', { name: s.tab }).click();
   await page.mouse.move(0, 0);
   await page.locator(s.ready).first().waitFor();
+  // the counts of Actions, Pull requests and Main on the rail are read after the page is painted
+  await expect(page.locator('.rail nav .n')).toHaveCount(3);
   // the plan of a restart comes after the page is painted
   if (await page.locator('.rp-at').count()) await page.getByTestId('plan-line').waitFor();
   const ask = asks.get(page)!;

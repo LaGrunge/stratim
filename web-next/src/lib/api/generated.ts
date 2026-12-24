@@ -1376,6 +1376,19 @@ export interface SettingOption {
   value?: string;
 }
 
+export interface SettingOverride {
+  can_change?: boolean;
+  changed?: SettingChangedBy;
+  repo?: string;
+  repo_id?: number;
+  value?: unknown;
+}
+
+export interface SettingOverrides {
+  own?: SettingOverride[];
+  repos?: number;
+}
+
 export interface SettingSpec {
   about?: string;
   default?: unknown;
@@ -1450,6 +1463,10 @@ export interface SettingsHistoryEntry {
   token?: string;
   was?: unknown;
   was_from?: string;
+}
+
+export interface SettingsOverrides {
+  settings?: Record<string, SettingOverrides>;
 }
 
 export interface SettingsSchema {
@@ -2039,6 +2056,15 @@ export interface Paths {
       header: never;
       body: never;
       response: SettingsHistory;
+    };
+  };
+  '/v2/orgs/{org_id}/settings/overrides': {
+    get: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsOverrides;
     };
   };
   '/v2/people': {

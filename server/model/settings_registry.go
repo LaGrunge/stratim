@@ -152,6 +152,9 @@ func (s *SettingSpec) Changes(level SettingsLevel, right SettingRight) bool {
 	return at != nil && at.Change.Within(right)
 }
 
+// SetAt tells whether it is set at the level at all.
+func (s *SettingSpec) SetAt(level SettingsLevel) bool { return s.at(level) != nil }
+
 // at is by whom it is set at the level, nil when it is not set there.
 func (s *SettingSpec) at(level SettingsLevel) *SettingsAt {
 	for i := range s.Levels {

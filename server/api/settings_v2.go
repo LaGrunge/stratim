@@ -189,6 +189,38 @@ func OrgSettingsHistoryV2(views *view.Service) gin.HandlerFunc {
 	}
 }
 
+// OrgSettingsOverridesV2 tells which repos of an organization set their own.
+//
+//	@Summary		Which repos of an organization set their own
+//	@Description	By key the settings of the organization, each with how many active repos there are and those that set it
+//	@Description	themselves, with what they set and who changed it last. Told are the repos, and of each the settings, that
+//	@Description	the user may see. A setting that is changed entry by entry is left out. For the members of the organization.
+//	@Router			/v2/orgs/{org_id}/settings/overrides [get]
+//	@Produce		json
+//	@Success		200	{object}	view.SettingsOverrides
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Tags			Settings
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			org_id			path	int		true	"the id of the organization"
+func OrgSettingsOverridesV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		org, _ := settingsOrg(c)
+		if org == nil {
+			return
+		}
+		overrides, err := views.SettingsOverrides(v2Access(c), org)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		noStore(c)
+		c.JSON(http.StatusOK, overrides)
+	}
+}
+
 // tellLastChanges tells of each setting who changed it last. The settings are told without
 // that when it cannot be read: they were read, or written, already.
 func tellLastChanges(c *gin.Context, v *view.SettingsView, levels []model.LevelSettings) {

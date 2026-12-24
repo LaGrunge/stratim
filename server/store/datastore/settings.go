@@ -75,7 +75,7 @@ func (s storage) settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.Le
 // without it the version would be one there was before.
 func settingsVersion(sess *xorm.Session, of model.SettingsOf) (string, error) {
 	var last int64
-	_, err := sess.Table("settings_log").Where(settingsJournal(of)).Select("COALESCE(MAX(id), 0)").Get(&last)
+	_, err := sess.Table("settings_log").Where(settingsJournal(of.Level, of.ID)).Select("COALESCE(MAX(id), 0)").Get(&last)
 	return strconv.FormatInt(last, 10), err
 }
 

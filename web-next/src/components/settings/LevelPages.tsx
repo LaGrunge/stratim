@@ -14,16 +14,27 @@
 
 // The settings of a level by its address: with no section, the first page of a
 // phone; a wide one has the first section beside the list of them.
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getRouteApi } from '@tanstack/react-router';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import type { SetsAt } from '../../lib/api/settings';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
 import { SECTIONS } from '../../lib/model/settings';
+import { orgSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { lazyPart } from '../lazyPart';
 import { Unread } from '../Unread';
 import { NotFound } from '../notfound/NotFound';
 import { OldFrame, OrgFrame, RepoFrame } from './Frame';
+import type { FieldsProps } from './Fields';
 import { Pulls } from './Pulls';
+
+const Fields = lazyPart<FieldsProps>(
+  'The settings could not be shown.',
+  () => import('./Fields'),
+  <div className="card wait" aria-busy="true" />,
+);
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
 const orgRoute = getRouteApi('/o/$org/settings/{-$section}');
@@ -31,30 +42,49 @@ const ownRoute = getRouteApi('/settings_/$level');
 
 /** The crons have a page of their own: the first section is the one this page has. */
 const FIRST = SECTIONS.repo[0]!.key;
-const useSection = (asked: string | undefined) => {
+/** go: to the address of the section, in place of the one that names none. */
+const useSection = (asked: string | undefined, go: (section: string) => void) => {
   const phone = useLayout() === 'phone';
-  return asked ?? (phone ? undefined : FIRST);
+  // a window that gets narrow keeps what it shows
+  const [wide, setWide] = useState(!phone);
+  useEffect(() => {
+    if (!phone) setWide(true);
+    else if (asked) setWide(false);
+    else if (wide) go(FIRST);
+  }, [phone, asked, wide]);
+  return asked ?? (phone && !wide ? undefined : FIRST);
 };
+
+const isHere = (at: SetsAt, section: string | undefined) => !section || SECTIONS[at].some((s) => s.key === section);
+
+const Open = ({ at, name, section }: { at: SetsAt; name: string; section?: string }) =>
+  !section || section === FIRST ? (
+    <Pulls at={at} name={name} />
+  ) : (
+    <Fields key={section} at={at} name={name} section={section} />
+  );
 
 export function RepoSettings() {
   const { owner, repo, section: asked } = repoRoute.useParams();
   const full = `${owner}/${repo}`;
-  const section = useSection(asked);
-  if (section && section !== FIRST) return <NotFound />;
+  const navigate = useNavigate();
+  const section = useSection(asked, (to) => void navigate({ ...repoSettingsLink(full, to), replace: true }));
+  if (!isHere('repo', section)) return <NotFound />;
   return (
     <RepoFrame key={full} repo={full} section={section}>
-      <Pulls at="repo" name={full} />
+      <Open at="repo" name={full} section={section} />
     </RepoFrame>
   );
 }
 
 export function OrgSettings() {
   const { org, section: asked } = orgRoute.useParams();
-  const section = useSection(asked);
-  if (section && section !== FIRST) return <NotFound />;
+  const navigate = useNavigate();
+  const section = useSection(asked, (to) => void navigate({ ...orgSettingsLink(org, to), replace: true }));
+  if (!isHere('org', section)) return <NotFound />;
   return (
     <OrgFrame key={org} org={org} section={section}>
-      <Pulls at="org" name={org} />
+      <Open at="org" name={org} section={section} />
     </OrgFrame>
   );
 }

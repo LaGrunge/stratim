@@ -295,7 +295,10 @@ export type RunPreview = Req<Omit<G.RunPreview, 'workflows' | 'params' | 'errors
 
 /** G.Error */
 export interface ApiError {
-  error: Req<Omit<G.ErrorBody, 'plan'>, 'code' | 'message'> & { plan?: RestartPlan };
+  error: Req<Omit<G.ErrorBody, 'plan' | 'settings'>, 'code' | 'message'> & {
+    plan?: RestartPlan;
+    settings?: LevelSettings;
+  };
 }
 
 /** G.Whoami: GET /api/v2/whoami */

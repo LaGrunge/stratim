@@ -35,6 +35,7 @@ import { shortAge } from '../../lib/time';
 import { Began } from '../Began';
 import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
+import { Gear } from '../settings/Gear';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Matrix as MatrixTable } from './Matrix';
@@ -134,6 +135,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
         <span>Pull requests</span>
         <span>/</span>
         <span>#{p.number}</span>
+        <Gear repo={p.repo} />
       </div>
       <div className="head">
         <Glyph kind={kind} size={22} label={latest?.status ?? 'no run'} />

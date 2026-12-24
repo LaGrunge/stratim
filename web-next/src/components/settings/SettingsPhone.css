@@ -35,6 +35,17 @@
       justify-content: flex-start;
     }
   }
+  @media (width < 1000px) {
+    .stg .rad button {
+      padding-block: 12px;
+    }
+    .stg .rad button::before {
+      top: 15px;
+    }
+    .stg :is(.ck, .cks .new .in, .ty .in) {
+      height: 44px;
+    }
+  }
   @media (width < 700px) {
     .stg .head h1 {
       font-size: 22px;
@@ -203,6 +214,85 @@
       flex: 1;
       height: 48px;
       justify-content: center;
+    }
+
+    /* the settings drawn by the registry */
+    .stg .op {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+      padding: 16px 16px 12px;
+    }
+    .stg .op .segs {
+      height: 48px;
+    }
+    .stg .op .segs button {
+      flex: 1;
+      font-size: 15px;
+    }
+    .stg :is(.op, .ovs) .foot {
+      gap: 8px 12px;
+      padding: 0;
+    }
+    .stg :is(.op, .ovs) .foot > .btn.quiet {
+      margin: 0;
+    }
+    .stg .op .foot:is(.chg, .bad) {
+      margin: 0 -8px;
+      padding: 8px;
+    }
+    .stg .op .ovt .lnk {
+      min-height: 44px;
+    }
+    .stg .rad button {
+      padding-block: 13px;
+    }
+    .stg .rad button::before {
+      top: 16px;
+    }
+    .stg .ck {
+      height: 44px;
+      font-size: 15px;
+    }
+    .stg .cks .new {
+      flex-wrap: wrap;
+    }
+    .stg :is(.cks .new, .ty) .in {
+      flex: 1 0 100%;
+      height: 48px;
+    }
+    .stg .ty .min {
+      width: 100%;
+    }
+    .stg .cks .new .btn,
+    .stg .ask .btn {
+      flex: 1;
+      height: 48px;
+      justify-content: center;
+    }
+    .stg .sv {
+      bottom: -24px;
+    }
+    .stg .foot.sv {
+      flex-wrap: nowrap;
+      padding: 10px 12px 10px 16px;
+    }
+    .stg .foot.sv > span {
+      flex: 1;
+    }
+    .stg .foot.sv .btn {
+      height: 48px;
+    }
+    .stg .ovs li > div {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 10px 16px;
+      font-size: 14px;
+    }
+    .stg .ovs li + li {
+      border-top: 1px solid var(--line);
+    }
+    .stg .key pre {
+      margin: 0 16px 16px;
+      font-size: 12.5px;
     }
 
     .stg .hub {

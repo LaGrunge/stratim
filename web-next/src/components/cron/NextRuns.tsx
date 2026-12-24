@@ -15,16 +15,17 @@
 // The next runs of a cron, by its clocks and by the reader's, the nights the
 // clocks change, and what else starts then.
 import { Fragment } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { CronPreview, CronView } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
 import { zoneName } from '../../lib/model/crons';
 import { byNight, near, nextRuns, sameClock } from '../../lib/model/cronForm';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 
 /** Crons that start at the same time, by their names: more are counted. */
 const NAMED = 3;
 
 export function NextRuns({
-  repoId,
+  repo,
   p,
   zone,
   own,
@@ -35,7 +36,8 @@ export function NextRuns({
   starts,
   old,
 }: {
-  repoId: number;
+  /** its full name */
+  repo: string;
   p: CronPreview | undefined;
   zone: string;
   own: string;
@@ -106,9 +108,9 @@ export function NextRuns({
           {starts && !off && (
             <p className="nt" data-testid="cron-last">
               If its last run still goes on, {p.cancels_last ? 'that one is canceled' : 'this one starts beside it'}.{' '}
-              <a className="lnk" href={`${APP_BASE}legacy/repos/${repoId}/settings`}>
+              <Link className="lnk" {...repoSettingsLink(repo, 'builds', 'cancel_previous.events')}>
                 Change that
-              </a>
+              </Link>
             </p>
           )}
         </div>

@@ -14,12 +14,13 @@
 
 // The section Task links: the trackers by the prefix of their tickets. What is
 // a press holds at once and can be undone; what is typed waits for its button.
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { q } from '../../lib/api/client';
 import type { SetsAt } from '../../lib/api/settings';
 import type { LevelSettings, PullView, Tracker } from '../../lib/api/types';
 import { useLayout } from '../../lib/layout';
+import { SECTIONS } from '../../lib/model/settings';
 import {
   addressFault,
   addressParts,
@@ -31,12 +32,11 @@ import {
   TRACKERS_KEY,
   type TrackerRow,
 } from '../../lib/model/trackers';
-import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 import { Sheet, SheetHead } from '../Sheet';
 import { SectionHead } from './Frame';
 import { From } from './From';
-import { Foot, told, useSaving, type Saves } from './saving';
+import { Foot, told, useSaving, whyOf, type Saves } from './saving';
 
 const Address = ({ url }: { url: string }) => (
   <>{addressParts(url).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</>
@@ -61,7 +61,9 @@ export function TaskLinks({ at, s }: { at: SetsAt; s: LevelSettings }) {
   useEffect(() => void (opened.current = open), [open]);
   /** the form the last change is of; none: of a button */
   const [sent, setSent] = useState<Open>();
-  const saves = useSaving(at, s.id, '.foot button');
+  /** what is typed in it: it is drawn elsewhere as the window gets narrow or wide */
+  const typed = useRef<TypedOf>(undefined);
+  const saves = useSaving(at, s.id, ['.foot button'], { section: SECTIONS[at][0]!.key, title: 'Task links' });
   const { pending, failed } = saves.saving;
   // one at a time: each is of another tracker. Also while it is found out what became of one
   const busy = !!pending || (!!failed && !failed.again);
@@ -90,6 +92,7 @@ export function TaskLinks({ at, s }: { at: SetsAt; s: LevelSettings }) {
   const show = (what: Open) => () => {
     if (still) return;
     saves.clear();
+    typed.current = undefined;
     setOpen(what);
   };
   /** the buttons of the row it was opened by */
@@ -114,6 +117,7 @@ export function TaskLinks({ at, s }: { at: SetsAt; s: LevelSettings }) {
       key={open.row?.prefix ?? open.prefix ?? ''}
       at={at}
       open={open}
+      kept={typed}
       rows={rows}
       pulls={pulls}
       heading={!phone}
@@ -267,9 +271,19 @@ const titleOf = ({ row }: Open) =>
       ? `The tracker of ${row.prefix}`
       : `Another tracker for ${row.prefix} here`;
 
+/** The form as it is typed. */
+interface TypedOf {
+  address: string;
+  /** as typed; none: of the address */
+  own?: string;
+  /** pressed once: what is wrong is told from then on */
+  asked: boolean;
+}
+
 function Form({
   at,
   open,
+  kept,
   rows,
   pulls,
   heading,
@@ -280,6 +294,7 @@ function Form({
 }: {
   at: SetsAt;
   open: Open;
+  kept: RefObject<TypedOf | undefined>;
   rows: readonly TrackerRow[];
   pulls: readonly PullView[];
   heading: boolean;
@@ -289,11 +304,12 @@ function Form({
   onClose: () => void;
 }) {
   const id = useId();
-  const [address, setAddress] = useState(open.row?.value.url ?? '');
-  /** as typed; none: of the address */
-  const [own, setOwn] = useState(open.row?.prefix ?? open.prefix);
-  /** pressed once: what is wrong is told from then on */
-  const [asked, setAsked] = useState(false);
+  const [is, setIs] = useState<TypedOf>(
+    () => kept.current ?? { address: open.row?.value.url ?? '', own: open.row?.prefix ?? open.prefix, asked: false },
+  );
+  const { address, own, asked } = is;
+  const type = (to: Partial<TypedOf>) => setIs((was) => ({ ...was, ...to }));
+  useEffect(() => void (kept.current = is), [kept, is]);
   const url = useRef<HTMLInputElement>(null);
   const px = useRef<HTMLInputElement>(null);
   useEffect(() => url.current?.focus(), []);
@@ -318,15 +334,21 @@ function Form({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    setAsked(true);
+    type({ asked: true });
     if (wrong) return url.current?.focus();
     if (!ok || taken) return px.current?.focus();
     onSave(prefix, typed.url);
   };
+  // of a sheet Escape is its own
+  const leave = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !heading) return;
+    e.preventDefault();
+    onClose();
+  };
   const badUrl = asked && wrong;
   const badPrefix = asked && !wrong && (!ok || taken);
   return (
-    <form className="fm" ref={form} noValidate onSubmit={submit} aria-label={titleOf(open)}>
+    <form className="fm" ref={form} noValidate onSubmit={submit} onKeyDown={leave} aria-label={titleOf(open)}>
       {heading && <h3>{titleOf(open)}</h3>}
       <div className="fs">
         <div>
@@ -343,7 +365,7 @@ function Form({
             placeholder="https://"
             aria-invalid={!!badUrl}
             aria-describedby={id + 'uh'}
-            onChange={(e) => setAddress(e.target.value)}
+            onChange={(e) => type({ address: e.target.value })}
           />
           <p id={id + 'uh'} className={badUrl ? 'er' : 'hp'}>
             {badUrl ? (
@@ -383,7 +405,7 @@ function Form({
               aria-invalid={badPrefix}
               aria-describedby={id + 'ph'}
               // emptied, it is of the address again
-              onChange={(e) => setOwn(e.target.value.toUpperCase().trim() || undefined)}
+              onChange={(e) => type({ own: e.target.value.toUpperCase().trim() || undefined })}
             />
             <p id={id + 'ph'} className="er">
               {badPrefix && (taken ? `${prefix} is set here already.` : '2 to 10 letters and digits, a letter first.')}
@@ -408,7 +430,7 @@ function Form({
         <p className="er" role="alert">
           <Icon name="x" size={14} />
           <span>
-            <b>{told(failed)}</b> {reasonOf(failed.error)}
+            <b>{told(failed)}</b> {whyOf(failed)}
           </span>
         </p>
       )}

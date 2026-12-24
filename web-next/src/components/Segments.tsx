@@ -13,23 +13,24 @@
 // limitations under the License.
 
 import type { KeyboardEvent } from 'react';
-import { withModifier } from '../lib/focus';
+import { overRadios, STEP, withModifier } from '../lib/focus';
 import { Icon, type IconName } from './glyphs';
 import './Segments.css';
 
-const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-
-/** One of a few, side by side: a group of radio buttons, the arrows choose. */
+/** One of a few, side by side: a group of radio buttons, the arrows choose. saved: a choice
+ * is saved at once, so they only move the focus there. */
 export function Segments<T extends string>({
   label,
   value,
   options,
   onChange,
+  saved,
 }: {
   label: string;
   value: T;
   options: readonly (readonly [T, string, IconName?])[];
   onChange: (v: T) => void;
+  saved?: boolean;
 }) {
   const key = (e: KeyboardEvent<HTMLElement>) => {
     const step = STEP[e.key];
@@ -43,7 +44,7 @@ export function Segments<T extends string>({
   // the first is reached by the keyboard while none is chosen
   const none = !options.some(([v]) => v === value);
   return (
-    <div className="segs" role="radiogroup" aria-label={label} onKeyDown={key}>
+    <div className="segs" role="radiogroup" aria-label={label} onKeyDown={saved ? overRadios : key}>
       {options.map(([v, text, icon], i) => (
         <button
           key={v}

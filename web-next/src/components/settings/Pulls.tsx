@@ -16,13 +16,13 @@
 // once and undone; under it, the task links.
 import type { SetsAt } from '../../lib/api/settings';
 import type { LevelSettings, SettingValue } from '../../lib/api/types';
-import { REVIEW, REVIEW_KEY, reviewOf, reviewSays, reviewWord } from '../../lib/model/settings';
-import { Icon } from '../glyphs';
+import { REVIEW, REVIEW_KEY, reviewOf, reviewSays, reviewWord, SECTIONS } from '../../lib/model/settings';
 import { Segments } from '../Segments';
 import { Unread } from '../Unread';
 import { SectionHead } from './Frame';
 import { From } from './From';
 import { UNREAD, useLevel } from './level';
+import { ReadOnly } from './ReadOnly';
 import { Foot, useSaving } from './saving';
 import { TaskLinks } from './TaskLinks';
 
@@ -38,14 +38,7 @@ export function Pulls({ at, name }: { at: SetsAt; name: string }) {
             : 'What holds for the repositories that set nothing themselves.'}
           {s?.can_change && ' A pick holds at once.'}
         </SectionHead>
-        {s && !s.can_change && (
-          <p className="ro">
-            <Icon name="how" size={14} />
-            {s.rights_state === 'fresh'
-              ? `You can read these. Only admins of the ${at === 'repo' ? 'repository' : 'organization'} change them.`
-              : 'Your rights here are not known yet: until the forge tells them, you can only read these.'}
-          </p>
-        )}
+        {s && <ReadOnly at={at} s={s} />}
         {s ? (
           is && <Review key={s.id} at={at} s={s} is={is} />
         ) : error ? (
@@ -65,7 +58,10 @@ const HOLDS = {
 };
 
 function Review({ at, s, is }: { at: SetsAt; s: LevelSettings; is: SettingValue<string> }) {
-  const saves = useSaving(at, s.id, '[role=radio][tabindex="0"]');
+  const saves = useSaving(at, s.id, ['[role=radio][tabindex="0"]'], {
+    section: SECTIONS[at][0]!.key,
+    title: 'Review before merge',
+  });
   const { pending } = saves.saving;
   const set = (to: string | null) => void saves.save({ [REVIEW_KEY]: to }, HOLDS[at]);
   const inheritedValue = is.inherited ?? '';
@@ -86,6 +82,7 @@ function Review({ at, s, is }: { at: SetsAt; s: LevelSettings; is: SettingValue<
             onChange={(v) => {
               if (v !== value) set(v);
             }}
+            saved
           />
         ) : (
           <span className="val">{reviewWord(value)}</span>
