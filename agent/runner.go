@@ -33,6 +33,7 @@ import (
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	pipeline_runtime "go.woodpecker-ci.org/woodpecker/v3/pipeline/runtime"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
 )
@@ -125,7 +126,7 @@ func (r *Runner) Take(ctx context.Context, single bool, pause time.Duration) err
 		log.Debug().Msg("polling new workflow")
 		ran, err := r.Run(ctx)
 		switch {
-		case errors.Is(err, agent_rpc.ErrConnectionLost):
+		case errors.Is(err, agent_rpc.ErrConnectionLost), proto.IsAgentVersion(err):
 			return err
 		case err != nil && single:
 			log.Error().Err(err).Msg("runner done with error")

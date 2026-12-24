@@ -290,6 +290,9 @@ type (
 		Capabilities []string `json:"capabilities"`
 		// Lacks tells of capabilities it does not have why.
 		Lacks map[string]string `json:"lacks,omitempty"`
+		// Outdated tells that it speaks another version of the protocol than the
+		// server, which refuses it.
+		Outdated bool `json:"outdated"`
 	}
 
 	// Task is the JSON data for a task.

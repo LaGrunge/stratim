@@ -9957,6 +9957,10 @@ const docTemplate = `{
                     "description": "OrgID is counted as unset if set to -1, this is done to ensure a new(Agent) still enforce the OrgID check by default",
                     "type": "integer"
                 },
+                "outdated": {
+                    "description": "Outdated tells that this is not the one of the server, which refuses it.",
+                    "type": "boolean"
+                },
                 "owner_id": {
                     "type": "integer"
                 },

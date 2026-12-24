@@ -93,13 +93,14 @@ func TestGrpcDialConfigUsesRegisteredKeepaliveFlags(t *testing.T) {
 	app := GenApp(nil)
 	var dialConfig agent_rpc.DialConfig
 	app.Action = func(_ context.Context, c *cli.Command) error {
-		dialConfig = grpcDialConfig(c, AgentConfig{}, false)
+		dialConfig = grpcDialConfig(c, AgentConfig{}, "machine", false)
 		return nil
 	}
 	assert.NoError(t, app.Run(t.Context(), []string{"woodpecker-agent"}))
 
 	assert.Equal(t, 10*time.Minute, dialConfig.KeepaliveTime)
 	assert.Equal(t, 30*time.Second, dialConfig.KeepaliveTimeout)
+	assert.Equal(t, "machine", dialConfig.Hostname)
 }
 
 func TestAgentSecretNotInEnvironment(t *testing.T) {

@@ -15,6 +15,9 @@
 package rpc
 
 const (
+	// HostnameHeader is the metadata of an agent's calls that has the name of its
+	// machine.
+	HostnameHeader = "hostname"
 	// CapabilitiesHeader is the metadata of an agent's calls that has a value
 	// for each thing it does which not every agent of the protocol's version
 	// does.

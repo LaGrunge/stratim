@@ -184,8 +184,9 @@ func (a *Autoscaler) drainAgents(_ context.Context, bucket agentBucket, amount i
 // be schedulable, have contacted the server at least once, and — depending on
 // the billing model — be idle past the timeout or inside its teardown window.
 func (a *Autoscaler) agentReadyForDrain(agent *woodpecker.Agent) bool {
-	// never contacted the server, or already draining => not ready
-	if agent.NoSchedule || agent.LastContact == 0 {
+	// never contacted the server, already draining, or for removeOutdatedAgents
+	// => not ready
+	if agent.NoSchedule || agent.Outdated || agent.LastContact == 0 {
 		return false
 	}
 	if a.config.BillingModel == types.BillingHourlyRoundUp {
@@ -241,7 +242,7 @@ func (a *Autoscaler) isAgentIdle(agent *woodpecker.Agent) (bool, error) {
 	}
 
 	// it does not wait for work any more
-	if a.silent(agent) {
+	if agent.Outdated || a.silent(agent) {
 		return true, nil
 	}
 
@@ -294,7 +295,8 @@ func (a *Autoscaler) removeDrainedAgents(ctx context.Context) error {
 	}
 
 	for _, agent := range a.agents {
-		if !agent.NoSchedule {
+		// removeOutdatedAgents does that for one refused
+		if !agent.NoSchedule || agent.Outdated {
 			continue
 		}
 

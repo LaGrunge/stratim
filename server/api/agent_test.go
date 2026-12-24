@@ -128,7 +128,7 @@ func TestPatchAgent(t *testing.T) {
 	t.Run("should update agent", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.On("AgentFind", int64(1)).Return(fakeAgent, nil)
-		mockStore.On("AgentUpdate", mock.AnythingOfType("*model.Agent")).Return(nil)
+		mockStore.On("AgentSet", mock.AnythingOfType("*model.Agent")).Return(nil)
 
 		mockManager := manager_mocks.NewMockManager(t)
 		server.Config.Services.Manager = mockManager
@@ -144,7 +144,7 @@ func TestPatchAgent(t *testing.T) {
 		c.Writer.WriteHeaderNow()
 
 		mockStore.AssertCalled(t, "AgentFind", int64(1))
-		mockStore.AssertCalled(t, "AgentUpdate", mock.AnythingOfType("*model.Agent"))
+		mockStore.AssertCalled(t, "AgentSet", mock.AnythingOfType("*model.Agent"))
 		assert.Equal(t, http.StatusOK, w.Code)
 
 		var response model.Agent
@@ -158,7 +158,7 @@ func TestPatchAgent(t *testing.T) {
 
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
-		mockStore.On("AgentUpdate", mock.AnythingOfType("*model.Agent")).Return(nil)
+		mockStore.On("AgentSet", mock.AnythingOfType("*model.Agent")).Return(nil)
 
 		mockQueue := queue_mocks.NewMockQueue(t)
 		mockQueue.On("KickAgentWorkers", int64(1)).Return()
@@ -183,7 +183,7 @@ func TestPatchAgent(t *testing.T) {
 
 		mockStore := store_mocks.NewMockStore(t)
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
-		mockStore.On("AgentUpdate", mock.AnythingOfType("*model.Agent")).Return(nil)
+		mockStore.On("AgentSet", mock.AnythingOfType("*model.Agent")).Return(nil)
 
 		// an unexpected call on the mock fails the test
 		mockQueue := queue_mocks.NewMockQueue(t)
@@ -333,8 +333,8 @@ func TestAgentKickedOnceStored(t *testing.T) {
 		call string
 		body string
 	}{
-		"patch":      {do: PatchAgent, call: "AgentUpdate", body: `{"name":"agent","no_schedule":true}`},
-		"patch org":  {do: PatchOrgAgent, call: "AgentUpdate", body: `{"name":"agent","no_schedule":true}`},
+		"patch":      {do: PatchAgent, call: "AgentSet", body: `{"name":"agent","no_schedule":true}`},
+		"patch org":  {do: PatchOrgAgent, call: "AgentSet", body: `{"name":"agent","no_schedule":true}`},
 		"delete":     {do: DeleteAgent, call: "AgentDelete"},
 		"delete org": {do: DeleteOrgAgent, call: "AgentDelete"},
 	} {

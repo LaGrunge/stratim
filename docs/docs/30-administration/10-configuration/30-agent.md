@@ -32,6 +32,8 @@ When the agent starts it connects to the server using the token from `WOODPECKER
 
 Also see [security boundaries](../../20-usage/17-security-boundaries.md#agents-and-backends).
 
+The server and its agents have to be of the same release, or at least speak the same version of the protocol between them. The server refuses every call of an agent that speaks another one, and tells so in its log once an hour for each. Such an agent ends with a message that names both versions: update it. If its container is set to restart, it is refused again at each start.
+
 There are two types of tokens to connect an agent to the server:
 
 ### Using system token

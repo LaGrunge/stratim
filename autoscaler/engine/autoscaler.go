@@ -161,6 +161,10 @@ func (a *Autoscaler) Reconcile(ctx context.Context) error {
 	// of stock) must neither starve the other buckets nor skip the cleanup
 	// below, so its error is only reported once the cycle is through.
 	var scaleErr error
+	// before the plan: they hold slots of MaxAgents
+	if err := a.removeOutdatedAgents(ctx); err != nil {
+		scaleErr = fmt.Errorf("removing outdated agents failed: %w", err)
+	}
 	for _, d := range a.planScaling(queueInfo.Pending, queueInfo.Running) {
 		var err error
 		switch {

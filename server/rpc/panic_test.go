@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func TestPanicOfAHandler(t *testing.T) {
 	defer conn.Close()
 	token, err := NewJWTManager(jwtSecret).Generate(1)
 	require.NoError(t, err)
-	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token)
+	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token, proto.VersionHeader, strconv.Itoa(int(proto.Version)))
 	client, files := proto.NewWoodpeckerClient(conn), proto.NewStratimOutputsClient(conn)
 
 	for name, call := range map[string]func() error{
@@ -83,7 +84,7 @@ func TestPanicOfAHandler(t *testing.T) {
 			return err
 		},
 		"Auth": func() error {
-			_, err := proto.NewWoodpeckerAuthClient(conn).Auth(t.Context(), &proto.AuthRequest{AgentToken: "token", AgentId: -1})
+			_, err := proto.NewWoodpeckerAuthClient(conn).Auth(metadata.AppendToOutgoingContext(t.Context(), proto.VersionHeader, strconv.Itoa(int(proto.Version))), &proto.AuthRequest{AgentToken: "token", AgentId: -1})
 			return err
 		},
 		"Put": func() error {
@@ -147,7 +148,7 @@ func TestPanicOfTheAuthorizer(t *testing.T) {
 	defer conn.Close()
 	token, err := NewJWTManager("secret").Generate(1)
 	require.NoError(t, err)
-	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token)
+	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token, proto.VersionHeader, strconv.Itoa(int(proto.Version)))
 
 	_, err = proto.NewWoodpeckerClient(conn).Done(agent, new(proto.DoneRequest))
 	assert.Equal(t, codes.Internal, status.Code(err), "%v", err)

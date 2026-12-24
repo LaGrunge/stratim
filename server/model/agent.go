@@ -22,6 +22,7 @@ import (
 	"github.com/tink-crypto/tink-go/v2/subtle/random"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 )
 
 type Agent struct {
@@ -44,6 +45,10 @@ type Agent struct {
 	Capabilities []string `json:"capabilities" xorm:"JSON 'capabilities'"`
 	// Lacks tells of capabilities it does not have why.
 	Lacks map[string]string `json:"lacks,omitempty" xorm:"JSON 'lacks'"`
+	// ProtoVersion is the version of the protocol it spoke as it registered.
+	ProtoVersion int32 `json:"-" xorm:"'proto_version'"`
+	// Outdated tells that this is not the one of the server, which refuses it.
+	Outdated bool `json:"outdated" xorm:"-"`
 	// OrgID is counted as unset if set to -1, this is done to ensure a new(Agent) still enforce the OrgID check by default
 	OrgID int64 `json:"org_id" xorm:"INDEX 'org_id'"`
 	// Server side enforced agent filters
@@ -57,6 +62,11 @@ const (
 // TableName return database table name for xorm.
 func (Agent) TableName() string {
 	return "agents"
+}
+
+// AfterLoad has xorm tell what follows from the columns.
+func (a *Agent) AfterLoad() {
+	a.Outdated = a.LastContact != 0 && a.ProtoVersion != proto.Version
 }
 
 func (a *Agent) IsSystemAgent() bool {

@@ -30,6 +30,9 @@
 //
 // Auth endpoint (/proto.WoodpeckerAuth/Auth) bypasses validation to allow initial authentication.
 //
+// Every call, that one too, is refused unless its metadata has the version of the
+// protocol the server speaks, see proto.AgentVersionStatus.
+//
 // # Usage
 //
 //	// Server setup
@@ -42,20 +45,25 @@
 //
 //	// Client usage
 //	resp, _ := authClient.Auth(ctx, &proto.AuthRequest{AgentToken: "secret", AgentId: -1})
-//	ctx = metadata.AppendToOutgoingContext(ctx, "token", resp.AccessToken)
+//	ctx = metadata.AppendToOutgoingContext(ctx, "token", resp.AccessToken, proto.VersionHeader, version)
 //	workflow, _ := woodpeckerClient.Next(ctx, &proto.NextRequest{...})
 package rpc
 
 import (
 	"context"
+	"net"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 )
 
@@ -89,6 +97,7 @@ func newStreamContextWrapper(inner grpc.ServerStream) StreamContextWrapper {
 // Authorizer validates JWT tokens and enriches context with agent information.
 type Authorizer struct {
 	jwtManager *JWTManager
+	refused    refusals
 }
 
 // NewAuthorizer creates a new JWT authorizer.
@@ -120,14 +129,16 @@ func (a *Authorizer) UnaryInterceptor(ctx context.Context, req any, info *grpc.U
 }
 
 // authorize validates JWT and injects verified agent_id into the context.
-// Bypasses validation for /proto.WoodpeckerAuth/Auth endpoint.
+// Bypasses the validation, not the check of the version, for the
+// /proto.WoodpeckerAuth/Auth endpoint.
 func (a *Authorizer) authorize(ctx context.Context, fullMethod string) (context.Context, error) {
+	md, ok := metadata.FromIncomingContext(ctx)
+
 	// bypass auth for token endpoint
-	if fullMethod == "/proto.WoodpeckerAuth/Auth" {
-		return ctx, nil
+	if fullMethod == proto.WoodpeckerAuth_Auth_FullMethodName {
+		return ctx, a.checkVersion(ctx, md, 0)
 	}
 
-	md, ok := metadata.FromIncomingContext(ctx)
 	if !ok {
 		return ctx, status.Errorf(codes.Unauthenticated, "metadata is not provided")
 	}
@@ -143,7 +154,7 @@ func (a *Authorizer) authorize(ctx context.Context, fullMethod string) (context.
 		return ctx, status.Errorf(codes.Unauthenticated, "access token is invalid: %v", err)
 	}
 
-	if err := checkClientProtoVersion(md, claims.AgentID); err != nil {
+	if err := a.checkVersion(ctx, md, claims.AgentID); err != nil {
 		return ctx, err
 	}
 
@@ -153,31 +164,78 @@ func (a *Authorizer) authorize(ctx context.Context, fullMethod string) (context.
 	return ctx, nil
 }
 
-// checkClientProtoVersion rejects calls from agents whose reported proto
-// version differs from the servers.
-func checkClientProtoVersion(md metadata.MD, agentID int64) error {
-	values := md.Get("proto-version")
-	// For backward compatibility allow agents that do not report their version
-	if len(values) == 0 {
-		log.Debug().Int64("agentID", agentID).Msg("agent did not report its gRPC proto version")
+// checkVersion refuses the call of an agent that does not tell the version of the
+// protocol the server speaks. The agentID is 0 while it is not known.
+func (a *Authorizer) checkVersion(ctx context.Context, md metadata.MD, agentID int64) error {
+	spoken := cut(first(md, proto.VersionHeader), maxVersion)
+	if spoken == strconv.Itoa(int(proto.Version)) {
 		return nil
 	}
-
-	clientVersion, err := strconv.ParseInt(values[0], 10, 32)
-	if err != nil {
-		return status.Errorf(codes.InvalidArgument, "invalid gRPC proto version %q", values[0])
+	hostname, address := cut(first(md, rpc.HostnameHeader), maxHostname), ""
+	if from, ok := peer.FromContext(ctx); ok {
+		address = from.Addr.String()
+		if host, _, err := net.SplitHostPort(address); err == nil {
+			address = host
+		}
 	}
-
-	if int32(clientVersion) != proto.Version {
+	if a.refused.toTell(refusedAgent{agentID, address, hostname}, time.Now()) {
 		log.Error().
-			Int64("agentID", agentID).
-			Int64("agentProtoVersion", clientVersion).
-			Int32("serverProtoVersion", proto.Version).
-			Msg("rejecting agent with incompatible gRPC proto version")
-		return status.Errorf(codes.FailedPrecondition,
-			"agent gRPC proto version %d is incompatible with server proto version %d",
-			clientVersion, proto.Version)
+			Int64("agent_id", agentID).
+			Str("hostname", hostname).
+			Str("address", address).
+			Str("agent_version", spoken).
+			Int32("server_version", proto.Version).
+			Msg("an agent that speaks another version of the protocol is refused: it gets no work until it is of the server's release")
 	}
+	return proto.AgentVersionStatus(spoken)
+}
 
-	return nil
+func first(md metadata.MD, key string) string {
+	if values := md.Get(key); len(values) > 0 {
+		return values[0]
+	}
+	return ""
+}
+
+// cut gives at most the first most bytes of what an agent told; metadata is ASCII.
+func cut(text string, most int) string {
+	return text[:min(len(text), most)]
+}
+
+const (
+	// Of the version and the name an agent refused tells no more is noted.
+	maxVersion, maxHostname = 20, 64
+	// The log is told again of an agent refused after refusedAgain.
+	refusedAgain = time.Hour
+	// At most maxRefused of the agents refused are kept in mind.
+	maxRefused = 1000
+)
+
+// refusedAgent is an agent refused: its ID, 0 if it is not known yet, its address and
+// the name of its machine: many may come from one address.
+type refusedAgent struct {
+	id      int64
+	address string
+	host    string
+}
+
+// refusals notes of which agents refused the log told: each of them calls again and
+// again until it ends, and each time its container starts it anew.
+type refusals struct {
+	mu   sync.Mutex
+	told map[refusedAgent]time.Time
+}
+
+// toTell tells whether the log is to tell of the agent now.
+func (r *refusals) toTell(agent refusedAgent, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if at, ok := r.told[agent]; ok && now.Sub(at) < refusedAgain {
+		return false
+	}
+	if r.told == nil || len(r.told) >= maxRefused {
+		r.told = make(map[refusedAgent]time.Time)
+	}
+	r.told[agent] = now
+	return true
 }

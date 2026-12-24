@@ -140,7 +140,7 @@ func (env *outputsEnv) addWorkflow(repoID int64, uuid string) (*model.Workflow, 
 func (env *outputsEnv) as(agent *model.Agent, capabilities ...string) context.Context {
 	token, err := NewJWTManager("secret").Generate(agent.ID)
 	require.NoError(env.t, err)
-	ctx := metadata.AppendToOutgoingContext(env.t.Context(), "token", token)
+	ctx := metadata.AppendToOutgoingContext(env.t.Context(), "token", token, proto.VersionHeader, strconv.Itoa(int(proto.Version)))
 	for _, c := range capabilities {
 		ctx = metadata.AppendToOutgoingContext(ctx, rpc.CapabilitiesHeader, c)
 	}

@@ -339,8 +339,12 @@ type Store interface {
 	AgentFindByToken(string) (*model.Agent, error)
 	AgentList(p *model.ListOptionsWithAll) ([]*model.Agent, error)
 	AgentUpdate(*model.Agent) error
-	// AgentSeen writes when the agent was last there and last at work, and nothing else
-	// of it: what it is able to may change meanwhile.
+	// AgentSet writes what people set of the agent, its name, filters and whether it
+	// gets work, and nothing it tells itself.
+	AgentSet(*model.Agent) error
+	// AgentSeen writes when the agent was last there and last at work, with the version
+	// of the protocol it speaks, and nothing else of it: what it is able to may change
+	// meanwhile.
 	AgentSeen(*model.Agent) error
 	// AgentsOf are the agents of the organization and of the server, with what
 	// tells which workflows they may get, and whether they are at work.

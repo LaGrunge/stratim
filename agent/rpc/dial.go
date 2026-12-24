@@ -49,9 +49,11 @@ const reconnectMaxDelay = 5 * time.Second
 // DialConfig bundles everything Dial needs. Callers build this from a
 // *cli.Command (production) or with literals (tests).
 type DialConfig struct {
-	ServerAddr       string
-	AgentToken       string
-	AgentID          int64
+	ServerAddr string
+	AgentToken string
+	AgentID    int64
+	// Hostname is the name of its machine every call of the agent tells.
+	Hostname         string
 	Secure           bool
 	SkipTLSVerify    bool
 	KeepaliveTime    time.Duration
@@ -79,6 +81,20 @@ func (c *AgentConn) AddCapability(capability string) {
 	defer c.AuthInterceptor.mu.Unlock()
 	if !slices.Contains(c.AuthInterceptor.capabilities, capability) {
 		c.AuthInterceptor.capabilities = append(c.AuthInterceptor.capabilities, capability)
+	}
+}
+
+// Refused is closed once the server refused the agent for the version of the protocol
+// it speaks: it is to end then, with Refusal.
+func (c *AgentConn) Refused() <-chan struct{} { return c.AuthInterceptor.refused }
+
+// Refusal is why the server refused the agent, nil while it did not.
+func (c *AgentConn) Refusal() error {
+	select {
+	case <-c.AuthInterceptor.refused:
+		return c.AuthInterceptor.refusal
+	default:
+		return nil
 	}
 }
 
@@ -125,7 +141,10 @@ func Dial(authCtx context.Context, cfg DialConfig) (*AgentConn, error) {
 		cfg.ServerAddr = "unix://" + addr
 	}
 
-	authConn, err := grpc.NewClient(cfg.ServerAddr, transport, keepaliveOpts, connectOpts)
+	dial := func(opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+		return grpc.NewClient(cfg.ServerAddr, append(append(tells(cfg.Hostname), transport, keepaliveOpts, connectOpts), opts...)...)
+	}
+	authConn, err := dial()
 	if err != nil {
 		return nil, fmt.Errorf("create auth gRPC connection: %w", err)
 	}
@@ -139,10 +158,9 @@ func Dial(authCtx context.Context, cfg DialConfig) (*AgentConn, error) {
 	}
 	authInterceptor.capabilities = cfg.Capabilities
 
-	mainConn, err := grpc.NewClient(
-		cfg.ServerAddr, transport, keepaliveOpts, connectOpts,
-		grpc.WithUnaryInterceptor(authInterceptor.Unary()),
-		grpc.WithStreamInterceptor(authInterceptor.Stream()),
+	mainConn, err := dial(
+		grpc.WithChainUnaryInterceptor(authInterceptor.Unary()),
+		grpc.WithChainStreamInterceptor(authInterceptor.Stream()),
 	)
 	if err != nil {
 		_ = authConn.Close()

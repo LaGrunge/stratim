@@ -17,6 +17,7 @@ package rpc
 import (
 	"context"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -83,7 +84,7 @@ func TestServeReleasesPollingAgentsOnShutdown(t *testing.T) {
 	token, err := NewJWTManager(jwtSecret).Generate(1)
 	require.NoError(t, err)
 	// like the agent, Next is called without a deadline
-	clientCtx := metadata.AppendToOutgoingContext(t.Context(), "token", token)
+	clientCtx := metadata.AppendToOutgoingContext(t.Context(), "token", token, proto.VersionHeader, strconv.Itoa(int(proto.Version)))
 
 	nextErr := make(chan error, 1)
 	go func() {

@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -167,7 +168,7 @@ func TestAgentsOf(t *testing.T) {
 	defer closer()
 	for _, a := range []*model.Agent{
 		{Name: "a", Token: "a", OrgID: model.IDNotSet, LastContact: 99, NoSchedule: true},
-		{Name: "b", Token: "b", OrgID: 3, LastContact: 100, Capabilities: []string{"inputs"}, Capacity: 2},
+		{Name: "b", Token: "b", OrgID: 3, LastContact: 100, Capabilities: []string{"inputs"}, Capacity: 2, ProtoVersion: proto.Version},
 		{Name: "c", Token: "c", OrgID: 4, LastContact: 100},
 	} {
 		require.NoError(t, s.AgentCreate(a))
@@ -182,4 +183,6 @@ func TestAgentsOf(t *testing.T) {
 	assert.NotZero(t, agents[0].Created)
 	assert.Empty(t, agents[0].Token)
 	assert.True(t, agents[1].NoSchedule)
+	assert.False(t, agents[0].Outdated)
+	assert.True(t, agents[1].Outdated)
 }

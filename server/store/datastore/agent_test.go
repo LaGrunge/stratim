@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -180,4 +181,58 @@ func TestAgentListForOrg(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 1, len(agents))
 	assert.Equal(t, "test-1", agents[0].Name)
+}
+
+// What people set of an agent leaves alone what it told meanwhile, and the other way round.
+func TestAgentSet(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Agent))
+	defer closer()
+
+	agent := &model.Agent{Name: "test", Token: "secret-token", LastContact: 5, ProtoVersion: proto.Version - 1}
+	require.NoError(t, store.AgentCreate(agent))
+	read, err := store.AgentFind(agent.ID)
+	require.NoError(t, err)
+	assert.True(t, read.Outdated)
+
+	agent.LastContact, agent.ProtoVersion = 6, proto.Version
+	require.NoError(t, store.AgentSeen(agent))
+	read.Name, read.NoSchedule, read.Filters = "new", true, map[string]string{"a": "b"}
+	require.NoError(t, store.AgentSet(read))
+	require.NoError(t, store.AgentSeen(agent))
+
+	read, err = store.AgentFind(agent.ID)
+	require.NoError(t, err)
+	assert.False(t, read.Outdated)
+	assert.EqualValues(t, 6, read.LastContact)
+	assert.Equal(t, "new", read.Name)
+	assert.True(t, read.NoSchedule)
+	assert.Equal(t, map[string]string{"a": "b"}, read.Filters)
+}
+
+// An agent that was there and registered with another version of the protocol is outdated.
+func TestAgentOutdated(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Agent))
+	defer closer()
+
+	for name, c := range map[string]struct {
+		contact  int64
+		version  int32
+		outdated bool
+	}{
+		"starts":    {0, 0, false},
+		"right":     {5, proto.Version, false},
+		"another":   {5, proto.Version - 1, true},
+		"never was": {5, 0, true},
+	} {
+		agent := &model.Agent{Name: name, Token: name, LastContact: c.contact, ProtoVersion: c.version}
+		require.NoError(t, store.AgentCreate(agent))
+		found, err := store.AgentFind(agent.ID)
+		require.NoError(t, err)
+		assert.Equal(t, c.outdated, found.Outdated, name)
+	}
+	agents, err := store.AgentList(&model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	for _, agent := range agents {
+		assert.Equal(t, agent.Name == "another" || agent.Name == "never was", agent.Outdated, agent.Name)
+	}
 }

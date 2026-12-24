@@ -25,6 +25,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
@@ -37,18 +38,19 @@ func TestRegisterAgent(t *testing.T) {
 		storeAgent := new(model.Agent)
 		storeAgent.ID = 1337
 		updatedAgent := model.Agent{
-			ID:          1337,
-			Created:     0,
-			Updated:     0,
-			Name:        "hostname",
-			OwnerID:     0,
-			Token:       "",
-			LastContact: 0,
-			Platform:    "platform",
-			Backend:     "backend",
-			Capacity:    2,
-			Version:     "version",
-			NoSchedule:  false,
+			ID:           1337,
+			Created:      0,
+			Updated:      0,
+			Name:         "hostname",
+			OwnerID:      0,
+			Token:        "",
+			LastContact:  0,
+			Platform:     "platform",
+			Backend:      "backend",
+			Capacity:     2,
+			Version:      "version",
+			ProtoVersion: proto.Version,
+			NoSchedule:   false,
 		}
 
 		store.On("AgentFind", int64(1337)).Once().Return(storeAgent, nil)
@@ -78,18 +80,19 @@ func TestRegisterAgent(t *testing.T) {
 		storeAgent.ID = 1337
 		storeAgent.Name = "originalHostname"
 		updatedAgent := model.Agent{
-			ID:          1337,
-			Created:     0,
-			Updated:     0,
-			Name:        "originalHostname",
-			OwnerID:     0,
-			Token:       "",
-			LastContact: 0,
-			Platform:    "platform",
-			Backend:     "backend",
-			Capacity:    2,
-			Version:     "version",
-			NoSchedule:  false,
+			ID:           1337,
+			Created:      0,
+			Updated:      0,
+			Name:         "originalHostname",
+			OwnerID:      0,
+			Token:        "",
+			LastContact:  0,
+			Platform:     "platform",
+			Backend:      "backend",
+			Capacity:     2,
+			Version:      "version",
+			ProtoVersion: proto.Version,
+			NoSchedule:   false,
 		}
 
 		store.On("AgentFind", int64(1337)).Once().Return(storeAgent, nil)

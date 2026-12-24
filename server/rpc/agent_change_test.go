@@ -45,9 +45,9 @@ type changedStore struct {
 	afterRead func()
 }
 
-func (s *changedStore) AgentUpdate(agent *model.Agent) error {
+func (s *changedStore) AgentSet(agent *model.Agent) error {
 	s.beforeWrite()
-	return s.Store.AgentUpdate(agent)
+	return s.Store.AgentSet(agent)
 }
 
 func (s *changedStore) AgentDelete(agent *model.Agent) error {
