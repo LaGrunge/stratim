@@ -373,6 +373,8 @@ test.describe('under a finger', () => {
     await page.goto(`${P4519}?step=${stepOf(9119, 1, 35)}`);
     const follow = page.getByTestId('follow');
     await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    // there is nothing to move before its lines are there
+    await log(page).locator('.ln').last().waitFor();
     await (await finger(page, line([200, 300], [200, 700], 5))).leave();
     await expect(follow).toHaveAttribute('aria-pressed', 'false');
     await follow.tap();
