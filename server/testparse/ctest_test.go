@@ -498,17 +498,17 @@ func TestGTestNamesWithSpaces(t *testing.T) {
 // What a test prints is no result: of a program of GoogleTest while it runs,
 // or of another framework.
 func TestGTestPrinted(t *testing.T) {
-	const printed = "[  FAILED  ] Other.Test (3 ms)"
-	rep := cppReports("[ RUN      ] A.One", printed, "[  FAILED  ] Other.Test", "[       OK ] A.One (1 ms)")[GTest]
+	const foreign = "[  FAILED  ] Other.Test (3 ms)"
+	rep := cppReports("[ RUN      ] A.One", foreign, "[  FAILED  ] Other.Test", "[       OK ] A.One (1 ms)")[GTest]
 	assert.Equal(t, "A.One", onlyResult(t, rep).Name)
 
-	reports := cppReports("=== RUN   TestA", printed, "--- PASS: TestA (0.00s)", "PASS", "ok  \texample.com/a\t0.1s")
+	reports := cppReports("=== RUN   TestA", foreign, "--- PASS: TestA (0.00s)", "PASS", "ok  \texample.com/a\t0.1s")
 	assert.NotContains(t, reports, GTest)
 
-	rep = cppReports("/src/a.cpp:2: Failure", "bad", printed, "Segmentation fault (core dumped)")[GTest]
+	rep = cppReports("/src/a.cpp:2: Failure", "bad", foreign, "Segmentation fault (core dumped)")[GTest]
 	assert.Equal(t, "Other.Test", onlyResult(t, rep).Name, "with --gtest_brief, of a program that crashed later")
 
-	rep = cppReports(printed, "[==========] 3 tests from 1 test suite ran. (3 ms total)")[GTest]
+	rep = cppReports(foreign, "[==========] 3 tests from 1 test suite ran. (3 ms total)")[GTest]
 	assert.Equal(t, "Other.Test", onlyResult(t, rep).Name)
 }
 

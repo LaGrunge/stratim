@@ -131,8 +131,8 @@ type cppOutput struct {
 	// open are the programs that run their tests, more than one if they write
 	// at once, the last since the line openAt
 	open, openAt int
-	// rans are the programs whose tests ended and whose totals did not come
-	rans int
+	// totalsDue are the programs whose tests ended and whose totals did not come
+	totalsDue int
 	// last is the last line with text, lastLine its number; ended tells no
 	// more lines are of the tests
 	last     []byte
@@ -356,8 +356,8 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 	case gtestPassed:
 		p.keepHeld(o)
 		// it follows the end of the tests, which a line may have lost
-		if o.rans > 0 {
-			o.rans--
+		if o.totalsDue > 0 {
+			o.totalsDue--
 		} else {
 			o.open = max(o.open-1, 0)
 			o.over = o.open == 0
@@ -386,7 +386,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			o.nextProgram()
 		}
 		p.keepHeld(o)
-		o.rans++
+		o.totalsDue++
 		o.open = max(o.open-1, 0)
 		o.over = o.open == 0
 		p.outsideFailed(o)
