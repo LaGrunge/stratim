@@ -79,7 +79,7 @@ test('main is red: who repairs it, why, and the pushes that may have broken it',
   const pushes = main.locator('.det .q');
   await expect(pushes).toHaveCount(4);
   await expect(pushes.first()).toContainText('astrid-vale · PR #3309');
-  await pushes.first().getByRole('link', { name: 'Vectorised LIKE' }).click();
+  await pushes.first().getByRole('link', { name: 'Faster LIKE' }).click();
   await expect(page).toHaveURL(new RegExp(`/r/${COL}/pull/3309$`));
   await page.goBack();
   await steps.first().click();

@@ -213,7 +213,7 @@ const CROWD_FIRST = 5001;
 const PEOPLE = ['anna', 'denis', 'kchen', 'roman', 'rsergeev', 'drrtuy'];
 const TITLES = [
   'MCOL-5476 Keep the extent map lock across a cpimport rollback',
-  'MCOL-5489 Vectorised LIKE on short dictionary strings',
+  'MCOL-5489 Faster LIKE on short dictionary strings',
   'Drop the unused snapshot thread',
   'MCOL-5510 Aggregate pushdown over UNION ALL',
   'Fix a typo in the usage text of cpimport',

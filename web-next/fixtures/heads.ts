@@ -232,7 +232,7 @@ const STEPS = [
   step(97, 'ubuntu26.04-amd64', 'regression: queries', 'exit', 'exit 1: working_tpch1/qa_fe_cnxFunctions'),
 ];
 const PUSHES = [
-  ['astrid-vale', 'Vectorised LIKE on short dictionary strings', 4517, 3309, 6],
+  ['astrid-vale', 'Faster LIKE on short dictionary strings', 4517, 3309, 6],
   ['ines-corte', 'Report the row group size in calGetStats()', 4515, 3302, 8],
   ['kavya-rn', 'Aggregate pushdown over UNION ALL', 4512, 3298, 11],
   ['oskar-lind', 'Extent elimination for DECIMAL(38)', 4508, 3287, 14],
