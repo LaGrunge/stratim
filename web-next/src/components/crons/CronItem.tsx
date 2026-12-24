@@ -187,14 +187,16 @@ export function CronItem({
       </>
     )
   );
+  // one that comes late would wrap the line of a folded row: it is told once the row is opened, or laid out again
+  const where = zone && !(waits && !open) ? ' ' + zone : '';
   const head = (
     <>
       <span className="nm">{name}</span>
       {expression && (
         <span className="s">
-          {words && words + (zone && ' ' + zone)}
+          {words && words + where}
           {(!words || open) && <span className={words ? 'cx' : 'cx only'}>{expression}</span>}
-          {!words && zone && ' ' + zone}
+          {!words && where}
         </span>
       )}
       {open && (

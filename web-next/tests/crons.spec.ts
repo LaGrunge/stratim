@@ -63,6 +63,13 @@ for (const width of [320, 360, 390, 700, 1280]) {
         await come;
         await r.continue();
       });
+      // the words of a time that take the most room, whatever the hour of the test
+      await page.route('**/api/v2/heads*', async (r) => {
+        const res = await r.fetch();
+        const body = await res.json();
+        for (const h of body.items) if (h.next_at) h.next_at = new Date(Date.now() + 52.5 * 60_000).toISOString();
+        await r.fulfill({ response: res, json: body });
+      });
       await open(page, '', mode);
       expect(await names(page)).toHaveLength(20);
       // what cannot be done yet is no button, for nobody
