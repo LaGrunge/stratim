@@ -295,6 +295,9 @@ test('a line keeps its place while those over it turn out higher', async ({ page
   const at = page.locator('.ln.sel');
   await at.waitFor();
   await page.getByTestId('crash-files').waitFor();
+  // the core has taken of the height of the log: the line stands at a quarter of what is left
+  const quarter = async () => Math.round((await log(page).boundingBox())!.height / 4);
+  await expect.poll(async () => (await topOf(page, 2_000_000)) - (await quarter())).toBe(0);
   const before = await topOf(page, 2_000_000);
   hold();
   await expect(at.locator('.x')).not.toHaveText('·');

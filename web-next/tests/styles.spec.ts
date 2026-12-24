@@ -45,22 +45,32 @@ const SCREENS: { name: string; at: string; tab?: string; ready: string }[] = [
 
 type Answer = { status: number; body: Buffer; contentType: string | undefined };
 /** The answers of the server, the same for every visit: what is compared differs by the way alone. */
-const answers = new Map<string, Answer>();
+const answers = new Map<string, Promise<Answer>>();
+/** By page: how many answers it has asked for, and how many it still waits for. */
+const asks = new WeakMap<Page, { all: number; open: number }>();
 const NOW = Date.now();
 
 async function still(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  const ask = { all: 0, open: 0 };
+  asks.set(page, ask);
   await page.route('**/api/v2/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/events')) return route.abort();
+    ask.all++;
+    ask.open++;
     let a = answers.get(url);
     if (!a) {
-      const r = await route.fetch();
-      a = { status: r.status(), body: await r.body(), contentType: r.headers()['content-type'] };
+      // at once: another window may ask for the same
+      a = route.fetch().then(async (r) => ({
+        status: r.status(),
+        body: await r.body(),
+        contentType: r.headers()['content-type'],
+      }));
       answers.set(url, a);
     }
-    await route.fulfill(a);
+    await route.fulfill(await a).finally(() => ask.open--);
   });
 }
 
@@ -73,20 +83,30 @@ async function open(page: Page, s: (typeof SCREENS)[number], inApp: boolean) {
   await page.locator(s.ready).first().waitFor();
   // the plan of a restart comes after the page is painted
   if (await page.locator('.rp-at').count()) await page.getByTestId('plan-line').waitFor();
-  // nothing moves, nothing is under the mouse or in focus, all is read
-  await page.evaluate(async () => {
+  const ask = asks.get(page)!;
+  // at rest from the last answer on: one that comes while it is looked at may not be drawn yet
+  for (let rest = false; !rest; ) {
+    const { all, open } = ask;
+    await settle(page);
+    rest = !open && all === ask.all;
+  }
+}
+
+/** Nothing moves, nothing is under the mouse or in focus, all that has come is drawn. */
+const settle = (page: Page) =>
+  page.evaluate(async () => {
     await document.fonts.ready;
     (document.activeElement as HTMLElement | null)?.blur();
     let was = '';
     for (let same = 0; same < 3; ) {
-      await new Promise((r) => setTimeout(r, 20));
+      // of frames, however long they take: the counts on the rail are asked for after the first one
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 20)));
       document.getAnimations().forEach((a) => a.finish());
       const is = document.body.innerHTML;
       same = is === was ? same + 1 : 0;
       was = is;
     }
   });
-}
 
 /** Every element with its computed style, and those of what CSS puts in it: in full, or as a number of each. */
 const styles = (page: Page, full: boolean) =>
@@ -152,22 +172,30 @@ test.describe('a screen looks as when opened by its address', () => {
   });
 
   for (const from of SCREENS)
-    test('after ' + from.name, async ({ page }) => {
+    test('after ' + from.name, async ({ page, browser }) => {
       await still(page);
       await open(page, from, false);
       const sheets = await page.evaluate(() => [...document.styleSheets].map((x) => x.href).join());
       test.skip(left.has(sheets), 'its stylesheets are those of a screen before');
       left.add(sheets);
-      for (const to of SCREENS.filter((s) => s !== from)) {
-        await open(page, from, false);
-        await open(page, to, true);
-        const way = await styles(page, false);
-        if (JSON.stringify(way) === JSON.stringify(direct.get(to.name))) continue;
-        // both once more, in full, to say what differs
-        const inFull = await styles(page, true);
-        await open(page, to, false);
-        const differs = differences(inFull, await styles(page, true));
-        expect.soft(differs.slice(0, 12), `${from.name} → ${to.name}, ${differs.length} in all`).toEqual([]);
-      }
+      // each way in the window of one of a few, side by side: they mostly wait for a page to stand still
+      const ways = SCREENS.filter((s) => s !== from);
+      const walk = async (page: Page) => {
+        for (let to = ways.shift(); to; to = ways.shift()) {
+          await open(page, from, false);
+          await open(page, to, true);
+          const way = await styles(page, false);
+          if (JSON.stringify(way) === JSON.stringify(direct.get(to.name))) continue;
+          // both once more, in full, to say what differs
+          const inFull = await styles(page, true);
+          await open(page, to, false);
+          const differs = differences(inFull, await styles(page, true));
+          expect.soft(differs.slice(0, 12), `${from.name} → ${to.name}, ${differs.length} in all`).toEqual([]);
+        }
+      };
+      const others = await Promise.all([1, 2, 3].map(() => browser.newPage()));
+      await Promise.all(others.map(still));
+      await Promise.all([page, ...others].map(walk));
+      await Promise.all(others.map((p) => p.close()));
     });
 });

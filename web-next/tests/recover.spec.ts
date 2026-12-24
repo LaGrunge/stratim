@@ -17,7 +17,40 @@
 // itself, once, and what does not help is told.
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test as base, expect, type Page, type Route } from '@playwright/test';
+
+/** How many times faster than for a user the timers of the page run here, and what these tests wait with them. */
+const PACE = 5;
+/** Has every timer of the page run that much faster: all its waits, in their order. */
+const hasten = (pace: number) => {
+  const { setTimeout, setInterval } = window;
+  Object.assign(window, {
+    setTimeout: (fn: TimerHandler, ms = 0, ...rest: unknown[]) => setTimeout(fn, ms / pace, ...rest),
+    setInterval: (fn: TimerHandler, ms = 0, ...rest: unknown[]) => setInterval(fn, ms / pace, ...rest),
+  });
+};
+const test = base.extend<{ pace: number }>({
+  pace: [PACE, { option: true }],
+  context: async ({ context, pace }, use) => {
+    await context.addInitScript(hasten, pace);
+    await use(context);
+  },
+});
+/**
+ * Has the page not ask again by itself each 10 s: only what the test does
+ * brings what is missing, the button or the connection. Else it comes all the
+ * same, here within the time that is waited for it.
+ */
+const noAskingEach10s = (page: Page) =>
+  page.addInitScript(() => {
+    const { setTimeout } = window;
+    Object.assign(window, {
+      setInterval: () => 0,
+      setTimeout: (fn: TimerHandler, ms = 0, ...rest: unknown[]) => (ms === 10_000 ? 0 : setTimeout(fn, ms, ...rest)),
+    });
+  });
+/** Waits as long as ms are in a page with PACE. */
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms / PACE));
 
 const ENTRY = /\/assets\/index-[^/]*\.js$/;
 const STYLES = /\/assets\/index-[^/]*\.css$/;
@@ -68,7 +101,7 @@ test('the styles fail once: they are asked for again, the page stays', async ({ 
   await page.goto('/pipelines');
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await drawn(page);
-  await page.waitForTimeout(1500);
+  await pause(1500);
   expect(loads).toBe(1);
 });
 
@@ -78,7 +111,7 @@ for (const width of [1920, 390, 360])
     const loads = await fails(page, ENTRY, 2);
     await page.goto('/pipelines');
     await expect(told(page)).toBeVisible();
-    await page.waitForTimeout(1500);
+    await pause(1500);
     expect(loads.n, 'once by itself').toBe(2);
     const again = page.getByRole('button', { name: 'Try again' });
     expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -132,18 +165,19 @@ for (const [what, file, documents = 1] of FILES)
     await Promise.all(
       ways.map(async ({ way, fail, wait }) => {
         const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+        await page.addInitScript(hasten, PACE);
         await customize(page);
         await page.route(/\/assets\/custom\.css$/, (r) => r.fulfill({ contentType: 'text/css', body: 'b {}' }));
         await page.route(/\/assets\/custom\.js$/, (r) => r.fulfill({ contentType: 'text/javascript', body: foreign }));
         await page.route(/stats\.example\.com/, (r) => r.abort());
         await page.route(file, async (r) => {
-          await new Promise((done) => setTimeout(done, wait));
+          await pause(wait);
           if (documents === 2 && r.request().resourceType() === 'fetch') return r.fallback();
           await fail(r).catch(() => {}); // of a document that is gone
         });
         const loads = documentsOf(page);
         await page.goto('/pipelines');
-        await page.waitForTimeout(10_000);
+        await pause(10_000);
         expect(loads.n, way).toBe(documents);
         const unstyled = file === STYLES || file === NARROW;
         await expect(told(page), way).toBeVisible({ visible: file === ENTRY });
@@ -189,7 +223,7 @@ for (const [what, breaks] of [
     const loads = documentsOf(page);
     await page.goto('/pipelines');
     await expect(told(page)).toBeVisible();
-    await page.waitForTimeout(3000);
+    await pause(3000);
     expect(loads.n).toBe(1);
   });
 
@@ -213,7 +247,7 @@ test('a script that throws is not a matter of the connection', async ({ page }) 
   await page.goto('/pipelines');
   await expect(page.getByText('The page could not start.')).toBeVisible();
   await expect(told(page)).toBeHidden();
-  await page.waitForTimeout(2000);
+  await pause(2000);
   expect(loads.n).toBe(1);
 });
 
@@ -226,11 +260,12 @@ test('a page in use stays when the connection comes back', async ({ page }) => {
     Object.assign(window, { same: true });
     dispatchEvent(new Event('online'));
   });
-  await page.waitForTimeout(1500);
+  await pause(1500);
   expect(await page.evaluate(() => 'same' in window)).toBe(true);
 });
 
 test('offline it waits for the connection', async ({ page, context }) => {
+  await noAskingEach10s(page);
   await page.route(ENTRY, (r) => r.abort());
   const loads = documentsOf(page);
   await page.goto('/pipelines');
@@ -265,7 +300,7 @@ test('a part that fails later does not load the page again', async ({ page }) =>
   await page.evaluate(() => Object.assign(window, { same: true }));
   await page.getByRole('link', { name: 'Stats' }).click();
   await expect(page.getByText('This page could not be opened.')).toBeVisible({ timeout: 10_000 });
-  await page.waitForTimeout(1500);
+  await pause(1500);
   expect(await page.evaluate(() => 'same' in window)).toBe(true);
 });
 
@@ -346,7 +381,7 @@ for (const [screen, title] of Object.entries(PARTS))
         await page.route(/\/assets\//, (r) => {
           const url = r.request().url();
           from ||= Date.now();
-          if (way === 'each file once' ? seen.has(url) : Date.now() - from > 400) return r.fallback();
+          if (way === 'each file once' ? seen.has(url) : Date.now() - from > 400 / PACE) return r.fallback();
           seen.add(url);
           return r.abort();
         });
@@ -396,7 +431,7 @@ for (const helps of [true, false])
     await follow(page, 'stats');
     if (helps) await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats');
     else await expect(page.getByText('There is a new version of the page.')).toBeVisible();
-    await page.waitForTimeout(3000);
+    await pause(3000);
     expect(loads.n).toBe(2);
     if (!helps) await expect(page.getByText('There is a new version of the page.')).toBeVisible();
   });
@@ -434,6 +469,7 @@ for (const width of [1920, 390])
   for (const is of ['a new version', 'the same version', 'no connection'])
     test(`Jump to does not come, ${is}: the form under it stays, ${width} px wide`, async ({ page, context }) => {
       await page.setViewportSize({ width, height: 844 });
+      if (is === 'no connection') await noAskingEach10s(page);
       const loads = documentsOf(page);
       const run = '/r/mariadb-corporation/mariadb-columnstore-engine/run';
       // from the start: nothing may have read it before it is asked for
@@ -473,7 +509,7 @@ for (const width of [1920, 390])
       await expect(alert.getByRole('button').first()).toHaveText(
         is === 'no connection' ? 'Try again' : 'Load the page again',
       );
-      await page.waitForTimeout(1000);
+      await pause(1000);
       expect(loads.n).toBe(1);
       await alert.getByRole('button', { name: 'Close' }).click();
       await expect(alert).toBeHidden();
@@ -510,6 +546,7 @@ const LOGIN_PAGE =
 for (const width of [1440, 390])
   test(`another network answers for the server: the page does not go there, ${width} px wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
+    await noAskingEach10s(page);
     const loads = documentsOf(page);
     await page.goto('/pipelines');
     await drawn(page);
@@ -520,11 +557,13 @@ for (const width of [1440, 390])
         : r.fallback(),
     );
     await follow(page, 'stats');
-    await expect(page.getByText('This page could not be opened. The server cannot be reached.')).toBeVisible({
-      timeout: 10_000,
-    });
+    const away = page.getByText('This page could not be opened. The server cannot be reached.');
+    await expect(away).toBeVisible({ timeout: 10_000 });
     await page.getByRole('button', { name: 'Try again' }).click();
-    await page.waitForTimeout(3500);
+    // it asks again, to no end
+    await expect(away).toBeHidden();
+    await expect(away).toBeVisible({ timeout: 10_000 });
+    await pause(1000);
     expect(loads.n).toBe(1);
     elsewhere = false;
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -539,7 +578,7 @@ test('another network answers for the script: the page waits for the server', as
   const loads = documentsOf(page);
   await page.goto('/pipelines');
   await expect(told(page)).toBeVisible();
-  await page.waitForTimeout(1500);
+  await pause(1500);
   expect(loads.n).toBe(1);
   elsewhere = false;
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pipelines', { timeout: 15_000 });
@@ -555,7 +594,7 @@ for (const screen of ['flakes', 'stats', 'team'])
     await drawn(page);
     let until = 0;
     await page.route(/\/assets\//, (r) => {
-      until ||= Date.now() + 1000;
+      until ||= Date.now() + 1000 / PACE;
       return Date.now() < until ? r.abort() : r.fallback();
     });
     await follow(page, screen);
@@ -575,6 +614,7 @@ for (const width of [390, 360])
     page,
   }) => {
     await page.setViewportSize({ width, height: 780 });
+    await noAskingEach10s(page);
     let up = false;
     await page.route(/\/assets\/PipelinesPhone-[^/]*\.css$/, (r) => (up ? r.fallback() : r.abort()));
     await page.goto('/pipelines');
@@ -597,7 +637,7 @@ test('the notice of the styles is closed, and stays so', async ({ page }) => {
   await expect(notice).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Close' }).click();
   await page.evaluate(() => dispatchEvent(new Event('online')));
-  await page.waitForTimeout(1000);
+  await pause(1000);
   await expect(notice).toHaveCount(0);
 });
 
@@ -606,7 +646,7 @@ test('the styles of a phone do not come to a wide window: nothing is told', asyn
   await page.route(/Phone-[^/]*\.css$/, (r) => r.abort());
   await page.goto('/pipelines');
   await drawn(page);
-  await page.waitForTimeout(4500);
+  await pause(4500);
   await expect(page.getByText('The page looks wrong')).toBeHidden();
 });
 
@@ -622,7 +662,7 @@ test('a page drawn meanwhile is not loaded again', async ({ page }) => {
   const loads = documentsOf(page);
   await page.goto('/pipelines');
   await looked;
-  await page.waitForTimeout(1000);
+  await pause(1000);
   expect(loads.n).toBe(1);
 });
 
@@ -636,37 +676,41 @@ test('a script that throws is told as that, also after a while', async ({ page }
   await expect(told(page)).toBeHidden();
 });
 
-test('a part is asked for a third time after 2 s, or as soon as the connection is back', async ({ page }) => {
-  await page.goto('/pipelines');
-  await drawn(page);
-  let from = 0;
-  await page.route(/\/assets\/stats-[^/]*\.js$/, (r) => {
-    from ||= Date.now();
-    return Date.now() - from < 1500 ? r.abort() : r.fallback();
-  });
-  await follow(page, 'stats');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats', { timeout: 10_000 });
+test.describe('at the pace of a user', () => {
+  test.use({ pace: 1 });
 
-  // without the waits, only the connection brings it
-  await page.evaluate(() => {
-    const later = window.setTimeout;
-    window.setTimeout = ((fn: () => void, ms?: number) =>
-      ms === 500 || ms === 2000 ? 0 : later(fn, ms)) as typeof setTimeout;
+  test('a part is asked for a third time after 2 s, or as soon as the connection is back', async ({ page }) => {
+    await page.goto('/pipelines');
+    await drawn(page);
+    let from = 0;
+    await page.route(/\/assets\/stats-[^/]*\.js$/, (r) => {
+      from ||= Date.now();
+      return Date.now() - from < 1500 ? r.abort() : r.fallback();
+    });
+    await follow(page, 'stats');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats', { timeout: 10_000 });
+
+    // without the waits, only the connection brings it
+    await page.evaluate(() => {
+      const later = window.setTimeout;
+      window.setTimeout = ((fn: () => void, ms?: number) =>
+        ms === 500 || ms === 2000 ? 0 : later(fn, ms)) as typeof setTimeout;
+    });
+    let up = false;
+    let failed = 0;
+    await page.route(/\/assets\/flakes-[^/]*\.js$/, (r) => {
+      if (up) return r.fallback();
+      failed++;
+      return r.abort();
+    });
+    await follow(page, 'flakes');
+    await expect.poll(() => failed).toBeGreaterThan(0);
+    await page.waitForTimeout(1000);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats');
+    up = true;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flakes');
   });
-  let up = false;
-  let failed = 0;
-  await page.route(/\/assets\/flakes-[^/]*\.js$/, (r) => {
-    if (up) return r.fallback();
-    failed++;
-    return r.abort();
-  });
-  await follow(page, 'flakes');
-  await expect.poll(() => failed).toBeGreaterThan(0);
-  await page.waitForTimeout(1000);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats');
-  up = true;
-  await page.evaluate(() => dispatchEvent(new Event('online')));
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Flakes');
 });
 
 test('a part that came and threw tells its own error', async ({ page }) => {
@@ -693,7 +737,7 @@ test('a style file of another server is not ours to ask for again', async ({ pag
     link.href = 'https://fonts.example.com/a.css';
     document.head.append(link);
   });
-  await page.waitForTimeout(1500);
+  await pause(1500);
   expect(asked).toBe(1);
 });
 
@@ -733,7 +777,7 @@ test('a tap on a run whose card does not come leads nowhere once another page wa
   await page.goBack();
   await tap();
   await follow(page, 'pipelines');
-  await page.waitForTimeout(4000);
+  await pause(4000);
   await expect(page).toHaveURL(/\/pipelines$/);
 });
 
@@ -764,11 +808,6 @@ test('what does not come at all is told, after a while', async ({ page, baseURL 
   // a server that does not answer, not a route that does not: with that one Safari's reload hangs at times
   const { to, url, close } = await between(baseURL!);
   to.held = (path) => ENTRY.test(path);
-  // ten times faster than for a user
-  await page.addInitScript(() => {
-    const { setTimeout } = window;
-    Object.assign(window, { setTimeout: (fn: TimerHandler, ms = 0) => setTimeout(fn, ms / 10) });
-  });
   await page.goto(url + '/pipelines', { waitUntil: 'commit' });
   await expect(page.locator('#first')).toBeVisible();
   await expect(told(page)).toBeHidden();
@@ -783,7 +822,7 @@ test('what does not come at all is told, after a while', async ({ page, baseURL 
     Object.assign(window, { same: true });
     dispatchEvent(new Event('online'));
   });
-  await page.waitForTimeout(2000);
+  await pause(16_000);
   expect(await page.evaluate(() => 'same' in window)).toBe(true);
   await expect(told(page)).toBeHidden();
   await page.close();
@@ -794,6 +833,7 @@ for (const how of ['by the button', 'by itself'])
   test(`a login of the network came in place of a screen: it opens ${how} after that`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { to, url, close } = await between(baseURL!);
+    if (how === 'by the button') await noAskingEach10s(page);
     await page.goto(url + '/pipelines');
     await drawn(page);
     to.foreign = () => true;
@@ -813,6 +853,7 @@ test('another page in place of a style file is no style: it is told, and asked f
   baseURL,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await noAskingEach10s(page);
   const { to, url, close } = await between(baseURL!);
   to.foreign = (path) => /PipelinesPhone-.*\.css$/.test(path);
   await page.goto(url + '/pipelines');
@@ -828,6 +869,7 @@ test('another page in place of a style file is no style: it is told, and asked f
 
 test('the notice of a style goes when the window is too wide to need it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await noAskingEach10s(page);
   await page.route(/\/assets\/PipelinesPhone-[^/]*\.css$/, (r) => r.abort());
   await page.goto('/pipelines');
   const notice = page.getByText('The page looks wrong');
@@ -893,7 +935,7 @@ test('what the frame opens is read before it is pressed: it is there with the pr
 
 test('the list of repositories that comes late keeps what is typed in it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const later = (ms: number) => (r: Route) => new Promise((done) => setTimeout(done, ms)).then(() => r.fallback());
+  const later = (ms: number) => (r: Route) => pause(ms).then(() => r.fallback());
   await page.route(/\/assets\/ScopeList-/, later(1500));
   await page.route(/\/api\/v2\/repos(\?|$)/, later(3000));
   await page.goto('/pipelines');
@@ -902,7 +944,7 @@ test('the list of repositories that comes late keeps what is typed in it', async
   const dialog = page.getByRole('dialog', { name: 'Repositories in scope' });
   const field = dialog.locator('input').first();
   await field.fill('maria');
-  await page.waitForTimeout(3500);
+  await pause(3500);
   await expect(field).toHaveValue('maria');
   await expect(field).toBeFocused();
 });
@@ -920,7 +962,7 @@ test('who has left the page that did not open is not loaded a page', async ({ pa
   await page.route('**/stats', async (r) => {
     if (r.request().resourceType() !== 'fetch') return r.fallback();
     looks++;
-    await new Promise((done) => setTimeout(done, 1500));
+    await pause(1500);
     await r.fallback();
   });
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -928,21 +970,21 @@ test('who has left the page that did not open is not loaded a page', async ({ pa
   await page.goBack();
   const message = page.getByLabel('Message');
   await message.fill('typed by hand');
-  await page.waitForTimeout(3000);
+  await pause(3000);
   expect(loads.n).toBe(0);
   await expect(message).toHaveValue('typed by hand');
 });
 
 test('a page and a part that failed both come back with the connection', async ({ page, context }) => {
+  await noAskingEach10s(page);
   await page.goto('/pipelines');
   await drawn(page);
-  await page.waitForTimeout(500);
+  await pause(500);
   await context.setOffline(true);
   await follow(page, 'stats');
   await page.keyboard.press('Control+k');
   await expect(page.getByText('This page could not be opened.')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText('Jump to could not be opened.')).toBeVisible({ timeout: 10_000 });
   await context.setOffline(false);
-  // sooner than the server is asked for again, each 10 s
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats', { timeout: 5000 });
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Stats');
 });
