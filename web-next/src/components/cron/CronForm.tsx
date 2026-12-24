@@ -78,6 +78,8 @@ interface Failed {
   why: string;
   /** its runs tell more */
   runs?: boolean;
+  /** what others changed too is to be looked at */
+  clash?: boolean;
 }
 
 /** Why the run of a new cron failed: told at its own address, which is another page. */
@@ -126,6 +128,10 @@ export function CronForm({
   useEffect(() => void (handed = undefined), []);
   /** what others changed since it was opened */
   const [met, setMet] = useState<Met[]>([]);
+  useEffect(() => {
+    if (!failed?.clash) return;
+    document.querySelector('[data-testid="cron-met"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [failed]);
   const [saving, setSaving] = useState<'save' | 'run'>();
   const sending = useRef(false);
   /** what was sent without an answer: the cron may have it */
@@ -261,12 +267,11 @@ export function CronForm({
         const got = bring(base);
         now = got.form;
         if (got.met.some((m) => m.mine !== undefined)) {
-          setFailed({ title: 'Not saved yet', why: 'Somebody else changed it too. Save again to have yours.' });
-          requestAnimationFrame(() =>
-            document
-              .querySelector('[data-testid="cron-met"]')
-              ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
-          );
+          setFailed({
+            title: 'Not saved yet',
+            why: 'Somebody else changed it too. Save again to have yours.',
+            clash: true,
+          });
           return;
         }
       }
