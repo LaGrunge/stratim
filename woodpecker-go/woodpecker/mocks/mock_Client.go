@@ -5549,6 +5549,68 @@ func (_c *MockClient_RepoSettingsPatch_Call) RunAndReturn(run func(repoID int64,
 	return _c
 }
 
+// RepoStates provides a mock function for the type MockClient
+func (_mock *MockClient) RepoStates(opt woodpecker.RepoStatesOptions) (*woodpecker.RepoStateList, error) {
+	ret := _mock.Called(opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoStates")
+	}
+
+	var r0 *woodpecker.RepoStateList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.RepoStatesOptions) (*woodpecker.RepoStateList, error)); ok {
+		return returnFunc(opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(woodpecker.RepoStatesOptions) *woodpecker.RepoStateList); ok {
+		r0 = returnFunc(opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.RepoStateList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(woodpecker.RepoStatesOptions) error); ok {
+		r1 = returnFunc(opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_RepoStates_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoStates'
+type MockClient_RepoStates_Call struct {
+	*mock.Call
+}
+
+// RepoStates is a helper method to define mock.On call
+//   - opt woodpecker.RepoStatesOptions
+func (_e *MockClient_Expecter) RepoStates(opt any) *MockClient_RepoStates_Call {
+	return &MockClient_RepoStates_Call{Call: _e.mock.On("RepoStates", opt)}
+}
+
+func (_c *MockClient_RepoStates_Call) Run(run func(opt woodpecker.RepoStatesOptions)) *MockClient_RepoStates_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 woodpecker.RepoStatesOptions
+		if args[0] != nil {
+			arg0 = args[0].(woodpecker.RepoStatesOptions)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RepoStates_Call) Return(repoStateList *woodpecker.RepoStateList, err error) *MockClient_RepoStates_Call {
+	_c.Call.Return(repoStateList, err)
+	return _c
+}
+
+func (_c *MockClient_RepoStates_Call) RunAndReturn(run func(opt woodpecker.RepoStatesOptions) (*woodpecker.RepoStateList, error)) *MockClient_RepoStates_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Secret provides a mock function for the type MockClient
 func (_mock *MockClient) Secret(repoID int64, secret string) (*woodpecker.Secret, error) {
 	ret := _mock.Called(repoID, secret)

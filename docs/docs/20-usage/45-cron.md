@@ -51,6 +51,8 @@ Until a run of the cron starts again, `GET /api/v2/heads` tells with the cron, a
 
 If the start fails only once the pipeline is made, as when the forge does not give its config, the pipeline is there and ends with an error that says so: restart it.
 
+`GET /api/v2/repos/state` counts such crons as `crons_missed`, and `ci_main` of the [MCP server](./97-mcp.md) tells of them. A cron that is off owes no run and is never missed.
+
 A run nothing of which is to run because of an `evaluate` is not missed: another time it may run.
 
 Running the cron by hand takes the place of a run that waits to be tried again. Disabling the cron or the repository, renaming the cron or changing its schedule or timezone drops that run; a new branch is used by the next try. A repository enabled again runs its crons at their next times, not for those that passed while it was disabled.

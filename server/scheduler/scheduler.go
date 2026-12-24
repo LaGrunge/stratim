@@ -55,6 +55,9 @@ type Scheduler interface {
 	// its finalizers are to be stopped too (see queue.Queue.WaitKilled).
 	WaitKilled(c context.Context, holder queue.Holder, id string) error
 	Info(c context.Context) queue.InfoT
+	// WaitingForAgent tells of the pipelines a workflow of which waits for an
+	// agent now (see queue.Queue.WaitingForAgent).
+	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
 	Pause()
 	Resume()
 	KickAgentWorkers(agentID int64)

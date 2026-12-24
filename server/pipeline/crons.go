@@ -23,6 +23,7 @@ import (
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/cronconfig"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -82,6 +83,7 @@ func reconcileCrons(ctx context.Context, s store.Store, f forge.Forge, user *mod
 	}
 
 	var warnings []*pipeline_errors.PipelineError
+	changed := false
 	for _, c := range changes {
 		if c.Action == cronconfig.Skipped {
 			log.Warn().Str("repo", repo.FullName).Str("cron", c.Name).Msg("cron of the config skipped: a cron made in the settings has the name")
@@ -89,6 +91,10 @@ func reconcileCrons(ctx context.Context, s store.Store, f forge.Forge, user *mod
 			continue
 		}
 		log.Info().Str("repo", repo.FullName).Str("cron", c.Name).Msgf("cron of the config %s", c.Action)
+		changed = true
+	}
+	if changed { // which is no event, and the pipeline may have none either
+		server.Config.Services.Board.HeadsChanged(repo.ID)
 	}
 	return warnings
 }

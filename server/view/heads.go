@@ -61,7 +61,11 @@ type HeadView struct {
 	// Name is the branch's or the cron's.
 	Name   string `json:"name"`
 	Branch string `json:"branch"`
-	// Schedule and NextAt are a cron's, told to those who may push.
+	// Disabled tells of a cron that is off: it is neither green nor red, its
+	// state is none, and its runs are those it had.
+	Disabled bool `json:"disabled,omitempty"`
+	// Schedule and NextAt are a cron's, told to those who may push; one that is
+	// off has no next run.
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
 	// Missed is the last run of a cron that could not start, until one does.
@@ -71,6 +75,10 @@ type HeadView struct {
 	// none without one. A restart is as old as the run it restarts, only
 	// newer than that one.
 	State string `json:"state"`
+	// WaitingSince is since when the newest run waits for an agent, none of its
+	// workflows started yet; not told while it waits for something else, as a
+	// concurrency limit or a paused queue.
+	WaitingSince string `json:"waiting_since,omitempty"`
 	// RedSince is the first red run of the red runs up to now, however far
 	// back; LastGreen the newest green run, told when the row is red.
 	RedSince  *PipelineRef `json:"red_since"`
@@ -165,8 +173,9 @@ type RunCell struct {
 	CauseTitle string `json:"cause_title,omitempty"`
 } //	@name	RunCell
 
-// HeadList are the rows of repos: the red first, then the running, then by
-// repo, its branch before its crons.
+// HeadList are the rows of repos: the red first, then the crons that did not
+// start, then the running, those that are off last; else by repo, its branch
+// before its crons.
 type HeadList struct {
 	Items   []HeadView `json:"items"`
 	EventID int64      `json:"event_id"`
@@ -186,8 +195,7 @@ type headRow struct {
 	cron *model.Cron
 }
 
-// Heads are the default branches and the enabled crons of the repos the
-// user may read, with their last runs, as the board keeps them: once kept,
+// Heads are the default branches and the crons of the repos the user may read, with their last runs, as the board keeps them: once kept,
 // the store is not read but for the user's repos and permissions.
 func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	eventID, kept := s.Board.Seen()
@@ -200,51 +208,120 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	}
 	a.primePerms(repos)
 	list := &HeadList{Items: []HeadView{}, EventID: eventID}
-	type result struct {
-		rows []headRow
-		upTo int64
-		err  error
+	read, upTo, err := s.readBoard(a, repos, false)
+	if err != nil {
+		return nil, err
 	}
-	read := make([]result, len(repos))
-	reads := make([]func(), 0, len(repos))
-	for i, repo := range repos {
-		read[i].err = errHeadsNotRead // unless it is read
-		reads = append(reads, func() {
-			defer recoverRead("the heads", repo.ID)
-			r := &read[i]
-			r.rows, r.upTo, r.err = s.Board.headsOf(a.Store(), repo)
-		})
+	if kept {
+		// the list is as of the oldest event its rows have the changes of
+		list.EventID = min(list.EventID, upTo)
 	}
-	runAll(context.Background(), reads)
+	now := time.Now()
 	for i, repo := range repos {
-		rows, upTo, err := read[i].rows, read[i].upTo, read[i].err
-		if err != nil {
-			return nil, err
-		}
-		if kept {
-			// the list is as of the oldest event its rows have the changes of
-			list.EventID = min(list.EventID, upTo)
-		}
 		// a cron's schedule is told to those who may push, as its settings are
 		mayPush, asked := false, false
 		links := s.links(repo)
-		for _, r := range rows {
+		for _, r := range read[i].heads {
 			v := r.view
 			v.link(repo, &links)
 			if r.cron != nil {
-				v.Missed = newHeadMissed(repo, r.cron, time.Now())
+				v.Missed = newHeadMissed(repo, r.cron, now)
 				if !asked {
 					mayPush, asked = a.CanPush(repo), true
 				}
 				if mayPush {
-					v.Schedule, v.NextAt = r.cron.Schedule, TimeAt(r.cron.NextExec)
+					v.Schedule = r.cron.Schedule
+					if r.cron.Enabled {
+						v.NextAt = TimeAt(r.cron.NextExec)
+					}
 				}
 			}
 			list.Items = append(list.Items, v)
 		}
 	}
+	s.agentWaits(list.Items)
 	sortHeads(list.Items)
 	return list, nil
+}
+
+// agentWaits leaves WaitingSince to the rows whose newest run waits for an agent
+// now. The board has it of every run that has not started: why one waits changes
+// without an event.
+func (s *Service) agentWaits(rows []HeadView) {
+	newest := func(v *HeadView) int64 { return v.Runs[len(v.Runs)-1].ID }
+	var ids []int64
+	for i := range rows {
+		if rows[i].WaitingSince != "" {
+			ids = append(ids, newest(&rows[i]))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var waits map[int64]time.Time
+	if s.AgentWaits != nil {
+		waits = s.AgentWaits.WaitingForAgent(ids)
+	}
+	for i := range rows {
+		v := &rows[i]
+		if v.WaitingSince == "" {
+			continue
+		}
+		switch since, ok := waits[newest(v)]; {
+		case !ok:
+			v.WaitingSince = ""
+		case !since.IsZero(): // it waited for something else first
+			v.WaitingSince = TimeAt(since.Unix())
+		}
+	}
+}
+
+// boardRows are the rows of a repo a list is made of; pulls only when asked for.
+type boardRows struct {
+	heads []headRow
+	pulls *repoPulls
+}
+
+// readBoard gives the rows of each of the repos, with the oldest event they have
+// the changes of.
+func (s *Service) readBoard(a *Access, repos []*model.Repo, withPulls bool) ([]boardRows, int64, error) {
+	type result struct {
+		upTo int64
+		err  error
+	}
+	const kinds = 2
+	rows := make([]boardRows, len(repos))
+	results := make([]result, kinds*len(repos))
+	reads := make([]func(), 0, len(results))
+	add := func(r *result, repo *model.Repo, read func() (int64, error)) {
+		r.err = errBoardNotRead // unless it is read
+		reads = append(reads, func() {
+			defer recoverRead("the board", repo.ID)
+			r.upTo, r.err = read()
+		})
+	}
+	for i, repo := range repos {
+		add(&results[kinds*i], repo, func() (upTo int64, err error) {
+			rows[i].heads, upTo, err = s.Board.headsOf(a.Store(), repo)
+			return upTo, err
+		})
+		if results[kinds*i+1].upTo = asOfNow; !withPulls {
+			continue
+		}
+		add(&results[kinds*i+1], repo, func() (upTo int64, err error) {
+			rows[i].pulls, upTo, err = s.Board.pullsOf(a.Store(), repo)
+			return upTo, err
+		})
+	}
+	runAll(context.Background(), reads)
+	oldest := asOfNow
+	for _, r := range results {
+		if r.err != nil {
+			return nil, 0, r.err
+		}
+		oldest = min(oldest, r.upTo)
+	}
+	return rows, oldest, nil
 }
 
 // link tells the pages of the forge, which cost no call of it. The row is of the
@@ -301,8 +378,7 @@ func newHeadBreak(b *model.MainBreak) *HeadBreak {
 	return v
 }
 
-// readHeads reads the rows of a repo: its default branch and its enabled
-// crons with their last runs, their workflows and causes, and how the red ones
+// readHeads reads the rows of a repo: its default branch and its crons with their last runs, their workflows and causes, and how the red ones
 // are broken, as judged when their last run ended.
 func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, int64, error) {
 	type row struct {
@@ -330,9 +406,6 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 		return nil, 0, err
 	}
 	for _, cron := range crons {
-		if !cron.Enabled {
-			continue
-		}
 		// its runs of another branch, before it was changed, tell nothing of it
 		branch := cmp.Or(cron.Branch, repo.Branch)
 		of := model.PipelineQuery{Cron: cron.Name, Branch: branch, Events: []model.WebhookEvent{model.EventCron}}
@@ -343,7 +416,7 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 			return nil, 0, err
 		}
 		rows = append(rows, row{cron: cron, runs: runs, of: of, view: HeadView{
-			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch,
+			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch, Disabled: !cron.Enabled,
 		}})
 	}
 	var all []*model.Pipeline
@@ -381,6 +454,9 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 			p.Workflows = trees[p.ID]
 		}
 		v := newHeadView(r.view, r.runs, causes)
+		if v.Disabled {
+			v.asDisabled()
+		}
 		if v.RedSince != nil && v.LastGreen == nil {
 			// red as far back as the runs read: the streak is found in the store
 			if err := redStreak(st, repo.ID, r.of, &v); err != nil {
@@ -400,7 +476,14 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 	return out, upTo, nil
 }
 
-var errHeadsNotRead = errors.New("the heads of a repo are not read")
+// asDisabled takes from the row of a cron that is off what tells of now: whoever
+// does not know of Disabled is not to take it for red, green or running.
+func (v *HeadView) asDisabled() {
+	v.State, v.WaitingSince, v.RedSince, v.LastGreen = HeadNone, "", nil, nil
+	v.FailedSteps, v.FailedStepsTotal = []StepView{}, 0
+}
+
+var errBoardNotRead = errors.New("the rows of a repo are not read")
 
 // failedStatuses are those of a run that ended red.
 var failedStatuses = []model.StatusValue{model.StatusFailure, model.StatusTimeout, model.StatusError}
@@ -488,6 +571,9 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 		if waits(p.Status) {
 			v.State = HeadRunning
 		}
+		if p.Status == model.StatusPending {
+			v.WaitingSince = TimeAt(max(p.Created, p.Reviewed)) // it may have waited for an approval first
+		}
 	}
 	// the newest run that ended green or red tells the state; killed,
 	// declined and skipped ones tell nothing
@@ -569,21 +655,15 @@ func failedStepsOf(p *model.Pipeline, causes Causes) (steps []StepView, total in
 	return steps, total
 }
 
-// headStateRank puts the red rows first, then the running ones.
-func headStateRank(state string) int {
-	switch state {
-	case HeadRed:
-		return 0
-	case HeadRunning:
-		return 1
-	default:
-		return 2 //nolint:mnd // the rest
-	}
+// headRank puts the red rows first, also while a newer run of theirs runs, then the crons that did not start, then the
+// running ones; those that are off come last.
+func headRank(v *HeadView) int {
+	return slices.Index([]bool{v.State == HeadRed || v.RedSince != nil, v.Missed != nil, v.State == HeadRunning, !v.Disabled, true}, true)
 }
 
 func sortHeads(items []HeadView) {
 	slices.SortStableFunc(items, func(x, y HeadView) int {
-		if c := cmp.Compare(headStateRank(x.State), headStateRank(y.State)); c != 0 {
+		if c := cmp.Compare(headRank(&x), headRank(&y)); c != 0 {
 			return c
 		}
 		if c := cmp.Compare(x.Repo, y.Repo); c != 0 {
