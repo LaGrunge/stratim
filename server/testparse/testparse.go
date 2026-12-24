@@ -70,6 +70,9 @@ type Result struct {
 	// MessageLine is the line Message starts at, 0 if it is Line or not
 	// told.
 	MessageLine int
+	// Repeats tells that the result is one of ctest that only tells again what
+	// those of gtest tell of its program: a sum of both leaves it out.
+	Repeats bool
 }
 
 // Report is what a framework printed of its tests.
@@ -133,9 +136,21 @@ type Counts struct {
 
 // Count counts the results of the report.
 func (rep *Report) Count() Counts {
+	return rep.count(func(*Result) bool { return true })
+}
+
+// CountRepeats counts those of the results that repeat others.
+func (rep *Report) CountRepeats() Counts {
+	return rep.count(func(res *Result) bool { return res.Repeats })
+}
+
+func (rep *Report) count(of func(*Result) bool) Counts {
 	var c Counts
 	for i := range rep.Results {
 		res := &rep.Results[i]
+		if !of(res) {
+			continue
+		}
 		c.Total++
 		c.DurationMS += res.DurationMS
 		switch res.Status {

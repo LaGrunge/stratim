@@ -1,0 +1,27 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "cmake",
+      "title": "cmake: no package (at package.cmake:3 (message))",
+      "line": 124,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 124,
+          "text": "CMake Error at package.cmake:3 (message):"
+        },
+        {
+          "n": 125,
+          "text": "  no package"
+        }
+      ]
+    }
+  ],
+  "line_count": 125,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

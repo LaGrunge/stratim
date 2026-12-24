@@ -559,10 +559,10 @@ func gtest(in *Input) *Cause {
 	// a ctest run that ended with all tests passed, e.g. repeated until they
 	// did, makes the failures before it none
 	from := lastIndex(in, func(s string) bool { return strings.Contains(s, "% tests passed, 0 tests failed out of ") }) + 1
-	if in.report(testparse.GTest) != nil {
-		from = 0 // the whole log tells which passed: that run may be of others
+	if in.fails(testparse.CTest) {
+		from = 0 // that run was of other tests
 	}
-	flaky := in.flaky(testparse.GTest)
+	statuses := in.statuses(testparse.GTest)
 	var names []string
 	first := -1
 	for i := from; i < len(in.Lines); i++ {
@@ -579,7 +579,10 @@ func gtest(in *Input) *Cause {
 		if name == "" || (name[0] >= '0' && name[0] <= '9') { // "2 tests, listed below:"
 			continue
 		}
-		if flaky[name] {
+		if suite, ok := strings.CutSuffix(name, ":"); ok {
+			name = suite + ".*" // a suite that failed out of its tests, as it is filtered by
+		}
+		if status, ok := statuses[name]; ok && status != testparse.Failed {
 			continue
 		}
 		if !slices.Contains(names, name) {

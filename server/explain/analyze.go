@@ -99,6 +99,23 @@ func (in *Input) report(framework string) *testparse.Report {
 	return nil
 }
 
+// statuses are those of the tests of the framework in the whole log.
+func (in *Input) statuses(framework string) map[string]testparse.Status {
+	statuses := make(map[string]testparse.Status)
+	if rep := in.report(framework); rep != nil {
+		for i := range rep.Results {
+			statuses[rep.Results[i].Name] = rep.Results[i].Status
+		}
+	}
+	return statuses
+}
+
+// fails tells whether a test of the framework failed in the whole log.
+func (in *Input) fails(framework string) bool {
+	rep := in.report(framework)
+	return rep != nil && rep.Count().Failed > 0
+}
+
 // flaky are the tests of the framework that failed, then passed, in the
 // whole log.
 func (in *Input) flaky(framework string) map[string]bool {

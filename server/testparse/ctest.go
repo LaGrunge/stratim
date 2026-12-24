@@ -62,6 +62,9 @@ type ctestStarted struct {
 	line          int
 }
 
+// ctestPassed are the lines a run that passed started and ended at.
+type ctestPassed struct{ from, to int }
+
 // programOf names the program of a test of ctest: of its build directory.
 func (p *cppTests) programOf(name string) string { return p.dir + "\n" + name }
 
@@ -115,11 +118,11 @@ func (s *testSet) merged() testSet {
 			all.put(gtestCase{name: t.Name}, &first)
 			continue
 		}
-		runs := old.Runs + t.Runs
+		runs, repeats := old.Runs+t.Runs, old.Repeats && t.Repeats
 		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) {
 			*old = *t
 		}
-		old.Runs = runs
+		old.Runs, old.Repeats = runs, repeats
 	}
 	return all
 }
@@ -158,8 +161,8 @@ type cppTests struct {
 	ended       *Result
 	endedListed bool
 	// passedAt is, by test of ctest, the line its last run that passed
-	// started at
-	passedAt map[string]int
+	// started at and that of its result
+	passedAt map[string]ctestPassed
 	// failedList tells the lines are of the list of tests that failed,
 	// listed that one of it had no result
 	failedList, listed bool
@@ -171,7 +174,7 @@ type cppTests struct {
 func newCppTests() *cppTests {
 	return &cppTests{
 		output: &cppOutput{}, numbered: make(map[int]*cppOutput), started: make(map[int]*ctestStarted),
-		passedAt: make(map[string]int),
+		passedAt: make(map[string]ctestPassed),
 	}
 }
 
@@ -243,7 +246,7 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		}
 		start := &ctestStarted{text: string(name), program: p.programOf(string(name)), line: n}
 		p.started[k] = start
-		p.numbered[k] = &cppOutput{program: start.program, used: true}
+		p.numbered[k] = &cppOutput{program: start.program, part: start.program, used: true}
 		return true
 	case c == 't' && p.ctest && ctestNext.Match(text):
 		p.endOutput() // -V tells the test it starts next
@@ -339,17 +342,18 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	o := p.numbered[k]
 	delete(p.numbered, k)
 	if o == nil {
-		o = &cppOutput{program: program, used: true}
+		o = &cppOutput{program: program, part: program, used: true}
 	}
 	o.reason = how
 	if res.Status == Passed {
 		o.reason = ""
 		p.outer.passed++
 		if len(p.passedAt) < MaxResults {
-			p.passedAt[program] = n
+			at := ctestPassed{from: n, to: n}
 			if start != nil {
-				p.passedAt[program] = start.line
+				at.from = start.line
 			}
+			p.passedAt[program] = at
 		}
 		p.silent = p.silent || !o.listed
 	} else if how == "Not Run" && before.lastLine > o.lastLine && before.program == "" {
@@ -363,7 +367,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 
 // crashedAll keeps the tests of the output that run as failed.
 func (p *cppTests) crashedAll(o *cppOutput) {
-	between := o.open && len(o.running) == 0
+	between := o.open > 0 && len(o.running) == 0
 	for len(o.running) > 0 {
 		p.crashed(o, 0)
 	}
@@ -371,7 +375,7 @@ func (p *cppTests) crashedAll(o *cppOutput) {
 	if between && o.failed == 0 {
 		p.crashedOutside(o)
 	}
-	o.open = false
+	o.open = 0
 }
 
 // endOutput ends the output of no number: the result of ctest before it has
@@ -432,7 +436,7 @@ func (p *cppTests) unended(k int) {
 	delete(p.started, k)
 	delete(p.numbered, k)
 	if o == nil {
-		o = &cppOutput{program: start.program}
+		o = &cppOutput{program: start.program, part: start.program}
 	}
 	p.crashedAll(o)
 	p.keepCTest(o, &Result{Name: start.text, Status: Failed, Runs: 1, Line: start.line, Message: "did not end"})
@@ -447,10 +451,49 @@ func (p *cppTests) end() {
 	for _, k := range sortedKeys(p.numbered) {
 		p.crashedAll(p.numbered[k])
 	}
+	for _, t := range p.inner.order {
+		passed, ok := p.passedAt[t.ofCTest()]
+		switch {
+		case t.Status != Failed || !ok || t.failedAt > passed.to:
+		case t.failedAt < passed.from:
+			// ctest ran the program again, and prints no output of one that passed
+			t.Status = Flaky
+			t.Runs++
+		default:
+			// as WILL_FAIL asks: told, not a failure
+			t.Status = Skipped
+			t.Message = clip("failed, as ctest expects: " + t.Message)
+		}
+	}
+}
+
+// ofCTest is the test of ctest whose program the test is of, "" if none.
+func (t *testRuns) ofCTest() string {
+	program, _, _ := strings.Cut(t.program, "\t")
+	return program
+}
+
+// repeated marks the tests of ctest that only tell again what the tests of
+// GoogleTest of their programs do.
+func (p *cppTests) repeated() {
+	type told struct {
+		program string
+		status  Status
+	}
+	inner := make(map[told]bool)
+	for _, t := range p.inner.order {
+		if program := t.ofCTest(); program != "" {
+			inner[told{program, t.Status}] = true
+		}
+	}
+	for _, t := range p.outer.order {
+		t.Repeats = inner[told{t.program, t.Status}]
+	}
 }
 
 func (p *cppTests) Report() *Report {
 	p.end()
+	p.repeated()
 	merged := p.outer.merged()
 	return merged.report(CTest, p.listed || p.outer.claimed > p.outer.passed)
 }

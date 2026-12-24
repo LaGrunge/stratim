@@ -126,7 +126,7 @@ func TestCppPrefixes(t *testing.T) {
 			res := onlyResult(t, reports[GTest])
 			assert.Equal(t, Result{Name: "A.One", Status: Failed, Runs: 1, Line: 6, Message: "a.cpp:3: why", MessageLine: 4}, res)
 			res = onlyResult(t, reports[CTest])
-			assert.Equal(t, Result{Name: "all", Status: Failed, Runs: 1, Line: 7, Message: "Failed: A.One", MessageLine: 6}, res)
+			assert.Equal(t, Result{Name: "all", Status: Failed, Runs: 1, Line: 7, Message: "Failed: A.One", MessageLine: 6, Repeats: true}, res)
 		})
 	}
 	rep := cppReports(
@@ -204,11 +204,11 @@ func TestCppCut(t *testing.T) {
 	res := onlyResult(t, reports[GTest])
 	assert.Equal(t, Result{Name: "A.One", Status: Failed, Runs: 1, Line: 4, Message: "did not end: waits for the server", MessageLine: 5}, res)
 	require.Len(t, reports[CTest].Results, 2)
-	assert.Equal(t, Result{Name: "two", Status: Failed, Runs: 1, Line: 3, Message: "did not end: A.One", MessageLine: 4}, reports[CTest].Results[0])
+	assert.Equal(t, Result{Name: "two", Status: Failed, Runs: 1, Line: 3, Message: "did not end: A.One", MessageLine: 4, Repeats: true}, reports[CTest].Results[0])
 }
 
-// A crash is told by the line of the runtime, not by what the step ran next,
-// and a program that runs again runs its tests again.
+// A crash is told by the line of the runtime, or else the last one of the test,
+// not by what the step ran next.
 func TestGTestCrash(t *testing.T) {
 	rep := cppReports(
 		"[ RUN      ] A.One",
@@ -220,10 +220,8 @@ func TestGTestCrash(t *testing.T) {
 	)[GTest]
 	assert.Equal(t, "did not end: ==12==ERROR: AddressSanitizer: heap-use-after-free on address 0x1", onlyResult(t, rep).Message)
 
-	rep = cppReports("[ RUN      ] A.One", "+ ./rows", "[ RUN      ] A.One", "[       OK ] A.One (1 ms)")[GTest]
-	res := onlyResult(t, rep)
-	assert.Equal(t, Flaky, res.Status)
-	assert.Equal(t, 2, res.Runs)
+	rep = cppReports("[ RUN      ] A.One", "opened", "+ cp core /artifacts", "copied")[GTest]
+	assert.Equal(t, "did not end: opened", onlyResult(t, rep).Message)
 }
 
 // The end of ctest lists the tests that failed, the only word of those whose
@@ -283,13 +281,14 @@ func TestGTestLimits(t *testing.T) {
 		line(fmt.Sprintf("[ RUN      ] A.T%d", i))
 		line(fmt.Sprintf("[       OK ] A.T%d (0 ms)", i))
 	}
+	line("[ RUN      ] A.Last")
 	line("[  FAILED  ] A.Last (1 ms)")
 	rep := r.Reports()[0]
 	assert.True(t, rep.Truncated)
 	assert.Equal(t, "A.Last", rep.Results[len(rep.Results)-1].Name)
 
 	long := strings.Repeat("x", 300)
-	rep = cppReports("[  FAILED  ] A."+long+"1 (1 ms)", "[  FAILED  ] A."+long+"2 (1 ms)")[GTest]
+	rep = cppReports("Running main() from gtest_main.cc", "[  FAILED  ] A."+long+"1 (1 ms)", "[  FAILED  ] A."+long+"2 (1 ms)")[GTest]
 	require.Len(t, rep.Results, 2)
 	assert.NotEqual(t, rep.Results[0].Name, rep.Results[1].Name)
 	assert.LessOrEqual(t, len(rep.Results[0].Name), MaxName)
@@ -380,7 +379,7 @@ func TestGTestOutsideOfTests(t *testing.T) {
 	assert.Equal(t, "a.cpp:5: no table", results["A.*"].Message)
 	assert.Equal(t, Failed, results["A.*"].Status)
 
-	results = byName(cppReports(append(failed, passed...)...)[GTest])
+	results = byName(cppReports(append(append(failed, "Repeating all tests (iteration 2) . . ."), passed...)...)[GTest])
 	assert.Equal(t, Flaky, results["Global test environment set-up"].Status)
 	assert.Equal(t, Flaky, results["A.*"].Status)
 	assert.Equal(t, Passed, results["A.One"].Status)
@@ -403,4 +402,136 @@ func TestGTestCrashInSetUp(t *testing.T) {
 	)
 	assert.Equal(t, Result{Name: "A.*", Status: Failed, Runs: 1, Line: 4, Message: "Exception: SegFault: opens the table", MessageLine: 7}, onlyResult(t, reports[GTest]))
 	assert.Equal(t, "Exception: SegFault: A.*", onlyResult(t, reports[CTest]).Message)
+}
+
+// gtestProgram are the lines of a program of one test.
+func gtestProgram(status string) []string {
+	return []string{
+		"[==========] Running 1 test from 1 test suite.",
+		"[ RUN      ] A.One",
+		status + "A.One (1 ms)",
+		"[==========] 1 test from 1 test suite ran. (1 ms total)",
+	}
+}
+
+// A test that failed is not made good by one of another program, only by its
+// own program that repeats it.
+func TestGTestFlaky(t *testing.T) {
+	const (
+		first = "Repeating all tests (iteration 1) . . ."
+		again = "Repeating all tests (iteration 2) . . ."
+	)
+	failed, passed := gtestProgram(gtestFailed), gtestProgram(gtestOK)
+	brief := func(status string) []string { return gtestProgram(status)[2:] }
+	for name, tt := range map[string]struct {
+		log  [][]string
+		want Status
+	}{
+		"other program":            {[][]string{failed, passed}, Failed},
+		"other program that fails": {[][]string{passed, failed}, Failed},
+		"iteration":                {[][]string{{first}, failed, {again}, passed}, Flaky},
+		"the last one fails":       {[][]string{{first}, failed, {again}, passed, {again}, failed}, Failed},
+		"first iteration of other": {[][]string{failed, {first}, passed}, Failed},
+		"brief":                    {[][]string{brief(gtestFailed), brief(gtestOK)}, Failed},
+		"at once":                  {[][]string{failed[:1], passed[:1], failed[1:3], passed[1:3], failed[3:], passed[3:]}, Failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var log []string
+			for _, lines := range tt.log {
+				log = append(log, lines...)
+			}
+			assert.Equal(t, tt.want, onlyResult(t, cppReports(log...)[GTest]).Status)
+		})
+	}
+}
+
+// A test of ctest that passed though a test of GoogleTest failed in that run,
+// as WILL_FAIL asks: it is no failure, nor flaky.
+func TestCTestWillFail(t *testing.T) {
+	reports := cppReports(
+		"Test project /build",
+		"    Start 1: fails",
+		"1: [ RUN      ] A.One",
+		"1: [  FAILED  ] A.One (1 ms)",
+		"1/1 Test #1: fails ............   Passed    0.05 sec",
+	)
+	assert.Equal(t, Skipped, onlyResult(t, reports[GTest]).Status)
+	assert.Equal(t, Passed, onlyResult(t, reports[CTest]).Status)
+}
+
+// A test of ctest that starts again without a result of its run before.
+func TestCTestStartsAgain(t *testing.T) {
+	res := onlyResult(t, cppReports(
+		"Test project /build",
+		"    Start 1: rows",
+		"Test project /build",
+		"    Start 1: rows",
+		"1/1 Test #1: rows .............   Passed    0.05 sec",
+	)[CTest])
+	assert.Equal(t, Flaky, res.Status)
+	assert.Equal(t, 2, res.Runs)
+}
+
+// The totals of ctest tell of tests that passed which the log does not list.
+func TestCTestTotals(t *testing.T) {
+	const passed = "1/9 Test #1: rows .............   Passed    0.05 sec"
+	rep := cppReports(passed, "100% tests passed, 0 tests failed out of 9")[CTest]
+	assert.True(t, rep.PassedUnlisted)
+	rep = cppReports(passed, "100% tests passed, 0 tests failed out of 1")[CTest]
+	assert.False(t, rep.PassedUnlisted)
+}
+
+// Of two tests that run whose names start the same, the result is of the
+// longer one it names.
+func TestGTestNamesWithSpaces(t *testing.T) {
+	results := byName(cppReports(
+		"[ RUN      ] T/a.B",
+		"[ RUN      ] T/a.B c.D",
+		"[       OK ] T/a.B c.D (1 ms)",
+		"[  FAILED  ] T/a.B (1 ms)",
+	)[GTest])
+	assert.Equal(t, Passed, results["T/a.B c.D"].Status)
+	assert.Equal(t, Failed, results["T/a.B"].Status)
+}
+
+// What a test prints is no result: of a program of GoogleTest while it runs,
+// or of another framework.
+func TestGTestPrinted(t *testing.T) {
+	const printed = "[  FAILED  ] Other.Test (3 ms)"
+	rep := cppReports("[ RUN      ] A.One", printed, "[  FAILED  ] Other.Test", "[       OK ] A.One (1 ms)")[GTest]
+	assert.Equal(t, "A.One", onlyResult(t, rep).Name)
+
+	reports := cppReports("=== RUN   TestA", printed, "--- PASS: TestA (0.00s)", "PASS", "ok  \texample.com/a\t0.1s")
+	assert.NotContains(t, reports, GTest)
+
+	rep = cppReports(printed, "[==========] 3 tests from 1 test suite ran. (3 ms total)")[GTest]
+	assert.Equal(t, "Other.Test", onlyResult(t, rep).Name)
+}
+
+// A test of ctest repeats those of its program only if they tell the same.
+func TestCTestRepeats(t *testing.T) {
+	reports := cppReports(
+		"Test project /build",
+		"    Start 1: rows",
+		"1: [ RUN      ] A.One",
+		"1: [       OK ] A.One (1 ms)",
+		"1/4 Test #1: rows .............   Passed    0.05 sec",
+		"    Start 2: leaks",
+		"2: [ RUN      ] A.Two",
+		"2: [       OK ] A.Two (1 ms)",
+		"2/4 Test #2: leaks ............***Failed    0.05 sec",
+		"    Start 3: script",
+		"3/4 Test #3: script ...........***Failed    0.05 sec",
+		"    Start 4: fails",
+		"4: [ RUN      ] A.Three",
+		"4: [  FAILED  ] A.Three (1 ms)",
+		"4/4 Test #4: fails ............***Failed    0.05 sec",
+	)
+	repeats := make(map[string]bool)
+	for _, res := range reports[CTest].Results {
+		repeats[res.Name] = res.Repeats
+	}
+	assert.Equal(t, map[string]bool{"rows": true, "leaks": false, "script": false, "fails": true}, repeats)
+	c := reports[CTest].CountRepeats()
+	assert.Equal(t, []int{2, 1, 1}, []int{c.Total, c.Passed, c.Failed})
 }

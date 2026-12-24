@@ -1,0 +1,14 @@
+# want: gtest
+---
+[==========] Running 1 test from 1 test suite.
+[ RUN      ] Dup.One
+/src/dup.cpp:2: Failure
+bad
+[  FAILED  ] Dup.One (0 ms)
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[==========] Running 1 test from 1 test suite.
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[==========] 1 test from 1 test suite ran. (0 ms total)
+CMake Error at package.cmake:3 (message):
+  no package

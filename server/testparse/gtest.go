@@ -17,7 +17,9 @@ package testparse
 import (
 	"bytes"
 	"cmp"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -60,6 +62,10 @@ func (t *testRuns) add(res *Result) {
 		t.failedAt = res.Line
 	}
 	old := t.Status
+	if res.Status == Passed && old == Failed && strings.HasSuffix(t.program, mixedPart) {
+		t.Runs += res.Runs // of either program
+		return
+	}
 	t.Runs += res.Runs
 	switch res.Status {
 	case Failed:
@@ -96,6 +102,17 @@ type cppOutput struct {
 	// program is the ctest test it is of, reason how that one ended if the
 	// log told it before the output
 	program, reason string
+	// part is the program of GoogleTest its tests are of: one of several of
+	// the output, counted by index, unless it repeats its own. over tells it
+	// ended, repeats that it runs its tests again.
+	part          string
+	index         int
+	over, repeats bool
+	// held are results of tests the log did not tell the start of, until the
+	// end of a program tells they are no text a test prints; isGTest tells
+	// the program is one of GoogleTest before that
+	held    []*Result
+	isGTest bool
 	// used tells the lines are looked at for more than results
 	used    bool
 	running []*testRunning
@@ -106,9 +123,11 @@ type cppOutput struct {
 	// message is the note whose lines follow, messageLines how many had
 	message      *cppNote
 	messageLines int
-	// open tells GoogleTest runs its tests, since the line openAt
-	open   bool
-	openAt int
+	// open are the programs that run their tests, more than one if they write
+	// at once, the last since the line openAt
+	open, openAt int
+	// rans are the programs whose tests ended and whose totals did not come
+	rans int
 	// last is the last line with text, lastLine its number; ended tells no
 	// more lines are of the tests
 	last     []byte
@@ -161,6 +180,12 @@ func (p *cppTests) gtestLine(o *cppOutput, n int, text []byte) {
 		if p.gtestMarked(o, n, string(text[i:i+len(gtestRun)]), string(text[i+len(gtestRun):]), start) {
 			return
 		}
+	}
+	switch {
+	case bytes.HasPrefix(text, []byte("Repeating all tests (iteration ")):
+		o.repeats = !bytes.HasPrefix(text, []byte("Repeating all tests (iteration 1)"))
+	case bytes.HasPrefix(text, []byte("Running main() from ")), bytes.HasPrefix(text, []byte("Note: Google Test ")):
+		o.isGTest = true
 	}
 	if o.message != nil {
 		if o.messageLines++; !o.message.add(text) || o.messageLines == gtestMessageLines {
@@ -290,6 +315,9 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		if !strings.Contains(rest, ".") || rest[0] == ' ' || (!start && !isGTestName(rest)) {
 			return false
 		}
+		if o.over {
+			o.nextProgram()
+		}
 		o.used, o.ended, o.listed, o.message = true, false, true, nil
 		if i := o.find(rest); i >= 0 && o.running[i].name == rest {
 			p.crashed(o, i) // it runs again: that run told no result
@@ -310,7 +338,8 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 	case gtestSkipped:
 		return p.gtestResult(o, n, Skipped, rest, start)
 	}
-	if !start {
+	// a set up or tear down may have printed before it without an end
+	if !start && !gtestFrame.MatchString(mark+rest) {
 		return false
 	}
 	o.used, o.message = true, nil
@@ -320,6 +349,14 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			p.keepGTest(o, &Result{Name: rest, Status: Disabled, Line: n})
 		}
 	case gtestPassed:
+		p.keepHeld(o)
+		// it follows the end of the tests, which a line may have lost
+		if o.rans > 0 {
+			o.rans--
+		} else {
+			o.open = max(o.open-1, 0)
+			o.over = o.open == 0
+		}
 		count, _, _ := strings.Cut(rest, " ")
 		p.inner.claimed += count64(count)
 	case gtestSuite:
@@ -333,16 +370,53 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			o.suite = strings.TrimSuffix(rest, ".")
 		}
 	case gtestAll:
-		if o.open = strings.HasPrefix(rest, "Running "); o.open {
+		if strings.HasPrefix(rest, "Running ") {
+			o.nextProgram()
+			o.open++
 			o.suite, o.openAt = "", n
 			break
 		}
+		if o.over {
+			o.nextProgram()
+		}
+		p.keepHeld(o)
+		o.rans++
+		o.open = max(o.open-1, 0)
+		o.over = o.open == 0
 		p.outsideFailed(o)
 		for _, part := range gtestEnvironments {
 			p.outsidePassed(o, n, part, part)
 		}
+		p.outsidePassed(o, n, gtestOutside, "")
 	}
 	return true
+}
+
+// mixedPart ends the part of programs that write at once.
+const mixedPart = "\tmixed"
+
+// nextProgram begins the tests of a program of GoogleTest: of another than
+// before, unless that one repeats its own. A shell does not tell whether it
+// runs one again, and a test that failed is not to be made good by another of
+// its name.
+func (o *cppOutput) nextProgram() {
+	if !o.repeats {
+		o.index++
+		o.part = o.program + "\t" + strconv.Itoa(o.index)
+		if o.open > 0 {
+			o.part += mixedPart
+		}
+	}
+	o.over, o.repeats = false, false
+}
+
+// keepHeld keeps the results held: they are GoogleTest's.
+func (p *cppTests) keepHeld(o *cppOutput) {
+	held := o.held
+	o.held = nil
+	for _, res := range held {
+		p.keepGTest(o, res)
+	}
 }
 
 // isGTestName tells a name of a test as GoogleTest makes them, "Suite.Test",
@@ -371,7 +445,7 @@ func (o *cppOutput) find(text string) int {
 // tests that failed or were skipped are listed again at the end.
 func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, start bool) bool {
 	res := &Result{Name: rest, Status: status, Runs: 1, Line: n}
-	timed := false
+	timed, held := false, false
 	if name, took, ok := strings.CutLast(rest, " ("); ok {
 		if ms, ok := strings.CutSuffix(took, " ms)"); ok {
 			res.Name, res.DurationMS, timed = name, count64(ms), true
@@ -398,12 +472,19 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		if !strings.Contains(res.Name, ".") || res.Name[0] == ' ' {
 			return !timed && o.used // the head of a list
 		}
-		if !timed && (!isGTestName(res.Name) || p.inner.runs[gtestCase{o.program, res.Name}] != nil) {
+		if !timed && (!isGTestName(res.Name) || p.inner.runs[gtestCase{o.part, res.Name}] != nil) {
 			return true // listed again
 		}
+		if len(o.running) > 0 {
+			return true // a test that runs printed it
+		}
+		if timed && o.over {
+			o.nextProgram()
+		}
 		delete(o.notes, o.suite)
+		held = !o.over && !o.isGTest
 	}
-	o.used, o.message = true, nil
+	o.message = nil
 	if status != Passed {
 		res.DurationMS = 0
 		if note != nil && note.skip == (status == Skipped) {
@@ -413,9 +494,23 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	if status == Skipped {
 		res.Runs = 0
 	}
+	if held {
+		if len(o.held) < MaxResults {
+			o.held = append(o.held, res)
+		}
+		return true
+	}
+	o.used = true
 	p.keepGTest(o, res)
 	return true
 }
+
+// gtestFrame is a line of GoogleTest between tests.
+var gtestFrame = regexp.MustCompile(`^\[[-=]{10}\] (?:(?:Running )?\d+ tests? from |Global test environment )`)
+
+// gtestOutside names what failed out of the tests when the log does not tell
+// where, as with --gtest_brief.
+const gtestOutside = "outside of tests"
 
 // What GoogleTest calls the parts of a run before all suites and after them.
 const gtestEnvironment = "Global test environment "
@@ -425,20 +520,20 @@ var gtestEnvironments = []string{gtestEnvironment + "set-up", gtestEnvironment +
 // outsideFailed keeps the global environments that failed: GoogleTest fails
 // the run then, and lists no test for it.
 func (p *cppTests) outsideFailed(o *cppOutput) {
-	for _, part := range gtestEnvironments {
+	for _, part := range append([]string{""}, gtestEnvironments...) {
 		note := o.notes[part]
 		if note == nil || note.skip {
 			continue
 		}
 		delete(o.notes, part)
-		p.keepGTest(o, &Result{Name: part, Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
+		p.keepGTest(o, &Result{Name: cmp.Or(part, gtestOutside), Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
 	}
 }
 
 // outsidePassed keeps that what failed out of a test before, a suite or an
 // environment, did not in the run of the line n.
 func (p *cppTests) outsidePassed(o *cppOutput, n int, name, part string) {
-	t := p.inner.runs[gtestCase{o.program, name}]
+	t := p.inner.runs[gtestCase{o.part, name}]
 	if t != nil && t.failedAt < o.openAt && o.notes[part] == nil {
 		t.add(&Result{Name: name, Status: Passed, Runs: 1, Line: n})
 	}
@@ -511,7 +606,7 @@ func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
 	if res.Status == Passed {
 		p.inner.passed++
 	}
-	p.inner.add(gtestCase{o.program, res.Name}, res)
+	p.inner.add(gtestCase{o.part, res.Name}, res)
 }
 
 // gtestReport is the parser of GoogleTest: the lines are read by that of
@@ -523,13 +618,6 @@ func (gtestReport) Line(int, []byte) {}
 func (r gtestReport) Report() *Report {
 	r.end()
 	p := &r.inner
-	for _, t := range p.order {
-		if t.Status == Failed && r.passedAt[t.program] > t.failedAt {
-			// ctest ran the program again, and prints no output of one that passed
-			t.Status = Flaky
-			t.Runs++
-		}
-	}
 	merged := p.merged()
 	return merged.report(GTest, p.claimed > p.passed || (r.outputOfFailed && r.silent))
 }
