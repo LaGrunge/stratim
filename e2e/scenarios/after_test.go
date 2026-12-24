@@ -44,32 +44,46 @@ func afterRun(t *testing.T, config string, opts ...setup.AgentOption) (*setup.Se
 	return env, created
 }
 
-// stepView is the step of the pipeline, as the API tells it.
-func stepView(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string) view.StepView {
+// findStep is the step of the pipeline, as the API tells it, if it tells of it yet.
+func findStep(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string) (view.StepView, bool) {
 	t.Helper()
 	var sum view.PipelineSummary
 	env.GetV2(t, fmt.Sprintf("pipelines/%d", p.ID), &sum)
 	for _, w := range sum.Workflows {
 		for _, s := range w.Steps {
 			if s.Name == name {
-				return s
+				return s, true
 			}
 		}
 	}
-	require.Fail(t, "no such step", name)
-	return view.StepView{}
+	return view.StepView{}, false
 }
 
-// waitForAfter waits until the after of the step is in the status: the API may tell what
-// was up to a second ago.
-func waitForAfter(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name, status string) view.StepView {
+// stepView is the step of the pipeline, which the API tells of.
+func stepView(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string) view.StepView {
+	t.Helper()
+	s, ok := findStep(t, env, p, name)
+	require.True(t, ok, "no step %s", name)
+	return s
+}
+
+// waitForStepView waits until the API tells of the step what it is to: it may tell what was
+// up to a second ago, of a new pipeline that it has no steps.
+func waitForStepView(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string, is func(view.StepView) bool, what string) view.StepView {
 	t.Helper()
 	var s view.StepView
 	require.Eventually(t, func() bool {
-		s = stepView(t, env, p, name)
-		return s.After != nil && s.After.Status == status
-	}, 30*time.Second, 50*time.Millisecond, "the after of %s is to be %s", name, status)
+		var ok bool
+		s, ok = findStep(t, env, p, name)
+		return ok && is(s)
+	}, 30*time.Second, 50*time.Millisecond, "%s is to be told with %s", name, what)
 	return s
+}
+
+// waitForAfter waits until the after of the step is told to be in the status.
+func waitForAfter(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name, status string) view.StepView {
+	t.Helper()
+	return waitForStepView(t, env, p, name, func(s view.StepView) bool { return s.After != nil && s.After.Status == status }, "an after "+status)
 }
 
 func cancelRunning(t *testing.T, env *setup.ServerEnv, p *model.Pipeline) {
@@ -157,7 +171,7 @@ steps:
 `)
 	setup.WaitForStepRunning(t, env.Store, created.ID, "one")
 	setup.WaitForStepRunning(t, env.Store, created.ID, "two")
-	assert.Equal(t, "pending", stepView(t, env, created, "one").After.Status)
+	waitForAfter(t, env, created, "one", "pending")
 	cancelRunning(t, env, created)
 	for _, name := range []string{"one", "two"} {
 		s := waitForAfter(t, env, created, name, "running")
@@ -222,9 +236,9 @@ steps:
 	if restart {
 		env.RestartServer(t)
 	}
-	s := stepView(t, env, created, "test")
-	require.Equal(t, "running", s.Status, "the server keeps this")
-	require.Equal(t, "pending", s.After.Status)
+	waitForStepView(t, env, created, "test", func(s view.StepView) bool {
+		return s.Status == "running" && s.After != nil && s.After.Status == "pending"
+	}, "commands that run, which the server keeps")
 	assert.Equal(t, "failure", waitForAfter(t, env, created, "test", "running").After.Commands)
 	cancelRunning(t, env, created)
 	cancelRunning(t, env, created)
