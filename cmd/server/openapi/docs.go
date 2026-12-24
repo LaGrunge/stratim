@@ -12946,6 +12946,10 @@ const docTemplate = `{
                     "description": "Ignored marks a failed step whose failure does not fail its workflow.",
                     "type": "boolean"
                 },
+                "image_digest": {
+                    "description": "ImageDigest is the digest the image the step ran in has in its registry,\nas \"sha256:…\": that of the manifest for the platform it ran on or, where\nthe agent's Docker does not keep that one, of the index it was pulled by.\nOnly in the steps of a PipelineSummary, once the step ended; none if the\nagent does not know it for sure, as of an image built on its machine.",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },

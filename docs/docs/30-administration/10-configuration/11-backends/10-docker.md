@@ -61,6 +61,17 @@ The following commands **are destructive** and **irreversible** it is highly rec
   docker volume rm $(docker volume ls --filter name=^wp_* --filter dangling=true  -q)
   ```
 
+### Image digests
+
+The agent tells the server by which digest the registry has the image a step ran in, and [API v2](../../../20-usage/95-events-api.md) tells it as `image_digest`. It reads it from the Docker daemon while the step runs; the registry is not asked. No digest is told of:
+
+- an image that was built, loaded or tagged for another repository on the machine and is in no registry as far as the daemon knows
+- an image of another platform than that of the machine, unless Docker keeps its images in the containerd image store
+- any image, if Docker uses the containerd image store and its API is older than 1.53, or if the daemon is not Docker's
+- an image that is tagged for two ports of one registry host, if Docker uses the containerd image store
+
+The Kubernetes and local backends tell no digest.
+
 ### Podman
 
 There is no official support for Podman, but one can try to set the environment variable `DOCKER_HOST` to point to the Podman socket. It might work. See also the [Blog posts](https://woodpecker-ci.org/blog).

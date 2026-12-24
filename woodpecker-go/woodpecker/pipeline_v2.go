@@ -151,6 +151,10 @@ type StepView struct {
 	// Cause is the first cause the server found in the log of a failed step,
 	// once it found it; never in a PipelineWaitResult.
 	Cause *StepCause `json:"cause,omitempty"`
+	// ImageDigest is the digest the image the step ran in has in its registry,
+	// once it ended and if its agent knows it; only in the steps of a
+	// PipelineSummary.
+	ImageDigest string `json:"image_digest,omitempty"`
 }
 
 // StepCause is the short first cause of a failed step, without the lines of
