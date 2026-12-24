@@ -15,7 +15,7 @@
 // The files the steps left, loaded when they are asked for: the Files tab of a
 // step, and the list of all files of a pipeline. An output is a row; it opens
 // to its files, whose list is read then, or to what is known of its only one.
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
@@ -42,7 +42,6 @@ import {
   treeOf,
   type Dir,
 } from '../../lib/model/outputFiles';
-import { getLayout } from '../../lib/layout';
 import { stepKind } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { num } from '../../lib/model/words';
@@ -462,14 +461,8 @@ export function FilesTab({
 }) {
   // the only one with files is open; one opened stays so when others come
   const kept = outputs.now.filter((o) => isKept(o, now));
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // in a narrow window the steps are over it: one who asked for the files sees them
-    const panel = ref.current?.closest('.panel');
-    if (getLayout() !== 'wide' && panel && panel.getBoundingClientRect().top > innerHeight / 3) panel.scrollIntoView();
-  }, []);
   return (
-    <div className="of" data-testid="files-tab" ref={ref}>
+    <div className="of" data-testid="files-tab">
       {outputs.now.map((o) => (
         <OutputSection
           key={`${o.attempt} ${o.name} ${o.state}`}

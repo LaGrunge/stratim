@@ -14,23 +14,30 @@
  * limitations under the License.
  */
 
-/* A pipeline in a narrow window: its columns one under another, and what is wider goes sideways in its place. */
+/*
+ * A pipeline in a narrow window. The page of it goes as a whole, its columns
+ * one under another. A step has all the window: its log, the tree of steps in
+ * a sheet; on a phone the tools of the log are in a bar at the thumb.
+ */
+/* the field around it tells of the focus */
+.ppl .grep input:focus-visible {
+  outline: 0;
+}
+
 @layer phone {
-  .ppl .cols {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
+  .ppl:not(:has(.open)) {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0 -24px;
+    padding: 0 24px 24px;
   }
-  .ppl :is(.chips, .cmeta, .tb, .tf, .bars, .sums, .panel .tabs) {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ppl :is(.tb, .tf, .panel .tabs) > *,
-  .ppl .chip {
+  .ppl:not(:has(.open)) > * {
     flex: none;
   }
-  .ppl .cmeta {
-    order: 9;
-    flex: 1 0 100%;
+  .ppl .cols {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+    padding-bottom: 0;
   }
   .ppl .head {
     flex-wrap: wrap;
@@ -38,57 +45,844 @@
   }
   .ppl .head h1 {
     flex: 1 0 calc(100% - 40px);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .ppl .phead.compact .head h1 {
     flex: 1 1 0;
+    white-space: nowrap;
   }
-  /* the steps, and the step under them */
-  .ppl .open {
-    grid-template: 320px 100% / minmax(0, 1fr);
-    gap: 12px;
-    overflow-y: auto;
-  }
-  .ppl .open.wide {
-    grid-template-rows: minmax(0, 1fr);
+  .ppl .cmeta {
+    order: 9;
+    flex: 1 0 100%;
   }
   .ppl .chip.tests-entry {
     height: 44px;
   }
-  /* the counts go on out of the window: the files come right after what failed */
-  .ppl .chips {
-    flex-wrap: nowrap;
+  .ppl .meta .wchip {
+    min-height: 44px;
   }
-  .ppl .chip.on {
-    order: -2;
-  }
-  .ppl .chip.files-entry {
-    order: -1;
-    margin-left: 0;
-  }
-  /* the core: its name over its buttons */
   .ppl .of-rest {
     min-height: 44px;
   }
-  @media (width < 700px) {
-    .ppl .of-core .r {
-      flex-wrap: wrap;
+  .ppl .seg {
+    height: 46px;
+    padding: 0;
+    gap: 0;
+  }
+  .ppl .seg button {
+    min-width: 44px;
+    justify-content: center;
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background-clip: padding-box;
+    white-space: nowrap;
+  }
+  .ppl .grep {
+    height: 44px;
+  }
+  .ppl .grep:focus-within {
+    border-color: var(--accent);
+  }
+  .ppl .grep .rx {
+    height: 40px;
+    min-width: 40px;
+  }
+
+  /* ---- the step ---- */
+  .ppl .open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ppl .open > .panel {
+    padding-bottom: var(--kb, 0px);
+  }
+  .ppl .panel .ph {
+    flex: none;
+  }
+  .ppl .ph h1 {
+    flex: 1;
+    min-width: 0;
+  }
+  .ppl .ph button.ti {
+    display: block;
+    max-width: 100%;
+    position: relative;
+    text-align: left;
+    min-height: 44px;
+    padding-right: 24px;
+    cursor: pointer;
+  }
+  .ppl .ph .ti > span {
+    display: block;
+  }
+  /* it opens the tree */
+  .ppl .ph button.ti::after {
+    content: '';
+    position: absolute;
+    right: 8px;
+    top: calc(50% - 6px);
+    width: 7px;
+    height: 7px;
+    border: solid var(--ink3);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  .ppl .panel .tabs button {
+    height: 44px;
+  }
+  .ppl .panel.alone :is(.tabs, .pc) {
+    display: none;
+  }
+  .ppl .tb {
+    flex-wrap: wrap;
+  }
+
+  /* the tests: a finger's too */
+  .ppl .tt-search {
+    height: 44px;
+  }
+  .ppl :is(.tt-search, .tt-filters, .tt-acts) :is(button, input) {
+    min-height: 42px;
+  }
+  .ppl .tt-filters {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* ---- colours of 4.5 to 1 in the light themes, and on the card of the cause ---- */
+  .ppl .cause .lab .r,
+  .ppl .tt-line.at .tt-ln {
+    color: var(--ink2);
+  }
+  .ppl .ln .tm {
+    opacity: 1;
+  }
+  :root:is([data-theme='porcelain'], [data-theme='linen']) .ppl {
+    & :is(.s-fail, .st-fail, .tt-note.bad),
+    & .ln :is(.f, .rm, .err .x),
+    & .ex :is(.f, .rm) {
+      color: var(--fail-ink);
     }
-    .ppl .of-core .t {
-      flex: 1 0 calc(100% - 28px);
+    & :is(.s-ok, .st-ok) {
+      color: var(--ok-ink);
     }
-    .ppl .of-core .d {
-      display: block;
-      margin: 0;
+    & :is(.s-run, .st-run, .hk, .tag:not(.n)) {
+      color: var(--run-ink);
     }
-    .ppl .of-core .r .btn {
+  }
+
+  /* ---- the log, under a finger ---- */
+  @media (pointer: coarse) {
+    .ppl .log {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    /* the whole line is for the finger, not its number alone */
+    .ppl .ln .n::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+  }
+  .ppl .ln .x {
+    text-overflow: clip;
+  }
+  .ppl .flow {
+    position: absolute;
+    inset: 0 0 auto;
+    will-change: transform;
+  }
+  .ppl .wrap .ln {
+    position: relative;
+    height: auto;
+    min-height: 22px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    will-change: auto;
+  }
+  .ppl .wrap .ln .x {
+    padding-left: 1.5ch;
+    text-indent: -1.5ch;
+    overflow: visible;
+  }
+
+  /* ---- the tree, in a sheet ---- */
+  .ppl .sheet.steps {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: calc(8px + var(--sat)) var(--sar) var(--sab) 0;
+  }
+  .ppl .steps .sh-h {
+    flex: none;
+    padding: 0 8px 4px 16px;
+  }
+  .ppl .steps .tree {
+    flex: 1;
+    border: 0;
+    border-radius: 0;
+  }
+  .ppl .tree .pin {
+    display: none;
+  }
+  .ppl .tree :is(.nah, .nr) {
+    height: 44px;
+  }
+  .ppl .tree .tn {
+    height: 46px;
+  }
+  .ppl .tree .ts {
+    height: 44px;
+  }
+  .ppl .tf {
+    flex-wrap: wrap;
+  }
+  .ppl .tf > * {
+    flex: 1 0 100%;
+  }
+  .ppl .tf .seg button {
+    flex: 1;
+  }
+  .ppl .tfoot button {
+    height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  /* a phone on its side: the step alone, its tabs beside its name */
+  @media (width >= 700px) and (max-height: 500px) {
+    .ppl:has(.open) > :is(.phead, .sum) {
+      display: none;
+    }
+    .ppl .open {
+      margin: 0 -24px;
+      padding: 0;
+    }
+    .ppl .open > .panel {
+      display: grid;
+      grid-template: repeat(4, auto) minmax(0, 1fr) / minmax(0, 1fr) auto;
+      border-width: 0;
+      border-radius: 0;
+    }
+    .ppl .open > .panel > * {
+      grid-row: 5;
+      grid-column: 1 / -1;
+      min-height: 0;
+    }
+    .ppl .open > .panel > .ph {
+      grid-area: 1 / 1;
+      padding: 0 0 0 16px;
+    }
+    .ppl .open > .panel > .tabs {
+      grid-area: 1 / 2;
+      align-items: end;
+      padding-top: 0;
+    }
+    .ppl .open > .panel > .pc {
+      grid-row: 2;
+      padding: 4px 16px;
+    }
+    .ppl .open > .panel > .tb {
+      grid-row: 3;
+      flex-wrap: nowrap;
+      padding: 4px 16px;
+    }
+    .ppl .tb > :not(.info) {
+      flex: none;
+    }
+    .ppl .tb .grep {
+      flex: 1 1 0;
+      min-width: 160px;
+    }
+    .ppl .tb .info {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ppl .open > .panel > .sel-bar {
+      grid-row: 4;
+      padding: 0 16px 4px;
+    }
+    .ppl .ph .ti :is(.a, .s) {
+      display: inline;
+      margin-right: 8px;
+    }
+    .ppl .ph .ti {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ppl .pc {
+      align-items: center;
+    }
+    .ppl .pc .x {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .ppl .pc .x .a {
       flex: 1;
     }
-    .ppl .of-core .r + .r {
-      border-top: 1px solid var(--gold-l);
-      padding-top: 10px;
+    /* the tree gets the height */
+    .ppl .steps .tfoot {
+      display: none;
     }
-    .ppl .pc:has(.of-core) {
+    .ppl .steps .tf {
+      padding: 6px 12px;
+    }
+    .ppl .pc .s {
+      margin: 0;
+    }
+    .ppl .pc .s > span:not(.of-said),
+    .ppl .pc .of-core .btn:has(~ .mv) {
+      display: none;
+    }
+    .ppl .pc .of-core {
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+  }
+
+  @media (width < 700px) {
+    .ppl:not(:has(.open)) {
+      margin: 0 -16px;
+      padding: 0 16px calc(var(--acts, 57px) + 23px);
+    }
+    /* what can be done, over the end of the page */
+    .ppl .acts-bar {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: 20;
+    }
+    /* larger text takes a second line, no button runs into another */
+    .ppl .acts-bar > .r {
+      display: flex;
       flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ppl .acts-bar :is([data-testid='restart'], [data-testid='cancel']) {
+      flex: 1 0 auto;
+      max-width: 100%;
+    }
+    .ppl .acts-bar .pop-anchor {
+      margin-left: auto;
+    }
+    .ppl .acts-bar [data-testid='cancel'] ~ [data-testid='pull-link'] {
+      display: none;
+    }
+    .ppl .acts-bar .act-note {
+      margin: 2px 0 8px;
+      padding: 6px 0 6px 12px;
+    }
+    .ppl .acts-bar .confirm {
+      flex: 1;
+      padding: 0;
+      gap: 8px;
+      border: 0;
+      background: none;
+    }
+    .ppl .acts-bar .confirm .btn {
+      height: 44px;
+    }
+    .ppl .acts-bar .note {
+      max-height: 40dvh;
+      overflow-y: auto;
+    }
+
+    .ppl .crumbs {
+      padding-top: 10px;
+      min-height: 44px;
+    }
+    /* the tag tells the repository where the pull request is named too */
+    .ppl .crumbs > a:nth-child(3):has(~ :nth-child(6)),
+    .ppl .crumbs > a:nth-child(3):has(~ :nth-child(6)) + span {
+      display: none;
+    }
+    .ppl .head {
+      align-items: flex-start;
+      margin-top: 2px;
+    }
+    .ppl .head > .g {
+      margin-top: 3px;
+    }
+    .ppl .head h1 {
+      font-size: 20px;
+      line-height: 27px;
+    }
+
+    /* the counts are a text, over as many lines as they need */
+    .ppl .sum {
+      margin-top: 12px;
+      padding: 12px 0;
+    }
+    .ppl .chips {
+      gap: 0 12px;
+      margin-top: 6px;
+    }
+    .ppl .chip:not(.tests-entry) {
+      height: 28px;
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+    .ppl .chip.tests-entry {
+      margin: 6px 0 2px;
+      order: 1;
+    }
+    .ppl .chips .r {
+      order: 2;
+      flex: 1 0 100%;
+      margin: 4px 0 0;
+    }
+
+    .ppl :is(.cols, .colL, .colR) {
+      gap: 18px;
+    }
+    .ppl .cause {
+      padding: 12px 14px 14px;
+    }
+    .ppl .cause .lab {
+      flex-wrap: wrap;
+      gap: 0 9px;
+    }
+    .ppl .cause .lab .r {
+      margin: 0;
+    }
+    .ppl .cause .ch {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .ppl .cause p {
+      overflow-wrap: anywhere;
+    }
+    /* what leads to the line of the log comes before the lines */
+    .ppl .cause {
+      display: flex;
+      flex-direction: column;
+    }
+    .ppl .cause .acts {
+      order: 1;
+      flex-wrap: wrap;
+    }
+    .ppl .cause .acts .btn {
+      flex: 1 1 auto;
+    }
+    .ppl .cause > :is(.ex, .of-core) {
+      order: 2;
+    }
+    .ppl .ex,
+    .ppl .ex.win {
+      min-height: 0;
+      margin-inline: -6px;
+    }
+    .ppl .ex div {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .ppl .ex div > :last-child {
+      padding-left: 1.5ch;
+      text-indent: -1.5ch;
+    }
+    .ppl .ex .n {
+      display: none;
+    }
+    .ppl .rows .row {
+      min-height: 52px;
+      padding: 8px 14px;
+    }
+    .ppl .row .t .s,
+    .ppl .det .row .v,
+    .ppl .runs .t {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .ppl .sec h2 {
+      flex-wrap: wrap;
+    }
+    /* the strip of a workflow under its name, as wide as the row */
+    .ppl .wf .row {
+      flex-wrap: wrap;
+      gap: 4px 10px;
+    }
+    .ppl .wf .nm {
+      flex: 1;
+      width: auto;
+      min-width: 40%;
+      /* what tells one of a matrix from the others is at its end */
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .ppl .wf .st {
+      order: 9;
+      flex: 1 0 100%;
+      padding-left: 26px;
+    }
+    .ppl .wf .st i {
+      max-width: none;
+    }
+
+    /* ---- the step ---- */
+    .ppl .open {
+      display: flex;
+      padding: 0;
+      margin: 0 -16px;
+    }
+    .ppl .open > .panel {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      border-radius: 0;
+      background: var(--bg);
+    }
+    .ppl .panel .ph {
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px 4px 0;
+      min-height: 52px;
+    }
+    .ppl .panel .ph > .g {
+      margin-right: 6px;
+    }
+    .ppl .panel .ph > h1 {
+      flex: 1 1 90px;
+    }
+    /* beside the workflow, so that the name has the width */
+    .ppl .ph button.ti {
+      padding-right: 0;
+    }
+    .ppl .ph button.ti::after {
+      display: none;
+    }
+    .ppl .ph .ti .a span::after {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin: 0 2px 3px 8px;
+      border: solid var(--ink3);
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
+    }
+    .ppl .panel .ph .ti .a {
+      font-size: 16px;
+      line-height: 20px;
+    }
+    .ppl .panel .ph .ti .a span {
+      display: block;
+      font-size: 13px;
+      line-height: 17px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ppl .panel .ph .ti .s {
+      margin: 0;
+      font-size: 13px;
+      line-height: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ppl .panel .tabs {
+      padding: 0 8px;
+      gap: 0;
+      flex: none;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .ppl .panel .tabs button {
+      flex: none;
+      margin: 0;
+    }
+    .ppl .pc {
+      padding: 6px 4px 6px 16px;
+      gap: 10px;
+    }
+    .ppl .pc > .g {
+      margin-top: 4px;
+    }
+    .ppl .pc .x {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+    .ppl .pc .x .a {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .ppl .pc .x .s {
+      margin: 0;
+    }
+    .ppl .pc .s > span:not(.of-said) {
+      display: none;
+    }
+    .ppl .pc .btn.icon {
+      border-color: transparent;
+      background: none;
+      color: var(--ink2);
+    }
+    /* the core over the log: to keep, in a line */
+    .ppl .pc .of-core {
+      grid-column: 1 / -1;
+      margin: 4px 0 0;
+      padding: 4px 0 0;
+    }
+    .ppl .pc .of-core .btn:has(~ .mv) {
+      display: none;
+    }
+    .ppl .cause .of-core .r {
+      flex-wrap: wrap;
+    }
+    .ppl .cause .of-core .t {
+      flex: 1 0 calc(100% - 28px);
+    }
+    .ppl .cause .of-core .d {
+      display: block;
+    }
+    .ppl .cause .of-core .r .btn {
+      flex: 1;
+    }
+
+    .ppl .ln {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 0 8px 0 10px;
+      font-size: 13px;
+    }
+    .ppl .ln .n {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+    }
+    .ppl .ln :is(.tm, .badge) {
+      display: none;
+    }
+    .ppl .logw {
+      grid-template-columns: minmax(0, 1fr) 20px;
+    }
+    .ppl .log .at {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--s3) 88%, transparent);
+      color: var(--ink2);
+      font: 500 12.5px/22px var(--mono);
+      pointer-events: none;
+    }
+
+    /* the tools, below */
+    .ppl .tb {
+      order: 5;
+      gap: 0 6px;
+      padding: 0 10px calc(6px + var(--sab));
+    }
+    .ppl .tb .info,
+    .ppl .tb .info.bad {
+      order: -1;
+      flex: 1 0 100%;
+      max-width: none;
+      margin: 0;
+      text-align: center;
+      line-height: 26px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ppl .tb .info.bad {
+      white-space: normal;
+      line-height: 20px;
+      padding: 3px 0;
+    }
+    .ppl .tb .seg {
+      height: 44px;
+      border: 0;
+      gap: 6px;
+    }
+    .ppl .tb .steps-b {
+      padding: 0 9px;
+    }
+    .ppl .tb .seg button {
+      padding: 0 8px;
+      border: 1px solid var(--line2);
+      border-radius: 8px;
+      color: var(--ink);
+    }
+    .ppl .tb .seg button.on {
+      background: color-mix(in srgb, var(--accent) var(--sel-tint), transparent);
+      border-color: var(--accent);
+    }
+    .ppl .tb.stepping :is(.steps-b span, .follow, .seg button:not(.on)) {
+      display: none;
+    }
+    .ppl .tb .nav {
+      order: 3;
+      margin-left: auto;
+      gap: 6px;
+    }
+    .ppl .tb .nav .btn.sm.icon {
+      border-color: var(--line2);
+    }
+    .ppl .tb .follow.btn.sm {
+      height: 44px;
+      padding: 0 9px;
+    }
+    .ppl .tb:not(.finding) .grep {
+      flex: none;
+      position: relative;
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+      border-color: var(--line2);
+      background: none;
+      color: var(--ink);
+    }
+    .ppl .tb:not(.finding) .grep input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .ppl .tb:not(.finding) .grep :is(.rx, .x),
+    .ppl .tb.finding :is(.steps-b, .seg, .follow) {
+      display: none;
+    }
+    .ppl .tb.finding .grep {
+      max-width: none;
+      padding-right: 0;
+    }
+    .ppl .grep .x {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+    }
+
+    .ppl .sel-bar {
+      order: 4;
+      gap: 4px;
+      padding: 6px 4px 6px 12px;
+      background: var(--s2);
+      border-top: 1px solid var(--line2);
+    }
+    .ppl .sel-bar > span:first-child {
+      flex: 1;
+      min-width: 0;
+      white-space: normal;
+      line-height: 19px;
+    }
+    .ppl .sel-bar b {
+      white-space: nowrap;
+    }
+    /* asked for the last line: nothing to copy yet */
+    .ppl .sel-bar .btn[aria-pressed='true'] ~ .btn:not(:last-child) {
+      display: none;
+    }
+    .ppl .sel-bar .btn[aria-pressed='true'] {
+      border-color: var(--accent);
+      color: var(--run-ink);
+    }
+
+    .ppl .tt-sum,
+    .ppl .tt-bar {
+      padding-inline: 16px;
+    }
+    .ppl .tt-search {
+      margin: 0;
+      flex: 1 0 100%;
+    }
+    .ppl .tt-search input {
+      flex: 1;
+      min-width: 0;
+    }
+    .ppl .tt-head {
+      padding: 6px 16px;
+      min-height: 56px;
+    }
+    .ppl .tt-detail {
+      padding-inline: 16px;
+    }
+    .ppl .tt-hist {
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+    .ppl .tt-label {
+      flex: 1 0 100%;
+    }
+    .ppl .tt-ln {
+      display: none;
+    }
+    .ppl .tt-acts {
+      flex-wrap: wrap;
+    }
+    .ppl .tt-acts .btn {
+      flex: 1 0 auto;
+    }
+
+    .ppl .step-details {
+      padding: 0 16px calc(20px + var(--sab));
+    }
+    .ppl .step-details > div {
+      grid-template-columns: 96px minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    .ppl .sheet.steps {
+      height: 85dvh;
+      padding: 8px 0 var(--sab);
+    }
+    .ppl .tree .nr {
+      padding-left: 16px;
+    }
+    .ppl .tree .nr.sub {
+      padding-left: 32px;
+    }
+    .ppl .tree .nr.sel {
+      padding-left: 24px;
+    }
+  }
+  /* as small as a page twice as large makes it: the log has the room, the core is among the files */
+  @media (width < 360px) and (max-height: 500px) {
+    .ppl .pc .of-core {
+      display: none;
+    }
+  }
+  @media (width < 360px) {
+    /* it is in the crumbs */
+    .ppl .acts-bar [data-testid='pull-link'] {
+      display: none;
+    }
+  }
+  @media (width < 380px) {
+    /* two of them and the ways out in one line */
+    .ppl .acts-bar .r {
+      gap: 6px;
+    }
+    .ppl .acts-bar .r > .btn:not(.icon) {
+      padding: 0 8px;
+    }
+    .ppl .acts-bar:has([data-testid='restart'] ~ [data-testid='cancel']) .r {
+      & .btn:not(.icon) {
+        padding: 0 7px;
+      }
+      & .btn:not(.icon) .ic {
+        display: none;
+      }
+    }
+    .ppl .tb .steps-b {
+      width: 44px;
+      padding: 0;
+    }
+    .ppl .tb .steps-b span {
+      display: none;
     }
   }
 }

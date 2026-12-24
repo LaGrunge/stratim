@@ -103,6 +103,9 @@
       min-width: 0;
     }
   }
+  .ppl .confirm .btn[disabled] {
+    opacity: 1;
+  }
   .ppl .confirm .btn.sm {
     height: 28px;
     padding: 0 10px;

@@ -28,14 +28,14 @@ export const THEME_LABEL: Record<Theme, string> = {
   linen: 'Linen',
 };
 
-function load(key: string): string | null {
+export function load(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function save(key: string, value: string) {
+export function save(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
