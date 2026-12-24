@@ -241,3 +241,16 @@ func TestGTestOneByOne(t *testing.T) {
 		})
 	}
 }
+
+// A log that is cut before the totals does not tell whose a message is either.
+func TestGTestMixedCut(t *testing.T) {
+	results := byName(cppReports(
+		"[==========] Running 2 tests from 1 test suite.", gtestRun+"A.One",
+		"/src/b.cpp:1: Failure", "in B.One", "/src/a.cpp:1: Failure", "in A.One",
+		gtestFailed+"B.One (1 ms)", gtestFailed+"A.One (1 ms)",
+	)[GTest])
+	for _, name := range []string{"A.One", "B.One"} {
+		assert.Equal(t, Failed, results[name].Status)
+		assert.Empty(t, results[name].Message)
+	}
+}
