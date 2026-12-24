@@ -67,6 +67,9 @@ type Step struct {
 	// own repository, as a step of the type clone does: the plan of a restart runs
 	// both every time.
 	Checkout bool `json:"checkout,omitempty"`
+	// OnRestart is run if it runs again in a restart whenever a step after it does,
+	// though it passed; else "". For the server alone.
+	OnRestart string `json:"-"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
 	// Inputs are outputs of other steps whose files it has before it starts.

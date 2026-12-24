@@ -278,7 +278,7 @@ steps:
 `)
 
 // TestRestartFailedWorkflowsNoneLeft verifies that a restart whose failed
-// workflows are all gone from the config ends with an error saying so.
+// workflows are all gone from the config is refused, and leaves no pipeline.
 func TestRestartFailedWorkflowsNoneLeft(t *testing.T) {
 	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
 		{Name: ".woodpecker/build.yaml", Data: restartFailedBuildYAML},
@@ -286,16 +286,15 @@ func TestRestartFailedWorkflowsNoneLeft(t *testing.T) {
 	})
 	original := runFailedPipeline(t, env)
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
+	_, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo,
 		map[string]string{"GONE": "1"})
-	require.NoError(t, err)
+	require.ErrorIs(t, err, &pipeline.ErrConflict{})
+	assert.ErrorContains(t, err, "none of the failed workflows")
 
-	stored, err := env.Store.GetPipeline(restarted.ID)
-	require.NoError(t, err)
-	assert.Equal(t, model.StatusError, stored.Status)
-	require.Len(t, stored.Errors, 1)
-	assert.Contains(t, stored.Errors[0].Message, "none of the failed workflows")
-	assert.Empty(t, workflowStates(t, env, stored), "nothing runs")
+	last, err := env.Store.GetPipelineLastBefore(env.Fixtures.Repo, original.Branch, original.Number+100)
+	if assert.NoError(t, err) {
+		assert.Equal(t, original.ID, last.ID, "no pipeline is made")
+	}
 }
 
 // TestRestartFailedWorkflowsOnFailureDependent verifies that a workflow which

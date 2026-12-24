@@ -111,14 +111,15 @@ func (p *Previewer) Preview(ctx context.Context, _forge forge.Forge, _store stor
 	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
 		return &Preview{NoConfig: true}, nil
 	case err != nil:
-		return nil, &errUnavailable{fmt.Errorf("could not load the config: %w", err)}
+		return nil, &errUnavailable{cause: fmt.Errorf("could not load the config: %w", err)}
 	}
 
 	pl.Checkout = config.checkout
 	preview := &Preview{}
 	var outlineErr error
-	items, err := parsePipeline(ctx, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) {
+	items, err := parsePipeline(ctx, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) error {
 		preview.Outlines, outlineErr = b.Outline()
+		return nil
 	})
 	p.keepCheckout(key, pl.Checkout)
 	if Unavailable(err) {

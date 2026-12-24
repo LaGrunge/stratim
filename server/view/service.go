@@ -379,7 +379,7 @@ func waitersOf(st interface {
 	unended := make(map[int64]string)
 	for _, w := range p.Workflows {
 		if w.Running() {
-			unended[w.ID] = strings.TrimSpace(w.Name + " " + variantOf(w.Environ))
+			unended[w.ID] = strings.TrimSpace(w.Name + " " + VariantOf(w.Environ))
 		}
 	}
 	if len(unended) == 0 {

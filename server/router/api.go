@@ -402,6 +402,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				session.MustUser(), api.RestartPipelineV2(views, restartKeys))
+			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/restart-plan",
+				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
+				middleware.Gzip, session.MustUser(), api.RestartPlanV2(views))
 			// a cancel needs the restart scope on purpose: the scope covers the
 			// writes that run or stop a pipeline, no scope of its own is granted
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel",

@@ -19,7 +19,6 @@ package continuation
 
 import (
 	"slices"
-	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
@@ -103,6 +102,7 @@ func StepsOf(item *builder.Item) []Step {
 				Role:      roleOf(ref.Kind, s.Checkout, s.Detached),
 				OnSuccess: s.OnSuccess,
 				OnFailure: s.OnFailure,
+				OnRestart: yaml_types.OnRestart(s.OnRestart),
 				Declared:  s.InputsDeclared,
 			}
 			for _, o := range s.Outputs {
@@ -158,12 +158,4 @@ func StepsOf(item *builder.Item) []Step {
 		}
 	}
 	return steps
-}
-
-// list tells names as words do: a, b and c.
-func list(names []string) string {
-	if n := len(names); n > 1 {
-		return strings.Join(names[:n-1], ", ") + " and " + names[n-1]
-	}
-	return strings.Join(names, "")
 }

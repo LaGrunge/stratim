@@ -324,6 +324,22 @@ func TestLintErrors(t *testing.T) {
 			want: "An `on_finish` step cannot be detached",
 		},
 		{
+			from: "steps: { build: { image: golang, on_restart: never } }",
+			want: "`on_restart` must be run, not \"never\"",
+		},
+		{
+			from: "{steps: { build: { image: golang } }, services: [ { name: database, image: mysql, on_restart: run } ] }",
+			want: "`on_restart` is only allowed on steps",
+		},
+		{
+			from: "steps: { build: { image: golang }, serve: { image: golang, detach: true, on_restart: run } }",
+			want: "`on_restart` does nothing for a detached step: it is always started again",
+		},
+		{
+			from: "steps: { build: { image: golang }, logs: { image: golang, on_finish: true, on_restart: run } }",
+			want: "`on_restart` does nothing for an `on_finish` step: it always runs",
+		},
+		{
 			from: "steps: { logs: { image: golang, on_finish: true }, build: { image: golang, depends_on: [ logs ] } }",
 			want: "Cannot depend on `logs`: an `on_finish` step runs after all other steps",
 		},

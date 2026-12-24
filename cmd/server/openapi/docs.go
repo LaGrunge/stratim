@@ -6460,6 +6460,107 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/pipelines/{pipeline_id}/restart-plan": {
+            "get": {
+                "description": "Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:\nwhich steps run and which are credited, as they passed, each with its reason. A step that runs starts with\nthe checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,\nand the plan tells what to add. For now a restart runs all of these workflows from the start (by_steps is\nfalse): the plan tells what would be credited. Needs push access to the repo, a bot token the restart scope.\nRefused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504\nare to be asked again: too many plans at once, the forge or a service did not answer, no time was left.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Plan of a restart of the failed workflows",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "steps to run though they passed, each by its ref, or for all it fits by its name or as workflow/step",
+                        "name": "run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RestartPlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             }
@@ -12597,6 +12698,187 @@ const docTemplate = `{
                 "VisibilityPrivate",
                 "VisibilityInternal"
             ]
+        },
+        "RestartPlan": {
+            "type": "object",
+            "properties": {
+                "by_steps": {
+                    "description": "BySteps tells whether a restart does as the plan says. False: it runs each\nworkflow of the plan from the start, for now.",
+                    "type": "boolean"
+                },
+                "from_id": {
+                    "description": "FromID and FromNumber are the pipeline it goes on from: the newest restart\nof the failed workflows, the pipeline itself if there is none.",
+                    "type": "integer"
+                },
+                "from_number": {
+                    "type": "integer"
+                },
+                "next": {
+                    "description": "Next tells what a restart does now, in words: with which config, too, as lines\nadded to it do not count for this pipeline.",
+                    "type": "string"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "reused": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ReusedView"
+                    }
+                },
+                "warnings": {
+                    "description": "Warnings are what the config or the plan warns of, in words.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "workflows": {
+                    "description": "Workflows are those to run, Reused those taken over whole.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RestartPlanWorkflow"
+                    }
+                }
+            }
+        },
+        "RestartPlanNote": {
+            "type": "object",
+            "properties": {
+                "add": {
+                    "description": "Add is what to add to the config of the step, of add_inputs: lines of YAML\nwith all it may need, of which it is to keep what it does.",
+                    "type": "string"
+                },
+                "code": {
+                    "description": "Code is add_inputs: the step has to run and names no inputs; checkout_only:\nthe service or detached step starts anew, without what credited steps made for\nit; files_gone: files of an input, of a workflow that is taken over, are not\nthere, and the step will fail; or optional_gone: it starts without those of an\noptional input, which are not there any more. More may come.",
+                    "type": "string"
+                },
+                "step": {
+                    "description": "Step is the one it is about, Text tells it in a sentence.",
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "RestartPlanStep": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Action is run, credit, or skip: it did not run before and need not.",
+                    "type": "string"
+                },
+                "estimate_s": {
+                    "description": "EstimateS is about how many seconds it takes, if known.",
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "Kind is clone, service, step or finalizer.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "of": {
+                    "description": "Of is the step the reason names, of after and files_gone, or the workflow, of\nfiles_gone.",
+                    "type": "string"
+                },
+                "only_on_failure": {
+                    "description": "OnlyOnFailure: it runs only if a step before it fails again.",
+                    "type": "boolean"
+                },
+                "pipeline_number": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason is why: failed, not_run, new, after, files_gone, asked, beside,\nfinalizer, clone, whole, passed, ignored or when. More may come. Why tells it\nin words.",
+                    "type": "string"
+                },
+                "ref": {
+                    "description": "Ref names the step in a request, as run: this one alone, of its\nvariant, while its name is that of all of the name.",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "description": "StepID and PipelineNumber are where it ran, with its log, and Status is how\nit ended there; absent of one that has not run.",
+                    "type": "integer"
+                },
+                "why": {
+                    "type": "string"
+                }
+            }
+        },
+        "RestartPlanWorkflow": {
+            "type": "object",
+            "properties": {
+                "credited": {
+                    "type": "integer"
+                },
+                "estimate_s": {
+                    "description": "EstimateS is about how many seconds the steps that run take, by their\nmedians, and WholeS all of them; absent when that of one is not known.",
+                    "type": "integer"
+                },
+                "from_step": {
+                    "description": "FromStep is the first step that has to run; none if only those that run\nevery time do, as finalizers.",
+                    "type": "string"
+                },
+                "mind": {
+                    "description": "Mind are what the plan cannot settle.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RestartPlanNote"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pipeline_number": {
+                    "type": "integer"
+                },
+                "run": {
+                    "description": "Run, Credited and Skipped count its steps by what becomes of them.",
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RestartPlanStep"
+                    }
+                },
+                "variant": {
+                    "description": "Variant is that of the workflow, as in WorkflowView.",
+                    "type": "string"
+                },
+                "whole": {
+                    "type": "string"
+                },
+                "whole_of": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "whole_reason": {
+                    "description": "WholeReason is why it runs from the start, absent if it does not have to:\nnew, run_gone, not_run, config_changed, variables_changed, steps_changed,\nafter, awaits_rerun, undeclared, clone_failed or unknown. More may come.\nWhole tells it in words, WholeOf are the names it has: of the workflow, of\nafter, the variables, of variables_changed, or the steps that name no\ninputs, of undeclared.",
+                    "type": "string"
+                },
+                "whole_s": {
+                    "type": "integer"
+                },
+                "workflow_id": {
+                    "description": "WorkflowID and PipelineNumber are where it ran, Status is how it ended\nthere; none of one that is new in the config.",
+                    "type": "integer"
+                }
+            }
         },
         "RestartRequest": {
             "type": "object",

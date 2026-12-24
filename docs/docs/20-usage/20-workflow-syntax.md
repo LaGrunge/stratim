@@ -257,6 +257,25 @@ A step with `on_finish: true` is a finalizer: it runs at the end of its workflow
 
 `on_finish` is for steps: a service or a detached step cannot be one. An agent from before finalizers runs a finalizer as a step that runs on success and on failure: not after a cancel or a workflow timeout, and without `STRATIM_PIPELINE_STATUS`, which is then empty. A finalizer that may run on such agents during an upgrade can read it as `${STRATIM_PIPELINE_STATUS:-unknown}`.
 
+### `on_restart`
+
+A [restart of the failed workflows](./25-workflows.md#the-plan-of-a-restart) credits, by its plan, the steps that passed. With `on_restart: run` a step runs again though it passed, whenever a step after it runs. It is for steps that prepare what is not a file, such as a login or the data of a service:
+
+```diff
+ services:
+   - name: database
+     image: mariadb
+ steps:
+   - name: fill
+     image: mariadb
+     commands:
+       - mariadb -h database < schema.sql
+     inputs: []
++    on_restart: run
+```
+
+The steps after it do not run again for that alone. Files belong in [`outputs`](#outputs) and [`inputs`](#inputs). The step itself needs `inputs` too, `inputs: []` if the checkout is all it needs. Services and detached steps are always started again and [finalizers](#on_finish) always run, so none of them has `on_restart`.
+
 ### `when` - Conditional Execution
 
 Woodpecker supports defining a list of conditions for a step by using a `when` block. If at least one of the conditions in the `when` block evaluate to true the step is executed, otherwise it is skipped. A condition is evaluated to true if _all_ sub-conditions are true.

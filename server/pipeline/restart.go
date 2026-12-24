@@ -74,6 +74,12 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	if err != nil {
 		return nil, err
 	}
+	if failedOnly {
+		if err := order.try(ctx, newPipeline); err != nil {
+			return nil, err
+		}
+		newPipeline.Checkout = order.tried.draft.Checkout // resolved once
+	}
 	lastPipeline = order.from()
 	pipelineFiles := order.files
 

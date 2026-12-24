@@ -174,7 +174,7 @@ You don't have to wait for the pipeline to end: as soon as one of its workflows 
 - Restarting the failed workflows of a pipeline whose failed workflows were restarted before goes on from the newest of these restarts: what passed there is not run again. A restart that somebody or a newer push canceled is passed over; one stopped by a step of its own that failed (`failure: cancel`) is not. The new pipeline has the variables of the pipeline you restart and those you give now, not those of an earlier restart. If pipelines between them were deleted, and it cannot be told whether one that runs is a restart of this pipeline, the restart is refused and names that one.
 - A deployment can only be restarted once it ended.
 
-A workflow is the smallest unit that can be restarted: all its steps run again from the start, as the workspace of the failed run is gone.
+For now a workflow is the smallest unit that can be restarted: all its steps run again from the start, as the workspace of the failed run is gone. [The plan of a restart](#the-plan-of-a-restart) tells which of them would have to.
 
 A dependency on a workflow that is not run again counts with the status it finished with. That status also gates `when: status` filters, so a workflow that only runs on failure is skipped again once the restarted workflows pass.
 
@@ -193,6 +193,55 @@ name=$(printf '%s' "build" | sed -e 's/%/%25/g' -e 's/,/%2C/g' -e 's/=/%3D/g')
 build_pipeline=$(echo "$CI_PIPELINE_REUSED_WORKFLOWS" | tr ',' '\n' | awk -F= -v n="$name" '$1 == n { print $2 }')
 aws s3 cp "s3://my-bucket/artifacts/${build_pipeline:-$CI_PIPELINE_NUMBER}/app.tar.gz" .
 ```
+
+### The plan of a restart
+
+The plan tells, before you restart the failed workflows of a pipeline, what of each has to run, step by step, and why. Asking for it changes nothing. A restart does not follow it yet: it runs these workflows from the start, and the plan tells what would run and what could be credited, so that you can prepare your configuration.
+
+A step that runs again starts, on whatever agent is free, with a clean checkout and the files of its [`inputs`](./20-workflow-syntax.md#inputs). Nothing else of the failed run is there. Of each failed workflow, each variant of a matrix by itself:
+
+- the steps that failed, did not run or are new run, and every step after them: with `depends_on` those that wait for them, without it all that follow;
+- a step that passed is credited, and so is one whose failure is ignored;
+- a step that passed runs again, and every step after it, if files of its [`outputs`](./20-workflow-syntax.md#outputs) are an input of a step or a workflow that runs, and are not kept any more. For an input with `optional: true` it does not: the step starts without these files, and the plan notes it;
+- a step with [`on_restart: run`](./20-workflow-syntax.md#on_restart) runs again if a step after it runs;
+- the clone, services and detached steps start anew, and [finalizers](./20-workflow-syntax.md#on_finish) run;
+- a step whose [`when`](./20-workflow-syntax.md#when---conditional-execution) left it out stays left out, and one that only runs on failure runs only if a step fails again.
+
+So each step that runs has to name its `inputs`, finalizers too. The server does not guess: if one names none while others are credited, the workflow runs from the start, and the plan tells which steps these are and the lines to add. A restart reads the configuration its pipeline ran with: lines you add count from the next push on, not for the pipeline you add them for. `inputs: []` tells that the checkout is all a step needs:
+
+```yaml
+steps:
+  - name: build
+    image: debian:stable-slim
+    commands:
+      - ./build.sh
+    outputs:
+      packages: out/*.deb
+  - name: smoke
+    image: debian:stable-slim
+    commands:
+      - ./smoke.sh
+    inputs:
+      - build/packages
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ./run-tests.sh
+    inputs:
+      - build/packages
+```
+
+If `test` fails here, `build` and `smoke` are credited and only `test` has to run, with the packages of the first run. `woodpecker-cli lint` names the steps that keep a workflow from this; with `--restart-notes` it tells of each what to add, and also of the steps with `inputs` that come right after a step without `outputs`, whose files they would not have.
+
+A workflow also runs from the start if its configuration or the variables of the pipeline are not those it ran with, if it depends on a workflow that runs again or did since, or if its clone did not pass. What the plan cannot settle it notes, such as a service that starts anew without the data credited steps put into it.
+
+`run` of a request has more steps run for one plan, each by its name or as `workflow/step`, or by the `ref` the plan gives it to mean the step of one variant alone, as `pkg(ARCH=amd64)/smoke`. A step asked for so needs `inputs` too, `inputs: []` if the checkout is all, else its workflow runs from the start:
+
+```bash
+woodpecker-cli ci --json '{"pipeline": 48213, "plan": true, "run": "smoke"}' restart
+```
+
+Agents ask with `plan=true` of [`ci_restart`](./97-mcp.md), programs with [`GET /api/v2/pipelines/{pipeline_id}/restart-plan`](./95-events-api.md#the-plan-of-a-restart).
 
 ## Concurrency
 

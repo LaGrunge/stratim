@@ -16,14 +16,12 @@ package continuation
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/inputs"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
@@ -139,7 +137,7 @@ const (
 
 // Why tells the reason in words, a clause.
 func (w *Whole) Why() string {
-	of := list(w.Of)
+	of := inputs.List(w.Of)
 	return cmp.Or(map[WholeCode]string{
 		WholeNew:        "it is new in the config",
 		WholeRunGone:    "the pipeline it ran in was deleted",
@@ -326,141 +324,31 @@ func (p *planner) credits() bool {
 	return slices.ContainsFunc(p.is, func(d Decision) bool { return d.Action == Credit })
 }
 
-// maxEarly are the most outputs named that a step does not come right after.
-const maxEarly = 10
-
-// addInputs tells what the step at i may have to name: the outputs of the steps it
-// comes right after. A finalizer comes after all of them too, and may do without each.
+// addInputs tells what the step at i may have to name.
 func (p *planner) addInputs(i int) Note {
 	s := &p.steps[i]
-	after := slices.Clone(s.Direct)
-	if s.Role == RoleFinalizer {
-		for j := range p.steps {
-			if p.steps[j].Role == RoleStep {
-				after = append(after, j)
-			}
-		}
+	lines := inputs.Suggest(inputSteps(p.steps), i)
+	return Note{
+		Code: NoteAddInputs, Step: s.Name, Add: lines.Add,
+		Text: string(s.Kind) + " " + s.Name + " has to run and names no `inputs`: " + lines.Text,
 	}
-	var lines, without, twice []string
-	for _, j := range after {
-		from := &p.steps[j]
+}
+
+func inputSteps(steps []Step) []inputs.Step {
+	of := make([]inputs.Step, len(steps))
+	for i := range steps {
+		s := &steps[i]
+		of[i] = inputs.Step{Name: s.Name, Before: s.Before, Direct: s.Direct, Outputs: s.Outputs, OnSuccess: s.OnSuccess, OnFailure: s.OnFailure}
 		switch {
-		case from.Role == RoleDaemon:
-		case len(from.Outputs) == 0:
-			without = append(without, from.Name)
-		case p.ambiguous(i, from.Name):
-			if !slices.Contains(twice, from.Name) {
-				twice = append(twice, from.Name)
-			}
-		default:
-			for _, output := range from.Outputs {
-				lines = append(lines, inputLine(from.Name, output, s.OnFailure || !from.OnSuccess))
-			}
+		case s.Role == RoleStep:
+			of[i].Kind = inputs.KindStep
+		case s.Role == RoleFinalizer:
+			of[i].Kind = inputs.KindFinalizer
+		case s.Role == RoleDaemon && s.Kind == compiler.StepKindStep:
+			of[i].Kind = inputs.KindDetached
 		}
 	}
-	var early []string
-	for _, j := range p.furtherBack(i, after) {
-		from := &p.steps[j]
-		if from.Role == RoleDaemon || len(from.Outputs) == 0 {
-			continue
-		}
-		if p.ambiguous(i, from.Name) {
-			if !slices.Contains(twice, from.Name) {
-				twice = append(twice, from.Name)
-			}
-			continue
-		}
-		for _, output := range from.Outputs {
-			early = append(early, from.Name+"/"+output)
-		}
-	}
-	more := max(len(lines)-yaml_types.MaxInputs, 0)
-	lines = lines[:len(lines)-more]
-
-	note := Note{Code: NoteAddInputs, Step: s.Name, Add: "inputs: []"}
-	note.Text = string(s.Kind) + " " + s.Name + " has to run and names no `inputs`: "
-	if len(lines) == 0 {
-		note.Text += "if the checkout is all it needs, add `inputs: []`"
-	} else {
-		note.Add = "inputs:\n  - " + strings.Join(lines, "\n  - ")
-		note.Text += "add those of the outputs before it that it needs, or `inputs: []` if the checkout is all"
-	}
-	if more > 0 {
-		note.Text += fmt.Sprintf("; a step has %d inputs at most, and %d outputs are left out here", yaml_types.MaxInputs, more)
-	}
-	if len(twice) > 0 {
-		note.Text += "; more than one step has the name " + list(twice) + ": give each its own to have outputs of it as inputs"
-	}
-	if s.Role == RoleStep && len(without) > 0 {
-		note.Text += "; it comes after " + noOutputs(without)
-	}
-	if n := len(early) - maxEarly; n > 0 {
-		early = append(early[:maxEarly], fmt.Sprintf("%d more", n))
-	}
-	if len(early) > 0 {
-		note.Text += "; further back there are the outputs " + list(early)
-	}
-	return note
-}
-
-// ambiguous tells that an input of the step at i cannot be of a step of the name, as
-// more than one it may be of has it.
-func (p *planner) ambiguous(i int, name string) bool {
-	n := 0
-	for j := range p.steps {
-		s := &p.steps[j]
-		if s.Name == name && s.Role != RoleClone && (s.Kind == compiler.StepKindStep || p.steps[i].Role == RoleFinalizer && s.Role == RoleFinalizer) {
-			n++
-		}
-	}
-	return n > 1
-}
-
-// furtherBack are the steps before the one at i that are not among those: of a
-// finalizer all finalizers, as all other steps are.
-func (p *planner) furtherBack(i int, those []int) (back []int) {
-	before := p.steps[i].Before
-	if p.steps[i].Role == RoleFinalizer {
-		before = nil
-		for next := slices.Clone(p.steps[i].Direct); len(next) > 0; next = next[1:] {
-			before = append(before, next[0])
-			next = append(next, p.steps[next[0]].Direct...)
-		}
-	}
-	for _, j := range before {
-		if !slices.Contains(those, j) && !slices.Contains(back, j) {
-			back = append(back, j)
-		}
-	}
-	slices.Sort(back)
-	return back
-}
-
-// noOutputs tells of steps that have none.
-func noOutputs(names []string) string {
-	if len(names) == 1 {
-		return names[0] + ", which has no `outputs`"
-	}
-	return list(names) + ", which have no `outputs`"
-}
-
-// plainName is a name of a step that needs no quotes, and is short for an input.
-var plainName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_. -]*[A-Za-z0-9]$|^[A-Za-z]$`)
-
-// inputLine is an input as a config has it.
-func inputLine(step, output string, optional bool) string {
-	plain := plainName.MatchString(step)
-	if plain && !optional {
-		return step + "/" + output
-	}
-	if !plain {
-		step = strconv.Quote(step)
-	}
-	line := "{step: " + step + ", output: " + output
-	if optional {
-		line += ", optional: true"
-	}
-	return line + "}"
+	return of
 }
 
 // notes are what the plan cannot settle.
@@ -488,7 +376,7 @@ func (p *planner) notes() []Note {
 			}
 			text := kind + " " + s.Name + " starts anew with the checkout alone: files and data that steps which do not run again made for it are not there"
 			if between, last := p.creditedAfter(i); len(between) > 0 {
-				text += ", if any did of " + list(between) + ", which " + last + " comes after"
+				text += ", if any did of " + inputs.List(between) + ", which " + last + " comes after"
 			}
 			notes = append(notes, Note{Code: NoteCheckoutOnly, Step: s.Name, Text: text + "; a step that prepares it runs again with `on_restart: run`"})
 		}

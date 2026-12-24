@@ -102,6 +102,11 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"RepoState":        reflect.TypeFor[RepoState](),
 		"RepoStateList":    reflect.TypeFor[RepoStateList](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
+
+		"RestartPlan":         reflect.TypeFor[RestartPlan](),
+		"RestartPlanWorkflow": reflect.TypeFor[RestartPlanWorkflow](),
+		"RestartPlanNote":     reflect.TypeFor[RestartPlanNote](),
+		"RestartPlanStep":     reflect.TypeFor[RestartPlanStep](),
 	} {
 		def, ok := contract.Definitions[name]
 		require.True(t, ok, "the contract has %s", name)

@@ -60,6 +60,11 @@ var Command = config.MarkLoadsItself(&cli.Command{
 			Name:    "strict",
 			Usage:   "treat warnings as errors",
 		},
+		&cli.BoolFlag{
+			Sources: cli.EnvVars("WOODPECKER_LINT_RESTART_NOTES"),
+			Name:    "restart-notes",
+			Usage:   "tell for each step what a restart of its failed workflow misses, and what to add",
+		},
 	},
 })
 
@@ -77,10 +82,12 @@ func lintDir(_ context.Context, c *cli.Command, dir string) error {
 		return err
 	}
 
+	notes := &restartNotes{details: c.Bool("restart-notes")}
+	defer func() { notes.print(c.Root().Writer) }()
 	var errorStrings []string
 	for _, w := range workflows {
 		fmt.Println("#", path.Base(w.Name))
-		if err := lintWorkflow(c, w.Name, w.Data); err != nil {
+		if err := lintWorkflow(c, w.Name, w.Data, notes); err != nil {
 			errorStrings = append(errorStrings, err.Error())
 		}
 		fmt.Println("")
@@ -102,12 +109,14 @@ func lintFile(_ context.Context, c *cli.Command, file string) error {
 		return err
 	}
 
+	notes := &restartNotes{details: c.Bool("restart-notes")}
+	defer func() { notes.print(c.Root().Writer) }()
 	var errs []error
 	for _, w := range workflows {
 		if len(workflows) > 1 {
 			fmt.Println("#", path.Base(w.Name))
 		}
-		if err := lintWorkflow(c, w.Name, w.Data); err != nil {
+		if err := lintWorkflow(c, w.Name, w.Data, notes); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -115,7 +124,7 @@ func lintFile(_ context.Context, c *cli.Command, file string) error {
 }
 
 // lintWorkflow lints one workflow; a jsonnet config yields it as YAML.
-func lintWorkflow(c *cli.Command, file string, buf []byte) error {
+func lintWorkflow(c *cli.Command, file string, buf []byte, notes *restartNotes) error {
 	rawConfig := string(buf)
 
 	parsedConfig, err := yaml.ParseString(rawConfig)
@@ -128,6 +137,8 @@ func lintWorkflow(c *cli.Command, file string, buf []byte) error {
 		RawConfig: rawConfig,
 		Workflow:  parsedConfig,
 	}
+
+	notes.add(path.Base(file), linter.RestartNotes(parsedConfig))
 
 	// TODO: lint multiple files at once to allow checks for sth like "depends_on" to work
 	err = linter.New(

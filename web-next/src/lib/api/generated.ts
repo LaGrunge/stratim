@@ -946,6 +946,58 @@ export interface RepoView {
   timeout_minutes?: number;
 }
 
+export interface RestartPlan {
+  by_steps?: boolean;
+  from_id?: number;
+  from_number?: number;
+  next?: string;
+  pipeline_id?: number;
+  reused?: ReusedView[];
+  warnings?: string[];
+  workflows?: RestartPlanWorkflow[];
+}
+
+export interface RestartPlanNote {
+  add?: string;
+  code?: string;
+  step?: string;
+  text?: string;
+}
+
+export interface RestartPlanStep {
+  action?: string;
+  estimate_s?: number;
+  kind?: string;
+  name?: string;
+  of?: string;
+  only_on_failure?: boolean;
+  pipeline_number?: number;
+  reason?: string;
+  ref?: string;
+  status?: string;
+  step_id?: number;
+  why?: string;
+}
+
+export interface RestartPlanWorkflow {
+  credited?: number;
+  estimate_s?: number;
+  from_step?: string;
+  mind?: RestartPlanNote[];
+  name?: string;
+  pipeline_number?: number;
+  run?: number;
+  skipped?: number;
+  status?: string;
+  steps?: RestartPlanStep[];
+  variant?: string;
+  whole?: string;
+  whole_of?: string[];
+  whole_reason?: string;
+  whole_s?: number;
+  workflow_id?: number;
+}
+
 export interface RestartRequest {
   failed_only?: boolean;
   reason?: string;
@@ -1702,6 +1754,15 @@ export interface Paths {
       header: { 'Idempotency-Key'?: string };
       body: RestartRequest;
       response: PipelineSummary;
+    };
+  };
+  '/v2/pipelines/{pipeline_id}/restart-plan': {
+    get: {
+      path: { pipeline_id: number };
+      query: { run?: unknown[] };
+      header: never;
+      body: never;
+      response: RestartPlan;
     };
   };
   '/v2/pipelines/{pipeline_id}/tests': {
