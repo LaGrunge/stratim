@@ -22,6 +22,8 @@ import { Route as ROwnerRepoRunRouteImport } from './routes/r.$owner.$repo.run'
 import { Route as ROwnerRepoPNumberRouteImport } from './routes/r.$owner.$repo.p.$number'
 import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$repo.pull.$number'
 import { Route as ROwnerRepoSettingsCronsRouteImport } from './routes/r.$owner.$repo.settings.crons'
+import { Route as ROwnerRepoSettingsCronsCronRouteImport } from './routes/r.$owner.$repo.settings.crons_.$cron'
+import { Route as ROwnerRepoSettingsCronsNewRouteImport } from './routes/r.$owner.$repo.settings.crons_.new'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -88,6 +90,18 @@ const ROwnerRepoSettingsCronsRoute = ROwnerRepoSettingsCronsRouteImport.update({
   path: '/r/$owner/$repo/settings/crons',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ROwnerRepoSettingsCronsCronRoute =
+  ROwnerRepoSettingsCronsCronRouteImport.update({
+    id: '/r/$owner/$repo/settings/crons_/$cron',
+    path: '/r/$owner/$repo/settings/crons/$cron',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ROwnerRepoSettingsCronsNewRoute =
+  ROwnerRepoSettingsCronsNewRouteImport.update({
+    id: '/r/$owner/$repo/settings/crons_/new',
+    path: '/r/$owner/$repo/settings/crons/new',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -103,6 +117,8 @@ export interface FileRoutesByFullPath {
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/crons/$cron': typeof ROwnerRepoSettingsCronsCronRoute
+  '/r/$owner/$repo/settings/crons/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -118,6 +134,8 @@ export interface FileRoutesByTo {
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/crons/$cron': typeof ROwnerRepoSettingsCronsCronRoute
+  '/r/$owner/$repo/settings/crons/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -134,6 +152,8 @@ export interface FileRoutesById {
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/crons_/$cron': typeof ROwnerRepoSettingsCronsCronRoute
+  '/r/$owner/$repo/settings/crons_/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -151,6 +171,8 @@ export interface FileRouteTypes {
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/crons/$cron'
+    | '/r/$owner/$repo/settings/crons/new'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -166,6 +188,8 @@ export interface FileRouteTypes {
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/crons/$cron'
+    | '/r/$owner/$repo/settings/crons/new'
   id:
     | '__root__'
     | '/'
@@ -181,6 +205,8 @@ export interface FileRouteTypes {
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/crons_/$cron'
+    | '/r/$owner/$repo/settings/crons_/new'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -197,6 +223,8 @@ export interface RootRouteChildren {
   ROwnerRepoPNumberRoute: typeof ROwnerRepoPNumberRoute
   ROwnerRepoPullNumberRoute: typeof ROwnerRepoPullNumberRoute
   ROwnerRepoSettingsCronsRoute: typeof ROwnerRepoSettingsCronsRoute
+  ROwnerRepoSettingsCronsCronRoute: typeof ROwnerRepoSettingsCronsCronRoute
+  ROwnerRepoSettingsCronsNewRoute: typeof ROwnerRepoSettingsCronsNewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -292,6 +320,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ROwnerRepoSettingsCronsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/r/$owner/$repo/settings/crons_/$cron': {
+      id: '/r/$owner/$repo/settings/crons_/$cron'
+      path: '/r/$owner/$repo/settings/crons/$cron'
+      fullPath: '/r/$owner/$repo/settings/crons/$cron'
+      preLoaderRoute: typeof ROwnerRepoSettingsCronsCronRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/r/$owner/$repo/settings/crons_/new': {
+      id: '/r/$owner/$repo/settings/crons_/new'
+      path: '/r/$owner/$repo/settings/crons/new'
+      fullPath: '/r/$owner/$repo/settings/crons/new'
+      preLoaderRoute: typeof ROwnerRepoSettingsCronsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -309,6 +351,8 @@ const rootRouteChildren: RootRouteChildren = {
   ROwnerRepoPNumberRoute: ROwnerRepoPNumberRoute,
   ROwnerRepoPullNumberRoute: ROwnerRepoPullNumberRoute,
   ROwnerRepoSettingsCronsRoute: ROwnerRepoSettingsCronsRoute,
+  ROwnerRepoSettingsCronsCronRoute: ROwnerRepoSettingsCronsCronRoute,
+  ROwnerRepoSettingsCronsNewRoute: ROwnerRepoSettingsCronsNewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

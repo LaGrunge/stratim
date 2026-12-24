@@ -73,9 +73,9 @@ for (const width of [320, 360, 390, 700, 1280]) {
       await open(page, '', mode);
       expect(await names(page)).toHaveLength(20);
       // what cannot be done yet is no button, for nobody
-      await expect(page.locator('.crons [role=listitem] :is(button:not(.tgl, .lnk), a[href*="legacy"])')).toHaveCount(
-        0,
-      );
+      await expect(
+        page.locator('.crons [role=listitem] :is(button:not(.tgl, .lnk), a[href*="/settings/crons/"])'),
+      ).toHaveCount(0);
       await expect(page.locator('.crons').getByText('New cron')).toBeHidden();
       const places = await tops(page);
       answer();
@@ -130,7 +130,7 @@ test.describe('in a wide window', () => {
     await expect(why('release-10.11')).toContainText('no branch 10.11');
     await expect(why('release-10.11').getByRole('link', { name: 'Pick a branch' })).toHaveAttribute(
       'href',
-      '/legacy/repos/2/settings/crons',
+      AT + '/102',
     );
     await expect(why('old-branches')).toContainText('No workflow runs on it.');
     await expect(page.getByTestId('why')).toHaveCount(3);
@@ -184,6 +184,24 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'release-10.11').getByRole('button', { name: 'Run release-10.11 now' })).toBeFocused();
   });
 
+  test('a run whose answer is lost is not known, and asked for again it starts once', async ({ page }) => {
+    await open(page);
+    let asked = 0;
+    await page.route('**/api/repos/2/cron/108', async (route) => {
+      if (asked++) return route.continue();
+      await route.fetch();
+      await route.abort();
+    });
+    const run = row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' });
+    await run.click();
+    await expect(row(page, 'warm-cache').getByRole('alert')).toContainText('It is not known whether it started');
+    // it is among its runs
+    await expect(row(page, 'warm-cache').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
+    await run.click();
+    await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
+    expect(asked).toBe(2);
+  });
+
   test('one is turned off and on from the keyboard, in its place', async ({ page }) => {
     await open(page);
     const before = await names(page);
@@ -191,7 +209,7 @@ test.describe('in a wide window', () => {
     await more.focus();
     await page.keyboard.press('Enter');
     // of a file: nothing to edit or delete here
-    await expect(page.getByRole('menuitem')).toHaveText(['Turn off']);
+    await expect(page.getByRole('menuitem')).toHaveText(['Turn off', 'What it runs', 'Copy']);
     await page.keyboard.press('ArrowDown');
     await expect(page.getByRole('menuitem', { name: 'Turn off' })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -393,7 +411,7 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'mtr/tsan').getByTestId('why').getByRole('link')).toHaveCount(2);
     await expect(page.locator('.crons').getByRole('button')).toHaveCount(0);
     await expect(page.getByTestId('new-cron')).toHaveCount(0);
-    await expect(page.locator('.crons a[href*="legacy"]')).toHaveCount(0);
+    await expect(page.locator('.crons a[href*="/settings/crons/"]')).toHaveCount(0);
   });
 
   test('without their settings the crons are told, and read again when asked', async ({ page }) => {
@@ -440,7 +458,7 @@ test.describe('in a wide window', () => {
   test('without crons it says what they are for', async ({ page }) => {
     await open(page, '', 'none');
     await expect(page.getByTestId('no-crons')).toContainText('No crons yet.');
-    await expect(page.getByTestId('new-cron')).toHaveAttribute('href', '/legacy/repos/2/settings/crons');
+    await expect(page.getByTestId('new-cron')).toHaveAttribute('href', AT + '/new');
   });
 
   test('what was changed elsewhere is read again, though the rows are of a moment ago', async ({ page }) => {
@@ -544,7 +562,7 @@ test.describe('on a phone', () => {
     await open(page);
     await row(page, 'fuzz-parser').getByRole('button', { name: 'More for fuzz-parser' }).tap();
     const sheet = page.getByRole('dialog', { name: 'fuzz-parser' });
-    await expect(sheet.getByRole('menuitem')).toHaveText(['Run now', 'Turn off', 'Edit', 'Delete…']);
+    await expect(sheet.getByRole('menuitem')).toHaveText(['Run now', 'Turn off', 'Edit', 'Copy', 'Delete…']);
     await page.goBack();
     await expect(sheet).toHaveCount(0);
     await expect(page).toHaveURL(AT);

@@ -36,7 +36,7 @@ export interface VarsProps {
   /** the address is without the value of it */
   unsaid: (v: Variable) => boolean;
   /** the variable whose name has the focus */
-  onNaming: (id: number | undefined) => void;
+  onNaming?: (id: number | undefined) => void;
   /** typed: more is likely to come */
   onChange: (change: (vars: Variable[]) => Variable[], typed?: boolean) => void;
 }
@@ -98,7 +98,7 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, unsai
             v={v}
             fault={faults.get(v.id)}
             unsaid={unsaid(v)}
-            onNaming={(on) => onNaming(on ? v.id : undefined)}
+            onNaming={(on) => onNaming?.(on ? v.id : undefined)}
             onChange={(to) => edit(v.id, to)}
             onTakeOut={() => takeOut(v.id)}
           />

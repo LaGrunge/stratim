@@ -14,16 +14,7 @@
 
 // A cron of the list: when it runs, how it went, what is wrong with it, and
 // what may be done.
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -33,12 +24,11 @@ import {
   enableCron,
   isGone,
   isStale,
+  isRunLost,
   runCron,
   type CronAction,
 } from '../../lib/api/cronActions';
-import { menuKeys, useFocusBack } from '../../lib/focus';
-import { usePopover } from '../../lib/hooks';
-import { runLink } from '../../lib/links';
+import { cronFormLink, newCronLink, runLink } from '../../lib/links';
 import {
   inWords,
   lastDone,
@@ -51,19 +41,16 @@ import {
 } from '../../lib/model/crons';
 import { Icon } from '../glyphs';
 import { Strip } from '../heads/Strip';
-import { Pop } from '../Sheet';
+import { Item, Menu } from './CronMenu';
 
 /** The runs of the strip. */
 const RUNS = 14;
 /** Where it is mended. */
 const MEND: Partial<Record<Trouble['kind'], string>> = { branch: 'Pick a branch', filtered: 'Edit' };
-/** A menu is about so high: with less under it, it opens upwards. */
-const MENU_PX = 200;
 
 export function CronItem({
   r,
   repo,
-  form,
   now,
   phone,
   known,
@@ -78,8 +65,6 @@ export function CronItem({
 }: {
   r: CronRow;
   repo: string;
-  /** where it is edited; none for who may not push */
-  form?: string;
   now: number;
   phone: boolean;
   /** whether its zone is known, and what the reader may do */
@@ -149,7 +134,7 @@ export function CronItem({
         setAsking(false);
         back();
       }
-      if (isStale(e)) await onChanged();
+      if (isStale(e) || (action === 'run' && isRunLost(e))) await onChanged();
     } finally {
       setBusy(undefined);
     }
@@ -303,11 +288,14 @@ export function CronItem({
                     <Item onClick={close(() => void act(off ? 'turn on' : 'turn off', cron.id))}>
                       {off ? 'Turn on' : 'Turn off'}
                     </Item>
+                    <Link role="menuitem" className="pop-i" {...cronFormLink(repo, cron.id)} onClick={close()}>
+                      <span className="pop-t">{file ? 'What it runs' : 'Edit'}</span>
+                    </Link>
+                    <Link role="menuitem" className="pop-i" {...newCronLink(repo, cron.id)} onClick={close()}>
+                      <span className="pop-t">Copy</span>
+                    </Link>
                     {!file && (
                       <>
-                        <a role="menuitem" className="pop-i" href={form} onClick={close()}>
-                          <span className="pop-t">Edit</span>
-                        </a>
                         <div className="pop-sep" role="separator" />
                         <Item bad onClick={close(() => ask())}>
                           Delete…
@@ -349,9 +337,9 @@ export function CronItem({
                 )}
                 {cron && mends && (
                   <>
-                    <a className="btn sm" href={form}>
+                    <Link className="btn sm" {...cronFormLink(repo, cron.id)}>
                       {mends}
-                    </a>
+                    </Link>
                     <button
                       type="button"
                       className="btn sm"
@@ -452,63 +440,6 @@ function Question({ name, busy, onYes, onNo }: { name: string; busy: boolean; on
           {busy ? 'Deleting…' : 'Delete'}
         </button>
       </span>
-    </div>
-  );
-}
-
-const Item = ({ bad, onClick, children }: { bad?: boolean; onClick: () => void; children: ReactNode }) => (
-  <button type="button" role="menuitem" className={'pop-i' + (bad ? ' bad' : '')} onClick={onClick}>
-    <span className="pop-t">{children}</span>
-  </button>
-);
-
-function Menu({
-  name,
-  busy,
-  button,
-  children,
-}: {
-  name: string;
-  busy: boolean;
-  button: RefObject<HTMLButtonElement | null>;
-  children: (close: (then?: () => void) => () => void) => ReactNode;
-}) {
-  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
-  const [up, setUp] = useState(false);
-  const back = useFocusBack(open);
-  // the same at each render: another would be off as the menu closes
-  const both = useCallback(
-    (e: HTMLButtonElement | null) => {
-      back.current = button.current = e;
-    },
-    [back, button],
-  );
-  return (
-    <div className="pop-anchor" ref={ref} onKeyDown={menuKeys}>
-      <button
-        type="button"
-        className="btn quiet icon"
-        ref={both}
-        aria-label={`More for ${name}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-disabled={busy}
-        onClick={(e) => {
-          if (busy) return;
-          setUp(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < MENU_PX);
-          setOpen(!open);
-        }}
-      >
-        <Icon name="more" />
-      </button>
-      {open && (
-        <Pop className={'end' + (up ? ' up' : '')} role="menu" name={name} onClose={() => setOpen(false)}>
-          {children((then) => () => {
-            setOpen(false);
-            then?.();
-          })}
-        </Pop>
-      )}
     </div>
   );
 }

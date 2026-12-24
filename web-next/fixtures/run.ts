@@ -37,7 +37,7 @@ export function branchList(defaultBranch: string) {
   return { items: [...new Set([defaultBranch, 'main', ...NAMED, ...MANY])] };
 }
 
-type Wf = Omit<RunWorkflow, 'state'> & { when?: (v: Record<string, string>) => RunWorkflow['why'] };
+type Wf = Omit<RunWorkflow, 'state'> & { when?: (v: Record<string, string>, cron?: string) => RunWorkflow['why'] };
 const param = (name: string, workflows: string[], def: string, more: Partial<RunParam> = {}): RunParam => ({
   name,
   workflows,
@@ -46,7 +46,8 @@ const param = (name: string, workflows: string[], def: string, more: Partial<Run
 });
 const onlyOn =
   (...want: string[]) =>
-  () => ({ kind: 'event', want });
+  (_: Record<string, string>, cron?: string) =>
+    cron !== undefined && want.includes('cron') ? undefined : { kind: 'event', want };
 const full = (v: Record<string, string>) =>
   v.TIER === 'full' ? undefined : { kind: 'evaluate', want: ['TIER == "full"'] };
 
@@ -93,7 +94,13 @@ const DOCS: typeof USUAL = {
       when: (v) => (v.PUBLISH === 'yes' ? undefined : { kind: 'evaluate', want: ['PUBLISH == "yes"'] }),
     },
     { name: 'lint', when: onlyOn('push', 'pull_request') },
-    { name: 'mirror', when: onlyOn('cron') },
+    {
+      name: 'mirror',
+      when: (v, cron) =>
+        cron === undefined || cron === 'mirror/hourly'
+          ? onlyOn('cron')(v, cron)
+          : { kind: 'cron', want: ['mirror/hourly'] },
+    },
   ],
   params: [param('PUBLISH', ['pages'], 'no', { description: 'Put the pages on the site', options: ['no', 'yes'] })],
 };
@@ -105,7 +112,13 @@ const shaOf = (s: string) =>
     .padStart(8, '0') + 'c0ffee';
 
 /** The answer of the server, or undefined when there is no such branch. */
-export function runPreview(repo: string, defaultBranch: string, req: RunRequest): RunPreview | undefined {
+export function runPreview(
+  repo: string,
+  defaultBranch: string,
+  req: RunRequest,
+  /** the cron that starts it; none: by hand */
+  cron?: string,
+): RunPreview | undefined {
   const branch = req.branch || defaultBranch;
   if (!branchList(defaultBranch).items.includes(branch)) return undefined;
   const { wfs, params } = branch === '10.6-docs' ? DOCS : branch === 'develop' ? PACKAGES : USUAL;
@@ -127,10 +140,12 @@ export function runPreview(repo: string, defaultBranch: string, req: RunRequest)
   };
   if (req.workflow) need(req.workflow);
   const broken = branch === 'MCOL-6012-rollup';
-  const pickedOut = !!req.workflow && !!wfs.find((w) => w.name === req.workflow)?.when?.(v);
+  // the one a cron picks runs whatever starts it
+  const picksAny = (why: RunWorkflow['why']) => (cron !== undefined ? undefined : why);
+  const pickedOut = !!req.workflow && !!picksAny(wfs.find((w) => w.name === req.workflow)?.when?.(v, cron));
   for (const { when, ...w } of wfs) {
     const picked = !req.workflow || needed.has(w.name);
-    const why = when?.(v);
+    const why = req.workflow === w.name ? picksAny(when?.(v, cron)) : when?.(v, cron);
     if (broken && w.name === 'mtr') out.workflows.push({ name: w.name, state: 'unread' });
     else if (why) out.workflows.push({ name: w.name, after: w.after, state: 'left_out', why });
     else out.workflows.push({ count: 1, ...w, state: picked && !pickedOut ? 'runs' : 'not_picked' });

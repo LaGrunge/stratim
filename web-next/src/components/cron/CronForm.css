@@ -1,0 +1,294 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The form of a cron: what it has over the form that starts a pipeline (RunPage.css). */
+@layer components {
+  .cnf > .hp {
+    margin-top: 2px;
+  }
+  .cnf .head {
+    display: flex;
+    max-width: 1120px;
+    align-items: center;
+    gap: 8px;
+  }
+  .cnf .head h1 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cnf .mono {
+    overflow-wrap: anywhere;
+  }
+  /* what is saved, but will not start */
+  .cnf :is(.warn, .par .bad, .ans .bad) {
+    color: var(--gold-ink);
+  }
+  .cnf .warn:not(.top) {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .cnf .par .in.bad {
+    border-color: var(--gold);
+  }
+  .cnf :is(.er, .top.warn) {
+    background: color-mix(in srgb, var(--gold) var(--fail-tint), transparent);
+  }
+  .cnf .er > b,
+  .cnf .top.warn b {
+    color: var(--gold-ink);
+  }
+
+  /* what is told over the form */
+  .cnf .top {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: 1120px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .cnf .top.warn {
+    border-color: transparent;
+    color: var(--ink);
+  }
+  .cnf .top.bad {
+    margin-top: 16px;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--fail) var(--fail-tint), transparent);
+    color: var(--ink);
+  }
+  .cnf .top > div:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .cnf .top b {
+    color: var(--ink);
+  }
+  .cnf .top.warn b {
+    display: block;
+  }
+  .cnf .top code {
+    color: var(--ink);
+    font: 450 13.5px/20px var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .cnf .met .m {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 2px 0;
+    overflow-wrap: anywhere;
+  }
+  .cnf .met .btn {
+    flex: none;
+  }
+  .cnf .top .acts {
+    flex: none;
+    margin: 0;
+  }
+  .cnf .btn.bad:not(.in) {
+    margin: 0;
+    border-color: color-mix(in srgb, var(--fail) 70%, transparent);
+    color: var(--fail-ink);
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .cnf .btn[aria-disabled='true'] {
+    color: var(--ink3);
+    cursor: default;
+  }
+
+  /* the fields */
+  .cnf :is(.two, .xz) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .cnf .xz {
+    margin-top: 16px;
+  }
+  .cnf .lb {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--ink2);
+    font: 500 13.5px/20px var(--sans);
+  }
+  .cnf .segs {
+    width: max-content;
+    max-width: 100%;
+  }
+  .cnf .say {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    margin-top: 14px;
+    color: var(--ink);
+    font-size: 14.5px;
+  }
+  .cnf .say .q {
+    color: var(--ink2);
+  }
+  .cnf .say .in {
+    width: 128px;
+  }
+  .cnf .say .in.tm {
+    width: 80px;
+  }
+  .cnf .days {
+    display: flex;
+    gap: 4px;
+  }
+  .cnf .days button {
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    color: var(--ink2);
+    font: 500 13px/1 var(--sans);
+    cursor: pointer;
+  }
+  .cnf .days [aria-pressed='true'] {
+    border-color: var(--ink3);
+    background: var(--s3);
+    color: var(--ink);
+  }
+  .cnf .guide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    margin-top: 6px;
+    color: var(--ink3);
+    font-size: 13px;
+    line-height: 19px;
+  }
+  .cnf .guide .w {
+    color: var(--fail-ink);
+    font-weight: 600;
+  }
+  .cnf .wait4 {
+    margin-top: 10px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .cnf .wait4 > p {
+    padding: 9px 12px;
+  }
+  .cnf .wait4 > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 7px 7px 12px;
+    border-top: 1px solid var(--line);
+  }
+  .cnf .wait4 > div > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .cnf .wait4 b {
+    display: block;
+    color: var(--ink);
+    font: 600 13.5px/20px var(--mono);
+    overflow-wrap: anywhere;
+  }
+
+  /* what it does: when, and what then */
+  .cnf .r {
+    min-width: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0 11px 0 0;
+    background: var(--inset);
+  }
+  .cnf .r .ans {
+    border-left: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .cnf .r .ans + .ans {
+    border-top: 1px solid var(--line);
+  }
+  .cnf .next {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    gap: 4px 14px;
+    color: var(--ink);
+    font: 450 13.5px/22px var(--mono);
+  }
+  .cnf .next .h {
+    color: var(--ink3);
+    font: 450 13px/20px var(--sans);
+  }
+  .cnf .next .h:first-child {
+    grid-column: 1 / 3;
+  }
+  .cnf .next .y {
+    color: var(--ink2);
+    text-align: right;
+  }
+  .cnf .nt {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .cnf .nt b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cnf .lo summary {
+    color: var(--ink2);
+    font: 600 13.5px/20px var(--sans);
+    cursor: pointer;
+  }
+
+  /* one of a file, to look at */
+  .cnf .ro {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 14px 16px;
+    padding: 18px 20px;
+    font-size: 14px;
+    line-height: 21px;
+  }
+  .cnf .ro dt {
+    color: var(--ink2);
+  }
+  .cnf .ro dd {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cnf .ro code {
+    font: 450 14px/21px var(--mono);
+  }
+  .cnf .ro :is(small, .var) {
+    display: block;
+  }
+  .cnf .ro small {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+}

@@ -190,16 +190,22 @@ export function needs(name: string, workflows: readonly RunWorkflow[]): string[]
 }
 
 /** The choices of what to run: all, and each that can run by hand, with what comes along. */
-export function choices(p: RunPreview | undefined, picked: string): { value: string; label: string }[] {
+export function choices(
+  p: RunPreview | undefined,
+  picked: string,
+  all = 'All that run by hand',
+  // a workflow for other events cannot be started by hand alone
+  never: readonly RunLeftOut['kind'][] = ['event', 'branch', 'other'],
+): { value: string; label: string }[] {
   const some = (p?.workflows ?? [])
-    .filter((w) => !w.why || !['event', 'branch', 'other'].includes(w.why.kind) || w.name === picked)
+    .filter((w) => !w.why || !never.includes(w.why.kind) || w.name === picked)
     .map((w) => {
       const more = needs(w.name, p!.workflows);
       return { value: w.name, label: w.name + (more.length ? `, and ${list(more)}` : '') };
     });
   if (picked && !some.some((c) => c.value === picked))
     some.push({ value: picked, label: p ? `${picked}, not on this branch` : picked });
-  return [{ value: '', label: 'All that run by hand' }, ...some];
+  return [{ value: '', label: all }, ...some];
 }
 
 /** The workflow picked does not run, or is not there. */
@@ -230,6 +236,10 @@ export function whyWords(w: RunLeftOut | undefined): { text: string; code?: stri
       return { text: `only on ${list(want.map((e) => EVENTS[e] ?? e)) || 'other events'}` };
     case 'branch':
       return { text: want.length ? `only on ${list(want)}` : `not on ${list(w.except ?? [], 'or')}` };
+    case 'cron':
+      return want.length
+        ? { text: 'only on the cron', code: want.join(' or ') }
+        : { text: 'not on the cron', code: (w.except ?? []).join(' or ') };
     case 'evaluate':
       return { text: 'only if', code: want.join(' or ') };
     case 'needs':

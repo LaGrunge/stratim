@@ -25,13 +25,13 @@ import { scheduleWords } from './schedule';
 
 // ---- times: in the zone of the cron ----
 
-const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
 const p2 = (n: number) => String(n).padStart(2, '0');
 
 /** The clock of a zone at a moment, as a Date to be read by its UTC methods. */
-function clockIn(ms: number, zone = 'UTC'): Date {
+export function clockIn(ms: number, zone = 'UTC'): Date {
   if (zone === 'UTC') return new Date(ms);
   try {
     const at: Record<string, number> = {};
@@ -52,8 +52,8 @@ function clockIn(ms: number, zone = 'UTC'): Date {
   }
 }
 
-const hhmm = (d: Date) => `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
-const date = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+export const hhmm = (d: Date) => `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+export const date = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 
 /** Berlin of Europe/Berlin; nothing of UTC, which is not told. */
 export const zoneName = (zone: string | undefined): string =>
@@ -129,7 +129,7 @@ export interface CronRow {
 /** The newest run that told whether it is green or red. */
 export const lastDone = (h: HeadView): RunCell | undefined => h.runs.findLast(isEnded);
 const isRed = (r: RunCell | undefined) => !!r && kindOf(r.status) === 'fail';
-const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? '' : '.');
+export const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? '' : '.');
 
 function missedWhy(h: HeadView, m: HeadMissed, now: number, zone?: string): Trouble {
   const at = dayTime(m.at, now, zone);

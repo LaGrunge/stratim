@@ -42,7 +42,8 @@
   }
   .rnp .cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 372px;
+    /* the right column is a third of the card, in each form that has one */
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   }
   .rnp .l {
     min-width: 0;

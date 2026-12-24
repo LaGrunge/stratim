@@ -19,11 +19,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
-import { cronsFormUrl } from '../../lib/api/cronActions';
 import { cronsKey, cronsQuery } from '../../lib/api/crons';
 import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { useLayout, useStyled } from '../../lib/layout';
-import { runLink } from '../../lib/links';
+import { newCronLink, runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { cronRow, cronsApart, hold, inPlace, isOf, matches } from '../../lib/model/crons';
 import { SHOWS, type CronsSearch, type Show } from '../../lib/model/cronsSearch';
@@ -238,7 +237,6 @@ export function CronsPage() {
   if (crons !== undefined) unread.current = undefined;
 
   const mayPush = !!crons;
-  const form = mayPush && repoId !== undefined ? cronsFormUrl(repoId) : undefined;
   const count = (s: Show) => rows?.filter((r) => isOf(s, r)).length ?? 0;
   const word: Record<Show, string> = {
     all: 'All',
@@ -246,10 +244,10 @@ export function CronsPage() {
     here: 'Made here',
     broken: 'Broken',
   };
-  const newCron = form && (
-    <a className="btn pri" href={form} data-testid="new-cron">
+  const newCron = mayPush && (
+    <Link className="btn pri" {...newCronLink(repo)} data-testid="new-cron">
       New cron
-    </a>
+    </Link>
   );
 
   // one that is not there, and one the reader may not see, are told alike
@@ -346,7 +344,6 @@ export function CronsPage() {
                 key={r.name}
                 r={r}
                 repo={repo}
-                form={form}
                 now={now}
                 phone={phone}
                 known={mayPush}

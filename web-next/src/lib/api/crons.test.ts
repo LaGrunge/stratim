@@ -15,7 +15,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpError, keys } from './client';
-import { cronError, enableCron, runCron } from './cronActions';
+import { cronError, enableCron, forgetRun, runCron } from './cronActions';
 import { readCrons } from './crons';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -74,13 +74,52 @@ describe('an action', () => {
     expect(await runCron(qc, 2, 7)).toBeUndefined();
   });
 
+  it('asked for again after an answer was lost, it is the same run', async () => {
+    const qc = signedIn();
+    const keyOf = (i: number) =>
+      (vi.mocked(fetch).mock.calls[i]![1]!.headers as Record<string, string>)['Idempotency-Key'];
+    answers(
+      new Response(null, { status: 502 }),
+      json({ number: 1 }),
+      new Response(null, { status: 500 }),
+      json({ number: 2 }),
+    );
+    await expect(runCron(qc, 2, 8)).rejects.toThrow();
+    await runCron(qc, 2, 8);
+    await expect(runCron(qc, 2, 8)).rejects.toThrow();
+    await runCron(qc, 2, 8);
+    expect(keyOf(0)).toBeTruthy();
+    expect(keyOf(1)).toBe(keyOf(0));
+    expect(new Set([1, 2, 3].map(keyOf)).size).toBe(3);
+
+    // a refusal between the two tells nothing of the first
+    answers(new Response(null, { status: 502 }), new Response(null, { status: 429 }), json({ number: 1 }));
+    await expect(runCron(qc, 2, 10)).rejects.toThrow();
+    await expect(runCron(qc, 2, 10)).rejects.toThrow();
+    await runCron(qc, 2, 10);
+    expect(new Set([0, 1, 2].map(keyOf)).size).toBe(1);
+
+    // of a cron that was changed since, or much later, it is another run
+    for (const since of [() => forgetRun(9), () => vi.setSystemTime(Date.now() + 11 * 60_000)]) {
+      answers(new Response(null, { status: 502 }), json({ number: 3 }));
+      await expect(runCron(qc, 2, 9)).rejects.toThrow();
+      since();
+      await runCron(qc, 2, 9);
+      expect(keyOf(1)).not.toBe(keyOf(0));
+    }
+    vi.useRealTimers();
+  });
+
   it('that failed says why', () => {
     const say = (status: number, message = '') => cronError('turn off', 'o/r', new HttpError(status, '', message));
     expect(say(403)).toBe('To turn it off you need push access to o/r.');
     expect(say(409, 'Cron a: try again')).toBe('Could not turn it off: Cron a: try again.');
     expect(say(500)).toBe('Could not turn it off: the server answered 500.');
-    expect(cronError('run', 'o/r', new TypeError('Failed to fetch'))).toContain(
-      'Could not reach the server to run it.',
+    expect(cronError('delete', 'o/r', new TypeError('Failed to fetch'))).toContain(
+      'Could not reach the server to delete it.',
     );
+    for (const e of [new TypeError('Failed to fetch'), new HttpError(502, '', '')])
+      expect(cronError('run', 'o/r', e)).toContain('It is not known whether it started');
+    expect(cronError('run', 'o/r', new HttpError(500, '', 'no such branch'))).toBe('Could not run it: no such branch.');
   });
 });

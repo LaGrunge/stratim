@@ -23,6 +23,13 @@ import { hiddenErrors } from '../../lib/model/pipelineErrors';
 import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 
+/** What a form does with the pipeline: it starts one, or saves a cron that will. */
+const WORDS = {
+  hand: { still: 'You can start it all the same', then: 'the files are read then', runs: 'as it is asked for now' },
+  cron: { still: 'It can be saved all the same', then: 'the files are read at each run', runs: 'on this cron' },
+};
+type Of = keyof typeof WORDS;
+
 export interface StartFault {
   title: string;
   /** the title in the bar */
@@ -51,6 +58,8 @@ export function Answer({
   busy,
   marked,
   started,
+  of = 'hand',
+  folds = false,
   onRead,
 }: {
   boxRef: Ref<HTMLElement>;
@@ -72,6 +81,9 @@ export function Answer({
   marked: boolean;
   /** why the start failed */
   started: StartFault | undefined;
+  of?: Of;
+  /** those left out are told when they are asked for */
+  folds?: boolean;
   onRead: () => void;
 }) {
   const again = (
@@ -79,7 +91,7 @@ export function Answer({
       {busy ? 'Reading…' : 'Read again'}
     </button>
   );
-  const long = `, ${waited} s so far. You can start it all the same.`;
+  const long = `, ${waited} s so far. ${WORDS[of].still}.`;
   return (
     <section className="ans" ref={boxRef} tabIndex={-1} aria-label="What will start" data-testid="run-answer">
       {started && (
@@ -101,7 +113,7 @@ export function Answer({
       {noBranch ? (
         <p>Choose a branch of the repository: what will start is told then.</p>
       ) : error && !p ? (
-        <Unanswered error={error} refused={refused}>
+        <Unanswered error={error} refused={refused} of={of}>
           {again}
         </Unanswered>
       ) : !p ? (
@@ -127,7 +139,7 @@ export function Answer({
           )}
           <div className={old ? 'old' : undefined} aria-busy={busy}>
             {error && <p className="bad">It could not be read again. {reasonOf(error)}</p>}
-            <Told p={p} repo={repo} marked={marked}>
+            <Told p={p} repo={repo} marked={marked} of={of} folds={folds}>
               {again}
             </Told>
           </div>
@@ -138,20 +150,34 @@ export function Answer({
 }
 
 /** Not an error of the files: they were not read, and a start may work, unless it is refused too. */
-function Unanswered({ error, refused, children }: { error: Error; refused: boolean; children: ReactNode }) {
+function Unanswered({ error, refused, of, children }: { error: Error; refused: boolean; of: Of; children: ReactNode }) {
   return (
     <div role="alert">
       <h2>{refused ? 'It cannot be started now' : 'What would start could not be read'}</h2>
       <p>
         {reasonOf(error) + ' '}
-        {!refused && 'So it is not known what would start. You can start it all the same: the files are read then.'}
+        {!refused && `So it is not known what would start. ${WORDS[of].still}: ${WORDS[of].then}.`}
       </p>
       <div className="acts">{children}</div>
     </div>
   );
 }
 
-function Told({ p, repo, marked, children }: { p: RunPreview; repo: string; marked: boolean; children: ReactNode }) {
+function Told({
+  p,
+  repo,
+  marked,
+  of,
+  folds,
+  children,
+}: {
+  p: RunPreview;
+  repo: string;
+  marked: boolean;
+  of: Of;
+  folds: boolean;
+  children: ReactNode;
+}) {
   switch (verdict(p)) {
     case 'starts':
       return (
@@ -170,7 +196,7 @@ function Told({ p, repo, marked, children }: { p: RunPreview; repo: string; mark
               </li>
             ))}
           </ul>
-          <Left p={p} title="Left out" />
+          <Left p={p} title="Left out" folds={folds} />
         </>
       );
     case 'no_config':
@@ -202,14 +228,20 @@ function Told({ p, repo, marked, children }: { p: RunPreview; repo: string; mark
             <span>
               {fault ??
                 (p.workflows.length === 1
-                  ? `The workflow of ${p.branch} does not run as it is asked for now.`
-                  : `None of the ${p.workflows.length} workflows of ${p.branch} runs as it is asked for now.`)}
+                  ? `The workflow of ${p.branch} does not run ${WORDS[of].runs}.`
+                  : `None of the ${p.workflows.length} workflows of ${p.branch} runs ${WORDS[of].runs}.`)}
             </span>
           </div>
           <Left p={p} title={fault ? 'Left out' : 'Why'} />
-          {hint && (
+          {hint && of === 'hand' && (
             <p className="hp">
               A workflow runs by hand with <code>event: manual</code> in its <code>when</code>.
+            </p>
+          )}
+          {hint && of === 'cron' && (
+            <p className="hp">
+              Pick one of them under What to run: it then runs whatever its <code>when</code> says. Or add{' '}
+              <code>event: cron</code> to that.
             </p>
           )}
           <div className="acts">{children}</div>
@@ -266,12 +298,11 @@ function Cancels({ p, repo }: { p: RunPreview; repo: string }) {
   );
 }
 
-function Left({ p, title }: { p: RunPreview; title: string }) {
+function Left({ p, title, folds = false }: { p: RunPreview; title: string; folds?: boolean }) {
   const out = leftOut(p);
   if (!out.length) return null;
-  return (
-    <div className="lo">
-      <h3>{title}</h3>
+  const all = (
+    <>
       {out.map((w) => (
         <p key={w.names[0]}>
           <b>{w.names.join(', ')}</b>
@@ -280,6 +311,19 @@ function Left({ p, title }: { p: RunPreview; title: string }) {
           </span>
         </p>
       ))}
+    </>
+  );
+  if (folds)
+    return (
+      <details className="lo">
+        <summary>{out.reduce((n, w) => n + w.names.length, 0)} left out</summary>
+        {all}
+      </details>
+    );
+  return (
+    <div className="lo">
+      <h3>{title}</h3>
+      {all}
     </div>
   );
 }
