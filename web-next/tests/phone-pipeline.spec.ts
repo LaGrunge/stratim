@@ -121,7 +121,8 @@ test('what can be done is at the thumb, in one line, and nothing of the page is 
   }
   await page.getByTestId('more').tap();
   const more = page.getByRole('dialog', { name: 'More actions' });
-  await expect(more.getByRole('menuitem').first()).toHaveText(/^Pull request #3312/);
+  await expect(more.getByRole('menuitem').first()).toHaveText('Run again…');
+  await expect(more.getByRole('menuitem').nth(1)).toHaveText(/^Pull request #3312/);
   await expect(more.getByRole('menuitem', { name: /^Commit/ })).toHaveAttribute('href', /\/commit\//);
 });
 

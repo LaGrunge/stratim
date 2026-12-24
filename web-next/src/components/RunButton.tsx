@@ -28,12 +28,12 @@ export function RunButton({ repos }: { repos: readonly string[] }) {
   if (!repos.length) return null;
   if (repos.length === 1)
     return (
-      <Link className="btn act" {...startLink(repos[0]!)} data-testid="run-new">
+      <Link className="btn newrun" {...startLink(repos[0]!)} data-testid="run-new">
         Run…
       </Link>
     );
   return (
-    <div className="pop-anchor act" ref={ref} onKeyDown={menuKeys}>
+    <div className="pop-anchor newrun" ref={ref} onKeyDown={menuKeys}>
       <button
         type="button"
         ref={button}

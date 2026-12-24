@@ -575,12 +575,12 @@ body {
     font-size: 13.5px;
   }
   /* a button at the end of the head, after the keys where there is room for them */
-  .phd .act {
+  .phd .newrun {
     margin-left: auto;
     flex: none;
   }
   @media (width >= 1180px) {
-    .phd .keys + .act {
+    .phd .keys + .newrun {
       margin-left: 0;
     }
   }
