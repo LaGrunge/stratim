@@ -118,7 +118,7 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 			return nil, out
 		}
 		log.Error().Err(err).Str("repo", o.repo.FullName).Msg("cannot get the config of a restart")
-		return nil, (&errUnavailable{cause: err, told: "the service of the config did not answer: try again"}).toRequest()
+		return nil, configUnavailable(o.repo, err)
 	}
 
 	// a restart runs with the variables of the pipeline asked for, whatever
@@ -176,12 +176,7 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		return ctx.Err()
 	}
 	parse := func(opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
-		if o.turn != nil {
-			turn := &buildTurn{ctx: ctx, take: o.turn}
-			defer turn.leave()
-			opts = append(slices.Clone(opts), turn.begin)
-		}
-		return parsePipeline(ctx, o.forge, o.store, pipeline, o.user, o.repo, o.files, o.envs, opts...)
+		return parseInTurn(ctx, o.turn, o.forge, o.store, pipeline, o.user, o.repo, o.files, o.envs, opts...)
 	}
 	if err := givenUp(); err != nil {
 		return nil, nil, err
@@ -270,17 +265,8 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	// its config may tell a pipeline by these, and the one before it
 	draft.Number, draft.Created = last[0].Number+1, time.Now().Unix()
 	planned, parseErr, err := o.plan(ctx, &draft)
-	if out := ctx.Err(); out != nil {
-		// first: a service may go on without what it did not get in time, and the
-		// config is not to be blamed for that
+	if out := notBuilt(ctx, o.repo, parseErr); out != nil {
 		return out
-	}
-	if waited, ok := errors.AsType[*errNoTurn](parseErr); ok {
-		return waited.cause
-	}
-	if out, ok := errors.AsType[*errUnavailable](parseErr); ok {
-		log.Error().Err(out).Str("repo", o.repo.FullName).Msg("cannot plan a restart")
-		return out.toRequest()
 	}
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		var wrong []string
@@ -322,6 +308,25 @@ const (
 	// The most a request is told to wait.
 	maxAskAgainAfter = time.Hour
 )
+
+// ForgeUnavailable is the error of a forge that did not answer about the repo of a
+// request, as that is told it.
+func ForgeUnavailable(repo *model.Repo, err error) *ErrUnavailable {
+	if !errors.Is(err, forge_types.ErrRateLimited) && !errors.Is(err, context.DeadlineExceeded) {
+		return (&errUnavailable{cause: err, told: "the forge did not answer as it should: try again"}).toRequest()
+	}
+	told := (&errUnavailable{cause: &forgeAway{repo: repo.FullName, cause: err}}).toRequest()
+	told.Msg = strings.TrimPrefix(told.Msg, repo.FullName+": ") // the request names it
+	return told
+}
+
+// configUnavailable is that of the config that was not read.
+func configUnavailable(repo *model.Repo, err error) *ErrUnavailable {
+	if errors.Is(err, forge_types.ErrRateLimited) {
+		return ForgeUnavailable(repo, err)
+	}
+	return (&errUnavailable{cause: err, told: "the service of the config did not answer: try again"}).toRequest()
+}
 
 // toRequest is the error as a request is told it.
 func (e *errUnavailable) toRequest() *ErrUnavailable {

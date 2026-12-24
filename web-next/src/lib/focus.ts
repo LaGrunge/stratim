@@ -55,7 +55,7 @@ export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   const items = [
     ...e.currentTarget.querySelectorAll<HTMLElement>(
-      ':is([role="dialog"] button, [role="menu"] [role="menuitem"]):not(:disabled, .sh-h *)',
+      ':is([role="dialog"] :is(button, a), [role="menu"] [role="menuitem"]):not(:disabled, .sh-h *)',
     ),
   ];
   if (!delta || withModifier(e) || !items.length) return;

@@ -260,7 +260,7 @@ The pipelines of several repositories come in one list, newest first across them
 }
 ```
 
-A pipeline's `branch` is the branch the forge tells of it: of a pull request, the branch it goes into on GitHub, Gitea and Forgejo, the one it comes from on GitLab and Bitbucket. `source_branch` and `target_branch` are those of a pull request on every forge. So `branch=main` gives the pull requests into `main` too on GitHub, while `branch_contains=fix-join` gives the pushes to `fix-join` and the pull requests from it on every forge. Pull requests whose pipelines were made before the server kept `source_branch` of them are not found by it.
+A pipeline's `branch` is the branch the forge tells of it: of a pull request, the branch it goes into on GitHub, Gitea and Forgejo, the one it comes from on GitLab and Bitbucket. `source_branch` and `target_branch` are those of a pull request on every forge. With `from_fork`, `source_branch` is a branch of another repository: one of the same name here is not the same. So `branch=main` gives the pull requests into `main` too on GitHub, while `branch_contains=fix-join` gives the pushes to `fix-join` and the pull requests from it on every forge. Pull requests whose pipelines were made before the server kept `source_branch` of them are not found by it.
 
 A pipeline has the fields of `pipeline` in the [answer of a wait](#waiting-for-a-pipeline): its repository, number, `trigger` (`push`, `pull_request`, `tag`, `cron`, `manual`, …), `cron` (the name of the cron that made it, left out when none did), branch, commit, `pull_request` (the number of a pull request pipeline), `title` (the first line of the commit message or the pull request's title, cut to 200 characters: text of whoever wrote it), author and `author_avatar` (the URL of their picture, when the forge told it), status, `created_at`, `started_at` and `finished_at`, the counts of its steps, the first 5 steps that failed, and three links: `url`, its page on this server; `commit_url`, its commit on the forge, when the forge tells it (GitHub); `pull_request_url`, its pull request on the forge. A pipeline also has `error`, the first error of the pipeline itself rather than of a step (why it did not run: its config did not parse or compile, or a secret may not be used for its event), on one line and cut to 200 characters, and `warnings`, how many warnings of its config it has (a deprecated or unwise field; it ran all the same); both are left out when there are none. A blank error's text is told as `<type> error`, so `error` is there exactly when the pipeline has an error that is not a warning. The summary adds `errors`, the errors first and then the warnings, at most 20 in all, each with its `type` (`linter`, `deprecation`, `compiler`, `generic`, `bad_habit`; more may come), `message` (cut to 1000 characters; the server's text, which may quote the config), `is_warning`, and where in the config it is (`file`, `field`) and a `docs` page when known (an http(s) URL of at most 500 characters, else left out); `errors_total`, how many errors the pipeline has, which with `warnings` tells how many `errors` leaves out; and `workflows`, each with its `steps`. Names are whole, unlike in the events; a step's `error` is cut to 200 characters. Times are RFC 3339 in UTC and left out until they are so.
 
@@ -978,6 +978,22 @@ What the stream does not tell:
 - A pipeline the server sees first after it started, or again after a day without changes, gives no events for what happened before, nor for what changed in that first look at it; once it ends, its `pipeline.finished` comes. A client that connects without a cursor after a restart gets no `reset` for it: read the pipeline.
 - The same forgetting may send `pipeline.created` or `pipeline.blocked` again, with a new id, for a pipeline blocked for more than a day.
 - An event the server could not encode is dropped and logged, without taking an id.
+
+### Starting a pipeline by hand
+
+`POST /api/v2/repos/{repo_id}/pipelines` starts a pipeline of the `manual` event on the newest commit of a branch, and answers 201 with it. It needs push access to the repository; a bot token cannot start one.
+
+```json
+{ "branch": "main", "workflow": "packages", "variables": { "TIER": "full" }, "message": "for the report" }
+```
+
+All fields may be left out: the branch is then the default one, and all workflows that run on the event do. `workflow` runs that one and those it depends on. `variables` are the values of [parameters](./50-environment.md#parameters) and any others the steps get; the summary of the pipeline tells their names as `variable_names`, and their values as `variables` to those who may push (a bot token needs the `restart` scope as well); a step can print them for all. An `Idempotency-Key` works as for a [restart](#restarting-safely). When no workflow would run, none is made: 409 `conflict`.
+
+`POST /api/v2/repos/{repo_id}/pipelines/preview` with the same body tells what that would start now, and starts nothing: `starts`, whether something would run; `workflows`, all of the configuration, each with its `state` (`runs`, `left_out` with `why`, `not_picked` or `unread`); `params`, with their defaults and options; `cancels`, the numbers of the pipelines it would [cancel](./75-project-settings.md#cancel-previous-pipelines); and `errors`, which keep it from starting unless `is_warning` is set. The files of a commit are read from the forge once in two minutes.
+
+`GET /api/v2/repos/{repo_id}/branches` lists the branches, the default one first. `more` tells that there are others: those can be started on too.
+
+A forge or a service that does not answer is told as 503 `unavailable`, or 504 `timeout` when no time is left. A preview builds the configuration, and the server builds these one after another, those of the [plans of restarts](#restarting-safely) too: 429 `overloaded` when too many wait. Each is to be asked again after `retry_after_s`; no pipeline was made.
 
 ### Restarting safely
 

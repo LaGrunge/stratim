@@ -224,8 +224,29 @@ func TestPullRequestBranches(t *testing.T) {
 		assert.Equal(t, "feat/x", v.SourceBranch, name)
 		assert.Equal(t, "main", v.TargetBranch, name)
 	}
+	fork := newPipelineView(repo, &model.Pipeline{Event: model.EventPull, Refspec: "main:main", FromFork: true}, pipelineInputs{now: time.Now()})
+	assert.True(t, fork.FromFork, "its source branch is not that of the repo")
 	push := newPipelineView(repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Refspec: "a:b"}, pipelineInputs{now: time.Now()})
 	assert.Empty(t, push.SourceBranch+push.TargetBranch, "of a pull request only")
+	assert.False(t, push.FromFork)
+}
+
+// A pull request is from a fork as its forge tells, or as its head pipeline
+// does where the forge's list leaves it out.
+func TestPullFromFork(t *testing.T) {
+	repo := &model.Repo{ID: 1, FullName: "o/r", IsActive: true}
+	fork := newPipelineView(repo, &model.Pipeline{Event: model.EventPull, FromFork: true}, pipelineInputs{now: time.Now()})
+	own := newPipelineView(repo, &model.Pipeline{Event: model.EventPull}, pipelineInputs{now: time.Now()})
+	told := newPullView(repo, &model.Pull{Number: 1, State: model.PullOpen, FromFork: true}, nil)
+	assert.True(t, told.FromFork, "no pipeline ran")
+	told.adoptHead(&own)
+	assert.True(t, told.FromFork)
+	untold := newPullView(repo, &model.Pull{Number: 2, State: model.PullOpen}, nil)
+	untold.adoptHead(&own)
+	assert.False(t, untold.FromFork)
+	untold.adoptHead(&fork)
+	assert.True(t, untold.FromFork)
+	assert.True(t, pullViewOfPipeline(repo, 3, &model.Pipeline{Event: model.EventPull, FromFork: true}).FromFork)
 }
 
 func TestStepViewCause(t *testing.T) {

@@ -535,6 +535,7 @@ func toPullRequest(pr *forgejo.PullRequest) *model.PullRequest {
 	}
 	if pr.Base != nil {
 		out.TargetBranch = pr.Base.Ref
+		out.FromFork = pr.Head != nil && pr.Head.RepoID != pr.Base.RepoID
 	}
 	if pr.Created != nil {
 		out.CreatedAt = pr.Created.Unix()

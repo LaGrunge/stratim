@@ -67,7 +67,7 @@ export class HttpError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(apiPath(path), {
     signal,
     headers: { Accept: 'application/json' },
@@ -124,9 +124,15 @@ export function postHeaders(csrf: string | undefined, idempotencyKey?: string): 
   return h;
 }
 
-async function post<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
+export async function post<T>(
+  path: string,
+  body: unknown,
+  headers: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<T> {
   const res = await fetch(apiPath(path), {
     method: 'POST',
+    signal,
     headers,
     body: JSON.stringify(body),
     credentials: 'same-origin',

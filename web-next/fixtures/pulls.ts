@@ -150,6 +150,7 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View): Pu
     author: f.author ?? newest?.author,
     draft: !!f.draft,
     source_branch: f.source ?? newest?.source_branch,
+    from_fork: newest?.from_fork,
     target_branch: f.target ?? newest?.target_branch,
     head_sha: headSha,
     url: `https://github.com/${f.repo}/pull/${f.number}`,

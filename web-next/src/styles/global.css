@@ -574,6 +574,16 @@ body {
     color: var(--ink3);
     font-size: 13.5px;
   }
+  /* a button at the end of the head, after the keys where there is room for them */
+  .phd .newrun {
+    margin-left: auto;
+    flex: none;
+  }
+  @media (width >= 1180px) {
+    .phd .keys + .newrun {
+      margin-left: 0;
+    }
+  }
   /* a page of two columns that scrolls as one */
   .cols2 {
     display: grid;

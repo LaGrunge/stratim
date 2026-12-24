@@ -16,13 +16,20 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
-// Turn waits until the config of a plan may be built, which keeps a processor busy,
-// and gives what ends that; its error is the one of the plan.
+// Turn waits until the config of a plan or a preview may be built, which keeps a
+// processor busy, and gives what ends that; its error is the one of the plan.
 type Turn func(ctx context.Context) (done func(), err error)
 
 // errNoTurn is a config that was not built as its turn did not come.
@@ -31,6 +38,36 @@ type errNoTurn struct{ cause error }
 func (e *errNoTurn) Error() string { return e.cause.Error() }
 
 func (e *errNoTurn) Unwrap() error { return e.cause }
+
+// parseInTurn is parsePipeline whose build waits for its turn, unless that is nil.
+func parseInTurn(ctx context.Context, take Turn, forge forge.Forge, store store.Store, pipeline *model.Pipeline, user *model.User, repo *model.Repo, files []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
+	if take != nil {
+		turn := &buildTurn{ctx: ctx, take: take}
+		defer turn.leave()
+		// first: the others may read the config too
+		opts = append([]func(*builder.PipelineBuilder) error{turn.begin}, opts...)
+	}
+	return parsePipeline(ctx, forge, store, pipeline, user, repo, files, envs, opts...)
+}
+
+// notBuilt is why a request gets no answer about the config, from what parseInTurn
+// gives; nil if it has one, be it that the config is wrong. An *ErrUnavailable may
+// be another time.
+func notBuilt(ctx context.Context, repo *model.Repo, parseErr error) error {
+	if out := ctx.Err(); out != nil {
+		// first: a service may go on without what it did not get in time, and the
+		// config is not to be blamed for that
+		return out
+	}
+	if waited, ok := errors.AsType[*errNoTurn](parseErr); ok {
+		return waited.cause
+	}
+	if out, ok := errors.AsType[*errUnavailable](parseErr); ok {
+		log.Error().Err(out).Str("repo", repo.FullName).Msg("cannot build the config for a request")
+		return out.toRequest()
+	}
+	return nil
+}
 
 // buildTurn is the turn of one build. It is left while the forge is asked for the
 // revisions of checkouts: a forge that does not answer holds up its own plan only.

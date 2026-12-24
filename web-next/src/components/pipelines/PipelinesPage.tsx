@@ -37,6 +37,7 @@ import { listQuery, repoParams, type ListSearch } from '../../lib/model/pipeline
 import { mark, markPainted } from '../../lib/perf';
 import { defaultBranches, useScope } from '../../lib/scope';
 import { useSameTagged } from '../RepoTag';
+import { RunButton } from '../RunButton';
 import { ScreenTitle } from '../Sign';
 import { Unread } from '../Unread';
 import { pipelineRow } from '../rowSizes';
@@ -124,6 +125,7 @@ export function PipelinesPage() {
           <kbd>f</kbd>
           <span>filter</span>
         </div>
+        <RunButton repos={search.repo ?? scope} />
       </div>
       <FilterBar css={narrow} search={search} counts={counts} href={href} firstRef={filterRef} onChange={setSearch} />
       {unread.error ? (

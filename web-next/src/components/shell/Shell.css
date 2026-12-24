@@ -32,7 +32,7 @@
   .brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     font: 650 17px/1 var(--sans);
     letter-spacing: -0.005em;
     padding: 0 2px;
@@ -60,6 +60,8 @@
     background: currentColor;
   }
   .live.connecting {
+    gap: 4px;
+    font-size: 11px;
     color: var(--ink3);
   }
   .live.down {

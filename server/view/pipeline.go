@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
@@ -66,7 +67,10 @@ type PipelineView struct {
 	Branch       string `json:"branch,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
-	Commit       string `json:"commit"`
+	// FromFork: SourceBranch is a branch of another repo, which a start by
+	// hand cannot run.
+	FromFork bool   `json:"from_fork,omitempty"`
+	Commit   string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
@@ -304,7 +308,16 @@ type PipelineSummary struct {
 	// warnings: more than Errors tells when there are more than the cap.
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`
-	Workflows   []WorkflowView      `json:"workflows"`
+	// PickedWorkflow is the only workflow asked for, with those it depends on;
+	// "" when all were.
+	PickedWorkflow string `json:"picked_workflow,omitempty"`
+	// VariableNames are the names of the variables it was started with, those
+	// of parameters among them, sorted.
+	VariableNames []string `json:"variable_names,omitempty"`
+	// Variables are their values, for those who may push: only they can run it
+	// again.
+	Variables map[string]string `json:"variables,omitempty"`
+	Workflows []WorkflowView    `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over from
 	// earlier pipelines.
 	Reused []ReusedView `json:"reused,omitempty"`
@@ -399,6 +412,8 @@ type pipelineInputs struct {
 	// agents are the names of the agents of its workflows, by id: none for a
 	// user not to be told them.
 	agents map[int64]string
+	// variables: the user is to be told the values of its variables.
+	variables bool
 	// waiting tells why no agent takes a workflow, by id: see waitingOf.
 	waiting map[int64]*Waiting
 	// restarts is how its workflows that did not pass stand, by its id: see
@@ -421,6 +436,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
+	v.FromFork = p.FromFork
 	if by := in.restarts[p.ID].By; by != nil {
 		v.SupersededBy, v.SupersededByID = by.Number, by.ID
 	}
@@ -489,8 +505,14 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
 		PipelineView: newPipelineView(repo, p, in),
-		EventID:      eventID,
-		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
+		EventID:      eventID, PickedWorkflow: builder.SanitizePath(p.SelectedWorkflow),
+		Workflows: make([]WorkflowView, 0, len(p.Workflows)),
+	}
+	if len(p.AdditionalVariables) > 0 {
+		sum.VariableNames = slices.Sorted(maps.Keys(p.AdditionalVariables))
+		if in.variables {
+			sum.Variables = p.AdditionalVariables
+		}
 	}
 	sum.Errors, sum.ErrorsTotal = pipelineErrors(p.Errors)
 	restarted := in.restarts[p.ID]

@@ -29,11 +29,11 @@ func TestToPullRequest(t *testing.T) {
 	full := &gitlab.BasicMergeRequest{
 		IID: 12, Title: "Fix the join", WebURL: "https://gitlab.example.test/o/r/-/merge_requests/12", Draft: true,
 		Author: &gitlab.BasicUser{Username: "anna", AvatarURL: "https://forge.example.test/avatars/anna"}, SHA: "abc123", SourceBranch: "feat/x", TargetBranch: "main",
-		CreatedAt: &created, UpdatedAt: &updated,
+		SourceProjectID: 5, TargetProjectID: 4, CreatedAt: &created, UpdatedAt: &updated,
 	}
 	assert.Equal(t, &model.PullRequest{
 		Index: "12", Title: "Fix the join", URL: "https://gitlab.example.test/o/r/-/merge_requests/12", Draft: true,
-		Author: "anna", AuthorAvatar: "https://forge.example.test/avatars/anna", HeadSHA: "abc123", SourceBranch: "feat/x", TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
+		Author: "anna", AuthorAvatar: "https://forge.example.test/avatars/anna", HeadSHA: "abc123", SourceBranch: "feat/x", FromFork: true, TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
 	}, toPullRequest(full))
 
 	assert.Equal(t, &model.PullRequest{Index: "3", Title: "Bare"},

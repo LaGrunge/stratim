@@ -975,7 +975,7 @@ func TestPartialList(t *testing.T) {
 	fx := newFixture(t, f)
 	whole := &model.Pull{
 		Number: 1, State: model.PullOpen, Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u",
-		HeadSHA: "h", HeadRef: "fix", BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
+		HeadSHA: "h", HeadRef: "fix", FromFork: true, BaseRef: "main", CreatedAt: 5, ForgeUpdatedAt: 9, SyncedAt: 10,
 	}
 	err := savePull(fx.store, fx.repo, whole)
 	require.NoError(t, err)
@@ -1006,7 +1006,7 @@ func TestPartialList(t *testing.T) {
 func TestEveryField(t *testing.T) {
 	fx, _ := newPagedFixture(t)
 	told := []model.PullRequest{
-		{Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u", HeadSHA: "h", SourceBranch: "fix", TargetBranch: "main", CreatedAt: 5, UpdatedAt: 10},
+		{Title: "one", Author: "anna", AuthorAvatar: "a", Draft: true, URL: "u", HeadSHA: "h", SourceBranch: "fix", FromFork: true, TargetBranch: "main", CreatedAt: 5, UpdatedAt: 10},
 		{Title: "ONE", Author: "bert", AuthorAvatar: "b", URL: "v", HeadSHA: "i", SourceBranch: "fix2", TargetBranch: "dev", CreatedAt: 6, UpdatedAt: 11},
 		{Title: "ONE", Draft: true, URL: "v", HeadSHA: "j", SourceBranch: "fix2", TargetBranch: "dev", CreatedAt: 6, UpdatedAt: 11},
 	}
@@ -1017,7 +1017,7 @@ func TestEveryField(t *testing.T) {
 		got := fx.pull(t, 1)
 		want := &model.Pull{
 			ID: got.ID, RepoID: fx.repo.ID, Number: 1, State: model.PullOpen, Title: pr.Title, Author: pr.Author, AuthorAvatar: pr.AuthorAvatar,
-			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, BaseRef: pr.TargetBranch,
+			Draft: pr.Draft, URL: pr.URL, HeadSHA: pr.HeadSHA, HeadRef: pr.SourceBranch, FromFork: pr.FromFork, BaseRef: pr.TargetBranch,
 			CreatedAt: pr.CreatedAt, ForgeUpdatedAt: pr.UpdatedAt, SyncedAt: fx.at.Unix(), Rev: int64(i + 1),
 			// opened, then pushed to twice
 			ReadySince: []int64{0, 11, 11}[i], LastPushAt: []int64{5, 11, 11}[i], LastAuthorAt: []int64{5, 11, 11}[i],

@@ -140,7 +140,7 @@ describe('nextMove', () => {
       label: 'Restart',
       failedOnly: false,
     });
-    expect(nextMove(pull(1, 'rerun_ci')).t).toBe('run');
+    expect(nextMove(pull(1, 'rerun_ci', { source_branch: 'fix' })).t).toBe('run');
     expect(nextMove(pull(1, 'running')).label).toBe('CI running');
   });
 });

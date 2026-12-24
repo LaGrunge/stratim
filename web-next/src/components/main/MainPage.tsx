@@ -22,7 +22,7 @@ import { headsInterval, q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
-import { cronLink, runLink } from '../../lib/links';
+import { cronLink, runLink, startLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { atOrDay, clockOrAgo, headCounts } from '../../lib/model/headList';
@@ -35,6 +35,7 @@ import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
+import { RunButton } from '../RunButton';
 import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
 import { Unread } from '../Unread';
@@ -112,6 +113,7 @@ export function MainPage() {
   });
 
   const names = useMemo(() => sameTagged(items.map((h) => h.repo)), [items]);
+  const repos = useMemo(() => [...new Set([...repo, ...items.map((h) => h.repo)])], [repo, items]);
 
   return (
     <div className="mn">
@@ -137,6 +139,7 @@ export function MainPage() {
           <kbd>↵</kbd>
           <span>open</span>
         </div>
+        <RunButton repos={repos} />
       </div>
       {old && (
         <div className="note" role="status">
@@ -288,7 +291,12 @@ function HeadRow({
               cron · <span className="mono">{h.schedule ?? h.branch}</span>
             </span>
           ) : (
-            <span>default branch</span>
+            <>
+              <span>default branch</span>
+              <Link className="lnk go" {...startLink(h.repo)} aria-label={`Run a pipeline on ${h.name} of ${h.repo}`}>
+                Run…
+              </Link>
+            </>
           )}
         </div>
       </div>

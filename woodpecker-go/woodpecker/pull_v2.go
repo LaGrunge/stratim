@@ -42,11 +42,13 @@ type PullView struct {
 	AuthorBot    bool     `json:"author_bot,omitempty"`
 	Draft        bool     `json:"draft"`
 	SourceBranch string   `json:"source_branch,omitempty"`
-	TargetBranch string   `json:"target_branch,omitempty"`
-	HeadSHA      string   `json:"head_sha,omitempty"`
-	URL          string   `json:"url,omitempty"`
-	CreatedAt    string   `json:"created_at,omitempty"`
-	UpdatedAt    string   `json:"updated_at,omitempty"`
+	// FromFork: SourceBranch is a branch of another repo.
+	FromFork     bool   `json:"from_fork,omitempty"`
+	TargetBranch string `json:"target_branch,omitempty"`
+	HeadSHA      string `json:"head_sha,omitempty"`
+	URL          string `json:"url,omitempty"`
+	CreatedAt    string `json:"created_at,omitempty"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
 	// State is open, closed or merged, or unknown when only its pipelines
 	// tell of it. Those of a list are open.
 	State string `json:"state,omitempty"`

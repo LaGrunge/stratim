@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -339,6 +340,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			// settings are changed by people, never with a bot token
 			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
+			// pipelines are started by people: no scope of a bot token covers it
+			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
+			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(pipeline.NewPreviewer()))
+			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, api.NewIdempotencyKeys()))
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),

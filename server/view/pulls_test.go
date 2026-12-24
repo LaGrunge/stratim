@@ -234,7 +234,7 @@ func TestAdoptHeadAvatar(t *testing.T) {
 		{"no head", PullView{Author: "me"}, nil, ""},
 	} {
 		v := tt.pull
-		v.adoptHeadAvatar(tt.head)
+		v.adoptHead(tt.head)
 		assert.Equal(t, tt.want, v.AuthorAvatar, tt.name)
 	}
 }

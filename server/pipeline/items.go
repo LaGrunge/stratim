@@ -185,12 +185,6 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		b.CompilerOptions = append(b.CompilerOptions, compiler.WithForceIgnoreServiceFailure())
 	}
 
-	for _, opt := range opts {
-		if err := opt(&b); err != nil {
-			return nil, err
-		}
-	}
-
 	// config is user controlled, so a panic in parser would crash the whole server
 	defer func() {
 		if r := recover(); r != nil {
@@ -203,6 +197,12 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 			}
 		}
 	}()
+
+	for _, opt := range opts {
+		if err := opt(&b); err != nil {
+			return nil, err
+		}
+	}
 
 	items, err = b.Build()
 	if !pipeline_errors.HasBlockingErrors(err) && len(items) == 0 && currentPipeline.Event == model.EventCron {

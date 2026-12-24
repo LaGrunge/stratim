@@ -261,7 +261,7 @@
       flex-wrap: wrap;
       padding: 12px 14px;
     }
-    .pulls .xf > span:first-child {
+    .pulls .xf > span:not(.sp) {
       flex: 1 0 100%;
     }
     .pulls .xf .sp {

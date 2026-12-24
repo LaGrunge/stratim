@@ -18,6 +18,7 @@ import { Route as PullsRouteImport } from './routes/pulls'
 import { Route as StatsRouteImport } from './routes/stats'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
+import { Route as ROwnerRepoRunRouteImport } from './routes/r.$owner.$repo.run'
 import { Route as ROwnerRepoPNumberRouteImport } from './routes/r.$owner.$repo.p.$number'
 import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$repo.pull.$number'
 import { Route as ROwnerRepoSettingsCronsRouteImport } from './routes/r.$owner.$repo.settings.crons'
@@ -67,6 +68,11 @@ const ROwnerRepoIndexRoute = ROwnerRepoIndexRouteImport.update({
   path: '/r/$owner/$repo/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ROwnerRepoRunRoute = ROwnerRepoRunRouteImport.update({
+  id: '/r/$owner/$repo/run',
+  path: '/r/$owner/$repo/run',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ROwnerRepoPNumberRoute = ROwnerRepoPNumberRouteImport.update({
   id: '/r/$owner/$repo/p/$number',
   path: '/r/$owner/$repo/p/$number',
@@ -92,6 +98,7 @@ export interface FileRoutesByFullPath {
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -106,6 +113,7 @@ export interface FileRoutesByTo {
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -121,6 +129,7 @@ export interface FileRoutesById {
   '/pulls': typeof PullsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
     | '/pulls'
     | '/stats'
     | '/team'
+    | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/pulls'
     | '/stats'
     | '/team'
+    | '/r/$owner/$repo/run'
     | '/r/$owner/$repo'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -165,6 +176,7 @@ export interface FileRouteTypes {
     | '/pulls'
     | '/stats'
     | '/team'
+    | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
@@ -180,6 +192,7 @@ export interface RootRouteChildren {
   PullsRoute: typeof PullsRoute
   StatsRoute: typeof StatsRoute
   TeamRoute: typeof TeamRoute
+  ROwnerRepoRunRoute: typeof ROwnerRepoRunRoute
   ROwnerRepoIndexRoute: typeof ROwnerRepoIndexRoute
   ROwnerRepoPNumberRoute: typeof ROwnerRepoPNumberRoute
   ROwnerRepoPullNumberRoute: typeof ROwnerRepoPullNumberRoute
@@ -251,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ROwnerRepoIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/r/$owner/$repo/run': {
+      id: '/r/$owner/$repo/run'
+      path: '/r/$owner/$repo/run'
+      fullPath: '/r/$owner/$repo/run'
+      preLoaderRoute: typeof ROwnerRepoRunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/r/$owner/$repo/p/$number': {
       id: '/r/$owner/$repo/p/$number'
       path: '/r/$owner/$repo/p/$number'
@@ -284,6 +304,7 @@ const rootRouteChildren: RootRouteChildren = {
   PullsRoute: PullsRoute,
   StatsRoute: StatsRoute,
   TeamRoute: TeamRoute,
+  ROwnerRepoRunRoute: ROwnerRepoRunRoute,
   ROwnerRepoIndexRoute: ROwnerRepoIndexRoute,
   ROwnerRepoPNumberRoute: ROwnerRepoPNumberRoute,
   ROwnerRepoPullNumberRoute: ROwnerRepoPullNumberRoute,

@@ -94,7 +94,7 @@ func TestPullSnapshots(t *testing.T) {
 	assert.Equal(t, &forge_types.PullSnapshot{
 		PullRequest: forge_types.PullRequest{
 			PullRequest: model.PullRequest{
-				Index: "412", Title: "Read ahead", Author: "ann", HeadSHA: "aaaa412", SourceBranch: "read-ahead", TargetBranch: "main",
+				Index: "412", Title: "Read ahead", Author: "ann", HeadSHA: "aaaa412", SourceBranch: "read-ahead", FromFork: true, TargetBranch: "main",
 				URL: "https://github.example.com/acme/engine/pull/412", CreatedAt: unixAt(8, 0), UpdatedAt: unixAt(15, 0),
 			},
 			State: model.PullOpen, BaseRepoID: "77", Partial: true,

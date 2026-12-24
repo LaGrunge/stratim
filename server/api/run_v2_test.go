@@ -1,0 +1,544 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
+	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
+	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
+	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+const (
+	runSteps = "steps: [{name: a, image: a, commands: [a]}]\n"
+	byHand   = "when: {event: [push, manual]}\n"
+	runBuild = byHand + "matrix: {OS: [rocky, debian]}\nparams: {SAN: {default: none, options: [none, asan]}}\n" + runSteps
+	runFull  = "params: {TIER: {default: light, options: [light, full], description: how much}}\nwhen: {event: manual, evaluate: 'TIER == \"full\"'}\ndepends_on: [build]\n" + runSteps
+	runCron  = "when: {event: cron}\n" + runSteps
+)
+
+// runEnv is a server whose repo has the branches main and next, main with the
+// configs.
+type runEnv struct {
+	*eventsV2Env
+	configs   map[string]string
+	fetchErr  error
+	fetched   int
+	headErr   error
+	started   int
+	startErr  error
+	scheduler *scheduler_mocks.MockScheduler
+}
+
+func newRunEnv(t *testing.T) *runEnv {
+	t.Helper()
+	env := &runEnv{eventsV2Env: newEventsV2Env(t), configs: map[string]string{"build": runBuild, "full": runFull, "nightly": runCron}}
+	env.pushTo(t, env.mine)
+	org, err := env.store.OrgFindByName(env.user.Login, 0)
+	require.NoError(t, err)
+	env.mine.Branch, env.mine.OrgID = "main", org.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+
+	forgeMock := forge_mocks.NewMockForge(t)
+	forgeMock.On("Name").Return("mock").Maybe()
+	forgeMock.On("URL").Return("https://forge.example.test").Maybe()
+	forgeMock.On("Netrc", mock.Anything, mock.Anything).Return(&model.Netrc{}, nil).Maybe()
+	forgeMock.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.User, _ *model.Repo, branch string) (*model.Commit, error) {
+			switch {
+			case env.headErr != nil:
+				return nil, env.headErr
+			case branch != "main" && branch != "next":
+				return nil, forge_types.ErrBranchNotFound
+			}
+			return &model.Commit{SHA: "sha-" + branch, ForgeURL: "https://forge.example.test/" + branch}, nil
+		}).Maybe()
+	forgeMock.EXPECT().Branches(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.User, _ *model.Repo, p *model.ListOptions) ([]string, error) {
+			if env.headErr != nil {
+				return nil, env.headErr
+			}
+			return map[int][]string{1: {"a", "main"}, 2: {"next"}}[p.Page], nil
+		}).Maybe()
+
+	configs := config_service_mocks.NewMockService(t)
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(context.Context, forge.Forge, *model.User, *model.Repo, *model.Pipeline, []*forge_types.FileMeta, bool) ([]*forge_types.FileMeta, error) {
+			env.fetched++
+			if env.fetchErr != nil {
+				return nil, env.fetchErr
+			}
+			var files []*forge_types.FileMeta
+			for name, data := range env.configs {
+				files = append(files, &forge_types.FileMeta{Name: name, Data: []byte(data)})
+			}
+			return files, nil
+		}).Maybe()
+	secrets := secret_service_mocks.NewMockService(t)
+	secrets.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Secret{}, nil).Maybe()
+	registries := registry_service_mocks.NewMockService(t)
+	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Registry{}, nil).Maybe()
+
+	manager := manager_mocks.NewMockManager(t)
+	manager.On("ForgeFromRepo", mock.Anything).Return(forgeMock, nil).Maybe()
+	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
+	manager.On("SecretServiceFromRepo", mock.Anything).Return(secrets).Maybe()
+	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
+	manager.On("EnvironmentService").Return(nil).Maybe()
+	server.Config.Services.Manager = manager
+
+	env.scheduler = scheduler_mocks.NewMockScheduler(t)
+	env.scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	env.scheduler.EXPECT().StartPipeline(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ *model.Repo, _ *model.Pipeline, _ []*model.Task) error {
+			env.started++
+			return env.startErr
+		}).Maybe()
+	previous := server.Config.Services.Scheduler
+	server.Config.Services.Scheduler = env.scheduler
+	t.Cleanup(func() { server.Config.Services.Scheduler = previous })
+	return env
+}
+
+func (env *runEnv) path(what string) string {
+	return fmt.Sprintf("/api/v2/repos/%d/%s", env.mine.ID, what)
+}
+
+func (env *runEnv) preview(t *testing.T, req RunRequest) view.RunPreview {
+	t.Helper()
+	status, body := env.call(t, http.MethodPost, env.path("pipelines/preview"), userAuth(t, env.user), req)
+	require.Equal(t, http.StatusOK, status, string(body))
+	var p view.RunPreview
+	require.NoError(t, json.Unmarshal(body, &p))
+	return p
+}
+
+func TestPreviewRunV2(t *testing.T) {
+	env := newRunEnv(t)
+	san := view.RunParam{Name: "SAN", Default: "none", Options: []string{"none", "asan"}, Workflows: []string{"build"}}
+	tier := view.RunParam{Name: "TIER", Description: "how much", Default: "light", Options: []string{"light", "full"}, Workflows: []string{"full"}}
+	onCron := view.RunWorkflow{Name: "nightly", State: view.RunStateLeftOut, Why: &view.RunLeftOut{Kind: "event", Want: []string{"cron"}}}
+	notFull := view.RunWorkflow{Name: "full", State: view.RunStateLeftOut, After: []string{"build"}, Why: &view.RunLeftOut{Kind: "evaluate", Want: []string{`TIER == "full"`}}}
+
+	assert.Equal(t, view.RunPreview{
+		Branch: "main", Commit: "sha-main", CommitURL: "https://forge.example.test/main", Starts: true,
+		Workflows: []view.RunWorkflow{{Name: "build", State: view.RunStateRuns, Count: 2}, notFull, onCron},
+		Params:    []view.RunParam{san, tier},
+	}, env.preview(t, RunRequest{}), "the default branch, all workflows")
+
+	p := env.preview(t, RunRequest{Variables: map[string]string{"TIER": "full"}})
+	assert.Equal(t, view.RunWorkflow{Name: "full", State: view.RunStateRuns, Count: 1, After: []string{"build"}}, p.Workflows[1], "a parameter adds it")
+
+	p = env.preview(t, RunRequest{Workflow: "build"})
+	assert.True(t, p.Starts)
+	assert.Equal(t, []view.RunParam{san}, p.Params, "those of the workflow picked")
+	assert.Equal(t, []view.RunWorkflow{{Name: "build", State: view.RunStateRuns, Count: 2}, notFull, onCron}, p.Workflows)
+
+	byFile := env.preview(t, RunRequest{Workflow: ".woodpecker/build.yaml"})
+	assert.Equal(t, p, byFile, "told by its file")
+
+	p = env.preview(t, RunRequest{Workflow: "full"})
+	assert.False(t, p.Starts, "it is picked, but left out")
+	assert.Empty(t, p.Errors, "why is told by the workflow")
+	assert.Equal(t, []view.RunWorkflow{{Name: "build", State: view.RunStateNotPicked}, notFull, onCron}, p.Workflows)
+
+	p = env.preview(t, RunRequest{Workflow: "gone"})
+	assert.False(t, p.Starts)
+	require.Len(t, p.Errors, 1)
+	assert.Contains(t, p.Errors[0].Message, "'gone' does not exist")
+
+	p = env.preview(t, RunRequest{Variables: map[string]string{"SAN": "tsan"}})
+	assert.False(t, p.Starts)
+	require.Len(t, p.Errors, 1)
+	assert.Contains(t, p.Errors[0].Message, `parameter SAN: "tsan" is not one of none, asan`)
+	assert.Len(t, p.Params, 2, "the parameters are told")
+
+	assert.Equal(t, 1, env.fetched, "the files of a commit are read once")
+	assert.Equal(t, "sha-next", env.preview(t, RunRequest{Branch: "next"}).Commit)
+	assert.Equal(t, 2, env.fetched)
+
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Empty(t, pipelines, "nothing is stored")
+	assert.Zero(t, env.started)
+}
+
+func TestPreviewRunV2Config(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		configs map[string]string
+		req     RunRequest
+		check   func(t *testing.T, p view.RunPreview)
+	}{
+		{"a file that cannot be read", map[string]string{"build": runBuild, "mtr": "steps: [{name: a\n", "docs": "depends_on: {\n"}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts)
+			require.Len(t, p.Errors, 2, "each is told")
+			assert.Equal(t, "docs", p.Errors[0].File)
+			assert.Equal(t, "mtr", p.Errors[1].File)
+			assert.Equal(t, []view.RunWorkflow{
+				{Name: "build", State: view.RunStateRuns}, {Name: "docs", State: view.RunStateUnread}, {Name: "mtr", State: view.RunStateUnread},
+			}, p.Workflows)
+			assert.Len(t, p.Params, 1)
+		}},
+		{"a file the workflow picked does without", map[string]string{"build": runBuild, "mtr": "steps: [{name: a\n"}, RunRequest{Workflow: "build"}, func(t *testing.T, p view.RunPreview) {
+			assert.True(t, p.Starts)
+			assert.Empty(t, p.Errors)
+		}},
+		{"an error of the linter", map[string]string{"build": "steps: [{name: a}]\n"}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts, "as a start would end")
+			require.NotEmpty(t, p.Errors)
+			assert.Equal(t, "linter", p.Errors[0].Type)
+		}},
+		{"nothing runs", map[string]string{"nightly": runCron, "after": byHand + "depends_on: [nightly]\n" + runSteps}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts)
+			assert.Empty(t, p.Errors)
+			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"nightly"}}, p.Workflows[0].Why)
+		}},
+		{"one that needs what is left out by its need", map[string]string{
+			"a": runCron, "b": byHand + "depends_on: [a]\n" + runSteps, "c": byHand + "depends_on: [b]\n" + runSteps, "d": byHand + runSteps,
+		}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.True(t, p.Starts, "d runs")
+			require.Len(t, p.Workflows, 4)
+			assert.Equal(t, view.RunStateLeftOut, p.Workflows[2].State)
+			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"b"}}, p.Workflows[2].Why)
+			assert.Equal(t, view.RunStateRuns, p.Workflows[3].State)
+		}},
+		{"the workflow picked needs one left out", map[string]string{"nightly": runCron, "after": byHand + "depends_on: [nightly]\n" + runSteps, "d": byHand + runSteps}, RunRequest{Workflow: "after"}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts)
+			assert.Empty(t, p.Errors, "why is told by the workflow")
+			assert.Equal(t, view.RunStateLeftOut, p.Workflows[0].State)
+			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"nightly"}}, p.Workflows[0].Why)
+		}},
+		{"a parameter of a workflow that never runs by hand", map[string]string{"build": runBuild, "nightly": "params: {DEEP: {default: 'no'}}\n" + runCron}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			require.Len(t, p.Params, 1)
+			assert.Equal(t, "SAN", p.Params[0].Name)
+		}},
+		{"a warning", map[string]string{"build": runSteps}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			require.NotEmpty(t, p.Errors)
+			for _, e := range p.Errors {
+				assert.True(t, e.IsWarning, e.Message)
+			}
+			assert.True(t, p.Starts, "it stops nothing")
+		}},
+		{"jsonnet", map[string]string{"all.jsonnet": `{a: {when: {event: 'manual'}, steps: [{name: 'a', image: 'a', commands: ['a']}]}, b: {when: {event: 'manual'}, depends_on: ['a'], steps: [{name: 'b', image: 'a', commands: ['a']}]}}`}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			require.Empty(t, p.Errors)
+			assert.True(t, p.Starts)
+			require.Len(t, p.Workflows, 2)
+			assert.Equal(t, view.RunStateRuns, p.Workflows[1].State)
+		}},
+		{"a parameter that has to be given", map[string]string{"build": byHand + "params: {TO: {options: [a, b]}}\n" + runSteps}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts)
+			assert.True(t, p.Params[0].Required)
+		}},
+		{"a parameter of two workflows", map[string]string{
+			"a": byHand + "params: {TO: {default: x, options: [x, y, z]}}\n" + runSteps, "b": byHand + "params: {TO: {default: y, options: [y, x]}}\n" + runSteps,
+		}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.Equal(t, []view.RunParam{{
+				Name: "TO", Options: []string{"x", "y"}, Workflows: []string{"a", "b"},
+				Defaults: []view.RunParamDefault{{Workflow: "a", Default: "x"}, {Workflow: "b", Default: "y"}},
+			}}, p.Params)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newRunEnv(t)
+			env.configs = tt.configs
+			tt.check(t, env.preview(t, tt.req))
+		})
+	}
+
+	env := newRunEnv(t)
+	env.fetchErr = &forge_types.ErrConfigNotFound{}
+	p := env.preview(t, RunRequest{})
+	assert.True(t, p.NoConfig)
+	assert.False(t, p.Starts)
+	assert.Equal(t, "sha-main", p.Commit)
+}
+
+// What a start would cancel is told: of the same branch and choice only.
+func TestPreviewRunV2Cancels(t *testing.T) {
+	env := newRunEnv(t)
+	env.mine.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventManual}
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	for i, p := range []*model.Pipeline{
+		{Branch: "main"}, {Branch: "next"}, {Branch: "main", SelectedWorkflow: ".woodpecker/build.yaml"},
+	} {
+		p.RepoID, p.Number, p.Event, p.Status = env.mine.ID, int64(i+1), model.EventManual, model.StatusRunning
+		require.NoError(t, env.store.CreatePipeline(p))
+	}
+	assert.Equal(t, []int64{1}, env.preview(t, RunRequest{}).Cancels)
+	assert.Equal(t, []int64{3}, env.preview(t, RunRequest{Workflow: "build"}).Cancels)
+	assert.Empty(t, env.preview(t, RunRequest{Workflow: "gone"}).Cancels, "nothing starts")
+}
+
+func TestStartRunV2(t *testing.T) {
+	env := newRunEnv(t)
+	req := RunRequest{Branch: "next", Workflow: "build", Variables: map[string]string{"SAN": "asan"}, Message: " for the report "}
+	auth := userAuth(t, env.user)
+	maps.Copy(auth, http.Header{IdempotencyKeyHeader: {"k1"}})
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, req)
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var p view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &p))
+	assert.Equal(t, "next", p.Branch)
+	assert.Equal(t, "build", p.PickedWorkflow)
+	assert.Equal(t, []string{"SAN"}, p.VariableNames)
+	assert.Equal(t, map[string]string{"SAN": "asan"}, p.Variables)
+	assert.Len(t, p.Workflows, 2)
+	stored, err := env.store.GetPipeline(p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "MANUAL: for the report @ next", stored.Message)
+	assert.Equal(t, model.EventManual, stored.Event)
+	assert.Equal(t, "sha-next", stored.Commit)
+	assert.Equal(t, env.user.Login, stored.Author)
+
+	// sent again, it is the same one; a changed one is not the same request
+	status, body = env.call(t, http.MethodPost, env.path("pipelines"), auth, req)
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var again view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &again))
+	assert.Equal(t, p.ID, again.ID)
+	req.Variables["SAN"] = "none"
+	status, _ = env.call(t, http.MethodPost, env.path("pipelines"), auth, req)
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Equal(t, 1, env.started)
+
+	// nothing runs: told, and nothing is left
+	env.configs = map[string]string{"nightly": runCron}
+	status, body = env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), RunRequest{})
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Contains(t, string(body), "no workflow of main would run")
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 1)
+}
+
+// The forge gives the head of the branch, and then not the files: the pipeline is
+// there and tells why, and the same start sent again makes no second one.
+func TestStartRunV2WithoutFiles(t *testing.T) {
+	env := newRunEnv(t)
+	env.fetchErr = errors.New("502")
+	auth := userAuth(t, env.user)
+	maps.Copy(auth, http.Header{IdempotencyKeyHeader: {"k1"}})
+	var ids [2]int64
+	for i := range ids {
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, RunRequest{})
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.EqualValues(t, model.StatusError, p.Status)
+		require.Len(t, p.Errors, 1)
+		assert.Contains(t, p.Errors[0].Message, "could not load config")
+		ids[i] = p.ID
+	}
+	assert.Equal(t, ids[0], ids[1])
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 1)
+}
+
+// A pipeline that was stored and could not be started is there too, ended.
+func TestStartRunV2NotQueued(t *testing.T) {
+	env := newRunEnv(t)
+	env.startErr = errors.New("the queue is closed")
+	env.scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	auth := userAuth(t, env.user)
+	maps.Copy(auth, http.Header{IdempotencyKeyHeader: {"k1"}})
+	var ids [2]int64
+	for i := range ids {
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, RunRequest{})
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.True(t, model.StatusValue(p.Status).IsDone(), p.Status)
+		ids[i] = p.ID
+	}
+	assert.Equal(t, ids[0], ids[1])
+}
+
+// Any other field makes it another request, which the key of the first is not for.
+func TestRunFingerprint(t *testing.T) {
+	of := func(repo int64, req RunRequest) string {
+		return (&manualRun{repo: &model.Repo{ID: repo}}).fingerprint(&req)
+	}
+	whole := RunRequest{Branch: "b", Workflow: "w", Message: "m", Variables: map[string]string{"A": "1", "B": "2"}}
+	same := whole
+	same.Variables = map[string]string{"B": "2", "A": "1"}
+	assert.Equal(t, of(1, whole), of(1, same))
+	others := map[string]string{"repo": of(2, whole)}
+	for name, change := range map[string]func(*RunRequest){
+		"branch":            func(r *RunRequest) { r.Branch = "c" },
+		"workflow":          func(r *RunRequest) { r.Workflow = "" },
+		"message":           func(r *RunRequest) { r.Message = "n" },
+		"value":             func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "3"} },
+		"name":              func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "C": "2"} },
+		"one less":          func(r *RunRequest) { r.Variables = map[string]string{"A": "1"} },
+		"one more, empty":   func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "2", "C": ""} },
+		"a field in a name": func(r *RunRequest) { r.Variables = map[string]string{`A"="1"/"B`: "2"} },
+	} {
+		req := whole
+		change(&req)
+		others[name] = of(1, req)
+	}
+	seen := map[string]string{of(1, whole): "the first"}
+	for name, of := range others {
+		assert.Empty(t, seen[of], name)
+		seen[of] = name
+	}
+}
+
+func TestRepoBranchesV2(t *testing.T) {
+	env := newRunEnv(t)
+	status, body := env.call(t, http.MethodGet, env.path("branches"), userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusOK, status)
+	assert.JSONEq(t, `{"items":["main","a","next"]}`, string(body), "the default one first, each once")
+}
+
+func TestRunV2Refused(t *testing.T) {
+	env := newRunEnv(t)
+	start, preview := env.path("pipelines"), env.path("pipelines/preview")
+	bot := env.createBot(t, BotTokenRequest{Name: "b", Scopes: []model.BotScope{model.BotScopeRestart}})
+	for _, tt := range []struct {
+		name, method, path string
+		header             http.Header
+		body               any
+		headErr            error
+		status             int
+		want               string
+	}{
+		{"no login", http.MethodPost, start, nil, RunRequest{}, nil, http.StatusUnauthorized, ""},
+		{"a bot token", http.MethodPost, start, botAuth(bot.Token), RunRequest{}, nil, http.StatusForbidden, ""},
+		{"another's repo", http.MethodPost, fmt.Sprintf("/api/v2/repos/%d/pipelines", env.theirs.ID), userAuth(t, env.user), RunRequest{}, nil, http.StatusNotFound, "not found"},
+		{"no body", http.MethodPost, preview, userAuth(t, env.user), nil, nil, http.StatusBadRequest, `"param":"body"`},
+		{"a field misspelled, preview", http.MethodPost, preview, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
+		{"a field misspelled", http.MethodPost, start, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
+		{"no such branch", http.MethodPost, preview, userAuth(t, env.user), RunRequest{Branch: "gone"}, nil, http.StatusBadRequest, `"param":"branch"`},
+		{"the forge is away", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusServiceUnavailable, `"retryable":true`},
+		{"the forge is away, a start", http.MethodPost, start, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusServiceUnavailable, `"code":"unavailable"`},
+		{"the forge is away, branches", http.MethodGet, env.path("branches"), userAuth(t, env.user), nil, errors.New("502"), http.StatusServiceUnavailable, "the forge did not answer as it should"},
+		{"the forge limits", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, &forge_types.RateLimitError{Reset: time.Now().Add(time.Hour)}, http.StatusServiceUnavailable, `"message":"the forge limits the calls until `},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env.headErr = tt.headErr
+			status, body := env.call(t, tt.method, tt.path, tt.header, tt.body)
+			assert.Equal(t, tt.status, status, string(body))
+			assert.Contains(t, string(body), tt.want)
+		})
+	}
+	env.headErr = nil
+
+	t.Run("the files cannot be read", func(t *testing.T) {
+		env.fetchErr = errors.New("502")
+		status, body := env.call(t, http.MethodPost, preview, userAuth(t, env.user), RunRequest{})
+		assert.Equal(t, http.StatusServiceUnavailable, status)
+		assert.Contains(t, string(body), "the service of the config did not answer: try again")
+		env.fetchErr = nil
+	})
+	t.Run("other configs are being built", func(t *testing.T) {
+		release, err := acquireConfigBuild(t.Context(), time.Minute)
+		require.NoError(t, err)
+		defer release()
+		was := configBuildWait
+		configBuildWait = time.Millisecond
+		defer func() { configBuildWait = was }()
+		status, body := env.call(t, http.MethodPost, preview, userAuth(t, env.user), RunRequest{})
+		assert.Equal(t, http.StatusTooManyRequests, status, string(body))
+		assert.Contains(t, string(body), `"code":"overloaded"`)
+	})
+	t.Run("a repo turned off", func(t *testing.T) {
+		env.mine.IsActive = false
+		require.NoError(t, env.store.UpdateRepo(env.mine))
+		status, body := env.call(t, http.MethodPost, start, userAuth(t, env.user), RunRequest{})
+		assert.Equal(t, http.StatusConflict, status)
+		assert.Contains(t, string(body), "turned off")
+	})
+	t.Run("who may only read", func(t *testing.T) {
+		env.mine.IsActive = true
+		require.NoError(t, env.store.UpdateRepo(env.mine))
+		env.perm(t, env.mine, true)
+		for _, path := range []string{start, preview} {
+			status, body := env.call(t, http.MethodPost, path, userAuth(t, env.user), RunRequest{})
+			assert.Equal(t, http.StatusForbidden, status)
+			assert.Contains(t, string(body), "push access")
+		}
+	})
+}
+
+// The values of the variables of a pipeline are told to those who may push, and
+// nowhere to those who only read it: these are told the names.
+func TestPipelineV2Variables(t *testing.T) {
+	env := newRunEnv(t)
+	const value = "a-value-of-a-run"
+	of := make(map[int64]string, 2)
+	for _, repo := range []*model.Repo{env.mine, env.open} {
+		p := &model.Pipeline{
+			RepoID: repo.ID, Number: 1, Event: model.EventManual, Branch: "main", Status: model.StatusSuccess,
+			AdditionalVariables: map[string]string{"TO": value, "A": value},
+		}
+		require.NoError(t, env.store.CreatePipeline(p))
+		of[repo.ID] = fmt.Sprintf("/api/v2/pipelines/%d", p.ID)
+	}
+	reads := env.createBot(t, BotTokenRequest{Name: "reads", Scopes: []model.BotScope{model.BotScopeRead}})
+	restarts := env.createBot(t, BotTokenRequest{Name: "restarts", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
+	told := func(repo *model.Repo, header http.Header) bool {
+		t.Helper()
+		status, body := env.call(t, http.MethodGet, of[repo.ID], header, nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.Equal(t, []string{"A", "TO"}, p.VariableNames)
+		if p.Variables == nil {
+			assert.NotContains(t, string(body), value)
+			return false
+		}
+		assert.Equal(t, map[string]string{"TO": value, "A": value}, p.Variables)
+		return true
+	}
+
+	assert.True(t, told(env.mine, userAuth(t, env.user)), "who may push")
+	assert.False(t, told(env.mine, botAuth(reads.Token)), "a bot token that only reads, of one who may push")
+	assert.True(t, told(env.mine, botAuth(restarts.Token)), "a bot token that may restart")
+	assert.False(t, told(env.open, userAuth(t, env.user)), "a guest of a public repo")
+	assert.False(t, told(env.open, botAuth(restarts.Token)), "a bot token that may restart, of a guest")
+	status, list := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines?repo=%d", env.mine.ID), userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, string(list), `"trigger":"manual"`)
+	assert.NotContains(t, string(list), value, "the list has none")
+
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: env.synced()}))
+	assert.False(t, told(env.mine, userAuth(t, env.user)), "a reader")
+	assert.False(t, told(env.mine, botAuth(restarts.Token)), "a bot token that may restart, of a reader")
+}

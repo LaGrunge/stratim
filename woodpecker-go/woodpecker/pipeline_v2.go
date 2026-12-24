@@ -46,7 +46,10 @@ type PipelineView struct {
 	Branch       string `json:"branch,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
-	Commit       string `json:"commit"`
+	// FromFork: SourceBranch is a branch of another repo, which a start by
+	// hand cannot run.
+	FromFork bool   `json:"from_fork,omitempty"`
+	Commit   string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
@@ -245,7 +248,16 @@ type PipelineSummary struct {
 	// errors it has, Warnings how many warnings.
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`
-	Workflows   []WorkflowView      `json:"workflows"`
+	// PickedWorkflow is the only workflow asked for, with those it depends on;
+	// "" when all were.
+	PickedWorkflow string `json:"picked_workflow,omitempty"`
+	// VariableNames are the names of the variables it was started with, those
+	// of parameters among them, sorted.
+	VariableNames []string `json:"variable_names,omitempty"`
+	// Variables are their values, for those who may push: only they can run it
+	// again.
+	Variables map[string]string `json:"variables,omitempty"`
+	Workflows []WorkflowView    `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over.
 	Reused []ReusedView `json:"reused,omitempty"`
 	// WaitedForBy are the restarts that took over a workflow of it that has not

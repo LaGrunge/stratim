@@ -186,7 +186,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
-		v.adoptHeadAvatar(&hv)
+		v.adoptHead(&hv)
 		v.Since = sinceOf(head)
 		v.Workflows = chipsOf(head.Workflows)
 		v.Attempt = attempts
@@ -202,7 +202,7 @@ func pullViewOfPipeline(repo *model.Repo, number int64, newest *model.Pipeline) 
 	return PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: number, State: PullStateUnknown,
 		Title: cut(firstLine(titleOf(newest))), Author: newest.Author, AuthorAvatar: newest.Avatar,
-		SourceBranch: source, TargetBranch: target, HeadSHA: newest.Commit, URL: newest.ForgeURL,
+		SourceBranch: source, FromFork: newest.FromFork, TargetBranch: target, HeadSHA: newest.Commit, URL: newest.ForgeURL,
 	}
 }
 

@@ -226,20 +226,49 @@ func cancelPreviousPipelines(
 	repo *model.Repo,
 	user *model.User,
 ) error {
+	previous, err := previousToCancel(_store, repo, pipeline)
+	if err != nil {
+		return err
+	}
+	for _, active := range previous {
+		// the server's end, as the request, webhook or cron starting the
+		// pipeline carries it
+		end, ok := WorkflowEndFromContext(ctx)
+		if !ok {
+			log.Error().Err(errNoWorkflowEnd).Int64("id", active.ID).Msg("cannot cancel a previous pipeline")
+			continue
+		}
+		if err = Cancel(ctx, _forge, _store, end, repo, user, active, &model.CancelInfo{
+			SupersededBy: pipeline.Number,
+		}); err != nil {
+			log.Error().
+				Err(err).
+				Str("ref", active.Ref).
+				Int64("id", active.ID).
+				Msg("failed to cancel pipeline")
+		}
+	}
+
+	return nil
+}
+
+// previousToCancel are the pipelines to cancel once the pipeline starts: those
+// before it of the same event and context, if the repo asks for it.
+func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (previous []*model.Pipeline, _ error) {
 	// check this event should cancel previous pipelines
 	eventIncluded := slices.Contains(repo.CancelPreviousPipelineEvents, pipeline.Event)
 	if !eventIncluded {
-		return nil
+		return nil, nil
 	}
 	// each push to the default branch is to end, unless the repo asks otherwise
 	if pipeline.Event == model.EventPush && pipeline.Branch == repo.Branch && !repo.CancelPreviousDefaultBranch {
-		return nil
+		return nil, nil
 	}
 
 	// get all active activeBuilds
 	activeBuilds, err := _store.GetActivePipelineList(repo)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	pipelineNeedsCancel := func(active *model.Pipeline) bool {
@@ -279,31 +308,11 @@ func cancelPreviousPipelines(
 			continue
 		}
 
-		cancel := pipelineNeedsCancel(active)
-
-		if !cancel {
-			continue
-		}
-
-		// the server's end, as the request, webhook or cron starting the
-		// pipeline carries it
-		end, ok := WorkflowEndFromContext(ctx)
-		if !ok {
-			log.Error().Err(errNoWorkflowEnd).Int64("id", active.ID).Msg("cannot cancel a previous pipeline")
-			continue
-		}
-		if err = Cancel(ctx, _forge, _store, end, repo, user, active, &model.CancelInfo{
-			SupersededBy: pipeline.Number,
-		}); err != nil {
-			log.Error().
-				Err(err).
-				Str("ref", active.Ref).
-				Int64("id", active.ID).
-				Msg("failed to cancel pipeline")
+		if pipelineNeedsCancel(active) {
+			previous = append(previous, active)
 		}
 	}
-
-	return nil
+	return previous, nil
 }
 
 // restartedFrom are the numbers of the pipelines a restart of failed workflows

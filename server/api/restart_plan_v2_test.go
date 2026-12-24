@@ -35,17 +35,17 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// Plans take turns; one that waits too long is refused, to be asked again.
-func TestAcquireRestartPlan(t *testing.T) {
-	release, err := acquireRestartPlan(t.Context(), time.Minute)
+// Configs are built in turns; one that waits too long is refused, to be asked again.
+func TestAcquireConfigBuild(t *testing.T) {
+	release, err := acquireConfigBuild(t.Context(), time.Minute)
 	require.NoError(t, err)
-	_, err = acquireRestartPlan(t.Context(), time.Millisecond)
+	_, err = acquireConfigBuild(t.Context(), time.Millisecond)
 	refused, ok := errors.AsType[*view.Error](err)
 	require.True(t, ok, err)
 	assert.Equal(t, view.Overloaded, refused.Kind)
 	assert.Positive(t, refused.RetryAfter)
 	release()
-	release, err = acquireRestartPlan(t.Context(), time.Minute)
+	release, err = acquireConfigBuild(t.Context(), time.Minute)
 	require.NoError(t, err)
 	release()
 }
