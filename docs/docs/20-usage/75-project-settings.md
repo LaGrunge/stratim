@@ -111,6 +111,6 @@ After this timeout a pipeline has to finish or will be treated as timed out. A w
 
 ## Cancel previous pipelines
 
-By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one. The context of a cron is its name and its branch: a run cancels those before it of the same cron, not of another one. The context of a pipeline started by hand is its branch and the workflow picked for it: one of another branch or of other workflows runs on.
+By enabling this option for a pipeline event previous pipelines of the same event and context will be canceled before starting the newly triggered one. The context of a cron is its name and its branch: a run cancels those before it of the same cron, not of another one. The context of a pipeline started by hand is its branch and the workflow picked for it: one of another branch or of other workflows runs on. Its variables do not count: a run of the same workflow with other variables is canceled.
 
 `push` stands for the branches other than the default one: a push to the default branch cancels nothing, so that each of its commits has a result. To have it cancel the previous pipelines there too, tick that below the events (`cancel_previous_default_branch` in the API). It saves agents, but pushes that come faster than a pipeline takes then cancel one another, and the branch may have no pipeline that ended for as long.

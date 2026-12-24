@@ -23,6 +23,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -254,7 +255,8 @@ func cancelPreviousPipelines(
 		case model.EventCron:
 			return pipeline.Cron == active.Cron && pipeline.Branch == active.Branch
 		case model.EventManual:
-			return pipeline.SelectedWorkflow == active.SelectedWorkflow && pipeline.Branch == active.Branch
+			return builder.SanitizePath(pipeline.SelectedWorkflow) == builder.SanitizePath(active.SelectedWorkflow) &&
+				pipeline.Branch == active.Branch
 		default:
 			return pipeline.Refspec == active.Refspec
 		}
