@@ -47,7 +47,7 @@ test('a pipeline that did not run tells its error, then its warnings', async ({ 
   // nothing failed to restart: all of it runs again, by the button or r
   const restart = page.getByTestId('restart');
   await expect(restart).toContainText('Restart');
-  await expect(restart).not.toContainText('Restart failed');
+  await expect(restart).not.toContainText('from failed');
   // r does the same: a full restart
   const post = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/restart'));
   await page.keyboard.press('r');

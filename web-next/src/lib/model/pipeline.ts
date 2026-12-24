@@ -16,6 +16,7 @@
 // groups that need attention and the rows of the navigator tree.
 import type { Cause, Pipeline, PipelineSummary, Step, Workflow, Waiting } from '../api/types';
 import { kindOf, TERMINAL, type Kind } from './kind';
+import { creditedOf } from './credited';
 import { human, spanSeconds } from './words';
 
 export const stepKind = (s: Step): Kind =>
@@ -131,6 +132,10 @@ export function deepLink(p: PipelineSummary, pid: number, causes: Map<number, Ca
   if (!step) return { workflow };
   return { workflow, step, line: (causes.get(step.id) ?? step.cause)?.line };
 }
+
+/** The step to open first of a workflow: one that failed, else one that runs. */
+export const stepToOpen = (w: Workflow): Step | undefined =>
+  w.steps.find((s) => stepKind(s) === 'fail') ?? w.steps.find((s) => stepKind(s) === 'run') ?? w.steps[0];
 
 /** What a run in a list of runs came to, in a phrase its data supports. */
 export function runPhrase(p: Pipeline, now: number): string {
@@ -266,7 +271,12 @@ export function killedNote(s: Step): string {
 /** A row of the navigator tree, flattened for the virtual list: workflows on top, no root. */
 export type TreeRow =
   | { t: 'wf'; key: string; wf: Workflow; open: boolean }
-  | { t: 'step'; key: string; step: Step; last: boolean };
+  | { t: 'step'; key: string; step: Step; last: boolean }
+  /** the steps of the workflow that are not run again, folded until it is pressed */
+  | { t: 'credit'; key: string; wf: Workflow; n: number; open: boolean };
+
+/** What the fold of the steps of a workflow that are not run again is opened by. */
+export const foldOf = (workflow: number) => -workflow;
 
 export type TreeFilter = 'all' | 'failed' | 'running';
 
@@ -286,11 +296,20 @@ export function treeRows(
       if (filter === 'running') return k === 'run';
       return true;
     };
-    const kept = filter === 'all' && !needle ? wf.steps : wf.steps.filter(match);
-    if (!kept.length && (filter !== 'all' || needle)) continue;
+    const all = filter === 'all' && !needle;
+    const kept = all ? wf.steps : wf.steps.filter(match);
+    const credited = filter === 'all' ? creditedOf(wf).filter((s) => all || match(s)) : [];
+    if (!kept.length && !credited.length && (filter !== 'all' || needle)) continue;
     const open = !collapsed.has(wf.id);
     rows.push({ t: 'wf', key: 'w' + wf.id, wf, open });
-    if (open) kept.forEach((s, i) => rows.push({ t: 'step', key: 's' + s.id, step: s, last: i === kept.length - 1 }));
+    if (!open) continue;
+    const put = (s: Step, last: boolean) => rows.push({ t: 'step', key: 's' + s.id, step: s, last });
+    kept.forEach((s, i) => put(s, i === kept.length - 1 && !credited.length));
+    // what ran now comes first
+    if (!credited.length) continue;
+    const shown = !all || collapsed.has(foldOf(wf.id));
+    if (all) rows.push({ t: 'credit', key: 'c' + wf.id, wf, n: credited.length, open: shown });
+    if (shown) credited.forEach((s, i) => put(s, i === credited.length - 1));
   }
   return rows;
 }

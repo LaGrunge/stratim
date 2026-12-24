@@ -142,13 +142,13 @@ func (s *restartSource) canRestart(workflows []ranWorkflow) bool {
 // restarted, nil if they can.
 func (s *restartSource) refusal(asked *model.Pipeline) error {
 	if p := s.unplaced; p != nil {
-		return &ErrConflict{Msg: fmt.Sprintf("pipeline %d #%d runs and may be a restart of this one, but those between them were deleted: "+
-			"wait for it or cancel it, so that nothing runs twice", p.ID, p.Number)}
+		return &ErrConflict{PipelineID: p.ID, Msg: fmt.Sprintf("#%d runs and may be a restart of this one, but those between them were deleted: "+
+			"wait for it or cancel it, so that nothing runs twice", p.Number)}
 	}
 	if !s.canRestart(s.counted()) {
 		if s.pipeline.ID != asked.ID {
-			return &ErrConflict{PipelineID: s.pipeline.ID, Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
-				"wait for that one; cancel it only if it hangs, then restart that one: what passed in it does not run again", s.pipeline.ID, s.pipeline.Number)}
+			return &ErrConflict{PipelineID: s.pipeline.ID, Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in #%d already, and none failed since: "+
+				"wait for that one; cancel it only if it hangs, then restart that one: what passed in it does not run again", s.pipeline.Number)}
 		}
 		return &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
 	}

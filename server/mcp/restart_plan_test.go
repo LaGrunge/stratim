@@ -84,6 +84,17 @@ func TestRestartPlanOfAReader(t *testing.T) {
 	assert.Contains(t, text, "\nwarnings ("+DataNote+"):\n| unknown input a")
 }
 
+// The warnings name a pipeline by its number, the lines after them by the id a call takes.
+func TestRestartPlanOfOthers(t *testing.T) {
+	plan := planOf()
+	plan.PassedIn, plan.FurtherIn = &view.RestartPlanPipeline{ID: 34, Number: 35}, &view.RestartPlanPipeline{ID: 36, Number: 37}
+	text := restartPlanText(plan)
+	assert.Contains(t, text, "\npassed already: pipeline 34 #35\ngot further: pipeline 36 #37; to go on from it: ci_restart pipeline=36\n")
+	plan.Key = ""
+	assert.Contains(t, restartPlanText(plan), "\ngot further: pipeline 36 #37")
+	assert.NotContains(t, restartPlanText(plan), "ci_restart")
+}
+
 func TestRestartPlan(t *testing.T) {
 	h := newHarness(t)
 	h.backend.plan = planOf()

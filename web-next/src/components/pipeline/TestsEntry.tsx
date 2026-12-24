@@ -50,18 +50,22 @@ export function TestsEntry({ p, onOpen }: { p: PipelineSummary; onOpen: (stepId:
       title="Open the tests of the first step with a failed test"
     >
       <b>Tests</b> {!t.passed_unlisted ? num(t.total) : t.failed + t.flaky === 0 && 'none failed'}
+      {/* the answer has the tests of its own steps alone */}
+      {!!(p.steps_credited || p.reused?.length) && ' here'}
       {t.failed > 0 && (
         <>
           {' · '}
           <Glyph kind="fail" size={10} />
-          <b>{num(t.failed)}</b> failed
+          <b>{num(t.failed)}</b>
+          <span className="w"> failed</span>
         </>
       )}
       {t.flaky > 0 && (
         <>
           {' · '}
           <Glyph kind="flaky" size={10} />
-          <b>{num(t.flaky)}</b> flaky
+          <b>{num(t.flaky)}</b>
+          <span className="w"> flaky</span>
         </>
       )}
       <Icon name="chev-r" size={13} />

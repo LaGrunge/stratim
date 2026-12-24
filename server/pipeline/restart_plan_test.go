@@ -106,8 +106,13 @@ func storePlanned(t *testing.T, as func(*model.Workflow), pkg string, more ...*f
 	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
 	storetest.SetSettings(t, s, p.repo, model.TrustedVolumes.Patch(true))
+	// one of another repo, so that no id is the number
+	other := &model.Repo{UserID: 1, FullName: "o/other-ids", Owner: "o", Name: "other-ids", ForgeRemoteID: "other-ids"}
+	require.NoError(t, s.CreateRepo(other))
+	require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: other.ID, Event: model.EventPush, Status: model.StatusSuccess}))
 	p.pipeline = &model.Pipeline{RepoID: p.repo.ID, Event: model.EventPush, Status: model.StatusFailure}
 	require.NoError(t, s.CreatePipeline(p.pipeline))
+	require.NotEqual(t, p.pipeline.ID, p.pipeline.Number)
 	var configs []*model.Config
 	for _, f := range append([]*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(pkg)}}, more...) {
 		config, err := findOrPersistPipelineConfig(s, p.pipeline, f)
@@ -749,7 +754,17 @@ func TestPlanRefusesWhatARestartDoes(t *testing.T) {
 	source := &restartSource{pipeline: &model.Pipeline{ID: 1, Status: model.StatusFailure}, unplaced: &model.Pipeline{ID: 5, Number: 7}}
 	err := source.refusal(source.pipeline)
 	require.ErrorIs(t, err, &ErrConflict{})
-	assert.ErrorContains(t, err, "pipeline 5 #7 runs and may be a restart of this one")
+	assert.True(t, strings.HasPrefix(err.Error(), "#7 runs and may be a restart of this one"), "the number, not the id: %s", err)
+	conflict, _ := errors.AsType[*ErrConflict](err)
+	assert.Equal(t, int64(5), conflict.PipelineID)
+
+	source = &restartSource{pipeline: &model.Pipeline{ID: 34, Number: 35, Status: model.StatusRunning}}
+	err = source.refusal(&model.Pipeline{ID: 30, Number: 31})
+	require.ErrorIs(t, err, &ErrConflict{})
+	assert.ErrorContains(t, err, "were restarted in #35 already")
+	assert.NotContains(t, err.Error(), "34")
+	conflict, _ = errors.AsType[*ErrConflict](err)
+	assert.Equal(t, int64(34), conflict.PipelineID)
 }
 
 // named gives the steps of the workflow the names, each with its place in the config.

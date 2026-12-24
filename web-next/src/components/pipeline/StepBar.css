@@ -88,6 +88,14 @@
     background: var(--fail-t);
     border-color: var(--fail-l);
   }
+  .ppl .chip.before {
+    border-color: var(--line);
+    cursor: pointer;
+  }
+  .ppl .chip.before:hover {
+    color: var(--ink);
+    border-color: var(--ink3);
+  }
   .ppl .chip.tests-entry {
     margin-left: 10px;
     gap: 6px;

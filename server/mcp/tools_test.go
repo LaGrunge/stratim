@@ -1259,7 +1259,7 @@ func TestTriesLine(t *testing.T) {
 		{Number: 5, Status: "failure"},
 		{Number: 6, Status: "running"},
 	}
-	assert.Equal(t, "try 7, after #5 failure · #3 failure at mtr · #2 error and 3 more; saves ~1h08m",
+	assert.Equal(t, "try 7, after #5 failure · #3 failure at mtr and 1 more step · #2 error and 3 more; saves ~1h08m",
 		triesLine(&view.PipelineRestart{Tries: tries, TriesTotal: 7, SavedS: 4076}))
 	assert.Equal(t, "try 2, after #5 failure", triesLine(&view.PipelineRestart{Tries: tries[3:], TriesTotal: 2}))
 	assert.Equal(t, "a restart, after #5 failure; earlier tries were deleted", triesLine(&view.PipelineRestart{Tries: tries[3:], TriesTotal: 2, EarlierDeleted: true}))
@@ -1268,12 +1268,32 @@ func TestTriesLine(t *testing.T) {
 	// what a log says is told as that
 	var o out
 	writeTries(&o, &view.PipelineRestart{Tries: tries, TriesTotal: 7})
-	assert.Equal(t, "why the tries before failed ("+DataNote+"):\n#3 step 31\ntitle| "+cleanLine(title), o.text())
+	assert.Equal(t, "why the tries before failed ("+DataNote+"):\n#3 step 31 and 1 more step\ntitle| "+cleanLine(title), o.text())
 	assert.NotContains(t, o.text(), "\nnext:")
 	o = out{}
 	writeTries(&o, &view.PipelineRestart{Tries: tries[3:], TriesTotal: 2})
 	writeTries(&o, nil)
 	assert.Empty(t, o.text())
+}
+
+// A try in which two workflows failed is told by the step that tells why, and how many more.
+func TestTryOfTwoFailed(t *testing.T) {
+	failed := func(workflows ...string) *view.PipelineRestart {
+		try := view.RestartTry{Number: 4, Status: "failure"}
+		for i, w := range workflows {
+			try.FailedSteps = append(try.FailedSteps, view.StepView{ID: int64(31 + i), Name: w + "-step", Workflow: w, Cause: &view.CauseView{Title: "boom"}})
+		}
+		return &view.PipelineRestart{Tries: []view.RestartTry{try, {Number: 5}}, TriesTotal: 2}
+	}
+	for more, workflows := range map[string][]string{
+		"": {"cmapi"}, " and 1 more step": {"cmapi", "mtr"}, " and 2 more steps": {"cmapi", "mtr", "unit"}, " and 4 or more steps": {"cmapi", "b", "c", "d", "e"},
+	} {
+		r := failed(workflows...)
+		assert.Equal(t, "try 2, after #4 failure at cmapi-step"+more, triesLine(r))
+		var o out
+		writeTries(&o, r)
+		assert.Contains(t, o.text(), "\n#4 step 31"+more+"\ntitle| boom")
+	}
 }
 
 // From an hour on a duration is told to the nearest minute, as the pages do.

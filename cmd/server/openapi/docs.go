@@ -10390,6 +10390,10 @@ const docTemplate = `{
                     "description": "Param is the parameter of the request that is wrong, if one is.",
                     "type": "string"
                 },
+                "pipeline_id": {
+                    "description": "PipelineID is the id of the pipeline to wait for instead, whose number the message\nnames, of a conflict with a restart that runs; of a timeout, of the pipeline made.",
+                    "type": "integer"
+                },
                 "plan": {
                     "description": "Plan is what a restart does now, of a conflict with the plan whose key it was\ngiven.",
                     "allOf": [
@@ -14323,6 +14327,9 @@ const docTemplate = `{
                     "description": "FromStart tells that it was asked for with the workflows run from the start. A\nrestart is to be given it as well.",
                     "type": "boolean"
                 },
+                "further_in": {
+                    "$ref": "#/definitions/RestartPlanPipeline"
+                },
                 "key": {
                     "description": "Key names what the plan does: a restart given it as plan_key, and the same run,\ndoes that, or nothing if it would do something else by then.",
                     "type": "string"
@@ -14330,6 +14337,14 @@ const docTemplate = `{
                 "next": {
                     "description": "Next tells what a restart does now, in words: with which config, too, as lines\nadded to it do not count for this pipeline.",
                     "type": "string"
+                },
+                "passed_in": {
+                    "description": "PassedIn is the restart of the pipeline that passed already, FurtherIn the canceled\none that got further than this one starts, which is to be restarted instead: Warnings\ntell of them by their numbers.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RestartPlanPipeline"
+                        }
+                    ]
                 },
                 "pipeline_id": {
                     "type": "integer"
@@ -14394,6 +14409,17 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "RestartPlanPipeline": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
                 }
             }
         },

@@ -50,6 +50,9 @@ type ClientError struct {
 	Scope      string
 	Retryable  bool
 	RetryAfter time.Duration
+	// PipelineID is the id of the pipeline to wait for instead, of a conflict of a
+	// restart; of a timeout, of the pipeline that was made.
+	PipelineID int64
 	// Settings are those that hold now, of a change refused as they were others.
 	Settings *SettingsView
 	// Plan is what a restart does now, of a 409 to one with the key of another plan.
@@ -72,6 +75,7 @@ type apiError struct {
 		Scope       string `json:"scope"`
 		Retryable   bool   `json:"retryable"`
 		RetryAfterS int64  `json:"retry_after_s"`
+		PipelineID  int64  `json:"pipeline_id"`
 
 		Settings *SettingsView `json:"settings"`
 		Plan     *RestartPlan  `json:"plan"`
@@ -95,6 +99,7 @@ func newClientError(resp *http.Response, body []byte) *ClientError {
 		if v2.Error.RetryAfterS > 0 {
 			e.RetryAfter = time.Duration(v2.Error.RetryAfterS) * time.Second
 		}
+		e.PipelineID = v2.Error.PipelineID
 		e.Settings = v2.Error.Settings
 		e.Plan = v2.Error.Plan
 	}

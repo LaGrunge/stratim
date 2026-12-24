@@ -480,8 +480,9 @@ func TestRestartByAKeyOverMCP(t *testing.T) {
 	require.Equal(t, model.StatusSuccess, setup.WaitForPipeline(t, env.Store, id).Status)
 	assert.Contains(t, s.tool("ci_restart", keyed(plan.Key)), already)
 	assert.Contains(t, s.tool("ci_restart", map[string]any{"pipeline": first.ID}), already)
-	assert.Contains(t, s.tool("ci_restart", map[string]any{"pipeline": first.ID, "plan": true}),
-		fmt.Sprintf("its failed workflows passed in pipeline %d #5 already", id))
+	told := s.tool("ci_restart", map[string]any{"pipeline": first.ID, "plan": true})
+	assert.Contains(t, told, "its failed workflows passed in #5 already")
+	assert.Contains(t, told, fmt.Sprintf("\npassed already: pipeline %d #5", id))
 	assert.NotContains(t, s.tool("ci_restart", map[string]any{"pipeline": first.ID, "run": "smoke"}), "already", "another restart than the one made")
 }
 

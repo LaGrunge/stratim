@@ -218,6 +218,10 @@
     width: 56px;
     text-align: right;
   }
+  /* passed in a run before: behind what runs in this one */
+  .ppl .ts.was .nm {
+    color: var(--ink3);
+  }
   .ppl .tn .d {
     color: var(--ink2);
   }

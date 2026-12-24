@@ -16,6 +16,7 @@
 // how far a running pipeline has got.
 import { memo } from 'react';
 import type { PipelineSummary } from '../../lib/api/types';
+import { allCredited, endedBefore } from '../../lib/model/credited';
 import { workflowKind, type Counts } from '../../lib/model/pipeline';
 import { Glyph } from '../glyphs';
 import './StepBar.css';
@@ -47,6 +48,7 @@ export const StepBar = memo(function StepBar({
   counts,
   compact = false,
   children,
+  onBefore,
 }: {
   p: PipelineSummary;
   counts: Counts;
@@ -54,6 +56,8 @@ export const StepBar = memo(function StepBar({
   compact?: boolean;
   /** after the chips: the tests entry */
   children?: React.ReactNode;
+  /** opens the steps that ended in a run before */
+  onBefore: () => void;
 }) {
   const running = counts.run + counts.pend > 0 && !p.finished_at;
   const segments = running ? SEGMENTS_RUNNING : SEGMENTS;
@@ -61,6 +65,8 @@ export const StepBar = memo(function StepBar({
     .filter(([k]) => counts[k])
     .map(([k, w]) => `${counts[k]} ${w}`)
     .join(', ');
+  const before = allCredited(p);
+  const ran = counts.total - counts.skip;
   const done = counts.total - counts.run - counts.pend;
   const wfRunning = p.workflows.filter((w) => workflowKind(w) === 'run').length;
   return (
@@ -87,6 +93,20 @@ export const StepBar = memo(function StepBar({
               </span>
             ) : null,
           )}
+          {endedBefore(before).map(({ n, words }) => (
+            <button
+              key={words}
+              className="chip before"
+              title="Show them in the tree of the steps"
+              onClick={onBefore}
+              data-testid="ended-before"
+            >
+              <Glyph kind="credit" size={12} />
+              <span>
+                <b>{n}</b> {words}
+              </span>
+            </button>
+          ))}
           {children}
           <span className="r">
             {running ? (
@@ -94,11 +114,13 @@ export const StepBar = memo(function StepBar({
                 <b>
                   {done} of {counts.total}
                 </b>{' '}
-                done · {Math.floor((done / Math.max(1, counts.total)) * 100)}% · {wfRunning} of {p.workflows.length}{' '}
-                workflows running
+                done{before.length > 0 && ' here'} · {Math.floor((done / Math.max(1, counts.total)) * 100)}% ·{' '}
+                {wfRunning} of {p.workflows.length} workflows running
               </>
+            ) : before.length ? (
+              `${ran} step${ran === 1 ? '' : 's'} ran here`
             ) : (
-              `${counts.total} steps in ${p.workflows.length} workflows`
+              `${counts.total} steps in ${p.workflows.length} workflow${p.workflows.length === 1 ? '' : 's'}`
             )}
           </span>
         </div>

@@ -27,7 +27,7 @@ export const BEAT_MS = 2400;
  */
 export const beatDelay = (now = performance.now()) => `-${Math.round(now % BEAT_MS)}ms`;
 
-export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause'; size?: number; label?: string }) {
+export function Glyph({ kind, size = 12, label }: { kind: Kind | 'cause' | 'credit'; size?: number; label?: string }) {
   const a11y = { 'aria-hidden': label ? undefined : true, 'aria-label': label, role: label ? 'img' : undefined };
   if (kind === 'run') return <RunGlyph size={size} a11y={a11y} />;
   return (

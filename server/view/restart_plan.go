@@ -52,6 +52,11 @@ type RestartPlan struct {
 	// Warnings are what the restart is to be warned of, in words, each once: those of
 	// the config only about inputs, outputs and on_restart.
 	Warnings []string `json:"warnings,omitempty"`
+	// PassedIn is the restart of the pipeline that passed already, FurtherIn the canceled
+	// one that got further than this one starts, which is to be restarted instead: Warnings
+	// tell of them by their numbers.
+	PassedIn  *RestartPlanPipeline `json:"passed_in,omitempty"`
+	FurtherIn *RestartPlanPipeline `json:"further_in,omitempty"`
 	// ConfigWarnings are how many others the config has: the page of the pipeline lists
 	// them.
 	ConfigWarnings int `json:"config_warnings,omitempty"`
@@ -59,6 +64,12 @@ type RestartPlan struct {
 	// added to it do not count for this pipeline.
 	Next string `json:"next"`
 } //	@name	RestartPlan
+
+// RestartPlanPipeline names a pipeline a plan tells of.
+type RestartPlanPipeline struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
+} //	@name	RestartPlanPipeline
 
 // What Next of a plan tells: the second sentence if a note has lines to add.
 const (

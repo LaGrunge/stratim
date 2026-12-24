@@ -110,7 +110,7 @@ describe('nextMove', () => {
       nextMove(pull(1, 'fix_ci', { head: pipe(1, 'failure', { failed_steps: [step(false)] }), workflows: ran })),
     ).toEqual({
       t: 'restart',
-      label: 'Restart failed',
+      label: 'Restart from failed',
       failedOnly: true,
     });
   });

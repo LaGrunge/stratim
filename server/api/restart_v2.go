@@ -198,7 +198,7 @@ func madePipeline(c *gin.Context, views *view.Service, id int64) (*view.Pipeline
 		return nil, err
 	}
 	log.Error().Err(err).Int64("pipeline_id", id).Msg("cannot read the pipeline a request made")
-	e := view.Errorf(view.Timeout, "pipeline %d is made, and could not be read: send it again with the same Idempotency-Key", id)
+	e := view.Errorf(view.Timeout, "the new pipeline is made, and could not be read: send it again with the same Idempotency-Key")
 	e.PipelineID = id
 	return nil, e
 }

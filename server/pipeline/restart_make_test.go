@@ -190,8 +190,10 @@ steps:
 	plan, err = p.plan(t, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"pkg from smoke · build passed · smoke failed · test not_run"}, toldPlan(plan))
-	assert.Equal(t, []string{fmt.Sprintf("pipeline %d #2, a restart of it, was canceled and got further: pkg/smoke passed there. Restart pipeline %d instead, not to run that again",
-		made.pipeline.ID, made.pipeline.ID)}, plan.Warnings)
+	assert.Equal(t, []string{"#2, a restart of it, was canceled and got further: pkg/smoke passed there. Restart #2 instead, not to run that again"}, plan.Warnings)
+	require.NotNil(t, plan.FurtherIn)
+	assert.Equal(t, made.pipeline.ID, plan.FurtherIn.ID)
+	assert.Nil(t, plan.PassedIn)
 
 	p.pipeline = made.pipeline
 	plan, err = p.plan(t, nil)
@@ -271,7 +273,7 @@ func TestRestartAfterAnother(t *testing.T) {
 	require.ErrorIs(t, err, &ErrConflict{})
 	count, err := p.store.GetPipelineCount()
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, count)
+	assert.EqualValues(t, 2, count, "none is made: that asked for and one of another repo")
 	rows, err := p.store.WorkflowsByID(p.rows[0].ID)
 	require.NoError(t, err)
 	assert.Zero(t, rows[p.rows[0].ID].SupersededBy)
@@ -483,7 +485,9 @@ func TestPlanAfterARestartThatPassed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, p.pipeline.ID, after.From.ID)
 	assert.NotEqual(t, before.Key, after.Key)
-	assert.Equal(t, fmt.Sprintf("its failed workflows passed in pipeline %d #2 already", made.pipeline.ID), after.Warnings[0])
+	assert.Equal(t, "its failed workflows passed in #2 already", after.Warnings[0])
+	require.NotNil(t, after.PassedIn)
+	assert.Equal(t, made.pipeline.ID, after.PassedIn.ID)
 	assert.Len(t, after.Warnings, 1)
 	_, err = p.make(t, &claiming{Store: p.store}, before.Key)
 	_, ok := errors.AsType[*ErrPlanChanged](err)

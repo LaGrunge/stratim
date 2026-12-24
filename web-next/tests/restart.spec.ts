@@ -159,7 +159,7 @@ for (const width of [1440, 360]) {
     await expect(row.getByRole('alert')).toHaveText(
       'May make a second pipeline: the restart of the failed ones got no answer.',
     );
-    await expect(row.getByTestId('restart-again')).toHaveText('Restart all');
+    await expect(row.getByTestId('restart-again')).toHaveText('Full restart');
     await whole(row.getByTestId('restart-again'));
     await whole(row.getByRole('alert'));
     const sent = page.waitForRequest((r) => r.url().endsWith('/restart'));

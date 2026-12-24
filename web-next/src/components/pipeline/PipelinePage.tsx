@@ -25,7 +25,16 @@ import { q } from '../../lib/api/client';
 import { logQ } from '../../lib/api/logs';
 import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/types';
 import { removedLog } from '../../lib/model/removedLog';
-import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
+import { creditedOf } from '../../lib/model/credited';
+import {
+  attention,
+  countSteps,
+  deepLink,
+  findStep,
+  inRunOrderPipeline,
+  stepKind,
+  stepToOpen,
+} from '../../lib/model/pipeline';
 import type { PipelineSearch } from '../../lib/model/pipelineSearch';
 import { useNow, useOutputs, usePipeline } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
@@ -149,6 +158,8 @@ function PipelineView({
   const phone = layout === 'phone';
   /** a narrow window: the tree is open, in a sheet */
   const [tree, setTree] = useState(false);
+  /** the tree was opened for the steps that ended in a run before */
+  const [unfold, setUnfold] = useState(false);
   useEffect(() => {
     if (layout === 'wide') setTree(false);
   }, [layout]);
@@ -175,10 +186,20 @@ function PipelineView({
     (s: Step, at?: number) => {
       mark('open:click');
       setTree(false);
+      setUnfold(false);
       toStep({ step: s.id, L: at === undefined ? undefined : String(at) });
     },
     [toStep],
   );
+  const leaveTree = useCallback(() => setTree(false), []);
+  const openBefore = useCallback(() => {
+    const w = p.workflows.find((w) => creditedOf(w).length > 0 && w.steps.length > 0);
+    const s = w && stepToOpen(w);
+    if (!s) return;
+    openStep(s);
+    setUnfold(true);
+    setTree(layout !== 'wide');
+  }, [p, openStep, layout]);
   const openTests = useCallback((stepId: number) => toStep({ step: stepId, tab: 'tests' }), [toStep]);
   const close = useCallback(() => {
     const { over, first, __TSR_index: at } = history.location.state;
@@ -214,10 +235,20 @@ function PipelineView({
       outputs={files.outputs}
       selected={open.id}
       onOpen={openStep}
+      onLeave={leaveTree}
       onClose={close}
       now={now}
+      unfold={unfold}
     />
   );
+  const entries = (
+    <>
+      <TestsEntry p={p} onOpen={openTests} />
+      <FilesEntry outputs={files.outputs} on={all} now={now} onToggle={all ? close : openAll} />
+    </>
+  );
+  // on a phone the first cause comes before them
+  const under = phone && !all && groups.some((g) => g.first);
   return (
     <div className="ppl">
       <Header
@@ -233,9 +264,8 @@ function PipelineView({
       />
       {/* one that did not run has no steps: its errors come right under the header */}
       {p.workflows.length > 0 && !(phone && open) && (
-        <StepBar p={p} counts={counts} compact={!!open}>
-          <TestsEntry p={p} onOpen={openTests} />
-          <FilesEntry outputs={files.outputs} on={all} now={now} onToggle={all ? close : openAll} />
+        <StepBar p={p} counts={counts} compact={!!open} onBefore={openBefore}>
+          {!under && entries}
         </StepBar>
       )}
       {open ? (
@@ -289,6 +319,7 @@ function PipelineView({
           highlight={link && !link.step ? link.workflow.id : undefined}
           showWarnings={warnings}
           deciding={deciding}
+          entries={under && entries}
         />
       )}
     </div>

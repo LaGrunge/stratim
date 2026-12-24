@@ -51,6 +51,10 @@ type RestartPlan struct {
 	// what else the restart is warned of; ConfigWarnings are how many others it has.
 	Warnings       []string `json:"warnings,omitempty"`
 	ConfigWarnings int      `json:"config_warnings,omitempty"`
+	// PassedIn is the restart of the pipeline that passed already, FurtherIn the canceled
+	// one that got further than this one starts, to be restarted instead; nil if none.
+	PassedIn  *RestartPlanPipeline `json:"passed_in,omitempty"`
+	FurtherIn *RestartPlanPipeline `json:"further_in,omitempty"`
 	// EstimateS is about how many seconds the restart takes, WholeS if its workflows ran
 	// from the start, and WholePipelineS the whole pipeline; nil if not known.
 	EstimateS      *int64 `json:"estimate_s,omitempty"`
@@ -59,6 +63,12 @@ type RestartPlan struct {
 	// Next tells what a restart does now, and with which config: lines added to it do
 	// not count for this pipeline.
 	Next string `json:"next"`
+}
+
+// RestartPlanPipeline names a pipeline a plan tells of.
+type RestartPlanPipeline struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
 }
 
 // RestartPlanWorkflow is the plan of a workflow, of a matrix each by itself.

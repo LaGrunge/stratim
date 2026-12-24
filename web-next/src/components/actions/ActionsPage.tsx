@@ -191,7 +191,7 @@ export function ActionsPage() {
           <kbd>↵</kbd>
           <span>open</span>
           <kbd>r</kbd>
-          <span>restart failed</span>
+          <span>restart from failed</span>
           {me && (
             <span className="who" title="Pull requests of this login">
               <Avatar login={me} me={me} size={22} src={myAvatar} />

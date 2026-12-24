@@ -58,6 +58,9 @@ type RestartPlan struct {
 	// Warnings are what the config or the plan warns of, in words, first that a restart
 	// of it passed already.
 	Warnings []string
+	// PassedIn is the restart of it that passed already, FurtherIn the canceled one that
+	// got further than this one starts, as the warnings tell; nil if there is none.
+	PassedIn, FurtherIn *model.Pipeline
 	// ConfigWarnings are how many others its config has, see aboutRestart.
 	ConfigWarnings int
 }
@@ -145,10 +148,12 @@ func (o *restartOrder) told() *RestartPlan {
 		Asked: o.asked, From: o.source.pipeline, Reused: draft.ReusedWorkflows, Workflows: o.tried.items.workflows, Key: o.planKey(), Run: o.wishes, FromStart: o.fromStart,
 	}
 	if newest := restarts.Newest(o.source.later); newest != nil && newest.Status == model.StatusSuccess {
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("its failed workflows passed in pipeline %d #%d already", newest.ID, newest.Number))
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("its failed workflows passed in #%d already", newest.Number))
+		plan.PassedIn = newest
 	}
 	if o.tried.further != "" {
 		plan.Warnings = append(plan.Warnings, o.tried.further)
+		plan.FurtherIn = o.source.canceled()
 	}
 	for _, w := range draft.Errors {
 		switch {
@@ -221,8 +226,8 @@ func (o *restartOrder) further(workflows []*PlannedWorkflow) (string, error) {
 	if more := len(passed) - maxPassedTold; more > 0 {
 		told += fmt.Sprintf(" and %d more", more)
 	}
-	return fmt.Sprintf("pipeline %d #%d, a restart of it, was canceled and got further: %s passed there. Restart pipeline %d instead, not to run that again",
-		canceled.ID, canceled.Number, told, canceled.ID), nil
+	return fmt.Sprintf("#%d, a restart of it, was canceled and got further: %s passed there. Restart #%d instead, not to run that again",
+		canceled.Number, told, canceled.Number), nil
 }
 
 // maxPassedTold is how many names of what passed in a canceled restart are told.

@@ -22,6 +22,7 @@ import {
   agentNote,
   lastPassed,
   stepKind,
+  stepToOpen,
   stepSeconds,
   workflowKind,
   type AttentionGroup,
@@ -41,6 +42,8 @@ import type { Deciding } from './Approval';
 import { CauseCard } from './CauseCard';
 import { PipelineErrors } from './PipelineErrors';
 import { RunDetails, Runs } from './RunDetails';
+import { runLink } from '../../lib/links';
+import { notPassed, takenOver } from '../../lib/model/credited';
 import './Overview.css';
 
 const WhyItWaits = lazyPart('Why it waits could not be shown.', () => import('./WhyItWaits'));
@@ -58,6 +61,7 @@ export function Overview({
   highlight,
   showWarnings,
   deciding,
+  entries,
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
@@ -71,6 +75,8 @@ export function Overview({
   /** the header's warnings chip was opened: the warnings of the config come first */
   showWarnings?: boolean;
   deciding: Deciding;
+  /** to the tests and the files, under the first cause */
+  entries?: React.ReactNode;
 }) {
   const first = groups[0]?.first ? groups[0] : undefined;
   const rest = groups.filter((g) => g !== first);
@@ -81,7 +87,11 @@ export function Overview({
   const workflows = p.workflows.length > 0 && (
     <section className="sec wf">
       <h2>
-        Workflows <span className="c">{p.workflows.length}</span>
+        Workflows{' '}
+        <span className="c">
+          {p.workflows.length}
+          {!!p.reused?.length && ` of ${p.workflows.length + p.reused.length}`}
+        </span>
         <span className="r">one bar per step · height is duration</span>
       </h2>
       <div className="rows">
@@ -98,6 +108,18 @@ export function Overview({
         ))}
         {(p.reused ?? []).filter(notPassed).map((r) => (
           <ReusedRow key={`${r.workflow_id}-${r.name}-${r.variant}`} r={r} repo={p.repo} />
+        ))}
+        {takenOver(p).map(({ n, status, run }) => (
+          <Link key={status + run} className="row" {...runLink(p.repo, run)} data-testid="taken-over">
+            <Glyph kind="credit" size={16} />
+            <span className="t">
+              {n} workflow{n === 1 ? '' : 's'} {status === 'success' ? 'passed' : 'skipped'} in #{run}
+              <span className="i3"> · not run again</span>
+            </span>
+            <span className="chev">
+              <Icon name="chev-r" />
+            </span>
+          </Link>
         ))}
       </div>
     </section>
@@ -131,6 +153,7 @@ export function Overview({
               onAllFiles={onAllFiles}
               now={now}
             />
+            {entries && <div className="chips en">{entries}</div>}
             <RunningNow p={p} onOpen={onOpen} now={now} />
             {rest.length > 0 && (
               <section className="sec">
@@ -182,9 +205,6 @@ function FailedWithoutStep({ p }: { p: PipelineSummary }) {
     </section>
   );
 }
-
-/** Taken over and not passed yet: what the pipeline waits for, or failed on. */
-const notPassed = (r: Reused) => r.awaits_rerun || (r.status !== 'success' && r.status !== 'skipped');
 
 /** A workflow a restart took over: where it runs or ran. */
 function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
@@ -274,8 +294,7 @@ const WorkflowRow = memo(function WorkflowRow({
     if (sel) ref.current?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
   const max = Math.max(60, ...w.steps.map((s) => s.duration_s ?? 0));
-  const target =
-    w.steps.find((s) => stepKind(s) === 'fail') ?? w.steps.find((s) => stepKind(s) === 'run') ?? w.steps[0];
+  const target = stepToOpen(w);
   return (
     <button
       ref={ref}
