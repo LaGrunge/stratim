@@ -19,9 +19,7 @@ To configure cron jobs you need at least push access to the repository. A workfl
    +      cron: "name of the cron job" # if you only want to execute this step by a specific cron job
    ```
 
-2. Create a new cron job in the repository settings:
-
-   ![cron settings](./cron-settings.png)
+2. Open the crons of the repository and press "New cron". Say when it runs in words, or as a cron expression: each follows the other. Beside the fields the form tells the next five runs, which workflows the cron starts and why the others are left out. A cron that would start nothing yet can be saved all the same.
 
    The supported schedule syntax can be found at <https://pkg.go.dev/github.com/gdgvda/cron#hdr-CRON_Expression_Format>. If you need general understanding of the cron syntax <https://it-tools.tech/crontab-generator> is a good place to start and experiment.
 

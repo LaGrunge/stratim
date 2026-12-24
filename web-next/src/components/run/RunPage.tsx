@@ -21,7 +21,6 @@ import { HttpError, idempotencyKey, keys } from '../../lib/api/client';
 import { repeated, runQ, startRun, valuesMissing } from '../../lib/api/run';
 import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
 import type { RunPreview, RunRequest } from '../../lib/api/types';
-import { useClock } from '../../lib/hooks';
 import { forgeName } from '../../lib/forge';
 import { useLive } from '../../lib/live/useLive';
 import { useLayout, useStyled } from '../../lib/layout';
@@ -54,16 +53,13 @@ import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread } from '../Unread';
 import { Answer, type StartFault } from './Answer';
+import { isRefusal, SUBMIT_KEYS, submitKeys, useAsked, useWaited } from './asking';
 import { BranchPick } from './BranchPick';
 import { Params } from './Params';
 import narrow from './RunPhone.css?url';
 import './RunPage.css';
 
 const route = getRouteApi('/r/$owner/$repo/run');
-
-/** What is typed is asked for once the typing rests. */
-const TYPING_MS = 350;
-const MAC = /Mac|iP/.test(navigator.platform);
 
 export function RunPage() {
   const { owner, repo: name } = route.useParams();
@@ -217,31 +213,18 @@ function startError(e: HttpError, repo: string): StartFault {
   return { title, short, why: reasonOf(new Error(e.message.replace(/^branch: /, ''))) };
 }
 
-/** What is asked of the files, or of the start, is refused: not for a while, but as it is. */
-const isRefusal = (status: number) => status >= 400 && status < 500 && status !== 429;
-
 function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; from?: number; opened: RunSearch }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
   const phone = useLayout() === 'phone';
-  const [form, setForm] = useState<Form>(() => formOf(opened, base));
+  const { form, asked, update: ask } = useAsked<Form>(() => formOf(opened, base));
   const [message, setMessage] = useState('');
-  /** the form as it is asked about: behind the other while one types */
-  const [asked, setAsked] = useState(form);
   const [failed, setFailed] = useState<StartFault>();
-  const newest = useRef(form);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const update = (to: (f: Form) => Form, typed = false) => {
-    const next = to(newest.current);
-    newest.current = next;
-    setForm(next);
+  const update: typeof ask = (to, typed) => {
     setFailed(undefined);
-    clearTimeout(timer.current);
-    if (typed) timer.current = setTimeout(setAsked, TYPING_MS, next);
-    else setAsked(next);
+    ask(to, typed);
   };
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const preview = useQuery(runQ.preview(qc, repo.id, requestOf(asked)));
   const p = preview.data;
@@ -283,11 +266,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   }, [asked, form, base, from, naming, navigate, own, repo.full_name, router]);
 
   const reading = preview.isPending || !current;
-  const now = useClock(1000, reading);
-  const since = useRef({ form, at: Date.now() });
-  // from the last change of the form on
-  if (since.current.form !== form) since.current = { form, at: Date.now() };
-  const waited = reading ? Math.max(0, Math.round((now - since.current.at) / 1000)) : 0;
+  const waited = useWaited(form, reading);
 
   const [starting, setStarting] = useState(false);
   const [lost, setLost] = useState<Lost>();
@@ -399,7 +378,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       aria-busy={starting}
       data-testid="run-start"
     >
-      {label} {!phone && !starting && <kbd aria-hidden="true">{MAC ? '⌘' : 'Ctrl'} ↵</kbd>}
+      {label} {!phone && !starting && <kbd aria-hidden="true">{SUBMIT_KEYS} ↵</kbd>}
     </button>
   );
 
@@ -408,13 +387,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       className="card frm"
       // Enter in a field starts nothing
       onSubmit={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        const at = e.target as HTMLElement;
-        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || at.closest('a, [role="dialog"]'))
-          return;
-        e.preventDefault();
-        if (!e.repeat) press();
-      }}
+      onKeyDown={submitKeys(press)}
     >
       <div className="cols" ref={box}>
         <div className="l">

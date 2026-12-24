@@ -14,23 +14,44 @@
 
 // What is done with a cron from the list: run, turned off and on, deleted.
 import type { QueryClient } from '@tanstack/react-query';
-import { APP_BASE } from '../base';
-import { HttpError, keys, postHeaders, withCsrf } from './client';
+import { HttpError, idempotencyKey, keys, postHeaders, withCsrf } from './client';
 import { askCrons, cronPath, cronsKey, type Cron } from './crons';
 import type { HeadList } from './types';
 
-const send = <T>(qc: QueryClient, method: string, url: string, body?: unknown) =>
+const send = <T>(qc: QueryClient, method: string, url: string, body?: unknown, key?: string) =>
   withCsrf(qc, (csrf) =>
     askCrons<T>(url, {
       method,
-      headers: postHeaders(csrf),
+      headers: postHeaders(csrf, key),
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   );
 
+/** Whether a run may have started though no answer told so: a server that fails to start one says it. */
+export const isRunLost = (e: unknown) => !(e instanceof HttpError) || e.status > 500;
+
+/** For so long a run asked for again is the one whose answer was lost: later it is meant to be another. */
+const AGAIN_MS = 10 * 60_000;
+/** The runs whose answers were lost, by the cron: from wherever one is asked for again, it starts once. */
+const lost = new Map<number, { key: string; at: number }>();
+/** The cron is another now: a run of it is a new one. */
+export const forgetRun = (cron: number) => void lost.delete(cron);
+
 /** Runs it now: the number of its pipeline, none when no workflow runs on it. */
-export const runCron = async (qc: QueryClient, repoId: number, cron: number): Promise<number | undefined> =>
-  (await send<{ number: number }>(qc, 'POST', cronPath(repoId, cron)))?.number;
+export async function runCron(qc: QueryClient, repoId: number, cron: number): Promise<number | undefined> {
+  const was = lost.get(cron);
+  const now = Date.now();
+  const sent = was && now - was.at < AGAIN_MS ? was : { key: idempotencyKey(), at: now };
+  lost.delete(cron);
+  try {
+    return (await send<{ number: number }>(qc, 'POST', cronPath(repoId, cron), undefined, sent.key))?.number;
+  } catch (e) {
+    // refused before the key is looked at, it tells nothing of the one before
+    const untold = sent === was && [401, 403, 404, 429].includes((e as HttpError).status);
+    if (untold || isRunLost(e)) lost.set(cron, sent);
+    throw e;
+  }
+}
 
 export const enableCron = (qc: QueryClient, repoId: number, cron: number, enabled: boolean) =>
   send<Cron>(qc, 'PATCH', cronPath(repoId, cron), { enabled });
@@ -47,9 +68,6 @@ export function dropCron(qc: QueryClient, repoId: number, name: string): void {
   qc.setQueryData<Cron[] | null>(cronsKey(repoId), (was) => was?.filter((c) => c.name !== name) ?? was);
 }
 
-/** Where crons are made and edited till this page does: the old UI. */
-export const cronsFormUrl = (repoId: number) => `${APP_BASE}legacy/repos/${repoId}/settings/crons`;
-
 export type CronAction = 'run' | 'turn on' | 'turn off' | 'delete';
 
 /** Whether the refusal tells that what the page shows is of before: rights lost, a cron deleted or changed. */
@@ -58,6 +76,8 @@ export const isGone = (e: unknown) => e instanceof HttpError && e.status === 404
 
 /** Why an action was not done, as a sentence. */
 export function cronError(action: CronAction, repo: string, e: unknown): string {
+  if (action === 'run' && isRunLost(e))
+    return 'It is not known whether it started: no answer came. If it did, it is among its runs; run again now, it starts no second one.';
   const does = action.startsWith('turn') ? action.replace('turn', 'turn it') : `${action} it`;
   if (!(e instanceof HttpError)) return `Could not reach the server to ${does}. Check the connection and try again.`;
   switch (e.status) {

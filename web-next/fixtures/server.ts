@@ -65,7 +65,7 @@ import {
   ticketsOf,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
-import { cronHeads, cronsApi, setCrons, type CronsMode } from './crons.ts';
+import { cronHeads, cronsApi, cronsV2, setCrons, type CronsMode } from './crons.ts';
 import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage } from './outputs.ts';
@@ -891,11 +891,30 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if ((m = /^\/api\/v2\/repos\/(\d+)\/(branches|pipelines|pipelines\/preview)$/.exec(path)))
     return run(req, res, m[1]!, m[2]!);
+  if ((m = /^\/api\/v2\/repos\/(\d+)\/crons(?:\/(\d+|preview))?$/.exec(path))) {
+    const repo = repoOf(m[1]!);
+    if (!repo) return notFound(req, res);
+    const read = req.method === 'GET';
+    if (!read && refused(req, res)) return;
+    const asked = read ? {} : await body(req);
+    // as of a start by hand, the forge may be slow, or silent
+    if (m[2] === 'preview' && !asked.schedule_only) {
+      if (runMode() === 'slow') await new Promise((done) => setTimeout(done, 5000));
+      if (runMode() === 'down')
+        return send(req, res, 503, {
+          error: { code: 'unavailable', message: 'the forge did not answer as it should: try again' },
+        });
+    }
+    const a = cronsV2(req.method!, m[2] ?? '', DEFAULT_BRANCHES[repo] ?? 'stable-23.10', asked);
+    return send(req, res, a.status, a.body ?? {});
+  }
   if ((m = /^\/api\/repos\/(\d+)\/cron(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
     if (!read && req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
     const page = Number(u.searchParams.get('page') ?? 1);
-    const a = cronsApi(req.method!, Number(m[1]), m[2] ? Number(m[2]) : undefined, page, read ? {} : await body(req));
+    const key = req.headers['idempotency-key'] as string | undefined;
+    const id = m[2] ? Number(m[2]) : undefined;
+    const a = cronsApi(req.method!, Number(m[1]), id, page, read ? {} : await body(req), key);
     if (typeof a.body === 'object') return send(req, res, a.status, a.body);
     return void res.writeHead(a.status, { 'Content-Type': 'text/plain' }).end(a.body);
   }

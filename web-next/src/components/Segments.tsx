@@ -35,19 +35,22 @@ export function Segments<T extends string>({
     const step = STEP[e.key];
     if (!step || withModifier(e)) return;
     e.preventDefault();
+    // from none, either arrow goes to an end
     const to = (options.findIndex(([v]) => v === value) + step + options.length) % options.length;
     e.currentTarget.querySelectorAll('button')[to]?.focus();
     onChange(options[to]![0]);
   };
+  // the first is reached by the keyboard while none is chosen
+  const none = !options.some(([v]) => v === value);
   return (
     <div className="segs" role="radiogroup" aria-label={label} onKeyDown={key}>
-      {options.map(([v, text, icon]) => (
+      {options.map(([v, text, icon], i) => (
         <button
           key={v}
           type="button"
           role="radio"
           aria-checked={v === value}
-          tabIndex={v === value ? 0 : -1}
+          tabIndex={v === value || (none && i === 0) ? 0 : -1}
           className={v === value ? 'on' : undefined}
           onClick={() => onChange(v)}
         >

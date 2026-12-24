@@ -397,6 +397,28 @@ export type HeadBreak = Req<
   Omit<G.HeadBreak, 'red_since' | 'last_green' | 'suspects'>,
   'owner' | 'confirmed' | 'suspects_total'
 > & { red_since: BreakRun; last_green: BreakRun | null; suspects: BreakSuspect[] };
+/** G.CronProblem: what is wrong with a cron; one that does not block can be saved, and does not start. */
+export type CronProblem = Req<G.CronProblem, 'field' | 'message' | 'blocks'>;
+export type CronNameUse = Req<G.CronNameUse, 'name' | 'workflow'>;
+
+/** G.CronView: a cron as it is set up. */
+export type CronView = Req<
+  Omit<G.CronView, 'missed' | 'problems'>,
+  'id' | 'name' | 'managed' | 'enabled' | 'schedule' | 'timezone' | 'branch' | 'workflow'
+> & { problems?: CronProblem[] };
+
+/** G.CronList: GET /api/v2/repos/{id}/crons */
+export type CronList = Req<Omit<G.CronList, 'items'>, 'repo' | 'default_branch' | 'can_change'> & { items: CronView[] };
+
+/** G.CronPreview: POST /api/v2/repos/{id}/crons/preview, what a cron would do. */
+export type CronPreview = Req<Omit<G.CronPreview, 'problems' | 'run' | 'names'>, 'next' | 'cancels_last'> & {
+  problems: CronProblem[];
+  run?: RunPreview;
+  names?: CronNameUse[];
+};
+export type CronRequest = G.CronRequest;
+export type CronPreviewRequest = G.CronPreviewRequest;
+
 /** G.HeadMissed: the last run of a cron, which could not start. */
 export type HeadMissed = Req<Omit<G.HeadMissed, 'code'>, 'at' | 'text'> & { code: MissedCode };
 export type MissedCode =

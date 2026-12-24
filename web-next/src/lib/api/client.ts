@@ -129,9 +129,10 @@ export async function post<T>(
   body: unknown,
   headers: Record<string, string>,
   signal?: AbortSignal,
+  method = 'POST',
 ): Promise<T> {
   const res = await fetch(apiPath(path), {
-    method: 'POST',
+    method,
     signal,
     headers,
     body: JSON.stringify(body),

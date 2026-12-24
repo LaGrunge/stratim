@@ -14,13 +14,24 @@
 
 // The crons of the fixture: the few that headList has, or the many of a big
 // repository, with what goes wrong with them (GET /api/v2/heads), and the
-// settings of them (/api/repos/{id}/cron). Runs under plain Node: erasable
-// TypeScript only.
-import type { HeadList, HeadView, RunCell } from '../src/lib/api/types';
+// settings of them (/api/repos/{id}/cron, and /api/v2/repos/{id}/crons of the
+// form). Runs under plain Node: erasable TypeScript only.
+import type {
+  CronPreview,
+  CronPreviewRequest,
+  CronProblem,
+  CronView,
+  HeadList,
+  HeadView,
+  RunCell,
+} from '../src/lib/api/types';
 import { REPO, REPO_ID } from './data.ts';
+import { runPreview } from './run.ts';
 
-/** many: 20 of all kinds; none; reader: many, for who may not push; down: many, whose settings cannot be read. */
-export type CronsMode = 'few' | 'many' | 'none' | 'reader' | 'down';
+/**
+ * many: 20 of all kinds; none; reader: many, for who may not push; down: many, whose settings cannot be read;
+ * off: the repository is turned off; login: the forge refuses its login; cancels: a run cancels the last one. */
+export type CronsMode = 'few' | 'many' | 'none' | 'reader' | 'down' | 'off' | 'login' | 'cancels';
 
 interface Made {
   id: number;
@@ -32,6 +43,8 @@ interface Made {
   enabled: boolean;
   timezone: string;
   branch?: string;
+  workflow?: string;
+  variables?: Record<string, string>;
   missed?: 'branch' | 'filtered' | 'forge';
   /** its red runs did not fail the same */
   differs?: boolean;
@@ -65,6 +78,8 @@ const MANY: [string, string, number, string, Partial<Made>?][] = [
 
 let mode: CronsMode = 'few';
 let made: Made[] = [];
+/** The runs by the Idempotency-Key each was asked for with. */
+const started = new Map<string, number>();
 
 /** What happened to one of them since, by its name: its last runs are red, its last one is green, it did not start, somebody deleted it. */
 export interface CronsChange {
@@ -100,18 +115,19 @@ export function setCrons(to: CronsMode, change: CronsChange = {}): void {
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 function has(field: string, v: number): boolean {
-  if (field === '*') return true;
-  if (field.startsWith('*/')) return v % Number(field.slice(2)) === 0;
-  const [from, to = from] = field.split('-').map(Number);
-  return v >= from! && v <= to!;
+  return field.split(',').some((part) => {
+    const [range, step = '1'] = part.split('/') as [string, string?];
+    const [from, to] = range === '*' ? [0, 99] : range.split('-').map(Number);
+    return v >= from! && v <= (to ?? from!) && (v - from!) % Number(step) === 0;
+  });
 }
 
 const DAY = 24 * HOUR;
 const upTo = (n: number) => [...Array(n).keys()];
 
 /** The nearest time of a schedule after a moment (before it, with by -1). */
-function due(c: Made, from: number, by: 1 | -1 = 1): number {
-  const [minute, hour, date, , day] = c.schedule.split(' ') as [string, string, string, string, string];
+function due(c: Pick<Made, 'schedule' | 'timezone'>, from: number, by: 1 | -1 = 1): number {
+  const [minute, hour, date, month, day] = c.schedule.split(' ') as [string, string, string, string, string];
   const zone = c.timezone === 'UTC' ? 0 : HOUR;
   const hours = upTo(24).filter((h) => has(hour, h));
   const minutes = upTo(60).filter((m) => has(minute, m));
@@ -119,7 +135,11 @@ function due(c: Made, from: number, by: 1 | -1 = 1): number {
   const now = from + zone;
   for (let d = now - (now % DAY); ; d += by * DAY) {
     const at = new Date(d);
-    if (!has(date, at.getUTCDate()) || !has(day, at.getUTCDay())) continue;
+    const [d1, last] = [at.getUTCDate(), new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).getUTCDate()];
+    const [weekday, nth] = day.replace('L', '#L').split('#') as [string, string?];
+    if (!has(month, at.getUTCMonth() + 1) || !has(date.replace('L', String(last)), d1) || !has(weekday, at.getUTCDay()))
+      continue;
+    if (nth && (nth === 'L' ? d1 <= last - 7 : Math.ceil(d1 / 7) !== Number(nth))) continue;
     const t = by > 0 ? times.find((t) => d + t > now) : times.findLast((t) => d + t < now);
     if (t !== undefined) return d + t - zone;
   }
@@ -228,6 +248,7 @@ export function cronsApi(
   id: number | undefined,
   page: number,
   body: Record<string, unknown>,
+  key?: string,
 ): { status: number; body?: object | string } {
   if (mode === 'reader') return { status: 403, body: 'User not authorized' };
   if (mode === 'down') return { status: 500, body: 'Error getting cron list. the store does not answer' };
@@ -246,10 +267,13 @@ export function cronsApi(
   const c = made.find((c) => c.id === id);
   if (!c || mode === 'few') return { status: 404 };
   if (method === 'POST') {
+    const again = key && started.get(key);
+    if (again) return { status: 200, body: { id: 800_000 + again, number: again } };
     if (c.missed === 'filtered') return { status: 204 };
     if (c.missed) return { status: 500, body: `Error creating pipeline for cron "${c.name}". ${TEXT[c.missed]}` };
     const number = 4600 + made.reduce((n, c) => n + c.more.length, 0);
     c.more.push(number);
+    if (key) started.set(key, number);
     return { status: 200, body: { id: 800_000 + number, number } };
   }
   if (method === 'PATCH') {
@@ -259,4 +283,141 @@ export function cronsApi(
   if (c.name.includes('/')) return { status: 409, body: `Cron ${c.name}: it comes from the config` };
   made = made.filter((x) => x !== c);
   return { status: 204 };
+}
+
+const PARTS = [
+  ['minute', 'a minute', 0, 59],
+  ['hour', 'an hour', 0, 23],
+  ['day_of_month', 'a day of the month', 1, 31],
+  ['month', 'a month', 1, 12],
+  ['day_of_week', 'a day of the week', 0, 6],
+] as const;
+
+/** What the server says of a schedule. */
+function mistake(schedule: string): Omit<CronProblem, 'field' | 'blocks'> | undefined {
+  if (!schedule) return { message: 'a cron needs one' };
+  const fields = schedule.split(/\s+/);
+  if (fields.length !== 5)
+    return {
+      message: `want five parts, minute, hour, day of the month, month and day of the week: there are ${fields.length}`,
+    };
+  for (const [i, [part, name, from, to]] of PARTS.entries()) {
+    const wrong = (fields[i]!.match(/(?<![/#])\d+/g) ?? []).find((n) => Number(n) < from || Number(n) > to);
+    if (wrong) return { part, message: `${wrong} is not ${name}: ${from} to ${to}` };
+    if (!/^[\d*,/#L-]+$/.test(fields[i]!)) return { part, message: `"${fields[i]}" cannot be read as ${name}` };
+  }
+}
+
+const viewOf = (c: Made): CronView => ({
+  id: c.id,
+  name: c.name,
+  managed: c.name.includes('/'),
+  file: c.name.includes('/') ? `.woodpecker/${c.name.split('/')[0]}.yaml` : undefined,
+  key: c.name.split('/')[1],
+  enabled: c.enabled,
+  schedule: c.schedule,
+  timezone: c.timezone,
+  branch: c.branch ?? '',
+  workflow: c.workflow ?? (c.name.includes('/') ? c.name.split('/')[0]! : ''),
+  variable_names: c.variables && Object.keys(c.variables),
+  variables: c.variables,
+  next_at: c.enabled && mode !== 'off' ? iso(due(c, Date.now())) : undefined,
+  problems: mode === 'off' ? [OFF] : undefined,
+});
+const OFF: CronProblem = {
+  field: 'repo',
+  message: 'the repository is turned off: its crons do not run',
+  blocks: false,
+};
+const NAMES = [
+  { name: 'nightly-big', workflow: 'mtr', steps: ['big-tests'] },
+  { name: 'weekly', workflow: 'coverity' },
+];
+
+/** Those named are changed, or removed by null; the others stay. */
+function variablesOf(was: Made | undefined, req: CronPreviewRequest): Record<string, string> | undefined {
+  const all = Object.entries({ ...was?.variables, ...req.variables });
+  const left = all.filter((e): e is [string, string] => e[1] !== null);
+  return left.length ? Object.fromEntries(left) : undefined;
+}
+
+type Answer = { status: number; body?: object };
+const refusal = (status: number, code: string, message: string): Answer => ({
+  status,
+  body: { error: { code, message } },
+});
+
+/** The crons of the form: what is one, what would be one, and its change. */
+export function cronsV2(method: string, what: string, defaultBranch: string, req: CronPreviewRequest): Answer {
+  if (mode === 'reader') return refusal(403, 'forbidden', 'the crons of a repo need push access to it');
+  if (mode === 'down') return refusal(500, 'internal', 'the store does not answer');
+  if (method === 'GET')
+    return {
+      status: 200,
+      body: {
+        repo: REPO,
+        default_branch: defaultBranch,
+        can_change: true,
+        items: mode === 'none' ? [] : made.map(viewOf).sort((a, b) => (a.name < b.name ? -1 : 1)),
+      },
+    };
+  const was = made.find((c) => c.id === (what === 'preview' ? req.id : Number(what)));
+  if ((what === 'preview' ? req.id : what) && !was) return refusal(404, 'not_found', 'not found');
+  const given = Object.fromEntries(Object.entries(req).filter(([k]) => k !== 'id' && k !== 'schedule_only'));
+  const c: Made = {
+    id: 0,
+    name: '',
+    schedule: '',
+    minutes: 40,
+    runs: '',
+    enabled: true,
+    timezone: 'UTC',
+    more: [],
+    ...was,
+    workflow: was && viewOf(was).workflow,
+    ...given,
+    variables: variablesOf(was, req),
+  };
+  const wrong = mistake(c.schedule);
+  const problems: CronProblem[] = [];
+  const problem = (field: string, message: string, blocks = true) => problems.push({ field, message, blocks });
+  if (mode === 'off') problems.push(OFF);
+  if (!c.name) problem('name', 'a cron needs one');
+  else if (made.some((x) => x.name === c.name && x.id !== c.id)) problem('name', `there is a cron ${c.name} already`);
+  if (wrong) problems.push({ field: 'schedule', ...wrong, blocks: true });
+  if (what !== 'preview') {
+    const stop = problems.find((x) => x.blocks);
+    if (stop) return refusal(stop.field === 'name' ? 409 : 400, 'invalid_request', stop.message);
+    if (was) Object.assign(was, given, { missed: undefined, variables: c.variables });
+    else made.push({ ...c, id: 200 + made.length });
+    return { status: was ? 200 : 201, body: viewOf(was ?? made.at(-1)!) };
+  }
+  const next: string[] = [];
+  if (!wrong && c.enabled && mode !== 'off')
+    for (let at = Date.now(); next.length < 5; next.push(iso(at))) at = due(c, at);
+  const night = !wrong && c.timezone === 'Europe/Berlin' && /^30 2 \* /.test(c.schedule) && next.length > 0;
+  const out: CronPreview = {
+    problems,
+    next,
+    skipped: night ? ['2027-03-28 02:30'] : undefined,
+    repeated: night ? ['2027-10-31 02:30'] : undefined,
+    cancels_last: mode === 'cancels',
+  };
+  if (req.schedule_only || mode === 'off') return { status: 200, body: out };
+  if (mode === 'login') {
+    problem('repo', 'the forge refuses the login of whoever enabled the repository', false);
+    return { status: 200, body: out };
+  }
+  // 11.4 is not in the list of the branches, and has the files of the default one; the 10.11 of theirs is gone
+  const like = c.branch === '11.4' ? '' : c.branch;
+  out.run = runPreview(REPO, defaultBranch, { ...c, branch: like }, c.name);
+  if (out.run && c.branch) out.run.branch = c.branch;
+  if (!out.run) {
+    problem('branch', TEXT.branch, c.branch !== was?.branch);
+    return { status: 200, body: out };
+  }
+  out.names = NAMES;
+  if (c.workflow && !out.run.workflows.some((w) => w.name === c.workflow))
+    problem('workflow', `${out.run.branch} has no workflow ${c.workflow}`, false);
+  return { status: 200, body: out };
 }

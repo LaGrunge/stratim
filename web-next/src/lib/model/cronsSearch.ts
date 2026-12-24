@@ -38,3 +38,9 @@ export function validateCronsSearch(raw: Record<string, unknown>): CronsSearch {
   if (cron) s.cron = cron;
   return s;
 }
+
+/** The form of a new cron: the id of the one it copies. */
+export function validateNewCronSearch(raw: Record<string, unknown>): { copy?: number } {
+  const copy = Number(firstOf(raw.copy));
+  return Number.isInteger(copy) && copy > 0 ? { copy } : {};
+}

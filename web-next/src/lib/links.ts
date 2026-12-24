@@ -33,6 +33,18 @@ export const startLink = (repo: string, search: { branch?: string; from?: number
   search,
 });
 
+/** The form of a new cron; copy: the id of one to begin from. */
+export const newCronLink = (repo: string, copy?: number) => ({
+  to: '/r/$owner/$repo/settings/crons/new' as const,
+  params: repoParams(repo),
+  search: { copy },
+});
+/** The form of a cron that is there. */
+export const cronFormLink = (repo: string, cron: number) => ({
+  to: '/r/$owner/$repo/settings/crons/$cron' as const,
+  params: { ...repoParams(repo), cron: String(cron) },
+});
+
 /** A cron in the settings of its repository. */
 export const cronLink = (repo: string, cron: string) => ({
   to: '/r/$owner/$repo/settings/crons' as const,
