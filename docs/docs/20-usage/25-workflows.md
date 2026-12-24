@@ -99,6 +99,8 @@ The name for a `depends_on` entry is the filename without the path, leading dots
 
 When triggering a pipeline manually, a single workflow can be selected. Only workflows whose `when` conditions match the `manual` event can be selected. Woodpecker then runs only this workflow and, recursively, the workflows it hard depends on.
 
+**Run…** on the pages Main and Pipelines, on a branch and on a pull request opens the form that starts a pipeline: its branch, what to run, the [parameters](./50-environment.md#parameters) of the workflows, any other variables and a message. Beside them it tells what will start, which workflows are left out and why, and which pipelines the start [cancels](./75-project-settings.md#cancel-previous-pipelines). **Run again…** in the menu of a pipeline opens it with the branch, the workflow and the variables of that pipeline. The address of the form holds what was changed, so that it can be sent to others; a variable whose name looks like that of a secret is left out of it. It needs push access to the repository.
+
 Workflows that need to run even on failures should set the `status` filter.
 
 ```diff
