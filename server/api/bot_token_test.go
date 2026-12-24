@@ -392,6 +392,11 @@ func TestRestartV2Refused(t *testing.T) {
 		{"no such pipeline", botAuth(restarter.Token), "/api/v2/pipelines/9999/restart", nil, http.StatusNotFound, ""},
 		{"a long reason", botAuth(restarter.Token), path(mine), RestartRequest{Reason: strings.Repeat("x", 201)}, http.StatusBadRequest, `"param":"reason"`},
 		{"a user who may only pull", userAuth(t, env.user), path(mine), RestartRequest{FailedOnly: true}, http.StatusForbidden, "push access"},
+		{"steps of a whole restart", botAuth(restarter.Token), path(mine), RestartRequest{Run: []string{"a"}}, http.StatusBadRequest, `"param":"run"`},
+		{"a whole restart from the start", botAuth(restarter.Token), path(mine), RestartRequest{FromStart: true}, http.StatusBadRequest, `"param":"from_start"`},
+		{"the plan of a whole restart", botAuth(restarter.Token), path(mine), RestartRequest{PlanKey: "k"}, http.StatusBadRequest, `"param":"plan_key"`},
+		{"steps from the start", botAuth(restarter.Token), path(mine), RestartRequest{FailedOnly: true, FromStart: true, Run: []string{"a"}}, http.StatusBadRequest, `"param":"run"`},
+		{"too many steps", botAuth(restarter.Token), path(mine), RestartRequest{FailedOnly: true, Run: make([]string, maxStepWishes+1)}, http.StatusBadRequest, "at most 100 steps"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			status, body := env.call(t, http.MethodPost, tt.path, tt.header, tt.body)

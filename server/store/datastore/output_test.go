@@ -43,11 +43,13 @@ type outputEnv struct {
 func newOutputEnv(t *testing.T) *outputEnv {
 	s, closer := newTestStore(t, new(model.Step), new(model.Workflow), new(model.Pipeline), new(model.PipelineConfig), new(model.Config), new(model.LogEntry),
 		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult),
-		new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput))
+		new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput), new(model.Repo))
 	t.Cleanup(closer)
+	_, err := s.engine.Insert(&model.Repo{ID: 1, FullName: "o/r", ForgeRemoteID: "1"})
+	require.NoError(t, err)
 	env := &outputEnv{storage: s, t: t}
 	pipeline := &model.Pipeline{RepoID: 1, Number: 1}
-	_, err := s.engine.Insert(pipeline)
+	_, err = s.engine.Insert(pipeline)
 	require.NoError(t, err)
 	require.NoError(t, s.wfAdd(&model.Workflow{PipelineID: pipeline.ID, PID: 1, State: model.StatusRunning}))
 	env.step = env.addStep(pipeline.ID, 2)

@@ -47,7 +47,7 @@ func answerStart(c *gin.Context, keys IdempotencyKeys, fingerprint string, creat
 			c.Header("Idempotent-Replayed", "true")
 		}
 	}
-	if told, ok := errors.AsType[*view.Error](err); ok {
+	if told, ok := errors.AsType[*view.Error](err); ok && told.Kind != view.Overloaded {
 		// of the key: used for another request, or nobody knows whether it started
 		status := http.StatusConflict
 		if told.Kind == view.Timeout {

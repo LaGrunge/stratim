@@ -217,34 +217,6 @@ func (s storage) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) 
 	return byID, s.engine.In("id", ids).Find(&byID)
 }
 
-func (s storage) WorkflowsSupersede(was map[int64]int64, by int64) (won bool, err error) {
-	err = retryWrite(func() error {
-		won = false
-		sess := s.engine.NewSession()
-		defer sess.Close()
-		if err := sess.Begin(); err != nil {
-			return lockErr(err)
-		}
-		// in the order of the ids, so that two restarts never deadlock
-		for _, id := range slices.Sorted(maps.Keys(was)) {
-			affected, err := sess.Where("id = ? AND superseded_by = ?", id, was[id]).
-				Cols("superseded_by").Update(&model.Workflow{SupersededBy: by})
-			if err != nil {
-				return lockErr(err)
-			}
-			if affected == 0 {
-				return nil // closing rolls back
-			}
-		}
-		if err := sess.Commit(); err != nil {
-			return lockErr(err)
-		}
-		won = true
-		return nil
-	})
-	return won, err
-}
-
 func (s storage) WorkflowsSupersedeUndo(was map[int64]int64, by int64) error {
 	for _, id := range slices.Sorted(maps.Keys(was)) {
 		if err := retryWrite(func() error {

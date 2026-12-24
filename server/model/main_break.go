@@ -18,6 +18,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -188,7 +189,9 @@ func (f FailedSteps) Add(s *FailedStep) {
 // the ids of these.
 //
 // Of runs that are the last ones by their ids, one not among them may be newer than
-// a restart: only the first sure of those given are known to be the newest.
+// a restart: only the first sure of those given are known to be the newest. That is by
+// the runs that are no restarts, whose numbers and ids are in one order: a restart has its
+// number before it is planned, and its id after.
 func InOrder(runs []*Pipeline, origins map[int64]int64) (ordered []*Pipeline, sure int) {
 	if len(runs) == 0 {
 		return nil, 0
@@ -198,7 +201,12 @@ func InOrder(runs []*Pipeline, origins map[int64]int64) (ordered []*Pipeline, su
 	slices.SortStableFunc(ordered, func(a, b *Pipeline) int {
 		return cmp.Or(cmp.Compare(origin(b), origin(a)), cmp.Compare(b.ID, a.ID))
 	})
-	oldest := slices.MinFunc(runs, func(a, b *Pipeline) int { return cmp.Compare(a.Number, b.Number) }).Number
+	oldest := int64(math.MaxInt64)
+	for _, p := range runs {
+		if p.Parent == 0 {
+			oldest = min(oldest, p.Number)
+		}
+	}
 	for sure < len(ordered) && origin(ordered[sure]) >= oldest {
 		sure++
 	}

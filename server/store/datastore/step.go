@@ -15,6 +15,8 @@
 package datastore
 
 import (
+	"slices"
+
 	"xorm.io/builder"
 	"xorm.io/xorm"
 
@@ -29,6 +31,16 @@ func (s storage) StepLoad(pipelineID, stepID int64) (*model.Step, error) {
 func (s storage) StepGet(stepID int64) (*model.Step, error) {
 	step := new(model.Step)
 	return step, wrapGet(s.engine.ID(stepID).Get(step))
+}
+
+func (s storage) StepsByID(ids ...int64) (map[int64]*model.Step, error) {
+	steps := make(map[int64]*model.Step, len(ids))
+	for chunk := range slices.Chunk(ids, outputsIDs) {
+		if err := s.engine.In("id", chunk).Find(&steps); err != nil {
+			return nil, err
+		}
+	}
+	return steps, nil
 }
 
 func (s storage) StepByUUID(uuid string) (*model.Step, error) {

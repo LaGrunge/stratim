@@ -1433,6 +1433,11 @@
             "name": "run",
             "in": "query",
             "type": "array"
+          },
+          {
+            "name": "from_start",
+            "in": "query",
+            "type": "boolean"
           }
         ],
         "responses": {
@@ -3659,6 +3664,35 @@
         }
       }
     },
+    "CreditedStepView": {
+      "type": "object",
+      "properties": {
+        "finished_at": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "log_gone": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        }
+      }
+    },
     "CronList": {
       "type": "object",
       "properties": {
@@ -3909,6 +3943,13 @@
         },
         "param": {
           "type": "string"
+        },
+        "plan": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RestartPlan"
+            }
+          ]
         },
         "retry_after_s": {
           "type": "integer"
@@ -6396,14 +6437,20 @@
     "RestartPlan": {
       "type": "object",
       "properties": {
-        "by_steps": {
-          "type": "boolean"
+        "config_warnings": {
+          "type": "integer"
         },
         "from_id": {
           "type": "integer"
         },
         "from_number": {
           "type": "integer"
+        },
+        "from_start": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
         },
         "next": {
           "type": "string"
@@ -6415,6 +6462,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ReusedView"
+          }
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "warnings": {
@@ -6557,7 +6610,60 @@
         "failed_only": {
           "type": "boolean"
         },
+        "from_start": {
+          "type": "boolean"
+        },
+        "plan_key": {
+          "type": "string"
+        },
         "reason": {
+          "type": "string"
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "RestartView": {
+      "type": "object",
+      "properties": {
+        "again": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepAgainView"
+          }
+        },
+        "credited": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CreditedStepView"
+          }
+        },
+        "from_step": {
+          "type": "string"
+        },
+        "mind": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestartPlanNote"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "whole": {
+          "type": "string"
+        },
+        "whole_of": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "whole_reason": {
           "type": "string"
         }
       }
@@ -7527,6 +7633,20 @@
         }
       }
     },
+    "StepAgainView": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
     "StepCause": {
       "type": "object",
       "properties": {
@@ -8097,6 +8217,13 @@
         },
         "pid": {
           "type": "integer"
+        },
+        "restart": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RestartView"
+            }
+          ]
         },
         "started_at": {
           "type": "string"

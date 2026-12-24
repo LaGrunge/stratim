@@ -228,9 +228,7 @@ func TestWaitCommitV2RestartedWhileRead(t *testing.T) {
 			assert.NoError(t, s.WorkflowsCreate([]*model.Workflow{{PipelineID: restarted.ID, PID: 1, Name: "build", State: model.StatusRunning}}))
 			workflows, err := s.WorkflowList(red)
 			if assert.NoError(t, err) && assert.Len(t, workflows, 1) {
-				won, err := s.WorkflowsSupersede(map[int64]int64{workflows[0].ID: 0}, restarted.Number)
-				assert.NoError(t, err)
-				assert.True(t, won)
+				assert.NoError(t, s.WorkflowsSupersedeUndo(map[int64]int64{workflows[0].ID: restarted.Number}, 0))
 			}
 		}}
 	}

@@ -147,7 +147,7 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, isError)
 	assert.Contains(t, plan, fmt.Sprintf("conflict: the failed workflows of this pipeline were restarted in pipeline %d #%d already, "+
-		"and none failed since: wait for that one; cancel it only if it hangs", restarted.ID, restarted.Number))
+		"and none failed since: wait for that one; cancel it only if it hangs, then restart that one: what passed in it is credited", restarted.ID, restarted.Number))
 	assert.True(t, strings.HasSuffix(plan, fmt.Sprintf("\nnext: ci_wait pipeline=%d", restarted.ID)), plan)
 
 	j.failSecond(t)

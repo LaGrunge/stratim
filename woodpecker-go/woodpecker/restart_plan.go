@@ -27,6 +27,8 @@ type RestartPlanOptions struct {
 	// Run are steps to run though they passed, each by its Ref, or for all it fits
 	// by its name or as workflow/step.
 	Run []string
+	// FromStart plans with the failed workflows run from the start; not with Run.
+	FromStart bool
 }
 
 // RestartPlan tells what a restart of the failed workflows of a pipeline has to
@@ -36,13 +38,18 @@ type RestartPlan struct {
 	// FromID and FromNumber are the pipeline it goes on from.
 	FromID     int64 `json:"from_id"`
 	FromNumber int64 `json:"from_number"`
-	// BySteps tells whether a restart does as the plan says; false: it runs each
-	// workflow of the plan from the start, for now.
-	BySteps bool `json:"by_steps"`
+	// Key is what PipelineRestartOptions.PlanKey takes, Run the steps asked to run.
+	Key string   `json:"key"`
+	Run []string `json:"run,omitempty"`
+	// FromStart is that of the request; the restart is to be given it as well.
+	FromStart bool `json:"from_start,omitempty"`
 	// Workflows are those to run, Reused those taken over whole.
 	Workflows []RestartPlanWorkflow `json:"workflows"`
 	Reused    []ReusedView          `json:"reused,omitempty"`
-	Warnings  []string              `json:"warnings,omitempty"`
+	// Warnings are those of the config only about inputs, outputs and on_restart, and
+	// what else the restart is warned of; ConfigWarnings are how many others it has.
+	Warnings       []string `json:"warnings,omitempty"`
+	ConfigWarnings int      `json:"config_warnings,omitempty"`
 	// Next tells what a restart does now, and with which config: lines added to it do
 	// not count for this pipeline.
 	Next string `json:"next"`
@@ -106,7 +113,11 @@ type RestartPlanStep struct {
 // id has to do, and changes nothing. It needs what PipelineRestart does.
 func (c *client) RestartPlan(pipelineID int64, opt RestartPlanOptions) (*RestartPlan, error) {
 	uri := fmt.Sprintf(pathRestartPlan, c.addr, pipelineID)
-	if query := (url.Values{"run": opt.Run}).Encode(); query != "" {
+	query := url.Values{"run": opt.Run}
+	if opt.FromStart {
+		query.Set("from_start", "true")
+	}
+	if query := query.Encode(); query != "" {
 		uri += "?" + query
 	}
 	out := new(RestartPlan)

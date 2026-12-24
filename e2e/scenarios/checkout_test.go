@@ -151,7 +151,7 @@ func TestCheckoutRestartFailed(t *testing.T) {
 	calls := env.Remotes.Calls()
 	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-2"})
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"CODE": "0"})
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{Envs: map[string]string{"CODE": "0"}})
 	require.NoError(t, err)
 	restarted = setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 30*time.Second)
 	assert.Equal(t, "server-1", checkoutEnv(t, env, restarted, "b")["CI_CHECKOUT_SERVER_SHA"])
@@ -243,7 +243,7 @@ func TestCheckoutRestartFailedResolvesOnce(t *testing.T) {
 	failed.Checkout = nil
 	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-2"})
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"CODE": "0"})
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{Envs: map[string]string{"CODE": "0"}})
 	require.NoError(t, err)
 	assert.Equal(t, 2*once, env.Remotes.Calls(), "the forge is asked once more")
 	restarted = setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 30*time.Second)

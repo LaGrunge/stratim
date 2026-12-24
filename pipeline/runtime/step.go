@@ -15,6 +15,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -434,6 +435,12 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 		return waitState, nil
 	}
 
+	if waitState.Error == nil && step.WantCommit != "" && waitState.BuiltCommit != step.WantCommit {
+		// a backend that tells none is told of too: the next plan has to know
+		waitState.BuiltCommit = cmp.Or(waitState.BuiltCommit, backend_types.BuiltCommitUnknown)
+		waitState.Error = &pipeline_errors.CommitError{UUID: step.UUID, Want: step.WantCommit, Got: waitState.BuiltCommit}
+	}
+
 	return waitState, waitState.Error
 }
 
@@ -547,7 +554,10 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 		r.keepOutputs(runnerCtx, step, err == nil && processState.Error == nil)
 	}
 	if err != nil && metadata.Failure(step.Failure) == metadata.FailureIgnore {
-		return nil
+		// never that the code is another than that of the steps that do not run
+		if _, ok := errors.AsType[*pipeline_errors.CommitError](err); !ok {
+			return nil
+		}
 	}
 	if _, ok := errors.AsType[*pipeline_errors.TimeoutError](err); ok {
 		r.stepTimedOut.Store(true)

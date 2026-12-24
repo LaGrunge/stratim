@@ -15,7 +15,6 @@
 package pipeline
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -454,43 +453,6 @@ func (p *restartPlan) filter(items []*builder.Item) []*builder.Item {
 		_, ok := p.rerun[workflowKey(item.Workflow.Name, item.Workflow.Environ)]
 		return !ok
 	})
-}
-
-// errCannotRestart is a restart of the failed workflows whose config parsed
-// but leaves nothing it can run: the restarted pipeline ends with the cause
-// as its error and is returned, not failed.
-type errCannotRestart struct{ cause error }
-
-func (e *errCannotRestart) Error() string { return e.cause.Error() }
-
-// createPartialRestartItems is createPipelineItems for a restart of the failed
-// workflows of a pipeline: it plans the restart (see restartOrder.planOf), records
-// the reused workflows with the pipeline and persists the workflows that run
-// again. It returns them with the state of their dependencies that do not run
-// again, for the queue tasks. Its errors are those of createPipelineItems, and an
-// *errCannotRestart when there is nothing to run.
-func createPartialRestartItems(ctx context.Context, order *restartOrder, pipeline *model.Pipeline) (
-	_ *model.Pipeline, _ []*builder.Item, _ map[string]map[string]model.StatusValue, parseErr, err error,
-) {
-	plan, parseErr, planErr := order.planOf(ctx, pipeline)
-	switch {
-	case pipeline_errors.HasBlockingErrors(parseErr):
-		return pipeline, nil, nil, parseErr, nil
-	case planErr != nil:
-		return pipeline, nil, nil, parseErr, &errCannotRestart{cause: planErr}
-	case len(plan.items) == 0:
-		return pipeline, nil, nil, parseErr, &errCannotRestart{cause: errNothingToRun}
-	}
-
-	// record what was taken over, for the API and for a restart of this one
-	if err := order.store.UpdatePipeline(pipeline); err != nil {
-		return pipeline, nil, nil, parseErr, fmt.Errorf("save the reused workflows: %w", err)
-	}
-	saved, err := persistPipelineItems(order.store, pipeline, order.repo, plan.items)
-	if err != nil {
-		return pipeline, nil, nil, parseErr, err
-	}
-	return saved, plan.items, plan.depStatus, parseErr, nil
 }
 
 var errNothingToRun = errors.New("none of the failed workflows is part of the pipeline config anymore")

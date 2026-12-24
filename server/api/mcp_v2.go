@@ -370,41 +370,48 @@ func mcpReadError(err error) error {
 	return err
 }
 
-func (b *mcpBackend) Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (*view.PipelineSummary, bool, error) {
+func (b *mcpBackend) Restart(ctx context.Context, id int64, how mcp.RestartHow, dedup time.Duration) (*view.PipelineSummary, bool, error) {
 	if !b.CanRestart() {
 		return nil, false, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
 	}
 	audit := "ci_restart"
-	if reason != "" {
-		audit += ": " + reason
+	if how.Reason != "" {
+		audit += ": " + how.Reason
 	}
 	session.SetBotAuditReason(b.c, audit)
 	// a client that sends a restart again gets the pipeline the first made,
 	// unless there is something to restart that it does not run
 	once := func(pl *model.Pipeline, repo *model.Repo) (string, int64, error) { //nolint:contextcheck // the store has the context of the request
-		if !failedOnly {
+		if !how.FailedOnly {
 			return fmt.Sprintf("mcp-restart/%d/all", id), 0, nil
+		}
+		if how.PlanKey != "" {
+			// what it made, if this is it again: the key does not hold for another
+			// restart, whoever made one since
+			return fmt.Sprintf("mcp-restart/%d/plan/%s/%t/%q", id, how.PlanKey, how.FromStart, how.Run), 0, nil
 		}
 		would, err := pipeline.RestartRequestOf(store.FromContext(b.c), repo, pl)
 		if err != nil {
 			return "", 0, err
 		}
-		if would.Made != nil && time.Since(time.Unix(would.Made.Created, 0)) <= dedup {
+		// one that names what to run is another restart than the one made
+		asked := how.FromStart || len(how.Run) > 0
+		if !asked && would.Made != nil && time.Since(time.Unix(would.Made.Created, 0)) <= dedup {
 			return "", would.Made.ID, nil
 		}
-		return fmt.Sprintf("mcp-restart/%d/%s", id, would.Key), 0, nil
+		return fmt.Sprintf("mcp-restart/%d/%s/%t/%q", id, would.Key, how.FromStart, how.Run), 0, nil
 	}
 	//nolint:contextcheck // the restart is of the request, as over API v2
-	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest{FailedOnly: failedOnly, Reason: reason}, once, dedup)
+	return restartPipelineV2Core(b.c, b.deps.Views, b.deps.Keys, id, RestartRequest(how), once, dedup)
 }
 
-func (b *mcpBackend) RestartPlan(_ context.Context, id int64, run []string) (*view.RestartPlan, error) {
+func (b *mcpBackend) RestartPlan(_ context.Context, id int64, how mcp.RestartHow) (*view.RestartPlan, error) {
 	if !b.CanRestart() {
 		return nil, &view.Error{Kind: view.MissingScope, Msg: "missing scope: restart", Scope: string(model.BotScopeRestart)}
 	}
 	session.SetBotAuditReason(b.c, "ci_restart plan")
 	//nolint:contextcheck // the plan is of the request, as over API v2
-	return restartPlanV2(b.c, b.deps.Views, id, run)
+	return restartPlanV2(b.c, b.deps.Views, id, pipeline.FailedRestart{Run: how.Run, FromStart: how.FromStart})
 }
 
 func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {

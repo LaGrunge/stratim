@@ -62,7 +62,7 @@ type Repo struct {
 	PREnabled     bool          `json:"pr_enabled"               xorm:"DEFAULT TRUE 'pr_enabled'"`
 	// CronsFrom is the ID of the pipeline whose config the managed crons were
 	// last made from: an older one's config is not applied over it. An ID,
-	// not the number: numbers come back after a pipeline is dropped.
+	// not the number, which is taken before a restart is stored.
 	CronsFrom int64 `json:"-" xorm:"crons_from"`
 	// ForgeVisibility is who sees the repo on its forge, if the forge told: see
 	// Visibility.

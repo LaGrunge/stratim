@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,17 @@ func TestStartV1Once(t *testing.T) {
 	require.NoError(t, err)
 	workflows[0].State = model.StatusFailure
 	require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+
+	// a restart waits for its turn to build the config, and is told when to ask again
+	was := restartWait
+	restartWait = time.Millisecond
+	release, err := acquireConfigBuild(t.Context(), time.Minute)
+	require.NoError(t, err)
+	refused := send(PostPipelineRestartFailed, "busy", "", "")
+	release()
+	restartWait = was
+	assert.Equal(t, http.StatusTooManyRequests, refused.Code, refused.Body.String())
+	assert.Equal(t, "5", refused.Header().Get("Retry-After"))
 
 	for name, tt := range map[string]struct {
 		start             func(IdempotencyKeys) gin.HandlerFunc

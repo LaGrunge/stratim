@@ -68,12 +68,18 @@ func TestUntilCheck(t *testing.T) {
 	step := func(name string) Until { return Until{Kind: UntilStep, Step: name} }
 	waiting := Outcome{}
 
+	restarted := wf(1, "pkg", model.StatusRunning, 0, -1, st(11, "test", model.StatusRunning))
+	restarted.ReusedSteps = []*model.ReusedStep{{Name: "build", StepID: 1, State: model.StatusSuccess}}
+
 	for _, tt := range []struct {
 		name  string
 		until Until
 		p     *model.Pipeline
 		want  Outcome
 	}{
+		{"step: one credited", step("build"), running(restarted), Outcome{Done: true, Met: true, Reason: ReasonStepFinished, StepStatus: model.StatusSuccess}},
+		{"step: one credited runs in another workflow", step("build"), running(restarted, wf(2, "rpm", model.StatusRunning, 0, -1, st(12, "build", model.StatusRunning))), waiting},
+		{"step: none, beside one credited", step("pkg/smoke"), running(restarted), Outcome{Done: true, Reason: ReasonNoSuchStep}},
 		{"finished: running", finished, running(wf(1, "build", model.StatusRunning, 0, -1, st(11, "test", model.StatusRunning))), waiting},
 		{"finished: blocked", finished, pl(model.StatusBlocked, -1, -1), waiting},
 		{"finished: success", finished, pl(model.StatusSuccess, 0, 60), Outcome{Done: true, Met: true, Reason: ReasonPipelineFinished}},

@@ -39,7 +39,7 @@ func testDriverConfig() (driver, config string) {
 }
 
 // isPipelines tells the table of the pipelines: one is stored, and deleted, with the
-// request that made it.
+// request that made it, and has its number of another table.
 func isPipelines(table any) bool {
 	_, ok := table.(*model.Pipeline)
 	return ok
@@ -63,8 +63,11 @@ func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 	engine.SetMaxOpenConns(1)
 	engine.SetMaxIdleConns(1)
 
-	if slices.ContainsFunc(tables, isPipelines) && !slices.ContainsFunc(tables, isRequestKeys) {
-		tables = append(slices.Clone(tables), new(model.RequestKey))
+	if slices.ContainsFunc(tables, isPipelines) {
+		tables = append(slices.Clone(tables), new(model.PipelineNumber))
+		if !slices.ContainsFunc(tables, isRequestKeys) {
+			tables = append(tables, new(model.RequestKey))
+		}
 	}
 	for _, table := range tables {
 		if err := engine.Sync(table); err != nil {

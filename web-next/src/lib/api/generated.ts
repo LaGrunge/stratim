@@ -141,6 +141,17 @@ export interface CommitWaitResult {
   v?: number;
 }
 
+export interface CreditedStepView {
+  finished_at?: string;
+  kind?: string;
+  log_gone?: boolean;
+  name?: string;
+  pipeline_number?: number;
+  started_at?: string;
+  status?: string;
+  step_id?: number;
+}
+
 export interface CronList {
   can_change?: boolean;
   default_branch?: string;
@@ -220,6 +231,7 @@ export interface ErrorBody {
   code?: string;
   message?: string;
   param?: string;
+  plan?: RestartPlan;
   retry_after_s?: number;
   retryable?: boolean;
   scope?: string;
@@ -1042,12 +1054,15 @@ export interface RepoView {
 }
 
 export interface RestartPlan {
-  by_steps?: boolean;
+  config_warnings?: number;
   from_id?: number;
   from_number?: number;
+  from_start?: boolean;
+  key?: string;
   next?: string;
   pipeline_id?: number;
   reused?: ReusedView[];
+  run?: string[];
   warnings?: string[];
   workflows?: RestartPlanWorkflow[];
 }
@@ -1095,7 +1110,21 @@ export interface RestartPlanWorkflow {
 
 export interface RestartRequest {
   failed_only?: boolean;
+  from_start?: boolean;
+  plan_key?: string;
   reason?: string;
+  run?: string[];
+}
+
+export interface RestartView {
+  again?: StepAgainView[];
+  credited?: CreditedStepView[];
+  from_step?: string;
+  mind?: RestartPlanNote[];
+  text?: string;
+  whole?: string;
+  whole_of?: string[];
+  whole_reason?: string;
 }
 
 export interface ReusedView {
@@ -1414,6 +1443,12 @@ export interface StatsWorkflow {
   superseded_s?: number[];
 }
 
+export interface StepAgainView {
+  reason?: string;
+  step?: string;
+  why?: string;
+}
+
 export interface StepCause {
   confidence?: string;
   kind?: string;
@@ -1616,6 +1651,7 @@ export interface WorkflowView {
   id?: number;
   name?: string;
   pid?: number;
+  restart?: RestartView;
   started_at?: string;
   status?: string;
   steps?: StepView[];
@@ -1888,7 +1924,7 @@ export interface Paths {
   '/v2/pipelines/{pipeline_id}/restart-plan': {
     get: {
       path: { pipeline_id: number };
-      query: { run?: unknown[] };
+      query: { run?: unknown[]; from_start?: boolean };
       header: never;
       body: never;
       response: RestartPlan;

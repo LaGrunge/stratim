@@ -47,6 +47,10 @@ const (
 // seconds.
 var configBuildsV2 = make(chan struct{}, 1)
 
+// restartWait is how long a restart waits to build its config: who asked for it wants it
+// made.
+var restartWait = time.Minute
+
 // configBuildWait is how long a request waits for the config of another to be built.
 var configBuildWait = 5 * time.Second
 
@@ -67,14 +71,20 @@ func configBuildTurn(ctx context.Context) (func(), error) {
 	return acquireConfigBuild(ctx, configBuildWait)
 }
 
+// restartTurn has a restart wait longer. It is held for one build at a time, never while
+// another is waited for.
+func restartTurn(ctx context.Context) (func(), error) {
+	return acquireConfigBuild(ctx, restartWait)
+}
+
 // RestartPlanV2
 //
 //	@Summary		Plan of a restart of the failed workflows
 //	@Description	Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:
 //	@Description	which steps run and which are credited, as they passed, each with its reason. A step that runs starts with
 //	@Description	the checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,
-//	@Description	and the plan tells what to add. For now a restart runs all of these workflows from the start (by_steps is
-//	@Description	false): the plan tells what would be credited. Needs push access to the repo, a bot token the restart scope.
+//	@Description	and the plan tells what to add. A restart given its key as plan_key does what it tells, or nothing. Needs
+//	@Description	push access to the repo, a bot token the restart scope.
 //	@Description	Refused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504
 //	@Description	are to be asked again: too many plans at once, the forge or a service did not answer, no time was left.
 //	@Router			/v2/pipelines/{pipeline_id}/restart-plan [get]
@@ -92,6 +102,7 @@ func configBuildTurn(ctx context.Context) (func(), error) {
 //	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			pipeline_id		path	int			true	"the id of the pipeline"
 //	@Param			run				query	[]string	false	"steps to run though they passed, each by its ref, or for all it fits by its name or as workflow/step"	collectionFormat(multi)
+//	@Param			from_start		query	bool		false	"plans with the failed workflows run from the start; not with run"
 func RestartPlanV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := strconv.ParseInt(c.Param("pipeline_id"), 10, 64)
@@ -99,7 +110,14 @@ func RestartPlanV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, badRequest("pipeline_id: want a pipeline id"))
 			return
 		}
-		plan, err := restartPlanV2(c, views, id, c.QueryArray("run"))
+		how := pipeline.FailedRestart{Run: c.QueryArray("run")}
+		if from := c.Query("from_start"); from != "" {
+			if how.FromStart, err = strconv.ParseBool(from); err != nil {
+				writeV2Error(c, badRequest("from_start: want true or false"))
+				return
+			}
+		}
+		plan, err := restartPlanV2(c, views, id, how)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -108,9 +126,12 @@ func RestartPlanV2(views *view.Service) gin.HandlerFunc {
 	}
 }
 
-func restartPlanV2(c *gin.Context, views *view.Service, id int64, wishes pipeline.StepWishes) (*view.RestartPlan, error) {
-	if len(wishes) > maxStepWishes {
+func restartPlanV2(c *gin.Context, views *view.Service, id int64, how pipeline.FailedRestart) (*view.RestartPlan, error) {
+	if len(how.Run) > maxStepWishes {
 		return nil, badRequest("run: want at most %d steps", maxStepWishes)
+	}
+	if how.FromStart && len(how.Run) > 0 {
+		return nil, badRequest("run: not with from_start, which runs every step")
 	}
 	pl, repo, err := pipelineForPush(c, id, "planning a restart")
 	if err != nil {
@@ -129,7 +150,8 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, wishes pipelin
 	ctx := store.InjectToContext(c.Request.Context(), _store)
 	ctx, cancel := context.WithTimeout(ctx, restartPlanTimeout)
 	defer cancel()
-	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, wishes, configBuildTurn)
+	how.Turn = configBuildTurn
+	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, how)
 	if err != nil {
 		return nil, restartError(err)
 	}
@@ -141,8 +163,8 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, wishes pipelin
 // workflows.
 func restartPlanView(plan *pipeline.RestartPlan) (*view.RestartPlan, [][]view.StepTiming) {
 	v := &view.RestartPlan{
-		PipelineID: plan.Asked.ID, FromID: plan.From.ID, FromNumber: plan.From.Number,
-		Workflows: make([]view.RestartPlanWorkflow, 0, len(plan.Workflows)), Warnings: plan.Warnings,
+		PipelineID: plan.Asked.ID, FromID: plan.From.ID, FromNumber: plan.From.Number, Key: plan.Key, Run: plan.Run, FromStart: plan.FromStart,
+		Workflows: make([]view.RestartPlanWorkflow, 0, len(plan.Workflows)), Warnings: plan.Warnings, ConfigWarnings: plan.ConfigWarnings,
 	}
 	timings := make([][]view.StepTiming, 0, len(plan.Workflows))
 	for _, w := range plan.Workflows {

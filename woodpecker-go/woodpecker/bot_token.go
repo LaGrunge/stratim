@@ -187,6 +187,14 @@ type PipelineRestartOptions struct {
 	// FailedOnly restarts only the failed workflows and those depending on
 	// them.
 	FailedOnly bool `json:"failed_only,omitempty"`
+	// Run are steps to run though they passed, of the failed workflows: each by its
+	// Ref in the RestartPlan, or for all it fits by its name or as workflow/step.
+	Run []string `json:"run,omitempty"`
+	// FromStart runs the failed workflows from the start.
+	FromStart bool `json:"from_start,omitempty"`
+	// PlanKey is the Key of a RestartPlan made with the same Run: the restart does
+	// what it told, or answers 409 and nothing.
+	PlanKey string `json:"plan_key,omitempty"`
 	// Reason is recorded in the audit of a bot token.
 	Reason string `json:"reason,omitempty"`
 	// IdempotencyKey makes the restart safe to send again: within an hour, the

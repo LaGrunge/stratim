@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,9 +43,6 @@ func restartPlanText(plan *view.RestartPlan) string {
 		head += fmt.Sprintf(", from its newest restart, pipeline %d #%d", plan.FromID, plan.FromNumber)
 	}
 	o.linef("%s; nothing was restarted", head)
-	if !plan.BySteps {
-		o.linef("for now a restart runs these workflows from the start: this is what would run and what could be credited")
-	}
 	see := fmt.Sprintf("see GET /api/v2/pipelines/%d/restart-plan", plan.PipelineID)
 
 	blocks := make([]string, 0, len(plan.Workflows))
@@ -63,7 +61,17 @@ func restartPlanText(plan *view.RestartPlan) string {
 		warnings = append(warnings, "warning: "+cleanLine(w)+"\n")
 	}
 	o.blocks(warnings, maxPlanWarningBytes, "warnings, "+see)
-	next := fmt.Sprintf("next: ci_restart pipeline=%d runs them from the start", plan.PipelineID)
+	if plan.ConfigWarnings > 0 {
+		o.linef("config warnings: %d, listed on the pipeline's page", plan.ConfigWarnings)
+	}
+	next := fmt.Sprintf("next: ci_restart pipeline=%d", plan.PipelineID)
+	if len(plan.Run) > 0 {
+		next += " run=" + strconv.Quote(strings.Join(plan.Run, ","))
+	}
+	if plan.FromStart {
+		next += " from_start=true"
+	}
+	next += fmt.Sprintf(" plan_key=%s does this, or nothing if it changed", plan.Key)
 	if adds {
 		next += ", with the config they ran with; " + view.RestartPlanAdds
 	}

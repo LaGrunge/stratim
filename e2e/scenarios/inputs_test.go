@@ -117,7 +117,7 @@ func TestInputs(t *testing.T) {
 	require.Equal(t, model.StatusFailure, failed.Status)
 	check(failed)
 
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"FLAKY_EXIT": "0"})
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
 	require.Equal(t, model.StatusSuccess, finished.Status)
@@ -131,7 +131,7 @@ func TestInputsExpired(t *testing.T) {
 	failed := setup.WaitForPipeline(t, env.Store, created.ID)
 	require.Equal(t, model.StatusFailure, failed.Status)
 	env.ExpireOutputs()
-	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"FLAKY_EXIT": "0"})
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{Envs: map[string]string{"FLAKY_EXIT": "0"}})
 	require.NoError(t, err)
 	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
 	assert.Equal(t, model.StatusFailure, finished.Status)

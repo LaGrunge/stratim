@@ -18,14 +18,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/rs/zerolog/log"
+
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
+	"go.woodpecker-ci.org/woodpecker/v3/server/continuation"
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
@@ -249,9 +253,160 @@ type WorkflowView struct {
 	// SupersededBy is the number of the pipeline that restarted it, once it did
 	// not pass and one did that was not canceled: its commit status is that
 	// pipeline's from then on.
-	SupersededBy int64      `json:"superseded_by,omitempty"`
-	Steps        []StepView `json:"steps"`
+	SupersededBy int64 `json:"superseded_by,omitempty"`
+	// Restart tells how one that did not pass runs again, absent of the others.
+	Restart *RestartView `json:"restart,omitempty"`
+	Steps   []StepView   `json:"steps"`
 } //	@name	WorkflowView
+
+// RestartView is how a workflow that did not pass runs again: from the steps that did
+// not pass, or from the start.
+type RestartView struct {
+	// Text tells it in a line: "goes on from mtr, smoke runs too, 12 steps credited of
+	// #4310", or "from the start: " and why; then why a step that passed runs again for
+	// its files, and what a step will miss.
+	Text string `json:"text"`
+	// FromStep, WholeReason, Whole and WholeOf are as in RestartPlanWorkflow.
+	FromStep    string   `json:"from_step,omitempty"`
+	WholeReason string   `json:"whole_reason,omitempty"`
+	Whole       string   `json:"whole,omitempty"`
+	WholeOf     []string `json:"whole_of,omitempty"`
+	// Again are the steps that passed and run again.
+	Again []StepAgainView `json:"again,omitempty"`
+	// Mind is what its plan could not settle, as in RestartPlanWorkflow, without what to
+	// add to the config.
+	Mind []RestartPlanNote `json:"mind,omitempty"`
+	// Credited are the steps it does not run, as they passed in a run before: their
+	// logs and outputs are of the step there.
+	Credited []CreditedStepView `json:"credited,omitempty"`
+} //	@name	RestartView
+
+// StepAgainView is a step that passed and runs again all the same.
+type StepAgainView struct {
+	Step string `json:"step"`
+	// Reason is asked, by the request or its config, or files_gone: a step that runs, or
+	// another workflow, needs its files. Why tells it in words.
+	Reason string `json:"reason"`
+	Why    string `json:"why"`
+} //	@name	StepAgainView
+
+// CreditedStepView is a step a restarted workflow does not run again, as it ran in the
+// pipeline with the number.
+type CreditedStepView struct {
+	StepID         int64  `json:"step_id"`
+	PipelineNumber int64  `json:"pipeline_number"`
+	Name           string `json:"name"`
+	// Kind is clone, service, step or finalizer.
+	Kind       string `json:"kind"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	// LogGone: its log is not kept any more, or its pipeline was deleted. The step is
+	// not run again for that.
+	LogGone bool `json:"log_gone,omitempty"`
+} //	@name	CreditedStepView
+
+func newRestartView(w *model.Workflow, steps map[int64]*model.Step) *RestartView {
+	if w.Restart == nil {
+		return nil
+	}
+	r := w.Restart
+	v := &RestartView{FromStep: r.FromStep, WholeReason: r.WholeReason, Whole: r.Whole, WholeOf: r.WholeOf}
+	of := make(map[int64]bool)
+	for _, s := range w.ReusedSteps {
+		if s.State == model.StatusSkipped {
+			continue
+		}
+		c := CreditedStepView{
+			StepID: s.StepID, PipelineNumber: s.PipelineNumber, Name: s.Name, Kind: s.Kind, Status: string(s.State),
+			StartedAt: TimeAt(s.Started), FinishedAt: TimeAt(s.Finished),
+		}
+		if steps != nil {
+			step := steps[s.StepID]
+			c.LogGone = step == nil || step.LogDeleted
+		}
+		v.Credited, of[s.PipelineNumber] = append(v.Credited, c), true
+	}
+	switch {
+	case r.WholeReason != "":
+		v.Text = "from the start: " + r.Whole
+	case r.FromStep == "":
+		v.Text = "runs only the steps that always run"
+	default:
+		v.Text = "goes on from " + r.FromStep
+	}
+	var asked, why []string
+	for _, a := range r.Again {
+		v.Again = append(v.Again, StepAgainView(a))
+		if a.Reason == string(continuation.Asked) {
+			asked = append(asked, a.Step)
+		} else {
+			why = append(why, a.Step+" runs again: "+a.Why)
+		}
+	}
+	for _, n := range r.Mind {
+		v.Mind = append(v.Mind, RestartPlanNote{Code: n.Code, Step: n.Step, Text: n.Text})
+		if n.Code == string(continuation.NoteFilesGone) || n.Code == string(continuation.NoteOptionalGone) {
+			why = append(why, n.Text)
+		}
+	}
+	switch len(asked) {
+	case 0:
+	case 1:
+		v.Text += ", " + asked[0] + " runs too"
+	default:
+		v.Text += ", " + fewNames(asked) + " run too"
+	}
+	if n := len(v.Credited); n > 0 {
+		numbers := make([]string, 0, len(of))
+		for _, number := range slices.Sorted(maps.Keys(of)) {
+			numbers = append(numbers, fmt.Sprintf("#%d", number))
+		}
+		plural := "s"
+		if n == 1 {
+			plural = ""
+		}
+		v.Text += fmt.Sprintf(", %d step%s credited of %s", n, plural, strings.Join(numbers, ", "))
+	}
+	if more := len(why) - maxToldAgain; more > 0 {
+		why = append(why[:maxToldAgain], fmt.Sprintf("and %d more", more))
+	}
+	v.Text = strings.Join(append([]string{v.Text}, why...), "; ")
+	return v
+}
+
+// maxToldAgain are the most steps, and reasons, the line of a restart names.
+const maxToldAgain = 3
+
+func fewNames(names []string) string {
+	if more := len(names) - maxToldAgain; more > 0 {
+		return strings.Join(names[:maxToldAgain], ", ") + fmt.Sprintf(" and %d more", more)
+	}
+	return strings.Join(names, ", ")
+}
+
+// creditedOf are the steps the workflows are credited with, by id, of which those not
+// there were deleted; nil if they cannot be read.
+func creditedOf(st interface {
+	StepsByID(ids ...int64) (map[int64]*model.Step, error)
+}, workflows []*model.Workflow,
+) map[int64]*model.Step {
+	var ids []int64
+	for _, w := range workflows {
+		for _, s := range w.ReusedSteps {
+			ids = append(ids, s.StepID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	steps, err := st.StepsByID(ids...)
+	if err != nil {
+		log.Warn().Err(err).Msg("view: cannot read the steps of a run before")
+		return nil
+	}
+	return steps
+}
 
 // WaitingNoCapableAgent is the reason of a Waiting: none of the agents connected is
 // able to do what the workflow needs.
@@ -425,6 +580,8 @@ type pipelineInputs struct {
 	// restarts is how its workflows that did not pass stand, by its id: see
 	// restartsOf.
 	restarts map[int64]restarts.State
+	// credited are the steps its workflows are credited with, by id: see creditedOf.
+	credited map[int64]*model.Step
 }
 
 // newPipelineView is the view of a pipeline with its workflows and their
@@ -526,7 +683,8 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
 			ID: w.ID, PID: w.PID, Name: w.Name, Variant: VariantOf(w.Environ), Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
-			Error: cut(w.Error), Waiting: in.waiting[w.ID], SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
+			Error: cut(w.Error), Waiting: in.waiting[w.ID], SupersededBy: restarted.In[w.ID],
+			Restart: newRestartView(w, in.credited), Steps: make([]StepView, 0, len(w.Children)),
 		}
 		if w.AgentID > 0 {
 			wv.Agent = &AgentView{ID: w.AgentID, Name: in.agents[w.AgentID]}

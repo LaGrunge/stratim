@@ -83,7 +83,7 @@ func findRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pip
 		}
 	}
 	for _, p := range source.later {
-		if p.Number <= source.pipeline.Number {
+		if p.ID <= source.pipeline.ID { // in the order they were made, as later is
 			continue
 		}
 		runs, err := _store.WorkflowList(p)
@@ -96,6 +96,28 @@ func findRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pip
 		}
 	}
 	return source, nil
+}
+
+// canceled is the newest of the restarts it passes over that was canceled, nil if there
+// is none.
+func (s *restartSource) canceled() *model.Pipeline {
+	for _, p := range slices.Backward(s.later) {
+		if p.ID <= s.pipeline.ID {
+			break
+		}
+		if p.Status.IsDone() && p.CancelInfo != nil && !p.RestartCounts() {
+			return p
+		}
+	}
+	return nil
+}
+
+// lastID is that of the last restart made of the pipeline asked for, 0 without one.
+func (s *restartSource) lastID() int64 {
+	if n := len(s.later); n > 0 {
+		return s.later[n-1].ID
+	}
+	return 0
 }
 
 // counted are the workflows whose outcome counts for whether the pipeline can be
@@ -126,7 +148,7 @@ func (s *restartSource) refusal(asked *model.Pipeline) error {
 	if !s.canRestart(s.counted()) {
 		if s.pipeline.ID != asked.ID {
 			return &ErrConflict{PipelineID: s.pipeline.ID, Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
-				"wait for that one; cancel it only if it hangs, then restart them again", s.pipeline.ID, s.pipeline.Number)}
+				"wait for that one; cancel it only if it hangs, then restart that one: what passed in it is credited", s.pipeline.ID, s.pipeline.Number)}
 		}
 		return &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
 	}
@@ -155,10 +177,6 @@ func RestartRequestOf(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 	if err != nil {
 		return nil, err
 	}
-	var last int64
-	if n := len(source.later); n > 0 {
-		last = source.later[n-1].ID
-	}
 	newest := restarts.Newest(source.later)
 	left := slices.DeleteFunc(source.counted(), func(wf ranWorkflow) bool {
 		return newest != nil && wf.SupersededBy != 0 && wf.SupersededBy <= newest.Number
@@ -170,7 +188,7 @@ func RestartRequestOf(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 		}
 	}
 	slices.Sort(failed)
-	r := &RestartRequest{Key: fmt.Sprintf("%d/%d/%x", source.pipeline.ID, last, sha256.Sum256(fmt.Append(nil, failed)))}
+	r := &RestartRequest{Key: fmt.Sprintf("%d/%d/%x", source.pipeline.ID, source.lastID(), sha256.Sum256(fmt.Append(nil, failed)))}
 	if len(failed) == 0 && !source.canRestart(left) {
 		r.Made = newest
 	}

@@ -202,8 +202,49 @@ type WorkflowView struct {
 	Stopping      bool      `json:"stopping,omitempty"`
 	StoppingSince time.Time `json:"stopping_since,omitzero"`
 	// SupersededBy is the number of the pipeline that restarted it, if one did.
-	SupersededBy int64      `json:"superseded_by,omitempty"`
-	Steps        []StepView `json:"steps"`
+	SupersededBy int64 `json:"superseded_by,omitempty"`
+	// Restart tells how one that did not pass runs again, nil of the others and of one
+	// asked to run from the start.
+	Restart *RestartView `json:"restart,omitempty"`
+	Steps   []StepView   `json:"steps"`
+}
+
+// RestartView is how a workflow that did not pass runs again: Text tells it in a line.
+type RestartView struct {
+	Text string `json:"text"`
+	// FromStep, WholeReason, Whole and WholeOf are as in RestartPlanWorkflow.
+	FromStep    string   `json:"from_step,omitempty"`
+	WholeReason string   `json:"whole_reason,omitempty"`
+	Whole       string   `json:"whole,omitempty"`
+	WholeOf     []string `json:"whole_of,omitempty"`
+	// Again are the steps that passed and run again, Mind is what its plan could not
+	// settle.
+	Again []StepAgainView   `json:"again,omitempty"`
+	Mind  []RestartPlanNote `json:"mind,omitempty"`
+	// Credited are the steps it does not run, as they passed in a run before.
+	Credited []CreditedStepView `json:"credited,omitempty"`
+}
+
+// StepAgainView is a step that passed and runs again all the same: asked, or files_gone.
+type StepAgainView struct {
+	Step   string `json:"step"`
+	Reason string `json:"reason"`
+	Why    string `json:"why"`
+}
+
+// CreditedStepView is a step a restarted workflow does not run again, as it ran in the
+// pipeline with the number: its log and outputs are of the step there.
+type CreditedStepView struct {
+	StepID         int64  `json:"step_id"`
+	PipelineNumber int64  `json:"pipeline_number"`
+	Name           string `json:"name"`
+	// Kind is clone, service, step or finalizer.
+	Kind       string    `json:"kind"`
+	Status     string    `json:"status"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	// LogGone: its log is not kept any more.
+	LogGone bool `json:"log_gone,omitempty"`
 }
 
 // Waiting is why a workflow does not start.

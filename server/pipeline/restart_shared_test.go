@@ -128,9 +128,18 @@ func (p *sharedPipelines) create(t *testing.T, reused ...*model.ReusedWorkflow) 
 	})}
 	p.rerun = &model.Workflow{Name: "flaky", State: model.StatusRunning}
 	create(p.restarted, p.rerun)
-	won, err := s.WorkflowsSupersede(map[int64]int64{flaky.ID: 0}, p.restarted.Number)
-	require.NoError(t, err)
-	require.True(t, won)
+	restartedBy(t, s, p.restarted.Number, flaky)
+}
+
+// restartedBy has the workflows, restarted by none, restarted by the pipeline with the
+// number.
+func restartedBy(t *testing.T, s store.Store, number int64, workflows ...*model.Workflow) {
+	t.Helper()
+	by := make(map[int64]int64, len(workflows))
+	for _, w := range workflows {
+		by[w.ID] = number
+	}
+	require.NoError(t, s.WorkflowsSupersedeUndo(by, 0))
 }
 
 // end ends a workflow of the pipeline as its agent's report does.
@@ -251,9 +260,7 @@ func TestFindRestartSource(t *testing.T) {
 		require.NoError(t, p.store.CreatePipeline(pl))
 		run := &model.Workflow{Name: "flaky", State: state, PipelineID: pl.ID, PID: 1}
 		require.NoError(t, p.store.WorkflowsCreate([]*model.Workflow{run}))
-		won, err := p.store.WorkflowsSupersede(map[int64]int64{was.ID: 0}, pl.Number)
-		require.NoError(t, err)
-		require.True(t, won)
+		restartedBy(t, p.store, pl.Number, was)
 		return pl, run
 	}
 
@@ -361,8 +368,7 @@ func TestFindRestartSource(t *testing.T) {
 				of.Event, of.DeployTo, of.AdditionalVariables = first.Event, first.DeployTo, first.AdditionalVariables
 				require.NoError(t, p.store.UpdatePipeline(of))
 				if !restarted {
-					_, err := p.store.WorkflowsSupersede(map[int64]int64{flaky(p).ID: of.Number}, 0)
-					require.NoError(t, err)
+					require.NoError(t, p.store.WorkflowsSupersedeUndo(map[int64]int64{flaky(p).ID: 0}, of.Number))
 					require.NoError(t, p.store.DeletePipeline(of))
 				}
 				require.NoError(t, p.store.CreatePipeline(other))
@@ -420,12 +426,7 @@ func TestFindRestartSourceOfMany(t *testing.T) {
 			rows[i] = &model.Workflow{PipelineID: p.ID, PID: i + 1, Name: "w", Environ: map[string]string{"N": strconv.Itoa(i)}, State: model.StatusKilled}
 		}
 		require.NoError(t, s.WorkflowsCreate(rows))
-		was := make(map[int64]int64)
-		for _, w := range failed {
-			was[w.ID] = 0
-		}
-		_, err := s.WorkflowsSupersede(was, p.Number)
-		require.NoError(t, err)
+		restartedBy(t, s, p.Number, failed...)
 		first, last, failed = cmp.Or(first, p), p, rows
 	}
 	best := time.Hour

@@ -564,44 +564,6 @@ func TestPipelineReused(t *testing.T) {
 	assert.Equal(t, model.StatusSuccess, state())
 }
 
-// superseded_by is written by its own writer only, and takes a workflow out
-// of the statuses to send again.
-func TestWorkflowsSupersede(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.ForgeStatus))
-	defer closer()
-	createTestRepo(t, store)
-	p := &model.Pipeline{RepoID: 1, Number: 1, Status: model.StatusRunning}
-	require.NoError(t, store.CreatePipeline(p))
-	workflows := []*model.Workflow{
-		{PipelineID: p.ID, PID: 1, Name: "a", State: model.StatusFailure}, {PipelineID: p.ID, PID: 2, Name: "b", State: model.StatusRunning},
-	}
-	require.NoError(t, store.WorkflowsCreate(workflows))
-	a, b := workflows[0], workflows[1]
-	supersede := func(was map[int64]int64, by int64, want bool) error {
-		won, err := store.WorkflowsSupersede(was, by)
-		assert.Equal(t, want, won)
-		return err
-	}
-
-	require.NoError(t, supersede(map[int64]int64{a.ID: 0}, 7, true))
-	require.NoError(t, supersede(nil, 9, true))
-	require.NoError(t, supersede(map[int64]int64{b.ID: 0, a.ID: 0}, 8, false), "a was restarted since: neither is written")
-	a.Error = "written by a copy read before"
-	require.NoError(t, store.WorkflowUpdate(a))
-	byID, err := store.WorkflowsByID(a.ID, b.ID, 999)
-	require.NoError(t, err)
-	require.Len(t, byID, 2)
-	assert.Equal(t, int64(7), byID[a.ID].SupersededBy)
-	assert.Equal(t, a.Error, byID[a.ID].Error)
-	assert.Zero(t, byID[b.ID].SupersededBy)
-	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
-
-	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 5}, 6), "not its own")
-	assert.Equal(t, []int64{b.ID}, candidateIDs(t, store, 0, 0, 10))
-	require.NoError(t, store.WorkflowsSupersedeUndo(map[int64]int64{a.ID: 0}, 7))
-	assert.Equal(t, []int64{b.ID, a.ID}, candidateIDs(t, store, 0, 0, 10))
-}
-
 // Only the restarts of failed workflows newer than the pipeline that may still
 // wait for a workflow are read.
 func TestRestartsTakingOver(t *testing.T) {

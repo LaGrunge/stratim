@@ -246,11 +246,11 @@ func TestCronFollowsConfig(t *testing.T) {
 	assert.ErrorIs(t, err, pipeline.ErrFiltered)
 	assert.Equal(t, "0 7 * * *", crons()[0].Schedule)
 
-	// the next push takes the dropped pipeline's number, and applies
+	// the next push has a number of its own, not that of a dropped pipeline, and applies
 	env.Files.Set(withCronSchedule(t, "0 6 * * *"))
 	again, err := push("again")
 	require.NoError(t, err)
-	assert.Equal(t, bad.Number+1, again.Number, "the number of the dropped pipelines")
+	assert.Equal(t, bad.Number+3, again.Number, "two were dropped")
 	require.Len(t, crons(), 1)
 	assert.Equal(t, "0 6 * * *", crons()[0].Schedule)
 	assert.Less(t, first.Number, again.Number)

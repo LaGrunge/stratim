@@ -33,7 +33,7 @@ import (
 
 // TestRestartPlan: a matrix whose test failed in one variant. The plan tells over
 // the API and over MCP what of it has to run, and what to add to the config of a step
-// without inputs, and makes nothing. A restart still runs the variant from the start.
+// without inputs, and makes nothing. A restart does what it told.
 func TestRestartPlan(t *testing.T) {
 	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
 		{Name: ".woodpecker/pkg.yaml", Data: []byte(`
@@ -61,7 +61,8 @@ steps:
 		plan, err := env.OwnerClient(t).RestartPlan(original.ID, opt)
 		require.NoError(t, err)
 		require.Len(t, plan.Workflows, 1, "only the variant that failed")
-		assert.False(t, plan.BySteps)
+		assert.NotEmpty(t, plan.Key)
+		assert.Equal(t, opt.Run, plan.Run)
 		assert.Len(t, plan.Reused, 2)
 		var told []string
 		for _, s := range plan.Workflows[0].Steps {
@@ -96,9 +97,10 @@ steps:
 	assert.Contains(t, text, "pkg(CODE=1) · goes on from step test")
 	assert.Contains(t, text, "run 2: test (failed), report (not run)")
 	assert.Contains(t, text, "credited 2: build, smoke")
-	assert.Contains(t, text, fmt.Sprintf("next: ci_restart pipeline=%d runs them from the start", original.ID))
+	assert.Contains(t, text, fmt.Sprintf("next: ci_restart pipeline=%d plan_key=", original.ID))
 	text = s.tool("ci_restart", map[string]any{"pipeline": original.ID, "plan": true, "run": "build"})
 	assert.Contains(t, text, "lines added to the config count from the next push on")
+	assert.Contains(t, text, `run="build" plan_key=`)
 	count, err := env.Store.GetPipelineCount()
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, count, "a plan makes nothing")
@@ -107,11 +109,11 @@ steps:
 	setup.WaitForPipeline(t, env.Store, restarted.ID)
 	steps, err := env.Store.StepList(restarted.ID)
 	require.NoError(t, err)
-	assert.Len(t, steps, 4, "the restart runs every step of the variant")
+	assert.Len(t, steps, 2, "those the plan told to run")
 	workflows, err := env.Store.WorkflowGetTree(restarted)
 	require.NoError(t, err)
 	require.Len(t, workflows, 1)
-	assert.Empty(t, workflows[0].ReusedSteps)
+	assert.Len(t, workflows[0].ReusedSteps, 2)
 }
 
 // The config of a restart may tell pipelines apart by their numbers: the restart is
@@ -142,7 +144,7 @@ func TestRestartPlanOfNumbers(t *testing.T) {
 
 			original, err = env.Store.GetPipeline(original.ID)
 			require.NoError(t, err)
-			restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, make(map[string]string))
+			restarted, err := pipeline.RestartFailed(t.Context(), env.Store, original, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 			require.NoError(t, err)
 			require.EqualValues(t, 2, restarted.Number)
 			require.Len(t, restarted.Workflows, 1)

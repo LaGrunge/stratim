@@ -119,6 +119,7 @@ var allBeans = []any{
 	new(model.LogObject),
 	new(model.UnrunPush),
 	new(model.RequestKey),
+	new(model.PipelineNumber),
 }
 
 // TODO: make xormigrate context aware

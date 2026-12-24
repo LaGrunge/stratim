@@ -92,6 +92,8 @@ type Error struct {
 	PipelineID int64
 	// Settings are those there are now, of a change made for others.
 	Settings *SettingsView
+	// Plan is what a restart does now, of a Conflict with the plan it was given.
+	Plan *RestartPlan
 }
 
 func (e *Error) Error() string { return e.Msg }

@@ -349,7 +349,7 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state
 			log.Error().Err(err).Int64("step", step.ID).Msg("rpc.update: cannot queue the jobs of the step's end")
 		}
 	}
-	if step.Type == model.StepTypeClone && state.Exited && state.ExitCode == 0 && state.Error == "" && !state.Canceled {
+	if step.Type == model.StepTypeClone && state.Exited && state.ExitCode == 0 && (state.Error == "" || state.BuiltCommit != "") && !state.Canceled {
 		// before the end too: an ended clone has its commit, and a report
 		// tried again finds the step not ended
 		if err := s.storeBuiltCommit(workflow, step, state.BuiltCommit); err != nil {

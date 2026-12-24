@@ -1,5 +1,4 @@
 plan of a restart of the failed workflows of pipeline 48213, from its newest restart, pipeline 48250 #1250; nothing was restarted
-for now a restart runs these workflows from the start: this is what would run and what could be credited
 pkg(ARCH=amd64) · goes on from step login
   run 4: login (asked), mtr (failed), mtrlog (after mtr), alarm (after mtr, if one fails) · ~1h10m of ~1h37m
   credited 4: clone, build, unit, scan (failed, ignored)
@@ -13,4 +12,4 @@ mind rpm: step test has to run and names no inputs
       - build/packages
 taken over whole: 1 workflows
 warning: not run again yet: x
-next: ci_restart pipeline=48213 runs them from the start, with the config they ran with; lines added to the config count from the next push on
+next: ci_restart pipeline=48213 run="pkg(ARCH=amd64,OS=a)/login" plan_key=0123456789abcdef does this, or nothing if it changed, with the config they ran with; lines added to the config count from the next push on

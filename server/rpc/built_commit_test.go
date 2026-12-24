@@ -96,6 +96,8 @@ func TestUpdateStoresBuiltCommit(t *testing.T) {
 		"the clone starts":              {clone, model.StatusPending, &proto.StepState{BuiltCommit: sha}, nil},
 		"the clone erred":               {clone, running, &proto.StepState{Exited: true, Error: "lost"}, nil},
 		"the clone erred, ended before": {clone, model.StatusSuccess, &proto.StepState{Exited: true, Error: "lost"}, nil},
+		"the clone left another":        {clone, running, &proto.StepState{Exited: true, Error: "the code is another", BuiltCommit: sha}, &builtCommitWrite{sha, true}},
+		"the clone left none told":      {clone, running, &proto.StepState{Exited: true, Error: "the code is another", BuiltCommit: "unknown"}, &builtCommitWrite{model.BuiltCommitUnknown, true}},
 		"canceled":                      {clone, running, &proto.StepState{Exited: true, Canceled: true}, nil},
 		"canceled, ended before":        {clone, model.StatusSuccess, &proto.StepState{Exited: true, Canceled: true}, nil},
 		"the clone failed":              {clone, running, &proto.StepState{Exited: true, ExitCode: 1}, nil},

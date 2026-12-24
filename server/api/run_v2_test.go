@@ -38,6 +38,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
@@ -524,7 +525,7 @@ func TestRestartOfABrokenConfigOnce(t *testing.T) {
 		for range 3 {
 			c, _ := newContext(t, env)
 			agent := &mcpBackend{c: c, deps: MCPDeps{Views: env.views, Keys: env.keys}, access: v2Access(c)}
-			p, _, err := agent.Restart(t.Context(), first, false, "", time.Minute)
+			p, _, err := agent.Restart(t.Context(), first, mcp.RestartHow{}, time.Minute)
 			require.NoError(t, err)
 			assert.Equal(t, ended(t, env).ID, p.ID)
 			env.anotherServer()

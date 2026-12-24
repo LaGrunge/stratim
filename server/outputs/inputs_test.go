@@ -192,6 +192,11 @@ func TestInputsLacking(t *testing.T) {
 			env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
 			env.at = env.at.Add(24*time.Hour + time.Second)
 		}, "UTC: restart the whole pipeline to make them again"},
+		"expired of the same workflow": {func(env *inputsEnv) {
+			env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+			env.at = env.at.Add(24*time.Hour + time.Second)
+			env.to.Workflow, env.declared[0].Workflow, env.declared[0].Environ = env.from.Workflow, "", nil
+		}, "UTC: restart the failed workflows with run=build to make them again"},
 		"no output":   {func(env *inputsEnv) { env.has(env.input("other")) }, "the server was not told of it"},
 		"no step":     {func(env *inputsEnv) { env.declared[0].Step = "make" }, "the workflow ran without the step"},
 		"no workflow": {func(env *inputsEnv) { env.declared[0].Environ = nil }, "the workflow did not run in this pipeline"},

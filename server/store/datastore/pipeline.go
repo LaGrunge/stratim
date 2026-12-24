@@ -365,8 +365,9 @@ func (s storage) idsOfLast(repoID int64, pulls, others []model.WebhookEvent, q *
 
 // lastNumber is the number of the newest pipeline of the repo, or of the
 // newest before the id, which may be of another repo or deleted; 0 if none.
-// The numbers of a repo are in the order of the ids, with none of the other
-// repos between them.
+// The numbers of a repo are in the order of the ids, but for a restart of failed
+// workflows: it has its number before it is planned, and its id once it is stored. The
+// pipelines made meanwhile are before it by their ids, and have higher numbers.
 func (s storage) lastNumber(repoID, before int64) (number int64, err error) {
 	numbers := func() *xorm.Session {
 		return s.engine.Table(new(model.Pipeline)).Where(builder.Eq{"repo_id": repoID})
@@ -375,8 +376,23 @@ func (s storage) lastNumber(repoID, before int64) (number int64, err error) {
 		_, err = numbers().Select("MAX(number)").Get(&number)
 		return number, err
 	}
-	if ok, err := numbers().And(builder.Eq{"id": before}).Select("number - 1").Get(&number); err != nil || ok {
-		return number, err
+	at := new(model.Pipeline)
+	found, err := numbers().And(builder.Eq{"id": before}).Cols("number", "partial_restart").Get(at)
+	if err != nil {
+		return 0, err
+	}
+	if found && at.PartialRestart {
+		// the next that is in order: the few made while the restart was planned are read
+		next := new(model.Pipeline)
+		found, err = numbers().And(builder.Gt{"number": at.Number}, builder.Gt{anyID: before}, builder.Eq{"partial_restart": false}).
+			Cols("number").Asc("number").Limit(1).Get(next)
+		if err != nil {
+			return 0, err
+		}
+		at = next
+	}
+	if found {
+		return at.Number - 1, nil
 	}
 	// by the index of the numbers alone, down to the id
 	_, err = numbers().And(builder.Lt{anyID: before}).Select("number").Desc("number").Limit(1).Get(&number)
@@ -609,8 +625,9 @@ func (s storage) GetPipelineList(repo *model.Repo, p *model.ListOptionsWithAll, 
 func (s storage) GetRepoLatestPipelines(repoIDs []int64) ([]*model.Pipeline, error) {
 	pipelines := make([]*model.Pipeline, 0, len(repoIDs))
 
-	// The latest pipeline of a repo is the one holding the highest number,
-	// which is assigned per repo in the order pipelines are created.
+	// The latest pipeline of a repo is the one holding the highest number. A restart of
+	// failed workflows has its number before pushes made while it is planned: these, of
+	// newer code, are later.
 	type repoLatest struct {
 		RepoID int64 `xorm:"repo_id"`
 		Number int64 `xorm:"number"`
@@ -703,43 +720,16 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
-		if err := sess.Begin(); err != nil {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return wrapUpdate(0, err)
 		}
 
-		repoExist, err := sess.Where("id = ?", pipeline.RepoID).Exist(&model.Repo{})
-		if err != nil {
-			return wrapUpdate(0, err)
+		var err error
+		if pipeline.Number, err = s.nextNumber(sess, pipeline.RepoID); err != nil {
+			return lockErr(err)
 		}
-
-		if !repoExist {
-			return ErrorRepoNotExist{RepoID: pipeline.RepoID}
-		}
-
-		if pipeline.PullRequest == "" {
-			pipeline.PullRequest = model.PullRequestOf(pipeline.Event, pipeline.Ref)
-		}
-		if pipeline.SourceBranch == "" {
-			pipeline.SourceBranch = model.SourceBranchOf(pipeline.Event, pipeline.Refspec)
-		}
-
-		// calc pipeline number
-		var number int64
-		if _, err := sess.Select("MAX(number)").
-			Table(new(model.Pipeline)).
-			Where("repo_id = ?", pipeline.RepoID).
-			Get(&number); err != nil {
-			return wrapUpdate(0, err)
-		}
-		pipeline.Number = number + 1
-
 		pipeline.Created = time.Now().UTC().Unix()
-		pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
-		// only Insert set auto created ID back to object
-		if err := wrapInsert(sess.Insert(pipeline)); err != nil {
-			return err
-		}
-		if err := insertRequestKey(sess, pipeline); err != nil {
+		if err := insertPipeline(sess, pipeline); err != nil {
 			return err
 		}
 
@@ -753,6 +743,75 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 
 		return wrapUpdate(0, sess.Commit())
 	})
+}
+
+// NextPipelineNumber gives a number no other pipeline of the repo gets.
+func (s storage) NextPipelineNumber(repoID int64) (number int64, err error) {
+	err = retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		var err error
+		if number, err = s.nextNumber(sess, repoID); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+	return number, err
+}
+
+// nextNumber gives the number of the next pipeline of the repo, if that is there. Others
+// wait for theirs until the transaction ends, and so does the end of the repo, whose row
+// goes before that of its numbers. MariaDB is to read what was committed last: by a
+// snapshot, the number another took since is an error.
+func (s storage) nextNumber(sess *xorm.Session, repoID int64) (int64, error) {
+	var number int64 // before the first was counted
+	if _, err := sess.Select("MAX(number)").Table(new(model.Pipeline)).Where("repo_id = ?", repoID).Get(&number); err != nil {
+		return 0, err
+	}
+	taken := " ON CONFLICT (repo_id) DO UPDATE SET last_number = pipeline_numbers.last_number + 1"
+	if s.engine.Dialect().URI().DBType == schemas.MYSQL {
+		taken = " ON DUPLICATE KEY UPDATE last_number = last_number + 1"
+	}
+	if err := exec(sess, "INSERT INTO pipeline_numbers (repo_id, last_number) VALUES (?, ?)"+taken, repoID, number+1); err != nil {
+		return 0, err
+	}
+	if err := repoIsThere(sess, repoID); err != nil {
+		return 0, err
+	}
+	_, err := sess.Table(new(model.PipelineNumber)).Cols("last_number").Where("repo_id = ?", repoID).Get(&number)
+	return number, err
+}
+
+func repoIsThere(sess *xorm.Session, repoID int64) error {
+	exists, err := sess.Where("id = ?", repoID).Exist(new(model.Repo))
+	if err != nil {
+		return lockErr(err)
+	}
+	if !exists {
+		return ErrorRepoNotExist{RepoID: repoID}
+	}
+	return nil
+}
+
+// insertPipeline stores the pipeline with the number it has, and the request that makes
+// it.
+func insertPipeline(sess *xorm.Session, pipeline *model.Pipeline) error {
+	if pipeline.PullRequest == "" {
+		pipeline.PullRequest = model.PullRequestOf(pipeline.Event, pipeline.Ref)
+	}
+	if pipeline.SourceBranch == "" {
+		pipeline.SourceBranch = model.SourceBranchOf(pipeline.Event, pipeline.Refspec)
+	}
+	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
+	// only Insert set auto created ID back to object
+	pipeline.Updated = time.Now().Unix()
+	if err := wrapInsert(sess.NoAutoTime().Insert(pipeline)); err != nil { // created as it says
+		return err
+	}
+	return insertRequestKey(sess, pipeline)
 }
 
 func (s storage) UpdatePipeline(pipeline *model.Pipeline) error {

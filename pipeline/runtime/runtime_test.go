@@ -17,6 +17,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -502,6 +503,47 @@ func TestWorkflowPluginStep(t *testing.T) {
 			"PULLREQUEST_DRONE_PULL_REQUEST": "0",
 			"STRATIM_PIPELINE_STATUS":        "success",
 		}, lastPluginTrace.CurrStep.Environment)
+	}
+}
+
+// The clone of a restart has to leave the commit the steps it does not run passed on:
+// with another nothing runs on it.
+func TestWorkflowWantsCommit(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		got, failure string
+		want         bool
+	}{
+		{"one", "", true},
+		{"one", "ignore", true},
+		{"other", "", false},
+		{"other", "ignore", false},
+		{"unknown", "", false},
+		{"", "", false},
+		{"", "ignore", false},
+	} {
+		got, want := tt.got, tt.want
+		tracer := newTestTracer(t)
+		clone := cmdStep("clone")
+		clone.Type, clone.WantCommit, clone.Failure = backend_types.StepTypeClone, "one", tt.failure
+		clone.Environment[dummy.EnvKeyStepBuiltCommit] = got
+		r := New(
+			&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{clone}}, {Steps: []*backend_types.Step{cmdStep("test")}}}},
+			dummy.New(), WithTracer(tracer), WithLogger(newTestLogger(t)),
+		)
+		require.NoError(t, r.Run(t.Context()), "no error of the runtime")
+		states := getTracerStates(tracer)
+		test := findLastTraceByName(states, "test")
+		require.NotNil(t, test)
+		if want {
+			require.NoError(t, r.Err())
+			assert.False(t, test.CurrStepState.Skipped)
+			continue
+		}
+		var other *pipeline_errors.CommitError
+		require.ErrorAs(t, r.Err(), &other, got)
+		assert.True(t, test.CurrStepState.Skipped)
+		assert.Equal(t, cmp.Or(got, "unknown"), findLastTraceByName(states, "clone").CurrStepState.BuiltCommit, "told, for the next plan")
 	}
 }
 

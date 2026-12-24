@@ -156,6 +156,16 @@ func runsOn(c *types.Container) (success, failure bool) {
 	return success, failure
 }
 
+// takesOf tells whether the step takes files of one that runs.
+func takesOf(c *types.Container, steps []*types.Container, runs []bool) bool {
+	for i, s := range steps {
+		if runs[i] && slices.ContainsFunc(c.Inputs, func(in *types.Input) bool { return in.Workflow == "" && in.Step == s.Name }) {
+			return true
+		}
+	}
+	return false
+}
+
 // missedSteps are the steps that run in some restart while another is credited: they miss what they need if they name no
 // inputs. It is enough to look at each step failing alone, as the more fail, the less
 // is credited. See continuation.Plan, which decides what runs.
@@ -166,19 +176,31 @@ func missedSteps(steps []*types.Container, before [][]int) []bool {
 		if c.Detached {
 			continue
 		}
-		runs := make([]bool, len(steps))
+		// pulls are those whose steps after them run too, not only those that take their
+		// files; a finalizer that fails has no step run again
+		runs, pulls := make([]bool, len(steps)), make([]bool, len(steps))
 		for i, c := range steps {
-			// a finalizer that fails has no step run again
-			after := i == failed || !steps[failed].OnFinish && slices.Contains(before[i], failed)
-			runs[i] = c.OnFinish || !c.Detached && (after || c.OnRestart == types.OnRestartRun && finalizers)
+			pulls[i] = i == failed && !c.OnFinish
+			runs[i] = c.OnFinish || pulls[i] || !c.Detached && c.OnRestart == types.OnRestartRun && finalizers
 		}
-		// what comes before a step comes before those after it: one look is enough
-		for i := range steps {
-			if steps[i].OnFinish || !runs[i] && !steps[i].Detached { // which always starts
-				continue
-			}
-			for _, j := range before[i] {
-				runs[j] = runs[j] || steps[j].OnRestart == types.OnRestartRun
+		for more := true; more; {
+			more = false
+			for i, c := range steps {
+				if c.OnFinish {
+					continue
+				}
+				after := slices.ContainsFunc(before[i], func(j int) bool { return pulls[j] }) || takesOf(c, steps, runs)
+				if !c.Detached && !pulls[i] && after {
+					runs[i], pulls[i], more = true, true, true
+				}
+				if !runs[i] && !c.Detached { // which always starts
+					continue
+				}
+				for _, j := range before[i] {
+					if !runs[j] && steps[j].OnRestart == types.OnRestartRun {
+						runs[j], more = true, true
+					}
+				}
 			}
 		}
 		credits := false

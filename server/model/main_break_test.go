@@ -191,6 +191,9 @@ func TestInOrder(t *testing.T) {
 	assert.Equal(t, 4, sure, "4 and 3, not among them, are newer than the restart of 2")
 	_, sure = order(map[int64]int64{90: 2, 80: 2}, run(9, 2), run(8, 2))
 	assert.Zero(t, sure)
+	// 5 restarts an older one, and was stored after 7, which is not among them
+	_, sure = order(map[int64]int64{80: 6, 75: 1}, run(8, 6), &Pipeline{ID: 75, Number: 5, Parent: 1})
+	assert.Zero(t, sure, "7 is newer than the restart of 6")
 }
 
 func TestNewSuspect(t *testing.T) {

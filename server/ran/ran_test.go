@@ -18,6 +18,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,8 @@ type steps struct {
 	reads int
 	gets  int
 	err   error
+	// expires is when the files do.
+	expires int64
 }
 
 func (s *steps) StepGet(id int64) (*model.Step, error) {
@@ -97,7 +100,21 @@ func (s *steps) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
 	if id != 40 {
 		return nil, s.err
 	}
-	return []*model.StepOutput{{Name: "packages", Attempt: 2, State: model.OutputKept}, {Name: "old", Attempt: 1, State: model.OutputKept}}, s.err
+	return []*model.StepOutput{{Name: "packages", Attempt: 2, State: model.OutputKept, Expires: s.expires}, {Name: "old", Attempt: 1, State: model.OutputKept}}, s.err
+}
+
+// What expired is not kept, though it is not deleted yet.
+func TestKept(t *testing.T) {
+	w := &model.Workflow{ID: 7, ReusedSteps: []*model.ReusedStep{{Kind: "step", Name: "pack", StepID: 40, PipelineNumber: 3, State: model.StatusSuccess}}}
+	store := new(steps)
+	kept, err := New(store).Kept(w, 5, "pack", "packages")
+	require.NoError(t, err)
+	assert.Nil(t, kept)
+	store.expires = time.Now().Add(time.Hour).Unix()
+	kept, err = New(store).Kept(w, 5, "pack", "packages")
+	require.NoError(t, err)
+	require.NotNil(t, kept)
+	assert.Equal(t, "packages", kept.Name)
 }
 
 // Of the attempt that ran the files are told, wherever that was.

@@ -37,88 +37,26 @@ import (
 // that is stored and cannot start, as its config has a mistake, is given ended, with
 // what is wrong: it is made all the same.
 func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
-	return restart(ctx, store, lastPipeline, user, repo, envs, false)
-}
-
-// RestartFailed creates a new pipeline out of the old one that only runs the
-// workflows which failed, plus every workflow depending on them. The workflows
-// that are not rerun are left out of the new pipeline, and dependencies on
-// them count as finished with the state they had in the old pipeline.
-//
-// The old pipeline may still run: its workflows not ended run on there, are
-// taken over, and the new pipeline ends once they ended too (WorkflowEnd).
-//
-// If its failed workflows were restarted before, the new pipeline is made out
-// of that restart (findRestartSource): it runs what failed since, and takes over
-// what was restarted, never run twice.
-//
-// Of a pipeline that nobody approved nothing ran: all of it is restarted.
-func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
-	return restart(ctx, store, lastPipeline, user, repo, envs, true)
-}
-
-func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string, failedOnly bool) (*model.Pipeline, error) {
 	forge, err := restartForge(repo, lastPipeline)
 	if err != nil {
 		return nil, err
 	}
-
-	if NeverApproved(lastPipeline) {
-		failedOnly = false // nothing of it ran
-	}
 	order := &restartOrder{forge: forge, store: store, user: user, repo: repo, asked: lastPipeline, envs: envs}
-	if failedOnly {
-		source, release, err := claimRestartSource(store, repo, lastPipeline)
-		if err != nil {
-			if !errors.Is(err, &ErrConflict{}) {
-				log.Error().Err(err).Msgf("cannot restart the failed workflows of %s#%d", repo.FullName, lastPipeline.Number)
-			}
-			return nil, err
-		}
-		defer release()
-		order.source = source
-	}
 	newPipeline, err := order.prepare(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if failedOnly {
-		if err := order.try(ctx, newPipeline); err != nil {
-			return nil, err
-		}
-		newPipeline.Checkout = order.tried.draft.Checkout // resolved once
-	}
-	lastPipeline = order.from()
-	pipelineFiles := order.files
-
-	err = store.CreatePipeline(newPipeline)
-	if err != nil {
+	if err := store.CreatePipeline(newPipeline); err != nil {
 		msg := fmt.Sprintf("failure to save pipeline for %s", repo.FullName)
 		log.Error().Err(err).Msg(msg)
 		return nil, errors.New(msg)
 	}
-
 	defer hold(newPipeline.ID)()
-	if failedOnly && restarting.start(newPipeline.ID) {
-		// its workflows are not all written yet: no restart is made out of it
-		defer restarting.done(newPipeline.ID)
-	}
-
-	// fail ends the new pipeline with the cause as its error, and gives it: it is
-	// made, and a restart that failed would be asked for again. msg, if any, is logged.
-	fail := func(cause error, msg string) (*model.Pipeline, error) {
-		if fErr := failUnstartedPipeline(ctx, store, newPipeline, repo, cause); fErr != nil {
-			return nil, fmt.Errorf("cannot end pipeline %s#%d: %w", repo.FullName, newPipeline.Number, fErr)
-		}
-		if msg != "" {
-			log.Error().Err(cause).Msg(msg)
-		}
-		return newPipeline, nil
-	}
+	made := &madeRestart{restartOrder: order, pipeline: newPipeline}
 
 	// Guard on the newly fetched config: a pipeline that errored before
 	// persisting any config has no old rows but can still fetch a valid definition.
-	if len(pipelineFiles) == 0 {
+	if len(order.files) == 0 {
 		newPipeline, uErr := UpdateToStatusError(ctx, store, *newPipeline, errors.New("pipeline definition not found"))
 		if uErr != nil {
 			log.Debug().Err(uErr).Msg("failure to update pipeline status")
@@ -127,70 +65,238 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		}
 		return newPipeline, nil
 	}
-	// Persist and link the new config, as Create does.
-	configs := make([]*model.Config, 0, len(pipelineFiles))
-	for _, pipelineFile := range pipelineFiles {
-		config, cErr := findOrPersistPipelineConfig(store, newPipeline, pipelineFile)
-		if cErr != nil {
-			return fail(cErr, fmt.Sprintf("failure to find or persist pipeline config for %s", repo.FullName))
+	configs, err := order.keepConfigs()
+	if err == nil {
+		err = linkPipelineConfigs(store, configs, newPipeline.ID)
+	}
+	if err != nil {
+		return made.fail(ctx, err, "failure to persist pipeline config for "+repo.FullName)
+	}
+	newPipeline, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, order.is, order.files, envs)
+	made.pipeline = newPipeline
+	if handleParseErrors(newPipeline, parseErr) {
+		return made.fail(ctx, parseErr, "failure to parse pipeline config for "+repo.FullName)
+	}
+	if err != nil {
+		return made.fail(ctx, err, "failure to createPipelineItems for "+repo.FullName)
+	}
+	return made.start(ctx, items, nil)
+}
+
+const errRunFromStart = "from the start every step runs: no steps to run go with it"
+
+// FailedRestart is how the failed workflows of a pipeline are restarted. By default
+// each goes on from the steps that did not pass.
+type FailedRestart struct {
+	// Envs are variables given with the request.
+	Envs map[string]string
+	// Run are steps to run though they passed.
+	Run StepWishes
+	// FromStart has the workflows run from the start, whatever passed.
+	FromStart bool
+	// PlanKey is the RestartPlan.Key of the plan to do: an *ErrPlanChanged if that is
+	// not what a restart does now. "" does whatever it is.
+	PlanKey string
+	// Turn is waited for before each build of the config, nil for at once.
+	Turn Turn
+}
+
+// RestartFailed creates a new pipeline out of the old one that only runs the
+// workflows which failed, plus every workflow depending on them. The workflows
+// that are not rerun are left out of the new pipeline, and dependencies on
+// them count as finished with the state they had in the old pipeline.
+//
+// Of a workflow that failed only the steps run that have to, see continuation.Plan:
+// the others are credited, the logs and files they left are those of the run that
+// made them, and what the steps that run need of these is kept until they had time
+// to start.
+//
+// The old pipeline may still run: its workflows not ended run on there, are
+// taken over, and the new pipeline ends once they ended too (WorkflowEnd).
+//
+// If its failed workflows were restarted before, the new pipeline is made out
+// of that restart (findRestartSource): it runs what failed since, and takes over
+// what was restarted, never run twice.
+//
+// Of a pipeline that nobody approved nothing ran: all of it is restarted, and waits for
+// the approval.
+//
+// One that cannot run is refused, and no pipeline is made.
+func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, how FailedRestart) (*model.Pipeline, error) {
+	if how.FromStart && len(how.Run) > 0 {
+		return nil, &ErrBadRequest{Msg: errRunFromStart}
+	}
+	if NeverApproved(lastPipeline) {
+		if how.PlanKey != "" {
+			return nil, errNeverApproved(lastPipeline)
+		}
+		return Restart(ctx, store, lastPipeline, user, repo, how.Envs)
+	}
+	forge, err := restartForge(repo, lastPipeline)
+	if err != nil {
+		return nil, err
+	}
+	source, release, err := claimRestartSource(store, repo, lastPipeline)
+	if err != nil {
+		if !errors.Is(err, &ErrConflict{}) {
+			log.Error().Err(err).Msgf("cannot restart the failed workflows of %s#%d", repo.FullName, lastPipeline.Number)
+		}
+		return nil, err
+	}
+	defer release()
+	order := &restartOrder{
+		forge: forge, store: store, user: user, repo: repo, asked: lastPipeline, envs: how.Envs,
+		source: source, fromStart: how.FromStart, wishes: how.Run, key: how.PlanKey, turn: how.Turn,
+	}
+	prepared, err := order.prepare(ctx)
+	if err != nil {
+		return nil, err
+	}
+	made, err := order.make(ctx, prepared)
+	if err != nil {
+		return nil, err
+	}
+	defer hold(made.pipeline.ID)()
+	if restarting.start(made.pipeline.ID) {
+		// it is not queued yet: no restart is made out of it
+		defer restarting.done(made.pipeline.ID)
+	}
+	if canceled, err := made.replaced(ctx); err != nil || canceled != nil {
+		return canceled, err
+	}
+	planned := order.tried.items
+	return made.start(ctx, planned.items, planned.depStatus)
+}
+
+const (
+	// How often a restart is planned if meanwhile files it needs were deleted.
+	restartTries = 3
+	// How long the files a restart needs are kept at least: it may wait for an agent.
+	restartKeeps = 24 * time.Hour
+)
+
+// make plans the restart and stores its pipeline, with its workflows and what it takes
+// of the others, at once: so it is what was planned, else it plans again, and one that
+// a stop of the server keeps from the queue can be restarted itself.
+func (o *restartOrder) make(ctx context.Context, prepared *model.Pipeline) (*madeRestart, error) {
+	var err error
+	// before it is planned, as its config may tell a pipeline by it: other pipelines
+	// made meanwhile get others, and if it is refused none has this one
+	if prepared.Number, err = o.store.NextPipelineNumber(o.repo.ID); err != nil {
+		log.Error().Err(err).Msgf("cannot number a restart of %s", o.repo.FullName)
+		return nil, fmt.Errorf("failure to save pipeline for %s", o.repo.FullName)
+	}
+	for range restartTries {
+		if err := o.try(ctx, prepared); err != nil {
+			return nil, err
+		}
+		pipeline, items := o.tried.draft, o.tried.items
+		keeps := restartKeeps
+		for _, item := range items.items {
+			keeps = max(keeps, time.Duration(workflowTimeout(item.Timeout, model.TimeoutMinutes.In(o.is)))*time.Minute)
+		}
+		configs, err := o.keepConfigs()
+		if err != nil {
+			msg := "failure to persist pipeline config for " + o.repo.FullName
+			log.Error().Err(err).Msg(msg)
+			return nil, errors.New(msg)
+		}
+		pipeline.Workflows = items.rows(pipeline, o.repo)
+		claim := &model.RestartClaim{
+			Configs: configs,
+			// from now on their statuses are the new pipeline's to tell
+			Superseded: rerunRows(o.source.workflows, o.source.laterRuns, items.items),
+			Outputs:    items.needs, KeepUntil: time.Now().Add(keeps).Unix(),
+		}
+		err = o.store.CreateRestart(pipeline, claim)
+		switch {
+		case err == nil:
+			setPipelineItemWorkflowIDs(items.items, pipeline.Workflows)
+			return &madeRestart{restartOrder: o, pipeline: pipeline, superseded: claim.Superseded}, nil
+		case errors.Is(err, types.ErrRestarted):
+			return nil, &ErrConflict{Msg: "the failed workflows were restarted in another pipeline at the same time"}
+		case errors.Is(err, types.ErrRequestMade):
+			return nil, err // who has the key finds what it made
+		case !errors.Is(err, types.ErrOutputGone):
+			msg := fmt.Sprintf("failure to save pipeline for %s", o.repo.FullName)
+			log.Error().Err(err).Msg(msg)
+			return nil, errors.New(msg)
+		}
+	}
+	return nil, &ErrConflict{Msg: "files this restart needs were deleted while it was planned: try again", RetryAfter: restartRetry}
+}
+
+// restartRetry is when to ask again for a restart others were faster than.
+const restartRetry = 2 * time.Second
+
+// madeRestart is a restart whose pipeline is stored.
+type madeRestart struct {
+	*restartOrder
+	pipeline *model.Pipeline
+	// superseded are the workflows it restarts, with what they had before.
+	superseded map[int64]int64
+}
+
+// fail ends the pipeline, which could not be set up, with the cause as its error, and
+// gives the workflows it restarts their statuses back. It gives the ended pipeline: it is
+// made, and a restart that failed would be asked for again.
+func (m *madeRestart) fail(ctx context.Context, cause error, msg string) (*model.Pipeline, error) {
+	log.Error().Err(cause).Msg(msg)
+	if len(m.superseded) > 0 {
+		if err := m.store.WorkflowsSupersedeUndo(m.superseded, m.pipeline.Number); err != nil {
+			log.Error().Err(err).Msgf("cannot give the workflows restarted in %s#%d their statuses back", m.repo.FullName, m.pipeline.Number)
+		}
+	}
+	if err := failUnstartedPipeline(ctx, m.store, m.pipeline, m.repo, cause); err != nil {
+		return nil, fmt.Errorf("cannot end pipeline %s#%d: %w", m.repo.FullName, m.pipeline.Number, err)
+	}
+	return m.pipeline, nil
+}
+
+// keepConfigs stores the config the restart runs with, as Create does.
+func (o *restartOrder) keepConfigs() ([]*model.Config, error) {
+	configs := make([]*model.Config, 0, len(o.files))
+	for _, file := range o.files {
+		config, err := findOrPersistPipelineConfig(o.store, o.asked, file)
+		if err != nil {
+			return nil, err
 		}
 		configs = append(configs, config)
 	}
-	if err := linkPipelineConfigs(store, configs, newPipeline.ID); err != nil {
-		return fail(err, fmt.Sprintf("failure to persist pipeline config for %s.", repo.FullName))
-	}
+	return configs, nil
+}
 
-	createItems := func() (*model.Pipeline, []*builder.Item, map[string]map[string]model.StatusValue, error, error) {
-		pl, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, order.is, pipelineFiles, envs)
-		return pl, items, nil, parseErr, err
-	}
-	if failedOnly {
-		createItems = func() (*model.Pipeline, []*builder.Item, map[string]map[string]model.StatusValue, error, error) {
-			return createPartialRestartItems(ctx, order, newPipeline)
-		}
-	}
-	newPipeline, pipelineItems, depStatus, parseErr, err := createItems()
-	if handleParseErrors(newPipeline, parseErr) {
-		return fail(parseErr, fmt.Sprintf("failure to parse pipeline config for %s", repo.FullName))
-	}
-	if cannot := (*errCannotRestart)(nil); errors.As(err, &cannot) {
-		return fail(cannot.cause, "")
+// replaced cancels the restart, and gives it, if a newer pipeline of its line started
+// while it was planned: that looked for what to cancel before this one was stored. It
+// gives nil if none did, or if that cannot be told.
+func (m *madeRestart) replaced(ctx context.Context) (*model.Pipeline, error) {
+	by, err := replacedBy(m.store, m.repo, m.is, m.pipeline)
+	end, ok := WorkflowEndFromContext(ctx)
+	if err == nil && by != nil && !ok {
+		err = errNoWorkflowEnd
 	}
 	if err != nil {
-		return fail(err, fmt.Sprintf("failure to createPipelineItems for %s", repo.FullName))
+		log.Error().Err(err).Int64("id", m.pipeline.ID).Msg("cannot tell whether a newer pipeline replaces a restart, or cancel it")
 	}
-
-	var superseded map[int64]int64
-	if failedOnly {
-		// from now on their statuses are the new pipeline's to tell
-		superseded = rerunRows(order.source.workflows, order.source.laterRuns, pipelineItems)
-		won, err := store.WorkflowsSupersede(superseded, newPipeline.Number)
-		if err != nil {
-			return fail(err, fmt.Sprintf("failure to mark the restarted workflows of %s#%d", repo.FullName, lastPipeline.Number))
-		}
-		if !won {
-			conflict := &ErrConflict{Msg: "the failed workflows were restarted in another pipeline at the same time"}
-			if _, err := fail(conflict, ""); err != nil {
-				return nil, err
-			}
-			return nil, conflict
-		}
+	if err != nil || by == nil {
+		return nil, nil //nolint:nilnil // it starts
 	}
-
-	publishPipeline(ctx, newPipeline, repo)
-	if newPipeline.Status == model.StatusBlocked {
-		return newPipeline, nil
+	if err := Cancel(ctx, m.forge, m.store, end, m.repo, m.user, m.pipeline, &model.CancelInfo{SupersededBy: by.Number}); err != nil {
+		return nil, err
 	}
+	return m.store.GetPipeline(m.pipeline.ID)
+}
 
-	startedPipeline, err := startWithDepStatus(ctx, forge, store, newPipeline, user, repo, order.is, pipelineItems, depStatus)
+func (m *madeRestart) start(ctx context.Context, items []*builder.Item, depStatus map[string]map[string]model.StatusValue) (*model.Pipeline, error) {
+	publishPipeline(ctx, m.pipeline, m.repo)
+	if m.pipeline.Status == model.StatusBlocked {
+		return m.pipeline, nil
+	}
+	started, err := startWithDepStatus(ctx, m.forge, m.store, m.pipeline, m.user, m.repo, m.is, items, depStatus)
 	if err != nil {
-		if sErr := store.WorkflowsSupersedeUndo(superseded, newPipeline.Number); sErr != nil {
-			log.Error().Err(sErr).Msgf("cannot give the workflows of %s#%d their statuses back", repo.FullName, lastPipeline.Number)
-		}
-		return fail(err, fmt.Sprintf("failure to start pipeline for %s", repo.FullName))
+		return m.fail(ctx, err, "failure to start pipeline for "+m.repo.FullName)
 	}
-
-	return startedPipeline, nil
+	return started, nil
 }
 
 // rerunRows are the workflows the items run again, and their later runs, by id

@@ -3605,7 +3605,7 @@ const docTemplate = `{
         },
         "/repos/{repo_id}/pipelines/{pipeline_number}/restart-failed": {
             "post": {
-                "description": "Creates a new pipeline that only runs the failed workflows and the workflows depending on them. The event and the deployment can't be changed (event, deploy_to and deploy_task are rejected); any other query parameter is passed to the pipeline as a variable, like for a restart.",
+                "description": "Creates a new pipeline that only runs the failed workflows, each from the steps that did not pass, and the workflows depending on them. The event and the deployment can't be changed (event, deploy_to and deploy_task are rejected); any other query parameter is passed to the pipeline as a variable, like for a restart.",
                 "produces": [
                     "application/json"
                 ],
@@ -6637,7 +6637,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
-                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nwith the pipeline, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline\nthat waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and\nwaits for the approval again; with a bot token that is refused: 403.",
+                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nwith the pipeline, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline\nthat waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and\nwaits for the approval again; with a bot token that is refused: 403. With failed_only a\nworkflow goes on from the steps that did not pass: those that passed are credited, if the steps to run name\ntheir inputs, else it runs from the start, as with from_start; the answer tells which, per workflow. With the\nkey of a restart plan it does what the plan told, or answers 409 with the plan of now.",
                 "produces": [
                     "application/json"
                 ],
@@ -6724,7 +6724,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart-plan": {
             "get": {
-                "description": "Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:\nwhich steps run and which are credited, as they passed, each with its reason. A step that runs starts with\nthe checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,\nand the plan tells what to add. For now a restart runs all of these workflows from the start (by_steps is\nfalse): the plan tells what would be credited. Needs push access to the repo, a bot token the restart scope.\nRefused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504\nare to be asked again: too many plans at once, the forge or a service did not answer, no time was left.",
+                "description": "Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:\nwhich steps run and which are credited, as they passed, each with its reason. A step that runs starts with\nthe checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,\nand the plan tells what to add. A restart given its key as plan_key does what it tells, or nothing. Needs\npush access to the repo, a bot token the restart scope.\nRefused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504\nare to be asked again: too many plans at once, the forge or a service did not answer, no time was left.",
                 "produces": [
                     "application/json"
                 ],
@@ -6756,6 +6756,12 @@ const docTemplate = `{
                         "collectionFormat": "multi",
                         "description": "steps to run though they passed, each by its ref, or for all it fits by its name or as workflow/step",
                         "name": "run",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "plans with the failed workflows run from the start; not with run",
+                        "name": "from_start",
                         "in": "query"
                     }
                 ],
@@ -9651,6 +9657,37 @@ const docTemplate = `{
                 }
             }
         },
+        "CreditedStepView": {
+            "type": "object",
+            "properties": {
+                "finished_at": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is clone, service, step or finalizer.",
+                    "type": "string"
+                },
+                "log_gone": {
+                    "description": "LogGone: its log is not kept any more, or its pipeline was deleted. The step is\nnot run again for that.",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pipeline_number": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "step_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "Cron": {
             "type": "object",
             "properties": {
@@ -10021,6 +10058,14 @@ const docTemplate = `{
                 "param": {
                     "description": "Param is the parameter of the request that is wrong, if one is.",
                     "type": "string"
+                },
+                "plan": {
+                    "description": "Plan is what a restart does now, of a conflict with the plan whose key it was\ngiven.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RestartPlan"
+                        }
+                    ]
                 },
                 "retry_after_s": {
                     "description": "RetryAfterS is how many seconds to wait before that, if known; the\nRetry-After header tells the same.",
@@ -13795,9 +13840,9 @@ const docTemplate = `{
         "RestartPlan": {
             "type": "object",
             "properties": {
-                "by_steps": {
-                    "description": "BySteps tells whether a restart does as the plan says. False: it runs each\nworkflow of the plan from the start, for now.",
-                    "type": "boolean"
+                "config_warnings": {
+                    "description": "ConfigWarnings are how many others the config has: the page of the pipeline lists\nthem.",
+                    "type": "integer"
                 },
                 "from_id": {
                     "description": "FromID and FromNumber are the pipeline it goes on from: the newest restart\nof the failed workflows, the pipeline itself if there is none.",
@@ -13805,6 +13850,14 @@ const docTemplate = `{
                 },
                 "from_number": {
                     "type": "integer"
+                },
+                "from_start": {
+                    "description": "FromStart tells that it was asked for with the workflows run from the start. A\nrestart is to be given it as well.",
+                    "type": "boolean"
+                },
+                "key": {
+                    "description": "Key names what the plan does: a restart given it as plan_key, and the same run,\ndoes that, or nothing if it would do something else by then.",
+                    "type": "string"
                 },
                 "next": {
                     "description": "Next tells what a restart does now, in words: with which config, too, as lines\nadded to it do not count for this pipeline.",
@@ -13819,8 +13872,15 @@ const docTemplate = `{
                         "$ref": "#/definitions/ReusedView"
                     }
                 },
+                "run": {
+                    "description": "Run are the steps asked to run though they passed.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "warnings": {
-                    "description": "Warnings are what the config or the plan warns of, in words.",
+                    "description": "Warnings are what the restart is to be warned of, in words, each once: those of\nthe config only about inputs, outputs and on_restart.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -13915,7 +13975,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "from_step": {
-                    "description": "FromStep is the first step that has to run; none if only those that run\nevery time do, as finalizers.",
+                    "description": "FromStep is the first step that has to run, but for those that passed and are\nasked for, which may be before it; none if only those that run every time do, as\nfinalizers.",
                     "type": "string"
                 },
                 "mind": {
@@ -13961,7 +14021,7 @@ const docTemplate = `{
                     }
                 },
                 "whole_reason": {
-                    "description": "WholeReason is why it runs from the start, absent if it does not have to:\nnew, run_gone, not_run, config_changed, variables_changed, steps_changed,\nafter, awaits_rerun, undeclared, clone_failed or unknown. More may come.\nWhole tells it in words, WholeOf are the names it has: of the workflow, of\nafter, the variables, of variables_changed, or the steps that name no\ninputs, of undeclared.",
+                    "description": "WholeReason is why it runs from the start, absent if it does not have to:\nnew, run_gone, not_run, config_changed, variables_changed, steps_changed,\nafter, awaits_rerun, undeclared, clone_failed, merges_target, checkout_unknown,\ncheckout_changed, asked or unknown. More may come.\nWhole tells it in words, WholeOf are the names it has: of the workflow, of\nafter, the variables, of variables_changed, or the steps that name no\ninputs, of undeclared.",
                     "type": "string"
                 },
                 "whole_s": {
@@ -13980,8 +14040,69 @@ const docTemplate = `{
                     "description": "FailedOnly restarts only the failed workflows and those depending on\nthem.",
                     "type": "boolean"
                 },
+                "from_start": {
+                    "description": "FromStart runs the failed workflows from the start, though steps of them passed.",
+                    "type": "boolean"
+                },
+                "plan_key": {
+                    "description": "PlanKey is the key of a restart plan: the restart does what that told, or\nnothing. The plan was made with the same run.",
+                    "type": "string"
+                },
                 "reason": {
                     "description": "Reason is recorded in the audit of a call made with a bot token.",
+                    "type": "string"
+                },
+                "run": {
+                    "description": "Run are steps to run though they passed, of a restart with failed_only: each by\nits ref in the restart plan, or for all it fits by its name or as workflow/step.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "RestartView": {
+            "type": "object",
+            "properties": {
+                "again": {
+                    "description": "Again are the steps that passed and run again.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepAgainView"
+                    }
+                },
+                "credited": {
+                    "description": "Credited are the steps it does not run, as they passed in a run before: their\nlogs and outputs are of the step there.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CreditedStepView"
+                    }
+                },
+                "from_step": {
+                    "description": "FromStep, WholeReason, Whole and WholeOf are as in RestartPlanWorkflow.",
+                    "type": "string"
+                },
+                "mind": {
+                    "description": "Mind is what its plan could not settle, as in RestartPlanWorkflow, without what to\nadd to the config.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RestartPlanNote"
+                    }
+                },
+                "text": {
+                    "description": "Text tells it in a line: \"goes on from mtr, smoke runs too, 12 steps credited of\n#4310\", or \"from the start: \" and why; then why a step that passed runs again for\nits files, and what a step will miss.",
+                    "type": "string"
+                },
+                "whole": {
+                    "type": "string"
+                },
+                "whole_of": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "whole_reason": {
                     "type": "string"
                 }
             }
@@ -15284,6 +15405,21 @@ const docTemplate = `{
                 }
             }
         },
+        "StepAgainView": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Reason is asked, by the request or its config, or files_gone: a step that runs, or\nanother workflow, needs its files. Why tells it in words.",
+                    "type": "string"
+                },
+                "step": {
+                    "type": "string"
+                },
+                "why": {
+                    "type": "string"
+                }
+            }
+        },
         "StepCause": {
             "type": "object",
             "properties": {
@@ -16103,6 +16239,14 @@ const docTemplate = `{
                     "description": "PID is the workflow's number in its pipeline, as the links of the\ncommit statuses carry it (?workflow=).",
                     "type": "integer"
                 },
+                "restart": {
+                    "description": "Restart tells how one that did not pass runs again, absent of the others.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RestartView"
+                        }
+                    ]
+                },
                 "started_at": {
                     "type": "string"
                 },
@@ -16813,7 +16957,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "superseded_by": {
-                    "description": "SupersededBy is the number of the pipeline that restarted this workflow,\n0 if none did: its status is that pipeline's to tell the forge from then\non. It has its own writer, WorkflowsSupersede.",
+                    "description": "SupersededBy is the number of the pipeline that restarted this workflow,\n0 if none did: its status is that pipeline's to tell the forge from then\non. It has its own writers, CreateRestart and WorkflowsSupersedeUndo.",
                     "type": "integer"
                 }
             }
