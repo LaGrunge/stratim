@@ -59,6 +59,9 @@ type Step struct {
 	// of an earlier stage skipped). Empty, OnSuccess and OnFailure decide,
 	// which the compiler sets too for agents from before RunOn.
 	RunOn []string `json:"run_on,omitempty"`
+	// N is the place of the step, from 0, among those of its kind and name in the
+	// config, with those its when leaves out. For the server alone.
+	N int `json:"-"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
 	// Inputs are outputs of other steps whose files it has before it starts.

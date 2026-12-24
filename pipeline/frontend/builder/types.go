@@ -20,6 +20,7 @@ import (
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 )
 
@@ -46,6 +47,14 @@ type SelectedStep struct {
 	Name string
 	// Outputs are the names of its outputs.
 	Outputs []string
+}
+
+// GoesOn is how a workflow goes on from an earlier run of it.
+type GoesOn struct {
+	// Volume is the one the earlier run left, "" to have one of its own.
+	Volume string
+	// Runs tells the steps that run; the others count as done.
+	Runs func(compiler.StepRef) bool
 }
 
 type Workflow struct {

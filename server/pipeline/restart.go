@@ -27,11 +27,9 @@ import (
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
-	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
 // Restart a pipeline by creating a new one out of the old and start it.
@@ -55,79 +53,29 @@ func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.P
 }
 
 func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string, failedOnly bool) (*model.Pipeline, error) {
-	forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
+	forge, err := restartForge(repo, lastPipeline)
 	if err != nil {
-		msg := fmt.Sprintf("failure to load forge for repo '%s'", repo.FullName)
-		log.Error().Err(err).Str("repo", repo.FullName).Msg(msg)
-		return nil, errors.New(msg)
+		return nil, err
 	}
 
-	if lastPipeline.Status == model.StatusBlocked {
-		return nil, &ErrBadRequest{Msg: "cannot restart a pipeline with status blocked"}
-	}
-
-	// a restart runs with the variables of the pipeline asked for, whatever
-	// pipeline it is made out of
-	variables := withRestartVariables(lastPipeline.AdditionalVariables, envs)
-	var oldWorkflows []ranWorkflow
-	var laterRuns map[string][]*model.Workflow
+	order := &restartOrder{forge: forge, store: store, user: user, repo: repo, asked: lastPipeline, envs: envs}
 	if failedOnly {
-		asked := lastPipeline
-		source, release, err := claimRestartSource(store, repo, asked)
+		source, release, err := claimRestartSource(store, repo, lastPipeline)
 		if err != nil {
 			if !errors.Is(err, &ErrConflict{}) {
-				log.Error().Err(err).Msgf("cannot restart the failed workflows of %s#%d", repo.FullName, asked.Number)
+				log.Error().Err(err).Msgf("cannot restart the failed workflows of %s#%d", repo.FullName, lastPipeline.Number)
 			}
 			return nil, err
 		}
 		defer release()
-		lastPipeline, oldWorkflows, laterRuns = source.pipeline, source.workflows, source.laterRuns
-		if !source.canRestart(source.counted()) {
-			if lastPipeline.ID != asked.ID {
-				return nil, &ErrConflict{Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
-					"cancel that one if it hangs, then restart them again", lastPipeline.ID, lastPipeline.Number)}
-			}
-			return nil, &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
-		}
-		if !lastPipeline.Status.IsDone() && lastPipeline.Event == model.EventDeploy {
-			// the forge shows the state of the deployment, one for all workflows
-			return nil, &ErrConflict{Msg: "a deployment can be restarted once it ended"}
-		}
+		order.source = source
 	}
-
-	// The forge fetcher reuses this as-is; a config extension may replace it.
-	oldConfigs, err := store.ConfigsForPipeline(lastPipeline.ID)
+	newPipeline, err := order.prepare(ctx)
 	if err != nil {
-		log.Error().Err(err).Msgf("failure to get pipeline config for %s", repo.FullName)
-		return nil, &ErrNotFound{Msg: fmt.Sprintf("failure to get pipeline config for %s. %s", repo.FullName, err)}
-	}
-
-	var pipelineFiles []*forge_types.FileMeta
-	for _, y := range oldConfigs {
-		pipelineFiles = append(pipelineFiles, &forge_types.FileMeta{Data: y.Data, Name: y.Name})
-	}
-
-	if err := LoadOpenPushes(store, lastPipeline); err != nil {
-		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot restart a pipeline")
 		return nil, err
 	}
-
-	// If the config service is active we should refetch the config in case something changed
-	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
-	pipelineFiles, err = configService.Fetch(ctx, forge, user, repo, lastPipeline, pipelineFiles, true)
-	if err != nil {
-		return nil, &ErrBadRequest{
-			Msg: fmt.Sprintf("On fetching external pipeline config: %s", err),
-		}
-	}
-
-	newPipeline := createNewOutOfOld(lastPipeline)
-	newPipeline.Parent = lastPipeline.Number
-	newPipeline.RerunCount++
-	newPipeline.PartialRestart = failedOnly
-	newPipeline.ReusedWorkflows = nil
-	newPipeline.Version = version.String()
-	newPipeline.AdditionalVariables = variables
+	lastPipeline = order.from()
+	pipelineFiles := order.files
 
 	err = store.CreatePipeline(newPipeline)
 	if err != nil {
@@ -184,7 +132,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 	if failedOnly {
 		createItems = func() (*model.Pipeline, []*builder.Item, map[string]map[string]model.StatusValue, error, error) {
-			return createPartialRestartItems(ctx, forge, store, newPipeline, user, repo, pipelineFiles, envs, oldWorkflows)
+			return createPartialRestartItems(ctx, order, newPipeline)
 		}
 	}
 	newPipeline, pipelineItems, depStatus, parseErr, err := createItems()
@@ -207,7 +155,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	var superseded map[int64]int64
 	if failedOnly {
 		// from now on their statuses are the new pipeline's to tell
-		superseded = rerunRows(oldWorkflows, laterRuns, pipelineItems)
+		superseded = rerunRows(order.source.workflows, order.source.laterRuns, pipelineItems)
 		won, err := store.WorkflowsSupersede(superseded, newPipeline.Number)
 		if err != nil {
 			return fail(err, fmt.Sprintf("failure to mark the restarted workflows of %s#%d", repo.FullName, lastPipeline.Number))
