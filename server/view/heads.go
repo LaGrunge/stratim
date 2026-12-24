@@ -19,6 +19,9 @@ package view
 
 import (
 	"cmp"
+	"context"
+	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -30,8 +33,8 @@ import (
 const (
 	// HeadRuns are the last runs a row tells of.
 	HeadRuns = 30
-	// MaxHeadFailedSteps are the failed steps of a red row told.
-	MaxHeadFailedSteps = 3
+	// MaxHeadFailedSteps are the failed steps of a red row told, at most.
+	MaxHeadFailedSteps = 20
 	// For a row headReads pipelines are read: the superseded ones are left
 	// out of its runs.
 	headReads = 50
@@ -65,17 +68,81 @@ type HeadView struct {
 	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is that of the newest run that ended green or red, or running
 	// while the newest run runs or waits (to start, or for an approval);
-	// none without one.
+	// none without one. A restart is as old as the run it restarts, only
+	// newer than that one.
 	State string `json:"state"`
 	// RedSince is the first red run of the red runs up to now, however far
 	// back; LastGreen the newest green run, told when the row is red.
 	RedSince  *PipelineRef `json:"red_since"`
 	LastGreen *PipelineRef `json:"last_green"`
-	// Runs are the last HeadRuns runs, the oldest first.
+	// Commit is that of the newest run, whatever its state.
+	Commit *HeadCommit `json:"commit"`
+	// Runs are the last HeadRuns runs, the oldest first, each restart after the
+	// run it restarts.
 	Runs []RunCell `json:"runs"`
-	// FailedSteps are those of the newest red run when the row is red.
-	FailedSteps []StepView `json:"failed_steps"`
+	// FailedSteps are those of the newest red run when the row is red, the first
+	// MaxHeadFailedSteps of the FailedStepsTotal.
+	FailedSteps      []StepView `json:"failed_steps"`
+	FailedStepsTotal int        `json:"failed_steps_total"`
+	// Break is how the row is broken, when it is red.
+	Break *HeadBreak `json:"break"`
 } //	@name	HeadView
+
+// HeadCommit is the commit of a run.
+type HeadCommit struct {
+	SHA string `json:"sha"`
+	// Author is a login of the forge; none of a run of a cron.
+	Author string `json:"author,omitempty"`
+	// Title is the first line of its message: text of who wrote it.
+	Title string `json:"title,omitempty"`
+	// URL is its page on the forge, when the forge tells it.
+	URL string `json:"url,omitempty"`
+} //	@name	HeadCommit
+
+// HeadBreak is how a default branch or a cron is broken.
+type HeadBreak struct {
+	// Owner is the login of who is to repair it, who pushed to the branch last;
+	// empty when only bots pushed.
+	Owner string `json:"owner"`
+	// Confirmed tells that a run before, since the last green one, failed the same
+	// step as the last run: one red run may be a flake.
+	Confirmed bool `json:"confirmed"`
+	// RedSince is the first run of those in a row that failed the same up to now:
+	// later than that of the row when it was red of another failure before.
+	RedSince *BreakRun `json:"red_since"`
+	// LastGreen is the last green run before, null when none is known.
+	LastGreen *BreakRun `json:"last_green"`
+	// Suspects are the pushes to the branch after LastGreen up to RedSince, the
+	// newest first, 20 of the SuspectsTotal at most.
+	Suspects      []BreakSuspect `json:"suspects"`
+	SuspectsTotal int64          `json:"suspects_total"`
+	// CompareURL is the page of what changed between the commits of LastGreen and
+	// RedSince, when they differ and the forge has one.
+	CompareURL string `json:"compare_url,omitempty"`
+} //	@name	HeadBreak
+
+// BreakRun is a run a break is told by.
+type BreakRun struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"number"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Commit     string `json:"commit"`
+	CommitURL  string `json:"commit_url,omitempty"`
+} //	@name	BreakRun
+
+// BreakSuspect is a push that may have broken a branch, by the pipeline it made.
+type BreakSuspect struct {
+	PipelineID int64  `json:"pipeline_id"`
+	Number     int64  `json:"number"`
+	Commit     string `json:"commit"`
+	CommitURL  string `json:"commit_url,omitempty"`
+	Author     string `json:"author,omitempty"`
+	// Title is the first line of its message: text of who wrote it.
+	Title string `json:"title,omitempty"`
+	// PullRequest is the number of the pull request the message names.
+	PullRequest int64  `json:"pull_request,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+} //	@name	BreakSuspect
 
 // PipelineRef is a pipeline by its id and number.
 type PipelineRef struct {
@@ -133,8 +200,24 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	}
 	a.primePerms(repos)
 	list := &HeadList{Items: []HeadView{}, EventID: eventID}
-	for _, repo := range repos {
-		rows, upTo, err := s.Board.headsOf(a.Store(), repo)
+	type result struct {
+		rows []headRow
+		upTo int64
+		err  error
+	}
+	read := make([]result, len(repos))
+	reads := make([]func(), 0, len(repos))
+	for i, repo := range repos {
+		read[i].err = errHeadsNotRead // unless it is read
+		reads = append(reads, func() {
+			defer recoverRead("the heads", repo.ID)
+			r := &read[i]
+			r.rows, r.upTo, r.err = s.Board.headsOf(a.Store(), repo)
+		})
+	}
+	runAll(context.Background(), reads)
+	for i, repo := range repos {
+		rows, upTo, err := read[i].rows, read[i].upTo, read[i].err
 		if err != nil {
 			return nil, err
 		}
@@ -144,8 +227,10 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 		}
 		// a cron's schedule is told to those who may push, as its settings are
 		mayPush, asked := false, false
+		links := s.links(repo)
 		for _, r := range rows {
 			v := r.view
+			v.link(repo, &links)
 			if r.cron != nil {
 				v.Missed = newHeadMissed(repo, r.cron, time.Now())
 				if !asked {
@@ -162,8 +247,63 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	return list, nil
 }
 
+// link tells the pages of the forge, which cost no call of it. The row is of the
+// board: what it points to is copied, not changed.
+func (v *HeadView) link(repo *model.Repo, l *repoLinks) {
+	if l.commitURL != nil && v.Commit != nil && v.Commit.SHA != "" {
+		c := *v.Commit
+		c.URL = l.commitURL(repo, c.SHA)
+		v.Commit = &c
+	}
+	if v.Break == nil {
+		return
+	}
+	b := *v.Break
+	v.Break = &b
+	if l.compareURL != nil && b.LastGreen != nil && b.LastGreen.Commit != b.RedSince.Commit {
+		b.CompareURL = l.compareURL(repo, b.LastGreen.Commit, b.RedSince.Commit)
+	}
+	if l.commitURL == nil {
+		return
+	}
+	linked := func(r *BreakRun) *BreakRun {
+		if r == nil {
+			return nil
+		}
+		c := *r
+		c.CommitURL = l.commitURL(repo, c.Commit)
+		return &c
+	}
+	b.RedSince, b.LastGreen = linked(b.RedSince), linked(b.LastGreen)
+	b.Suspects = slices.Clone(b.Suspects)
+	for i := range b.Suspects {
+		b.Suspects[i].CommitURL = l.commitURL(repo, b.Suspects[i].Commit)
+	}
+}
+
+func newHeadBreak(b *model.MainBreak) *HeadBreak {
+	run := func(r *model.BreakRun) *BreakRun {
+		if r == nil {
+			return nil
+		}
+		return &BreakRun{ID: r.ID, Number: r.Number, FinishedAt: TimeAt(r.FinishedAt), Commit: r.Commit}
+	}
+	v := &HeadBreak{
+		Owner: b.Owner, Confirmed: b.Confirmed, RedSince: run(b.Red), LastGreen: run(b.Green),
+		Suspects: make([]BreakSuspect, 0, len(b.Suspects)), SuspectsTotal: b.SuspectsTotal,
+	}
+	for _, s := range b.Suspects {
+		v.Suspects = append(v.Suspects, BreakSuspect{
+			PipelineID: s.PipelineID, Number: s.Number, Commit: s.Commit, Author: s.Author, Title: s.Title,
+			PullRequest: s.PullRequest, CreatedAt: TimeAt(s.CreatedAt),
+		})
+	}
+	return v
+}
+
 // readHeads reads the rows of a repo: its default branch and its enabled
-// crons with their last runs, their workflows and causes.
+// crons with their last runs, their workflows and causes, and how the red ones
+// are broken, as judged when their last run ended.
 func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, int64, error) {
 	type row struct {
 		view HeadView
@@ -193,25 +333,35 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 		if !cron.Enabled {
 			continue
 		}
-		of := model.PipelineQuery{Cron: cron.Name, Events: []model.WebhookEvent{model.EventCron}}
+		// its runs of another branch, before it was changed, tell nothing of it
+		branch := cmp.Or(cron.Branch, repo.Branch)
+		of := model.PipelineQuery{Cron: cron.Name, Branch: branch, Events: []model.WebhookEvent{model.EventCron}}
 		q := of
 		q.Limit = headReads
 		runs, err := st.PipelineFind(repo.ID, &q)
 		if err != nil {
 			return nil, 0, err
 		}
-		branch := cron.Branch
-		if branch == "" {
-			branch = repo.Branch
-		}
 		rows = append(rows, row{cron: cron, runs: runs, of: of, view: HeadView{
 			Repo: repo.FullName, RepoID: repo.ID, Kind: HeadCron, Name: cron.Name, Branch: branch,
 		}})
 	}
+	var all []*model.Pipeline
+	for _, r := range rows {
+		all = append(all, r.runs...)
+	}
+	origins, err := st.PipelineOrigins(repo.ID, all)
+	if err != nil {
+		return nil, 0, err
+	}
 	// the workflows and causes of every run, in one read
 	var ids []int64
 	for i := range rows {
-		rows[i].runs = dropSuperseded(rows[i].runs, HeadRuns)
+		ordered, sure := model.InOrder(rows[i].runs, origins)
+		if len(ordered) == headReads && sure > 0 {
+			ordered = ordered[:sure] // one not read may be before the others
+		}
+		rows[i].runs = dropSuperseded(ordered, HeadRuns)
 		for _, p := range rows[i].runs {
 			ids = append(ids, p.ID)
 		}
@@ -221,6 +371,10 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 		return nil, 0, err
 	}
 	causes := causesOf(st, trees, ids)
+	breaks, err := st.MainBreaks(repo.ID)
+	if err != nil {
+		return nil, 0, err
+	}
 	out := make([]headRow, 0, len(rows))
 	for _, r := range rows {
 		for _, p := range r.runs {
@@ -233,10 +387,20 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 				return nil, 0, err
 			}
 		}
+		if v.RedSince != nil { // else green since it was judged
+			i := slices.IndexFunc(breaks, func(b *model.MainBreak) bool {
+				return b.Name == v.Name && string(b.Kind) == v.Kind && b.Red != nil
+			})
+			if i >= 0 {
+				v.Break = newHeadBreak(breaks[i])
+			}
+		}
 		out = append(out, headRow{view: v, cron: r.cron})
 	}
 	return out, upTo, nil
 }
+
+var errHeadsNotRead = errors.New("the heads of a repo are not read")
 
 // failedStatuses are those of a run that ended red.
 var failedStatuses = []model.StatusValue{model.StatusFailure, model.StatusTimeout, model.StatusError}
@@ -245,30 +409,57 @@ var failedStatuses = []model.StatusValue{model.StatusFailure, model.StatusTimeou
 // newest green run of the row, and the first red one after it, or the first
 // red one ever when none was green.
 func redStreak(st store.Store, repoID int64, of model.PipelineQuery, v *HeadView) error {
+	// among some, for restarts of runs before them to be told from the others
+	const among = 10
 	q := of
-	q.Statuses, q.Limit = []model.StatusValue{model.StatusSuccess}, 1
-	green, err := st.PipelineFind(repoID, &q)
+	q.Statuses, q.Limit = []model.StatusValue{model.StatusSuccess}, among
+	greens, err := st.PipelineFind(repoID, &q)
 	if err != nil {
 		return err
 	}
 	q = of
-	q.Statuses, q.Limit, q.Oldest = failedStatuses, 1, true
-	if len(green) > 0 {
-		v.LastGreen = refOf(green[0])
-		q.After = green[0].ID
-	}
-	first, err := st.PipelineFind(repoID, &q)
+	q.Statuses, q.Limit, q.Oldest = failedStatuses, among, true
+	origins, err := st.PipelineOrigins(repoID, greens)
 	if err != nil {
 		return err
 	}
-	if len(first) > 0 {
-		v.RedSince = refOf(first[0])
+	greens, _ = model.InOrder(greens, origins)
+	if len(greens) > 0 {
+		green := greens[0]
+		v.LastGreen = refOf(green)
+		q.After = green.ID
+		if green.Parent != 0 { // the red ones pushed after what it restarted too
+			first, err := st.PipelineFind(repoID, &model.PipelineQuery{Number: origins[green.ID], Limit: 1})
+			if err != nil {
+				return err
+			}
+			if len(first) > 0 {
+				q.After = first[0].ID
+			}
+		}
+	}
+	reds, err := st.PipelineFind(repoID, &q)
+	if err != nil {
+		return err
+	}
+	ofReds, err := st.PipelineOrigins(repoID, reds)
+	if err != nil {
+		return err
+	}
+	maps.Copy(origins, ofReds)
+	runs := reds
+	if len(greens) > 0 {
+		runs = append(slices.Clone(reds), greens[0])
+	}
+	runs, _ = model.InOrder(runs, origins)
+	if red := model.RedRuns(runs); len(red) > 0 {
+		v.RedSince = refOf(red[len(red)-1])
 	}
 	return nil
 }
 
 // dropSuperseded leaves out the runs a newer push stopped, n of the others
-// at most, newest first.
+// at most, in the order given.
 func dropSuperseded(runs []*model.Pipeline, n int) []*model.Pipeline {
 	kept := make([]*model.Pipeline, 0, min(len(runs), n))
 	for _, p := range runs {
@@ -283,7 +474,7 @@ func dropSuperseded(runs []*model.Pipeline, n int) []*model.Pipeline {
 	return kept
 }
 
-// newHeadView fills a row from its runs, newest first.
+// newHeadView fills a row from its runs, model.InOrder.
 func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 	v.State = HeadNone
 	v.Runs = make([]RunCell, 0, len(runs))
@@ -291,8 +482,12 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 	for _, p := range slices.Backward(runs) {
 		v.Runs = append(v.Runs, runCell(p, causes))
 	}
-	if len(runs) > 0 && waits(runs[0].Status) {
-		v.State = HeadRunning
+	if len(runs) > 0 {
+		p := runs[0]
+		v.Commit = &HeadCommit{SHA: p.Commit, Author: p.Author, Title: cut(firstLine(titleOf(p)))}
+		if waits(p.Status) {
+			v.State = HeadRunning
+		}
 	}
 	// the newest run that ended green or red tells the state; killed,
 	// declined and skipped ones tell nothing
@@ -307,7 +502,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 				return v
 			}
 			v.LastGreen = refOf(p)
-			v.FailedSteps = failedStepsOf(newestRed, causes)
+			v.FailedSteps, v.FailedStepsTotal = failedStepsOf(newestRed, causes)
 			return v
 		case summary.Failed(p.Status):
 			if newestRed == nil {
@@ -320,7 +515,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 		}
 	}
 	if newestRed != nil {
-		v.FailedSteps = failedStepsOf(newestRed, causes)
+		v.FailedSteps, v.FailedStepsTotal = failedStepsOf(newestRed, causes)
 	}
 	return v
 }
@@ -348,7 +543,7 @@ func runCell(p *model.Pipeline, causes Causes) RunCell {
 		c.DurationS = &d
 	}
 	if summary.Failed(p.Status) {
-		if steps := failedStepsOf(p, causes); len(steps) > 0 && steps[0].Cause != nil {
+		if steps, _ := failedStepsOf(p, causes); len(steps) > 0 && steps[0].Cause != nil {
 			c.CauseTitle = steps[0].Cause.Title
 		}
 	}
@@ -356,19 +551,22 @@ func runCell(p *model.Pipeline, causes Causes) RunCell {
 }
 
 // failedStepsOf are the failed steps of a pipeline, their failure not
-// ignored, MaxHeadFailedSteps at most, with their causes.
-func failedStepsOf(p *model.Pipeline, causes Causes) []StepView {
-	steps := []StepView{}
+// ignored, MaxHeadFailedSteps at most, with their causes, and how many it has.
+func failedStepsOf(p *model.Pipeline, causes Causes) (steps []StepView, total int) {
+	steps = []StepView{}
 	for _, w := range p.Workflows {
 		for _, s := range w.Children {
-			if len(steps) < MaxHeadFailedSteps && summary.StepFailed(s) {
+			if !summary.StepFailed(s) {
+				continue
+			}
+			if total++; total <= MaxHeadFailedSteps {
 				step := newStepView(w, s, causes)
 				step.Error = ""
 				steps = append(steps, step)
 			}
 		}
 	}
-	return steps
+	return steps, total
 }
 
 // headStateRank puts the red rows first, then the running ones.

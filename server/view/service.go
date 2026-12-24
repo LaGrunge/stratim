@@ -461,5 +461,8 @@ func (s *Service) links(repo *model.Repo) repoLinks {
 	if linker, ok := f.(forge.Linker); ok {
 		l.commitURL = linker.CommitURL
 	}
+	if comparer, ok := f.(forge.Comparer); ok {
+		l.compareURL = comparer.CompareURL
+	}
 	return l
 }

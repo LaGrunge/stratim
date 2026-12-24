@@ -222,8 +222,7 @@ func TestBoardKeepBound(t *testing.T) {
 	assert.Equal(t, int64(3), b.repos[1].heads.seen, "kept as of the trees' event")
 }
 
-// TestBoardWarm: a board that starts reads the pull requests of the active
-// repos before anybody asks for them.
+// TestBoardWarm: a board that starts reads the rows of the active repos before anybody asks for them.
 func TestBoardWarm(t *testing.T) {
 	st := datastore.NewTestStore(t)
 	active := &model.Repo{UserID: 1, Owner: "o", Name: "a", FullName: "o/a", ForgeRemoteID: "1", IsActive: true}
@@ -238,7 +237,7 @@ func TestBoardWarm(t *testing.T) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		e, ok := b.repos[active.ID]
-		return ok && e.pulls.has
+		return ok && e.pulls.has && e.heads.has
 	}, 5*time.Second, time.Millisecond)
 	b.mu.Lock()
 	defer b.mu.Unlock()

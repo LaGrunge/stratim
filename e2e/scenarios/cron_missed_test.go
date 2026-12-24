@@ -114,7 +114,8 @@ func (r *cronRig) started(due ...time.Duration) {
 	assert.Empty(r, cron.MissedReason)
 }
 
-// told is what the API tells of the run missed.
+// told is what the API tells of the run missed: soon after it changed, as the
+// rows are kept.
 func (r *cronRig) told() *woodpecker.HeadMissed {
 	r.Helper()
 	heads, err := r.env.OwnerClient(r.T).Heads(woodpecker.HeadsOptions{Repos: []string{r.env.Fixtures.Repo.FullName}})
@@ -124,7 +125,6 @@ func (r *cronRig) told() *woodpecker.HeadMissed {
 			return h.Missed
 		}
 	}
-	r.Fatal("no cron")
 	return nil
 }
 
@@ -144,7 +144,10 @@ func TestCronForgeFailsTwice(t *testing.T) {
 	assert.Equal(t, nightToCome.Add(24*time.Hour).Unix(), cron.NextExec)
 	r.round(30 * time.Second)
 	assert.Equal(t, 1, r.env.Remotes.Asked(), "not before its minute")
-	assert.NotEmpty(t, r.told().RetryAt)
+	require.Eventually(t, func() bool {
+		missed := r.told()
+		return missed != nil && missed.RetryAt != ""
+	}, 5*time.Second, 50*time.Millisecond, "told at once, not when the rows kept grow old")
 	r.round(2 * time.Minute)
 	assert.Equal(t, 2, r.env.Remotes.Asked())
 
@@ -188,9 +191,11 @@ func TestCronForgeDown(t *testing.T) {
 	assert.Empty(t, r.runs())
 
 	// what the forge said stays in the log
-	assert.Equal(t, &woodpecker.HeadMissed{
-		At: "2126-12-01T03:00:00Z", Code: "forge", Text: "the forge did not answer as it should",
-	}, r.told())
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Equal(c, &woodpecker.HeadMissed{
+			At: "2126-12-01T03:00:00Z", Code: "forge", Text: "the forge did not answer as it should",
+		}, r.told())
+	}, 5*time.Second, 50*time.Millisecond)
 
 	r.env.Remotes.Fail(nil)
 	r.round(4 * time.Hour)

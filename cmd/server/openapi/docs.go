@@ -5592,7 +5592,7 @@ const docTemplate = `{
         },
         "/v2/heads": {
             "get": {
-                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits. The red rows come first, then the running.\nWith If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits. The red rows come first, then the running,\neach with how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last\ngreen one failed the same step, and the pushes since then. A restart is as old as the run it restarts,\nonly newer than that one: that of an old push tells nothing of what is on the branch now.\nWith If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -8098,6 +8098,57 @@ const docTemplate = `{
                 }
             }
         },
+        "BreakRun": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "BreakSuspect": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "pull_request": {
+                    "description": "PullRequest is the number of the pull request the message names.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of its message: text of who wrote it.",
+                    "type": "string"
+                }
+            }
+        },
         "Bucket": {
             "type": "string",
             "enum": [
@@ -9361,6 +9412,69 @@ const docTemplate = `{
                 }
             }
         },
+        "HeadBreak": {
+            "type": "object",
+            "properties": {
+                "compare_url": {
+                    "description": "CompareURL is the page of what changed between the commits of LastGreen and\nRedSince, when they differ and the forge has one.",
+                    "type": "string"
+                },
+                "confirmed": {
+                    "description": "Confirmed tells that a run before, since the last green one, failed the same\nstep as the last run: one red run may be a flake.",
+                    "type": "boolean"
+                },
+                "last_green": {
+                    "description": "LastGreen is the last green run before, null when none is known.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/BreakRun"
+                        }
+                    ]
+                },
+                "owner": {
+                    "description": "Owner is the login of who is to repair it, who pushed to the branch last;\nempty when only bots pushed.",
+                    "type": "string"
+                },
+                "red_since": {
+                    "description": "RedSince is the first run of those in a row that failed the same up to now:\nlater than that of the row when it was red of another failure before.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/BreakRun"
+                        }
+                    ]
+                },
+                "suspects": {
+                    "description": "Suspects are the pushes to the branch after LastGreen up to RedSince, the\nnewest first, 20 of the SuspectsTotal at most.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/BreakSuspect"
+                    }
+                },
+                "suspects_total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "HeadCommit": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "description": "Author is a login of the forge; none of a run of a cron.",
+                    "type": "string"
+                },
+                "sha": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the first line of its message: text of who wrote it.",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is its page on the forge, when the forge tells it.",
+                    "type": "string"
+                }
+            }
+        },
         "HeadList": {
             "type": "object",
             "properties": {
@@ -9402,12 +9516,31 @@ const docTemplate = `{
                 "branch": {
                     "type": "string"
                 },
+                "break": {
+                    "description": "Break is how the row is broken, when it is red.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/HeadBreak"
+                        }
+                    ]
+                },
+                "commit": {
+                    "description": "Commit is that of the newest run, whatever its state.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/HeadCommit"
+                        }
+                    ]
+                },
                 "failed_steps": {
-                    "description": "FailedSteps are those of the newest red run when the row is red.",
+                    "description": "FailedSteps are those of the newest red run when the row is red, the first\nMaxHeadFailedSteps of the FailedStepsTotal.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/StepView"
                     }
+                },
+                "failed_steps_total": {
+                    "type": "integer"
                 },
                 "kind": {
                     "description": "Kind is branch or cron.",
@@ -9446,7 +9579,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "runs": {
-                    "description": "Runs are the last HeadRuns runs, the oldest first.",
+                    "description": "Runs are the last HeadRuns runs, the oldest first, each restart after the\nrun it restarts.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/RunCell"
@@ -9457,7 +9590,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs or waits (to start, or for an approval);\nnone without one.",
+                    "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs or waits (to start, or for an approval);\nnone without one. A restart is as old as the run it restarts, only\nnewer than that one.",
                     "type": "string"
                 }
             }

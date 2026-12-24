@@ -147,7 +147,7 @@ func (s storage) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pi
 	if q.Bare {
 		sess = sess.Cols("id", "number", "partial_restart")
 	}
-	if len(q.Events) > 0 && q.Branch == "" && s.engine.Dialect().URI().DBType == schemas.MYSQL {
+	if len(q.Events) > 0 && (q.Branch == "" || q.Cron != "") && s.engine.Dialect().URI().DBType == schemas.MYSQL {
 		// MariaDB takes the first made of the two indexes that begin with
 		// the event, and this one has the pipelines in the order of the
 		// branches: it would read those of all repos by id then
@@ -205,6 +205,16 @@ func pipelineRange(repoID int64, q *model.PipelineQuery, id string) builder.Cond
 	return cond
 }
 
+// exactly is that the column is the value by its very letters: the collation of
+// MariaDB finds Main for main, which its index is read by.
+func (s storage) exactly(column, value string) builder.Cond {
+	is := builder.NewCond().And(builder.Eq{column: value})
+	if s.engine.Dialect().URI().DBType == schemas.MYSQL {
+		is = is.And(builder.Expr(column+" = CAST(? AS BINARY)", value))
+	}
+	return is
+}
+
 // pipelineFilters are the other conditions of a query but the events, of
 // one field each: each has an index of (repo_id, field). The wide ones may
 // select most of the pipelines of a repo.
@@ -222,11 +232,11 @@ func (s storage) pipelineFilters(q *model.PipelineQuery) (narrow, wide []builder
 	add(q.Author != "", builder.Eq{"author": q.Author})
 	add(len(q.PullRequests) > 0, builder.In("pull_request", q.PullRequests))
 	add(len(q.Commits) > 0, builder.In(commit, q.Commits))
-	add(q.Cron != "", builder.Eq{"cron": q.Cron})
+	add(q.Cron != "", s.exactly("cron", q.Cron))
 	add(len(q.Statuses) > 0 && !slices.Contains(q.Statuses, model.StatusSuccess), builder.In("status", q.Statuses))
 	if q.Branch != "" {
 		// the default one, say
-		wide = append(wide, builder.Eq{"branch": q.Branch})
+		wide = append(wide, s.exactly("branch", q.Branch))
 	}
 	if slices.Contains(q.Statuses, model.StatusSuccess) {
 		wide = append(wide, builder.In("status", q.Statuses))
