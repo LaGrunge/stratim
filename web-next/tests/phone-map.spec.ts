@@ -100,8 +100,7 @@ test('at 320 px the times of the answer are whole: they go on in the next line',
     return [all.length > 2, ...all.filter((e) => e.getBoundingClientRect().right > right).map((e) => e.textContent)];
   });
   expect(cut).toEqual([true]);
-  // the numbers of the fixture move with the day
-  await expect(page.locator('.ans')).toContainText(/ takes \d+m( \d+s)?, was \d+m \d+s\./);
+  await expect(page.locator('.ans')).toContainText('was 6m 51s');
 });
 
 for (const width of [320, 360, 390])
