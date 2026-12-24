@@ -278,6 +278,22 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 	}
 }
 
+// stoppedAtTheEnd is the state of a detached step that ran until the workflow stopped it.
+// That is no failure, whatever code it ended with: a program that does not end when asked
+// to is killed. One that ran out of memory is.
+func (r *Runtime) stoppedAtTheEnd(step *backend_types.Step, state *backend_types.State, err error) *backend_types.State {
+	if state != nil && state.OOMKilled {
+		return state
+	}
+	logger := r.makeLogger()
+	event := logger.Debug().Err(err).Str("step", step.Name)
+	if state != nil {
+		event = event.Int("exit_code", state.ExitCode)
+	}
+	event.Msg("stopped at the end of the workflow")
+	return &backend_types.State{Exited: true}
+}
+
 // imageDigestGrace is how long the read of the digest of an image may go on once
 // its step is to stop.
 const imageDigestGrace = 200 * time.Millisecond
@@ -320,6 +336,9 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
 	finished := time.Now().Unix()
+	if r.ending.Load() && !r.stepStopped(step) {
+		waitState, err = r.stoppedAtTheEnd(step, waitState, err), nil
+	}
 	waitForImage()
 	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by

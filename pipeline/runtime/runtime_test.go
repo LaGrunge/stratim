@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
 
@@ -1476,4 +1477,48 @@ func TestWorkflowUnboundedDetachedDoesNotHang(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("workflow hung: runtime did not tear down the unbounded detached step after normal steps finished")
 	}
+}
+
+// What the runtime stops at the end of the workflow did its work, whatever code it ends
+// with: many programs do not end by themselves, or tell the signal that ended them.
+func TestStoppedAtTheEndIsNoFailure(t *testing.T) {
+	t.Parallel()
+	for name, step := range map[string]*backend_types.Step{
+		"a service that is killed":       cmdStep("db", withUnboundedService(), withExitCode(137)),
+		"a detached step that ends":      cmdStep("db", withUnboundedDetached(), withExitCode(143)),
+		"one the backend lost meanwhile": cmdStep("db", withUnboundedService(), func(s *backend_types.Step) { s.Environment[dummy.EnvKeyStepWaitFail] = "true" }),
+	} {
+		for _, code := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s, the others with %d", name, code), func(t *testing.T) {
+				t.Parallel()
+				tracer := newTestTracer(t)
+				db := *step
+				db.Environment = maps.Clone(step.Environment)
+				r := New(&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{&db}}, {Steps: []*backend_types.Step{cmdStep("build", withExitCode(code))}}}},
+					dummy.New(), WithTracer(tracer), WithLogger(newTestLogger(t)))
+				require.NoError(t, r.Run(t.Context()))
+				end := findLastTraceByName(getTracerStates(tracer), "db")
+				require.NotNil(t, end)
+				assert.True(t, end.CurrStepState.Exited)
+				assert.Zero(t, end.CurrStepState.ExitCode)
+				assert.NoError(t, end.CurrStepState.Error)
+				assert.NotZero(t, end.CurrStepState.Finished)
+			})
+		}
+	}
+}
+
+// One that ran out of memory before it was stopped is a failure still.
+func TestStoppedAtTheEndOutOfMemory(t *testing.T) {
+	t.Parallel()
+	tracer := newTestTracer(t)
+	db := cmdStep("db", withUnboundedService(), withExitCode(137))
+	db.Environment[dummy.EnvKeyStepOOMKilled] = "true"
+	r := New(&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{db}}, {Steps: []*backend_types.Step{cmdStep("build")}}}},
+		dummy.New(), WithTracer(tracer), WithLogger(newTestLogger(t)))
+	require.NoError(t, r.Run(t.Context()))
+	end := findLastTraceByName(getTracerStates(tracer), "db")
+	require.NotNil(t, end)
+	assert.True(t, end.CurrStepState.OOMKilled)
+	assert.Equal(t, 137, end.CurrStepState.ExitCode)
 }

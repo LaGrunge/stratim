@@ -100,6 +100,7 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	}
 
 	// Now we can shutdown the workflow
+	r.ending.Store(true)
 	destroyWorkflowFunc()
 
 	// Ensure all logs/traces are uploaded before finishing

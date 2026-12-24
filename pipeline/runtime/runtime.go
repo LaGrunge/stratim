@@ -64,6 +64,9 @@ type Runtime struct {
 	inputs InputBringer
 
 	uploadWait sync.WaitGroup
+	// ending is set once all steps that are waited for ended: what runs still, the
+	// services and the detached steps, is stopped then.
+	ending atomic.Bool
 
 	taskUUID    string
 	description map[string]string
