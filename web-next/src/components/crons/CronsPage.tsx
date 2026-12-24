@@ -15,7 +15,7 @@
 // The crons of a repository: the broken first, with why and since when; run
 // now, turned off and on, deleted. Those of files and those made by hand are
 // told apart. They are made and edited in the old UI until the form is here.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
@@ -42,15 +42,32 @@ import './CronsPage.css';
 
 const route = getRouteApi('/r/$owner/$repo/settings/crons');
 
-/** Counts up each time the reader comes back to the tab: what they have not seen may move. */
-function useReturns(): number {
-  const [n, setN] = useState(0);
+/** When the reader last came back to the tab: what they have not seen may move. */
+function useReturned(): number {
+  const [at, setAt] = useState(0);
   useEffect(() => {
-    const look = () => document.visibilityState === 'visible' && setN((n) => n + 1);
+    const look = () => document.visibilityState === 'visible' && setAt(Date.now());
     document.addEventListener('visibilitychange', look);
     return () => document.removeEventListener('visibilitychange', look);
   }, []);
-  return n;
+  return at;
+}
+
+/** The settings are waited for so long: then the rows are told without what may be done. */
+const SETTINGS_MS = 1000;
+
+/** True once it has been on for so long. */
+function useLasts(on: boolean, ms: number): boolean {
+  const [lasts, setLasts] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(setLasts, ms, true);
+    return () => {
+      clearTimeout(t);
+      setLasts(false);
+    };
+  }, [on, ms]);
+  return on && lasts;
 }
 
 export function CronsPage() {
@@ -97,16 +114,25 @@ export function CronsPage() {
   }, [reading, differs, repo, repoId, qc]);
 
   const show: Show = search.show ?? 'all';
-  const returns = useReturns();
+  const returned = useReturned();
+  // what is read then is of what they have not seen either: laid out once more
+  const reread = headsQ.dataUpdatedAt > returned;
   // the rows of the last visit are laid out anew once they are read
   const [old] = useState(headsQ.isStale);
   const fresh = !old || headsQ.isFetchedAfterMount;
-  const ready = rows !== undefined && (repoId === undefined || !cronsQ.isPending);
+  const late = useLasts(rows !== undefined && cronsQ.isPending, SETTINGS_MS);
+  // once laid out it stays, whatever is asked for again
+  const laid = useRef<string>(undefined);
+  const ready = rows !== undefined && (laid.current === repo || repoId === undefined || !cronsQ.isPending || late);
+  if (ready) laid.current = repo;
   const latest = useRef(rows);
   latest.current = rows;
   // laid out anew in another view and when the reader comes back; an update leaves the rows where they are
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const held = useMemo(() => (ready ? hold(latest.current ?? []) : undefined), [repo, show, returns, ready, fresh]);
+  const held = useMemo(
+    () => (ready ? hold(latest.current ?? []) : undefined),
+    [repo, show, returned, reread, ready, fresh],
+  );
 
   const { text, setText, wrote } = useUrlText(search.q);
   const typed = text.trim() || undefined;
@@ -176,12 +202,23 @@ export function CronsPage() {
     },
     [qc, repoId],
   );
-  const gone = useCallback((elsewhere?: string) => {
-    list.current?.focus();
-    if (!elsewhere) return;
-    setSaid(elsewhere);
+  const gone = useCallback((what: string) => {
+    setSaid(what);
     setLost(true);
   }, []);
+
+  // what had the focus is gone with what was read: the list has it then
+  const focused = useRef<Element>(null);
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === document.body) list.current?.focus({ preventScroll: true });
+  });
+
+  // told till they are read, also while they are asked for again
+  const unread = useRef<unknown>(undefined);
+  if (cronsQ.isError) unread.current = cronsQ.error;
+  if (crons !== undefined) unread.current = undefined;
 
   const mayPush = !!crons;
   const form = mayPush && repoId !== undefined ? cronsFormUrl(repoId) : undefined;
@@ -201,7 +238,7 @@ export function CronsPage() {
   // one that is not there, and one the reader may not see, are told alike
   if (headsQ.error instanceof HttpError && headsQ.error.status === 404) return <NotFound />;
   return (
-    <div className="crons ph-full">
+    <div className="crons ph-full" onFocus={(e) => (focused.current = e.target)}>
       <div className="crumbs">
         <Sign icon="cron" small />
         <span className={'tag' + (repoTag(repo) === 'col' ? '' : ' n')}>{repoTag(repo)}</span>
@@ -256,12 +293,17 @@ export function CronsPage() {
               onChange={(s) => go({ show: s === 'all' ? undefined : s, q: typed })}
             />
           </div>
-          {cronsQ.isError && !crons && (
+          {!!unread.current && (
             <div className="cr-u" role="alert">
               <span>
-                <b>They cannot be run or changed from here now.</b> {reasonOf(cronsQ.error)}
+                <b>They cannot be run or changed from here now.</b> {reasonOf(unread.current)}
               </span>
-              <button type="button" className="btn sm" onClick={() => void cronsQ.refetch()}>
+              <button
+                type="button"
+                className="btn sm"
+                aria-disabled={cronsQ.isFetching}
+                onClick={() => void cronsQ.refetch({ cancelRefetch: false })}
+              >
                 Try again
               </button>
             </div>
@@ -276,6 +318,8 @@ export function CronsPage() {
                 now={now}
                 phone={phone}
                 known={mayPush}
+                waits={cronsQ.isPending}
+                layout={held}
                 boxed={held.boxed.has(r.name)}
                 calm={!held.open.has(r.name)}
                 led={r.name === to}

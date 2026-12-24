@@ -104,6 +104,7 @@ test.describe('in a wide window', () => {
     await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
     await expect(row(page, 'warm-cache').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
     await expect(row(page, 'warm-cache').locator('.l')).toContainText('Runs, ');
+    await expect(row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' })).toBeFocused();
     // it was not running when the list was laid out: it is where it was
     expect((await names(page)).indexOf('warm-cache')).toBeGreaterThan(4);
   });
@@ -117,6 +118,7 @@ test.describe('in a wide window', () => {
     await expect(alert).toContainText('for cron "release-10.11". the forge has no such branch');
     await alert.getByRole('button', { name: 'Close' }).click();
     await expect(alert).toHaveCount(0);
+    await expect(row(page, 'release-10.11').getByRole('button', { name: 'Run release-10.11 now' })).toBeFocused();
   });
 
   test('one is turned off and on from the keyboard, in its place', async ({ page }) => {
@@ -131,11 +133,12 @@ test.describe('in a wide window', () => {
     await expect(page.getByRole('menuitem', { name: 'Turn off' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(row(page, 'mtr/asan').locator('.x')).toHaveText('Offno next run');
-    await expect(more).toBeEnabled();
+    await expect(more).toBeFocused();
     expect(await names(page)).toEqual(before);
     await more.click();
     await page.getByRole('menuitem', { name: 'Turn on' }).click();
     await expect(row(page, 'mtr/asan').locator('.x')).toContainText('in ');
+    await expect(more).toBeFocused();
     await more.click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
@@ -162,6 +165,29 @@ test.describe('in a wide window', () => {
     await expect(page.getByRole('radio', { name: 'All 19' })).toBeVisible();
   });
 
+  test('one that is broken is kept, or deleted, from where why is told', async ({ page }) => {
+    await open(page);
+    const box = row(page, 'old-branches').getByTestId('why').getByRole('button', { name: 'Delete' });
+    const question = page.getByTestId('delete-cron');
+    await box.click();
+    await question.getByRole('button', { name: 'Keep' }).click();
+    await expect(box).toBeFocused();
+    let answer = () => {};
+    const come = new Promise<void>((ok) => (answer = ok));
+    await page.route(/\/api\/repos\/\d+\/cron\/\d+$/, async (r) => {
+      await come;
+      await r.continue();
+    });
+    // the rows are read late: it goes at once all the same
+    await page.route(/\/api\/v2\/heads/, () => {});
+    await box.click();
+    await question.getByRole('button', { name: 'Delete' }).click();
+    await expect(question.getByRole('button', { name: 'Deleting…' })).toBeFocused();
+    answer();
+    await expect(row(page, 'old-branches')).toHaveCount(0);
+    await expect(page.getByTestId('crons')).toBeFocused();
+  });
+
   test('an update moves nothing; back in the tab, the broken are first again', async ({ page }) => {
     await open(page);
     await page.getByTestId('live').and(page.locator('.live.live')).waitFor();
@@ -171,12 +197,38 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'warm-cache').locator('.l')).toContainText('Red 4 times');
     await expect(page.getByRole('radio', { name: 'Broken 4' })).toBeVisible();
     expect(await names(page)).toEqual(order);
-    // why is under it, where it is looked for: what is over it has not moved
-    const at = order.indexOf('warm-cache');
-    expect((await tops(page)).slice(0, at + 1)).toEqual(places.slice(0, at + 1));
+    expect(await tops(page)).toEqual(places);
+    // why is told when it is asked for
+    await expect(row(page, 'warm-cache').getByTestId('why')).toHaveCount(0);
+    await row(page, 'warm-cache').getByRole('button', { name: 'Why' }).click();
+    await expect(row(page, 'warm-cache').getByTestId('why')).toContainText('Red 4 times in a row');
+    await expect(row(page, 'warm-cache').getByTestId('why')).toBeFocused();
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect.poll(async () => (await names(page)).slice(0, 4)).toContain('warm-cache');
     await expect(row(page, 'warm-cache').getByTestId('why')).toBeVisible();
+  });
+
+  test('back in the tab, what is read then is laid out too', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+    const away = (is: boolean) =>
+      page.evaluate((is) => {
+        Object.defineProperty(document, 'visibilityState', { value: is ? 'hidden' : 'visible', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, is);
+    await away(true);
+    await page.clock.runFor(20_000);
+    await page.request.post('/__fixture/crons?mode=many&red=warm-cache');
+    await away(false);
+    await page.clock.runFor(1000);
+    await expect.poll(async () => (await names(page)).indexOf('warm-cache')).toBeLessThan(4);
+    await expect(row(page, 'warm-cache').getByTestId('why')).toBeVisible();
+    // from then on it stays
+    const order = await names(page);
+    await page.request.post('/__fixture/crons?mode=many&red=mtr/asan');
+    await page.clock.runFor(61_000);
+    await expect(row(page, 'mtr/asan').locator('.l')).toContainText('Red 4 times');
+    expect(await names(page)).toEqual(order);
   });
 
   test('one that did not start makes no event, and is told within a minute or so', async ({ page }) => {
@@ -185,7 +237,8 @@ test.describe('in a wide window', () => {
     await page.request.post('/__fixture/crons?mode=many&missed=warm-cache');
     await expect(row(page, 'warm-cache').locator('.l')).toContainText('Green');
     await page.clock.runFor(61_000);
-    await expect(row(page, 'warm-cache').locator('.l')).toHaveText('Did not start');
+    await expect(row(page, 'warm-cache').locator('.l')).toContainText('Did not start');
+    await row(page, 'warm-cache').getByRole('button', { name: 'Why' }).click();
     await expect(row(page, 'warm-cache').getByTestId('why')).toContainText('The forge did not answer as it should.');
   });
 
@@ -207,6 +260,7 @@ test.describe('in a wide window', () => {
     await run.click();
     await expect(row(page, 'warm-cache').getByRole('alert')).toContainText('you need push access');
     await expect(page.getByRole('button', { name: /^(Run|More for) / })).toHaveCount(0);
+    await expect(page.getByTestId('crons')).toBeFocused();
   });
 
   test('turned off, one is read again once', async ({ page }) => {
@@ -257,10 +311,39 @@ test.describe('in a wide window', () => {
     await open(page, '', 'down');
     await expect(page.getByRole('alert')).toContainText('the store does not answer');
     expect(await names(page)).toHaveLength(20);
+    // while they are asked for again nothing goes
+    let answer = () => {};
+    const asked = new Promise<void>((ok) => (answer = ok));
+    await page.route(/\/api\/repos\/\d+\/cron\?/, async (r) => {
+      await asked;
+      await r.continue();
+    });
     await fixture(page, 'many');
-    await page.getByRole('button', { name: 'Try again' }).click();
+    const again = page.getByRole('button', { name: 'Try again' });
+    await again.click();
+    await expect(again).toHaveAttribute('aria-disabled', 'true');
+    await expect(again).toBeFocused();
+    expect(await names(page)).toHaveLength(20);
+    answer();
     await expect(page.getByRole('button', { name: 'Run warm-cache now' })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page.getByTestId('crons')).toBeFocused();
+  });
+
+  test('the crons are told though their settings do not come', async ({ page }) => {
+    let answer = () => {};
+    const come = new Promise<void>((ok) => (answer = ok));
+    await page.route(/\/api\/repos\/\d+\/cron\?/, async (r) => {
+      await come;
+      await r.continue();
+    });
+    await open(page);
+    expect(await names(page)).toHaveLength(20);
+    await expect(page.locator('.crons [role=listitem] button')).toHaveCount(0);
+    const places = await tops(page);
+    answer();
+    await expect(page.getByRole('button', { name: 'Run warm-cache now' })).toBeVisible();
+    expect(await tops(page)).toEqual(places);
   });
 
   test('without crons it says what they are for', async ({ page }) => {
@@ -378,6 +461,26 @@ test.describe('on a phone', () => {
     await sheet.getByRole('menuitem', { name: 'Run now' }).tap();
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('status')).toContainText('fuzz-parser started as #4600.');
+    await expect(row(page, 'fuzz-parser').getByRole('button', { name: 'More for fuzz-parser' })).toBeFocused();
+  });
+
+  test('nothing moves when a trouble ends or begins', async ({ page }) => {
+    await open(page);
+    await row(page, 'warm-cache').getByRole('button').tap();
+    await expect(row(page, 'warm-cache').locator('.strip')).toBeVisible();
+    const places = await tops(page);
+    for (const [change, name, says] of [
+      ['green', 'mtr/tsan', 'Green'],
+      ['green', 'release-10.11', 'Green'],
+      ['red', 'warm-cache', 'Red 4 times'],
+      ['missed', 'mtr/ubsan', 'Did not start'],
+    ] as const) {
+      await page.request.post(`/__fixture/crons?mode=many&${change}=${name}`);
+      await told(page);
+      await expect(row(page, name).locator('.l')).toContainText(says);
+      expect(await tops(page), `${name} is ${change}`).toEqual(places);
+    }
+    await expect(row(page, 'mtr/tsan').getByTestId('why')).toContainText('Green again in #');
   });
 
   test('one that breaks stays folded where it is, and says so', async ({ page }) => {
@@ -393,6 +496,14 @@ test.describe('on a phone', () => {
     test(`it fits a window of ${width}, and a finger`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
       await open(page);
+      // of one that runs, on one line however near its next start is
+      const line = row(page, 'fuzz-parser').locator('.l');
+      for (const next of ['in 5 h', 'in 59 min']) {
+        await row(page, 'fuzz-parser')
+          .locator('.x')
+          .evaluate((e, next) => (e.firstChild!.textContent = next), next);
+        expect((await line.boundingBox())!.height, next).toBeLessThan(24);
+      }
       await row(page, 'warm-cache').getByRole('button').tap();
       await row(page, 'release-10.11').getByRole('button', { name: 'Delete' }).tap();
       expect(await faults(page)).toEqual([]);

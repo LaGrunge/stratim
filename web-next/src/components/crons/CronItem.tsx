@@ -14,12 +14,13 @@
 
 // A cron of the list: when it runs, how it went, what is wrong with it, and
 // what may be done.
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   cronError,
   deleteCron,
+  dropCron,
   enableCron,
   isGone,
   isStale,
@@ -46,6 +47,8 @@ export function CronItem({
   now,
   phone,
   known,
+  waits,
+  layout,
   boxed,
   calm,
   led,
@@ -61,6 +64,10 @@ export function CronItem({
   phone: boolean;
   /** whether its zone is known, and what the reader may do */
   known: boolean;
+  /** what the reader may do is still asked for */
+  waits: boolean;
+  /** which layout of the list it stands in: its height is held in each */
+  layout: object;
   /** it was broken when the list was laid out: the place of why stays */
   boxed: boolean;
   /** nothing was wrong with it then: folded on a phone */
@@ -70,8 +77,8 @@ export function CronItem({
   selected: boolean;
   /** what was done, if anything, and that all is to be read again */
   onChanged: (what?: string) => Promise<void>;
-  /** it is deleted: here, or by somebody else, which is then told to all */
-  onGone: (elsewhere?: string) => void;
+  /** somebody else has deleted it: told to all */
+  onGone: (what: string) => void;
 }) {
   const { name, h, cron, file, words, expression, trouble } = r;
   const qc = useQueryClient();
@@ -80,6 +87,8 @@ export function CronItem({
   const [error, setError] = useState<string>();
   const [asking, setAsking] = useState(false);
   const [started, setStarted] = useState<number>();
+  // of a trouble since the list was laid out, why is told when it is asked for
+  const [why, setWhy] = useState(false);
   const folds = phone && calm;
   const open = !folds || unfolded;
   const off = !!h.disabled;
@@ -87,11 +96,16 @@ export function CronItem({
   const result = resultOf(r, now);
   const newest = h.runs.at(-1);
 
-  const act = async (action: CronAction, id: number) => {
+  const menuRef = useRef<HTMLButtonElement>(null);
+  /** What asked for the last action, or a question: the focus goes back to it. */
+  const from = useRef<HTMLElement>(null);
+  const back = () => (from.current?.isConnected ? from.current : menuRef.current)?.focus();
+
+  const act = async (action: CronAction, id: number, by?: HTMLElement) => {
     if (busy) return;
+    if (action !== 'delete') from.current = by ?? menuRef.current;
     setBusy(action);
     setError(undefined);
-    setAsking(false);
     try {
       if (action === 'run') {
         const number = await runCron(qc, h.repo_id, id);
@@ -100,7 +114,7 @@ export function CronItem({
         await onChanged(`${name} started as #${number}.`);
       } else if (action === 'delete') {
         await deleteCron(qc, h.repo_id, id);
-        onGone();
+        dropCron(qc, h.repo_id, name);
         await onChanged(`${name} is deleted.`);
       } else {
         await enableCron(qc, h.repo_id, id, action === 'turn on');
@@ -108,19 +122,27 @@ export function CronItem({
       }
     } catch (e) {
       setError(cronError(action, repo, e));
-      if (isGone(e)) onGone(`${name} is gone: somebody has deleted it.`);
+      if (isGone(e)) {
+        dropCron(qc, h.repo_id, name);
+        onGone(`${name} is gone: somebody has deleted it.`);
+      } else if (action === 'delete') {
+        setAsking(false);
+        back();
+      }
       if (isStale(e)) await onChanged();
     } finally {
       setBusy(undefined);
     }
   };
 
-  const menuRef = useRef<HTMLButtonElement>(null);
   const keep = () => {
+    if (busy) return;
     setAsking(false);
-    menuRef.current?.focus();
+    back();
   };
-  const ask = () => {
+  const ask = (by?: HTMLElement) => {
+    if (busy) return;
+    from.current = by ?? menuRef.current;
     setError(undefined);
     setAsking(true);
   };
@@ -158,18 +180,34 @@ export function CronItem({
       )}
     </>
   );
+  const told = !!trouble && !boxed && !why;
+  const box = useRef<HTMLDivElement>(null);
+  /** it is mended in its settings */
+  const mends = !file && (trouble?.kind === 'branch' || trouble?.kind === 'filtered');
+  const showWhy = () => {
+    setWhy(true);
+    requestAnimationFrame(() => box.current?.focus());
+  };
+  const row = useRef<HTMLDivElement>(null);
+  useHeld(row, [layout, open, why, asking, error, phone]);
   const red = lastDone(h);
   const compare = h.break?.compare_url;
 
   return (
     <div
+      ref={row}
       role="listitem"
       className={'cr-r' + (off ? ' no' : '') + (selected ? ' sel' : '') + (open ? '' : ' cf')}
       aria-current={selected ? 'true' : undefined}
       data-testid={'cron-' + name}
     >
       {folds ? (
-        <button type="button" className="n tgl" aria-expanded={open} onClick={() => setUnfolded(!unfolded)}>
+        <button
+          type="button"
+          className="n tgl"
+          aria-expanded={open}
+          onClick={() => (setUnfolded(!unfolded), setWhy(!!trouble))}
+        >
           <span className="tx">{head}</span>
           {!open && (
             <>
@@ -198,7 +236,15 @@ export function CronItem({
             ) : (
               <span className={result.tone}>{result.text}</span>
             )}
-            {!starts && result.sub && <small>{result.sub}</small>}
+            {told ? (
+              <small>
+                <button type="button" className="lnk" onClick={showWhy}>
+                  Why
+                </button>
+              </small>
+            ) : (
+              !starts && result.sub && <small>{result.sub}</small>
+            )}
           </div>
           <div className="x">{next}</div>
           {cron && (
@@ -207,9 +253,9 @@ export function CronItem({
                 <button
                   type="button"
                   className="btn quiet"
-                  disabled={!!busy}
+                  aria-disabled={!!busy}
                   aria-label={`Run ${name} now`}
-                  onClick={() => void act('run', cron.id)}
+                  onClick={(e) => void act('run', cron.id, e.currentTarget)}
                 >
                   {busy === 'run' ? 'Starting…' : 'Run now'}
                 </button>
@@ -227,7 +273,7 @@ export function CronItem({
                           <span className="pop-t">Edit</span>
                         </a>
                         <div className="pop-sep" role="separator" />
-                        <Item bad onClick={close(ask)}>
+                        <Item bad onClick={close(() => ask())}>
                           Delete…
                         </Item>
                       </>
@@ -237,8 +283,8 @@ export function CronItem({
               </Menu>
             </div>
           )}
-          {(trouble || boxed) && (
-            <div className={'ex' + (trouble ? '' : ' over')} data-testid="why">
+          {(boxed || (why && trouble)) && (
+            <div className={'ex' + (trouble ? '' : ' over')} data-testid="why" ref={box} tabIndex={-1}>
               <span>
                 {trouble ? (
                   <>
@@ -248,7 +294,7 @@ export function CronItem({
                   overNow(r)
                 )}
               </span>
-              <span className="bs">
+              <span className={'bs' + (waits && mends ? ' wait' : '')}>
                 {trouble?.kind === 'red' && red && (
                   <Link className="btn sm" {...runLink(repo, red.number)}>
                     Open #{red.number}
@@ -259,12 +305,17 @@ export function CronItem({
                     What changed
                   </a>
                 )}
-                {cron && !file && (trouble?.kind === 'branch' || trouble?.kind === 'filtered') && (
+                {cron && mends && (
                   <>
                     <a className="btn sm" href={form}>
-                      {trouble.kind === 'branch' ? 'Pick a branch' : 'Edit'}
+                      {trouble?.kind === 'branch' ? 'Pick a branch' : 'Edit'}
                     </a>
-                    <button type="button" className="btn sm" disabled={!!busy} onClick={ask}>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      aria-disabled={!!busy}
+                      onClick={(e) => ask(e.currentTarget)}
+                    >
                       Delete
                     </button>
                   </>
@@ -272,12 +323,14 @@ export function CronItem({
               </span>
             </div>
           )}
-          {asking && cron && <Question name={name} onYes={() => void act('delete', cron.id)} onNo={keep} />}
+          {asking && cron && (
+            <Question name={name} busy={busy === 'delete'} onYes={() => void act('delete', cron.id)} onNo={keep} />
+          )}
           {error && (
             <div className="ex" role="alert">
               <span>{error}</span>
               <span className="bs">
-                <button type="button" className="btn sm" onClick={() => setError(undefined)}>
+                <button type="button" className="btn sm" onClick={() => (setError(undefined), back())}>
                   Close
                 </button>
               </span>
@@ -287,6 +340,22 @@ export function CronItem({
       )}
     </div>
   );
+}
+
+/** Holds a row as high as it was, so that nothing under it moves by an update: till one of these changes. */
+function useHeld(row: RefObject<HTMLElement | null>, till: readonly unknown[]): void {
+  const was = useRef<{ till: readonly unknown[]; h: number }>(undefined);
+  useLayoutEffect(() => {
+    const e = row.current;
+    if (!e) return;
+    const now = [...till, e.clientWidth, document.fonts.status];
+    const same = was.current?.till.every((x, i) => x === now[i]);
+    if (!same) e.style.minHeight = '';
+    const h = e.getBoundingClientRect().height;
+    if (same && h <= was.current!.h) return;
+    was.current = { till: now, h };
+    e.style.minHeight = h + 'px';
+  });
 }
 
 /** `when` of a text, as code. */
@@ -301,7 +370,7 @@ const Code = ({ text }: { text: string }) =>
     ),
   );
 
-function Question({ name, onYes, onNo }: { name: string; onYes: () => void; onNo: () => void }) {
+function Question({ name, busy, onYes, onNo }: { name: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => no.current?.focus(), []);
   return (
@@ -321,11 +390,11 @@ function Question({ name, onYes, onNo }: { name: string; onYes: () => void; onNo
         <b>Delete {name}?</b> It starts no more pipelines. Those it started stay.
       </span>
       <span className="bs">
-        <button type="button" className="btn sm" ref={no} onClick={onNo}>
+        <button type="button" className="btn sm" ref={no} aria-disabled={busy} onClick={onNo}>
           Keep
         </button>
-        <button type="button" className="btn sm bad" onClick={onYes}>
-          Delete
+        <button type="button" className="btn sm bad" aria-disabled={busy} onClick={onYes}>
+          {busy ? 'Deleting…' : 'Delete'}
         </button>
       </span>
     </div>
@@ -352,19 +421,25 @@ function Menu({
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const [up, setUp] = useState(false);
   const back = useFocusBack(open);
+  // the same at each render: another would be off as the menu closes
+  const both = useCallback(
+    (e: HTMLButtonElement | null) => {
+      back.current = button.current = e;
+    },
+    [back, button],
+  );
   return (
     <div className="pop-anchor" ref={ref} onKeyDown={menuKeys}>
       <button
         type="button"
         className="btn quiet icon"
-        ref={(e) => {
-          back.current = button.current = e;
-        }}
+        ref={both}
         aria-label={`More for ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        disabled={busy}
+        aria-disabled={busy}
         onClick={(e) => {
+          if (busy) return;
           setUp(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom < MENU_PX);
           setOpen(!open);
         }}

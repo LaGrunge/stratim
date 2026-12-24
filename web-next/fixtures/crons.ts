@@ -66,9 +66,10 @@ const MANY: [string, string, number, string, Partial<Made>?][] = [
 let mode: CronsMode = 'few';
 let made: Made[] = [];
 
-/** What happened to one of them since, by its name: its last runs are red, it did not start, somebody deleted it. */
+/** What happened to one of them since, by its name: its last runs are red, its last one is green, it did not start, somebody deleted it. */
 export interface CronsChange {
   red?: string;
+  green?: string;
   missed?: string;
   gone?: string;
 }
@@ -90,6 +91,7 @@ export function setCrons(to: CronsMode, change: CronsChange = {}): void {
   }
   for (const c of made) {
     if (c.name === change.red) c.runs = 'rrrr' + c.runs;
+    if (c.name === change.green) [c.missed, c.runs] = [undefined, '.' + c.runs];
     if (c.name === change.missed) c.missed = 'forge';
   }
   made = made.filter((c) => c.name !== change.gone);
@@ -104,21 +106,23 @@ function has(field: string, v: number): boolean {
   return v >= from! && v <= to!;
 }
 
+const DAY = 24 * HOUR;
+const upTo = (n: number) => [...Array(n).keys()];
+
 /** The nearest time of a schedule after a moment (before it, with by -1). */
-function due(c: Made, from: number, by = 1): number {
+function due(c: Made, from: number, by: 1 | -1 = 1): number {
   const [minute, hour, date, , day] = c.schedule.split(' ') as [string, string, string, string, string];
   const zone = c.timezone === 'UTC' ? 0 : HOUR;
-  let t = from - (from % 60_000);
-  do t += by * 60_000;
-  while (
-    !(
-      has(minute, new Date(t + zone).getUTCMinutes()) &&
-      has(hour, new Date(t + zone).getUTCHours()) &&
-      has(date, new Date(t + zone).getUTCDate()) &&
-      has(day, new Date(t + zone).getUTCDay())
-    )
-  );
-  return t;
+  const hours = upTo(24).filter((h) => has(hour, h));
+  const minutes = upTo(60).filter((m) => has(minute, m));
+  const times = hours.flatMap((h) => minutes.map((m) => h * HOUR + m * 60_000));
+  const now = from + zone;
+  for (let d = now - (now % DAY); ; d += by * DAY) {
+    const at = new Date(d);
+    if (!has(date, at.getUTCDate()) || !has(day, at.getUTCDay())) continue;
+    const t = by > 0 ? times.find((t) => d + t > now) : times.findLast((t) => d + t < now);
+    if (t !== undefined) return d + t - zone;
+  }
 }
 
 const TEXT = {

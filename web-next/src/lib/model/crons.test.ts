@@ -163,6 +163,8 @@ describe('a row', () => {
       why: 'No green run is known.',
     });
     expect(row(head('a', 'rrrr')).trouble?.word).toBe('Red 4 times');
+    // a green one is among them: there are no more
+    expect(row(head('a', '.' + 'r'.repeat(29))).trouble?.word).toBe('Red 29 times');
   });
 
   it('tells why it did not start, whatever its last run was', () => {
@@ -189,6 +191,10 @@ describe('a row', () => {
       word: 'Did not start',
       why: 'The forge is down.',
     });
+    // it is being tried
+    expect(row(head('a', '', { missed: missed('forge', { retry_at: '2026-12-24T19:47:00Z' }) })).trouble?.why).toBe(
+      'The forge is down. It is tried again now.',
+    );
     // a reason of a server newer than the page, without words
     expect(row(head('a', '', { missed: missed('new' as MissedCode, { text: '' }) })).trouble?.why).toBe(
       'It could not start. It is not tried again.',
@@ -233,6 +239,9 @@ describe('a row', () => {
     expect(say(head('a', '.p'))).toEqual(['Waiting', 'to start', 'run']);
     expect(say(head('a', '.p', { waiting_since: '2026-12-24T19:40:00Z' }))).toEqual(['Queued', '', 'run']);
     expect(say(head('a', '.p', { waiting_since: '2026-12-24T19:30:00Z' }))).toEqual(['Waits', 'for an agent', 'run']);
+    const blocked = head('a', '.p');
+    blocked.runs[1]!.status = 'blocked';
+    expect(say(blocked)).toEqual(['Waiting', 'for approval', 'run']);
     // off, it is told as it was
     expect(say(head('a', '.r', { disabled: true, state: 'none' }))).toEqual(['Red', '10 min', 'red']);
   });
@@ -242,6 +251,7 @@ describe('a row', () => {
     expect(r.trouble).toMatchObject({ word: 'Red 2 times' });
     expect(resultOf(r, NOW).sub).toBe('10 min');
     expect(lastDone(r.h)?.number).toBe(102);
+    expect(lastDone(head('a', '.k'))?.number).toBe(100);
     expect(overNow(row(head('a', '.rc')))).toBe('Red once, #101, not confirmed: it may be a flake.');
   });
 
@@ -255,6 +265,7 @@ describe('a row', () => {
   it('tells the run that is on of one that is off too', () => {
     const r = row(head('a', '..u', { disabled: true, state: 'none' }));
     expect(resultOf(r, NOW)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+    expect(hold([r]).open).toContain('a');
     expect(sortCrons([r, row(head('b', '.'))]).map((x) => x.name)).toEqual(['b', 'a']);
   });
 

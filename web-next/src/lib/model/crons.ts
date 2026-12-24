@@ -288,7 +288,7 @@ export function hold(rows: readonly CronRow[]): Held {
   return {
     order: sortCrons(rows).map((r) => r.name),
     boxed: of((r) => !!r.trouble),
-    open: of((r) => !!r.trouble || r.stand === 'once' || (!!r.going && r.stand !== 'off')),
+    open: of((r) => !!r.trouble || r.stand === 'once' || !!r.going),
   };
 }
 

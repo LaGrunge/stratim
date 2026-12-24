@@ -15,8 +15,9 @@
 // What is done with a cron from the list: run, turned off and on, deleted.
 import type { QueryClient } from '@tanstack/react-query';
 import { APP_BASE } from '../base';
-import { HttpError, postHeaders, withCsrf } from './client';
-import { askCrons, cronPath, type Cron } from './crons';
+import { HttpError, keys, postHeaders, withCsrf } from './client';
+import { askCrons, cronPath, cronsKey, type Cron } from './crons';
+import type { HeadList } from './types';
 
 const send = <T>(qc: QueryClient, method: string, url: string, body?: unknown) =>
   withCsrf(qc, (csrf) =>
@@ -35,6 +36,16 @@ export const enableCron = (qc: QueryClient, repoId: number, cron: number, enable
   send<Cron>(qc, 'PATCH', cronPath(repoId, cron), { enabled });
 
 export const deleteCron = (qc: QueryClient, repoId: number, cron: number) => send(qc, 'DELETE', cronPath(repoId, cron));
+
+/** Takes one that is gone out of what was read, before it is read again. */
+export function dropCron(qc: QueryClient, repoId: number, name: string): void {
+  qc.setQueriesData<HeadList>(
+    { queryKey: keys.allHeads },
+    (was) =>
+      was && { ...was, items: was.items.filter((h) => h.kind !== 'cron' || h.repo_id !== repoId || h.name !== name) },
+  );
+  qc.setQueryData<Cron[] | null>(cronsKey(repoId), (was) => was?.filter((c) => c.name !== name) ?? was);
+}
 
 /** Where crons are made and edited till this page does: the old UI. */
 export const cronsFormUrl = (repoId: number) => `${APP_BASE}legacy/repos/${repoId}/settings/crons`;

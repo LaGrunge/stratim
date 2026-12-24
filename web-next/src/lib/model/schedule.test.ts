@@ -20,6 +20,8 @@ describe('scheduleWords', () => {
     ['30 2 * * *', 'Every day at 02:30'],
     ['0 3,15 * * *', 'Every day at 03:00 and 15:00'],
     ['0 7 * * 1', 'Mondays at 07:00'],
+    // the server takes no 7 for Sunday
+    ['0 7 * * 7', undefined],
     ['0 7 * * MON,wed', 'Mondays and Wednesdays at 07:00'],
     ['0 7 * * 0,1', 'Mondays and Sundays at 07:00'],
     ['0 10 * * 1-5', 'Weekdays at 10:00'],
