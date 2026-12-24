@@ -309,3 +309,13 @@ func (s storage) WorkflowsRunning(afterID int64, limit int) ([]*model.Workflow, 
 	workflows := make([]*model.Workflow, 0)
 	return workflows, s.engine.Where("state = ? AND id > ?", model.StatusRunning, afterID).OrderBy("id").Limit(limit).Find(&workflows)
 }
+
+// PipelinesRunning lists, by ID, at most limit pipelines with a workflow running whose ID
+// is above afterID: only their ID and status.
+func (s storage) PipelinesRunning(afterID int64, limit int) ([]*model.Pipeline, error) {
+	pipelines := make([]*model.Pipeline, 0)
+	return pipelines, s.engine.Cols("id", "status").
+		Where(builder.In("id", builder.Select("pipeline_id").From(new(model.Workflow).TableName()).Where(builder.Eq{"state": model.StatusRunning})).
+			And(builder.Gt{"id": afterID})).
+		OrderBy("id").Limit(limit).Find(&pipelines)
+}

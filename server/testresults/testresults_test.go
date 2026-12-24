@@ -106,6 +106,26 @@ func TestRead(t *testing.T) {
 	assert.Len(t, results, 2)
 }
 
+// What the after of a step prints is not of its tests.
+func TestReadNotOfTheAfter(t *testing.T) {
+	s, step := setup(t, model.StatusFailure, mtrLog+mtrLog)
+	step.After = &model.StepAfter{CommandsState: model.StatusSuccess, State: model.StatusFailure, Started: 5, LogFrom: 0}
+	require.NoError(t, s.StepUpdate(step))
+	h := &reader{store: s, logs: s, now: time.Now}
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	found, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	assert.Empty(t, found, "the commands wrote no line")
+
+	step.After.LogFrom = len(splitLines(mtrLog))
+	require.NoError(t, s.StepUpdate(step))
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	results, err := s.TestResultsFind([]int64{step.ID}, []model.TestStatus{model.TestFailed}, true, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, 2, results[0].Runs, "those of the after are no more runs")
+}
+
 // The tests of go test: what is not listed is told, also of a step that
 // succeeded, its failure lost in a pipe.
 func TestReadGoTest(t *testing.T) {

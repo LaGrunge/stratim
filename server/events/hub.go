@@ -196,6 +196,44 @@ func (h *Hub) Observe(repo *model.Repo, pipeline *model.Pipeline) {
 	h.Append(events...)
 }
 
+// Store reads the pipelines that run, for Seed.
+type Store interface {
+	PipelinesRunning(afterID int64, limit int) ([]*model.Pipeline, error)
+	WorkflowTrees(pipelineIDs ...int64) (map[int64][]*model.Workflow, error)
+}
+
+// seedPage is how many pipelines Seed reads at once.
+const seedPage = 200
+
+// Seed has the hub know the pipelines that ran as the server started, so that the first
+// change of each is an event. It is called before agents are served, and makes no event.
+func (h *Hub) Seed(s Store) error {
+	h.observing.Lock()
+	defer h.observing.Unlock()
+	for after := int64(0); ; {
+		pipelines, err := s.PipelinesRunning(after, seedPage)
+		if err != nil {
+			return fmt.Errorf("list the pipelines that run: %w", err)
+		}
+		if len(pipelines) == 0 {
+			return nil
+		}
+		ids := make([]int64, len(pipelines))
+		for i, p := range pipelines {
+			ids[i] = p.ID
+		}
+		trees, err := s.WorkflowTrees(ids...)
+		if err != nil {
+			return fmt.Errorf("read the workflows of the pipelines that run: %w", err)
+		}
+		for _, p := range pipelines {
+			p.Workflows = trees[p.ID]
+			h.differ.Seed(p, h.now())
+		}
+		after = ids[len(ids)-1]
+	}
+}
+
 // Append gives the events their ids, keeps them and hands them to the
 // subscribers whose filter selects them.
 func (h *Hub) Append(events ...Event) {

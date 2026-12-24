@@ -37,6 +37,7 @@ import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model
 import { clock, spanSeconds } from '../../lib/model/words';
 import { useLayout } from '../../lib/layout';
 import { beforeText, creditedOf } from '../../lib/model/credited';
+import { afterOf } from '../../lib/model/after';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
@@ -406,6 +407,7 @@ const StepNode = memo(function StepNode({
   const bad = k === 'fail' || k === 'killed';
   // a finished step ignores the clock, so the tick does not repaint it
   const secs = stepSeconds(step, now);
+  const after = afterOf(step);
   return (
     <div
       className={'ts' + (bad ? ' bad' : '') + (sel ? ' sel' : '') + (cur ? ' cur' : '') + (step.ran_in ? ' was' : '')}
@@ -417,11 +419,16 @@ const StepNode = memo(function StepNode({
       aria-selected={sel}
       data-step={step.id}
     >
-      <Glyph kind={step.ran_in ? 'credit' : k} size={12} />
+      <Glyph kind={step.ran_in ? 'credit' : after?.runs ? after.kind : k} size={12} />
       <span className="nm">
         {step.name}
         {step.ran_in && step.ignored && <span className="i3"> · failed, ignored</span>}
       </span>
+      {after?.runs && (
+        <span className="aft">
+          <code>after:</code> running
+        </span>
+      )}
       {step.ran_in && (
         <span className="in">
           #{step.ran_in}

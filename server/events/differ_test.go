@@ -85,6 +85,13 @@ func again(attempt int, w *model.Workflow) *model.Workflow {
 	return w
 }
 
+// afterFrom has the commands of the step failed by then.
+func afterFrom(at int64) func(*model.Step) {
+	return func(s *model.Step) {
+		s.After = &model.StepAfter{CommandsState: model.StatusFailure, CommandsFinished: startedAt(at), State: model.StatusRunning, Started: startedAt(at)}
+	}
+}
+
 // differCases are sequences of snapshots of one pipeline; the events each
 // gives are in testdata/differ/<name>.golden.
 var differCases = map[string][]*model.Pipeline{
@@ -112,6 +119,16 @@ var differCases = map[string][]*model.Pipeline{
 		pl(model.StatusPending, -1, -1),
 		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "quick", model.StatusPending))),
 		pl(model.StatusSuccess, 5, 7, wf(1, "build", model.StatusSuccess, 5, 7, st(11, "quick", model.StatusSuccess, times(5, 6)))),
+	},
+	// the after of a step begins once, whatever comes late; one that ran between two
+	// snapshots is not told
+	"after": {
+		pl(model.StatusPending, -1, -1),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, times(6, -1)), st(12, "lint", model.StatusRunning, times(6, -1)))),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, times(6, -1), afterFrom(30)), st(12, "lint", model.StatusRunning, times(6, -1)))),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, times(6, -1)), st(12, "lint", model.StatusRunning, times(6, -1)))),
+		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, times(6, -1), afterFrom(30)), st(12, "lint", model.StatusSuccess, times(6, 32), afterFrom(31)))),
+		pl(model.StatusFailure, 5, 40, wf(1, "build", model.StatusFailure, 5, 40, st(11, "test", model.StatusFailure, times(6, 39), exit(3), afterFrom(30)), st(12, "lint", model.StatusSuccess, times(6, 32), afterFrom(31)))),
 	},
 	// two goroutines published their snapshots in the reverse order: the
 	// older one, and one repeated, change nothing
@@ -302,4 +319,52 @@ func TestDifferNamesThePull(t *testing.T) {
 			assert.Equal(t, want, e.Pull, "%s of %s", e.Type, event)
 		}
 	}
+}
+
+// A differ that was told how a pipeline is as the server started tells its first change, and
+// nothing before it.
+func TestDifferSeed(t *testing.T) {
+	for _, status := range []model.StatusValue{model.StatusRunning, model.StatusKilled} {
+		snapshot := func(o ...stepOpt) *model.Pipeline {
+			return pl(status, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, append([]stepOpt{times(6, -1)}, o...)...)))
+		}
+		at := time.Unix(t0+31, 0)
+		d := NewDiffer(1, at)
+		d.Seed(snapshot(), at)
+		other := snapshot()
+		other.ID = 813
+		d.Seed(other, at)
+		assert.Len(t, d.pipelines, 1, "no more than it remembers")
+		assert.Empty(t, d.Observe(testRepo, snapshot(), at))
+		got := d.Observe(testRepo, snapshot(afterFrom(32)), at)
+		require.Len(t, got, 1, status)
+		assert.Equal(t, StepAfterBegan, got[0].Type)
+		d.Seed(snapshot(), at)
+		assert.Empty(t, d.Observe(testRepo, snapshot(afterFrom(32)), at), "one it knows stays as it is")
+
+		d = NewDiffer(0, at)
+		d.Seed(snapshot(afterFrom(30)), at)
+		assert.Empty(t, d.Observe(testRepo, snapshot(afterFrom(30)), at), "it began before")
+	}
+}
+
+// A canceled pipeline is remembered for as long as one of its workflows runs.
+func TestDifferKeepsCanceledThatRun(t *testing.T) {
+	start := time.Unix(t0, 0)
+	snapshot := func(state model.StatusValue, finished int64) *model.Pipeline {
+		return pl(model.StatusKilled, 5, 20, wf(1, "build", state, 5, finished, st(11, "test", state, times(6, finished), afterFrom(20))))
+	}
+	d := NewDiffer(0, start)
+	d.Observe(testRepo, snapshot(model.StatusRunning, -1), start)
+	other := pl(model.StatusPending, -1, -1)
+	other.ID = 813
+	d.Observe(testRepo, other, start.Add(4*finishedTTL)) // sweeps
+	got := d.Observe(testRepo, snapshot(model.StatusKilled, 50), start.Add(4*finishedTTL+time.Second))
+	types := make([]Type, len(got))
+	for i, e := range got {
+		types[i] = e.Type
+	}
+	assert.Equal(t, []Type{StepFinished, WorkflowFinished}, types)
+	d.Observe(testRepo, other, start.Add(6*finishedTTL))
+	assert.NotContains(t, d.pipelines, got[0].PipelineID, "it ended")
 }

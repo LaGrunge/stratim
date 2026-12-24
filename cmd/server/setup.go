@@ -299,6 +299,9 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	// of agents
 	ends := events.NewEndIndex(nil)
 	server.Config.Services.Events = events.NewHub(events.Options{BufferSize: bufferSize, Recorders: []events.Recorder{ends}})
+	if err := server.Config.Services.Events.Seed(s); err != nil {
+		return err
+	}
 	friction, counters, objectives, err := mcp.Setup(prometheus.DefaultRegisterer, ends)
 	if err != nil {
 		return fmt.Errorf("register the metrics of agents: %w", err)

@@ -23,7 +23,8 @@ import { HttpError, keys, q } from '../../lib/api/client';
 import { logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, waitsWhy, type AttentionGroup } from '../../lib/model/pipeline';
-import { human, num, statusWord } from '../../lib/model/words';
+import { human, num, spanSeconds, statusWord } from '../../lib/model/words';
+import { afterOf } from '../../lib/model/after';
 import { removedBefore, removedLog } from '../../lib/model/removedLog';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
@@ -146,6 +147,7 @@ export function StepPanel({
     );
 
   const secs = stepSeconds(step, now);
+  const after = afterOf(step);
   const widen = onTree
     ? wide
       ? 'Show the tabs and the cause'
@@ -160,10 +162,16 @@ export function StepPanel({
       <Line className="a">
         <span>{step.workflow} ›</span> {step.name}
       </Line>
-      <Line className="s">
-        <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
+      <Line className={'s' + (after ? ' parts' : '')}>
+        {after ? (
+          <>
+            <b className={'st-' + after.kind}>{after.commands}</b> · <code>after:</code> {after.after}
+          </>
+        ) : (
+          <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
+        )}
         {step.ran_in && ` in #${step.ran_in}`}
-        {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
+        {!after && step.exit_code !== undefined && ` · exit ${step.exit_code}`}
         {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
         {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
       </Line>
@@ -177,7 +185,7 @@ export function StepPanel({
     >
       <div className="ph">
         {phone && <BackButton label="Back to the pipeline" onClick={onClose} />}
-        <Glyph kind={step.ran_in ? 'credit' : kind} size={18} />
+        <Glyph kind={step.ran_in ? 'credit' : after?.runs ? after.kind : kind} size={18} />
         {onTree ? (
           // the header of the page is not there on a phone
           <h1>
@@ -358,6 +366,8 @@ function LogTab({
   const why = waitsWhy(p.workflows.find((w) => w.steps.some((s) => s.id === step.id)));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
   const removed = step.ran_in ? removedBefore(step, meta.data) : removedLog(meta.data);
+  const after = afterOf(step);
+  const afterFor = spanSeconds(step.after?.started_at, step.after?.finished_at, now);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(
     () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
@@ -745,6 +755,26 @@ function LogTab({
           </button>
         </div>
       )}
+      {after?.from && !removed && (
+        <div className="aft-bar" data-testid="after-bar">
+          <button
+            type="button"
+            className="btn sm"
+            title={`It begins at line ${num(after.from)}`}
+            onClick={() => {
+              setFollow(false);
+              viewRef.current?.goTo(after.from!);
+            }}
+          >
+            <code>after:</code>
+          </button>
+          <span>
+            commands of this step that run when its own end, whatever the result
+            {afterFor !== undefined && ` · ${human(afterFor)}`}
+            {!after.runs && step.after?.exit_code !== undefined && ` · exit ${step.after.exit_code}`}
+          </span>
+        </div>
+      )}
       {removed ? (
         <div className="logw">
           <p className="log-none">
@@ -755,6 +785,7 @@ function LogTab({
         </div>
       ) : lineCount ? (
         <LogView
+          afterLine={after?.from}
           ref={viewRef}
           stepId={step.id}
           lineCount={lineCount}
@@ -844,6 +875,14 @@ function Details({ step, kind, cause, now }: { step: Step; kind: Kind; cause?: C
     ['Status', statusWord(step.status, kind) + (step.ignored ? ' (its failure is ignored)' : '')],
   ];
   if (step.exit_code !== undefined) rows.push(['Exit code', <span className="mono">{step.exit_code}</span>]);
+  const after = afterOf(step);
+  if (after)
+    rows.push([
+      'Parts',
+      <>
+        {after.commands} · <code>after:</code> {after.after}
+      </>,
+    ]);
   if (step.started_at) rows.push(['Started', at(step.started_at)]);
   if (step.finished_at) rows.push(['Finished', at(step.finished_at)]);
   if (secs !== undefined) rows.push([running(kind) ? 'Running for' : 'Duration', human(secs)]);

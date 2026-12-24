@@ -129,7 +129,12 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 
 	r := testparse.NewReader()
 	var buf []byte
+	// an after may print the results of the commands once more, or of other tests
+	_, end := step.LogPart(model.PartCommands)
 	if err := h.logs.LogStream(ctx, step, func(entry *model.LogEntry) error {
+		if entry.Line >= end {
+			return nil
+		}
 		buf = ansi.StripLine(buf[:0], entry.Data)
 		r.Line(entry.Line+1, buf)
 		return nil

@@ -15,6 +15,8 @@
 
 package model
 
+import "math"
+
 // Different ways to handle failure states.
 const (
 	FailureIgnore = "ignore"
@@ -80,6 +82,40 @@ func (p *Step) CommandsEnd() int64 {
 	return p.Finished
 }
 
+// StepPart is a part of a step with an `after`.
+type StepPart string //	@name	StepPart
+
+const (
+	PartCommands StepPart = "commands"
+	PartAfter    StepPart = "after"
+)
+
+// FailedPart is the part a step that ended did not pass for: its commands, if those did
+// not. "" if it passed, or has no `after`.
+func (p *Step) FailedPart() StepPart {
+	switch {
+	case p.After == nil || !p.State.IsFailure():
+		return ""
+	case p.After.CommandsState != StatusSuccess:
+		return PartCommands
+	default:
+		return PartAfter
+	}
+}
+
+// LogPart tells the lines of the part in the log of the step: those from from on, before to,
+// counted from 0. Without an `after` that began, all are of the commands.
+func (p *Step) LogPart(part StepPart) (from, to int) {
+	split := math.MaxInt
+	if p.After != nil && p.After.Started > 0 {
+		split = p.After.LogFrom
+	}
+	if part == PartAfter {
+		return split, math.MaxInt
+	}
+	return 0, split
+}
+
 // StepAfter is how the commands of a step ended, and what is known of its `after`.
 type StepAfter struct {
 	CommandsState    StatusValue `json:"commands_state"`
@@ -92,7 +128,7 @@ type StepAfter struct {
 	Finished int64       `json:"finished,omitempty"`
 	ExitCode int         `json:"exit_code"`
 	Error    string      `json:"error,omitempty"`
-	// LogFrom is the number of its first line in the log of the step.
+	// LogFrom is the number of its first line in the log of the step, from 0.
 	LogFrom int `json:"log_from"`
 }
 

@@ -87,7 +87,7 @@ func (k *keeper) runOf(of *told, w *model.Workflow) (*model.FlakeRun, error) {
 			},
 		}
 		if s.Started > 0 {
-			step.DurationS = max(s.Finished-s.Started, 0)
+			step.DurationS = max(s.CommandsEnd()-s.Started, 0)
 		}
 		if step.Finished == 0 { // it could not run
 			step.Finished = w.Finished
@@ -100,10 +100,12 @@ func (k *keeper) runOf(of *told, w *model.Workflow) (*model.FlakeRun, error) {
 
 // verdictOf tells whether the step of the workflow failed, not ok if it did not
 // end by itself: one killed, canceled or skipped, one the end of the workflow
-// cut, one that lasts as long as the others, and one whose failure is ignored,
+// cut, one that lasts as long as the others, one that did not pass for its after, and one whose failure is ignored,
 // which nobody restarts for.
 func verdictOf(w *model.Workflow, s *model.Step) (failed, ok bool) {
 	switch {
+	case s.FailedPart() == model.PartAfter: // its commands passed, and it is to run again
+		return false, false
 	case s.Daemon(), s.Failure == model.FailureIgnore:
 		return false, false
 	case s.State == model.StatusSuccess:

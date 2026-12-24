@@ -68,6 +68,9 @@ type Logs interface {
 type Result struct {
 	StepID     int64  `json:"step_id"`
 	StepStatus string `json:"step_status"`
+	// Part is the part it did not pass for, commands or after, of a step with an after:
+	// the causes are of that part, found in its lines only.
+	Part model.StepPart `json:"part,omitempty"`
 	// ExitCode is set once a step that started ended.
 	ExitCode *int `json:"exit_code,omitempty"`
 	// Causes are the causes found, the first cause first; none when the
@@ -196,11 +199,20 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 	}
 
 	found := x.now()
-	in := &Input{ExitCode: step.ExitCode, State: step.State, Error: step.Error}
-	from, last, whole, err := x.read(ctx, step, in)
+	part := step.FailedPart()
+	in := inputOf(step, part)
+	all := -1 // the last line of the whole log
+	if part != "" {
+		var err error
+		if all, err = x.logs.LogLastLine(ctx, step); err != nil {
+			return nil, err
+		}
+	}
+	from, last, whole, err := x.read(ctx, partOf(x.logs, step, part), step, in)
 	if err != nil {
 		return nil, err
 	}
+	last = max(last, all)
 	var gone Gone
 	var causes []Cause
 	if last < 0 {
@@ -217,6 +229,7 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 	r := &Result{
 		StepID:     step.ID,
 		StepStatus: string(step.State),
+		Part:       part,
 		Causes:     causes,
 		LineCount:  last + 1,
 		From:       from,
@@ -252,7 +265,7 @@ var errHeadRead = errors.New("the start of the log is read")
 // takes at most; the rest is for the rules.
 const headShare = 0.75
 
-// read reads what the rules look at of a step's log: its end, as ReadTail
+// read reads what the rules look at of a step's log, or of a part of it: its end, as ReadTail
 // reads it, and of a step that failed the lines before it that look like
 // causes, the first ones first, as head keeps them; every line of it is given
 // to the parsers of tests, whose reports a log not read through in time has
@@ -260,7 +273,7 @@ const headShare = 0.75
 // the end, the line of the log's last entry (-1 when it has none), and
 // whether the log was read through in time. Of a store that reads a log only
 // whole, the log is read once.
-func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from, last int, whole bool, err error) {
+func (x *Explainer) read(ctx context.Context, logs Logs, step *model.Step, in *Input) (from, last int, whole bool, err error) {
 	failing := failed(in)
 	var h *head
 	var tests *testparse.Reader
@@ -273,7 +286,7 @@ func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from
 	if !x.whole {
 		evicted = nil
 	}
-	tail, last, all, err := readTail(ctx, x.logs, step, evicted, tests)
+	tail, last, all, err := readTail(ctx, logs, step, evicted, tests)
 	if err != nil {
 		return 0, 0, false, err
 	}
@@ -286,7 +299,7 @@ func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from
 		if all {
 			rest = nil // read with the end: a short log of long lines
 		}
-		whole, err = readHead(ctx, x.logs, step, from-1, last, h, rest)
+		whole, err = readHead(ctx, logs, step, from-1, last, h, rest)
 		if err != nil {
 			return 0, 0, false, err
 		}
@@ -306,7 +319,7 @@ func (x *Explainer) read(ctx context.Context, step *model.Step, in *Input) (from
 // keptTests sets the tests of in to those the store has of the step, if they
 // were read: the failed and the flaky ones.
 func (x *Explainer) keptTests(step *model.Step, in *Input) {
-	if x.tests == nil {
+	if x.tests == nil || in.After { // they are of the commands
 		return
 	}
 	read, err := x.tests.StepTestsOfStep(step.ID)

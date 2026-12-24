@@ -390,7 +390,7 @@ func TestSummaryAfter(t *testing.T) {
 	assert.Equal(t, &AfterView{Status: "pending"}, after(running, step(model.StatusRunning, nil)))
 	assert.Equal(t, &AfterView{Status: "pending", Until: TimeAt(1660)}, after(canceled, step(model.StatusRunning, nil)))
 	want := &AfterView{
-		Status: "running", StartedAt: TimeAt(800), Until: TimeAt(1430), LogFrom: new(7),
+		Status: "running", StartedAt: TimeAt(800), Until: TimeAt(1430), LogFrom: new(8),
 		Commands: "failure", CommandsExitCode: new(3), CommandsFinishedAt: TimeAt(800),
 	}
 	assert.Equal(t, want, after(running, step(model.StatusRunning, begun)))

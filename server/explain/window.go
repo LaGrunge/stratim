@@ -128,6 +128,9 @@ type WindowQuery struct {
 	// explainer finds at a line.
 	AroundLine  int
 	AroundCause bool
+	// Part, if set, keeps only the lines of that part of a step with an after,
+	// as if the log had no others; they keep their numbers.
+	Part model.StepPart
 }
 
 // Windows gives windows of the steps' logs.
@@ -150,7 +153,8 @@ var errWindowFull = errors.New("the window is full")
 // context ends gives what it has, with the line to go on from; one that got
 // to none of its lines gives the context's error.
 func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (*Window, error) {
-	window, err := w.window(ctx, step, q)
+	part := &Windows{logs: partOf(w.logs, step, q.Part), explainer: w.explainer}
+	window, err := part.window(ctx, step, q)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +183,7 @@ func (w *Windows) window(ctx context.Context, step *model.Step, q WindowQuery) (
 	case q.AroundLine > 0:
 		return w.around(ctx, step, q, q.AroundLine)
 	case q.AroundCause:
-		line, err := w.causeLine(ctx, step)
+		line, err := w.causeLine(ctx, step, q.Part)
 		if err != nil {
 			return nil, err
 		}

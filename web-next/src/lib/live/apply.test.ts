@@ -106,6 +106,16 @@ describe('applyEvents', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);
   });
 
+  it('asks for a new read as the after of a step begins, and as such a step ends', () => {
+    const p = summary([workflow(1, [step(11, 'running', { after: { status: 'pending' } }), step(12, 'running')])]);
+    const of = (type: string, step_id: number) =>
+      applyEvents(p, [event(101, type, { workflow_id: 1, step_id, status: 'running' })]).stale;
+    expect(of('step.after', 11)).toBe(true);
+    expect(of('step.failed', 11)).toBe(true);
+    expect(of('step.finished', 11)).toBe(true);
+    expect(of('step.finished', 12)).toBe(false);
+  });
+
   it('a step started again is a retry: the last run is cleared and attempts counted', () => {
     const p0 = summary([
       workflow(1, [

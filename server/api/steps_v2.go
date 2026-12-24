@@ -111,6 +111,7 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Param			ignore_case		query	bool	false	"grep or regex ignoring the case"
 //	@Param			context			query	int		false	"lines before and after each line that matches grep or regex, at most 20"	default(0)
 //	@Param			around			query	string	false	"cause, or line:N: the lines around it instead of from on; not with from, grep or regex"
+//	@Param			part			query	string	false	"only the lines of that part of a step with an after, with their numbers in the whole log"	Enums(commands, after)
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		q, err := parseWindowQuery(c, false)
@@ -308,6 +309,11 @@ func parseWindowQuery(c *gin.Context, file bool) (explain.WindowQuery, error) {
 	}
 	if q.Context > 0 && q.Grep == "" && q.Regex == nil {
 		return q, errors.New("context: only with grep or regex")
+	}
+	if !file {
+		if q.Part, err = view.StepPartOf(c.Query("part")); err != nil {
+			return q, err
+		}
 	}
 	if around := c.Query("around"); around != "" {
 		if c.Query("from") != "" || q.Grep != "" || q.Regex != nil {

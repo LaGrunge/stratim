@@ -23,9 +23,9 @@ import (
 )
 
 // causeLine is the line of the first cause of the step at a line, 0 if it
-// has none.
-func (w *Windows) causeLine(ctx context.Context, step *model.Step) (int, error) {
-	if w.explainer == nil {
+// has none, or none in the part asked for.
+func (w *Windows) causeLine(ctx context.Context, step *model.Step, part model.StepPart) (int, error) {
+	if w.explainer == nil || part != "" && step.FailedPart() != "" && part != step.FailedPart() {
 		return 0, nil
 	}
 	r, err := w.explainer.Explain(ctx, step)

@@ -222,7 +222,7 @@ func oom(in *Input) *Cause {
 			Excerpt:    in.span(i, linesBefore, linesAfter),
 		}
 	}
-	if strings.Contains(in.Error, "oom kill") {
+	if strings.Contains(in.Error, "oom kill") || in.After && strings.Contains(in.Error, "out of memory") {
 		tail := in.lastLines()
 		return &Cause{
 			Title:      "the step was killed for running out of memory (OOM)",

@@ -24,6 +24,7 @@
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
+// POST /__fixture/after?step= sends the event that the after of a step began;
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/waits has #4524 wait for agents, with ?now=taken one takes its first workflow, with ?now=lost
 // that one ended and nothing runs;
@@ -1274,6 +1275,13 @@ createServer((req, res) => {
     endPull(number);
     pullEvent(number, 'merged');
     res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/after' && req.method === 'POST') {
+    const id = Number(u.searchParams.get('step'));
+    const p = [...pipelines.values()].find((x) => x.workflows.some((w) => w.steps.some((s) => s.id === id)));
+    if (p) stepEvent(p, { ...stepById(id)!, status: 'running' }, 'step.after', 'debug');
+    res.writeHead(p ? 204 : 404).end();
     return;
   }
   if (u.pathname === '/__fixture/touch' && req.method === 'POST') {

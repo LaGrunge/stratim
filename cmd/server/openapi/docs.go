@@ -8726,6 +8726,16 @@ const docTemplate = `{
                         "description": "cause, or line:N: the lines around it instead of from on; not with from, grep or regex",
                         "name": "around",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "commands",
+                            "after"
+                        ],
+                        "type": "string",
+                        "description": "only the lines of that part of a step with an after, with their numbers in the whole log",
+                        "name": "part",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -9560,7 +9570,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "log_from": {
-                    "description": "LogFrom is the number of its first line in the log of the step, once it began.",
+                    "description": "LogFrom is the number of its first line in the log of the step, from 1, once it began.",
                     "type": "integer"
                 },
                 "started_at": {
@@ -9571,7 +9581,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "until": {
-                    "description": "Until is when it ends at the latest, while it runs, or waits for commands that a\ncancel stopped.",
+                    "description": "Until is when it ends at the latest, while it runs, or waits for commands that a\ncancel stopped; not in the answer to a second cancel, which stops it.",
                     "type": "string"
                 }
             }
@@ -10718,6 +10728,10 @@ const docTemplate = `{
                 "line": {
                     "description": "Line is the number of the log line it is at, as the UI shows it, if\nit is at one.",
                     "type": "integer"
+                },
+                "part": {
+                    "description": "Part is the part of the step it is of, commands or after, if the step has an after.",
+                    "type": "string"
                 },
                 "title": {
                     "description": "Title is one line about it, at most 160 characters.",
@@ -16531,6 +16545,14 @@ const docTemplate = `{
                     "description": "LineCount are the lines of the log; From is the first of its end the\nrules looked at all of.",
                     "type": "integer"
                 },
+                "part": {
+                    "description": "Part is the part it did not pass for, commands or after, of a step with an after:\nthe causes are of that part, found in its lines only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/StepPart"
+                        }
+                    ]
+                },
                 "step_id": {
                     "type": "integer"
                 },
@@ -16590,6 +16612,17 @@ const docTemplate = `{
                     "type": "integer"
                 }
             }
+        },
+        "StepPart": {
+            "type": "string",
+            "enum": [
+                "commands",
+                "after"
+            ],
+            "x-enum-varnames": [
+                "PartCommands",
+                "PartAfter"
+            ]
         },
         "StepTestsSummary": {
             "type": "object",

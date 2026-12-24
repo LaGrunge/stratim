@@ -54,8 +54,11 @@ const (
 	// no longer count.
 	WorkflowRequeued Type = "workflow.requeued"
 	StepStarted      Type = "step.started"
-	StepFinished     Type = "step.finished"
-	StepFailed       Type = "step.failed"
+	// StepAfterBegan is a running step whose commands ended, however they did, and whose
+	// after began.
+	StepAfterBegan Type = "step.after"
+	StepFinished   Type = "step.finished"
+	StepFailed     Type = "step.failed"
 	// StepExplained follows a step.failed with the cause of the failure,
 	// once it was found in the step's log.
 	StepExplained Type = "step.explained"
@@ -74,7 +77,7 @@ const (
 var Types = []Type{
 	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
-	StepStarted, StepFinished, StepFailed, StepExplained,
+	StepStarted, StepAfterBegan, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,
 	PullUpdated,
 }
@@ -233,6 +236,8 @@ type Cause struct {
 	Line int `json:"line,omitempty"`
 	// Confidence is high, medium or low.
 	Confidence string `json:"confidence"`
+	// Part is the part of the step it is of, commands or after, if the step has an after.
+	Part string `json:"part,omitempty"`
 	// Excerpt are the lines of the log that show it, shortened to fit the
 	// event.
 	Excerpt []Line `json:"excerpt,omitempty"`

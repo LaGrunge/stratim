@@ -75,23 +75,24 @@ Every event is one line of JSON of at most 512 bytes; a `step.explained` with it
 
 Names longer than 48 bytes are cut, end with `…` and mark the event `truncated`: the names of an event are for display, the ids are exact; the [pipelines](#pipelines-and-their-summaries) tell the whole names. New fields, event types, severities and statuses may be added within a schema version: ignore the fields and event types you do not know, and take a severity you do not know as above `error`.
 
-| Type                | When                                   | Severity                                                                                                  |
-| ------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `pipeline.created`  | a pipeline is created                  | info                                                                                                      |
-| `pipeline.blocked`  | a pipeline waits for approval          | warning                                                                                                   |
-| `pipeline.approved` | somebody approved one that waited      | notice                                                                                                    |
-| `pipeline.started`  | its first workflow starts              | notice                                                                                                    |
-| `pipeline.finished` | it ended                               | notice on success; error on failure, error or timeout; warning when killed, canceled or declined          |
-| `workflow.started`  | a workflow starts                      | info                                                                                                      |
-| `workflow.finished` | a workflow ended                       | notice on success; error on failure, error or timeout; warning when killed; info when skipped or canceled |
-| `workflow.requeued` | a workflow runs again from its start   | warning                                                                                                   |
-| `step.started`      | a step starts                          | debug                                                                                                     |
-| `step.finished`     | a step ended without failing           | info on success; warning when killed; debug when skipped, or canceled before it started                   |
-| `step.failed`       | a step failed, timed out or errored    | error; notice when its failure is ignored                                                                 |
-| `step.explained`    | the cause of a `step.failed` was found | that of its `step.failed`                                                                                 |
-| `step.stalled`      | a running step wrote nothing for long  | warning                                                                                                   |
-| `step.resumed`      | a stalled step wrote again             | notice                                                                                                    |
-| `pr.updated`        | a pull request changed                 | notice                                                                                                    |
+| Type                | When                                                                             | Severity                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `pipeline.created`  | a pipeline is created                                                            | info                                                                                                      |
+| `pipeline.blocked`  | a pipeline waits for approval                                                    | warning                                                                                                   |
+| `pipeline.approved` | somebody approved one that waited                                                | notice                                                                                                    |
+| `pipeline.started`  | its first workflow starts                                                        | notice                                                                                                    |
+| `pipeline.finished` | it ended                                                                         | notice on success; error on failure, error or timeout; warning when killed, canceled or declined          |
+| `workflow.started`  | a workflow starts                                                                | info                                                                                                      |
+| `workflow.finished` | a workflow ended                                                                 | notice on success; error on failure, error or timeout; warning when killed; info when skipped or canceled |
+| `workflow.requeued` | a workflow runs again from its start                                             | warning                                                                                                   |
+| `step.started`      | a step starts                                                                    | debug                                                                                                     |
+| `step.after`        | the commands of a step ended, its [`after`](./20-workflow-syntax.md#after) began | debug                                                                                                     |
+| `step.finished`     | a step ended without failing                                                     | info on success; warning when killed; debug when skipped, or canceled before it started                   |
+| `step.failed`       | a step failed, timed out or errored                                              | error; notice when its failure is ignored                                                                 |
+| `step.explained`    | the cause of a `step.failed` was found                                           | that of its `step.failed`                                                                                 |
+| `step.stalled`      | a running step wrote nothing for long                                            | warning                                                                                                   |
+| `step.resumed`      | a stalled step wrote again                                                       | notice                                                                                                    |
+| `pr.updated`        | a pull request changed                                                           | notice                                                                                                    |
 
 A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that it waits for something else or for somebody else ([`group`](#whose-move)), or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
 
@@ -275,7 +276,7 @@ A failed step, in `failed_steps` of a page and of a summary and in the `steps` o
 
 A step in the `steps` of a summary has an `image_digest` once it ended: the digest its image has in its registry, as `sha256:…`, so that `<repository>@<image_digest>` is the image it ran in though the tag moved. It is that of the manifest for the platform the step ran on, or, where the agent's Docker does not keep that one, of the index the image was pulled by. It is left out when the agent [does not know it for sure](../30-administration/10-configuration/11-backends/10-docker.md#image-digests), and for a step that did not run. While a workflow runs again after its agent was lost, its steps have none until they end again.
 
-A step with an [`after`](./20-workflow-syntax.md#after) has an `after` there from its start: its `status` is `pending` while the commands run, then `running`, and `success`, `failure`, `timeout` or `killed` once it ended. The step itself stays `running` until then. `commands_status`, `commands_exit_code`, `commands_finished_at` and `commands_error` tell how the commands ended; the `status` and `exit_code` of the step are those of both, with the exit code of the commands. `started_at`, `finished_at`, `exit_code` and `error` are of the `after` itself, and `log_from` is the number of its first line in the log of the step. `until` is when it ends at the latest: while it runs, and of a canceled pipeline as soon as the cancel is told of.
+A step with an [`after`](./20-workflow-syntax.md#after) has an `after` there from its start: its `status` is `pending` while the commands run, then `running`, and `success`, `failure`, `timeout` or `killed` once it ended. The step itself stays `running` until then. `commands_status`, `commands_exit_code`, `commands_finished_at` and `commands_error` tell how the commands ended; the `status` and `exit_code` of the step are those of both, with the exit code of the commands, or of the `after` if only that failed. `started_at`, `finished_at`, `exit_code` and `error` are of the `after` itself, and `log_from` is the number of its first line in the log of the step. `until` is when it ends at the latest: while it runs, and of a canceled pipeline as soon as the cancel is told of.
 
 ```json
 {
@@ -996,6 +997,7 @@ A step sets how long it may be silent with [`stall_after`](./20-workflow-syntax.
 | `ignore_case` | `true` to match `grep` or `regex` ignoring the case                                                                                                                                                                          |
 | `context`     | with `grep` or `regex`, the lines before and after each line that matches, at most 20                                                                                                                                        |
 | `around`      | `line:N` for the lines around line N, `cause` for those around the first cause `explain` finds at a line; not with `from`, `grep` or `regex`                                                                                 |
+| `part`        | `commands` or `after`: only the lines of that part of a step with an [`after`](./20-workflow-syntax.md#after), numbered as in the whole log, whose end is then that of the part                                              |
 
 ```json
 {

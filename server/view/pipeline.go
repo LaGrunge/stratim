@@ -228,9 +228,9 @@ type AfterView struct {
 	ExitCode *int   `json:"exit_code,omitempty"`
 	Error    string `json:"error,omitempty"`
 	// Until is when it ends at the latest, while it runs, or waits for commands that a
-	// cancel stopped.
+	// cancel stopped; not in the answer to a second cancel, which stops it.
 	Until string `json:"until,omitempty"`
-	// LogFrom is the number of its first line in the log of the step, once it began.
+	// LogFrom is the number of its first line in the log of the step, from 1, once it began.
 	LogFrom *int `json:"log_from,omitempty"`
 	// Commands is how the commands ended: success, failure, timeout or killed.
 	Commands           string `json:"commands_status,omitempty"`
@@ -738,7 +738,7 @@ func newAfterView(p *model.Pipeline, w *model.Workflow, s *model.Step) *AfterVie
 		Commands: string(a.CommandsState), CommandsExitCode: &a.CommandsExitCode, CommandsFinishedAt: TimeAt(a.CommandsFinished), CommandsError: cut(a.CommandsError),
 	}
 	if a.Started > 0 {
-		v.LogFrom = &a.LogFrom
+		v.LogFrom = new(a.LogFrom + 1)
 	}
 	switch {
 	case a.State != model.StatusRunning:
@@ -969,4 +969,14 @@ func pipelineURL(l repoLinks, repo *model.Repo, number int64) string {
 		}
 	}
 	return links.PageURL(l.old, l.host, repo.ID, owner, name, number, 0)
+}
+
+// StepPartOf is the part of a step a query names, if any.
+func StepPartOf(s string) (model.StepPart, error) {
+	switch part := model.StepPart(s); part {
+	case "", model.PartCommands, model.PartAfter:
+		return part, nil
+	default:
+		return "", InvalidError("part: want %s or %s", model.PartCommands, model.PartAfter)
+	}
 }

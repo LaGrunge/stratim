@@ -138,6 +138,9 @@ func generic(in *Input) *Cause {
 	title := fmt.Sprintf("exit code %d", in.ExitCode)
 	if in.ExitCode == 0 {
 		title = "the step ended with status " + string(in.State)
+		if in.After && in.Error != "" {
+			title = in.Error // it tells what became of it
+		}
 	}
 	if len(errs) == 0 {
 		excerpt := in.lastLines()

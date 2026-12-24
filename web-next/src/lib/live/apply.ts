@@ -26,13 +26,14 @@ export interface Applied {
   stale: boolean;
 }
 
-/** Events that change what only a new read of the pipeline tells (its workflows, approval, the steps of a workflow that runs again). */
+/** Events that change what only a new read of the pipeline tells (its workflows, approval, the steps of a workflow that runs again, how the commands of a step ended). */
 const REREAD = new Set([
   'pipeline.created',
   'pipeline.blocked',
   'pipeline.approved',
   'pipeline.started',
   'workflow.requeued',
+  'step.after',
 ]);
 
 /**
@@ -86,6 +87,8 @@ function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | un
   } else if (ev.type.startsWith('step.')) {
     const si = wf.steps.findIndex((s) => s.id === ev.step_id);
     if (si < 0) return undefined;
+    // the event does not tell how its after ended
+    if (wf.steps[si]!.after && (ev.type === 'step.finished' || ev.type === 'step.failed')) return undefined;
     const steps = wf.steps.slice();
     steps[si] = applyStep(wf.steps[si]!, ev);
     nwf = { ...wf, steps };

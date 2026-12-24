@@ -132,6 +132,7 @@ type ServerEnv struct {
 	stopGRPC  func()
 	// outputsExpired is set by ExpireOutputs.
 	outputsExpired *atomic.Bool
+	ends           *events.EndIndex
 	ctx            context.Context
 	// rpcStore is the store the gRPC service uses: Store, failing when told
 	// (see FailWorkflowFinish).
@@ -256,16 +257,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	// as the server does (cmd/server): the ends of pipelines kept for the
 	// metrics of agents
 	ends := events.NewEndIndex(nil)
-	hub := events.NewHub(events.Options{Recorders: []events.Recorder{ends}})
-	// as the server does (cmd/server): failed steps explained in the
-	// background
-	worker.New(hub, explainer, memStore, worker.Options{}).Start(t.Context()) //nolint:contextcheck
-	server.Config.Services.Events = hub
+	hub, stalls := newHub(t.Context(), t, memStore, ends, explainer) //nolint:contextcheck
 	durations := summary.NewDurations(0)
 	server.Config.Services.Durations = durations
-	stalls := stall.New(hub, memStore, stall.Options{Tick: StallTick})
-	stalls.Start(t.Context()) //nolint:contextcheck
-	server.Config.Services.Stalls = stalls
 	var env *ServerEnv
 	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, envPulls{&env}, hub, durations, stalls) //nolint:contextcheck
 	server.Config.Services.Explain = explainer
@@ -340,6 +334,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		stopGRPC:     stopGRPC,
 
 		outputsExpired: outputsExpired,
+		ends:           ends,
 		ctx:            ctx,
 		rpcStore:       rpcStore,
 		steps:          steps,
@@ -442,6 +437,19 @@ func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.P
 		scheduler.WithPipelineObserver(stalls))
 }
 
+// newHub starts the events of a server as it does itself (cmd/server), with what follows
+// them: failed steps explained in the background, and the watch for silent ones.
+func newHub(ctx context.Context, t *testing.T, s store.Store, ends *events.EndIndex, explainer *explain.Explainer) (*events.Hub, *stall.Watchdog) {
+	t.Helper()
+	hub := events.NewHub(events.Options{Recorders: []events.Recorder{ends}})
+	require.NoError(t, hub.Seed(s))
+	worker.New(hub, explainer, s, worker.Options{}).Start(ctx)
+	stalls := stall.New(hub, s, stall.Options{Tick: StallTick})
+	stalls.Start(ctx)
+	server.Config.Services.Events, server.Config.Services.Stalls = hub, stalls
+	return hub, stalls
+}
+
 // RestartServer restarts the server's queue, its gRPC service and its views
 // on the same store and address, as a deploy does: what they hold in memory
 // is lost, they start from the store; the agents connected reconnect.
@@ -475,6 +483,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	t.Cleanup(func() { stopQueue(nil) })
 	restarted, err := queue.New(queueCtx, queue.Config{Backend: queue.TypeMemory, Store: env.Store})
 	require.NoError(t, err, "create queue")
+	env.Events, env.Stalls = newHub(t.Context(), t, env.Store, env.ends, env.Explain)
 	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, envPulls{&env}, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
 	server.Config.Services.Outputs = newOutputs(t, env.Store, env.Blobs, env.outputsExpired)
@@ -482,6 +491,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	env.Queue = restarted
 	env.stopQueue = stopQueue
 	env.startPulls(env.ctx, t)
+	env.eventsV2Once = sync.Once{} // its views have the events and the board of before
 	configLock.Unlock()
 
 	_, env.stopGRPC = startGRPCServer(env.ctx, t, env.rpcStore, env.WorkflowEnd, env.steps, env.GRPCAddr)

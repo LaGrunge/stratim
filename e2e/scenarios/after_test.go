@@ -60,7 +60,8 @@ func stepView(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name string
 	return view.StepView{}
 }
 
-// waitForAfter waits until the after of the step is in the status.
+// waitForAfter waits until the after of the step is in the status: the API may tell what
+// was up to a second ago.
 func waitForAfter(t *testing.T, env *setup.ServerEnv, p *model.Pipeline, name, status string) view.StepView {
 	t.Helper()
 	var s view.StepView
@@ -108,8 +109,8 @@ func TestAfter(t *testing.T) {
 		"passes":        {model.StatusSuccess, "success", "success", 0, ""},
 		"fails":         {model.StatusFailure, "failure", "success", 3, ""},
 		"hangs":         {model.StatusTimeout, "timeout", "success", 124, "1s"},
-		"collects-not":  {model.StatusFailure, "success", "failure", 0, "after: exit code 7"},
-		"collects-long": {model.StatusFailure, "success", "timeout", 0, "after ran longer than 1s"},
+		"collects-not":  {model.StatusFailure, "success", "failure", 7, "after: exit code 7"},
+		"collects-long": {model.StatusFailure, "success", "timeout", 124, "after ran longer than 1s"},
 	} {
 		step := setup.WaitForStepStatus(t, env.Store, finished, name, want.state, 30*time.Second)
 		got := stepView(t, env, finished, name)
@@ -121,15 +122,18 @@ func TestAfter(t *testing.T) {
 			assert.Equal(t, 7, *got.After.ExitCode)
 		}
 		log := loggedOutputs(t, env, step, "STRATIM_STEP_STATUS=")
-		assert.Contains(t, log, fmt.Sprintf("STRATIM_STEP_STATUS=%s\nSTRATIM_STEP_EXIT_CODE=%d\n", want.commands, want.exit), name)
+		assert.Contains(t, log, fmt.Sprintf("STRATIM_STEP_STATUS=%s\nSTRATIM_STEP_EXIT_CODE=%d\n", want.commands, *got.After.CommandsExitCode), name)
+		if want.commands == "success" {
+			assert.Zero(t, *got.After.CommandsExitCode, name)
+		}
 		entries, err := env.Store.LogFind(t.Context(), step)
 		require.NoError(t, err)
 		require.NotNil(t, got.After.LogFrom)
 		for _, e := range entries {
 			if strings.HasPrefix(string(e.Data), "STRATIM_STEP_STATUS=") {
-				assert.GreaterOrEqual(t, e.Line, *got.After.LogFrom, name)
+				assert.GreaterOrEqual(t, e.Line+1, *got.After.LogFrom, name)
 			} else if strings.Contains(string(e.Data), "echo test") {
-				assert.Less(t, e.Line, *got.After.LogFrom, name)
+				assert.Less(t, e.Line+1, *got.After.LogFrom, name)
 			}
 		}
 	}
@@ -165,7 +169,7 @@ steps:
 	setup.WaitForWorkflowsDone(t, env.Store, finished)
 	for _, name := range []string{"one", "two"} {
 		step := setup.WaitForStepStatus(t, env.Store, finished, name, model.StatusKilled, 30*time.Second)
-		assert.Equal(t, "success", stepView(t, env, finished, name).After.Status)
+		waitForAfter(t, env, finished, name, "success")
 		assert.Contains(t, loggedOutputs(t, env, step, "STRATIM_STEP_STATUS="), "STRATIM_STEP_STATUS=killed")
 	}
 	setup.WaitForStepStatus(t, env.Store, finished, "last", model.StatusSuccess, 30*time.Second)
@@ -193,9 +197,38 @@ steps:
 	setup.WaitForWorkflowsDone(t, env.Store, finished)
 	assert.Less(t, time.Since(start), 20*time.Second)
 	setup.WaitForStepStatus(t, env.Store, finished, "test", model.StatusKilled, 30*time.Second)
-	got := stepView(t, env, finished, "test")
-	assert.Equal(t, "killed", got.After.Status)
-	assert.Equal(t, "success", got.After.Commands)
+	assert.Equal(t, "success", waitForAfter(t, env, finished, "test", "killed").After.Commands)
+}
+
+// TestAfterWhileWatched: whoever read the pipeline while the commands ran is told that they
+// ended as the after runs, also if the server restarted meanwhile.
+func TestAfterWhileWatched(t *testing.T) {
+	for name, restart := range map[string]bool{"the same server": false, "a server that restarted": true} {
+		t.Run(name, func(t *testing.T) { afterWhileWatched(t, restart) })
+	}
+}
+
+func afterWhileWatched(t *testing.T, restart bool) {
+	env, created := afterRun(t, `
+skip_clone: true
+steps:
+  - name: test
+    image: dummy
+    commands: [echo test]
+    environment: { SLEEP: 3s, STEP_EXIT_CODE: 3, AFTER_SLEEP: 30s }
+    after: { commands: [collect] }
+`)
+	setup.WaitForStepRunning(t, env.Store, created.ID, "test")
+	if restart {
+		env.RestartServer(t)
+	}
+	s := stepView(t, env, created, "test")
+	require.Equal(t, "running", s.Status, "the server keeps this")
+	require.Equal(t, "pending", s.After.Status)
+	assert.Equal(t, "failure", waitForAfter(t, env, created, "test", "running").After.Commands)
+	cancelRunning(t, env, created)
+	cancelRunning(t, env, created)
+	setup.WaitForWorkflowsDone(t, env.Store, setup.WaitForPipeline(t, env.Store, created.ID))
 }
 
 // TestAfterFailureCancel: the pipeline is canceled as the commands fail, and the after of
@@ -221,7 +254,7 @@ steps:
 	setup.WaitForWorkflowsDone(t, env.Store, finished)
 	setup.WaitForStepStatus(t, env.Store, finished, "other", model.StatusKilled, 30*time.Second)
 	setup.WaitForStepStatus(t, env.Store, finished, "test", model.StatusFailure, 30*time.Second)
-	assert.Equal(t, "success", stepView(t, env, finished, "test").After.Status)
+	waitForAfter(t, env, finished, "test", "success")
 }
 
 // TestAfterRestart: a step whose after failed did not pass: a restart runs it again, and

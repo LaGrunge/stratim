@@ -843,9 +843,33 @@ func TestCancelAfter(t *testing.T) {
 	}}
 	h.backend.pipelines[0].Status = "running"
 	assert.Contains(t, h.ok("ci_cancel", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most: cancel again to stop it")
+	h.backend.pipelines[0].Status = "killed"
+	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most\n")
+	h.backend.pipelines[0].Status = "running"
+	until.Until = ""
+	delete(h.backend.canceled, 48213)
+	text := h.ok("ci_cancel", map[string]any{"pipeline": 48213})
+	assert.Contains(t, text, "\nmtr of test OS=a: its after is being stopped", "canceled again")
+	assert.NotContains(t, text, "again")
+	assert.NotContains(t, text, "lint")
 	many := &view.PipelineSummary{Workflows: []view.WorkflowView{{Stopping: true, Steps: slices.Repeat(steps[:1], maxAgentWorkflows+2)}}}
-	assert.Len(t, afterLines(many), maxAgentWorkflows+1)
-	assert.Equal(t, "and 2 more steps", afterLines(many)[maxAgentWorkflows])
+	assert.Len(t, afterLines(many, ""), maxAgentWorkflows+1)
+	assert.Equal(t, "and 2 more steps", afterLines(many, "")[maxAgentWorkflows])
+}
+
+// The line of a failed step tells which part of it failed.
+func TestStepLineAfter(t *testing.T) {
+	for want, s := range map[string]view.StepView{
+		"failure exit 1, after failed too (exit 7)":         {ExitCode: new(1), After: &view.AfterView{Commands: "failure", Status: "failure", ExitCode: new(7)}},
+		"failure exit 1, after ran too long":                {ExitCode: new(1), After: &view.AfterView{Commands: "failure", Status: "timeout"}},
+		"failure exit 1":                                    {ExitCode: new(1), After: &view.AfterView{Commands: "failure", Status: "success"}},
+		"failure: commands passed, after failed (exit 7)":   {ExitCode: new(7), After: &view.AfterView{Commands: "success", Status: "failure", ExitCode: new(7)}},
+		"failure: commands passed, after failed":            {ExitCode: new(1), After: &view.AfterView{Commands: "success", Status: "failure", ExitCode: new(0)}},
+		"failure: commands passed, after ran too long (5s)": {ExitCode: new(124), DurationS: new(int64(5)), After: &view.AfterView{Commands: "success", Status: "timeout"}},
+	} {
+		s.ID, s.Workflow, s.Name, s.Status = 5, "test", "mtr", "failure"
+		assert.Equal(t, "step 5 test/mtr "+want, stepLine(&s))
+	}
 }
 
 // Why a pipeline waits for an approval is told, by ci_status and ci_wait, as is
