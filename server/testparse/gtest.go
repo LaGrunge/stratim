@@ -380,8 +380,8 @@ func (o *cppOutput) note(note cppNote) {
 // claim gives the failure of a result that failed, of the test r if the log
 // told its start: the first of those told after the line from. If others may be
 // of tests that shared its time, it gives one only if no other was running, or
-// if there is just one: none is better than that of another. told tells there
-// was any.
+// if there is just one: none is better than that of another. The
+// second result tells whether there was any.
 func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote, told bool) {
 	var of, own []*cppNote
 	for _, n := range o.told {
@@ -400,7 +400,7 @@ func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote,
 	case len(own) > 0:
 		of = own
 	default:
-		o.unnote(of[0])
+		o.forget(of[0])
 		return nil, true
 	}
 	o.take(of)
@@ -444,12 +444,12 @@ func (o *cppOutput) alone() *testRunning {
 func (o *cppOutput) take(of []*cppNote) {
 	o.told = slices.DeleteFunc(o.told, func(n *cppNote) bool { return slices.Contains(of, n) })
 	for _, n := range of {
-		o.unnote(n)
+		o.forget(n)
 	}
 }
 
-// unnote takes the failure off that of its suite.
-func (o *cppOutput) unnote(n *cppNote) {
+// forget takes the failure off that of its suite.
+func (o *cppOutput) forget(n *cppNote) {
 	if o.notes[n.suite] == n {
 		delete(o.notes, n.suite)
 	}
