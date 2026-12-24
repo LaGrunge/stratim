@@ -19,6 +19,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -31,6 +32,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
 )
 
@@ -42,7 +44,7 @@ type bringer struct {
 	files []delivery.File
 }
 
-func (b bringer) Bring(ctx context.Context, step *types.Step, start func([]delivery.File) error) error {
+func (b bringer) Bring(ctx context.Context, step *types.Step, start func([]delivery.File, func()) error) error {
 	b.told.add("bring " + step.Name)
 	select {
 	case <-time.After(b.time):
@@ -52,7 +54,7 @@ func (b bringer) Bring(ctx context.Context, step *types.Step, start func([]deliv
 	if b.err != nil {
 		return b.err
 	}
-	return start(b.files)
+	return start(b.files, func() {})
 }
 
 // placing tells which files its steps start with.
@@ -66,10 +68,11 @@ func (p placing) StartStep(ctx context.Context, step *types.Step, taskUUID strin
 	return p.Backend.StartStep(ctx, step, taskUUID)
 }
 
-func (p placing) StartStepWith(ctx context.Context, step *types.Step, taskUUID string, files []delivery.File) error {
+func (p placing) StartStepWith(ctx context.Context, step *types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	for _, f := range files {
 		p.told.add("place " + f.Path)
 	}
+	placed()
 	return p.StartStep(ctx, step, taskUUID)
 }
 
@@ -124,6 +127,46 @@ func TestStepInputs(t *testing.T) {
 			})
 			assert.GreaterOrEqual(t, at, 0, "the step tells why")
 		})
+	}
+}
+
+// A step that cannot start fails, for whatever reason; if its failure is ignored the
+// next ones run and the workflow is a success.
+func TestIgnoredStepThatCannotStart(t *testing.T) {
+	t.Parallel()
+	ignored := func(step *types.Step) { step.Failure = string(metadata.FailureIgnore) }
+	for name, change := range map[string]func(*types.Step){
+		"its inputs":  withInput("pkg"),
+		"the backend": func(step *types.Step) { step.Environment[dummy.EnvKeyStepStartFail] = "true" },
+		"detached": func(step *types.Step) {
+			step.Environment[dummy.EnvKeyStepStartFail] = "true"
+			step.Detached = true
+		},
+	} {
+		for _, ignores := range []bool{true, false} {
+			t.Run(fmt.Sprint(name, " ", ignores), func(t *testing.T) {
+				t.Parallel()
+				o, tracer := new(told), newTestTracer(t)
+				step := cmdStep("a", change)
+				if ignores {
+					ignored(step)
+				}
+				config := &types.Config{Stages: []*types.Stage{{Steps: []*types.Step{step}}, {Steps: []*types.Step{cmdStep("b")}}}}
+				err := New(config, placing{dummy.New(), o}, WithTracer(tracer), WithLogger(newTestLogger(t)),
+					WithInputs(bringer{told: o, err: errors.New("its files expired")})).Run(t.Context())
+				at := indexOfTrace(getTracerStates(tracer), func(s state.State) bool {
+					return s.CurrStep.Name == "a" && s.CurrStepState.Exited && s.CurrStepState.Error != nil
+				})
+				assert.GreaterOrEqual(t, at, 0, "the step tells why")
+				if ignores {
+					require.NoError(t, err)
+					assert.Contains(t, o.what, "start b")
+				} else {
+					require.Error(t, err)
+					assert.NotContains(t, o.what, "start b")
+				}
+			})
+		}
 	}
 }
 

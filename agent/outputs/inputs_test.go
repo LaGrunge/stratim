@@ -31,7 +31,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -247,7 +249,7 @@ func (f *inputServer) bring(ctx context.Context, start error, change ...func(*Wo
 		step.Inputs = append(step.Inputs, in)
 	}
 	var got map[string]string
-	err = w.Bring(ctx, step, func(files []delivery.File) error {
+	err = w.Bring(ctx, step, func(files []delivery.File, placed func()) error {
 		got = make(map[string]string)
 		for _, file := range files {
 			for range 2 { // it is read again if the backend tries again
@@ -257,6 +259,9 @@ func (f *inputServer) bring(ctx context.Context, start error, change ...func(*Wo
 				got[file.Path] = string(content)
 			}
 			assert.Equal(t, modeOf(file.Path), file.Mode)
+		}
+		if start == nil {
+			placed()
 		}
 		return start
 	})
@@ -322,9 +327,9 @@ func TestBring(t *testing.T) {
 		assert.Equal(t, 3, f.calls["get"]+f.calls["link"], "a content once, and none for nothing")
 		assert.Equal(t, 4, f.calls["files"])
 		log := f.log()
-		assert.Equal(t, 1, strings.Count(log, "waiting for 0 of pkg/build, which is still being sent, for 15 min at most"))
+		assert.Equal(t, 1, strings.Count(log, "waiting for 0 of pkg/build, which is still being sent, until 10 min after the end of its step at most"))
 		assert.Contains(t, log, "inputs: build/0: getting 5 files, 585.9 KiB, for 10 min at most")
-		assert.Contains(t, log, "inputs: build/0: 5 files, 585.9 KiB of pipeline #3 (")
+		assert.Contains(t, log, "inputs: build/0: 5 files, 585.9 KiB of pipeline #3 (got in ")
 		assert.Contains(t, log, "inputs: build/1: in the workspace")
 	})
 }
@@ -472,6 +477,7 @@ func TestBringTriesAgain(t *testing.T) {
 				w.Header().Set("Content-Length", fmt.Sprint(len(all)))
 				_, _ = w.Write(all[:100000])
 				breakOff(w)
+				return true
 			case 2:
 				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(bytes.ToUpper(all)))
 				return true
@@ -492,6 +498,174 @@ func TestBringTriesAgain(t *testing.T) {
 		}
 		assert.Equal(t, []string{"0 delivered"}, f.told())
 	})
+}
+
+// What is left is read from the byte the last try ended before; another part than that
+// is not taken.
+func TestBringGoesOnByLinks(t *testing.T) {
+	t.Parallel()
+	content := strings.Repeat("abcdefg ", 50000)
+	for part, tries := range map[string]int{"": 2, "bytes 7-399999/400000": 3} {
+		f := &inputServer{t: t, links: true, inputs: []map[string]string{{"a": content}}}
+		f.link = func(n int, w http.ResponseWriter, r *http.Request, all []byte) bool {
+			switch {
+			case n == 1:
+				w.Header().Set("Content-Length", fmt.Sprint(len(all)))
+				_, _ = w.Write(all[:100000])
+				breakOff(w)
+				return true
+			case n == 2 && part != "":
+				var from int
+				_, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from)
+				assert.NoError(t, err)
+				w.Header().Set("Content-Range", part)
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write(all[from:])
+				return true
+			}
+			return false
+		}
+		got, err := f.bring(t.Context(), nil)
+		require.NoError(t, err)
+		assert.Equal(t, content, got["src/a"])
+		assert.Equal(t, tries, f.calls["link"], part)
+	}
+}
+
+// A read nothing comes of, or no more, is ended and goes on from there.
+func TestBringFromASilentOne(t *testing.T) {
+	t.Parallel()
+	content := strings.Repeat("abcdefg ", 50000)
+	for sent, told := range map[int]string{0: "from 0 B of 390.6 KiB", 100000: "from 97.7 KiB of 390.6 KiB"} {
+		byBoth(t, func(t *testing.T, links bool) {
+			f := &inputServer{t: t, links: links, inputs: []map[string]string{{"a": content}}}
+			f.get = func(n int, s grpc.ServerStreamingServer[proto.InputGetResponse], left []byte) error {
+				if n > 1 {
+					return send(s, left)
+				}
+				_ = send(s, left[:sent])
+				<-s.Context().Done()
+				return s.Context().Err()
+			}
+			f.link = func(n int, w http.ResponseWriter, r *http.Request, all []byte) bool {
+				if n > 1 {
+					return false
+				}
+				if sent > 0 {
+					w.Header().Set("Content-Length", fmt.Sprint(len(all)))
+					_, _ = w.Write(all[:sent])
+					_ = http.NewResponseController(w).Flush()
+				}
+				<-r.Context().Done()
+				return true
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			got, err := f.bring(ctx, nil, func(w *Workflow) { w.keeper.silence = 500 * time.Millisecond })
+			require.NoError(t, err)
+			assert.Equal(t, content, got["src/a"])
+			assert.Equal(t, 2, f.calls["get"]+f.calls["link"])
+			assert.Contains(t, f.log(), "nothing came for 500ms; going on "+told)
+		})
+	}
+}
+
+// No more files are read through the server at a time than it tells.
+func TestBringAsManyAsTheServerTells(t *testing.T) {
+	t.Parallel()
+	files := make(map[string]string)
+	for i := range 8 {
+		files[fmt.Sprint(i)] = fmt.Sprint(i)
+	}
+	f := &inputServer{t: t, inputs: []map[string]string{files}, perPage: 8}
+	var now, most atomic.Int64
+	f.get = func(_ int, s grpc.ServerStreamingServer[proto.InputGetResponse], left []byte) error {
+		most.Store(max(most.Load(), now.Add(1)))
+		defer now.Add(-1)
+		time.Sleep(50 * time.Millisecond)
+		return send(s, left)
+	}
+	_, err := f.bring(t.Context(), nil)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, most.Load())
+}
+
+// The time to get files has a part for their size; once it is over the last error is
+// told too.
+func TestBringInTime(t *testing.T) {
+	t.Parallel()
+	f := &inputServer{t: t, inputs: []map[string]string{{"a": "a"}}, change: func(in *proto.StepInput) { in.Size = 600 << 20 }}
+	_, err := f.bring(t.Context(), nil)
+	require.Error(t, err)
+	assert.Contains(t, f.log(), "getting 1 file, 600.0 MiB, for 20 min at most")
+
+	f = &inputServer{t: t, inputs: []map[string]string{{"a": "a"}}}
+	f.get = func(int, grpc.ServerStreamingServer[proto.InputGetResponse], []byte) error {
+		return status.Error(codes.Unavailable, "the server restarts")
+	}
+	_, err = f.bring(t.Context(), nil, func(w *Workflow) { w.keeper.getFor = time.Second })
+	require.ErrorContains(t, err, "the files could not be got within 1s: build/0: a: the server restarts")
+}
+
+// The time of a limit stands still while nobody is at work.
+func TestWithinWork(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, watch, errOf, cancel := withinWork(t.Context(), 10*time.Second, "the files could not be got")
+		defer cancel()
+		time.Sleep(time.Hour)
+		watch.work(true)
+		watch.work(true)
+		time.Sleep(6 * time.Second)
+		watch.work(false)
+		turns := make(chan struct{}, 1)
+		turns <- struct{}{}
+		time.AfterFunc(time.Hour, func() { <-turns })
+		done, err := watch.turn(ctx, turns)
+		require.NoError(t, err)
+		done()
+		time.Sleep(3 * time.Second)
+		require.NoError(t, ctx.Err())
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.EqualError(t, errOf(ctx.Err()), "the files could not be got within 10s")
+	})
+}
+
+// Room is waited for as long as told, but not if there can never be enough.
+func TestWaitForRoom(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		keeper := New(t.Context(), nil, "dummy", snapshot.NewDisk(dir, 100))
+		w := keeper.Workflow(Config{Workflow: new(rpc.Workflow), Line: func(*backend_types.Step, string) {}, Flush: func(context.Context) {}})
+		s := &step{Step: new(backend_types.Step)}
+		other, _, err := keeper.disk.Room(100)
+		require.NoError(t, err)
+		defer other.Close()
+		began := time.Now()
+		_, err = w.room(t.Context(), s, 101)
+		require.Error(t, err)
+		assert.Zero(t, time.Since(began))
+		_, err = w.room(t.Context(), s, 1)
+		require.Error(t, err)
+		assert.InDelta(t, roomFor, time.Since(began), float64(2*roomPause))
+	})
+}
+
+// Of a file that two inputs have, who may run one of them may run it.
+func TestLayOutModes(t *testing.T) {
+	t.Parallel()
+	for _, modes := range [][2]int32{{0o644, 0o755}, {0o755, 0o644}} {
+		var inputs []*input
+		for _, mode := range modes {
+			inputs = append(inputs, &input{StepInput: new(proto.StepInput), files: []*inputFile{{OutputFile: &proto.OutputFile{Path: "run", Mode: mode}, at: "run"}}})
+		}
+		files, err := layOut(inputs)
+		require.NoError(t, err)
+		require.Len(t, files, 1)
+		assert.EqualValues(t, 0o755, files[0].GetMode())
+	}
 }
 
 // A link that ran out is asked for again; a store that gives no parts gives all.
@@ -588,6 +762,7 @@ func TestBringAndNoStart(t *testing.T) {
 		_, err := f.bring(t.Context(), start)
 		require.ErrorContains(t, err, start.Error())
 		assert.Equal(t, []string{"0 failed: " + reason}, f.told())
+		assert.NotContains(t, f.log(), "in place", "it is told once they are")
 	}
 }
 

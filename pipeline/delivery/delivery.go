@@ -17,26 +17,22 @@
 package delivery
 
 import (
-	"archive/tar"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"time"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 )
-
-// ErrOutside is a file a backend cannot put where it is to be.
-var ErrOutside = errors.New("this backend puts no files out of the working directory")
 
 // Backend is a backend that can put files in the workspace of a step.
 type Backend interface {
 	// StartStepWith is StartStep with the files put in the workspace before the
 	// step starts, in place of those that are there. If it cannot put them all the
-	// step does not start, and the error is a PlaceError.
-	StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []File) error
+	// step does not start, and the error is a PlaceError. It calls placed between the
+	// two.
+	StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []File, placed func()) error
 }
 
 // File is a file to put in a workspace. Its content was checked: it is the one it
@@ -45,10 +41,26 @@ type File struct {
 	// Path is with slashes, relative to the base of the workspace. It is one a
 	// snapshot.CheckPath takes.
 	Path string
+	// From is the input it is of, for people.
+	From string
 	Mode fs.FileMode
 	Size int64
+	// Sum is the SHA-256 of the content, "" if it is not known.
+	Sum string
 	// Open reads the content. It may be called again.
 	Open func() io.Reader
+}
+
+// OtherPath is what to do about a place that cannot have a file.
+const OtherPath = "give the input another `path`, or take away what is in the way"
+
+// Refused tells why the file cannot be put in its place, and what to do about it.
+func (f File) Refused(why, do string) error {
+	of := ""
+	if f.From != "" {
+		of = " of " + f.From
+	}
+	return fmt.Errorf("%s%s: %s; %s", snapshot.Text(f.Path), of, why, do)
 }
 
 // PlaceError tells why files could not be put in a workspace.
@@ -59,21 +71,3 @@ func (e *PlaceError) Error() string {
 }
 
 func (e *PlaceError) Unwrap() error { return e.Err }
-
-// WriteTar writes the files as an archive, to be unpacked in the base of the
-// workspace. Directories are none of its entries: those that are there stay as
-// they are. All files are as if made at once then, for make and the like.
-func WriteTar(w io.Writer, files []File, made time.Time) error {
-	archive := tar.NewWriter(w)
-	for _, f := range files {
-		if err := archive.WriteHeader(&tar.Header{
-			Typeflag: tar.TypeReg, Name: f.Path, Mode: int64(f.Mode.Perm()), Size: f.Size, ModTime: made, Format: tar.FormatPAX,
-		}); err != nil {
-			return err
-		}
-		if _, err := io.Copy(archive, f.Open()); err != nil {
-			return err
-		}
-	}
-	return archive.Close()
-}

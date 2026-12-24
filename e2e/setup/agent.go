@@ -96,7 +96,7 @@ type agentConfig struct {
 
 	// noOutputs is an agent of the version before. See KeepingNoOutputs.
 	noOutputs bool
-	// noInputs is one of the version before too. See BringingNoInputs.
+	// noInputs is an agent that brings no files. See BringingNoInputs.
 	noInputs bool
 
 	// backend runs the steps, dummy.New() if nil. See WithBackend.
@@ -108,8 +108,8 @@ func WithBackend(backend backend_types.Backend) AgentOption {
 	return func(c *agentConfig) { c.backend = backend }
 }
 
-// BringingNoInputs makes the agent one of the version before inputs: it does not
-// tell that it brings them.
+// BringingNoInputs makes the agent one that is not able to bring files to steps, as with
+// the Kubernetes backend: it does not tell that it is.
 func BringingNoInputs() AgentOption {
 	return func(c *agentConfig) { c.noInputs = true }
 }
@@ -227,12 +227,12 @@ func (b *heldBackend) WaitStep(ctx context.Context, step *backend_types.Step, ta
 }
 
 // StartStepWith implements delivery.Backend.
-func (b *heldBackend) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File) error {
+func (b *heldBackend) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	backend, ok := b.Backend.(delivery.Backend)
 	if !ok {
 		return errors.New("the backend puts no files in workspaces")
 	}
-	return backend.StartStepWith(ctx, step, taskUUID, files)
+	return backend.StartStepWith(ctx, step, taskUUID, files, placed)
 }
 
 // StartAgent connects an in-process agent using the dummy backend to the gRPC

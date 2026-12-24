@@ -129,11 +129,12 @@ func (d *stepDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"StatusCode":0}`))
 	case strings.HasSuffix(path, "/archive") && r.Method == http.MethodHead:
 		d.stat(w, r)
+	case strings.HasSuffix(path, "/archive") && r.Method == http.MethodGet:
+		d.give(w, r)
 	case strings.HasSuffix(path, "/archive"):
 		d.unpack(w, r)
-	case strings.HasSuffix(path, "/changes"), strings.HasSuffix(path, "/wp_1_files/json"):
-		d.record("GET " + path[strings.LastIndex(path, "/")+1:])
-		d.tell(w, path)
+	case strings.HasSuffix(path, "/wp_1/json"):
+		d.tell(w)
 	case strings.HasSuffix(path, "/logs"):
 		d.record("logs")
 		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")

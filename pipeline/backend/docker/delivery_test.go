@@ -16,17 +16,28 @@ package docker
 
 import (
 	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,17 +47,19 @@ import (
 
 // placing is the part of the daemon files are put in a workspace with.
 type placing struct {
-	busy    int               // how many archives it refuses first
-	lost    string            // a file the step does not find
-	other   string            // a file the step finds another of
-	leadOut string            // where in the container itself an archive ends, if at all
-	mounts  int               // how many volumes the image has
-	changes []map[string]any  // what changed in the container itself
-	created []map[string]any  // the containers asked for
-	at      []string          // where the archives were unpacked
-	got     map[string]string // what was in them, with their modes
+	busy    int              // how many archives it refuses first
+	refuses string           // what it tells of links, if anything
+	lost    string           // a file the step does not find
+	short   string           // one it finds with less in it
+	away    bool             // it does not tell of files
+	user    string           // of the container of the step
+	created []map[string]any // the containers asked for
+	at      []string         // where the archives were unpacked
+	staged  map[string]string
+	dirs    []string          // made, with their owners
+	got     map[string]string // the files in their places, with their owners and modes
 	stats   map[string]container.PathStat
-	asked   []string // what the step was asked for
+	asked   []string // what the containers were asked for
 }
 
 func (d *stepDaemon) create(r *http.Request) {
@@ -69,7 +82,13 @@ func (d *stepDaemon) unpack(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(r.URL.Path, "/")
 	d.at = append(d.at, parts[len(parts)-2]+":"+r.URL.Query().Get("path"))
-	d.got, d.stats = make(map[string]string), make(map[string]container.PathStat)
+	if d.got == nil {
+		d.staged, d.got = make(map[string]string), make(map[string]string)
+		if d.stats == nil {
+			d.stats = make(map[string]container.PathStat)
+		}
+	}
+	const base = "woodpecker/"
 	archive := tar.NewReader(r.Body)
 	for {
 		h, err := archive.Next()
@@ -81,57 +100,110 @@ func (d *stepDaemon) unpack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		content, _ := io.ReadAll(archive)
-		d.got[h.Name] = h.FileInfo().Mode().String() + " " + string(content)
-		d.stats["/woodpecker/"+h.Name] = container.PathStat{Name: h.Name, Size: h.Size, Mtime: h.ModTime}
-	}
-	d.changes = append(d.changes, map[string]any{"Path": "/woodpecker", "Kind": container.ChangeAdd})
-	if d.leadOut != "" {
-		d.changes = append(d.changes, map[string]any{"Path": d.leadOut, "Kind": container.ChangeAdd})
+		if h.Typeflag == tar.TypeDir {
+			if !strings.HasSuffix(h.Name, stagedAt) {
+				d.dirs = append(d.dirs, fmt.Sprint(h.Uid, " ", strings.TrimPrefix(h.Name, base)))
+			}
+			continue
+		}
+		if h.Typeflag != tar.TypeLink {
+			d.staged[h.Name] = fmt.Sprintf("%d %s %s", h.Uid, h.FileInfo().Mode(), content)
+			continue
+		}
+		if d.refuses != "" {
+			text, _ := json.Marshal(map[string]string{"message": d.refuses}) //nolint:errchkjson
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write(text)
+			return
+		}
+		name := strings.TrimPrefix(h.Name, base)
+		d.got[name] = d.staged[h.Linkname]
+		_, text, _ := strings.Cut(strings.TrimLeft(d.got[name], "0123456789 "), " ")
+		d.stats["/"+h.Name] = container.PathStat{Name: h.Name, Size: int64(len(text)), Mtime: h.ModTime}
 	}
 	w.WriteHeader(http.StatusOK)
 }
 
-// tell tells of the container files are put in with.
-func (d *stepDaemon) tell(w http.ResponseWriter, path string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// tell tells of the container of the step.
+func (d *stepDaemon) tell(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	if strings.HasSuffix(path, "/changes") {
-		_ = json.NewEncoder(w).Encode(d.changes) //nolint:errchkjson
-		return
-	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"Mounts": make([]map[string]any, 1+d.mounts)}) //nolint:errchkjson
+	_, _ = fmt.Fprintf(w, `{"Config": {"User": %q}}`, d.user)
 }
 
-// stat tells of a file as the step finds it.
+// give gives a file of the workspace, or the users of the image.
+func (d *stepDaemon) give(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h, content := &tar.Header{Name: "file", Mode: 0o644}, "root:x:0:0:root:/root:/bin/sh\napp:x:123:50::/:/bin/false\n"
+	if name := r.URL.Query().Get("path"); name != "/etc/passwd" {
+		is, there := d.got[strings.TrimPrefix(name, "/woodpecker/")]
+		if !there {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		var mode string
+		mode, content, _ = strings.Cut(is, " ")
+		h.Uid, _ = strconv.Atoi(mode)
+		mode, content, _ = strings.Cut(content, " ")
+		h.Mode = 0
+		for i, bit := range mode[1:] {
+			if bit != '-' {
+				h.Mode |= 1 << (8 - i)
+			}
+		}
+	}
+	h.Size = int64(len(content))
+	w.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString([]byte("{}")))
+	archive := tar.NewWriter(w)
+	_ = archive.WriteHeader(h)
+	_, _ = io.WriteString(archive, content)
+	_ = archive.Close()
+}
+
+// stat tells of a file as a container finds it.
 func (d *stepDaemon) stat(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	name := r.URL.Query().Get("path")
-	d.asked = append(d.asked, name)
-	stat, there := d.stats[name]
-	if !there || name == d.lost || !strings.HasSuffix(r.URL.Path, "/wp_1/archive") {
-		w.WriteHeader(http.StatusNotFound)
+	parts := strings.Split(r.URL.Path, "/")
+	of, name := parts[len(parts)-2], r.URL.Query().Get("path")
+	d.asked = append(d.asked, of+":"+name)
+	if d.away {
+		http.Error(w, `{"message":"no answer"}`, http.StatusInternalServerError)
 		return
 	}
-	if name == d.other {
-		stat.Mtime = stat.Mtime.Add(-time.Hour)
+	stat, there := d.stats[name]
+	if name == d.short {
+		stat.Size--
+	}
+	if !there || name == d.lost && of == "wp_1" {
+		w.WriteHeader(http.StatusNotFound)
+		return
 	}
 	text, _ := json.Marshal(stat) //nolint:errchkjson
 	w.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString(text))
 }
 
+var someInput = []*backend_types.Input{{Step: "build", Output: "packages", Workflow: "pkg"}}
+
 func inputStep() *backend_types.Step {
 	return &backend_types.Step{
-		UUID: "1", Name: "plugin", Image: "plugins/publish", WorkspaceBase: "/woodpecker", WorkingDir: "/woodpecker/src",
+		UUID: "1", Name: "plugin", Inputs: someInput, Image: "plugins/publish", WorkspaceBase: "/woodpecker", WorkingDir: "/woodpecker/src",
 		Volumes:    []string{"cache:/cache", "wp_default:/woodpecker", "/etc/ssl:/etc/ssl:ro"},
 		Privileged: true,
 	}
 }
 
+func inputFile(name, content string, mode fs.FileMode) delivery.File {
+	sum := sha256.Sum256([]byte(content))
+	return delivery.File{
+		Path: name, From: "build/packages", Mode: mode, Size: int64(len(content)), Sum: string(sum[:]),
+		Open: func() io.Reader { return strings.NewReader(content) },
+	}
+}
+
 func inputFiles() []delivery.File {
-	open := func() io.Reader { return strings.NewReader("hello") }
-	return []delivery.File{{Path: "src/pkg/a.deb", Mode: 0o644, Size: 5, Open: open}, {Path: "src/run", Mode: 0o755, Size: 5, Open: open}}
+	return []delivery.File{inputFile("src/pkg/a.deb", "hello", 0o644), inputFile("src/run", "hello", 0o755)}
 }
 
 // The files of a step, also of a plugin, are in its workspace before it starts, put
@@ -139,12 +211,12 @@ func inputFiles() []delivery.File {
 func TestStartStepWith(t *testing.T) {
 	d, e := newStepDaemon(t)
 	d.busy = 1
-	require.NoError(t, e.StartStepWith(t.Context(), inputStep(), "task", inputFiles()))
+	require.NoError(t, e.StartStepWith(t.Context(), inputStep(), "task", inputFiles(), func() { d.record("placed") }))
 
-	assert.Equal(t, map[string]string{"src/pkg/a.deb": "-rw-r--r-- hello", "src/run": "-rwxr-xr-x hello"}, d.got)
-	assert.Equal(t, []string{"wp_1_files:/woodpecker"}, d.at)
-	assert.Equal(t, []string{"create", "create", "unpack", "unpack", "DELETE wp_1_files", "attach", "start"}, d.Calls())
-	assert.ElementsMatch(t, []string{"/woodpecker/src/pkg/a.deb", "/woodpecker/src/run"}, d.asked)
+	assert.Equal(t, map[string]string{"src/pkg/a.deb": "0 -rw-r--r-- hello", "src/run": "0 -rwxr-xr-x hello"}, d.got)
+	assert.Equal(t, []string{"wp_1_files:/", "wp_1:/", "wp_1_files:/"}, d.at, "in their places as the step sees them")
+	assert.Equal(t, []string{"create", "create", "unpack", "unpack", "unpack", "unpack", "DELETE wp_1_files", "placed", "attach", "start"}, d.Calls())
+	assert.ElementsMatch(t, []string{"wp_1:/woodpecker/src/pkg/a.deb", "wp_1:/woodpecker/src/run"}, d.asked, "the step finds them")
 	require.Len(t, d.created, 2)
 	assert.Equal(t, "wp_1_files", d.created[1]["name"])
 	assert.Equal(t, "plugins/publish", d.created[1]["Image"])
@@ -153,91 +225,302 @@ func TestStartStepWith(t *testing.T) {
 	assert.NotEqual(t, true, host["Privileged"])
 }
 
-// A file that went where the step does not find it, by a link or as a volume is in
-// the way, is told of, and the step does not start.
-func TestStartStepWithALostFile(t *testing.T) {
-	const file = "/woodpecker/src/pkg/a.deb"
-	for name, set := range map[string]func(*stepDaemon){
-		"none there":    func(d *stepDaemon) { d.lost = file },
-		"another there": func(d *stepDaemon) { d.other = file },
+// A file that is there as it was put there is left alone, as steps may use it.
+func TestPlaceTwice(t *testing.T) {
+	d, e := newStepDaemon(t)
+	place := func(step *backend_types.Step, files ...delivery.File) int {
+		before := len(d.at)
+		require.NoError(t, e.place(t.Context(), step, files))
+		return len(d.at) - before
+	}
+	assert.Equal(t, 3, place(inputStep(), inputFiles()...))
+	assert.Equal(t, 0, place(inputStep(), inputFiles()...))
+
+	another := inputStep()
+	another.Volumes = []string{"wp_other:/woodpecker"}
+	assert.Equal(t, 3, place(another, inputFiles()...), "of another workflow")
+
+	for _, changed := range []string{"0 -rwxr-xr-x jello", "0 -rw-r--r-- hello", "7 -rwxr-xr-x hello"} {
+		d.got["src/run"] = changed // and left its time
+		assert.Equal(t, 3, place(inputStep(), inputFiles()...), "a step changed it")
+		assert.Equal(t, "0 -rwxr-xr-x hello", d.got["src/run"])
+		assert.Equal(t, 0, place(inputStep(), inputFiles()...))
+	}
+
+	assert.Equal(t, 3, place(inputStep(), inputFile("src/run", "other", 0o644)))
+	assert.Equal(t, 3, place(inputStep(), inputFile("src/run", "other", 0o755)))
+	assert.Equal(t, 0, place(inputStep(), inputFile("src/run", "other", 0o644)), "who may run it still may")
+	assert.Equal(t, "0 -rwxr-xr-x other", d.got["src/run"])
+
+	e.workspaces.forget("wp_default")
+	assert.Len(t, e.workspaces.by, 1)
+}
+
+// What only its owner may read is of the user of the step.
+func TestPlaceForAUser(t *testing.T) {
+	for user, want := range map[string]string{
+		"": "0 -rw-------", "root": "0 -rw-------", "1000:100": "1000 -rw-------", "app": "123 -rw-------", "none": "0 -rw-r--r--",
 	} {
-		t.Run(name, func(t *testing.T) {
+		owner, _, _ := strings.Cut(want, " ")
+		t.Run(user, func(t *testing.T) {
 			d, e := newStepDaemon(t)
-			set(d)
-			err := e.StartStepWith(t.Context(), inputStep(), "task", inputFiles())
-			require.ErrorAs(t, err, new(*delivery.PlaceError))
-			assert.ErrorContains(t, err, "src/pkg/a.deb is not there for the step")
-			assert.NotContains(t, d.Calls(), "start")
-			assert.Contains(t, d.Calls(), "DELETE wp_1_files")
+			d.user = user
+			require.NoError(t, e.place(t.Context(), inputStep(), []delivery.File{inputFile("new/dir/key", "k", 0o600), inputFile("all", "k", 0o644)}))
+			assert.Equal(t, map[string]string{"new/dir/key": want + " k", "all": owner + " -rw-r--r-- k"}, d.got)
+			if owner == "0" {
+				assert.Empty(t, d.dirs, "the daemon makes them for root")
+			} else {
+				assert.Equal(t, []string{owner + " new", owner + " new/dir"}, d.dirs)
+			}
 		})
 	}
+	t.Run("two", func(t *testing.T) {
+		d, e := newStepDaemon(t)
+		for _, c := range [][2]string{{"1000", "1000 -rwx------ k"}, {"0", "1000 -rwx------ k"}, {"1001", "1001 -rwxr-xr-x k"}, {"1000", "1001 -rwxr-xr-x k"}} {
+			d.user = c[0]
+			require.NoError(t, e.place(t.Context(), inputStep(), []delivery.File{inputFile("key", "k", 0o700)}))
+			assert.Equal(t, c[1], d.got["key"])
+		}
+	})
 }
 
-// One file of a directory tells for all, but one that has a volume of its own.
-func TestStartStepWithAsksOnce(t *testing.T) {
-	d, e := newStepDaemon(t)
-	files := inputFiles()
-	for _, name := range []string{"src/pkg/b.deb", "src/pkg/c.deb"} {
-		f := files[0]
-		f.Path = name
-		files = append(files, f)
-	}
-	step := inputStep()
-	step.Volumes = append(step.Volumes, "/srv/c.deb:/woodpecker/src/pkg/c.deb")
-	require.NoError(t, e.StartStepWith(t.Context(), step, "task", files))
-	assert.ElementsMatch(t, []string{"/woodpecker/src/pkg/a.deb", "/woodpecker/src/pkg/c.deb", "/woodpecker/src/run"}, d.asked)
-}
-
-// Of many directories it is asked once whether all files got in the workspace, unless
-// a volume may have them.
-func TestStartStepWithManyDirectories(t *testing.T) {
-	files := inputFiles()
-	for i := range 2 * seesMost {
-		f := files[0]
-		f.Path = fmt.Sprintf("src/many/%d/f", i)
-		files = append(files, f)
-	}
+// A file that would be where the step does not find it is told of, and the step does
+// not start.
+func TestStartStepWithALostFile(t *testing.T) {
+	const at = "/woodpecker/src/pkg/a.deb"
 	for name, c := range map[string]struct {
-		set   func(*stepDaemon, *backend_types.Step)
-		asked int
-		want  string
+		set  func(*stepDaemon, *backend_types.Step)
+		want string
 	}{
-		"in the workspace": {set: func(d *stepDaemon, _ *backend_types.Step) {
-			d.changes = []map[string]any{{"Path": "/etc/mtab", "Kind": container.ChangeAdd}}
-		}},
-		"led out":                {set: func(d *stepDaemon, _ *backend_types.Step) { d.leadOut = "/etc/f" }, want: "a link out of the workspace, to /etc/f"},
-		"the image has a volume": {set: func(d *stepDaemon, _ *backend_types.Step) { d.mounts = 1 }, asked: 2*seesMost + 2},
-		"a volume over it":       {set: func(_ *stepDaemon, s *backend_types.Step) { s.Volumes = append(s.Volumes, "x:/woodpecker/src/many") }, asked: 2*seesMost + 2},
+		"a link leads out": {func(d *stepDaemon, _ *backend_types.Step) {
+			d.refuses, d.lost = "linkat woodpecker/.stratim-inputs/0 etc/a.deb: invalid cross-device link", at
+		}, "src/pkg/a.deb of build/packages: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume; give the input another `path`"},
+		"a directory": {func(d *stepDaemon, _ *backend_types.Step) {
+			d.refuses = fmt.Sprintf("cannot overwrite directory %q with non-directory %q", at, "/")
+		}, "src/pkg/a.deb of build/packages: a directory is there; give the input another `path`"},
+		"it is not seen":  {func(d *stepDaemon, _ *backend_types.Step) { d.lost = at }, "src/pkg/a.deb of build/packages: it is not there for the step"},
+		"it is not whole": {func(d *stepDaemon, _ *backend_types.Step) { d.short = at }, "src/pkg/a.deb of build/packages: it is not there for the step"},
+		"it is not known": {func(d *stepDaemon, _ *backend_types.Step) { d.away = true }, "the Docker daemon does not tell of src/"},
+		"a file on the way": {func(d *stepDaemon, _ *backend_types.Step) {
+			d.refuses, d.stats = "mkdir /woodpecker/src/pkg: not a directory", map[string]container.PathStat{"/woodpecker/src/pkg": {Mode: 0o644}}
+		}, "src/pkg/a.deb of build/packages: src/pkg is a file, and has to be a directory; give the input another `path`"},
+		"a tmpfs": {func(_ *stepDaemon, s *backend_types.Step) {
+			s.Tmpfs = []string{"/tmp", "/woodpecker/src/pkg:size=1m"}
+		}, "src/pkg/a.deb of build/packages: it would not be there for the step, which has a tmpfs at /woodpecker/src/pkg; give the input another `path`"},
+		"no volume": {func(_ *stepDaemon, s *backend_types.Step) { s.Volumes = nil }, "no volume for its workspace"},
+		"busy":      {func(d *stepDaemon, _ *backend_types.Step) { d.busy = placeTries }, "src/pkg/a.deb of build/packages: the Docker daemon could not put it there: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, e := newStepDaemon(t)
 			step := inputStep()
 			c.set(d, step)
-			err := e.StartStepWith(t.Context(), step, "task", files)
-			assert.Len(t, d.asked, c.asked)
-			if c.want == "" {
-				require.NoError(t, err)
-				return
-			}
+			err := e.StartStepWith(t.Context(), step, "task", inputFiles(), func() { d.record("placed") })
+			require.ErrorAs(t, err, new(*delivery.PlaceError))
 			assert.ErrorContains(t, err, c.want)
 			assert.NotContains(t, d.Calls(), "start")
+			assert.NotContains(t, d.Calls(), "placed")
+			if len(d.created) > 1 {
+				assert.Contains(t, d.Calls(), "DELETE wp_1_files")
+			}
+			if d.refuses != "" && name != "a file on the way" {
+				assert.Len(t, d.at, 3, "no other try, and nothing is left staged")
+			}
 		})
 	}
 }
 
-func TestStartStepWithGivesUp(t *testing.T) {
+// Of many directories only some are looked at.
+func TestStartStepWithManyDirectories(t *testing.T) {
 	d, e := newStepDaemon(t)
-	d.busy = placeTries
-	err := e.StartStepWith(t.Context(), inputStep(), "task", inputFiles())
-	require.ErrorAs(t, err, new(*delivery.PlaceError))
-	assert.ErrorContains(t, err, "try later")
-	assert.NotContains(t, d.Calls(), "start")
-	assert.Contains(t, d.Calls(), "DELETE wp_1_files")
+	var files []delivery.File
+	for i := range 40 {
+		files = append(files, inputFile(fmt.Sprint(i, "/a"), "a", 0o644), inputFile(fmt.Sprint(i, "/b"), "b", 0o644))
+	}
+	require.NoError(t, e.place(t.Context(), inputStep(), files))
+	assert.Len(t, d.asked, sample)
+	assert.Len(t, d.got, 80)
+}
 
-	step := inputStep()
-	step.Tmpfs = []string{"/tmp", "/woodpecker/src/pkg:size=1m"}
-	assert.ErrorContains(t, e.StartStepWith(t.Context(), step, "task", inputFiles()), "src/pkg/a.deb would not be there for the step")
-	step = inputStep()
-	step.Volumes = nil
-	assert.ErrorContains(t, e.StartStepWith(t.Context(), step, "task", inputFiles()), "no volume for its workspace")
+// A content that cannot be read to its end is no file.
+func TestPlaceABrokenFile(t *testing.T) {
+	_, e := newStepDaemon(t)
+	for want, content := range map[string]func() io.Reader{
+		"a bad disk":             func() io.Reader { return iotest.ErrReader(errors.New("a bad disk")) },
+		"missed writing 2 bytes": func() io.Reader { return strings.NewReader("hel") },
+	} {
+		file := inputFile("src/a", "hello", 0o644)
+		file.Open = content
+		assert.ErrorContains(t, e.place(t.Context(), inputStep(), []delivery.File{file}), want)
+		assert.Empty(t, e.workspaces.of("wp_default").placed)
+	}
+}
+
+// realDocker is the daemon of the docker command, where STRATIM_TEST_DOCKER names an
+// image that has a shell. It gives a workspace too.
+func realDocker(t *testing.T) (e *docker, image, volume string, run func(args ...string) string) {
+	t.Helper()
+	image = os.Getenv("STRATIM_TEST_DOCKER")
+	if image == "" {
+		t.Skip("STRATIM_TEST_DOCKER is not set")
+	}
+	run = func(args ...string) string {
+		out, err := exec.CommandContext(context.WithoutCancel(t.Context()), "docker", args...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
+	}
+	cl, err := client.New(client.FromEnv)
+	require.NoError(t, err)
+	e = &docker{client: cl}
+	e.info.OSType = "linux"
+	volume = "stratim-test-" + strings.ToLower(strings.NewReplacer("/", "-", "_", "-").Replace(t.Name())) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	run("volume", "create", volume)
+	t.Cleanup(func() { run("volume", "rm", volume) })
+	return e, image, volume, run
+}
+
+func realStep(t *testing.T, e *docker, image, volume, name, script string) *backend_types.Step {
+	step := &backend_types.Step{
+		UUID: volume + "-" + name, Name: name, Inputs: someInput, Image: image, WorkspaceBase: "/w", WorkingDir: "/w", NetworkMode: "none",
+		Volumes: []string{volume + ":/w"}, Entrypoint: []string{"sh", "-c", script},
+	}
+	t.Cleanup(func() { assert.NoError(t, e.DestroyStep(context.WithoutCancel(t.Context()), step, "")) })
+	return step
+}
+
+// Steps with the same files start beside each other, and one that runs never finds
+// half of a file, also if it is replaced.
+func TestPlaceBesideStepsOfDocker(t *testing.T) {
+	e, image, volume, run := realDocker(t)
+	big := inputFile("pkg/big", string(bytes.Repeat([]byte("0123456789abcdef"), 60<<16)), 0o644)
+	look := fmt.Sprintf(`while [ ! -e stop ]; do s=$(cat pkg/big 2>/dev/null | wc -c); case $s in 0|%d) ;; *) echo half: $s;; esac; done`, big.Size)
+	first := realStep(t, e, image, volume, "first", look)
+	require.NoError(t, e.StartStepWith(t.Context(), first, "", []delivery.File{big}, func() {}))
+	var steps sync.WaitGroup
+	for i := range 6 {
+		step := realStep(t, e, image, volume, fmt.Sprint("other", i), "test $(wc -c <pkg/big) = "+fmt.Sprint(big.Size))
+		file := big
+		if i%2 == 1 {
+			file.Sum = fmt.Sprint("another ", i) // it is to be replaced
+		}
+		steps.Go(func() {
+			time.Sleep(time.Duration(i/2) * 150 * time.Millisecond)
+			assert.NoError(t, e.StartStepWith(t.Context(), step, "", []delivery.File{file}, func() {}))
+			assert.Equal(t, "0", run("wait", toContainerName(step)))
+		})
+	}
+	steps.Wait()
+	run("exec", toContainerName(first), "touch", "stop")
+	assert.Equal(t, "0", run("wait", toContainerName(first)))
+	assert.Empty(t, run("logs", toContainerName(first)))
+}
+
+// Whenever it is canceled, no container is left that keeps the volume; nor is that of
+// an agent that was killed, once its step is removed.
+func TestPlaceCanceledOfDocker(t *testing.T) {
+	e, image, volume, run := realDocker(t)
+	left := func() string { return run("ps", "-aq", "--filter", "volume="+volume) }
+	for i := range 40 {
+		step := &backend_types.Step{UUID: fmt.Sprint(volume, "-", i), Inputs: someInput, Image: image, WorkspaceBase: "/w", Volumes: []string{volume + ":/w"}, NetworkMode: "none"}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(2*i)*time.Millisecond)
+		_ = e.StartStepWith(ctx, step, "", inputFiles(), func() {})
+		cancel()
+		require.NoError(t, e.DestroyStep(t.Context(), step, ""))
+	}
+	time.Sleep(time.Second)
+	assert.Empty(t, left())
+
+	step := realStep(t, e, image, volume, "killed", "true")
+	run("create", "--name", helperName(step), "-v", volume+":/w", image)
+	require.NotEmpty(t, left())
+	require.NoError(t, e.DestroyStep(t.Context(), step, ""))
+	assert.Empty(t, left())
+}
+
+// The step, whoever runs it, reads its files; what would be lost is told of.
+func TestPlaceOfDocker(t *testing.T) {
+	e, image, volume, run := realDocker(t)
+	build := exec.CommandContext(t.Context(), "docker", "build", "-q", "-t", volume, "-")
+	build.Stdin = strings.NewReader("FROM " + image + "\nRUN echo app:x:1234:1234::/:/bin/sh >>/etc/passwd && mkdir /data\nVOLUME /data\nUSER app\n")
+	out, err := build.CombinedOutput()
+	require.NoError(t, err, string(out))
+	t.Cleanup(func() { run("rmi", volume) })
+
+	files := func(dir string, more fs.FileMode) []delivery.File {
+		return []delivery.File{inputFile(path.Join(dir, "deep/a b"), "hello", 0o600|more), inputFile(path.Join(dir, "run.sh"), "echo ran", 0o700|more)}
+	}
+	for name, c := range map[string]struct {
+		image string
+		user  any
+	}{"root": {image: image}, "number": {image: image, user: "1000:1000"}, "of the image": {image: volume}} {
+		t.Run(name, func(t *testing.T) {
+			step := realStep(t, e, c.image, volume, "user"+strconv.Itoa(len(name)), fmt.Sprintf("cd user%d; cat 'deep/a b' && ./run.sh && echo mine >deep/mine && rm -r deep", len(name)))
+			if c.user != nil {
+				step.BackendOptions = map[string]any{"docker": map[string]any{"user": c.user}}
+			}
+			require.NoError(t, e.StartStepWith(t.Context(), step, "", files(fmt.Sprint("user", len(name)), 0), func() {}))
+			assert.Equal(t, "0", run("wait", toContainerName(step)), run("logs", toContainerName(step)))
+			assert.Contains(t, run("logs", toContainerName(step)), "helloran")
+		})
+	}
+
+	run("run", "--rm", "-v", volume+":/w", image, "sh", "-c",
+		"ln -s /etc /w/out; ln -s /data /w/data; mkdir -p /w/real /w/dir/run.sh; ln -s real /w/in; ln -s /w/real /w/whole; ln -s .. /w/real/up")
+	// of many directories too
+	for _, more := range []int{0, 40} {
+		step := realStep(t, e, volume, volume, fmt.Sprint("links", more), "cat in/deep/f whole/deep/f")
+		in := func(dir string) (files []delivery.File) {
+			for i := range more {
+				files = append(files, inputFile(path.Join(dir, "many", strconv.Itoa(i), "f"), "x", 0o644))
+			}
+			return append(files, inputFile(path.Join(dir, "deep/f"), "hello", 0o644), inputFile(path.Join(dir, "run.sh"), "echo ran", 0o755))
+		}
+		require.NoError(t, e.StartStepWith(t.Context(), step, "", append(in("in"), in("whole")...), func() {}))
+		assert.Equal(t, "0", run("wait", toContainerName(step)), run("logs", toContainerName(step)))
+		assert.Equal(t, "hellohello", run("logs", toContainerName(step)))
+		for dir, want := range map[string]string{
+			"out": " it is not there for the step", "data": " it is not there for the step", "real/up/data": " it is not there for the step", "dir": "dir/run.sh of build/packages: a directory is there",
+		} {
+			assert.ErrorContains(t, e.place(t.Context(), step, in(dir)), want, dir)
+		}
+	}
+
+	// what a step changed, whatever time it left, is put there again for the next
+	kept := inputFile("kept", "hello", 0o644)
+	changes := realStep(t, e, image, volume, "changes", "touch -r kept t && printf jello >kept && touch -r t kept && ls --full-time kept")
+	require.NoError(t, e.StartStepWith(t.Context(), changes, "", []delivery.File{kept}, func() {}))
+	assert.Equal(t, "0", run("wait", toContainerName(changes)), run("logs", toContainerName(changes)))
+	reads := realStep(t, e, image, volume, "reads", "cat kept")
+	require.NoError(t, e.StartStepWith(t.Context(), reads, "", []delivery.File{kept}, func() {}))
+	run("wait", toContainerName(reads))
+	assert.Equal(t, "hello", run("logs", toContainerName(reads)))
+
+	// volumes of all steps of the agent, and links to places that are not there
+	e.config.volumes = []string{"/srv:/w/agent"}
+	step := realStep(t, e, volume, volume, "ways", "true")
+	require.NoError(t, e.StartStepWith(t.Context(), step, "", files("plain", 0), func() {}))
+	run("run", "--rm", "-v", volume+":/w", image, "sh", "-c", "ln -s /nowhere /w/gone; ln -s agent /w/toagent; echo x >/w/file")
+	for dir, want := range map[string]string{"gone": "gone/deep/a b of build/packages: ", "agent": lostWhy, "toagent": lostWhy, "file": "file is a file, and has to be a directory"} {
+		err := e.place(t.Context(), step, files(dir, 0))
+		assert.ErrorContains(t, err, want, dir)
+		t.Log(dir, err)
+	}
+	e.config.volumes = nil
+
+	step = realStep(t, e, image, volume, "many", "true")
+	step.Volumes = append(step.Volumes, "/srv:/w/over/19")
+	var many []delivery.File
+	for i := range 1000 {
+		many = append(many, inputFile(fmt.Sprintf("many/%d/f", i), "x", 0o644))
+	}
+	require.NoError(t, e.StartStepWith(t.Context(), step, "", many, func() {}))
+	for range 2 {
+		began := time.Now()
+		require.NoError(t, e.place(t.Context(), step, many))
+		t.Logf("1000 directories in %s", time.Since(began))
+	}
+	var over []delivery.File
+	for i := range 40 {
+		over = append(over, inputFile(fmt.Sprintf("over/%d/f", i), "x", 0o644))
+	}
+	assert.ErrorContains(t, e.place(t.Context(), step, over), "over/19/f of build/packages: it is not there for the step")
 }

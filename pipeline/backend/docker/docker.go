@@ -54,8 +54,9 @@ type docker struct {
 	config config
 	images imageStore // see image_digest.go
 
-	attached  attachments   // see logs.go
-	exitGrace time.Duration // zero: defaultExitGrace
+	attached   attachments   // see logs.go
+	workspaces workspaces    // see delivery.go
+	exitGrace  time.Duration // zero: defaultExitGrace
 }
 
 const (
@@ -233,7 +234,7 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 	// add default volumes to the host configuration
 	hostConfig.Binds = utils.DeduplicateStrings(append(hostConfig.Binds, e.config.volumes...))
 
-	_, err = e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
+	err = e.createContainer(ctx, client.ContainerCreateOptions{
 		Config:     config,
 		HostConfig: hostConfig,
 		Name:       containerName,
@@ -252,7 +253,7 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 		}
 		responseBody.Close()
 
-		_, err = e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
+		err = e.createContainer(ctx, client.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
 			Name:       containerName,
@@ -407,8 +408,7 @@ func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, task
 	if _, err := e.client.ContainerRemove(ctx, toContainerName(step), removeOpts); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
 		return fmt.Errorf("could not remove container '%s': %w", step.Name, err)
 	}
-
-	return nil
+	return e.removeHelper(ctx, step)
 }
 
 // StopStep implements snapshot.Backend.
@@ -440,6 +440,7 @@ func (e *docker) StopStep(ctx context.Context, step *backend_types.Step, taskUUI
 
 func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config, taskUUID string) error {
 	log.Trace().Str("taskUUID", taskUUID).Msgf("delete workflow environment")
+	defer e.workspaces.forget(conf.Volume)
 
 	errWG := errgroup.Group{}
 

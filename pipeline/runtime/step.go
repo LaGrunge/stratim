@@ -164,12 +164,13 @@ func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
 		brought = sync.OnceFunc(r.keeping.end)
 		defer brought()
 	}
-	return r.inputs.Bring(ctx, step, func(files []delivery.File) error {
+	return r.inputs.Bring(ctx, step, func(files []delivery.File, placed func()) error {
 		brought()
 		if len(files) == 0 {
+			placed()
 			return plain()
 		}
-		return backend.StartStepWith(ctx, step, r.taskUUID, files)
+		return backend.StartStepWith(ctx, step, r.taskUUID, files, placed)
 	})
 }
 
@@ -452,6 +453,18 @@ func (r *Runtime) timedOut(step *backend_types.Step, stepCtx context.Context) bo
 	return !r.stepStopped(step) && errors.Is(stepCtx.Err(), context.DeadlineExceeded)
 }
 
+// notStarted traces a step that could not start. Its error is the stage's, unless the
+// failure of the step is to be ignored.
+func (r *Runtime) notStarted(step *backend_types.Step, err error) error {
+	if r.cancelFallout(step, err) {
+		return r.traceStep(nil, r.cancelErr(err, step), step)
+	}
+	if err = r.traceStep(nil, err, step); metadata.Failure(step.Failure) == metadata.FailureIgnore {
+		return nil
+	}
+	return err
+}
+
 // runBlockingStep starts the step and blocks until it fully completes.
 // The error is traced and returned to runStage, which feeds it into the
 // stage error group.
@@ -463,11 +476,7 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 		if startTime != 0 && r.keepsOutputs(step) {
 			r.outputs.Lost(step, err)
 		}
-		// The step never ran — trace the start failure and surface it.
-		if r.cancelFallout(step, err) {
-			err = r.cancelErr(err, step)
-		}
-		return r.traceStep(nil, err, step)
+		return r.notStarted(step, err)
 	}
 
 	processState, err := r.completeStep(runnerCtx, stepCtx, step, waitForLogs, startTime)
@@ -504,10 +513,7 @@ func (r *Runtime) runDetachedStep(runnerCtx context.Context, step *backend_types
 	if err != nil {
 		// Setup failed before the container was running — treat it like a
 		// blocking failure so the pipeline is aware.
-		if r.cancelFallout(step, err) {
-			err = r.cancelErr(err, step)
-		}
-		return r.traceStep(nil, err, step)
+		return r.notStarted(step, err)
 	}
 
 	// Container is up and logging is streaming — hand off to background.

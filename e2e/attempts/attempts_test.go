@@ -259,7 +259,7 @@ steps:
 		}
 		return log.String()
 	}
-	const brought = "inputs: build/packages: 1 file, 9 B of pipeline #1"
+	const brought = "inputs: build/packages of workflow pkg: 1 file, 9 B of pipeline #1"
 	require.Eventually(t, func() bool { return strings.Contains(logged(1), brought) }, 20*time.Second, 50*time.Millisecond)
 	kill()
 

@@ -147,9 +147,39 @@ func TestInputsExpired(t *testing.T) {
 	assert.Equal(t, model.InputFailed, settledInputs(t, env, step)[0].State)
 }
 
-// TestInputsOfAnOldAgent: the workflow waits for an agent that is able to, and it
-// is told so.
-func TestInputsOfAnOldAgent(t *testing.T) {
+// TestInputsIgnored: a step that cannot start for its inputs fails, and if its failure
+// is ignored the next one runs and the pipeline is a success.
+func TestInputsIgnored(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: build
+    image: dummy
+    commands: [echo building]
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: install
+    image: dummy
+    commands: [echo installing]
+    failure: ignore
+    inputs: [ { workflow: pkg, step: build, output: packages } ]
+  - name: after
+    image: dummy
+    commands: [echo after]
+`)}})
+	finished := setup.WaitForPipeline(t, env.Store, created.ID)
+	assert.Equal(t, model.StatusSuccess, finished.Status)
+	step := setup.WaitForStep(t, env.Store, finished, "install")
+	assert.Equal(t, model.StatusFailure, step.State)
+	assert.Contains(t, step.Error, "the step did not start, for its inputs: build/packages of workflow pkg: ")
+	assert.Equal(t, model.StatusSuccess, setup.WaitForStep(t, env.Store, finished, "after").State)
+}
+
+// TestInputsWithoutAnAgent: the workflow waits for an agent that is able to bring
+// files, and it is told so.
+func TestInputsWithoutAnAgent(t *testing.T) {
 	env, created := startInputs(t, inputFiles, setup.BringingNoInputs())
 	setup.WaitForStepStatus(t, env.Store, created, "build", model.StatusSuccess, 20*time.Second)
 	var waiting *view.Waiting
@@ -166,7 +196,7 @@ func TestInputsOfAnOldAgent(t *testing.T) {
 	assert.Equal(t, view.WaitingNoCapableAgent, waiting.Reason)
 	assert.Contains(t, waiting.Message, "no agent with inputs")
 
-	setup.StartAgent(t, env.GRPCAddr, setup.WithHostname("new"))
+	setup.StartAgent(t, env.GRPCAddr, setup.WithHostname("able"))
 	finished := setup.WaitForPipeline(t, env.Store, created.ID)
 	assert.Equal(t, model.InputDelivered, settledInputs(t, env, setup.WaitForStep(t, env.Store, finished, "install"))[0].State)
 }
@@ -242,7 +272,7 @@ steps:
 	assert.Contains(t, publish, "-rwxr-x---")
 
 	lost := setup.WaitForStep(t, env.Store, finished, "lost")
-	assert.Contains(t, lost.Error, "is not there for the step: a directory on the way is a link out of the workspace, or a volume")
+	assert.Contains(t, lost.Error, "for/build/a.deb of build/packages of workflow pkg: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume")
 	assert.NotContains(t, loggedOutputs(t, env, lost, "the step does not start"), "plugin has")
 	assert.Equal(t, model.InputFailed, settledInputs(t, env, lost)[0].State)
 }

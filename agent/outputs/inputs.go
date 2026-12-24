@@ -47,14 +47,16 @@ import (
 
 const (
 	// AskFor is how long the server may take to tell where the files of a step
-	// are: it waits itself for ten minutes for those still sent.
-	askFor = 15 * time.Minute
+	// are: it waits itself for those still sent.
+	askFor = proto.InputWait + 5*time.Minute
 	// AskPause is at least between two questions.
 	askPause = time.Second
 	// GetFor and getRate are how long getting files takes at most: that, and what
 	// they need at so many bytes a second.
 	getFor  = 10 * time.Minute
 	getRate = 1 << 20
+	// ListFor is how long the server may take to tell which files an input has.
+	listFor = 5 * time.Minute
 	// RoomFor is how long room on the disk is waited for, looked for each
 	// roomPause.
 	roomFor   = 5 * time.Minute
@@ -104,7 +106,13 @@ type incoming struct {
 func within(ctx context.Context, limit time.Duration, what string) (context.Context, func(error) error, context.CancelFunc) {
 	over := fmt.Errorf("%s within %s", what, limitText(limit))
 	limited, cancel := context.WithTimeoutCause(ctx, limit, over)
-	return limited, func(err error) error {
+	return limited, tellOver(ctx, limited, over), cancel
+}
+
+// tellOver makes the errors of what ran with the limited context tell that its time
+// was over, if it was.
+func tellOver(ctx, limited context.Context, over error) func(error) error {
+	return func(err error) error {
 		switch {
 		case err == nil:
 			return nil
@@ -116,12 +124,63 @@ func within(ctx context.Context, limit time.Duration, what string) (context.Cont
 			return fmt.Errorf("%w: %s", over, message(err))
 		}
 		return err
-	}, cancel
+	}
+}
+
+// watch is a limit whose time goes on only while someone is at work.
+type watch struct {
+	mu    sync.Mutex
+	left  time.Duration
+	since time.Time
+	busy  int
+	timer *time.Timer
+}
+
+// withinWork is within, but that the limit is of the time the watch goes.
+func withinWork(ctx context.Context, limit time.Duration, what string) (context.Context, *watch, func(error) error, context.CancelFunc) {
+	over := fmt.Errorf("%s within %s", what, limitText(limit))
+	limited, cancel := context.WithCancelCause(ctx)
+	w := &watch{left: limit, timer: time.AfterFunc(limit, func() { cancel(over) })}
+	w.timer.Stop()
+	return limited, w, tellOver(ctx, limited, over), func() {
+		w.timer.Stop()
+		cancel(nil)
+	}
+}
+
+// work is told when someone begins, and with false when they end or wait for a turn.
+func (w *watch) work(on bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if on {
+		if w.busy++; w.busy == 1 {
+			w.since = time.Now()
+			w.timer.Reset(w.left)
+		}
+		return
+	}
+	if w.busy--; w.busy == 0 {
+		w.timer.Stop()
+		w.left -= time.Since(w.since)
+	}
+}
+
+// turn waits for one of so many turns, and gives what gives it back. The watch does
+// not go meanwhile: others have them.
+func (w *watch) turn(ctx context.Context, turns chan struct{}) (func(), error) {
+	w.work(false)
+	defer w.work(true)
+	select {
+	case turns <- struct{}{}:
+		return func() { <-turns }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Bring implements runtime.InputBringer: the files wait on the disk of the agent
 // until all are there and checked.
-func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func([]delivery.File) error) error {
+func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func([]delivery.File, func()) error) error {
 	s := w.step(of)
 	if !slices.ContainsFunc(of.Inputs, func(in *backend_types.Input) bool { return !in.InWorkspace() }) {
 		// nothing to wait for: the server is asked so that it tells of them
@@ -130,7 +189,7 @@ func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func
 				log.Debug().Err(err).Str("workflow_id", w.id).Str("step", of.Name).Msg("inputs: the server does not tell of them")
 			}
 		})
-		return start(nil)
+		return start(nil, func() {})
 	}
 
 	inputs, err := w.askInputs(ctx, s, true)
@@ -148,15 +207,13 @@ func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func
 	if room != nil {
 		defer room.Close()
 	}
-	took := time.Since(began)
-	for _, in := range inputs {
-		if in.GetState() == proto.InputLocal {
-			w.linef(s, "%s: in the workspace", in.GetName())
-		} else {
-			w.linef(s, "%s: %s of pipeline #%d (%s)", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(took))
-		}
-	}
-	if err := start(files); err != nil {
+	var got, took time.Duration
+	got = time.Since(began)
+	err = start(files, func() {
+		took = time.Since(began)
+		w.brought(s, inputs, got, took)
+	})
+	if err != nil {
 		if _, ok := errors.AsType[*delivery.PlaceError](err); ok {
 			return w.notBrought(ctx, s, inputs, err)
 		}
@@ -165,6 +222,18 @@ func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func
 	}
 	w.tellInputs(s, inputs, nil, took)
 	return nil
+}
+
+// brought tells the log of the step that its files are in place, and how long that
+// took, of which getting them.
+func (w *Workflow) brought(s *step, inputs []*input, got, took time.Duration) {
+	for _, in := range inputs {
+		if in.GetState() == proto.InputLocal {
+			w.linef(s, "%s: in the workspace", in.GetName())
+		} else {
+			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took))
+		}
+	}
 }
 
 // notBrought ends a step that does not start as its inputs are not there. It tells
@@ -258,7 +327,7 @@ func (w *Workflow) askInputs(ctx context.Context, s *step, log bool) ([]*input, 
 		}
 		if waited != resp.GetWaitsFor() && log {
 			waited = resp.GetWaitsFor()
-			w.linef(s, "waiting for %s, which is still being sent, for %s at most", waited, limitText(askFor))
+			w.linef(s, "waiting for %s, which is still being sent, until %s after the end of its step at most", waited, limitText(proto.InputWait))
 		}
 		select {
 		case <-time.After(askPause):
@@ -291,18 +360,13 @@ func (w *Workflow) getInputs(ctx context.Context, s *step, inputs []*input) (fil
 			size += in.GetSize()
 		}
 	}
-	limit := getFor + time.Duration(size/getRate)*time.Second
-	ctx, errOf, cancel := within(ctx, limit, "the files could not be got")
-	defer cancel()
-
+	limit := w.keeper.getFor + time.Duration(size/getRate)*time.Second
 	for _, in := range inputs {
 		if in.GetState() == proto.InputLocal {
 			continue
 		}
 		w.linef(s, "%s: getting %s, for %s at most", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), limitText(limit))
-		if err := w.listInput(ctx, s, in); err != nil {
-			in.failed = message(errOf(err))
-		}
+		in.failed = w.list(ctx, s, in)
 	}
 	if err := failures(inputs); err != nil {
 		return nil, nil, err
@@ -313,14 +377,17 @@ func (w *Workflow) getInputs(ctx context.Context, s *step, inputs []*input) (fil
 	}
 	contents, size := contentsOf(all)
 	if room, err = w.room(ctx, s, size); err != nil {
-		return nil, nil, errOf(err)
+		return nil, nil, err
 	}
+	// not of the wait for room, or for others: it is told as the time of getting them
+	ctx, watch, errOf, cancel := withinWork(ctx, limit, "the files could not be got")
+	defer cancel()
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(linksAtOnce)
 	for _, c := range contents {
 		group.Go(func() error {
-			if err := w.getContent(groupCtx, s, c, room); err != nil {
-				if s, ok := status.FromError(err); ok && ctx.Err() == nil {
+			if err := w.getContent(groupCtx, s, c, room, watch); err != nil {
+				if s, ok := status.FromError(err); ok && s.Code() != codes.Canceled && s.Code() != codes.DeadlineExceeded {
 					err = errors.New(s.Message())
 				}
 				return fmt.Errorf("%s: %s: %w", c.of.page.input.GetName(), snapshot.Text(c.of.GetPath()), err)
@@ -334,11 +401,21 @@ func (w *Workflow) getInputs(ctx context.Context, s *step, inputs []*input) (fil
 	}
 	for _, f := range all {
 		files = append(files, delivery.File{
-			Path: f.at, Mode: fs.FileMode(f.GetMode()).Perm(), Size: f.GetSize(), //nolint:gosec // permission bits
+			Path: f.at, From: f.page.input.GetName(), Mode: fs.FileMode(f.GetMode()).Perm(), Size: f.GetSize(), Sum: string(f.GetSha256()), //nolint:gosec // permission bits
 			Open: func() io.Reader { return io.NewSectionReader(room, f.content.offset, f.GetSize()) },
 		})
 	}
 	return files, room, nil
+}
+
+// list is listInput with a limit of its own. It gives why the files are not known.
+func (w *Workflow) list(ctx context.Context, s *step, in *input) string {
+	ctx, errOf, cancel := within(ctx, listFor, "the server did not tell which files there are")
+	defer cancel()
+	if err := errOf(w.listInput(ctx, s, in)); err != nil {
+		return message(err)
+	}
+	return ""
 }
 
 // room waits for room on the disk, which others give back when their files are
@@ -442,6 +519,8 @@ func layOut(inputs []*input) ([]*inputFile, error) {
 				all = append(all, f)
 			case string(other.GetSha256()) != string(f.GetSha256()):
 				return nil, fmt.Errorf("%s and %s both have a file %s, which are not the same", other.page.input.GetName(), in.GetName(), snapshot.Text(f.at))
+			default: // one of two that may be run is, whichever comes first
+				other.Mode |= f.GetMode()
 			}
 		}
 	}
@@ -473,9 +552,10 @@ func contentsOf(files []*inputFile) (contents []*incoming, size int64) {
 // getting is a content that is being read, from where the try before left off.
 type getting struct {
 	*incoming
-	to   io.WriterAt
-	hash hash.Hash
-	at   int64
+	watch *watch
+	to    io.WriterAt
+	hash  hash.Hash
+	at    int64
 }
 
 func (g *getting) again() { g.hash, g.at = sha256.New(), 0 }
@@ -495,8 +575,10 @@ func (g *getting) read(r io.Reader) error {
 }
 
 // getContent gets a content and checks it.
-func (w *Workflow) getContent(ctx context.Context, s *step, c *incoming, to io.WriterAt) error {
-	g := &getting{incoming: c, to: to}
+func (w *Workflow) getContent(ctx context.Context, s *step, c *incoming, to io.WriterAt, watch *watch) error {
+	watch.work(true)
+	defer watch.work(false)
+	g := &getting{incoming: c, to: to, watch: watch}
 	g.again()
 	var broken tries
 	refused, refusals, wrong := 0, 0, 0
@@ -505,6 +587,9 @@ func (w *Workflow) getContent(ctx context.Context, s *step, c *incoming, to io.W
 		defer func() {
 			if err != nil && ctx.Err() == nil {
 				last = err
+				if errors.Is(err, errSilent) {
+					w.linef(s, "%s: %s; going on from %s of %s", c.of.GetPath(), err, snapshot.Bytes(g.at), snapshot.Bytes(c.of.GetSize()))
+				}
 			}
 		}()
 		if g.at < c.of.GetSize() {
@@ -548,7 +633,7 @@ func (w *Workflow) getContent(ctx context.Context, s *step, c *incoming, to io.W
 // serverError gives the error of a try through the server as one that ends the
 // tries if a later one is of no use.
 func serverError(err error, broken *tries) error {
-	if errors.Is(err, io.ErrUnexpectedEOF) {
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, errSilent) {
 		return err
 	}
 	switch status.Code(err) {
@@ -560,23 +645,22 @@ func serverError(err error, broken *tries) error {
 
 // getServer reads a content through the server.
 func (w *Workflow) getServer(ctx context.Context, s *step, g *getting) error {
-	turns := w.keeper.getTurns()
-	select {
-	case turns <- struct{}{}:
-		defer func() { <-turns }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeFor(g))
-	defer cancel()
-	stream, err := w.keeper.api.InputGet(ctx, &proto.InputGetRequest{Step: s.ref, Input: g.of.page.input.GetInput(), Path: g.of.GetPath(), Offset: g.at})
+	done, err := g.watch.turn(ctx, w.keeper.getTurns())
 	if err != nil {
 		return err
 	}
-	return g.read(&messages{next: func() ([]byte, error) {
+	defer done()
+	ctx, silence, errOf, cancel := w.untilSilent(ctx)
+	defer cancel()
+	stream, err := w.keeper.api.InputGet(ctx, &proto.InputGetRequest{Step: s.ref, Input: g.of.page.input.GetInput(), Path: g.of.GetPath(), Offset: g.at})
+	if err != nil {
+		return errOf(err)
+	}
+	silence.r = &messages{next: func() ([]byte, error) {
 		m, err := stream.Recv()
 		return m.GetData(), err
-	}})
+	}}
+	return errOf(g.read(silence))
 }
 
 // messages reads what comes in parts.
@@ -597,20 +681,50 @@ func (m *messages) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// timeFor is how long one try to get the rest of a content may take.
-func timeFor(g *getting) time.Duration {
-	return time.Minute + time.Duration((g.of.GetSize()-g.at)/linkRate)*time.Second
+// errSilent ends a try nothing comes of.
+var errSilent = errors.New("nothing came")
+
+// watchful is a try that ends once nothing came for a while.
+type watchful struct {
+	r     io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+// untilSilent gives a context that ends if the try is silent for too long, what
+// watches what it reads, and what gives its error.
+func (w *Workflow) untilSilent(ctx context.Context) (context.Context, *watchful, func(error) error, context.CancelFunc) {
+	idle := w.keeper.silence
+	silent := fmt.Errorf("%w for %s", errSilent, idle)
+	limited, cancel := context.WithCancelCause(ctx)
+	r := &watchful{idle: idle, timer: time.AfterFunc(idle, func() { cancel(silent) })}
+	return limited, r, func(err error) error {
+			if err != nil && ctx.Err() == nil && errors.Is(context.Cause(limited), errSilent) {
+				return silent
+			}
+			return err
+		}, func() {
+			r.timer.Stop()
+			cancel(nil)
+		}
+}
+
+func (r *watchful) Read(p []byte) (int, error) {
+	n, err := r.r.Read(p)
+	if n > 0 {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
 }
 
 // getLink reads a content by a link.
 func (w *Workflow) getLink(ctx context.Context, g *getting, link string) error {
-	select {
-	case w.keeper.getLinks <- struct{}{}:
-		defer func() { <-w.keeper.getLinks }()
-	case <-ctx.Done():
-		return ctx.Err()
+	done, err := g.watch.turn(ctx, w.keeper.getLinks)
+	if err != nil {
+		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeFor(g))
+	defer done()
+	ctx, silence, errOf, cancel := w.untilSilent(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
@@ -626,7 +740,7 @@ func (w *Workflow) getLink(ctx context.Context, g *getting, link string) error {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err
 		}
-		return w.keeper.stores.failed(req.URL.Host, began, fmt.Errorf("the store does not answer: %w", err))
+		return w.keeper.stores.failed(req.URL.Host, began, fmt.Errorf("the store does not answer: %w", errOf(err)))
 	}
 	defer resp.Body.Close()
 	switch {
@@ -644,7 +758,8 @@ func (w *Workflow) getLink(ctx context.Context, g *getting, link string) error {
 	default:
 		return fmt.Errorf("%w: %s", errAgain, resp.Status)
 	}
-	if err := g.read(resp.Body); err != nil {
+	silence.r = resp.Body
+	if err := errOf(g.read(silence)); err != nil {
 		return fmt.Errorf("the store broke off: %w", err)
 	}
 	return nil

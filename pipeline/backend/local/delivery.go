@@ -18,19 +18,21 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 )
 
 // StartStepWith implements delivery.Backend.
-func (e *local) StartStepWith(ctx context.Context, step *types.Step, taskUUID string, files []delivery.File) error {
+func (e *local) StartStepWith(ctx context.Context, step *types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	state, err := e.getWorkflowState(taskUUID)
 	if err != nil {
 		return err
@@ -38,6 +40,7 @@ func (e *local) StartStepWith(ctx context.Context, step *types.Step, taskUUID st
 	if err := place(ctx, state.workspaceDir, step, files); err != nil {
 		return &delivery.PlaceError{Err: withoutPath(err)}
 	}
+	placed()
 	return e.StartStep(ctx, step, taskUUID)
 }
 
@@ -56,7 +59,7 @@ func place(ctx context.Context, dir string, step *types.Step, files []delivery.F
 		if workDir := workDirOf(step); workDir != "." {
 			var inside bool
 			if in, inside = strings.CutPrefix(f.Path, workDir+"/"); !inside {
-				return delivery.ErrOutside
+				return f.Refused("the local backend puts no files out of the working directory", "give the input a `path` in it")
 			}
 		}
 		names[i] = in
@@ -72,24 +75,77 @@ func place(ctx context.Context, dir string, step *types.Step, files []delivery.F
 			return err
 		}
 		if err := writeStaged(workspace, path.Join(staged, strconv.Itoa(i)), f); err != nil {
-			return err
+			return f.Refused("it could not be written: "+withoutPath(err).Error(), "look at the disk of the agent")
 		}
 	}
 	// what is in the way is found before the first is in its place
-	for _, name := range names {
-		if err := workspace.MkdirAll(path.Dir(name), 0o755); err != nil {
-			return err
+	for i, name := range names {
+		in, why := follow(workspace, dir, path.Dir(name))
+		if why != "" {
+			return files[i].Refused(why, delivery.OtherPath)
 		}
-		if info, err := workspace.Lstat(name); err == nil && info.IsDir() {
-			return fmt.Errorf("%s is a directory", name)
+		if err := workspace.MkdirAll(in, 0o755); err != nil {
+			return files[i].Refused("its directory could not be made: "+withoutPath(err).Error(), "look at the disk of the agent")
+		}
+		names[i] = path.Join(in, path.Base(name))
+		if info, err := workspace.Lstat(names[i]); err == nil && info.IsDir() {
+			return files[i].Refused("a directory is there", delivery.OtherPath)
 		}
 	}
 	for i, name := range names {
 		if err := workspace.Rename(path.Join(staged, strconv.Itoa(i)), name); err != nil {
-			return err
+			return files[i].Refused("it could not be put there: "+withoutPath(err).Error(), delivery.OtherPath)
 		}
 	}
 	return nil
+}
+
+// follow gives a directory of the workspace without the links on the way, or why
+// there can be none: a link has to stay in it, relative or not.
+func follow(workspace *os.Root, dir, name string) (at, why string) {
+	const most = 40 // links, as the system
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	at = "."
+	links := 0
+	for left := strings.Split(name, "/"); len(left) > 0; {
+		next := left[0]
+		left = left[1:]
+		switch next {
+		case ".", "":
+			continue
+		case "..":
+			if at == "." {
+				return "", "a directory on the way is a link out of the workspace"
+			}
+			at = path.Dir(at)
+			continue
+		}
+		next = path.Join(at, next)
+		info, err := workspace.Lstat(next)
+		switch {
+		case errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir():
+			at = next
+		case err != nil:
+			return "", withoutPath(err).Error()
+		case info.Mode()&fs.ModeSymlink == 0:
+			return "", snapshot.Text(next) + " is a file, and has to be a directory"
+		default:
+			target, err := workspace.Readlink(next)
+			if links++; err != nil || links > most {
+				return "", snapshot.Text(next) + " is a link that leads nowhere"
+			}
+			if filepath.IsAbs(target) {
+				if target, err = filepath.Rel(dir, target); err != nil {
+					return "", snapshot.Text(next) + " is a link out of the workspace"
+				}
+				at = "."
+			}
+			left = append(strings.Split(filepath.ToSlash(target), "/"), left...)
+		}
+	}
+	return at, ""
 }
 
 // workDirOf is the working directory of the workflow, relative to the base of the

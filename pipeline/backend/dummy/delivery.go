@@ -34,7 +34,7 @@ type placedKey struct{ taskUUID, stepUUID string }
 
 // StartStepWith implements delivery.Backend. The log of the step starts with a
 // line "input <path> <size> <mode> <sha256>" of each file.
-func (e *dummy) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File) error {
+func (e *dummy) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	if fail, _ := strconv.ParseBool(step.Environment[EnvKeyStepPlaceFail]); fail {
 		return &delivery.PlaceError{Err: errors.New("expected fail")}
 	}
@@ -48,6 +48,7 @@ func (e *dummy) StartStepWith(ctx context.Context, step *backend_types.Step, tas
 		fmt.Fprintf(&lines, "input %s %d %o %x\n", f.Path, n, f.Mode, h.Sum(nil))
 	}
 	e.kv.Store(placedKey{taskUUID, step.UUID}, lines.String())
+	placed()
 	return e.StartStep(ctx, step, taskUUID)
 }
 

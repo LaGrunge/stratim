@@ -25,6 +25,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
@@ -34,7 +35,7 @@ import (
 const (
 	// How long after the end of a step its files are waited for by one that has
 	// them as input.
-	inputWait = 10 * time.Minute
+	inputWait = proto.InputWait
 	// How long one call of Inputs waits of that, and how often it looks.
 	inputHold  = 20 * time.Second
 	inputLooks = time.Second
