@@ -35,6 +35,8 @@ type PipelineRestart struct {
 	// is none, unless it was gone on from.
 	Tries      []RestartTry `json:"tries"`
 	TriesTotal int          `json:"tries_total"`
+	// EarlierDeleted: the one the oldest of them went on from was deleted.
+	EarlierDeleted bool `json:"earlier_deleted,omitempty"`
 	// FromSteps are the steps its workflows go on from, each once; none of those that
 	// run from the start.
 	FromSteps []string `json:"from_steps,omitempty"`
@@ -67,11 +69,11 @@ func restartOf(st chainStore, p *model.Pipeline) (*PipelineRestart, error) {
 	if !p.PartialRestart {
 		return nil, nil
 	}
-	chain, err := chainOf(st, p)
+	chain, deleted, err := chainOf(st, p)
 	if err != nil {
 		return nil, err
 	}
-	r := &PipelineRestart{TriesTotal: len(chain)}
+	r := &PipelineRestart{TriesTotal: len(chain), EarlierDeleted: deleted}
 	chain = chain[max(len(chain)-MaxRestartTries, 0):]
 	ids := make([]int64, len(chain))
 	for i, c := range chain {
@@ -102,45 +104,27 @@ func restartOf(st chainStore, p *model.Pipeline) (*PipelineRestart, error) {
 }
 
 // chainOf are the pipelines the restart goes on from, each made out of the one before,
-// the oldest first, and itself. One that was deleted is left out; the chain begins after
-// it if what it went on from is not known.
-func chainOf(st chainStore, p *model.Pipeline) ([]*model.Pipeline, error) {
+// the oldest first, and itself. One that was deleted ends it, which deleted tells: what
+// that went on from is not known.
+func chainOf(st chainStore, p *model.Pipeline) (chain []*model.Pipeline, deleted bool, _ error) {
 	found, err := st.PipelineFind(p.RepoID, &model.PipelineQuery{
 		First: cmp.Or(p.FirstNumber, p.Parent), Commits: []string{p.Commit}, Before: p.ID, Limit: maxChain,
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	slices.SortFunc(found, func(a, b *model.Pipeline) int { return cmp.Compare(b.Number, a.Number) })
-	chain := []*model.Pipeline{p}
+	chain = []*model.Pipeline{p}
 	for of := p; of.PartialRestart; {
-		if of = wentOnFrom(found, of); of == nil {
+		i := slices.IndexFunc(found, func(p *model.Pipeline) bool { return p.Number == of.Parent })
+		if i < 0 {
+			deleted = len(found) < maxChain
 			break
 		}
+		of = found[i]
 		chain = append(chain, of)
 	}
 	slices.Reverse(chain)
-	return chain, nil
-}
-
-// wentOnFrom is the pipeline the restart was made out of, of its chain, given the newest
-// first. If that was deleted it is the one that went on from: the newest before it that did
-// not pass. It is nil if that is not known: a whole restart begins anew, and either may
-// have been asked for.
-func wentOnFrom(chain []*model.Pipeline, restart *model.Pipeline) *model.Pipeline {
-	for _, p := range chain {
-		switch {
-		case p.Number > restart.Parent || p.Number == restart.Number:
-		case p.Number == restart.Parent:
-			return p
-		case p.Status == model.StatusSuccess || !p.RestartCounts():
-		case p.PartialRestart || p.Number == restart.FirstNumber:
-			return p
-		default:
-			return nil
-		}
-	}
-	return nil
+	return chain, deleted, nil
 }
 
 // stepsCredited counts the steps the workflows are credited with.

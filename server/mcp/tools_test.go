@@ -1140,6 +1140,8 @@ func TestTriesLine(t *testing.T) {
 	assert.Equal(t, "try 7, after #5 failure · #3 failure at mtr · #2 error and 3 more; saves ~1h08m",
 		triesLine(&view.PipelineRestart{Tries: tries, TriesTotal: 7, SavedS: 4076}))
 	assert.Equal(t, "try 2, after #5 failure", triesLine(&view.PipelineRestart{Tries: tries[3:], TriesTotal: 2}))
+	assert.Equal(t, "a restart, after #5 failure; earlier tries were deleted", triesLine(&view.PipelineRestart{Tries: tries[3:], TriesTotal: 2, EarlierDeleted: true}))
+	assert.Equal(t, "a restart; earlier tries were deleted; saves ~1m00s", triesLine(&view.PipelineRestart{Tries: tries[4:], TriesTotal: 1, EarlierDeleted: true, SavedS: 60}))
 
 	// what a log says is told as that
 	var o out

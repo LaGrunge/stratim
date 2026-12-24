@@ -96,7 +96,7 @@ steps:
 	assert.Contains(t, text, fmt.Sprintf("plan of a restart of the failed workflows of pipeline %d; nothing was restarted", original.ID))
 	assert.Contains(t, text, "pkg(CODE=1) · goes on from step test")
 	assert.Contains(t, text, "run 2: test (failed), report (not run)")
-	assert.Contains(t, text, "credited 2: build, smoke")
+	assert.Contains(t, text, "not run again 2: build, smoke")
 	assert.Contains(t, text, fmt.Sprintf("next: ci_restart pipeline=%d plan_key=", original.ID))
 	text = s.tool("ci_restart", map[string]any{"pipeline": original.ID, "plan": true, "run": "build"})
 	assert.Contains(t, text, "lines added to the config count from the next push on")

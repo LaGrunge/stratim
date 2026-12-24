@@ -5856,6 +5856,9 @@
     "PipelineRestart": {
       "type": "object",
       "properties": {
+        "earlier_deleted": {
+          "type": "boolean"
+        },
         "from_steps": {
           "type": "array",
           "items": {

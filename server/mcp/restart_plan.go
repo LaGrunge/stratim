@@ -184,13 +184,13 @@ func planWorkflow(w *view.RestartPlanWorkflow) string {
 		case "skip":
 			skipped = append(skipped, step)
 		}
-		if s.Reason == "asked" || s.Reason == "files_gone" {
+		if s.Reason == "asked" || s.Reason == "files_gone" || s.Reason == "judged" {
 			why = append(why, fmt.Sprintf("  %s runs: %s", step, cleanLine(s.Why)))
 		}
 	}
 	o.linef("  run %d: %s%s", len(run), few(run, maxPlanSteps), takes)
 	if len(credited) > 0 {
-		o.linef("  credited %d: %s", len(credited), few(credited, maxPlanSteps))
+		o.linef("  not run again %d: %s", len(credited), few(credited, maxPlanSteps))
 	}
 	if len(skipped) > 0 {
 		o.linef("  skipped %d: %s", len(skipped), few(skipped, maxPlanSteps))

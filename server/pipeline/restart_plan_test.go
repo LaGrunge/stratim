@@ -932,7 +932,7 @@ steps:
 		"of another workflow": {config: made, use: use(""), output: &expired, want: "lib from build · build files_gone · smoke failed"},
 		"optional of another": {
 			config: made, use: useMay, output: &expired, want: "lib from smoke · build passed · smoke failed",
-			mind: "optional_gone step build starts without its optional input packages of lib/build, which is credited: its files expired on 1970-01-01 00:00 UTC: run that step too to make it again",
+			mind: "optional_gone step build starts without its optional input packages of lib/build, which does not run again: its files expired on 1970-01-01 00:00 UTC: run that step too to make it again",
 		},
 		"never there for another": {config: made, use: useMay, output: &model.StepOutput{State: model.OutputEmpty}, want: "lib from smoke · build passed · smoke failed"},
 		"kept for another":        {config: made, use: use(""), output: &kept, want: "lib from smoke · build passed · smoke failed"},

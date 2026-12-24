@@ -209,7 +209,7 @@ func (o *restartOrder) further(workflows []*PlannedWorkflow) (string, error) {
 		}
 		for i, d := range w.Steps {
 			if cloned && w.steps[i].Role == continuation.RoleStep && d.Action == continuation.Run && states[d.Name] == model.StatusSuccess &&
-				d.Code != continuation.Asked && d.Code != continuation.FilesGone {
+				d.Code != continuation.Asked && d.Code != continuation.FilesGone && d.Code != continuation.Judged {
 				passed = append(passed, w.Name+"/"+d.Name)
 			}
 		}
@@ -221,7 +221,7 @@ func (o *restartOrder) further(workflows []*PlannedWorkflow) (string, error) {
 	if more := len(passed) - maxPassedTold; more > 0 {
 		told += fmt.Sprintf(" and %d more", more)
 	}
-	return fmt.Sprintf("pipeline %d #%d, a restart of it, was canceled and got further: %s passed there. Restart pipeline %d instead to have that credited",
+	return fmt.Sprintf("pipeline %d #%d, a restart of it, was canceled and got further: %s passed there. Restart pipeline %d instead, not to run that again",
 		canceled.ID, canceled.Number, told, canceled.ID), nil
 }
 
@@ -258,7 +258,7 @@ func (w *PlannedWorkflow) restart() *model.WorkflowRestart {
 		r.WholeReason, r.Whole, r.WholeOf = string(w.Whole.Code), w.Whole.Why(), w.Whole.Of
 	}
 	for _, d := range w.Steps {
-		if d.Action == continuation.Run && (d.Code == continuation.Asked || d.Code == continuation.FilesGone) {
+		if d.Action == continuation.Run && (d.Code == continuation.Asked || d.Code == continuation.FilesGone || d.Code == continuation.Judged) {
 			r.Again = append(r.Again, model.StepAgain{Step: d.Name, Reason: string(d.Code), Why: d.Why})
 		}
 	}
@@ -575,7 +575,7 @@ func (p *stepsPlanner) noteCredited(w *PlannedWorkflow, step string, o continuat
 	}
 	w.Mind = append(w.Mind, continuation.Note{
 		Code: continuation.NoteOptionalGone, Step: step,
-		Text: fmt.Sprintf("step %s starts without its optional input %s of %s/%s, which is credited: %s: run that step too to make it again",
+		Text: fmt.Sprintf("step %s starts without its optional input %s of %s/%s, which does not run again: %s: run that step too to make it again",
 			step, o.Name, from.Name, o.Step, lack.Why),
 	})
 	return nil

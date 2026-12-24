@@ -267,7 +267,7 @@ func counts(p *view.PipelineView) string {
 		}
 	}
 	if p.StepsCredited > 0 {
-		s += fmt.Sprintf(" (and %d credited, not run)", p.StepsCredited)
+		s += fmt.Sprintf(" (and %d not run again)", p.StepsCredited)
 	}
 	return s
 }
@@ -462,11 +462,24 @@ func writeTries(o *out, r *view.PipelineRestart) {
 }
 
 // triesLine tells how the pipelines before a restart ended, the newest first, and the
-// time its credited steps took there; "" of no restart of failed workflows.
+// time its credited steps took there; "" of no restart of failed workflows. Of one that
+// goes on from a deleted pipeline it tells that alone.
 func triesLine(r *view.PipelineRestart) string {
-	if r == nil || len(r.Tries) < 2 {
+	if r == nil || len(r.Tries) < 2 && !r.EarlierDeleted {
 		return ""
 	}
+	line := "a restart; earlier tries were deleted"
+	if len(r.Tries) > 1 {
+		line = triesBeforeLine(r)
+	}
+	if r.SavedS > 0 {
+		line += "; saves ~" + duration(time.Duration(r.SavedS)*time.Second)
+	}
+	return line
+}
+
+// triesBeforeLine tells how the pipelines before a restart ended.
+func triesBeforeLine(r *view.PipelineRestart) string {
 	var told []string
 	for _, t := range triesBefore(r) {
 		is := fmt.Sprintf("#%d %s", t.Number, t.Status)
@@ -476,14 +489,14 @@ func triesLine(r *view.PipelineRestart) string {
 		}
 		told = append(told, is)
 	}
-	line := fmt.Sprintf("try %d, after %s", r.TriesTotal, strings.Join(told, " · "))
+	after := strings.Join(told, " · ")
 	if more := r.TriesTotal - 1 - len(told); more > 0 {
-		line += fmt.Sprintf(" and %d more", more)
+		after += fmt.Sprintf(" and %d more", more)
 	}
-	if r.SavedS > 0 {
-		line += "; saves ~" + duration(time.Duration(r.SavedS)*time.Second)
+	if r.EarlierDeleted { // so which try it is is not known
+		return "a restart, after " + after + "; earlier tries were deleted"
 	}
-	return line
+	return fmt.Sprintf("try %d, after %s", r.TriesTotal, after)
 }
 
 // nameOf names a workflow, one of a matrix with its variables.

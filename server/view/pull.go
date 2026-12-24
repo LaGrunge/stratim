@@ -161,7 +161,7 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 		ids[i] = p.ID
 	}
 	// the trees kept may be as of an older event: the detail is then too
-	trees, upTo, err := s.Board.treesOf(a.Store())(ids...)
+	trees, upTo, err := s.Board.treesFor(a.Store(), pipelines...)
 	if err != nil {
 		return nil, err
 	}

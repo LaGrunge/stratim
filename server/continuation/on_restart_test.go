@@ -55,6 +55,9 @@ func TestLinterNotesWhatThePlanMisses(t *testing.T) {
 		"all name them":     "{name: a, image: i, commands: [x], inputs: []}, {name: b, image: i, commands: [x], inputs: []}",
 		"with depends_on": "{name: a, image: i, commands: [x], depends_on: []}, {name: b, image: i, commands: [x], depends_on: [a]}, " +
 			"{name: c, image: i, commands: [x], depends_on: [], inputs: []}",
+		"detached steps between": "{name: a, image: i, commands: [x], depends_on: []}, {name: srv, image: i, commands: [x], detach: true, depends_on: [a], when: {status: [success, failure]}}, " +
+			"{name: c, image: i, commands: [x], depends_on: [a], inputs: []}, {name: log, image: i, commands: [x], depends_on: [srv], inputs: [], when: {status: [success, failure]}}, " +
+			"{name: end, image: i, commands: [x], on_finish: true, depends_on: [srv]}",
 		"a detached step":   "{name: a, image: i, commands: [x]}, {name: serve, image: i, commands: [x], detach: true}, {name: b, image: i, commands: [x]}",
 		"a finalizer":       "{name: a, image: i, commands: [x]}, {name: b, image: i, commands: [x], inputs: []}, {name: end, image: i, commands: [x], on_finish: true}",
 		"one that prepares": "{name: login, image: i, commands: [x], on_restart: run}, {name: a, image: i, commands: [x], inputs: []}, {name: b, image: i, commands: [x], inputs: []}",
@@ -130,7 +133,7 @@ func TestCreditsOnlyWhatPassedOnTheCode(t *testing.T) {
 				}
 				for _, j := range steps[i].Before {
 					before := w.Steps[j]
-					require.False(t, before.Action == Run && before.Code != Asked && before.Code != Beside, "%s after %s\n%s", d.Name, before.Name, config)
+					require.False(t, before.Action == Run && before.Code != Asked && before.Code != Judged && before.Code != Beside, "%s after %s\n%s", d.Name, before.Name, config)
 				}
 				step := d.Ran.ReusedStep
 				reused = append(reused, &step)
@@ -152,6 +155,7 @@ func agrees(t *testing.T, config string) {
 		}
 	}
 	missed, add := make(map[string]bool), make(map[string][]string)
+	judges := make(map[string][]string)
 	for failed := 1; failed < 1<<len(may); failed++ {
 		states := make(map[string]string)
 		for i, name := range may {
@@ -165,6 +169,10 @@ func agrees(t *testing.T, config string) {
 				missed[name] = true
 			}
 			for _, note := range w.Mind {
+				if note.Code == NoteJudges {
+					judges[note.Step] = sorted(note.Add)
+					continue
+				}
 				add[note.Step] = sorted(note.Add)
 			}
 		}
@@ -173,10 +181,17 @@ func agrees(t *testing.T, config string) {
 	require.NoError(t, err)
 	noted, adds := make(map[string]bool), make(map[string][]string)
 	for _, note := range linter.RestartNotes(workflow) {
-		if note.Kind == linter.NoteNoInputs {
+		switch note.Kind {
+		case linter.NoteNoInputs:
 			noted[note.Step], adds[note.Step] = true, sorted(note.Add)
+		case linter.NoteJudges:
+			if want, ok := judges[note.Step]; ok {
+				assert.Equal(t, want, sorted(note.Add), config)
+				delete(judges, note.Step)
+			}
 		}
 	}
+	assert.Empty(t, judges, config)
 	assert.Equal(t, missed, noted, config)
 	assert.Equal(t, add, adds, config)
 }
@@ -207,6 +222,9 @@ func randomConfig(random *rand.Rand) string {
 		case chance(4):
 			config += ", on_restart: run"
 		}
+		if finalizer && chance(2) {
+			config += ", on_restart: alone"
+		}
 		if !detached && chance(2) {
 			config += ", inputs: ["
 			if len(made) > 0 && !finalizer && chance(2) { // which is a dependency
@@ -220,8 +238,11 @@ func randomConfig(random *rand.Rand) string {
 				made = append(made, name)
 			}
 		}
-		if !detached && chance(6) {
+		if chance(6) {
 			config += ", when: {status: [success, failure]}"
+		}
+		if finalizer && !detached && len(before) > 0 && chance(3) {
+			config += ", depends_on: [" + before[random.IntN(len(before))] + "]"
 		}
 		if dag && (detached || !finalizer) {
 			var deps []string
@@ -231,6 +252,8 @@ func randomConfig(random *rand.Rand) string {
 				}
 			}
 			config += ", depends_on: [" + strings.Join(deps, ", ") + "]"
+		}
+		if detached || !finalizer {
 			before = append(before, name)
 		}
 		config += "}\n"

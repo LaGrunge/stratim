@@ -158,7 +158,8 @@ var (
 // Pipelines is a page of the pipelines of the repos the user may read.
 // Its reads are six at most for one repo: the repo, the user's permission,
 // the pipelines, their workflows, their steps and the causes of their
-// failed steps; two more for pipelines with a workflow that did not pass; each
+// failed steps; two more for pipelines with a workflow that did not pass, two or four
+// for each that ended since its steps were read, together if many; each
 // more repo adds four: the repo, the permission, its pipelines and the restarts
 // of them. Pipeline ids grow across repos, so the page and its cursor are
 // newest first across them.
@@ -198,7 +199,7 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 	for i, p := range pipelines {
 		ids[i] = p.ID
 	}
-	trees, upTo, err := s.Board.treesOf(a.Store())(ids...)
+	trees, upTo, err := s.Board.treesFor(a.Store(), pipelines...)
 	if err != nil {
 		return nil, err
 	}
@@ -340,8 +341,9 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // for one with steps credited of a run before, one or two for one whose steps have
 // files of others as input, two for one that may name a ticket; of a restart of failed
 // workflows four more, for the tries before it: these, their workflows, their steps and
-// the causes of those that failed; and, once in a while, the names of its agents and the
-// pipeline before it, for the ETA of one that runs.
+// the causes of those that failed; two or four for one that ended since its steps were
+// read; and, once in a while, the names of its agents and the pipeline before it, for
+// the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -352,7 +354,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	trees, upTo, err := s.Board.treesOf(a.Store())(p.ID)
+	trees, upTo, err := s.Board.treesFor(a.Store(), p)
 	if err != nil {
 		return nil, err
 	}

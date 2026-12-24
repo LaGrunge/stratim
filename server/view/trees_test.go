@@ -17,10 +17,13 @@ package view
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -29,6 +32,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
 
@@ -272,4 +276,140 @@ func (b *Board) keptTrees() []int64 {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// TestEndedWithItsSteps: a pipeline that ended is told with the steps as they ended, though
+// the tree kept is from before.
+func TestEndedWithItsSteps(t *testing.T) {
+	st := datastore.NewTestStore(t)
+	repo := &model.Repo{ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", Branch: "main", IsActive: true, ForgeVisibility: model.VisibilityPublic}
+	require.NoError(t, st.CreateRepo(repo))
+	step := &model.Step{UUID: "s", PID: 2, PPID: 1, Name: "build", State: model.StatusRunning}
+	workflow := &model.Workflow{PID: 1, Name: "ci", State: model.StatusRunning, Children: []*model.Step{step}}
+	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Branch: "main", Commit: "c0ffee", Refspec: "x:main", Ref: "refs/pull/7/head", Status: model.StatusRunning}
+	require.NoError(t, st.CreatePipeline(p))
+	workflow.PipelineID, step.PipelineID = p.ID, p.ID
+	require.NoError(t, st.WorkflowsCreate([]*model.Workflow{workflow}))
+
+	b := NewBoard(events.NewHub(events.Options{}), st)
+	b.live = true
+	s := &Service{Board: b}
+	tell := func() map[string]PipelineView {
+		access := NewAccess(st, Principal{User: &model.User{ID: 1}})
+		one, err := s.Pipeline(access, p.ID)
+		require.NoError(t, err)
+		page, err := s.Pipelines(access, PipelineQuery{Repos: []string{"o/r"}})
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		pull, err := s.Pull(t.Context(), access, "o/r", "7")
+		require.NoError(t, err)
+		return map[string]PipelineView{"summary": one.PipelineView, "list": page.Items[0], "pull": pull.Commits[0].Attempts[0].Pipeline}
+	}
+	for name, v := range tell() {
+		assert.Equal(t, []any{"running", 1, 0}, []any{v.Status, v.StepsTotal, v.StepsOK}, name)
+	}
+	step.State, workflow.State, p.Status = model.StatusSuccess, model.StatusSuccess, model.StatusSuccess
+	require.NoError(t, st.StepUpdate(step))
+	require.NoError(t, st.WorkflowUpdate(workflow))
+	require.NoError(t, st.UpdatePipeline(p))
+	for name, v := range tell() {
+		assert.Equal(t, []any{"success", 1, 1}, []any{v.Status, v.StepsTotal, v.StepsOK}, name)
+	}
+}
+
+// The steps of a pipeline that ended are read again once for all who ask, and so are those
+// of one whose steps never got their end: until an event tells of a change.
+func TestEndedIsReadOnce(t *testing.T) {
+	tree := []*model.Workflow{{Name: "ci", State: model.StatusRunning}}
+	st := mocks.NewMockStore(t)
+	var reads atomic.Int64
+	st.EXPECT().WorkflowTrees(mock.Anything).RunAndReturn(func(ids ...int64) (map[int64][]*model.Workflow, error) {
+		reads.Add(1)
+		trees := make(map[int64][]*model.Workflow)
+		for _, id := range ids {
+			trees[id] = tree
+		}
+		return trees, nil
+	}).Maybe()
+	b := NewBoard(events.NewHub(events.Options{}), st)
+	b.live = true
+	ask := func(p *model.Pipeline) (told bool, read int64) {
+		t.Helper()
+		reads.Store(0)
+		for range 20 {
+			trees, _, err := b.treesFor(st, p)
+			require.NoError(t, err)
+			told = runs(trees[p.ID])
+		}
+		return told, reads.Load()
+	}
+	is := func(p *model.Pipeline) string {
+		t.Helper()
+		told, read := ask(p)
+		return fmt.Sprintf("runs %t, %d reads", told, read)
+	}
+	p := &model.Pipeline{ID: 1, Status: model.StatusRunning}
+	assert.Equal(t, "runs true, 1 reads", is(p))
+	left := &model.Pipeline{ID: 2, Status: model.StatusRunning}
+	assert.Equal(t, "runs true, 1 reads", is(left))
+
+	left.Status = model.StatusError
+	assert.Equal(t, "runs true, 2 reads", is(left), "its steps never got their end")
+	assert.Equal(t, "runs true, 0 reads", is(left))
+	b.mu.Lock()
+	b.trees[left.ID].tree.want++
+	b.mu.Unlock()
+	assert.Equal(t, "runs true, 2 reads", is(left), "an event may tell of it")
+
+	// killed, as a workflow was, not canceled
+	tree = []*model.Workflow{{Name: "ci", State: model.StatusKilled}}
+	p.Status = model.StatusKilled
+	assert.Equal(t, "runs false, 1 reads", is(p))
+	assert.Equal(t, "runs false, 0 reads", is(p))
+	assert.Equal(t, "runs true, 0 reads", is(&model.Pipeline{ID: 2, Status: model.StatusKilled, CancelInfo: &model.CancelInfo{}}), "its steps end after it")
+}
+
+// A read that began before the end of a pipeline, and is shared by who asks after it, does
+// not make it told with steps that run. Requests for two pipelines share the reads too.
+func TestEndedWhileATreeIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var ended atomic.Bool
+		var reads atomic.Int64
+		st := mocks.NewMockStore(t)
+		st.EXPECT().WorkflowTrees(mock.Anything).RunAndReturn(func(ids ...int64) (map[int64][]*model.Workflow, error) {
+			is := model.StatusRunning
+			if ended.Load() {
+				is = model.StatusSuccess
+			}
+			reads.Add(1)
+			time.Sleep(time.Second)
+			trees := make(map[int64][]*model.Workflow)
+			for _, id := range ids {
+				trees[id] = []*model.Workflow{{Name: "ci", State: is}}
+			}
+			return trees, nil
+		})
+		b := NewBoard(events.NewHub(events.Options{}), st)
+		b.live = true
+		var asked sync.WaitGroup
+		for id := range int64(2) {
+			b.trees[id+1] = &treeEntry{tree: kept[[]*model.Workflow]{
+				rows: []*model.Workflow{{Name: "ci", State: model.StatusRunning}}, has: true, at: b.now(),
+			}}
+		}
+		for id := range int64(2) {
+			asked.Go(func() { _, _, _ = b.readTrees(id + 1) })
+		}
+		synctest.Wait()
+		ended.Store(true)
+		for range 20 {
+			asked.Go(func() {
+				trees, _, err := b.treesFor(st, &model.Pipeline{ID: 1, Status: model.StatusSuccess}, &model.Pipeline{ID: 2, Status: model.StatusSuccess})
+				assert.NoError(t, err)
+				assert.False(t, runs(trees[1]) || runs(trees[2]))
+			})
+		}
+		asked.Wait()
+		assert.LessOrEqual(t, reads.Load(), int64(6), "two before the end, and each tree twice at most after")
+	})
 }

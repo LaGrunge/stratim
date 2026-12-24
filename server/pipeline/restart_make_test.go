@@ -190,7 +190,7 @@ steps:
 	plan, err = p.plan(t, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"pkg from smoke · build passed · smoke failed · test not_run"}, toldPlan(plan))
-	assert.Equal(t, []string{fmt.Sprintf("pipeline %d #2, a restart of it, was canceled and got further: pkg/smoke passed there. Restart pipeline %d instead to have that credited",
+	assert.Equal(t, []string{fmt.Sprintf("pipeline %d #2, a restart of it, was canceled and got further: pkg/smoke passed there. Restart pipeline %d instead, not to run that again",
 		made.pipeline.ID, made.pipeline.ID)}, plan.Warnings)
 
 	p.pipeline = made.pipeline

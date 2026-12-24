@@ -148,7 +148,7 @@ func (s *restartSource) refusal(asked *model.Pipeline) error {
 	if !s.canRestart(s.counted()) {
 		if s.pipeline.ID != asked.ID {
 			return &ErrConflict{PipelineID: s.pipeline.ID, Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
-				"wait for that one; cancel it only if it hangs, then restart that one: what passed in it is credited", s.pipeline.ID, s.pipeline.Number)}
+				"wait for that one; cancel it only if it hangs, then restart that one: what passed in it does not run again", s.pipeline.ID, s.pipeline.Number)}
 		}
 		return &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
 	}

@@ -46,14 +46,14 @@ func TestStatusDescriptionOfOneThatWentOn(t *testing.T) {
 		w    model.Workflow
 		want string
 	}{
-		{"passed", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "Passed from mtr on, 13 steps credited from #4631"},
-		{"passed from more", model.Workflow{State: "success", Restart: from("mtr", 2), ReusedSteps: credited(13, 4631)}, "Passed from 2 steps on, 13 steps credited from #4631"},
-		{"one step", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(1, 4631)}, "Passed from mtr on, 1 step credited from #4631"},
-		{"only finalizers", model.Workflow{State: "success", Restart: from("", 0), ReusedSteps: credited(2, 4631)}, "Passed, 2 steps credited from #4631"},
-		{"of more runs", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(4, 4631, 4640)}, "Passed from mtr on, 4 steps credited from #4631, #4640"},
-		{"of many runs", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(4, 1, 2, 3, 4)}, "Passed from mtr on, 4 steps credited from 4 runs"},
-		{"failed again", model.Workflow{State: "failure", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631), Children: failed}, "Failed at mtr, 13 steps credited from #4631"},
-		{"failed, where is not known", model.Workflow{State: "failure", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "Failed, 13 steps credited from #4631"},
+		{"passed", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "Passed from mtr on, 13 steps not run again (#4631)"},
+		{"passed from more", model.Workflow{State: "success", Restart: from("mtr", 2), ReusedSteps: credited(13, 4631)}, "Passed from 2 steps on, 13 steps not run again (#4631)"},
+		{"one step", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(1, 4631)}, "Passed from mtr on, 1 step not run again (#4631)"},
+		{"only finalizers", model.Workflow{State: "success", Restart: from("", 0), ReusedSteps: credited(2, 4631)}, "Passed, 2 steps not run again (#4631)"},
+		{"of more runs", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(4, 4631, 4640)}, "Passed from mtr on, 4 steps not run again (#4631, #4640)"},
+		{"of many runs", model.Workflow{State: "success", Restart: from("mtr", 1), ReusedSteps: credited(4, 1, 2, 3, 4)}, "Passed from mtr on, 4 steps not run again (4 runs)"},
+		{"failed again", model.Workflow{State: "failure", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631), Children: failed}, "Failed at mtr, 13 steps not run again (#4631)"},
+		{"failed, where is not known", model.Workflow{State: "failure", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "Failed, 13 steps not run again (#4631)"},
 		{"runs", model.Workflow{State: "running", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "Pipeline is running"},
 		{"a note of a step is first", model.Workflow{State: "success", StatusNote: "all 900 passed", Restart: from("mtr", 1), ReusedSteps: credited(13, 4631)}, "all 900 passed"},
 		{"from the start", model.Workflow{State: "success", Restart: &model.WorkflowRestart{WholeReason: "undeclared"}}, "Pipeline was successful"},
@@ -65,7 +65,7 @@ func TestStatusDescriptionOfOneThatWentOn(t *testing.T) {
 	long := model.Workflow{State: "success", Restart: from(strings.Repeat("ё", 300), 1), ReusedSteps: credited(13, 4631)}
 	got := StatusDescription(&long, 140)
 	assert.LessOrEqual(t, utf8.RuneCountInString(got), 140)
-	assert.Contains(t, got, "… on, 13 steps credited from #4631")
+	assert.Contains(t, got, "… on, 13 steps not run again (#4631)")
 	assert.Equal(t, "Pipeline was successful", StatusDescription(&long, 0))
 }
 

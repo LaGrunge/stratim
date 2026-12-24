@@ -67,8 +67,10 @@ type Step struct {
 	// own repository, as a step of the type clone does: the plan of a restart runs
 	// both every time.
 	Checkout bool `json:"checkout,omitempty"`
-	// OnRestart is run if it runs again in a restart whenever a step after it does,
-	// though it passed; else "". For the server alone.
+	// Finishes are the steps a finalizer names in its depends_on, which ended or were
+	// stopped when it starts. For the server alone.
+	Finishes []string `json:"-"`
+	// OnRestart is what its config says of a restart, "" if nothing. For the server alone.
 	OnRestart string `json:"-"`
 	// WantCommit is the commit a clone step has to leave checked out, "" for any: with
 	// another it fails, as the steps before it in a restart passed on this one.

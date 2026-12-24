@@ -52,6 +52,9 @@ const (
 	// FilesGone: it need not run again, but files it left are needed and are not
 	// kept, by the step Of that runs, or the workflow.
 	FilesGone Code = "files_gone"
+	// Judged: it passed, but the step Of, which runs after a failure too, runs again, and
+	// may look at what it left on the machine.
+	Judged Code = "judged"
 	// Asked: this request, or its config for a step that runs after it, has it run.
 	Asked Code = "asked"
 	// Beside: it is a service or a detached step.
@@ -116,7 +119,7 @@ type Workflow struct {
 type Whole struct {
 	Code WholeCode
 	// Of are the names of what the reason names: the workflow of WholeAfter, the
-	// variables of WholeVariables, the steps of WholeUndeclared, the commits of WholeChanged.
+	// variables of WholeVariables, the steps of WholeUndeclared and WholeFinalizer, the commits of WholeChanged.
 	Of []string
 }
 
@@ -153,6 +156,9 @@ const (
 	// that is another now, Whole.Of are the two.
 	WholeCheckout WholeCode = "checkout_unknown"
 	WholeChanged  WholeCode = "checkout_changed"
+	// WholeFinalizer: finalizers of it did not pass, Whole.Of, which may look at what any
+	// step left on the machine.
+	WholeFinalizer WholeCode = "finalizer_failed"
 	// WholeAsked: the request has it run from the start.
 	WholeAsked   WholeCode = "asked"
 	WholeUnknown WholeCode = "unknown"
@@ -175,6 +181,7 @@ func (w *Whole) Why() string {
 		WholeMerge:      "its clone merges the target branch as it is by then, so what passed may have run on other code",
 		WholeCheckout:   "which code its clone checked out is not known, so what passed may have run on other code: clone by the settings of the clone plugin of the server, or name other repositories and their revisions in `checkout`",
 		WholeChanged:    "its clone checks out other code now, the commits are " + of,
+		WholeFinalizer:  of + " did not run or did not pass, and may look at what the steps left on the machine",
 		WholeAsked:      "this request runs it from the start",
 		WholeUnknown:    "none of its steps failed: why it did is not known",
 	}[w.Code], string(w.Code))
@@ -199,6 +206,10 @@ const (
 	// NoteMachineState: the step is credited and may have left something on its machine,
 	// as an image, that a step which runs takes for that of now. Note.Add has it run.
 	NoteMachineState NoteCode = "machine_state"
+	// NoteJudges: the step runs again for itself, and may look at what steps before it left
+	// on the machine: these run again with it, or it does not find it. Note.Add has it run
+	// alone.
+	NoteJudges NoteCode = "judges"
 )
 
 // Note is what the plan of a workflow cannot settle.
@@ -208,7 +219,7 @@ type Note struct {
 	Step string
 	// Text tells it in words, a sentence.
 	Text string
-	// Add is what to add to the config of the step, of NoteAddInputs and NoteMachineState.
+	// Add is what to add to the config of the step, of NoteAddInputs, NoteMachineState and NoteJudges.
 	Add string
 	// Without are the steps before it that do not tell what they leave for it, of
 	// NoteAddInputs: one it needs files of has to name outputs first.
@@ -290,7 +301,11 @@ func RunWhole(steps []Step, before map[compiler.StepRef]ran.Run, whole Whole) *W
 //   - a step to run on a restart does before those to run: what is after it does
 //     not run for that, but for what takes its files;
 //   - what is credited runs all the same, and all after it, if files it left are to
-//     be brought to one that runs, and are not kept.
+//     be brought to one that runs, and are not kept;
+//   - what passed runs all the same if a step after it runs again for itself that runs
+//     after a failure too, and may look at what it left on the machine, as one that
+//     collects its logs; the others after it do not run for that. If a finalizer did not
+//     pass that names no step, that may be all, and the workflow runs from the start.
 //
 // The steps that run start with the checkout and their inputs, on whatever machine.
 // So each of them has to name its inputs once one before is credited; else the
@@ -306,9 +321,11 @@ type planner struct {
 	asks  Asks
 	files Files
 
-	is    []Decision
-	pulls []bool   // it runs, and so does all after it
-	gone  []string // which of its files are, and why
+	is     []Decision
+	pulls  []bool   // it runs, and so does all after it
+	judged []bool   // it runs with one after it that may look at what it left
+	raises []bool   // those run with it
+	gone   []string // which of its files are, and why
 
 	cloneFailed bool
 }
@@ -328,18 +345,22 @@ func (p *planner) plan() *Workflow {
 	if whole := p.otherCode(); whole != nil {
 		return RunWhole(p.steps, p.ran, *whole)
 	}
+	if w := p.finalizerFailed(); w != nil {
+		return w
+	}
 	if w := p.undeclared(); w != nil {
 		return w
 	}
 	p.explain()
 
 	w := &Workflow{Steps: p.is}
+	has := func(i int) bool { return p.pulls[i] || p.judged[i] }
 	for i, d := range p.is {
-		if !p.pulls[i] {
+		if !has(i) {
 			continue
 		}
 		w.From = cmp.Or(w.From, d.Name)
-		if !slices.ContainsFunc(p.steps[i].Before, func(j int) bool { return p.pulls[j] }) {
+		if !slices.ContainsFunc(p.steps[i].Before, has) {
 			w.Starts = append(w.Starts, d.Name)
 		}
 	}
@@ -402,8 +423,137 @@ func (p *planner) undeclared() *Workflow {
 		return nil
 	}
 	w := RunWhole(p.steps, p.ran, Whole{Code: WholeUndeclared, Of: names})
+	for i := range p.steps {
+		if note := p.judgesTold(i, true); note != nil && p.raises[i] {
+			notes = append(notes, *note) // without it fewer had to run
+		}
+	}
 	w.Mind = notes
 	return w
+}
+
+// finalizerFailed is the plan from the start if a finalizer did not pass that may look at
+// what the steps left on the machine, nil if none did, or if nothing is credited.
+func (p *planner) finalizerFailed() *Workflow {
+	if !p.credits() {
+		return nil
+	}
+	var names []string
+	var notes []Note
+	for i := range p.steps {
+		s := &p.steps[i]
+		if !s.JudgesAll || !didNotPass(p.is[i].Ran) || !p.judgesAll(i) {
+			continue
+		}
+		names = append(names, s.Name)
+		notes = append(notes, p.judgesNote(i, "a restart runs all of them again with it, unless its `depends_on` names those it looks at"))
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	w := RunWhole(p.steps, p.ran, Whole{Code: WholeFinalizer, Of: names})
+	w.Mind = notes
+	return w
+}
+
+// judgesNote tells how the step at i, which may look at what those before it left, runs
+// without them; so is what becomes of these.
+func (p *planner) judgesNote(i int, so string) Note {
+	s := &p.steps[i]
+	add, is := "on_restart: "+string(yaml_types.OnRestartAlone), "has to run again"
+	switch r := p.is[i].Ran; {
+	case r == nil || p.is[i].Code == FilesGone || p.is[i].Code == Judged || r.Creditable():
+	case neverStarted(r):
+		is = "did not run"
+	default:
+		is = "did not pass"
+	}
+	if !s.Declared { // it cannot run alone without
+		add = p.addInputs(i).Add + "\n" + add
+	}
+	return Note{
+		Code: NoteJudges, Step: s.Name, Add: add,
+		Text: string(s.Kind) + " " + s.Name + " " + is + ", and may look at what the steps before it left on the machine: " + so +
+			". If it needs nothing of that, as one that notifies or cleans up, `on_restart: alone` lets it run without them",
+	}
+}
+
+// judges are the steps whose work the one at i may look at. One that never started would
+// have found nothing of those that ran before, on another machine.
+func (p *planner) judges(i int) []int {
+	return slices.DeleteFunc(slices.Clone(p.steps[i].Judges), func(j int) bool { return p.neverSaw(i, j) })
+}
+
+// judgesAll tells of a finalizer that it may look at all the steps: they run from the
+// start then, see finalizerFailed.
+func (p *planner) judgesAll(i int) bool {
+	s := &p.steps[i]
+	return s.JudgesAll && !slices.ContainsFunc(s.Judges, func(j int) bool { return p.neverSaw(i, j) })
+}
+
+// neverSaw tells that the step at i was stopped before it started, in a run that had the
+// one at j credited.
+func (p *planner) neverSaw(i, j int) bool {
+	r, of := p.is[i].Ran, p.is[j].Ran
+	return !p.judged[i] && r != nil && !r.Creditable() && neverStarted(r) && of != nil && of.Credited
+}
+
+// judgesTold notes what becomes of the steps the one at i may look at, nil if there is
+// nothing to tell. If the workflow runs whole none is missing.
+func (p *planner) judgesTold(i int, whole bool) *Note {
+	s := &p.steps[i]
+	judges := p.judges(i)
+	if len(judges) == 0 || !p.judgesAnew(i) && !p.raises[i] {
+		return nil
+	}
+	var again, left []string
+	for _, j := range judges {
+		if p.is[j].Code == Judged {
+			again = append(again, p.steps[j].Name)
+		}
+	}
+	before := s.Before
+	if s.Role == RoleFinalizer { // those before the ones it names
+		before = nil
+		for _, j := range judges {
+			before = append(append(before, j), p.steps[j].Before...)
+		}
+		slices.Sort(before)
+		before = slices.Compact(before)
+	}
+	for _, j := range before {
+		if b := &p.steps[j]; !whole && p.is[j].Action == Credit && b.Machine && !s.takes(b.Name) && !p.neverSaw(i, j) {
+			left = append(left, b.Name)
+		}
+	}
+	var so []string
+	if len(again) > 0 {
+		runs := "a restart runs " + inputs.List(again) + " again with it"
+		if take := p.takesOf(again); len(take) > 0 {
+			runs += ", and so " + inputs.List(take) + ", for the files, with what comes after"
+		}
+		so = append(so, runs)
+	}
+	if len(left) > 0 {
+		so = append(so, "it finds nothing of "+inputs.List(left)+" there, not run again: name in its `depends_on` all it looks at")
+	}
+	if len(so) == 0 {
+		return nil
+	}
+	note := p.judgesNote(i, strings.Join(so, ", and "))
+	return &note
+}
+
+// takesOf are the steps that passed and run again as they take files of those of the names,
+// or of one another.
+func (p *planner) takesOf(names []string) (take []string) {
+	for i := range p.is {
+		d := &p.is[i]
+		if d.Code == After && d.Ran != nil && d.Ran.Creditable() && (slices.Contains(names, d.Of) || slices.Contains(take, d.Of)) {
+			take = append(take, d.Name)
+		}
+	}
+	return take
 }
 
 // credits tells whether a step is credited.
@@ -440,11 +590,15 @@ func inputSteps(steps []Step) []inputs.Step {
 
 // notes are what the plan cannot settle.
 func (p *planner) notes() []Note {
-	if !p.credits() {
-		return nil
-	}
 	var notes []Note
+	credits := p.credits()
 	for i := range p.steps {
+		if note := p.judgesTold(i, false); note != nil {
+			notes = append(notes, *note)
+		}
+		if !credits {
+			continue
+		}
 		s := &p.steps[i]
 		if p.is[i].Action == Run {
 			for _, o := range s.Optional {
@@ -490,7 +644,7 @@ func (p *planner) machineState(i int) *Note {
 			}
 			return &Note{
 				Code: NoteMachineState, Step: s.Name, Add: add,
-				Text: "step " + s.Name + " is credited, and step " + r.Name + " runs after it: both work with the machine itself, by `privileged` or a socket. " +
+				Text: "step " + s.Name + " does not run again, and step " + r.Name + " runs after it: both work with the machine itself, by `privileged` or a socket. " +
 					"What " + s.Name + " left there, as an image, is missing on another machine, or an older one is there: have it run again if " + r.Name + " takes it",
 			}
 		}
@@ -532,6 +686,7 @@ func (p *planner) creditedAfter(i int) (names []string, runs string) {
 func (p *planner) first() *Whole {
 	p.is = make([]Decision, len(p.steps))
 	p.pulls = make([]bool, len(p.steps))
+	p.judged, p.raises = make([]bool, len(p.steps)), make([]bool, len(p.steps))
 	p.gone = make([]string, len(p.steps))
 	for i := range p.steps {
 		if p.steps[i].Role == RoleClone {
@@ -554,7 +709,7 @@ func (p *planner) first() *Whole {
 			d.Code = Beside
 		case s.Role == RoleFinalizer:
 			d.Code = Finalizer
-			some = some || existed && r.State.IsFailure() && !r.Creditable()
+			some = some || didNotPass(d.Ran)
 		case !existed:
 			d.Code, p.pulls[i] = New, true
 		case p.cloneFailed && r.Creditable() && !r.Credited:
@@ -565,7 +720,7 @@ func (p *planner) first() *Whole {
 			d.Action, d.Code = Credit, Ignored
 		case r.State == model.StatusSkipped && !s.OnSuccess:
 			d.Action, d.Code = Skip, When
-		case r.Started == 0 && r.State != model.StatusFailure && r.State != model.StatusTimeout && r.State != model.StatusError:
+		case neverStarted(&r):
 			d.Code, p.pulls[i] = NotRun, true
 		default:
 			d.Code, p.pulls[i] = Failed, true
@@ -587,6 +742,18 @@ func (p *planner) first() *Whole {
 // spread runs what the steps that run need run, and tells whether that is more.
 func (p *planner) spread() (more bool) {
 	for i := range p.steps {
+		if p.judgesAnew(i) && !p.judgesAll(i) {
+			for _, j := range p.judges(i) {
+				p.raises[i] = p.raises[i] || p.is[j].Code == Judged
+				if p.judged[j] || p.is[j].Action == Skip {
+					continue
+				}
+				p.judged[j], more = true, true
+				if d := &p.is[j]; d.Action == Credit {
+					d.Action, d.Code, d.Of, p.raises[i] = Run, Judged, p.steps[i].Name, true
+				}
+			}
+		}
 		if p.steps[i].Role != RoleStep || p.pulls[i] {
 			continue
 		}
@@ -612,6 +779,35 @@ func (p *planner) spread() (more bool) {
 		}
 	}
 	return more
+}
+
+// judgesAnew tells whether the step at i runs for itself, not as it comes after one that
+// does: then what it may look at would be credited, and not be there.
+func (p *planner) judgesAnew(i int) bool {
+	d := &p.is[i]
+	switch {
+	case d.Action != Run:
+		return false
+	case p.judged[i]:
+		return true
+	case d.Code == Asked:
+		return p.asks != nil && p.asks(d.StepRef)
+	case d.Code == Finalizer:
+		return didNotPass(d.Ran)
+	default:
+		return d.Code == Failed || d.Code == NotRun || d.Code == FilesGone
+	}
+}
+
+// didNotPass tells of a finalizer that it was to run and did not pass, be it that it was
+// stopped before.
+func didNotPass(r *ran.Run) bool {
+	return r != nil && r.State != model.StatusSkipped && !r.Creditable()
+}
+
+// neverStarted tells of a run of a step that did not pass that it was stopped before.
+func neverStarted(r *ran.Run) bool {
+	return r.Started == 0 && r.State != model.StatusFailure && r.State != model.StatusTimeout && r.State != model.StatusError
 }
 
 // madeAnew is the step that runs and makes an output again the step at i takes, "" if
@@ -678,6 +874,12 @@ func (p *planner) explain() {
 			d.Why = "it comes after " + d.Of + ", which runs"
 		case FilesGone:
 			d.Why = p.gone[i]
+		case Judged:
+			did := "it passed"
+			if d.Ran.State != model.StatusSuccess {
+				did = "it failed, which its config ignores"
+			}
+			d.Why = did + ", but " + d.Of + " runs again, which may look at what it left on the machine"
 		case Asked:
 			d.Why = "`on_restart` of its config runs it"
 			if p.asks != nil && p.asks(d.StepRef) {

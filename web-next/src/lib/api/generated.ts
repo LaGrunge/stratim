@@ -828,6 +828,7 @@ export interface PipelineRef {
 }
 
 export interface PipelineRestart {
+  earlier_deleted?: boolean;
   from_steps?: string[];
   saved_s?: number;
   tries?: RestartTry[];

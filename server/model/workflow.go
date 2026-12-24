@@ -92,7 +92,8 @@ type WorkflowRestart struct {
 }
 
 // StepAgain is a step that passed and runs again: asked, by the request or its config,
-// or files_gone, as another step needs its files. Why tells it in words.
+// files_gone, as another step needs its files, or judged, as one that did not pass may
+// look at what it leaves on the machine. Why tells it in words.
 type StepAgain struct {
 	Step   string `json:"step"`
 	Reason string `json:"reason"`

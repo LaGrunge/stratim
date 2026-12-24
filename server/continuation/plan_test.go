@@ -130,7 +130,26 @@ steps:
   alarm: {image: a, commands: [x], depends_on: [mtr], when: {status: failure}}
 `
 	finalized = "skip_clone: true\nsteps: [{name: a, image: i, commands: [x]}, {name: clean, image: i, commands: [x], on_finish: true}]"
-	oneByOne  = `
+	// The same after two steps.
+	finalizedAfter = "skip_clone: true\nsteps: [{name: a, image: i, commands: [x]}, {name: b, image: i, commands: [x], outputs: {r: o}}, {name: clean, image: i, commands: [x], on_finish: true}]"
+	// What looks at the machine after a failure too, and what does not.
+	collected = `
+skip_clone: true
+steps:
+  - {name: a, image: i, commands: [x]}
+  - {name: b, image: i, commands: [x]}
+  - {name: log, image: i, commands: [x], when: {status: [success, failure]}}
+  - {name: tell, image: i, commands: [x], when: {status: [success, failure]}, on_restart: alone}
+`
+	published = `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: []}
+  b: {image: i, commands: [x], depends_on: [a]}
+  log: {image: i, commands: [x], depends_on: [b], when: {status: [success, failure]}, outputs: {l: o}}
+  publish: {image: i, commands: [x], depends_on: [log], when: {status: [success, failure]}, inputs: [log/l]}
+`
+	oneByOne = `
 skip_clone: true
 steps:
   - {name: a, image: i, commands: [x]}
@@ -298,13 +317,154 @@ steps:
 			want: []string{"a run whole", "b run whole", "c run whole"},
 		},
 		"a finalizer alone failed": {
-			config: finalized, states: map[string]string{"clean": "failure"},
-			want: []string{"a credit passed", "clean run finalizer"},
+			config: finalized, states: map[string]string{"clean": "failure"}, from: "a",
+			whole: "finalizer_failed clean", mind: []string{"judges clean"},
+			want: []string{"a run whole", "clean run whole"},
+		},
+		"a finalizer failed beside a test": {
+			config: finalizedAfter, states: map[string]string{"b": "failure", "clean": "timeout"}, from: "a",
+			whole: "finalizer_failed clean", mind: []string{"judges clean"},
+			want: []string{"a run whole", "b run whole", "clean run whole"},
+		},
+		"a finalizer was stopped before it started": {
+			config: finalizedAfter, states: map[string]string{"b": "killed", "clean": "canceled!"}, from: "a",
+			whole: "finalizer_failed clean", mind: []string{"judges clean"},
+			want: []string{"a run whole", "b run whole", "clean run whole"},
+		},
+		"a finalizer passed": {
+			config: finalizedAfter, states: map[string]string{"b": "failure"}, from: "b",
+			want: []string{"a credit passed", "b run failed", "clean run finalizer"},
+		},
+		"the failure of a finalizer is ignored": {
+			config: finalizedAfter, states: map[string]string{"b": "failure", "clean": "failure~"}, from: "b",
+			want: []string{"a credit passed", "b run failed", "clean run finalizer"},
+		},
+		"a finalizer failed that needs nothing of the steps": {
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, on_restart: alone", 1), states: map[string]string{"clean": "failure"},
+			want: []string{"a credit passed", "b credit passed", "clean run finalizer"},
+		},
+		"a finalizer failed that names the step it looks at": {
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, depends_on: [b]", 1), states: map[string]string{"clean": "failure"},
+			from: "b", mind: []string{"judges clean"},
+			want: []string{"a credit passed", "b run judged clean", "clean run finalizer"},
+		},
+		"it was stopped, as that step was": {
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, depends_on: [b]", 1), states: map[string]string{"b": "killed", "clean": "canceled!"},
+			from: "b",
+			want: []string{"a credit passed", "b run failed", "clean run finalizer"},
+		},
+		"a finalizer failed that is brought their files": {
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, inputs: [{step: b, output: r, optional: true}]", 1), states: map[string]string{"clean": "failure"},
+			want: []string{"a credit passed", "b credit passed", "clean run finalizer"},
+		},
+		"the step that collects the logs failed": {
+			config: building, states: map[string]string{"mtrlog": "failure"}, from: "mtr", mind: []string{"judges mtrlog"},
+			want: []string{
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
+				"publish credit passed", "smoke credit passed", "smokelog credit passed", "mtr run judged mtrlog", "mtrlog run failed", "alarm credit passed ?",
+			},
+		},
+		"it was canceled before it started": {
+			config: building, states: map[string]string{"mtrlog": "canceled!"}, from: "mtr", mind: []string{"judges mtrlog"},
+			want: []string{
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
+				"publish credit passed", "smoke credit passed", "smokelog credit passed", "mtr run judged mtrlog", "mtrlog run not_run", "alarm credit passed ?",
+			},
+		},
+		"it failed beside its test": {
+			config: building, states: map[string]string{"mtr": "failure", "mtrlog": "failure"}, from: "mtr",
+			want: []string{
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
+				"publish credit passed", "smoke credit passed", "smokelog credit passed", "mtr run failed", "mtrlog run failed", "alarm run after mtr ?",
+			},
+		},
+		"the failure of the logs is ignored": {
+			config: building, states: map[string]string{"unit": "failure", "mtrlog": "failure~"}, from: "unit",
+			want: []string{
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit run failed",
+				"publish credit passed", "smoke credit passed", "smokelog credit passed", "mtr credit passed", "mtrlog credit ignored", "alarm credit passed ?",
+			},
+		},
+		"without dependencies it may look at all before it": {
+			config: collected, states: map[string]string{"log": "failure"}, from: "a", mind: []string{"judges log"},
+			want: []string{"a run judged log", "b run judged log", "log run failed", "tell run after log"},
+		},
+		"it is asked for": {
+			config: collected, states: map[string]string{"tell": "failure"}, asks: asks("log"), from: "a", mind: []string{"judges log"},
+			want: []string{"a run judged log", "b run judged log", "log run asked", "tell run failed"},
+		},
+		"one that needs nothing of the others runs alone": {
+			config: collected, states: map[string]string{"tell": "failure"}, from: "tell",
+			want: []string{"a credit passed", "b credit passed", "log credit passed", "tell run failed"},
+		},
+		"one that publishes what it is brought": {
+			config: published, states: map[string]string{"publish": "failure"}, from: "publish",
+			want: []string{"a credit passed", "b credit passed", "log credit passed", "publish run failed"},
+		},
+		"the files it is to be brought are gone, with the machine they were on": {
+			config: published, states: map[string]string{"publish": "failure"}, from: "b",
+			files: Files{Lack: map[Output]string{{Step: "log", Name: "l"}: "its files expired"}}, mind: []string{"judges log"},
+			want: []string{"a credit passed", "b run judged log", "log run files_gone publish", "publish run failed"},
+		},
+		"a service it looks at starts in every run": {
+			config: `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: []}
+  srv: {image: i, commands: [x], detach: true, depends_on: [a], when: {status: [success, failure]}}
+  log: {image: i, commands: [x], depends_on: [srv], when: {status: [success, failure]}}
+`,
+			states: map[string]string{"log": "failure"}, from: "log", mind: []string{"checkout_only srv"},
+			want: []string{"a credit passed", "srv run beside", "log run failed"},
+		},
+		"one after another that look at the machine": {
+			config: `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: []}
+  log: {image: i, commands: [x], depends_on: [a], when: {status: [success, failure]}}
+  check: {image: i, commands: [x], depends_on: [log], when: {status: [success, failure]}}
+`,
+			states: map[string]string{"check": "failure"}, from: "a", mind: []string{"judges log", "judges check"},
+			want: []string{"a run judged log", "log run judged check", "check run failed"},
 		},
 		"a finalizer names its inputs too": {
-			config: finalized, states: map[string]string{"clean": "failure"}, silent: []string{"clean"}, from: "a",
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, on_restart: alone", 1), states: map[string]string{"clean": "failure"}, silent: []string{"clean"}, from: "a",
 			whole: "undeclared clean", mind: []string{"add_inputs clean"},
-			want: []string{"a run whole", "clean run whole"},
+			want: []string{"a run whole", "b run whole", "clean run whole"},
+		},
+		"what it may look at does not tell what it needs": {
+			config: published, states: map[string]string{"log": "failure"}, silent: []string{"b"}, from: "a",
+			whole: "undeclared b", mind: []string{"add_inputs b", "judges log"},
+			want: []string{"a run whole", "b run whole", "log run whole", "publish run whole"},
+		},
+		"one that runs only after a failure does not look at the others": {
+			config: `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: []}
+  b: {image: i, commands: [x], depends_on: []}
+  alarm: {image: i, commands: [x], depends_on: [a, b], when: {status: failure}}
+  log: {image: i, commands: [x], depends_on: [b], when: {status: [success, failure]}}
+`,
+			states: map[string]string{"a": "failure", "alarm": "failure"}, from: "a",
+			want: []string{"a run failed", "b credit passed", "alarm run failed ?", "log credit passed"},
+		},
+		"what did not run as nothing failed does not for the logs": {
+			config: `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: []}
+  alarm: {image: i, commands: [x], depends_on: [a], when: {status: failure}}
+  log: {image: i, commands: [x], depends_on: [alarm], when: {status: [success, failure]}}
+`,
+			states: map[string]string{"alarm": "skipped", "log": "failure"}, from: "log",
+			want: []string{"a credit passed", "alarm skip when ?", "log run failed"},
+		},
+		"a finalizer was left out": {
+			config: strings.Replace(finalizedAfter, "on_finish: true", "on_finish: true, when: {status: success}", 1),
+			states: map[string]string{"b": "failure", "clean": "skipped"}, from: "b",
+			want: []string{"a credit passed", "b run failed", "clean run finalizer"},
 		},
 		"no step failed, nor its finalizer": {
 			config: finalized, whole: "unknown", from: "a",
@@ -471,13 +631,18 @@ steps:
 `)
 	w := Plan(steps, ranIn(steps, map[string]string{"unit": "failure", "mtr": "failure", "mtrlog": "failure", "told": "failure", "first": "failure"}), nil, Files{})
 	require.NotNil(t, w.Whole)
-	assert.Equal(t, "no `inputs` tell what first, mtrlog, unit, mtr and clean would need of the steps that passed", w.Whole.Why())
+	assert.Equal(t, "no `inputs` tell what build, first, mtrlog, unit, mtr and clean would need of the steps that passed", w.Whole.Why())
 	add, text := make(map[string]string), make(map[string]string)
 	for _, note := range w.Mind {
+		if note.Code == NoteJudges {
+			assert.Equal(t, "mtrlog", note.Step)
+			continue
+		}
 		assert.Equal(t, NoteAddInputs, note.Code)
 		add[note.Step], text[note.Step] = note.Add, note.Text
 	}
 	assert.Equal(t, map[string]string{
+		"build":  "inputs: []", // mtrlog may look at what it left
 		"first":  "inputs: []",
 		"mtr":    "inputs: []",
 		"unit":   "inputs:\n  - build/packages\n  - build/logs\n  - {step: \"a:b\", output: report}",
@@ -641,7 +806,7 @@ func TestPlanNotesWhatIsOnTheMachine(t *testing.T) {
 			assert.Equal(t, NoteMachineState, w.Mind[0].Code)
 			assert.Equal(t, "build", w.Mind[0].Step)
 			assert.Equal(t, tt.want, w.Mind[0].Add)
-			assert.Contains(t, w.Mind[0].Text, "step build is credited, and step smoke runs after it")
+			assert.Contains(t, w.Mind[0].Text, "step build does not run again, and step smoke runs after it")
 		})
 	}
 }
@@ -741,11 +906,11 @@ steps:
 func TestWhy(t *testing.T) {
 	t.Parallel()
 	for _, code := range []WholeCode{
-		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeUndeclared, WholeClone, WholeMerge, WholeCheckout, WholeChanged, WholeAsked, WholeUnknown,
+		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeUndeclared, WholeClone, WholeMerge, WholeCheckout, WholeChanged, WholeFinalizer, WholeAsked, WholeUnknown,
 	} {
 		why := (&Whole{Code: code, Of: []string{"SANITIZER"}}).Why()
 		assert.NotEqual(t, string(code), why)
-		assert.Equal(t, code == WholeAfter || code == WholeVariables || code == WholeUndeclared || code == WholeChanged, strings.Contains(why, "SANITIZER"), code)
+		assert.Equal(t, code == WholeAfter || code == WholeVariables || code == WholeUndeclared || code == WholeChanged || code == WholeFinalizer, strings.Contains(why, "SANITIZER"), code)
 	}
 }
 
@@ -992,6 +1157,7 @@ func TestAddedInputsAreTaken(t *testing.T) {
 			require.NotNil(t, w.Whole)
 			assert.Equal(t, WholeUndeclared, w.Whole.Code)
 			add, text := make(map[string]string), ""
+			w.Mind = slices.DeleteFunc(w.Mind, func(n Note) bool { return n.Code != NoteAddInputs })
 			for _, note := range w.Mind {
 				add[note.Step] = note.Add
 				text += note.Text
@@ -1003,7 +1169,7 @@ func TestAddedInputsAreTaken(t *testing.T) {
 			workflow, err := yaml.ParseString(config) // the linter proposes the same
 			require.NoError(t, err)
 			for _, note := range linter.RestartNotes(workflow) {
-				if lines, has := add[note.Step]; has {
+				if lines, has := add[note.Step]; has && note.Kind == linter.NoteNoInputs {
 					assert.Equal(t, sorted(lines), sorted(note.Add), note.Step)
 				}
 			}
@@ -1011,4 +1177,155 @@ func TestAddedInputsAreTaken(t *testing.T) {
 			assert.Nil(t, Plan(steps, ranIn(steps, states), nil, Files{}).Whole)
 		})
 	}
+}
+
+// A step that looks at the machine is told of what it does not find there: a chain of
+// tests in one container, of which it names the last.
+func TestPlanTellsWhatIsNotOnTheMachine(t *testing.T) {
+	t.Parallel()
+	const socket = "volumes: ['/var/run/docker.sock:/var/run/docker.sock'], inputs: []"
+	steps := compile(t, `
+skip_clone: true
+steps:
+  build: {image: i, commands: [x], depends_on: [], inputs: []}
+  one: {image: i, commands: [x], depends_on: [build], `+socket+`}
+  two: {image: i, commands: [x], depends_on: [one], `+socket+`}
+  log: {image: i, commands: [x], depends_on: [two], when: {status: [success, failure]}, `+socket+`}
+`)
+	for _, states := range []map[string]string{{"log": "failure"}, {"two": "failure", "log": "failure"}} {
+		w := Plan(steps, ranIn(steps, states), nil, Files{})
+		require.Nil(t, w.Whole)
+		i := slices.IndexFunc(w.Mind, func(n Note) bool { return n.Code == NoteJudges })
+		require.GreaterOrEqual(t, i, 0)
+		assert.Contains(t, w.Mind[i].Text, "it finds nothing of one there")
+		assert.NotContains(t, w.Mind[i].Text, "build")
+		assert.Equal(t, "on_restart: alone", w.Mind[i].Add)
+	}
+	// it passed: what it found is told, and nothing is to be minded
+	w := Plan(steps, ranIn(steps, map[string]string{"two": "failure"}), nil, Files{})
+	assert.False(t, slices.ContainsFunc(w.Mind, func(n Note) bool { return n.Code == NoteJudges }))
+}
+
+// A finalizer that was stopped before it started, in a run that went on from another, would
+// have found nothing of the steps credited there: only what ran beside it runs again.
+func TestPlanOfAStoppedFinalizer(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, finalizedAfter)
+	for i := range steps {
+		steps[i].Declared = true
+	}
+	before := func(credited ...string) map[compiler.StepRef]ran.Run {
+		runs := ranIn(steps, map[string]string{"clean": "canceled!"})
+		for ref, run := range runs {
+			run.Credited = slices.Contains(credited, ref.Name)
+			runs[ref] = run
+		}
+		return runs
+	}
+	w := Plan(steps, before("a"), nil, Files{})
+	require.Nil(t, w.Whole)
+	assert.Equal(t, []string{"a credit passed", "b run judged clean", "clean run finalizer"}, told(w))
+	require.Len(t, w.Mind, 1)
+	assert.Contains(t, w.Mind[0].Text, "finalizer clean did not run, and may look at what the steps before it left on the machine: a restart runs b again with it")
+
+	w = Plan(steps, before("a", "b"), nil, Files{})
+	require.Nil(t, w.Whole)
+	assert.Equal(t, []string{"a credit passed", "b credit passed", "clean run finalizer"}, told(w))
+	assert.Empty(t, w.Mind)
+}
+
+// The notes tell of all that runs again for a step that looks at the machine.
+func TestJudgesTold(t *testing.T) {
+	t.Parallel()
+	both := "when: {status: [success, failure]}"
+	plan := func(config string, states map[string]string, asked Asks) *Workflow {
+		t.Helper()
+		steps := compile(t, "skip_clone: true\nsteps:\n"+config)
+		for i := range steps {
+			steps[i].Declared = true
+		}
+		w := Plan(steps, ranIn(steps, states), asked, Files{})
+		require.Nil(t, w.Whole)
+		require.Len(t, w.Mind, 1)
+		return w
+	}
+
+	w := plan(`
+  test: {image: i, commands: [x], depends_on: [], outputs: {r: o}}
+  log: {image: i, commands: [x], depends_on: [test], `+both+`}
+  deploy: {image: i, commands: [x], depends_on: [], inputs: [test/r]}
+  after: {image: i, commands: [x], depends_on: [deploy]}
+`, map[string]string{"log": "failure"}, nil)
+	assert.Contains(t, w.Mind[0].Text, "a restart runs test again with it, and so deploy")
+
+	w = plan(`
+  a: {image: i, commands: [x], depends_on: []}
+  b: {image: i, commands: [x], depends_on: []}
+  log: {image: i, commands: [x], depends_on: [a, b], `+both+`}
+`, map[string]string{"a": "failure"}, asks("log"))
+	assert.Equal(t, []string{"a run failed", "b run judged log", "log run after a"}, told(w))
+	assert.Contains(t, w.Mind[0].Text, "a restart runs b again with it")
+
+	w = plan(`
+  b: {image: i, commands: [x], depends_on: []}
+  log: {image: i, commands: [x], depends_on: [b], `+both+`}
+`, map[string]string{"b": "failure~", "log": "failure"}, nil)
+	assert.Equal(t, "it failed, which its config ignores, but log runs again, which may look at what it left on the machine", w.Steps[0].Why)
+}
+
+// A step that ran and failed in a restart looked at a machine the credited ones had not run
+// on: they run again with it, else it fails in each. One stopped before it started did not.
+func TestPlanOfLogsThatFailedInARestart(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, collected)
+	for i := range steps {
+		steps[i].Declared = true
+	}
+	plan := func(log string) []string {
+		runs := ranIn(steps, map[string]string{"log": log, "tell": "canceled!"})
+		for ref, run := range runs {
+			run.Credited = ref.Name == "b"
+			runs[ref] = run
+		}
+		return told(Plan(steps, runs, nil, Files{}))
+	}
+	assert.Contains(t, plan("failure"), "b run judged log")
+	assert.Contains(t, plan("canceled!"), "b credit passed")
+}
+
+// The plan tells what has more run than did not pass, also if that runs all.
+func TestPlanTellsOfOneThatNeedsNothing(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, `
+skip_clone: true
+steps:
+  build: {image: i, commands: [x], depends_on: [], inputs: []}
+  test: {image: i, commands: [x], depends_on: [build]}
+  notify: {image: i, commands: [x], depends_on: [test], inputs: [], when: {status: [success, failure]}}
+`)
+	w := Plan(steps, ranIn(steps, map[string]string{"notify": "failure"}), nil, Files{})
+	require.NotNil(t, w.Whole)
+	require.Len(t, w.Mind, 2)
+	assert.Equal(t, "test", w.Mind[0].Step)
+	assert.Equal(t, []any{NoteJudges, "notify", "on_restart: alone"}, []any{w.Mind[1].Code, w.Mind[1].Step, w.Mind[1].Add})
+	assert.Contains(t, w.Mind[1].Text, "a restart runs test again with it")
+	assert.Contains(t, w.Mind[1].Text, "`on_restart: alone` lets it run without them")
+
+	// two that look at the same are both told, and nothing is missing as all runs
+	steps = compile(t, `
+skip_clone: true
+steps:
+  a: {image: i, commands: [x], depends_on: [], inputs: [], privileged: true}
+  test: {image: i, commands: [x], depends_on: [a]}
+  one: {image: i, commands: [x], depends_on: [test], inputs: [], when: {status: [success, failure]}}
+  two: {image: i, commands: [x], depends_on: [test], inputs: [], when: {status: [success, failure]}}
+`)
+	w = Plan(steps, ranIn(steps, map[string]string{"one": "failure", "two": "failure"}), nil, Files{})
+	require.NotNil(t, w.Whole)
+	var of []string
+	for _, note := range w.Mind {
+		of = append(of, string(note.Code)+" "+note.Step)
+		assert.NotContains(t, note.Text, "it finds nothing of")
+	}
+	assert.Equal(t, []string{"add_inputs test", "judges one", "judges two"}, of)
 }
