@@ -59,6 +59,15 @@ func CheckoutEnviron(resolved []ResolvedCheckout) map[string]string {
 	return env
 }
 
+// checkoutError is the PipelineError of a checkout that is not resolved, with the
+// cause for those who tell an outage from a config that is wrong.
+type checkoutError struct {
+	*pipeline_errors.PipelineError
+	cause error
+}
+
+func (e *checkoutError) Unwrap() []error { return []error{e.PipelineError, e.cause} }
+
 // resolveCheckout gives the steps' variables of the workflow's checkouts;
 // none, with a warning, where no server resolves them (a local exec).
 func (b *PipelineBuilder) resolveCheckout(checkouts []yaml_types.Checkout, name string) (map[string]string, error) {
@@ -77,10 +86,10 @@ func (b *PipelineBuilder) resolveCheckout(checkouts []yaml_types.Checkout, name 
 		if perr, ok := errors.AsType[*pipeline_errors.PipelineError](err); ok {
 			return nil, perr
 		}
-		return nil, &pipeline_errors.PipelineError{
+		return nil, &checkoutError{PipelineError: &pipeline_errors.PipelineError{
 			Type:    pipeline_errors.PipelineErrorTypeGeneric,
 			Message: fmt.Sprintf("workflow '%s': checkout: %s", name, err),
-		}
+		}, cause: err}
 	}
 	return CheckoutEnviron(resolved), nil
 }

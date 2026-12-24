@@ -38,12 +38,20 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
+// errUnavailable is what a config needs and did not get, as from the forge or the
+// service of the secrets: another time the same config may run.
+type errUnavailable struct{ cause error }
+
+func (e *errUnavailable) Error() string { return e.cause.Error() }
+
+func (e *errUnavailable) Unwrap() error { return e.cause }
+
 // parsePipeline builds the workflows of the pipeline's config. The
 // checkouts of its workflows that the pipeline has no revision of yet are
 // resolved on the forge, added to currentPipeline.Checkout, and, once the
 // pipeline is stored, stored at once (PipelineCheckoutUpdate): a pipeline
 // not stored yet keeps them in the row it is inserted with.
-func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string) (items []*builder.Item, err error) {
+func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder)) (items []*builder.Item, err error) {
 	netrc, err := forge.Netrc(user, repo)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to generate netrc file")
@@ -59,7 +67,7 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
 	secs, err := secretService.SecretListPipeline(ctx, repo, currentPipeline, netrc)
 	if err != nil {
-		return nil, fmt.Errorf("error getting secrets for %s#%d: %w", repo.FullName, currentPipeline.Number, err)
+		return nil, &errUnavailable{fmt.Errorf("error getting secrets for %s#%d: %w", repo.FullName, currentPipeline.Number, err)}
 	}
 
 	var secrets []compiler.Secret
@@ -80,7 +88,7 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
 	regs, err := registryService.RegistryListPipeline(ctx, repo, currentPipeline, netrc)
 	if err != nil {
-		return nil, fmt.Errorf("error getting registry credentials for %s#%d: %w", repo.FullName, currentPipeline.Number, err)
+		return nil, &errUnavailable{fmt.Errorf("error getting registry credentials for %s#%d: %w", repo.FullName, currentPipeline.Number, err)}
 	}
 
 	var registries []compiler.Registry
@@ -100,7 +108,7 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	if environmentService != nil {
 		globals, err := environmentService.EnvironList(repo)
 		if err != nil {
-			return nil, fmt.Errorf("failed to list global environment for repo %s: %w", repo.FullName, err)
+			return nil, &errUnavailable{fmt.Errorf("failed to list global environment for repo %s: %w", repo.FullName, err)}
 		}
 		for _, global := range globals {
 			envs[global.Name] = global.Value
@@ -161,6 +169,10 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	// TODO: remove with version 4.x
 	if server.Config.Pipeline.ForceIgnoreServiceFailure {
 		b.CompilerOptions = append(b.CompilerOptions, compiler.WithForceIgnoreServiceFailure())
+	}
+
+	for _, opt := range opts {
+		opt(&b)
 	}
 
 	// config is user controlled, so a panic in parser would crash the whole server
@@ -318,8 +330,10 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 			AxisID:     item.Workflow.AxisID,
 			DependsOn:  item.DependsOn.Names(),
 
-			BuiltCommit: builtCommitAtStart(item),
-			Requires:    requiredCapabilities(item),
+			BuiltCommit:   builtCommitAtStart(item),
+			Requires:      requiredCapabilities(item),
+			WorkspaceKey:  item.Config.Volume,
+			WorkspaceKept: item.Config.VolumeKept,
 		}
 
 		if pipeline.Status == model.StatusBlocked {
@@ -341,6 +355,7 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 					Type:       model.StepType(step.Type),
 					DependsOn:  step.DependsOn,
 					Finalizer:  stage.Finalizer,
+					N:          step.N,
 					StallAfter: stallAfter(step.Detached, step.StallAfter),
 				}
 

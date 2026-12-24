@@ -286,6 +286,37 @@ func TestInputsOfAWorkflowTakenOver(t *testing.T) {
 	assert.Equal(t, "pipeline #1 that made it was deleted", inputs[2].Reason)
 }
 
+// A workflow that went on from a step credited the one with the files: they are of
+// the pipeline it ran in.
+func TestInputsOfAStepCredited(t *testing.T) {
+	env := newInputsEnv(t, directory(t))
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	restart := &model.Pipeline{RepoID: 1}
+	require.NoError(t, env.store.CreatePipeline(restart))
+	reused := func(name string, id int64) *model.ReusedStep {
+		return &model.ReusedStep{Kind: "step", Name: name, StepID: id, PipelineNumber: 1, State: model.StatusSuccess}
+	}
+	step := &model.Step{PipelineID: restart.ID, UUID: rand.Text(), Name: "test", PID: 30, PPID: 3, State: model.StatusRunning}
+	pkg := &model.Workflow{
+		PipelineID: restart.ID, PID: 2, Name: "pkg", Environ: map[string]string{"arch": "amd"}, State: model.StatusSuccess,
+		ReusedSteps: []*model.ReusedStep{reused("build", env.from.ID), reused("gone", 999)},
+	}
+	w := &model.Workflow{PipelineID: restart.ID, PID: 3, Name: "test", State: model.StatusRunning, Children: []*model.Step{step}}
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{pkg, w}))
+	env.to.Step, env.to.Workflow, env.to.Pipeline = step, w, restart
+	gone := env.input("packages")
+	gone.Step = "gone"
+	env.has(env.input("packages"), gone)
+
+	inputs := env.ask()
+	require.Len(t, inputs, 2)
+	assert.Equal(t, model.InputPending, inputs[0].State, inputs[0].Reason)
+	assert.Equal(t, []int64{env.from.PipelineID, 1, env.from.ID}, []int64{inputs[0].FromPipelineID, inputs[0].FromPipeline, inputs[0].FromStepID})
+	assert.Equal(t, "x", env.contentOf(0, "a", 0))
+	assert.Equal(t, model.InputFailed, inputs[1].State)
+	assert.Equal(t, "pipeline #1 that made it was deleted", inputs[1].Reason)
+}
+
 // An output on its way is waited for, first by the call, then by the agent, but
 // not for ever once its step ended.
 func TestInputsWaitForTheirFiles(t *testing.T) {
@@ -307,7 +338,7 @@ func TestInputsWaitForTheirFiles(t *testing.T) {
 	won, err := env.store.StepReport(&ended, model.StatusRunning)
 	require.NoError(t, err)
 	require.True(t, won)
-	env.at = env.at.Add(inputWait + time.Second)
+	env.at = env.at.Add(model.OutputWait + time.Second)
 	assert.Contains(t, env.ask()[0].Reason, "did not send its files within 10 minutes")
 }
 

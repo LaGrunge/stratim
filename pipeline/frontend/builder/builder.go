@@ -57,6 +57,9 @@ type PipelineBuilder struct {
 	RunSelected bool
 	// ListOnly reports the workflows that could run instead of building them.
 	ListOnly bool
+	// GoesOn, if set, tells of a workflow that goes on from an earlier run of it
+	// where, and which of its steps run; nil for one that starts anew.
+	GoesOn func(workflow *Workflow) *GoesOn
 	// ListSteps, with ListOnly, leaves out the workflows none of whose steps
 	// could run.
 	ListSteps bool
@@ -238,7 +241,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 				return nil, errorsAndWarnings
 			}
 		}
-		ir, steps, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow.ID)
+		ir, steps, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
 		if err != nil {
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
@@ -342,7 +345,7 @@ func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis 
 	return environ
 }
 
-func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflowID int64) (*backend_types.Config, []SelectedStep, error) {
+func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflow *Workflow) (*backend_types.Config, []SelectedStep, error) {
 	// a parameter has one value: plugins, which get no parameters, do not
 	// get a global variable of its name either
 	envs := maps.Clone(b.Envs)
@@ -365,7 +368,7 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 			fmt.Sprintf(
 				"wp_%s_%d",
 				strings.ToLower(ulid.Make().String()),
-				workflowID,
+				workflow.ID,
 			),
 		),
 		compiler.WithMetadata(metadata),
@@ -375,6 +378,11 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 	// by adding the passed in options last, we allow them
 	// to override any of the default options set above
 	options = append(options, b.CompilerOptions...)
+	if b.GoesOn != nil {
+		if from := b.GoesOn(workflow); from != nil {
+			options = append(options, compiler.WithKeptVolume(from.Volume), compiler.WithSteps(from.Runs))
+		}
+	}
 
 	c := compiler.New(options...)
 	config, err := c.Compile(parsed)
