@@ -34,6 +34,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/metadata"
@@ -53,9 +54,13 @@ import (
 //	@Tags		Pipelines
 //	@Param		Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_id			path	int				true	"the repository id"
+//	@Param		Idempotency-Key	header	string			false	"makes the request safe to send again, at most 200 bytes"
 //	@Param		options			body	PipelineOptions	true	"the options for the pipeline to run"
-func CreatePipeline(c *gin.Context) {
-	_store := store.FromContext(c)
+func CreatePipeline(keys IdempotencyKeys) gin.HandlerFunc {
+	return func(c *gin.Context) { createPipeline(c, keys) }
+}
+
+func createPipeline(c *gin.Context, keys IdempotencyKeys) {
 	repo := session.Repo(c)
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
@@ -74,25 +79,22 @@ func CreatePipeline(c *gin.Context) {
 
 	user := session.User(c)
 
-	lastCommit, err := _forge.BranchHead(c, user, repo, opts.Branch)
+	asked, err := json.Marshal(opts)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, fmt.Errorf("could not fetch branch head: %w", err))
+		_ = c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
-
-	tmpPipeline := createTmpPipeline(model.EventManual, lastCommit, user, &opts)
-
-	pl, err := pipeline.Create(c, _store, repo, tmpPipeline)
-	if err != nil {
-		handlePipelineErr(c, err)
-		return
-	}
-
-	if pl != nil {
-		c.JSON(http.StatusOK, pl.ToAPIModel())
-	} else {
-		c.Status(http.StatusNoContent)
-	}
+	answerStart(c, keys, fmt.Sprintf("create/%d/%s", repo.ID, asked), func(request *model.RequestKey) (int64, error) {
+		lastCommit, err := _forge.BranchHead(c, user, repo, opts.Branch)
+		if errors.Is(err, forge_types.ErrBranchNotFound) {
+			return 0, &pipeline.ErrBadRequest{Msg: fmt.Sprintf("there is no branch %s", opts.Branch)}
+		}
+		if err != nil {
+			log.Error().Err(err).Str("repo", repo.FullName).Msg("could not fetch branch head")
+			return 0, &pipeline.ErrUnavailable{Msg: "the forge did not tell the newest commit of the branch", RetryAfter: time.Second, Err: err}
+		}
+		return createPipelineOnce(c, repo, createTmpPipeline(model.EventManual, lastCommit, user, &opts), request)
+	})
 }
 
 func createTmpPipeline(event model.WebhookEvent, commit *model.Commit, user *model.User, opts *model.PipelineOptions) *model.Pipeline {
@@ -696,7 +698,12 @@ func GetPipelineQueue(c *gin.Context) {
 //	@Param			pipeline_number	path	int		true	"the number of the pipeline"
 //	@Param			event			query	string	false	"override the event type"
 //	@Param			deploy_to		query	string	false	"override the target deploy value"
-func PostPipeline(c *gin.Context) {
+//	@Param			Idempotency-Key	header	string	false	"makes the request safe to send again, at most 200 bytes"
+func PostPipeline(keys IdempotencyKeys) gin.HandlerFunc {
+	return func(c *gin.Context) { postPipeline(c, keys) }
+}
+
+func postPipeline(c *gin.Context, keys IdempotencyKeys) {
 	req := restartRequest{envs: restartEnvs(c)}
 	if task, ok := c.GetQuery("deploy_task"); ok {
 		req.deployTask = &task
@@ -725,7 +732,7 @@ func PostPipeline(c *gin.Context) {
 		}
 	}
 
-	restartPipeline(c, session.Repo(c), session.Pipeline(c), req, pipeline.Restart)
+	restartPipeline(c, keys, "restart", req, pipeline.Restart)
 }
 
 // PostPipelineRestartFailed
@@ -739,7 +746,12 @@ func PostPipeline(c *gin.Context) {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int		true	"the repository id"
 //	@Param			pipeline_number	path	int		true	"the number of the pipeline"
-func PostPipelineRestartFailed(c *gin.Context) {
+//	@Param			Idempotency-Key	header	string	false	"makes the request safe to send again, at most 200 bytes"
+func PostPipelineRestartFailed(keys IdempotencyKeys) gin.HandlerFunc {
+	return func(c *gin.Context) { postPipelineRestartFailed(c, keys) }
+}
+
+func postPipelineRestartFailed(c *gin.Context, keys IdempotencyKeys) {
 	// Rerunning some workflows of a pipeline as a deployment would mix two
 	// different runs, so the event can't be changed here.
 	for _, key := range []string{"event", "deploy_to", "deploy_task"} {
@@ -748,7 +760,7 @@ func PostPipelineRestartFailed(c *gin.Context) {
 			return
 		}
 	}
-	restartPipeline(c, session.Repo(c), session.Pipeline(c), restartRequest{envs: restartEnvs(c)}, pipeline.RestartFailed)
+	restartPipeline(c, keys, "restart-failed", restartRequest{envs: restartEnvs(c)}, pipeline.RestartFailed)
 }
 
 // restartRequest is what a restart endpoint read from its request.
@@ -788,20 +800,26 @@ func restartEnvs(c *gin.Context) map[string]string {
 
 type restartFunc func(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error)
 
-// restartPipeline restarts the pipeline pl of the repo as req says, with
-// the forge access of the repo's owner, and answers with the new pipeline.
-func restartPipeline(c *gin.Context, repo *model.Repo, pl *model.Pipeline, req restartRequest, restart restartFunc) {
+// restartPipeline restarts the pipeline of the request as req says, with the forge
+// access of the repo's owner, and answers with the new pipeline. What tells the kind of
+// restart.
+func restartPipeline(c *gin.Context, keys IdempotencyKeys, what string, req restartRequest, restart restartFunc) {
+	repo, pl := session.Repo(c), session.Pipeline(c)
 	user, err := store.FromContext(c).GetUser(repo.UserID)
 	if err != nil {
 		handleDBError(c, err)
 		return
 	}
-	newPipeline, err := restartPipelineAs(c, user, repo, pl, req, restart)
-	if err != nil {
-		handlePipelineErr(c, err)
-	} else {
-		c.JSON(http.StatusOK, newPipeline.ToAPIModel())
-	}
+	query := c.Request.URL.Query()
+	query.Del("access_token")
+	answerStart(c, keys, fmt.Sprintf("%s/%d/%s", what, pl.ID, query.Encode()), func(request *model.RequestKey) (int64, error) {
+		pl.Request = request
+		made, err := restartPipelineAs(c, user, repo, pl, req, restart)
+		if err != nil {
+			return 0, err
+		}
+		return made.ID, nil
+	})
 }
 
 // restartPipelineAs restarts a pipeline with the forge access of the user,

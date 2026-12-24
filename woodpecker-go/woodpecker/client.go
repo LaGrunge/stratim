@@ -16,6 +16,7 @@ package woodpecker
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -70,33 +71,65 @@ type apiError struct {
 	} `json:"error"`
 }
 
-// newClientError is the error of an answer with the status and the body:
-// of API v2 the error the body tells, else the body as the message.
-func newClientError(status int, body []byte) *ClientError {
-	e := &ClientError{StatusCode: status, Message: string(body)}
+// newClientError is the error of an answer with the body: of API v2 the
+// error the body tells, else the body as the message.
+func newClientError(resp *http.Response, body []byte) *ClientError {
+	e := &ClientError{StatusCode: resp.StatusCode, Message: string(body)}
+	after := resp.Header.Get("Retry-After")
+	if s, err := strconv.ParseInt(after, 10, 32); err == nil {
+		e.RetryAfter = time.Duration(s) * time.Second
+	} else if at, err := http.ParseTime(after); err == nil {
+		e.RetryAfter = max(0, time.Until(at))
+	}
 	var v2 apiError
 	if json.Unmarshal(body, &v2) == nil && v2.Error.Code != "" {
 		e.Code, e.Message, e.Param, e.Scope = v2.Error.Code, v2.Error.Message, v2.Error.Param, v2.Error.Scope
-		e.Retryable, e.RetryAfter = v2.Error.Retryable, time.Duration(v2.Error.RetryAfterS)*time.Second
+		e.Retryable = v2.Error.Retryable
+		if v2.Error.RetryAfterS > 0 {
+			e.RetryAfter = time.Duration(v2.Error.RetryAfterS) * time.Second
+		}
 	}
 	return e
 }
 
+// Option is an option of NewClientWithContext.
+type Option func(*client)
+
+// ReadsAgain has the reads of the client sent again too when their answer is
+// lost, after the waits of a start.
+func ReadsAgain() Option { return func(c *client) { c.readsAgain = true } }
+
 type client struct {
+	ctx    context.Context //nolint:containedctx // of all requests of the client, whose methods take none
 	client *http.Client
 	addr   string
+
+	readsAgain bool
 }
 
 // New returns a client at the specified url.
 func New(uri string) Client {
-	wrappedClient := httputil.WrapClient(http.DefaultClient, "go-client")
-	return &client{wrappedClient, strings.TrimSuffix(uri, "/")}
+	return newClient(uri, http.DefaultClient)
 }
 
 // NewClient returns a client at the specified url.
 func NewClient(uri string, cli *http.Client) Client {
-	wrappedClient := httputil.WrapClient(cli, "go-client")
-	return &client{wrappedClient, strings.TrimSuffix(uri, "/")}
+	return newClient(uri, cli)
+}
+
+// NewClientWithContext is NewClient with the context of its requests: once
+// that is done they end, and none is sent again.
+func NewClientWithContext(ctx context.Context, uri string, cli *http.Client, options ...Option) Client {
+	c := newClient(uri, cli)
+	c.ctx = ctx
+	for _, option := range options {
+		option(c)
+	}
+	return c
+}
+
+func newClient(uri string, cli *http.Client) *client {
+	return &client{ctx: context.Background(), client: httputil.WrapClient(cli, "go-client"), addr: strings.TrimSuffix(uri, "/")}
 }
 
 // SetClient sets the http.Client.
@@ -139,7 +172,13 @@ func (c *client) SetLogLevel(in *LogLevel) (*LogLevel, error) {
 
 // Helper function for making an http GET request.
 func (c *client) get(rawURL string, out any) error {
-	return c.do(rawURL, http.MethodGet, nil, out)
+	if !c.readsAgain {
+		return c.do(rawURL, http.MethodGet, nil, out)
+	}
+	_, err := c.again(readLimit, func(ctx context.Context) (lostAnswer, error) {
+		return c.once(ctx, rawURL, http.MethodGet, "", nil, out)
+	})
+	return err
 }
 
 // Helper function for making an http POST request.
@@ -172,35 +211,45 @@ func (c *client) do(rawURL, method string, in, out any) error {
 
 // Helper function to open an http request.
 func (c *client) open(rawURL, method string, in any) (io.ReadCloser, error) {
-	uri, err := url.Parse(rawURL)
+	req, err := newRequest(c.ctx, rawURL, method, in)
 	if err != nil {
 		return nil, err
-	}
-	req, err := http.NewRequest(method, uri.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	if in != nil {
-		decoded, decodeErr := json.Marshal(in)
-		if decodeErr != nil {
-			return nil, decodeErr
-		}
-		buf := bytes.NewBuffer(decoded)
-		req.Body = io.NopCloser(buf)
-		req.ContentLength = int64(len(decoded))
-		req.Header.Set("Content-Length", strconv.Itoa(len(decoded)))
-		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode > http.StatusPartialContent {
-		defer resp.Body.Close()
-		out, _ := io.ReadAll(resp.Body)
-		return nil, newClientError(resp.StatusCode, out)
+	if err := answerError(resp); err != nil {
+		resp.Body.Close()
+		return nil, err
 	}
 	return resp.Body, nil
+}
+
+// newRequest is a request with in, unless that is nil, as its JSON body.
+func newRequest(ctx context.Context, rawURL, method string, in any) (*http.Request, error) {
+	if in == nil {
+		return http.NewRequestWithContext(ctx, method, rawURL, nil)
+	}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return req, nil
+}
+
+// answerError is the error the answer tells, nil of a success.
+func answerError(resp *http.Response) *ClientError {
+	if resp.StatusCode <= http.StatusPartialContent {
+		return nil
+	}
+	body, _ := io.ReadAll(resp.Body)
+	return newClientError(resp, body)
 }
 
 // mapValues converts a map to `url.Values`.

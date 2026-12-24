@@ -431,9 +431,10 @@ func TestRunCronOnce(t *testing.T) {
 		cron := seedCron(t, env.store, env.mine.ID, "nightly")
 		other := seedCron(t, env.store, env.mine.ID, "other")
 		keys := NewIdempotencyKeys()
+		from := env.store
 		run := func(id int64, key string) *httptest.ResponseRecorder {
 			t.Helper()
-			tc := newTestContext(t, env.store)
+			tc := newTestContext(t, from)
 			withUser(env.user)(tc)
 			withRepo(env.mine, &model.Perm{Push: true})(tc)
 			withParam("cron", strItoa(id))(tc)
@@ -461,6 +462,10 @@ func TestRunCronOnce(t *testing.T) {
 		keys = NewIdempotencyKeys() // as of a server just started
 		assert.Equal(t, p.ID, made(run(cron.ID, "k1")).ID)
 		assert.Equal(t, 1, env.started)
+
+		from = unreadStore{env.store}
+		assert.Equal(t, http.StatusGatewayTimeout, run(cron.ID, "k1").Code, "it is made, but cannot be read")
+		from = env.store
 
 		assert.NotEqual(t, p.ID, made(run(cron.ID, "k2")).ID)
 		assert.NotEqual(t, made(run(cron.ID, "")).ID, made(run(cron.ID, "")).ID)

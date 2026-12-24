@@ -161,7 +161,7 @@ func (c *client) PipelineEvents(ctx context.Context, opt PipelineEventsOptions) 
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, eventsMaxErrorBody))
-		return nil, newClientError(resp.StatusCode, body)
+		return nil, newClientError(resp, body)
 	}
 	return NewEventsFrameReader(resp.Body), nil
 }

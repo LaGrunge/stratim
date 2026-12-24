@@ -3180,6 +3180,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "the options for the pipeline to run",
                         "name": "options",
                         "in": "body",
@@ -3284,6 +3290,12 @@ const docTemplate = `{
                         "description": "override the target deploy value",
                         "name": "deploy_to",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -3622,6 +3634,12 @@ const docTemplate = `{
                         "name": "pipeline_number",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {

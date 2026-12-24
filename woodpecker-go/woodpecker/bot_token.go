@@ -15,10 +15,7 @@
 package woodpecker
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -192,9 +189,9 @@ type PipelineRestartOptions struct {
 	FailedOnly bool `json:"failed_only,omitempty"`
 	// Reason is recorded in the audit of a bot token.
 	Reason string `json:"reason,omitempty"`
-	// IdempotencyKey, if set, makes the restart safe to send again: within
-	// an hour, the same key answers with the pipeline the first restart
-	// made.
+	// IdempotencyKey makes the restart safe to send again: within an hour, the
+	// same key answers with the pipeline the first restart made. The client makes
+	// one if it is empty, and sends a restart whose answer was lost again itself.
 	IdempotencyKey string `json:"-"`
 }
 
@@ -254,29 +251,8 @@ func (c *client) BotTokenCalls(id int64, opt BotTokenCallListOptions) (*BotToken
 // PipelineRestart restarts the pipeline with the id over /api/v2, and
 // returns the pipeline it made.
 func (c *client) PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*PipelineSummary, error) {
-	body, err := json.Marshal(opt)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf(pathPipelineRestart, c.addr, pipelineID), bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if opt.IdempotencyKey != "" {
-		req.Header.Set("Idempotency-Key", opt.IdempotencyKey)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, waitMaxErrorBody))
-		return nil, newClientError(resp.StatusCode, data)
-	}
 	out := new(PipelineSummary)
-	return out, json.NewDecoder(resp.Body).Decode(out)
+	return out, c.start(fmt.Sprintf(pathPipelineRestart, c.addr, pipelineID), opt.IdempotencyKey, opt, out)
 }
 
 // PipelineCancel cancels the pipeline with the id over /api/v2, and returns

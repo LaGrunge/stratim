@@ -34,9 +34,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
-// NewClient returns a new client from the CLI context. The token goes only
+// NewClient returns a new client from the CLI context, whose requests end
+// with ctx, as on Ctrl-C. The token goes only
 // to the server: a redirect to another scheme or host is refused.
-func NewClient(_ context.Context, c *cli.Command) (woodpecker.Client, error) {
+func NewClient(ctx context.Context, c *cli.Command, options ...woodpecker.Option) (woodpecker.Client, error) {
 	var (
 		skip     = c.Bool("skip-verify")
 		socks    = c.String("socks-proxy")
@@ -97,7 +98,7 @@ func NewClient(_ context.Context, c *cli.Command) (woodpecker.Client, error) {
 		return nil, err
 	}
 	client := &http.Client{Transport: trans, CheckRedirect: woodpecker.SameOriginRedirects(server)}
-	return woodpecker.NewClient(server, client), nil
+	return woodpecker.NewClientWithContext(ctx, server, client, options...), nil
 }
 
 func getRepoFromGit(remoteName string) (string, error) {

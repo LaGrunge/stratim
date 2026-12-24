@@ -68,10 +68,16 @@ type SecretListOptions struct {
 type DeployOptions struct {
 	DeployTo string            // override the target deploy value
 	Params   map[string]string // custom KEY=value parameters to be injected into the step environment
+	// IdempotencyKey is made by the client if empty: a start whose answer was lost is
+	// sent again with it, and makes no second pipeline.
+	IdempotencyKey string
 }
 
 type PipelineStartOptions struct {
 	Params map[string]string // custom KEY=value parameters to be injected into the step environment
+	// IdempotencyKey is made by the client if empty: a start whose answer was lost is
+	// sent again with it, and makes no second pipeline.
+	IdempotencyKey string
 }
 
 type PipelineLastOptions struct {
@@ -343,9 +349,9 @@ func (c *client) PipelineDelete(repoID, pipeline int64) error {
 
 // PipelineCreate creates a new pipeline for the specified repository.
 func (c *client) PipelineCreate(repoID int64, options *PipelineOptions) (*Pipeline, error) {
-	var out *Pipeline
+	out := new(Pipeline)
 	uri := fmt.Sprintf(pathPipelines, c.addr, repoID)
-	err := c.post(uri, options, &out)
+	err := c.start(uri, options.IdempotencyKey, options, out)
 	return out, err
 }
 
@@ -354,7 +360,7 @@ func (c *client) PipelineStart(repoID, pipeline int64, opt PipelineStartOptions)
 	out := new(Pipeline)
 	uri, _ := url.Parse(fmt.Sprintf(pathPipeline, c.addr, repoID, pipeline))
 	uri.RawQuery = opt.QueryEncode()
-	err := c.post(uri.String(), nil, out)
+	err := c.start(uri.String(), opt.IdempotencyKey, nil, out)
 	return out, err
 }
 
@@ -364,7 +370,7 @@ func (c *client) PipelineRestartFailed(repoID, pipeline int64, opt PipelineStart
 	out := new(Pipeline)
 	uri, _ := url.Parse(fmt.Sprintf(pathRestartFailed, c.addr, repoID, pipeline))
 	uri.RawQuery = opt.QueryEncode()
-	err := c.post(uri.String(), nil, out)
+	err := c.start(uri.String(), opt.IdempotencyKey, nil, out)
 	return out, err
 }
 
@@ -411,7 +417,7 @@ func (c *client) Deploy(repoID, pipeline int64, opt DeployOptions) (*Pipeline, e
 	out := new(Pipeline)
 	uri, _ := url.Parse(fmt.Sprintf(pathPipeline, c.addr, repoID, pipeline))
 	uri.RawQuery = opt.QueryEncode()
-	err := c.post(uri.String(), nil, out)
+	err := c.start(uri.String(), opt.IdempotencyKey, nil, out)
 	return out, err
 }
 

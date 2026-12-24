@@ -62,11 +62,21 @@ func TestUnknownValuesDecode(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"scopes":["read","annotate"],"status":"suspended"}`), &token))
 	assert.Equal(t, "suspended", token.Status)
 
-	err := newClientError(http.StatusTeapot, []byte(`{"error":{"code":"brewing","message":"later","retryable":true,"retry_after_s":3}}`))
+	err := newClientError(&http.Response{StatusCode: http.StatusTeapot}, []byte(`{"error":{"code":"brewing","message":"later","retryable":true,"retry_after_s":3}}`))
 	assert.Equal(t, "brewing", err.Code)
 	assert.True(t, err.Retryable)
 	assert.Equal(t, 3*time.Second, err.RetryAfter)
 	assert.True(t, IsRetryableEventsError(err), "a code it does not know is retried as the server tells")
+
+	for after, want := range map[string]time.Duration{
+		"60": time.Minute, time.Now().Add(time.Hour).UTC().Format(http.TimeFormat): time.Hour,
+		time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat): 0, "soon": 0, "": 0,
+	} {
+		away := &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{"Retry-After": {after}}}
+		for _, body := range []string{"away", `{"error":{"code":"unavailable","message":"away"}}`} {
+			assert.InDelta(t, want.Seconds(), newClientError(away, []byte(body)).RetryAfter.Seconds(), 10, after)
+		}
+	}
 }
 
 func TestPipelineEventJSON(t *testing.T) {
