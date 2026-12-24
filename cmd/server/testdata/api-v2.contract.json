@@ -1219,6 +1219,85 @@
             "schema": {
               "$ref": "#/definitions/Error"
             }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}/restart-plan": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "type": "array"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/RestartPlan"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
           }
         }
       }
@@ -5232,6 +5311,164 @@
           "$ref": "#/definitions/RepoRights"
         },
         "timeout_minutes": {
+          "type": "integer"
+        }
+      }
+    },
+    "RestartPlan": {
+      "type": "object",
+      "properties": {
+        "by_steps": {
+          "type": "boolean"
+        },
+        "from_id": {
+          "type": "integer"
+        },
+        "from_number": {
+          "type": "integer"
+        },
+        "next": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "reused": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ReusedView"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestartPlanWorkflow"
+          }
+        }
+      }
+    },
+    "RestartPlanNote": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "step": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "RestartPlanStep": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "estimate_s": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "of": {
+          "type": "string"
+        },
+        "only_on_failure": {
+          "type": "boolean"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
+    "RestartPlanWorkflow": {
+      "type": "object",
+      "properties": {
+        "credited": {
+          "type": "integer"
+        },
+        "estimate_s": {
+          "type": "integer"
+        },
+        "from_step": {
+          "type": "string"
+        },
+        "mind": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestartPlanNote"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "run": {
+          "type": "integer"
+        },
+        "skipped": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestartPlanStep"
+          }
+        },
+        "variant": {
+          "type": "string"
+        },
+        "whole": {
+          "type": "string"
+        },
+        "whole_of": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "whole_reason": {
+          "type": "string"
+        },
+        "whole_s": {
+          "type": "integer"
+        },
+        "workflow_id": {
           "type": "integer"
         }
       }

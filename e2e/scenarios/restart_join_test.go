@@ -143,6 +143,12 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	env, s, original, restarted := j.env, j.s, j.original, j.restarted
 	again := s.tool("ci_restart", map[string]any{"pipeline": original.ID})
 	assert.Contains(t, again, fmt.Sprintf("already restarted pipeline %d as pipeline %d", original.ID, restarted.ID), "a call sent again")
+	plan, isError, err := s.session.Tool("ci_restart", map[string]any{"pipeline": original.ID, "plan": true})
+	require.NoError(t, err)
+	assert.True(t, isError)
+	assert.Contains(t, plan, fmt.Sprintf("conflict: the failed workflows of this pipeline were restarted in pipeline %d #%d already, "+
+		"and none failed since: wait for that one; cancel it only if it hangs", restarted.ID, restarted.Number))
+	assert.True(t, strings.HasSuffix(plan, fmt.Sprintf("\nnext: ci_wait pipeline=%d", restarted.ID)), plan)
 
 	j.failSecond(t)
 	joined := ciRestart(t, env, s, original)
@@ -150,7 +156,7 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	again = s.tool("ci_restart", map[string]any{"pipeline": original.ID})
 	assert.Contains(t, again, fmt.Sprintf("already restarted pipeline %d as pipeline %d", original.ID, joined.ID))
 	assert.Contains(t, again, fmt.Sprintf("waits for: first in #%d", restarted.Number))
-	_, err := restartFailed(t, env, original, nil)
+	_, err = restartFailed(t, env, original, nil)
 	require.ErrorIs(t, err, &pipeline.ErrConflict{})
 	assert.ErrorContains(t, err, fmt.Sprintf("in pipeline %d #%d already, and none failed since", joined.ID, joined.Number))
 	assert.False(t, workflowNamed(t, env, restarted, "first").State.IsDone(), "first is not stopped")

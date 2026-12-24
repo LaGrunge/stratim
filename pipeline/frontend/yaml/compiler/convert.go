@@ -231,6 +231,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		Outputs:        outputs,
 		Inputs:         inputs,
 		InputsDeclared: container.Inputs != nil,
+		OnRestart:      string(container.OnRestart),
 	}, nil
 }
 

@@ -1126,6 +1126,8 @@ var restartTool = &Tool{
 	Props: []Prop{
 		propPipeline,
 		{Name: "failed_only", Type: "boolean", Desc: "only failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
+		{Name: "plan", Type: "boolean", Desc: "only tell which steps would run or be credited, and why"},
+		{Name: "run", Type: "string", Desc: "with plan: passed steps to run too, comma-separated: unit or pkg(ARCH=amd64)/unit"},
 		{Name: "reason", Type: "string", Desc: "why, for the audit"},
 	},
 	Call: callRestart,
@@ -1135,6 +1137,8 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	var a struct {
 		Pipeline   Int   `json:"pipeline"`
 		FailedOnly *bool `json:"failed_only"`
+		Plan       bool  `json:"plan"`
+		Run        Names `json:"run"`
 		Reason     Str   `json:"reason"`
 	}
 	if err := decode(args, &a); err != nil {
@@ -1145,6 +1149,18 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	}
 	failedOnly := a.FailedOnly == nil || *a.FailedOnly
 	env.Target(int64(a.Pipeline), 0)
+	switch {
+	case a.Plan && !failedOnly:
+		return "", view.InvalidError("plan: only of the failed workflows; a restart of all runs every step")
+	case a.Plan:
+		plan, err := env.Backend.RestartPlan(ctx, int64(a.Pipeline), a.Run)
+		if err != nil {
+			return "", err
+		}
+		return restartPlanText(plan), nil
+	case len(a.Run) > 0:
+		return "", view.InvalidError("run: only with plan=true: a restart runs its workflows from the start for now")
+	}
 	// the same restart asked again soon, as a client that retries does, is
 	// made once
 	sum, replayed, err := env.Backend.Restart(ctx, int64(a.Pipeline), failedOnly, string(a.Reason), RestartDedup)

@@ -56,6 +56,10 @@ relative, log text after `|`.
    the answer names, not for the old one. If another workflow fails later, call it again: a third pipeline runs only
    that one, and is the one to wait for. A red pipeline that says `superseded … go on with pipeline <id>` is no
    result: `ci_wait pipeline=<id>`. A refusal that names a pipeline means the restart is there already.
+   `plan=true` restarts nothing: it tells which steps of the failed workflows have to run, which could be credited,
+   and why, and which `inputs` to add to the config. A restart still runs these workflows from the start,
+   with the config the pipeline ran with: lines added to the config count from the next push on, so do not restart
+   to try them.
    **Cancel** (`ci_cancel`) only when the user asks; it tells which restarts wait for the pipeline and will not pass.
 6. **Several unrelated steps failing:** `ci_health` tells whether the CI server itself is in trouble.
 

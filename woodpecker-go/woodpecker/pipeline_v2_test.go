@@ -91,6 +91,21 @@ func TestPipelineSummary(t *testing.T) {
 	assert.Equal(t, "test", sum.Workflows[0].Steps[0].Name)
 }
 
+func TestRestartPlan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/api/v2/pipelines/812/restart-plan", r.URL.Path)
+		assert.Equal(t, []string{"smoke", "a/b"}, r.URL.Query()["run"])
+		_, _ = io.WriteString(w, `{"pipeline_id":812,"workflows":[{"name":"pkg","from_step":"test","steps":[{"name":"test","action":"run"}]}]}`)
+	}))
+	defer srv.Close()
+
+	plan, err := NewClient(srv.URL, srv.Client()).RestartPlan(812, RestartPlanOptions{Run: []string{"smoke", "a/b"}})
+	require.NoError(t, err)
+	assert.Equal(t, "test", plan.Workflows[0].FromStep)
+	assert.Equal(t, "run", plan.Workflows[0].Steps[0].Action)
+}
+
 func TestPipelineCancel(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)

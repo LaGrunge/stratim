@@ -161,6 +161,10 @@ type Client interface {
 	// it made.
 	PipelineRestart(pipelineID int64, opt PipelineRestartOptions) (*PipelineSummary, error)
 
+	// RestartPlan tells what a restart of the failed workflows of the pipeline
+	// with the id has to do, step by step, and changes nothing.
+	RestartPlan(pipelineID int64, opt RestartPlanOptions) (*RestartPlan, error)
+
 	// PipelineCancel cancels the pending, running or blocked pipeline with
 	// the id over /api/v2, which a bot token with the restart scope may
 	// call; it returns the pipeline. A finished one answers 409.

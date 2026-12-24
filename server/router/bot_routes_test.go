@@ -138,6 +138,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pipelines",
 		"GET /api/v2/pipelines/:pipeline_id",
 		"GET /api/v2/pipelines/:pipeline_id/outputs",
+		"GET /api/v2/pipelines/:pipeline_id/restart-plan",
 		"GET /api/v2/pipelines/:pipeline_id/tests",
 		"GET /api/v2/pipelines/:pipeline_id/wait",
 		"GET /api/v2/pulls",
@@ -237,6 +238,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"GET /api/v2/steps/:step_id/log/meta":                    fmt.Sprintf("/api/v2/steps/%d/log/meta", step.ID),
 		"GET /api/v2/wait":                                       fmt.Sprintf("/api/v2/wait?repo=%d&commit=%s&timeout_s=1", env.other.ID, strings.Repeat("ab", 20)),
 		"POST /api/v2/pipelines/:pipeline_id/cancel":             fmt.Sprintf("/api/v2/pipelines/%d/cancel", pipeline.ID),
+		"GET /api/v2/pipelines/:pipeline_id/restart-plan":        fmt.Sprintf("/api/v2/pipelines/%d/restart-plan", pipeline.ID),
 		"POST /api/v2/pipelines/:pipeline_id/restart":            fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {

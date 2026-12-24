@@ -412,6 +412,37 @@ func TestRestartV2Refused(t *testing.T) {
 	assert.Zero(t, calls[0].PipelineID)
 }
 
+// The plan of a restart is for whom may restart.
+func TestRestartPlanV2Refused(t *testing.T) {
+	env := newEventsV2Env(t)
+	restarter := env.createBot(t, BotTokenRequest{Name: "restarter", Scopes: []model.BotScope{model.BotScopeRestart}})
+	reader := env.createBot(t, BotTokenRequest{Name: "reader", Scopes: []model.BotScope{model.BotScopeRead}})
+	mine, theirs := env.pipeline(t, env.mine, 1), env.pipeline(t, env.theirs, 1)
+	path := func(p *model.Pipeline) string { return fmt.Sprintf("/api/v2/pipelines/%d/restart-plan", p.ID) }
+
+	for _, tt := range []struct {
+		name   string
+		header http.Header
+		path   string
+		status int
+		want   string
+	}{
+		{"without the restart scope", botAuth(reader.Token), path(mine), http.StatusForbidden, `"code":"missing_scope"`},
+		{"an owner who may only pull", botAuth(restarter.Token), path(mine), http.StatusForbidden, "planning a restart"},
+		{"a user who may only pull", userAuth(t, env.user), path(mine), http.StatusForbidden, "push access"},
+		{"a user who may not pull", userAuth(t, env.user), path(theirs), http.StatusNotFound, "not found"},
+		{"a bad id", userAuth(t, env.user), "/api/v2/pipelines/abc/restart-plan", http.StatusBadRequest, `"param":"pipeline_id"`},
+		{"too many steps", userAuth(t, env.user), path(mine) + "?run=a" + strings.Repeat("&run=a", maxStepWishes), http.StatusBadRequest, "at most 100 steps"},
+		{"no login", nil, path(mine), http.StatusUnauthorized, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := env.call(t, http.MethodGet, tt.path, tt.header, nil)
+			assert.Equal(t, tt.status, status)
+			assert.Contains(t, string(body), tt.want)
+		})
+	}
+}
+
 // sessionAuth is the header of a request made with the session cookie of
 // the user, as a web browser sends it, and the csrf token, if any.
 func sessionAuth(t *testing.T, user *model.User, csrf string) http.Header {

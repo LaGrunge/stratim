@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
@@ -64,6 +65,12 @@ type planned struct {
 	files []*forge_types.FileMeta
 	// secretsErr and repoErr are what the service of the secrets and the forge fail with.
 	secretsErr, repoErr error
+	// configErr is what the service of the config fails with; asked is called by each.
+	configErr error
+	asked     func(service string)
+	turn      Turn
+	// other is the repo the forge gives.
+	other *model.Repo
 	// as changes the workflows before they are stored.
 	as func(*model.Workflow)
 }
@@ -119,22 +126,54 @@ func (p *planned) add(t *testing.T, name, arch string, states ...model.StatusVal
 
 func (p *planned) plan(t *testing.T, wishes StepWishes) (*RestartPlan, error) {
 	t.Helper()
+	p.services(t)
+	return p.planned(t, wishes)
+}
+
+// order is a restart of the pipeline as it is made, and the pipeline it makes.
+func (p *planned) order(t *testing.T) (*restartOrder, *model.Pipeline) {
+	t.Helper()
+	forge, err := restartForge(p.repo, p.pipeline)
+	require.NoError(t, err)
+	source, err := findRestartSource(p.store, p.repo, p.pipeline)
+	require.NoError(t, err)
+	order := &restartOrder{forge: forge, store: p.store, user: &model.User{ID: 1}, repo: p.repo, asked: p.pipeline, source: source}
+	made, err := order.prepare(t.Context())
+	require.NoError(t, err)
+	return order, made
+}
+
+// services are those a restart asks.
+func (p *planned) services(t *testing.T) {
+	t.Helper()
+	ask := func(service string) func(mock.Arguments) {
+		return func(mock.Arguments) {
+			if p.asked != nil {
+				p.asked(service)
+			}
+		}
+	}
 	github := forge_mocks.NewMockForge(t)
 	github.On("Netrc", mock.Anything, mock.Anything).Return(&model.Netrc{}, nil).Maybe()
 	github.On("Name").Return("github").Maybe()
-	github.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, p.repoErr).Maybe()
+	github.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("forge")).Return(p.other, p.repoErr).Maybe()
+	github.On("BranchHead", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("forge")).Return(&model.Commit{SHA: "new"}, nil).Maybe()
 	github.On("URL").Return("https://github.com").Maybe()
 	manager := manager_mocks.NewMockManager(t)
 	was := server.Config.Services.Manager
 	server.Config.Services.Manager = manager
 	t.Cleanup(func() { server.Config.Services.Manager = was })
 	secrets := secret_service_mocks.NewMockService(t)
-	secrets.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, p.secretsErr).Maybe()
+	secrets.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("secrets")).Return(nil, p.secretsErr).Maybe()
 	registries := registry_service_mocks.NewMockService(t)
-	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("registries")).Return(nil, nil).Maybe()
 	configs := config_service_mocks.NewMockService(t)
 	configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, true).
 		Return(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ *model.Pipeline, old []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
+			ask("config")(nil)
+			if p.configErr != nil {
+				return nil, p.configErr
+			}
 			if p.files != nil {
 				return p.files, nil
 			}
@@ -145,8 +184,6 @@ func (p *planned) plan(t *testing.T, wishes StepWishes) (*RestartPlan, error) {
 	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
 	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
 	manager.On("EnvironmentService").Return(nil).Maybe()
-
-	return p.planned(t, wishes)
 }
 
 // planned is plan once the services are there.
@@ -154,7 +191,7 @@ func (p *planned) planned(t *testing.T, wishes StepWishes) (*RestartPlan, error)
 	t.Helper()
 	before, err := p.store.GetPipelineList(p.repo, &model.ListOptionsWithAll{All: true}, nil)
 	require.NoError(t, err)
-	plan, planErr := PlanRestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, wishes)
+	plan, planErr := PlanRestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, wishes, p.turn)
 	if planErr == nil {
 		for _, w := range plan.Workflows { // it is compiled as planned
 			for _, d := range w.Steps {
@@ -474,15 +511,80 @@ func TestPlanOfAConfigThatChangesWithTheRestart(t *testing.T) {
 	}
 }
 
-// The plan reads the config as the pipeline it goes on from does.
-func TestPlanHasTheNumberOfItsSource(t *testing.T) {
-	config := strings.Replace(planConfig, "  - {name: build,", `  - {name: first, image: i, commands: [x], when: {evaluate: 'CI_PIPELINE_NUMBER == "1"'}}
-  - {name: build,`, 1)
-	p := newPlannedAs(t, func(*model.Workflow) {}, config)
-	require.EqualValues(t, 1, p.pipeline.Number)
-	plan, err := p.plan(t, nil)
-	require.NoError(t, err)
-	assert.Contains(t, toldPlan(plan)[0], "first new")
+// The plan reads the config as the pipeline a restart makes does: with its number,
+// and the pipeline before it.
+func TestPlanHasTheNumberOfTheRestart(t *testing.T) {
+	for name, when := range map[string]string{
+		"its number":              `CI_PIPELINE_NUMBER == "3"`,
+		"the one before it":       `CI_PREV_PIPELINE_NUMBER == "2"`,
+		"the one it is made from": `CI_PIPELINE_PARENT == "1"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPlanned(t, planFile("late", "when: {evaluate: '"+when+"'}"))
+			require.EqualValues(t, 1, p.pipeline.Number)
+			require.NoError(t, p.store.CreatePipeline(&model.Pipeline{RepoID: p.repo.ID, Event: model.EventPush, Status: model.StatusSuccess}))
+			plan, err := p.plan(t, nil)
+			require.NoError(t, err)
+			assert.Contains(t, toldPlan(plan), "late whole: new · build whole")
+		})
+	}
+}
+
+// A checkout first resolved by a restart is compared with that of the pipeline before.
+func TestPlanComparesACheckout(t *testing.T) {
+	p := newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
+	require.NoError(t, p.store.CreatePipeline(&model.Pipeline{
+		RepoID: p.repo.ID, Event: model.EventPush, Checkout: []*model.CheckoutRepo{{Repo: "o/other", SHA: "old"}},
+	}))
+	p.other = &model.Repo{FullName: "o/other", Branch: "main", Clone: "https://github.com/o/other.git"}
+	p.services(t)
+	was := server.Config.Pipeline.DefaultClonePlugin
+	server.Config.Pipeline.DefaultClonePlugin = "clone"
+	t.Cleanup(func() { server.Config.Pipeline.DefaultClonePlugin = was })
+	order, pipeline := p.order(t)
+	require.NoError(t, order.try(t.Context(), pipeline))
+	made := order.tried.draft
+	require.Len(t, made.Checkout, 1)
+	assert.Equal(t, "old", made.Checkout[0].PrevSHA)
+	assert.EqualValues(t, 2, made.Checkout[0].PrevNumber)
+	assert.True(t, made.Checkout[0].Moved)
+}
+
+// A restart runs what it was tried with, unless another pipeline got its number.
+func TestRestartTakesWhatItTried(t *testing.T) {
+	p := newPlanned(t)
+	p.services(t)
+	order, made := p.order(t)
+	require.NoError(t, order.try(t.Context(), made))
+	for name, tt := range map[string]struct {
+		number int64
+		same   bool
+	}{"its number": {number: 2, same: true}, "another": {number: 3}} {
+		t.Run(name, func(t *testing.T) {
+			stored := *made
+			stored.ID, stored.Number, stored.Created = 7, tt.number, 1
+			items, parseErr, err := order.planOf(t.Context(), &stored)
+			require.NoError(t, err)
+			require.False(t, pipeline_errors.HasBlockingErrors(parseErr))
+			assert.Equal(t, tt.same, items == order.tried.items)
+			for _, step := range items.items[0].Config.Stages[0].Steps {
+				assert.Equal(t, fmt.Sprint(tt.number), step.Environment["CI_PIPELINE_NUMBER"])
+				assert.Equal(t, fmt.Sprint(stored.Created), step.Environment["CI_PIPELINE_CREATED"])
+			}
+		})
+	}
+}
+
+// A plan nobody waits for any more is not finished.
+func TestPlanIsGivenUp(t *testing.T) {
+	p := newPlanned(t)
+	p.services(t)
+	order, made := p.order(t)
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	err := order.try(ctx, made)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, &ErrConflict{})
 }
 
 // A restart that may be running already is refused by the plan too.
@@ -832,7 +934,19 @@ func TestPlanDuringAnOutage(t *testing.T) {
 	_, err := p.plan(t, nil)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NotErrorIs(t, err, &ErrConflict{})
-	assert.NotErrorIs(t, err, &ErrBadRequest{})
+	require.NotErrorIs(t, err, &ErrBadRequest{})
+	assert.EqualError(t, err, "the service of the secrets did not answer: try again")
+
+	t.Run("the forge limits the calls", func(t *testing.T) {
+		p := newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
+		reset := time.Now().Add(20 * time.Minute)
+		p.repoErr = &forge_types.RateLimitError{Reset: reset}
+		_, err := p.plan(t, nil)
+		away, ok := errors.AsType[*ErrUnavailable](err)
+		require.True(t, ok, err)
+		assert.Equal(t, "o/other: the forge limits the calls until "+reset.UTC().Format(time.RFC3339)+": ask again after it", away.Msg)
+		assert.InDelta(t, 20*time.Minute, away.RetryAfter, float64(time.Minute))
+	})
 
 	for name, tt := range map[string]struct {
 		err      error
@@ -849,4 +963,76 @@ func TestPlanDuringAnOutage(t *testing.T) {
 			assert.Equal(t, tt.conflict, errors.Is(err, &ErrConflict{}), err)
 		})
 	}
+}
+
+// A service that hangs holds up its own plan only: the turn is for the builds alone.
+func TestPlanTakesTurnsToBuild(t *testing.T) {
+	p := newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
+	p.other = &model.Repo{FullName: "o/other", Branch: "main", Clone: "https://github.com/o/other.git"}
+	was := server.Config.Pipeline.DefaultClonePlugin
+	server.Config.Pipeline.DefaultClonePlugin = "clone"
+	t.Cleanup(func() { server.Config.Pipeline.DefaultClonePlugin = was })
+	held, turns := false, 0
+	asked := make(map[string]int)
+	p.asked = func(service string) {
+		assert.False(t, held, "asks the %s in its turn", service)
+		asked[service]++
+	}
+	p.turn = func(context.Context) (func(), error) {
+		assert.False(t, held)
+		held = true
+		turns++
+		return func() { held = false }, nil
+	}
+	_, err := p.plan(t, nil)
+	require.NoError(t, err)
+	assert.False(t, held)
+	assert.GreaterOrEqual(t, turns, 2, "one of each build at least")
+	for _, service := range []string{"config", "secrets", "registries", "forge"} {
+		assert.Positive(t, asked[service], service)
+	}
+
+	busy := errors.New("others are being planned")
+	for refused := range turns { // whichever it is
+		n := 0
+		p.turn = func(context.Context) (func(), error) {
+			if n++; n > refused {
+				return nil, busy
+			}
+			return func() {}, nil
+		}
+		_, err = p.planned(t, nil)
+		assert.Equal(t, busy, err, "turn %d", refused)
+	}
+}
+
+// A service may go on without what it did not get in time: that is told as out of
+// time, not as a fault of the config.
+func TestPlanOutOfTimeInAService(t *testing.T) {
+	p := newPlannedAs(t, func(*model.Workflow) {}, strings.Replace(planConfig, "inputs: []}", "inputs: [], environment: {T: {from_secret: tok}}}", 1))
+	p.services(t)
+	order, made := p.order(t)
+	err := order.try(t.Context(), made)
+	require.ErrorIs(t, err, &ErrConflict{})
+	require.ErrorContains(t, err, "tok")
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	p.asked = func(string) { cancel(nil) }
+	assert.Equal(t, context.Canceled, order.try(ctx, made))
+}
+
+// What the service of the config answers is not told.
+func TestRestartWithoutItsConfig(t *testing.T) {
+	p := newPlanned(t)
+	p.configErr = errors.New("dial tcp 10.0.0.7:8000: connection refused")
+	_, err := p.plan(t, nil)
+	away, ok := errors.AsType[*ErrUnavailable](err)
+	require.True(t, ok, err)
+	assert.Equal(t, "the service of the config did not answer: try again", away.Msg)
+	assert.Positive(t, away.RetryAfter)
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(nil)
+	_, err = PlanRestartFailed(ctx, p.store, p.pipeline, &model.User{ID: 1}, p.repo, nil, nil)
+	assert.Equal(t, context.Canceled, err)
 }
