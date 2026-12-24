@@ -16038,6 +16038,176 @@ func (_c *MockStore_RepoSettings_Call) RunAndReturn(run func(repoIDs ...int64) (
 	return _c
 }
 
+// RequestKeyDelete provides a mock function for the type MockStore
+func (_mock *MockStore) RequestKeyDelete(hash string, pipelineID int64) error {
+	ret := _mock.Called(hash, pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequestKeyDelete")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, int64) error); ok {
+		r0 = returnFunc(hash, pipelineID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_RequestKeyDelete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequestKeyDelete'
+type MockStore_RequestKeyDelete_Call struct {
+	*mock.Call
+}
+
+// RequestKeyDelete is a helper method to define mock.On call
+//   - hash string
+//   - pipelineID int64
+func (_e *MockStore_Expecter) RequestKeyDelete(hash any, pipelineID any) *MockStore_RequestKeyDelete_Call {
+	return &MockStore_RequestKeyDelete_Call{Call: _e.mock.On("RequestKeyDelete", hash, pipelineID)}
+}
+
+func (_c *MockStore_RequestKeyDelete_Call) Run(run func(hash string, pipelineID int64)) *MockStore_RequestKeyDelete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RequestKeyDelete_Call) Return(err error) *MockStore_RequestKeyDelete_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_RequestKeyDelete_Call) RunAndReturn(run func(hash string, pipelineID int64) error) *MockStore_RequestKeyDelete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RequestKeyFind provides a mock function for the type MockStore
+func (_mock *MockStore) RequestKeyFind(hash string) (*model.RequestKey, error) {
+	ret := _mock.Called(hash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequestKeyFind")
+	}
+
+	var r0 *model.RequestKey
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (*model.RequestKey, error)); ok {
+		return returnFunc(hash)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) *model.RequestKey); ok {
+		r0 = returnFunc(hash)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.RequestKey)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(hash)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RequestKeyFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequestKeyFind'
+type MockStore_RequestKeyFind_Call struct {
+	*mock.Call
+}
+
+// RequestKeyFind is a helper method to define mock.On call
+//   - hash string
+func (_e *MockStore_Expecter) RequestKeyFind(hash any) *MockStore_RequestKeyFind_Call {
+	return &MockStore_RequestKeyFind_Call{Call: _e.mock.On("RequestKeyFind", hash)}
+}
+
+func (_c *MockStore_RequestKeyFind_Call) Run(run func(hash string)) *MockStore_RequestKeyFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RequestKeyFind_Call) Return(requestKey *model.RequestKey, err error) *MockStore_RequestKeyFind_Call {
+	_c.Call.Return(requestKey, err)
+	return _c
+}
+
+func (_c *MockStore_RequestKeyFind_Call) RunAndReturn(run func(hash string) (*model.RequestKey, error)) *MockStore_RequestKeyFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RequestKeysDeleteBefore provides a mock function for the type MockStore
+func (_mock *MockStore) RequestKeysDeleteBefore(created int64) error {
+	ret := _mock.Called(created)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequestKeysDeleteBefore")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(int64) error); ok {
+		r0 = returnFunc(created)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_RequestKeysDeleteBefore_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequestKeysDeleteBefore'
+type MockStore_RequestKeysDeleteBefore_Call struct {
+	*mock.Call
+}
+
+// RequestKeysDeleteBefore is a helper method to define mock.On call
+//   - created int64
+func (_e *MockStore_Expecter) RequestKeysDeleteBefore(created any) *MockStore_RequestKeysDeleteBefore_Call {
+	return &MockStore_RequestKeysDeleteBefore_Call{Call: _e.mock.On("RequestKeysDeleteBefore", created)}
+}
+
+func (_c *MockStore_RequestKeysDeleteBefore_Call) Run(run func(created int64)) *MockStore_RequestKeysDeleteBefore_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RequestKeysDeleteBefore_Call) Return(err error) *MockStore_RequestKeysDeleteBefore_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_RequestKeysDeleteBefore_Call) RunAndReturn(run func(created int64) error) *MockStore_RequestKeysDeleteBefore_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RestartsTakingOver provides a mock function for the type MockStore
 func (_mock *MockStore) RestartsTakingOver(repoID int64, afterID int64) ([]*model.Pipeline, error) {
 	ret := _mock.Called(repoID, afterID)

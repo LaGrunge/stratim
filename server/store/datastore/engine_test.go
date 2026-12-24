@@ -16,12 +16,15 @@ package datastore
 
 import (
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 func testDriverConfig() (driver, config string) {
@@ -33,6 +36,18 @@ func testDriverConfig() (driver, config string) {
 		config = os.Getenv("WOODPECKER_DATABASE_DATASOURCE")
 	}
 	return driver, config
+}
+
+// isPipelines tells the table of the pipelines: one is stored, and deleted, with the
+// request that made it.
+func isPipelines(table any) bool {
+	_, ok := table.(*model.Pipeline)
+	return ok
+}
+
+func isRequestKeys(table any) bool {
+	_, ok := table.(*model.RequestKey)
+	return ok
 }
 
 // newTestStore creates a new database connection for testing purposes.
@@ -48,6 +63,9 @@ func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 	engine.SetMaxOpenConns(1)
 	engine.SetMaxIdleConns(1)
 
+	if slices.ContainsFunc(tables, isPipelines) && !slices.ContainsFunc(tables, isRequestKeys) {
+		tables = append(slices.Clone(tables), new(model.RequestKey))
+	}
 	for _, table := range tables {
 		if err := engine.Sync(table); err != nil {
 			t.Error(err)

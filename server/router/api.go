@@ -36,6 +36,8 @@ import (
 )
 
 func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes) {
+	// one for all: a key is of one request, whatever its route
+	keys := api.NewIdempotencyKeys()
 	apiBase := e.Group("/api")
 	{
 		apiBase.GET("/version", api.Version)
@@ -169,7 +171,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					repo.GET("/cron", session.MustPush, api.GetCronList)
 					repo.POST("/cron", session.MustPush, api.PostCron)
 					repo.GET("/cron/:cron", session.MustPush, api.GetCron)
-					repo.POST("/cron/:cron", session.MustPush, api.RunCron(api.NewIdempotencyKeys()))
+					repo.POST("/cron/:cron", session.MustPush, api.RunCron(keys))
 					repo.PATCH("/cron/:cron", session.MustPush, api.PatchCron)
 					repo.DELETE("/cron/:cron", session.MustPush, api.DeleteCron)
 
@@ -352,7 +354,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			// pipelines are started by people: no scope of a bot token covers it
 			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
 			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
-			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, api.NewIdempotencyKeys()))
+			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
@@ -407,10 +409,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output/files/*path", read(session.BotAuditStep),
 				middleware.LongLived, api.OutputFileReader(server.Config.Server.PublicOutputs), api.StepOutputFileV2(server.Config.Services.Outputs))
 			// restarts made over API v2 and MCP share their idempotency keys
-			restartKeys := api.NewIdempotencyKeys()
 			bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-				session.MustUser(), api.RestartPipelineV2(views, restartKeys))
+				session.MustUser(), api.RestartPipelineV2(views, keys))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/restart-plan",
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				middleware.Gzip, session.MustUser(), api.RestartPlanV2(views))
@@ -428,7 +429,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Friction: server.Config.Services.MCP}
 			mcpDeps := api.MCPDeps{
 				Views: views, Explain: server.Config.Services.Explain, Windows: server.Config.Services.LogWindows,
-				SLO: server.Config.Services.SLO, Keys: restartKeys, Previews: previews,
+				SLO: server.Config.Services.SLO, Keys: keys, Previews: previews,
 			}
 			for path, readOnly := range map[string]bool{"/mcp": false, "/mcp/readonly": true} {
 				handler := api.MCPV2(mcpServer, mcpDeps, readOnly)

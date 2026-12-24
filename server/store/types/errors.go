@@ -30,6 +30,9 @@ var (
 	// ErrInsertDuplicateDetected is returned when an insert fails because of unique constrains.
 	ErrInsertDuplicateDetected = errors.New("on insert duplicate based on constraints was detected")
 
+	// ErrRequestMade is a pipeline of a request that made one already.
+	ErrRequestMade = errors.New("the request made a pipeline already")
+
 	// ErrDatabaseLocked is returned when an operation failed because the database is locked (usually a transitory state).
 	ErrDatabaseLocked = errors.New("database is locked")
 

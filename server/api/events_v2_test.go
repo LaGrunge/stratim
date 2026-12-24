@@ -73,7 +73,14 @@ type eventsV2Env struct {
 	views *view.Service
 	// renewals ask the forge for the rights that are not fresh
 	renewals *session.Renewals
+	// keys are those of the server that runs: another one has only what is stored
+	keys *serverKeys
 }
+
+type serverKeys struct{ IdempotencyKeys }
+
+// anotherServer has the requests from now on answered as by a server just started.
+func (env *eventsV2Env) anotherServer() { env.keys.IdempotencyKeys = NewIdempotencyKeys() }
 
 func newEventsV2Env(t *testing.T) *eventsV2Env {
 	t.Helper()
@@ -86,7 +93,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	s := newTestStore(t)
 	ends := events.NewEndIndex(options.Now)
 	options.Recorders = append(options.Recorders, ends)
-	env := &eventsV2Env{store: s, hub: events.NewHub(options), ends: ends, durations: summary.NewDurations(0)}
+	env := &eventsV2Env{store: s, hub: events.NewHub(options), ends: ends, durations: summary.NewDurations(0), keys: &serverKeys{NewIdempotencyKeys()}}
 	stopping, stop := context.WithCancelCause(t.Context())
 	env.stop = func() { stop(nil) }
 	t.Cleanup(env.stop)
@@ -154,7 +161,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	v2.DELETE("/repos/:repo_id/crons/:cron_id", session.MustUser(), DeleteCronV2)
 	v2.GET("/repos/:repo_id/branches", session.MustUser(), RepoBranchesV2)
 	v2.POST("/repos/:repo_id/pipelines/preview", session.MustUser(), PreviewRunV2(previews))
-	v2.POST("/repos/:repo_id/pipelines", session.MustUser(), StartRunV2(views, NewIdempotencyKeys()))
+	v2.POST("/repos/:repo_id/pipelines", session.MustUser(), StartRunV2(views, env.keys))
 	bots.Handle(v2, http.MethodGet, "/pulls", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
 	bots.Handle(v2, http.MethodGet, "/people", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PeopleV2(views))
@@ -172,7 +179,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/wait", session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditSet}, session.MustUser(), WaitCommitV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/restart", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
-		session.MustUser(), RestartPipelineV2(views, NewIdempotencyKeys()))
+		session.MustUser(), RestartPipelineV2(views, env.keys))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/restart-plan", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), RestartPlanV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},

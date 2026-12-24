@@ -132,6 +132,7 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	made.ReusedWorkflows = nil
 	made.Version = version.String()
 	made.AdditionalVariables = o.variables
+	made.Request = o.asked.Request
 	return made, nil
 }
 
