@@ -31,6 +31,13 @@ package proto;
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
 // what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
 // too slowly, and PERMISSION_DENIED a repo that is not the agent's.
+//
+// An agent that also delivers the inputs of steps, the outputs of others, tells
+// so with "inputs". Before a step starts that has some it asks Inputs, again
+// while that tells to wait; gets the files InputFiles tells
+// of; and tells of them with InputsDone. If it cannot, the step is not started.
+// NOT_FOUND is a file, or are files, not there any more: the message tells the
+// user why.
 service StratimOutputs {
   // Limits tells what may be kept, before any file is read.
   rpc Limits  (OutputLimitsRequest)  returns (OutputLimitsResponse) {}
@@ -47,6 +54,19 @@ service StratimOutputs {
   // Publish tells what became of the outputs of a step, all of them or none.
   // Told again the same, it is well.
   rpc Publish (OutputPublishRequest) returns (OutputPublishResponse) {}
+
+  // Inputs tells where the inputs of a step are from. It waits for a while
+  // for outputs whose agent did not send them all yet.
+  rpc Inputs     (InputsRequest)     returns (InputsResponse) {}
+  // InputFiles gives files of an input, a page at a time. Asked again for the
+  // same page it gives new links.
+  rpc InputFiles (InputFilesRequest) returns (InputFilesResponse) {}
+  // InputGet reads a file of an input that has no link through the server.
+  // An agent has max_gets at a time, and waits as for a Put.
+  rpc InputGet   (InputGetRequest)   returns (stream InputGetResponse) {}
+  // InputsDone tells what became of the inputs of a step. Told again, it is
+  // well.
+  rpc InputsDone (InputsDoneRequest) returns (InputsDoneResponse) {}
 }
 
 // OutputStep is the step a call is about, of a workflow the agent has or had.
@@ -150,3 +170,84 @@ message OutputPublishResponse {
   // told, they are to be asked for again.
   repeated bytes missing = 1;
 }
+
+message InputsRequest {
+  OutputStep step = 1;
+}
+
+message StepInput {
+  // input is its position among those of the step.
+  int32  input  = 1;
+  // name is for people, as build/packages.
+  string name   = 2;
+  // state is pending, for one to deliver, delivered if that was told already,
+  // local or failed.
+  string state  = 3;
+  // reason tells why it failed.
+  string reason = 4;
+  // dir is the directory its files are put in, relative to the base of the
+  // workspace; empty for that itself.
+  string dir    = 5;
+  int32  files  = 6;
+  int64  size   = 7;
+  // digest is the SHA-256 of the files, in hex.
+  string digest = 8;
+  // pipeline is the number of the one that made it.
+  int64  pipeline = 9;
+}
+
+message InputsResponse {
+  repeated StepInput inputs = 1;
+  // waits_for tells what is not there yet: then there are no inputs, and it is
+  // to be asked again.
+  string waits_for = 2;
+  int32  max_gets  = 3;
+}
+
+message InputFilesRequest {
+  OutputStep step  = 1;
+  int32      input = 2;
+  // after is next of the page before, 0 for the first.
+  int64      after = 3;
+}
+
+message InputFile {
+  OutputFile file = 1;
+  // link reads it, for a few minutes; empty if InputGet is to. It is a secret:
+  // not for a log.
+  string     link = 2;
+}
+
+message InputFilesResponse {
+  repeated InputFile files = 1;
+  // next is 0 on the last page.
+  int64 next = 2;
+}
+
+message InputGetRequest {
+  OutputStep step  = 1;
+  int32      input = 2;
+  string     path  = 3;
+  // offset is from where on it is read.
+  int64      offset = 4;
+}
+
+message InputGetResponse {
+  bytes data = 1;
+}
+
+message InputResult {
+  int32  input   = 1;
+  // state is delivered or failed.
+  string state   = 2;
+  // reason tells why it failed.
+  string reason  = 3;
+  int64  took_ms = 4;
+}
+
+message InputsDoneRequest {
+  OutputStep           step   = 1;
+  repeated InputResult inputs = 2;
+}
+
+message InputsDoneResponse {}

@@ -1770,6 +1770,51 @@
         }
       }
     },
+    "/v2/steps/{step_id}/inputs": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/InputsPage"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/steps/{step_id}/log": {
       "get": {
         "produces": [
@@ -3627,6 +3672,40 @@
         }
       }
     },
+    "InputFrom": {
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "pipeline_number": {
+          "type": "integer"
+        },
+        "step": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "InputsPage": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepInput"
+          }
+        }
+      }
+    },
     "LogLine": {
       "type": "object",
       "properties": {
@@ -4382,6 +4461,12 @@
         },
         "id": {
           "type": "integer"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepInput"
+          }
         },
         "number": {
           "type": "integer"
@@ -5686,6 +5771,44 @@
         }
       }
     },
+    "StepInput": {
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "file_count": {
+          "type": "integer"
+        },
+        "from": {
+          "$ref": "#/definitions/InputFrom"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "took_ms": {
+          "type": "integer"
+        }
+      }
+    },
     "StepTestsSummary": {
       "type": "object",
       "properties": {
@@ -6044,6 +6167,17 @@
         }
       }
     },
+    "Waiting": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "Whoami": {
       "type": "object",
       "properties": {
@@ -6162,6 +6296,13 @@
         },
         "variant": {
           "type": "string"
+        },
+        "waiting": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Waiting"
+            }
+          ]
         }
       }
     },

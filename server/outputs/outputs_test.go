@@ -594,7 +594,7 @@ func putting(t *testing.T, blobs blob.Store, fn func(*testing.T, *Service, Step,
 	synctest.Test(t, func(t *testing.T) {
 		o := &only{OutputStore: env.store}
 		o.is(model.BlobPending, step)
-		fn(t, &Service{store: o, blobs: blobs, opts: testOptions, now: time.Now, puts: newTurns(putsAtOnce), metrics: newMetrics()}, step, o)
+		fn(t, &Service{store: o, blobs: blobs, opts: testOptions, now: time.Now, puts: newTurns(), metrics: newMetrics()}, step, o)
 	})
 }
 
@@ -680,7 +680,7 @@ func TestPutOfAnEarlierRun(t *testing.T) {
 
 func TestPutTurns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		turns := newTurns(putsAtOnce)
+		turns := newTurns()
 		var held []func()
 		take := func(agent, org int64) error {
 			done, err := turns.take(t.Context(), agent, org)

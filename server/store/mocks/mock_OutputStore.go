@@ -904,6 +904,347 @@ func (_c *MockOutputStore_FileSetsExpire_Call) RunAndReturn(run func(ctx context
 	return _c
 }
 
+// InputsKeep provides a mock function for the type MockOutputStore
+func (_mock *MockOutputStore) InputsKeep(ctx context.Context, stepID int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error) {
+	ret := _mock.Called(ctx, stepID, attempt, inputs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InputsKeep")
+	}
+
+	var r0 []*model.StepInput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int, []*model.StepInput) ([]*model.StepInput, error)); ok {
+		return returnFunc(ctx, stepID, attempt, inputs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int, []*model.StepInput) []*model.StepInput); ok {
+		r0 = returnFunc(ctx, stepID, attempt, inputs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StepInput)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int, []*model.StepInput) error); ok {
+		r1 = returnFunc(ctx, stepID, attempt, inputs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOutputStore_InputsKeep_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InputsKeep'
+type MockOutputStore_InputsKeep_Call struct {
+	*mock.Call
+}
+
+// InputsKeep is a helper method to define mock.On call
+//   - ctx context.Context
+//   - stepID int64
+//   - attempt int
+//   - inputs []*model.StepInput
+func (_e *MockOutputStore_Expecter) InputsKeep(ctx any, stepID any, attempt any, inputs any) *MockOutputStore_InputsKeep_Call {
+	return &MockOutputStore_InputsKeep_Call{Call: _e.mock.On("InputsKeep", ctx, stepID, attempt, inputs)}
+}
+
+func (_c *MockOutputStore_InputsKeep_Call) Run(run func(ctx context.Context, stepID int64, attempt int, inputs []*model.StepInput)) *MockOutputStore_InputsKeep_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		var arg3 []*model.StepInput
+		if args[3] != nil {
+			arg3 = args[3].([]*model.StepInput)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOutputStore_InputsKeep_Call) Return(stepInputs []*model.StepInput, err error) *MockOutputStore_InputsKeep_Call {
+	_c.Call.Return(stepInputs, err)
+	return _c
+}
+
+func (_c *MockOutputStore_InputsKeep_Call) RunAndReturn(run func(ctx context.Context, stepID int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error)) *MockOutputStore_InputsKeep_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InputsOfPipeline provides a mock function for the type MockOutputStore
+func (_mock *MockOutputStore) InputsOfPipeline(pipelineID int64) ([]*model.StepInput, error) {
+	ret := _mock.Called(pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InputsOfPipeline")
+	}
+
+	var r0 []*model.StepInput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.StepInput, error)); ok {
+		return returnFunc(pipelineID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.StepInput); ok {
+		r0 = returnFunc(pipelineID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StepInput)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(pipelineID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOutputStore_InputsOfPipeline_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InputsOfPipeline'
+type MockOutputStore_InputsOfPipeline_Call struct {
+	*mock.Call
+}
+
+// InputsOfPipeline is a helper method to define mock.On call
+//   - pipelineID int64
+func (_e *MockOutputStore_Expecter) InputsOfPipeline(pipelineID any) *MockOutputStore_InputsOfPipeline_Call {
+	return &MockOutputStore_InputsOfPipeline_Call{Call: _e.mock.On("InputsOfPipeline", pipelineID)}
+}
+
+func (_c *MockOutputStore_InputsOfPipeline_Call) Run(run func(pipelineID int64)) *MockOutputStore_InputsOfPipeline_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOutputStore_InputsOfPipeline_Call) Return(stepInputs []*model.StepInput, err error) *MockOutputStore_InputsOfPipeline_Call {
+	_c.Call.Return(stepInputs, err)
+	return _c
+}
+
+func (_c *MockOutputStore_InputsOfPipeline_Call) RunAndReturn(run func(pipelineID int64) ([]*model.StepInput, error)) *MockOutputStore_InputsOfPipeline_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InputsOfStep provides a mock function for the type MockOutputStore
+func (_mock *MockOutputStore) InputsOfStep(stepID int64) ([]*model.StepInput, error) {
+	ret := _mock.Called(stepID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InputsOfStep")
+	}
+
+	var r0 []*model.StepInput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.StepInput, error)); ok {
+		return returnFunc(stepID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.StepInput); ok {
+		r0 = returnFunc(stepID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StepInput)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(stepID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOutputStore_InputsOfStep_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InputsOfStep'
+type MockOutputStore_InputsOfStep_Call struct {
+	*mock.Call
+}
+
+// InputsOfStep is a helper method to define mock.On call
+//   - stepID int64
+func (_e *MockOutputStore_Expecter) InputsOfStep(stepID any) *MockOutputStore_InputsOfStep_Call {
+	return &MockOutputStore_InputsOfStep_Call{Call: _e.mock.On("InputsOfStep", stepID)}
+}
+
+func (_c *MockOutputStore_InputsOfStep_Call) Run(run func(stepID int64)) *MockOutputStore_InputsOfStep_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOutputStore_InputsOfStep_Call) Return(stepInputs []*model.StepInput, err error) *MockOutputStore_InputsOfStep_Call {
+	_c.Call.Return(stepInputs, err)
+	return _c
+}
+
+func (_c *MockOutputStore_InputsOfStep_Call) RunAndReturn(run func(stepID int64) ([]*model.StepInput, error)) *MockOutputStore_InputsOfStep_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// InputsSettle provides a mock function for the type MockOutputStore
+func (_mock *MockOutputStore) InputsSettle(ctx context.Context, stepID int64, attempt int, results []*model.InputResult, now int64) error {
+	ret := _mock.Called(ctx, stepID, attempt, results, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for InputsSettle")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int, []*model.InputResult, int64) error); ok {
+		r0 = returnFunc(ctx, stepID, attempt, results, now)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockOutputStore_InputsSettle_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'InputsSettle'
+type MockOutputStore_InputsSettle_Call struct {
+	*mock.Call
+}
+
+// InputsSettle is a helper method to define mock.On call
+//   - ctx context.Context
+//   - stepID int64
+//   - attempt int
+//   - results []*model.InputResult
+//   - now int64
+func (_e *MockOutputStore_Expecter) InputsSettle(ctx any, stepID any, attempt any, results any, now any) *MockOutputStore_InputsSettle_Call {
+	return &MockOutputStore_InputsSettle_Call{Call: _e.mock.On("InputsSettle", ctx, stepID, attempt, results, now)}
+}
+
+func (_c *MockOutputStore_InputsSettle_Call) Run(run func(ctx context.Context, stepID int64, attempt int, results []*model.InputResult, now int64)) *MockOutputStore_InputsSettle_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		var arg3 []*model.InputResult
+		if args[3] != nil {
+			arg3 = args[3].([]*model.InputResult)
+		}
+		var arg4 int64
+		if args[4] != nil {
+			arg4 = args[4].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOutputStore_InputsSettle_Call) Return(err error) *MockOutputStore_InputsSettle_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockOutputStore_InputsSettle_Call) RunAndReturn(run func(ctx context.Context, stepID int64, attempt int, results []*model.InputResult, now int64) error) *MockOutputStore_InputsSettle_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// OutputGet provides a mock function for the type MockOutputStore
+func (_mock *MockOutputStore) OutputGet(id int64) (*model.StepOutput, error) {
+	ret := _mock.Called(id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OutputGet")
+	}
+
+	var r0 *model.StepOutput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*model.StepOutput, error)); ok {
+		return returnFunc(id)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *model.StepOutput); ok {
+		r0 = returnFunc(id)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.StepOutput)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(id)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOutputStore_OutputGet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OutputGet'
+type MockOutputStore_OutputGet_Call struct {
+	*mock.Call
+}
+
+// OutputGet is a helper method to define mock.On call
+//   - id int64
+func (_e *MockOutputStore_Expecter) OutputGet(id any) *MockOutputStore_OutputGet_Call {
+	return &MockOutputStore_OutputGet_Call{Call: _e.mock.On("OutputGet", id)}
+}
+
+func (_c *MockOutputStore_OutputGet_Call) Run(run func(id int64)) *MockOutputStore_OutputGet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOutputStore_OutputGet_Call) Return(stepOutput *model.StepOutput, err error) *MockOutputStore_OutputGet_Call {
+	_c.Call.Return(stepOutput, err)
+	return _c
+}
+
+func (_c *MockOutputStore_OutputGet_Call) RunAndReturn(run func(id int64) (*model.StepOutput, error)) *MockOutputStore_OutputGet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OutputsDeclare provides a mock function for the type MockOutputStore
 func (_mock *MockOutputStore) OutputsDeclare(outputs []*model.StepOutput) error {
 	ret := _mock.Called(outputs)

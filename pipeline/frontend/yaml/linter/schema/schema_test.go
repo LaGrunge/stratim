@@ -117,6 +117,20 @@ func TestSchema(t *testing.T) {
 			fail:     true,
 		},
 		{
+			name:     "Inputs",
+			testFile: ".woodpecker/test-inputs.yaml",
+		},
+		{
+			name:     "Inputs invalid short",
+			testFile: ".woodpecker/test-inputs-invalid-short.yaml",
+			fail:     true,
+		},
+		{
+			name:     "Inputs invalid setting",
+			testFile: ".woodpecker/test-inputs-invalid-setting.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Labels",
 			testFile: ".woodpecker/test-labels.yaml",
 		},

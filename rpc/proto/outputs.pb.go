@@ -884,6 +884,668 @@ func (x *OutputPublishResponse) GetMissing() [][]byte {
 	return nil
 }
 
+type InputsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Step          *OutputStep            `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputsRequest) Reset() {
+	*x = InputsRequest{}
+	mi := &file_outputs_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputsRequest) ProtoMessage() {}
+
+func (x *InputsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputsRequest.ProtoReflect.Descriptor instead.
+func (*InputsRequest) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *InputsRequest) GetStep() *OutputStep {
+	if x != nil {
+		return x.Step
+	}
+	return nil
+}
+
+type StepInput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// input is its position among those of the step.
+	Input int32 `protobuf:"varint,1,opt,name=input,proto3" json:"input,omitempty"`
+	// name is for people, as build/packages.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// state is pending, for one to deliver, delivered if that was told already,
+	// local or failed.
+	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
+	// reason tells why it failed.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// dir is the directory its files are put in, relative to the base of the
+	// workspace; empty for that itself.
+	Dir   string `protobuf:"bytes,5,opt,name=dir,proto3" json:"dir,omitempty"`
+	Files int32  `protobuf:"varint,6,opt,name=files,proto3" json:"files,omitempty"`
+	Size  int64  `protobuf:"varint,7,opt,name=size,proto3" json:"size,omitempty"`
+	// digest is the SHA-256 of the files, in hex.
+	Digest string `protobuf:"bytes,8,opt,name=digest,proto3" json:"digest,omitempty"`
+	// pipeline is the number of the one that made it.
+	Pipeline      int64 `protobuf:"varint,9,opt,name=pipeline,proto3" json:"pipeline,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepInput) Reset() {
+	*x = StepInput{}
+	mi := &file_outputs_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepInput) ProtoMessage() {}
+
+func (x *StepInput) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepInput.ProtoReflect.Descriptor instead.
+func (*StepInput) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StepInput) GetInput() int32 {
+	if x != nil {
+		return x.Input
+	}
+	return 0
+}
+
+func (x *StepInput) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *StepInput) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *StepInput) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *StepInput) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *StepInput) GetFiles() int32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+func (x *StepInput) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *StepInput) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *StepInput) GetPipeline() int64 {
+	if x != nil {
+		return x.Pipeline
+	}
+	return 0
+}
+
+type InputsResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Inputs []*StepInput           `protobuf:"bytes,1,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	// waits_for tells what is not there yet: then there are no inputs, and it is
+	// to be asked again.
+	WaitsFor      string `protobuf:"bytes,2,opt,name=waits_for,json=waitsFor,proto3" json:"waits_for,omitempty"`
+	MaxGets       int32  `protobuf:"varint,3,opt,name=max_gets,json=maxGets,proto3" json:"max_gets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputsResponse) Reset() {
+	*x = InputsResponse{}
+	mi := &file_outputs_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputsResponse) ProtoMessage() {}
+
+func (x *InputsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputsResponse.ProtoReflect.Descriptor instead.
+func (*InputsResponse) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *InputsResponse) GetInputs() []*StepInput {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+func (x *InputsResponse) GetWaitsFor() string {
+	if x != nil {
+		return x.WaitsFor
+	}
+	return ""
+}
+
+func (x *InputsResponse) GetMaxGets() int32 {
+	if x != nil {
+		return x.MaxGets
+	}
+	return 0
+}
+
+type InputFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Step  *OutputStep            `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	Input int32                  `protobuf:"varint,2,opt,name=input,proto3" json:"input,omitempty"`
+	// after is next of the page before, 0 for the first.
+	After         int64 `protobuf:"varint,3,opt,name=after,proto3" json:"after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputFilesRequest) Reset() {
+	*x = InputFilesRequest{}
+	mi := &file_outputs_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputFilesRequest) ProtoMessage() {}
+
+func (x *InputFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputFilesRequest.ProtoReflect.Descriptor instead.
+func (*InputFilesRequest) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *InputFilesRequest) GetStep() *OutputStep {
+	if x != nil {
+		return x.Step
+	}
+	return nil
+}
+
+func (x *InputFilesRequest) GetInput() int32 {
+	if x != nil {
+		return x.Input
+	}
+	return 0
+}
+
+func (x *InputFilesRequest) GetAfter() int64 {
+	if x != nil {
+		return x.After
+	}
+	return 0
+}
+
+type InputFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	File  *OutputFile            `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
+	// link reads it, for a few minutes; empty if InputGet is to. It is a secret:
+	// not for a log.
+	Link          string `protobuf:"bytes,2,opt,name=link,proto3" json:"link,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputFile) Reset() {
+	*x = InputFile{}
+	mi := &file_outputs_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputFile) ProtoMessage() {}
+
+func (x *InputFile) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputFile.ProtoReflect.Descriptor instead.
+func (*InputFile) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *InputFile) GetFile() *OutputFile {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *InputFile) GetLink() string {
+	if x != nil {
+		return x.Link
+	}
+	return ""
+}
+
+type InputFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Files []*InputFile           `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	// next is 0 on the last page.
+	Next          int64 `protobuf:"varint,2,opt,name=next,proto3" json:"next,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputFilesResponse) Reset() {
+	*x = InputFilesResponse{}
+	mi := &file_outputs_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputFilesResponse) ProtoMessage() {}
+
+func (x *InputFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputFilesResponse.ProtoReflect.Descriptor instead.
+func (*InputFilesResponse) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *InputFilesResponse) GetFiles() []*InputFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *InputFilesResponse) GetNext() int64 {
+	if x != nil {
+		return x.Next
+	}
+	return 0
+}
+
+type InputGetRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Step  *OutputStep            `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	Input int32                  `protobuf:"varint,2,opt,name=input,proto3" json:"input,omitempty"`
+	Path  string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// offset is from where on it is read.
+	Offset        int64 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputGetRequest) Reset() {
+	*x = InputGetRequest{}
+	mi := &file_outputs_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputGetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputGetRequest) ProtoMessage() {}
+
+func (x *InputGetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputGetRequest.ProtoReflect.Descriptor instead.
+func (*InputGetRequest) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *InputGetRequest) GetStep() *OutputStep {
+	if x != nil {
+		return x.Step
+	}
+	return nil
+}
+
+func (x *InputGetRequest) GetInput() int32 {
+	if x != nil {
+		return x.Input
+	}
+	return 0
+}
+
+func (x *InputGetRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *InputGetRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type InputGetResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputGetResponse) Reset() {
+	*x = InputGetResponse{}
+	mi := &file_outputs_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputGetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputGetResponse) ProtoMessage() {}
+
+func (x *InputGetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputGetResponse.ProtoReflect.Descriptor instead.
+func (*InputGetResponse) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *InputGetResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type InputResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Input int32                  `protobuf:"varint,1,opt,name=input,proto3" json:"input,omitempty"`
+	// state is delivered or failed.
+	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	// reason tells why it failed.
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	TookMs        int64  `protobuf:"varint,4,opt,name=took_ms,json=tookMs,proto3" json:"took_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputResult) Reset() {
+	*x = InputResult{}
+	mi := &file_outputs_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputResult) ProtoMessage() {}
+
+func (x *InputResult) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputResult.ProtoReflect.Descriptor instead.
+func (*InputResult) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *InputResult) GetInput() int32 {
+	if x != nil {
+		return x.Input
+	}
+	return 0
+}
+
+func (x *InputResult) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *InputResult) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *InputResult) GetTookMs() int64 {
+	if x != nil {
+		return x.TookMs
+	}
+	return 0
+}
+
+type InputsDoneRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Step          *OutputStep            `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
+	Inputs        []*InputResult         `protobuf:"bytes,2,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputsDoneRequest) Reset() {
+	*x = InputsDoneRequest{}
+	mi := &file_outputs_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputsDoneRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputsDoneRequest) ProtoMessage() {}
+
+func (x *InputsDoneRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputsDoneRequest.ProtoReflect.Descriptor instead.
+func (*InputsDoneRequest) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *InputsDoneRequest) GetStep() *OutputStep {
+	if x != nil {
+		return x.Step
+	}
+	return nil
+}
+
+func (x *InputsDoneRequest) GetInputs() []*InputResult {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+type InputsDoneResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InputsDoneResponse) Reset() {
+	*x = InputsDoneResponse{}
+	mi := &file_outputs_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InputsDoneResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InputsDoneResponse) ProtoMessage() {}
+
+func (x *InputsDoneResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_outputs_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InputsDoneResponse.ProtoReflect.Descriptor instead.
+func (*InputsDoneResponse) Descriptor() ([]byte, []int) {
+	return file_outputs_proto_rawDescGZIP(), []int{24}
+}
+
 type OutputPutRequest_Start struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Step          *OutputStep            `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
@@ -894,7 +1556,7 @@ type OutputPutRequest_Start struct {
 
 func (x *OutputPutRequest_Start) Reset() {
 	*x = OutputPutRequest_Start{}
-	mi := &file_outputs_proto_msgTypes[15]
+	mi := &file_outputs_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -906,7 +1568,7 @@ func (x *OutputPutRequest_Start) String() string {
 func (*OutputPutRequest_Start) ProtoMessage() {}
 
 func (x *OutputPutRequest_Start) ProtoReflect() protoreflect.Message {
-	mi := &file_outputs_proto_msgTypes[15]
+	mi := &file_outputs_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1002,12 +1664,60 @@ const file_outputs_proto_rawDesc = "" +
 	"\x04step\x18\x01 \x01(\v2\x11.proto.OutputStepR\x04step\x12-\n" +
 	"\aoutputs\x18\x02 \x03(\v2\x13.proto.OutputResultR\aoutputs\"1\n" +
 	"\x15OutputPublishResponse\x12\x18\n" +
-	"\amissing\x18\x01 \x03(\fR\amissing2\xa0\x02\n" +
+	"\amissing\x18\x01 \x03(\fR\amissing\"6\n" +
+	"\rInputsRequest\x12%\n" +
+	"\x04step\x18\x01 \x01(\v2\x11.proto.OutputStepR\x04step\"\xd3\x01\n" +
+	"\tStepInput\x12\x14\n" +
+	"\x05input\x18\x01 \x01(\x05R\x05input\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05state\x18\x03 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x10\n" +
+	"\x03dir\x18\x05 \x01(\tR\x03dir\x12\x14\n" +
+	"\x05files\x18\x06 \x01(\x05R\x05files\x12\x12\n" +
+	"\x04size\x18\a \x01(\x03R\x04size\x12\x16\n" +
+	"\x06digest\x18\b \x01(\tR\x06digest\x12\x1a\n" +
+	"\bpipeline\x18\t \x01(\x03R\bpipeline\"r\n" +
+	"\x0eInputsResponse\x12(\n" +
+	"\x06inputs\x18\x01 \x03(\v2\x10.proto.StepInputR\x06inputs\x12\x1b\n" +
+	"\twaits_for\x18\x02 \x01(\tR\bwaitsFor\x12\x19\n" +
+	"\bmax_gets\x18\x03 \x01(\x05R\amaxGets\"f\n" +
+	"\x11InputFilesRequest\x12%\n" +
+	"\x04step\x18\x01 \x01(\v2\x11.proto.OutputStepR\x04step\x12\x14\n" +
+	"\x05input\x18\x02 \x01(\x05R\x05input\x12\x14\n" +
+	"\x05after\x18\x03 \x01(\x03R\x05after\"F\n" +
+	"\tInputFile\x12%\n" +
+	"\x04file\x18\x01 \x01(\v2\x11.proto.OutputFileR\x04file\x12\x12\n" +
+	"\x04link\x18\x02 \x01(\tR\x04link\"P\n" +
+	"\x12InputFilesResponse\x12&\n" +
+	"\x05files\x18\x01 \x03(\v2\x10.proto.InputFileR\x05files\x12\x12\n" +
+	"\x04next\x18\x02 \x01(\x03R\x04next\"z\n" +
+	"\x0fInputGetRequest\x12%\n" +
+	"\x04step\x18\x01 \x01(\v2\x11.proto.OutputStepR\x04step\x12\x14\n" +
+	"\x05input\x18\x02 \x01(\x05R\x05input\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x03R\x06offset\"&\n" +
+	"\x10InputGetResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"j\n" +
+	"\vInputResult\x12\x14\n" +
+	"\x05input\x18\x01 \x01(\x05R\x05input\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x17\n" +
+	"\atook_ms\x18\x04 \x01(\x03R\x06tookMs\"f\n" +
+	"\x11InputsDoneRequest\x12%\n" +
+	"\x04step\x18\x01 \x01(\v2\x11.proto.OutputStepR\x04step\x12*\n" +
+	"\x06inputs\x18\x02 \x03(\v2\x12.proto.InputResultR\x06inputs\"\x14\n" +
+	"\x12InputsDoneResponse2\xa4\x04\n" +
 	"\x0eStratimOutputs\x12C\n" +
 	"\x06Limits\x12\x1a.proto.OutputLimitsRequest\x1a\x1b.proto.OutputLimitsResponse\"\x00\x12C\n" +
 	"\x06Upload\x12\x1a.proto.OutputUploadRequest\x1a\x1b.proto.OutputUploadResponse\"\x00\x12<\n" +
 	"\x03Put\x12\x17.proto.OutputPutRequest\x1a\x18.proto.OutputPutResponse\"\x00(\x01\x12F\n" +
-	"\aPublish\x12\x1b.proto.OutputPublishRequest\x1a\x1c.proto.OutputPublishResponse\"\x00B.Z,go.woodpecker-ci.org/woodpecker/v3/rpc/protob\x06proto3"
+	"\aPublish\x12\x1b.proto.OutputPublishRequest\x1a\x1c.proto.OutputPublishResponse\"\x00\x127\n" +
+	"\x06Inputs\x12\x14.proto.InputsRequest\x1a\x15.proto.InputsResponse\"\x00\x12C\n" +
+	"\n" +
+	"InputFiles\x12\x18.proto.InputFilesRequest\x1a\x19.proto.InputFilesResponse\"\x00\x12?\n" +
+	"\bInputGet\x12\x16.proto.InputGetRequest\x1a\x17.proto.InputGetResponse\"\x000\x01\x12C\n" +
+	"\n" +
+	"InputsDone\x12\x18.proto.InputsDoneRequest\x1a\x19.proto.InputsDoneResponse\"\x00B.Z,go.woodpecker-ci.org/woodpecker/v3/rpc/protob\x06proto3"
 
 var (
 	file_outputs_proto_rawDescOnce sync.Once
@@ -1021,7 +1731,7 @@ func file_outputs_proto_rawDescGZIP() []byte {
 	return file_outputs_proto_rawDescData
 }
 
-var file_outputs_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_outputs_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
 var file_outputs_proto_goTypes = []any{
 	(*OutputStep)(nil),             // 0: proto.OutputStep
 	(*OutputLimitsRequest)(nil),    // 1: proto.OutputLimitsRequest
@@ -1037,33 +1747,60 @@ var file_outputs_proto_goTypes = []any{
 	(*OutputResult)(nil),           // 11: proto.OutputResult
 	(*OutputPublishRequest)(nil),   // 12: proto.OutputPublishRequest
 	(*OutputPublishResponse)(nil),  // 13: proto.OutputPublishResponse
-	nil,                            // 14: proto.OutputLink.HeaderEntry
-	(*OutputPutRequest_Start)(nil), // 15: proto.OutputPutRequest.Start
+	(*InputsRequest)(nil),          // 14: proto.InputsRequest
+	(*StepInput)(nil),              // 15: proto.StepInput
+	(*InputsResponse)(nil),         // 16: proto.InputsResponse
+	(*InputFilesRequest)(nil),      // 17: proto.InputFilesRequest
+	(*InputFile)(nil),              // 18: proto.InputFile
+	(*InputFilesResponse)(nil),     // 19: proto.InputFilesResponse
+	(*InputGetRequest)(nil),        // 20: proto.InputGetRequest
+	(*InputGetResponse)(nil),       // 21: proto.InputGetResponse
+	(*InputResult)(nil),            // 22: proto.InputResult
+	(*InputsDoneRequest)(nil),      // 23: proto.InputsDoneRequest
+	(*InputsDoneResponse)(nil),     // 24: proto.InputsDoneResponse
+	nil,                            // 25: proto.OutputLink.HeaderEntry
+	(*OutputPutRequest_Start)(nil), // 26: proto.OutputPutRequest.Start
 }
 var file_outputs_proto_depIdxs = []int32{
 	0,  // 0: proto.OutputUploadRequest.step:type_name -> proto.OutputStep
 	3,  // 1: proto.OutputUploadRequest.contents:type_name -> proto.OutputContent
 	6,  // 2: proto.OutputUpload.link:type_name -> proto.OutputLink
-	14, // 3: proto.OutputLink.header:type_name -> proto.OutputLink.HeaderEntry
+	25, // 3: proto.OutputLink.header:type_name -> proto.OutputLink.HeaderEntry
 	5,  // 4: proto.OutputUploadResponse.uploads:type_name -> proto.OutputUpload
-	15, // 5: proto.OutputPutRequest.start:type_name -> proto.OutputPutRequest.Start
+	26, // 5: proto.OutputPutRequest.start:type_name -> proto.OutputPutRequest.Start
 	10, // 6: proto.OutputResult.files:type_name -> proto.OutputFile
 	0,  // 7: proto.OutputPublishRequest.step:type_name -> proto.OutputStep
 	11, // 8: proto.OutputPublishRequest.outputs:type_name -> proto.OutputResult
-	0,  // 9: proto.OutputPutRequest.Start.step:type_name -> proto.OutputStep
-	1,  // 10: proto.StratimOutputs.Limits:input_type -> proto.OutputLimitsRequest
-	4,  // 11: proto.StratimOutputs.Upload:input_type -> proto.OutputUploadRequest
-	8,  // 12: proto.StratimOutputs.Put:input_type -> proto.OutputPutRequest
-	12, // 13: proto.StratimOutputs.Publish:input_type -> proto.OutputPublishRequest
-	2,  // 14: proto.StratimOutputs.Limits:output_type -> proto.OutputLimitsResponse
-	7,  // 15: proto.StratimOutputs.Upload:output_type -> proto.OutputUploadResponse
-	9,  // 16: proto.StratimOutputs.Put:output_type -> proto.OutputPutResponse
-	13, // 17: proto.StratimOutputs.Publish:output_type -> proto.OutputPublishResponse
-	14, // [14:18] is the sub-list for method output_type
-	10, // [10:14] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	0,  // 9: proto.InputsRequest.step:type_name -> proto.OutputStep
+	15, // 10: proto.InputsResponse.inputs:type_name -> proto.StepInput
+	0,  // 11: proto.InputFilesRequest.step:type_name -> proto.OutputStep
+	10, // 12: proto.InputFile.file:type_name -> proto.OutputFile
+	18, // 13: proto.InputFilesResponse.files:type_name -> proto.InputFile
+	0,  // 14: proto.InputGetRequest.step:type_name -> proto.OutputStep
+	0,  // 15: proto.InputsDoneRequest.step:type_name -> proto.OutputStep
+	22, // 16: proto.InputsDoneRequest.inputs:type_name -> proto.InputResult
+	0,  // 17: proto.OutputPutRequest.Start.step:type_name -> proto.OutputStep
+	1,  // 18: proto.StratimOutputs.Limits:input_type -> proto.OutputLimitsRequest
+	4,  // 19: proto.StratimOutputs.Upload:input_type -> proto.OutputUploadRequest
+	8,  // 20: proto.StratimOutputs.Put:input_type -> proto.OutputPutRequest
+	12, // 21: proto.StratimOutputs.Publish:input_type -> proto.OutputPublishRequest
+	14, // 22: proto.StratimOutputs.Inputs:input_type -> proto.InputsRequest
+	17, // 23: proto.StratimOutputs.InputFiles:input_type -> proto.InputFilesRequest
+	20, // 24: proto.StratimOutputs.InputGet:input_type -> proto.InputGetRequest
+	23, // 25: proto.StratimOutputs.InputsDone:input_type -> proto.InputsDoneRequest
+	2,  // 26: proto.StratimOutputs.Limits:output_type -> proto.OutputLimitsResponse
+	7,  // 27: proto.StratimOutputs.Upload:output_type -> proto.OutputUploadResponse
+	9,  // 28: proto.StratimOutputs.Put:output_type -> proto.OutputPutResponse
+	13, // 29: proto.StratimOutputs.Publish:output_type -> proto.OutputPublishResponse
+	16, // 30: proto.StratimOutputs.Inputs:output_type -> proto.InputsResponse
+	19, // 31: proto.StratimOutputs.InputFiles:output_type -> proto.InputFilesResponse
+	21, // 32: proto.StratimOutputs.InputGet:output_type -> proto.InputGetResponse
+	24, // 33: proto.StratimOutputs.InputsDone:output_type -> proto.InputsDoneResponse
+	26, // [26:34] is the sub-list for method output_type
+	18, // [18:26] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_outputs_proto_init() }
@@ -1081,7 +1818,7 @@ func file_outputs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_outputs_proto_rawDesc), len(file_outputs_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   27,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

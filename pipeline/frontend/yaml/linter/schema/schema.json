@@ -556,6 +556,9 @@
         "outputs": {
           "$ref": "#/definitions/step_outputs"
         },
+        "inputs": {
+          "$ref": "#/definitions/step_inputs"
+        },
         "failure": {
           "description": "How to handle the failure of this step. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#failure",
           "type": "string",
@@ -632,6 +635,9 @@
         "outputs": {
           "$ref": "#/definitions/step_outputs"
         },
+        "inputs": {
+          "$ref": "#/definitions/step_inputs"
+        },
         "failure": {
           "description": "How to handle the failure of this step. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#failure",
           "type": "string",
@@ -674,6 +680,48 @@
                 "description": "For how long the files are kept, in days or hours: 14d or 12h, from 1h to 365d; the server's default if left out.",
                 "type": "string",
                 "pattern": "^0*(([1-9]|[1-9][0-9]|[12][0-9]{2}|3[0-5][0-9]|36[0-5])d|([1-9][0-9]{0,2}|[1-7][0-9]{3}|8[0-6][0-9]{2}|87[0-5][0-9]|8760)h)$"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "step_inputs": {
+      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^[^/:@]+/[a-z0-9][a-z0-9._-]*$"
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["step", "output"],
+            "properties": {
+              "step": {
+                "description": "The step that has the output.",
+                "type": "string",
+                "minLength": 1
+              },
+              "output": {
+                "description": "The name of the output.",
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                "maxLength": 64
+              },
+              "workflow": {
+                "description": "The workflow of the step, if it is another one. It need not be in depends_on: this workflow does not start its step without the files.",
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "description": "The directory the files are put in, each at its own path in it, relative to the working directory of the workflow. Without it they are put where they were.",
+                "type": "string",
+                "minLength": 1
               }
             }
           }
