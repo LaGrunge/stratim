@@ -72,6 +72,16 @@ func restartPlanText(plan *view.RestartPlan) string {
 		o.linef("warnings (%s):", DataNote)
 	}
 	o.blocks(warnings, maxPlanWarningBytes, "warnings, "+see)
+	if p := plan.PassedIn; p != nil {
+		o.linef("passed already: pipeline %d #%d", p.ID, p.Number)
+	}
+	if p := plan.FurtherIn; p != nil {
+		line := fmt.Sprintf("got further: pipeline %d #%d", p.ID, p.Number)
+		if plan.Key != "" { // not to a reader
+			line += fmt.Sprintf("; to go on from it: ci_restart pipeline=%d", p.ID)
+		}
+		o.linef("%s", line)
+	}
 	if plan.ConfigWarnings > 0 {
 		o.linef("config warnings: %d, listed on the pipeline's page", plan.ConfigWarnings)
 	}

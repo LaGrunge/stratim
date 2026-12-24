@@ -71,6 +71,8 @@ async function open(page: Page, s: (typeof SCREENS)[number], inApp: boolean) {
   if (s.tab) await page.getByRole('tab', { name: s.tab }).click();
   await page.mouse.move(0, 0);
   await page.locator(s.ready).first().waitFor();
+  // the plan of a restart comes after the page is painted
+  if (await page.locator('.rp-at').count()) await page.getByTestId('plan-line').waitFor();
   // nothing moves, nothing is under the mouse or in focus, all is read
   await page.evaluate(async () => {
     await document.fonts.ready;

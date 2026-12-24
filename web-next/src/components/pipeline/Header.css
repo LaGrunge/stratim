@@ -66,6 +66,30 @@
     color: var(--ink3);
   }
 
+  /* the restart: a button, and an arrow to choose */
+  .ppl .split {
+    display: flex;
+    flex: none;
+  }
+  .ppl .split > .btn:first-child {
+    border-radius: 8px 0 0 8px;
+  }
+  .ppl .split > .btn.icon {
+    width: 30px;
+    margin-left: -1px;
+    border-radius: 0 8px 8px 0;
+  }
+  .ppl .split > .btn:focus-visible {
+    z-index: 1;
+  }
+  .ppl .rp-at {
+    position: relative;
+    margin-top: 6px;
+  }
+  .ppl .rp-line {
+    min-height: 32px;
+  }
+
   /* cancel, asked in place: the button turns into the question */
   .ppl .confirm {
     display: flex;
@@ -124,6 +148,10 @@
   }
 
   /* why an action was refused: one line under the header */
+  .ppl .rp-no {
+    color: var(--ink);
+    margin-top: 6px;
+  }
   .ppl .act-note {
     display: flex;
     align-items: center;
@@ -135,6 +163,10 @@
     border: 1px solid var(--fail-l);
     background: var(--fail-t);
     color: var(--ink);
+  }
+  .ppl .act-note.warn {
+    border-color: var(--gold-l);
+    background: var(--gold-t);
   }
   .ppl .act-note > span {
     flex: 1;

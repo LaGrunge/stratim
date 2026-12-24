@@ -145,7 +145,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
         {failed && (
           <button className="btn pri" onClick={() => void restart()} disabled={busy} data-testid="pull-restart">
             <Icon name="restart" />
-            {busy ? 'Restarting…' : 'Restart failed'}
+            {busy ? 'Restarting…' : 'Restart from failed'}
             <kbd>r</kbd>
           </button>
         )}

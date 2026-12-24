@@ -132,6 +132,8 @@ export const GTEST_CAUSE_TITLE = 'gtest: JoinPushdown.OuterNullable failed at jo
 export interface LogSpec {
   lines: number;
   causeLine?: number;
+  /** the test at the cause lost its server */
+  lost?: boolean;
   cause?: Cause;
   /** further causes explain finds: the minimap's ticks */
   others?: number[];
@@ -409,6 +411,12 @@ const MTR_AROUND: [number, string][] = [
   [7, 'mysqltest: Result content mismatch'],
 ];
 const AROUND = new Map(MTR_AROUND);
+/** Of a test that a lost server ended. */
+const LOST = new Map<number, string>([
+  [-1, 'columnstore/basic.mcol-4801                      w3 [ fail ]'],
+  [0, 'mysqltest: At line 41: query failed: 2013: Lost connection to server during query'],
+  [1, 'The server of worker[3] ended by signal 11'],
+]);
 
 const GTEST_AROUND: [number, string][] = [
   [-3, '[ RUN      ] JoinPushdown.OuterNullable'],
@@ -443,7 +451,7 @@ const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.
 export function lineOf(spec: LogSpec, n: number): LogLine {
   const t_s = Math.floor(((n - 1) / spec.lines) * spec.seconds);
   if (spec.causeLine !== undefined && spec.kind !== 'gotest') {
-    const around = (spec.kind === 'gtest' ? GTEST : AROUND).get(n - spec.causeLine);
+    const around = (spec.kind === 'gtest' ? GTEST : spec.lost ? LOST : AROUND).get(n - spec.causeLine);
     if (around !== undefined) return { n, t_s, text: around };
   }
   if (spec.others?.includes(n))

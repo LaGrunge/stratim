@@ -310,6 +310,12 @@ func restartPlanView(plan *pipeline.RestartPlan) (*view.RestartPlan, [][]view.St
 		PipelineID: plan.Asked.ID, FromID: plan.From.ID, FromNumber: plan.From.Number, Key: plan.Key, Run: plan.Run, FromStart: plan.FromStart,
 		Workflows: make([]view.RestartPlanWorkflow, 0, len(plan.Workflows)), Warnings: plan.Warnings, ConfigWarnings: plan.ConfigWarnings,
 	}
+	if p := plan.PassedIn; p != nil {
+		v.PassedIn = &view.RestartPlanPipeline{ID: p.ID, Number: p.Number}
+	}
+	if p := plan.FurtherIn; p != nil {
+		v.FurtherIn = &view.RestartPlanPipeline{ID: p.ID, Number: p.Number}
+	}
 	timings := make([][]view.StepTiming, 0, len(plan.Workflows))
 	for _, w := range plan.Workflows {
 		told, timing := plannedWorkflowView(w)

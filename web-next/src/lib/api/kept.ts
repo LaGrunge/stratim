@@ -82,7 +82,8 @@ export class NotKnown extends Error {}
 export async function sendOnce<T>(
   qc: QueryClient,
   slot: string,
-  send: (csrf: string | undefined, key: string) => Promise<T>,
+  /** note: that of the first press, which a press again sends as it was */
+  send: (csrf: string | undefined, key: string, note?: Kept['note']) => Promise<T>,
   { note, unknown = isUnknown }: { note?: Record<string, string>; unknown?: typeof isUnknown } = {},
 ): Promise<T> {
   await csrfOf(qc); // reads whoami, as the request itself would
@@ -100,7 +101,7 @@ export async function sendOnce<T>(
   all.set(slot, now);
   changed(); // before it is sent: the page may be left meanwhile
   try {
-    const got = await withCsrf(qc, (csrf) => send(csrf, now.key));
+    const got = await withCsrf(qc, (csrf) => send(csrf, now.key, now.note));
     done();
     return got;
   } catch (e) {

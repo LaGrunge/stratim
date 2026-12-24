@@ -14,7 +14,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { restartPipeline as Restart } from './restart';
+import type { restartAs as As, restartPipeline as Restart } from './restart';
 
 type Answer = 'none' | 'made' | { status: number; code?: string };
 
@@ -40,11 +40,12 @@ function server(...answers: Answer[]) {
 let id = 100;
 let me = 'ada';
 let restartPipeline: typeof Restart;
+let restartAs: typeof As;
 let NotKnown: new () => Error;
 /** The page is loaded anew: the storage stays. */
 async function load() {
   vi.resetModules();
-  ({ restartPipeline } = await import('./restart'));
+  ({ restartAs, restartPipeline } = await import('./restart'));
   ({ NotKnown } = await import('./kept'));
 }
 const press = (failedOnly = true) => restartPipeline(new QueryClient(), id, failedOnly);
@@ -215,3 +216,39 @@ it.each([['first'], ['last']])(
     expect(got[3]!.key).not.toBe(got[0]!.key);
   },
 );
+
+describe('a restart by a plan', () => {
+  const by = (plan?: string) => restartAs(new QueryClient(), id, 'failed', plan);
+
+  it('names the plan that was looked at, one from the start none', async () => {
+    const got = server();
+    await by('p1');
+    await by();
+    await restartAs(new QueryClient(), id, 'start');
+    await restartAs(new QueryClient(), id, 'all');
+    expect(got.map((g) => g.body)).toEqual([
+      { failed_only: true, plan_key: 'p1' },
+      { failed_only: true },
+      { failed_only: true, from_start: true },
+      { failed_only: false },
+    ]);
+  });
+
+  it('without an answer is sent again with its plan, though there is another by now, also after a reload', async () => {
+    const got = server('none', 'none', 'made');
+    await expect(by('p1')).rejects.toBeInstanceOf(NotKnown);
+    await expect(by('p2')).rejects.toBeInstanceOf(NotKnown);
+    await load();
+    await press();
+    expect(got[1]).toEqual(got[0]);
+    expect(got[2]).toEqual(got[0]);
+  });
+
+  it('refused for a plan that changed is another one with the plan of now', async () => {
+    const got = server({ status: 409, code: 'conflict' }, 'made');
+    await expect(by('p1')).rejects.toMatchObject({ status: 409 });
+    await by('p2');
+    expect(got[1]!.key).not.toBe(got[0]!.key);
+    expect(got[1]!.body).toEqual({ failed_only: true, plan_key: 'p2' });
+  });
+});

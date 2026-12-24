@@ -38,6 +38,8 @@
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers= who asks for the settings, and what is set (SettingsMode),
+// POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
+// changes that of one (restart.ts),
 // POST /__fixture/rights?mode= what the user may do: push, pull, asking (told once the summary was read twice) or
 // away (the forge does not tell). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
@@ -75,6 +77,7 @@ import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { lose, queue, take } from './waits.ts';
 import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
+import { failedPipelines, movePlan, planOf, resetPlans } from './restart.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import {
   changeSettings,
@@ -126,6 +129,7 @@ function init() {
   logs.clear();
   pipelines.clear();
   restarts.clear();
+  resetPlans();
   setCrowd(0);
   reopenPulls();
   setTeam(new URLSearchParams());
@@ -432,7 +436,8 @@ function rights(): PipelineSummary['rights'] {
 }
 
 function summary(of: PipelineSummary): PipelineSummary {
-  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch), rights: rights() };
+  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch), rights: rights() } as PipelineSummary;
+  p.may_restart = p.rights.push === true;
   if (!NO_CAUSE) return p;
   return {
     ...p,
@@ -800,6 +805,11 @@ async function restart(req: IncomingMessage, res: ServerResponse, src: PipelineS
   if (again) return send(req, res, 201, { ...summary(again), event_id: nextId - 1 }, { 'Idempotent-Replayed': 'true' });
   if (['pending', 'running', 'blocked'].includes(src.status))
     return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has not finished' } });
+  const plan = planOf(src);
+  if (b.plan_key && plan && b.plan_key !== plan.key)
+    return send(req, res, 409, {
+      error: { code: 'conflict', message: 'the restart would not do what the plan told: it changed', plan },
+    });
   const p = restartOf(src, b.failed_only === true);
   if (key) restarts.set(key, p.id);
   return send(req, res, 201, { ...summary(p), event_id: nextId - 1 });
@@ -1074,6 +1084,17 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (!p) return notFound(req, res);
     return send(req, res, 200, { ...summary(p), event_id: nextId - 1 }, { 'X-Stratim-Event-ID': String(nextId - 1) });
   }
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/restart-plan$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    const plan = planOf(p);
+    if (!plan)
+      return send(req, res, 503, {
+        error: { code: 'unavailable', message: 'the forge does not answer', retry_after_s: 5 },
+      });
+    // who may not restart gets it without its key
+    return send(req, res, 200, rights().push ? plan : { ...plan, key: undefined });
+  }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)\/tests$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
@@ -1135,8 +1156,14 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const flaked = m[2] === 'log' && flakeLog(Number(m[1]), flakesNow);
     if (flaked) return send(req, res, 200, flaked);
     const step = stepById(Number(m[1]));
-    if (!step || !logs.has(step.id)) return notFound(req, res);
-    const spec = logs.get(step.id)!;
+    if (!step) return notFound(req, res);
+    const spec = logs.get(step.id);
+    // removed for its age (restart.ts)
+    if (!spec) {
+      if (m[2] !== 'log/meta' || !step.finished_at) return notFound(req, res);
+      const expired_at = new Date(Date.now() - 86_400_000).toISOString();
+      return send(req, res, 200, { step_id: step.id, line_count: 0, deleted: true, expired_at, kept_days: 30 });
+    }
     if (m[2] === 'explain') return send(req, res, 200, explainOf(step));
     if (m[2] === 'log/meta')
       return send(req, res, 200, {
@@ -1275,6 +1302,16 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/run' && req.method === 'POST') {
     setRun((u.searchParams.get('mode') ?? 'whole') as RunMode);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/restarts' && req.method === 'POST') {
+    for (const p of failedPipelines(Date.now())) pipelines.set(p.id, p);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/plan' && req.method === 'POST') {
+    movePlan(Number(u.searchParams.get('number')), Number(u.searchParams.get('passed')));
     res.writeHead(204).end();
     return;
   }

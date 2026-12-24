@@ -145,7 +145,14 @@ export function FilesEntry({
     >
       <Icon name="file" size={14} />
       <b>Files</b>
-      {kept.files > 0 ? ` ${num(kept.files)} · ${bytes(kept.size)}` : failed > 0 ? ` ${failed} not kept` : ''}
+      {kept.files > 0 ? (
+        <>
+          {' ' + num(kept.files)}
+          <span className="w"> · {bytes(kept.size)}</span>
+        </>
+      ) : (
+        failed > 0 && ` ${failed} not kept`
+      )}
       <Icon name={on ? 'chev-d' : 'chev-r'} size={13} />
     </button>
   );

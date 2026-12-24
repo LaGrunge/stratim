@@ -269,7 +269,7 @@ function Move({
     return (
       <button type="button" {...move} onClick={() => onRestart(p)} data-testid="restart-again">
         <Icon name="restart" size={14} />
-        {lost.again ? 'Press again' : m.t === 'restart' && !m.failedOnly ? 'Restart all' : 'Restart failed'}
+        {lost.again ? 'Press again' : m.t === 'restart' && !m.failedOnly ? 'Full restart' : 'Restart from failed'}
       </button>
     );
   switch (m.t) {

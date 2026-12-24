@@ -108,10 +108,12 @@ test('what can be done is at the thumb, in one line, and nothing of the page is 
     await page.setViewportSize({ width, height: 740 });
     await page.goto(P4518);
     const bar = page.locator('.acts-bar');
-    await expect(bar.getByTestId('restart')).toHaveText(/^Restart failed/);
+    await expect(bar.getByTestId('restart')).toHaveText(/^Restart from failed/);
     const { x, y, height, width: w } = (await bar.boundingBox())!;
     expect([x, w, y + height]).toEqual([0, width, 740]);
-    expect(height).toBeLessThan(64);
+    // what it does is told over it
+    expect(height).toBeLessThan(170);
+    expect((await bar.locator('.r').boundingBox())!.height).toBeLessThan(50);
     for (const b of await bar.locator('.btn:visible').all())
       expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const end = page.locator('.ppl .runs .row').last();
@@ -184,13 +186,13 @@ test('the words of the bar fit: without a pull request, with two actions, with l
   const bar = '.acts-bar';
   const one = async () => {
     expect(await tight(page, bar)).toEqual([]);
-    expect((await page.locator(bar).boundingBox())!.height).toBeLessThan(64);
+    expect((await page.locator(bar).locator('.r').boundingBox())!.height).toBeLessThan(50);
   };
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 740 });
     // a push, whose commit is under More
     await page.goto(REPO + 4517);
-    await expect(page.getByTestId('restart')).toHaveText(/^Restart failed/);
+    await expect(page.getByTestId('restart')).toHaveText(/^Restart from failed/);
     await one();
     await page.getByTestId('more').tap();
     await expect(page.getByRole('menuitem', { name: /^Commit/ })).toBeVisible();
@@ -206,7 +208,7 @@ test('the words of the bar fit: without a pull request, with two actions, with l
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 740 });
     await page.goto(P4519);
-    await expect(page.getByTestId('restart')).toHaveText(/^Restart failed/);
+    await expect(page.getByTestId('restart')).toHaveText(/^Restart from failed/);
     await expect(page.getByTestId('cancel')).toBeVisible();
     await one();
   }

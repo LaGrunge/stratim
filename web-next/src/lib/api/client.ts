@@ -37,6 +37,7 @@ import type {
   PipelinesQuery,
   PipelineSummary,
   RepoList,
+  RestartPlan,
   RestartRequest,
   Whoami,
 } from './types';
@@ -47,10 +48,13 @@ import { flakesAre, statsAre } from './statsHold';
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** of a restart that was to do another plan than the one of now */
+  readonly plan?: RestartPlan;
+  constructor(status: number, code: string, message: string, plan?: RestartPlan) {
     super(message);
     this.status = status;
     this.code = code;
+    this.plan = plan;
   }
 }
 
@@ -83,14 +87,16 @@ async function answer<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let code = 'http_' + res.status;
     let message = res.statusText;
+    let plan: RestartPlan | undefined;
     try {
       const body = (await res.json()) as ApiError;
       code = body.error.code;
       message = body.error.message;
+      plan = body.error.plan;
     } catch {
       // not an API v2 error body
     }
-    throw new HttpError(res.status, code, message);
+    throw new HttpError(res.status, code, message, plan);
   }
   const body = (await res.json()) as T;
   // of an answer that did not change (304) the browser gives the body it kept:

@@ -444,6 +444,20 @@ func stepOfTry(t *view.RestartTry) (step *view.StepView, title string) {
 	return &t.FailedSteps[0], ""
 }
 
+// moreSteps tells how many steps of a try failed beside the one told of, "" if none did.
+func moreSteps(t *view.RestartTry) string {
+	switch n := len(t.FailedSteps) - 1; {
+	case n < 1:
+		return ""
+	case n+1 >= view.MaxFailedSteps: // a try lists no more
+		return fmt.Sprintf(" and %d or more steps", n)
+	case n == 1:
+		return " and 1 more step"
+	default:
+		return fmt.Sprintf(" and %d more steps", n)
+	}
+}
+
 // writeTries writes why the tries before a restart failed: the titles are of the logs.
 func writeTries(o *out, r *view.PipelineRestart) {
 	head := false
@@ -456,7 +470,7 @@ func writeTries(o *out, r *view.PipelineRestart) {
 			o.linef("why the tries before failed (%s):", DataNote)
 			head = true
 		}
-		o.linef("#%d step %d", t.Number, step.ID)
+		o.linef("#%d step %d%s", t.Number, step.ID, moreSteps(t))
 		o.dataLine("title", 0, title)
 	}
 }
@@ -485,7 +499,7 @@ func triesBeforeLine(r *view.PipelineRestart) string {
 		is := fmt.Sprintf("#%d %s", t.Number, t.Status)
 		if len(t.FailedSteps) > 0 {
 			step, _ := stepOfTry(t)
-			is += " at " + oneLine(step.Name)
+			is += " at " + oneLine(step.Name) + moreSteps(t)
 		}
 		told = append(told, is)
 	}

@@ -159,7 +159,7 @@ Read more about `skip_clone` at [pipeline syntax](./20-workflow-syntax.md#skip_c
 
 ## Restarting failed workflows
 
-When one workflow out of many fails, for example because of a flaky test or a network hiccup, you usually don't want to wait for all the others again. **Restart failed** in the menu next to **Restart** on the pipeline page (or `woodpecker-cli pipeline start --failed`) creates a new pipeline that only runs:
+When one workflow out of many fails, for example because of a flaky test or a network hiccup, you usually don't want to wait for all the others again. **Restart from failed** on the pipeline page (or `woodpecker-cli pipeline start --failed`) creates a new pipeline that only runs:
 
 - the workflows that did not pass: the ones that failed, errored or timed out, and the ones that were canceled or skipped. Canceling a pipeline skips every workflow that had not started yet, so restarting a canceled pipeline picks up everything that did not finish. For a [matrix workflow](./30-matrix-workflows.md) only the variants that did not pass run again.
 - every workflow that depends on one of them, directly or through other workflows, as the configuration of the restart declares it. `depends_on` is never skipped: a deploy that waits for the tests runs again together with them.
@@ -170,7 +170,7 @@ Variables you give with the restart are for what it runs: a workflow that passed
 
 The other workflows of the configuration are not run again; a workflow that is no longer in the configuration is left out. The new pipeline links to the one it was restarted from and lists the workflows it took over with the pipeline each of them ran in, where their logs are. This list is recorded when the restart is created: deleting an earlier pipeline does not change what a later restart takes over, it only removes the logs of the workflows that ran in it. In the forge their statuses stay as they are, so a commit turns green once the restarted workflows pass.
 
-You don't have to wait for the pipeline to end: as soon as one of its workflows failed, **Restart failed** runs it again at once in a new pipeline, while the other workflows run on in the old one. They are neither stopped nor run twice: the new pipeline takes them over, ends only once they ended too, and passes only if they pass. If you cancel the old pipeline meanwhile, they count as not passed. The restart itself does not cancel the old pipeline even if the repository cancels previous pipelines; a new push cancels both.
+You don't have to wait for the pipeline to end: as soon as one of its workflows failed, **Restart from failed** runs it again at once in a new pipeline, while the other workflows run on in the old one. They are neither stopped nor run twice: the new pipeline takes them over, ends only once they ended too, and passes only if they pass. If you cancel the old pipeline meanwhile, they count as not passed. The restart itself does not cancel the old pipeline even if the repository cancels previous pipelines; a new push cancels both.
 
 - A workflow that depends on both a failed and a running workflow cannot run in the new pipeline yet. The new pipeline shows a warning that names it and ends failed; restart its failed workflows once more to run it.
 - A workflow that fails later can be restarted as well, from the old pipeline or from the new one: a third pipeline runs it, and takes over the workflows the second one runs again, which are not run twice. The third pipeline is the one to follow: it tells the state of all of them, while the second one ends failed. Such a failed pipeline names the one to go on with to [`ci_status` and `ci_wait`](97-mcp.md), to `woodpecker-cli pipeline watch` and in the [API](95-events-api.md).
@@ -199,7 +199,7 @@ aws s3 cp "s3://my-bucket/artifacts/${build_pipeline:-$CI_PIPELINE_NUMBER}/app.t
 
 ### The plan of a restart
 
-The plan tells, before you restart the failed workflows of a pipeline, what of each has to run, step by step, and why. Asking for it changes nothing. A restart does the same. With `plan_key`, the key the plan tells, it does what this plan told or nothing: if that is not what a restart would do any more, as a workflow failed or files expired since, it is refused with the plan of now.
+The plan tells, before you restart the failed workflows of a pipeline, what of each has to run, step by step, and why. The pipeline page tells it in a line under the title, which opens all of it; the arrow of **Restart from failed** has it in short, for each workflow the step it goes on from, beside **Full restart**. Asking for it changes nothing. A restart does the same. With `plan_key`, the key the plan tells, it does what this plan told or nothing: if that is not what a restart would do any more, as a workflow failed or files expired since, it is refused with the plan of now. So does the button of the page: it restarts by the plan it shows, or tells what is different by now and waits for another press.
 
 A step that runs again starts, on whatever agent is free, with a clean checkout and the files of its [`inputs`](./20-workflow-syntax.md#inputs). Nothing else of the failed run is there. Of each failed workflow, each variant of a matrix by itself:
 
@@ -250,7 +250,7 @@ What the plan cannot settle it notes, such as a service that starts anew without
 woodpecker-cli ci --json '{"pipeline": 48213, "plan": true, "run": "smoke"}' restart
 ```
 
-`from_start` runs the failed workflows from the start, whatever passed: for a restart that is to trust nothing of the run before. A whole pipeline is restarted with **Restart**, or `failed_only` `false`.
+`from_start` runs the failed workflows from the start, whatever passed: for a restart that is to trust nothing of the run before. A whole pipeline is restarted with **Full restart**, or `failed_only` `false`.
 
 The files the steps to run start with are kept for at least a day from the restart on, or as long as the workflow may take if that is more, so that they are there when an agent is free.
 

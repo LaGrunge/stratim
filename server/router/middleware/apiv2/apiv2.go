@@ -51,6 +51,9 @@ type Body struct {
 	// RetryAfterS is how many seconds to wait before that, if known; the
 	// Retry-After header tells the same.
 	RetryAfterS int64 `json:"retry_after_s,omitempty"`
+	// PipelineID is the id of the pipeline to wait for instead, whose number the message
+	// names, of a conflict with a restart that runs; of a timeout, of the pipeline made.
+	PipelineID int64 `json:"pipeline_id,omitempty"`
 	// Settings are those there are now, of a change of settings that somebody else
 	// changed meanwhile.
 	Settings *view.SettingsView `json:"settings,omitempty"`
@@ -126,7 +129,7 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	body := Error{Error: Body{
 		Code: string(e.Kind), Message: e.Msg, Param: e.Param, Scope: e.Scope,
 		Retryable: e.Kind.Retryable() || e.RetryAfter > 0, RetryAfterS: int64(e.RetryAfter / time.Second),
-		Settings: e.Settings, Plan: e.Plan,
+		PipelineID: e.PipelineID, Settings: e.Settings, Plan: e.Plan,
 	}}
 	h := w.Header()
 	if body.Error.RetryAfterS > 0 {

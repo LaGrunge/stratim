@@ -88,7 +88,7 @@ type Error struct {
 	// RetryAfter is how long to wait before asking again, if known: the same
 	// request may succeed then, whatever the kind.
 	RetryAfter time.Duration
-	// PipelineID is the pipeline to wait for instead, which the message names too.
+	// PipelineID is the pipeline to wait for instead, whose number the message names.
 	PipelineID int64
 	// Settings are those there are now, of a change made for others.
 	Settings *SettingsView

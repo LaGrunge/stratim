@@ -67,15 +67,23 @@ export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'wo
    * The fixture sets it to model "passed on retry".
    */
   attempts?: number;
+  /** not in the API: of a step a restart does not run again, the number of the pipeline it ran in (model/credited.ts) */
+  ran_in?: number;
+  /** of such a step: its pipeline was not deleted, so that there is a page of it */
+  there?: boolean;
 };
 
 /** Why a workflow does not start, as of the answer. */
 export type Waiting = Req<G.Waiting, 'reason' | 'title' | 'message'>;
 
-export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status' | 'agent' | 'waiting'>, 'id' | 'name'> & {
+export type Workflow = Req<
+  Omit<G.WorkflowView, 'steps' | 'status' | 'agent' | 'waiting' | 'restart'>,
+  'id' | 'name'
+> & {
   waiting?: Waiting;
   status: Status;
   steps: Step[];
+  restart?: Omit<G.RestartView, 'credited'> & { credited?: CreditedStep[] };
   agent?: Req<G.AgentView, 'id'>;
 };
 
@@ -84,7 +92,7 @@ type PipelineCounts = 'steps_total' | 'steps_ok' | 'steps_failed';
 
 /** G.PipelineView: a pipeline in a list. */
 export type Pipeline = Req<
-  Omit<G.PipelineView, 'approval' | 'failed_steps' | 'status' | 'tickets' | PipelineCounts>,
+  Omit<G.PipelineView, 'approval' | 'failed_steps' | 'restart' | 'status' | 'tickets' | PipelineCounts>,
   PipelineRequired
 > & {
   status: Status;
@@ -104,6 +112,9 @@ export type PipelineSummary = Pipeline & {
   event_id: number;
   workflows: Workflow[];
   rights: G.RepoRights;
+  /** by the rights alone: whether there is anything to restart, the plan tells */
+  may_restart?: boolean;
+  restart?: PipelineRestart;
   errors?: PipelineErrorView[];
   errors_total?: number;
   reused?: Reused[];
@@ -116,6 +127,18 @@ export type PipelineSummary = Pipeline & {
 
 /** G.ReusedView: a workflow a restart took over from the pipeline it runs or ran in. */
 export type Reused = Req<Omit<G.ReusedView, 'status'>, 'name'> & { status: Status };
+
+/** G.CreditedStepView: a step a restarted workflow does not run again. */
+export type CreditedStep = Req<Omit<G.CreditedStepView, 'status'>, 'step_id' | 'pipeline_number' | 'name'> & {
+  status: Status;
+};
+
+/** G.PipelineRestart: what a restart from what failed goes on from. */
+export type PipelineRestart = Omit<G.PipelineRestart, 'tries'> & { tries: RestartTry[]; tries_total: number };
+export type RestartTry = Req<Omit<G.RestartTry, 'status' | 'failed_steps'>, 'id' | 'number'> & {
+  status: Status;
+  failed_steps?: Step[];
+};
 
 /** G.PipelineErrorView: an error or a warning of a pipeline itself. */
 export type PipelineErrorView = Req<G.PipelineErrorView, 'type' | 'message'>;
@@ -261,13 +284,25 @@ export type RunPreview = Req<Omit<G.RunPreview, 'workflows' | 'params' | 'errors
 
 /** G.Error */
 export interface ApiError {
-  error: Req<G.ErrorBody, 'code' | 'message'>;
+  error: Req<Omit<G.ErrorBody, 'plan'>, 'code' | 'message'> & { plan?: RestartPlan };
 }
 
 /** G.Whoami: GET /api/v2/whoami */
 export type Whoami = Omit<G.Whoami, 'user'> & {
   user?: Req<G.WhoamiUser, 'id' | 'login'>;
 };
+
+/** G.RestartPlan: GET /api/v2/pipelines/{pipeline_id}/restart-plan */
+export type RestartPlan = Omit<G.RestartPlan, 'workflows' | 'reused'> & {
+  workflows: PlanWorkflow[];
+  reused?: Reused[];
+};
+export type PlanWorkflow = Req<Omit<G.RestartPlanWorkflow, 'steps' | 'mind'>, 'name' | 'run' | 'credited'> & {
+  steps: PlanStep[];
+  mind?: PlanNote[];
+};
+export type PlanStep = Req<G.RestartPlanStep, 'ref' | 'name' | 'kind' | 'action' | 'reason' | 'why'>;
+export type PlanNote = Req<G.RestartPlanNote, 'code' | 'text'>;
 
 /** G.RestartRequest: POST /api/v2/pipelines/{pipeline_id}/restart */
 export type RestartRequest = G.RestartRequest;

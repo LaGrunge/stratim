@@ -36,7 +36,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
-test('Restart failed: the new pipeline opens, with the CSRF token whoami gave', async ({ page }) => {
+test('Restart from failed: the new pipeline opens, with the CSRF token whoami gave', async ({ page }) => {
   await page.goto(P4518);
   await page.getByTestId('first-cause').waitFor();
   const asked: string[] = [];

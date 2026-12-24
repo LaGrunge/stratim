@@ -17,6 +17,7 @@
 package scenarios
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 // joinFile is a workflow whose first run fails, by its step <name>-fails, and
@@ -146,9 +148,14 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	plan, isError, err := s.session.Tool("ci_restart", map[string]any{"pipeline": original.ID, "plan": true})
 	require.NoError(t, err)
 	assert.True(t, isError)
-	assert.Contains(t, plan, fmt.Sprintf("conflict: the failed workflows of this pipeline were restarted in pipeline %d #%d already, "+
-		"and none failed since: wait for that one; cancel it only if it hangs, then restart that one: what passed in it does not run again", restarted.ID, restarted.Number))
+	assert.Contains(t, plan, fmt.Sprintf("conflict: the failed workflows of this pipeline were restarted in #%d already, "+
+		"and none failed since: wait for that one; cancel it only if it hangs, then restart that one: what passed in it does not run again", restarted.Number))
 	assert.True(t, strings.HasSuffix(plan, fmt.Sprintf("\nnext: ci_wait pipeline=%d", restarted.ID)), plan)
+
+	_, err = env.OwnerClient(t).RestartPlan(original.ID, woodpecker.RestartPlanOptions{})
+	refused, ok := errors.AsType[*woodpecker.ClientError](err)
+	require.True(t, ok, err)
+	assert.Equal(t, restarted.ID, refused.PipelineID)
 
 	j.failSecond(t)
 	joined := ciRestart(t, env, s, original)
@@ -158,7 +165,7 @@ func TestRestartJoinsRunningRestart(t *testing.T) {
 	assert.Contains(t, again, fmt.Sprintf("waits for: first in #%d", restarted.Number))
 	_, err = restartFailed(t, env, original, nil)
 	require.ErrorIs(t, err, &pipeline.ErrConflict{})
-	assert.ErrorContains(t, err, fmt.Sprintf("in pipeline %d #%d already, and none failed since", joined.ID, joined.Number))
+	assert.ErrorContains(t, err, fmt.Sprintf("in #%d already, and none failed since", joined.Number))
 	assert.False(t, workflowNamed(t, env, restarted, "first").State.IsDone(), "first is not stopped")
 	j.firstPasses()
 

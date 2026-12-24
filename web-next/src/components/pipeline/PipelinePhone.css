@@ -381,8 +381,38 @@
     .ppl .acts-bar .pop-anchor {
       margin-left: auto;
     }
+    .ppl .acts-bar .split {
+      flex: 1 1 auto;
+      margin: 0;
+      & > .btn.icon {
+        width: 44px;
+      }
+    }
+    .ppl .acts-bar .rp-line {
+      min-height: 48px;
+    }
+    /* with a cancel beside it the cross alone tells it */
+    .ppl .acts-bar .split ~ [data-testid='cancel'] {
+      flex: none;
+      width: 44px;
+      gap: 0;
+      font-size: 0;
+    }
+    .ppl .acts-bar .split:has(~ [data-testid='cancel']) > .btn:not(.icon) {
+      padding: 0 8px;
+      & .ic {
+        display: none;
+      }
+    }
+    /* the crumbs have the pull request */
+    .ppl .acts-bar .split ~ [data-testid='pull-link'] {
+      display: none;
+    }
     .ppl .acts-bar [data-testid='cancel'] ~ [data-testid='pull-link'] {
       display: none;
+    }
+    .ppl .acts-bar .rp-no {
+      margin: 4px 4px 0;
     }
     .ppl .acts-bar .act-note {
       margin: 2px 0 8px;
@@ -439,9 +469,28 @@
       border: 0;
       background: none;
     }
+    .ppl .chip.before {
+      height: 44px;
+      text-decoration: underline;
+      text-decoration-color: var(--line2);
+      text-underline-offset: 4px;
+    }
     .ppl .chip.tests-entry {
       margin: 6px 0 2px;
       order: 1;
+    }
+    /* under the first cause: side by side, with the numbers and the signs alone */
+    .ppl .chips.en {
+      flex-wrap: nowrap;
+      gap: 8px;
+      margin: 0;
+    }
+    .ppl .chips.en .chip.tests-entry {
+      margin: 0;
+      white-space: nowrap;
+    }
+    .ppl .chips.en :is(.w, .ic) {
+      display: none;
     }
     .ppl .chips .r {
       order: 2;
@@ -879,6 +928,10 @@
     }
   }
   @media (width < 380px) {
+    /* with a restart and a cancel there is no room for the way up, which the crumbs have */
+    .ppl .acts-bar .r:has(.split ~ [data-testid='cancel']) > .back {
+      display: none;
+    }
     /* two of them and the ways out in one line */
     .ppl .acts-bar .r {
       gap: 6px;
@@ -886,11 +939,9 @@
     .ppl .acts-bar .r > .btn:not(.icon) {
       padding: 0 8px;
     }
-    .ppl .acts-bar:has([data-testid='restart'] ~ [data-testid='cancel']) .r {
-      & .btn:not(.icon) {
-        padding: 0 7px;
-      }
-      & .btn:not(.icon) .ic {
+    .ppl .acts-bar .split > .btn:not(.icon) {
+      padding: 0 7px;
+      & .ic {
         display: none;
       }
     }

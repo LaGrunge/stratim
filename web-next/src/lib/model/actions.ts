@@ -48,6 +48,9 @@ export function restartOffer(
   return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
 }
 
+/** As the server counts them: model.StatusValue.IsFailure. */
+export const didFail = (status: string) => ['failure', 'error', 'timeout', 'killed'].includes(status);
+
 /**
  * How many workflows failed, its own or taken over, and can restart while the
  * pipeline runs: none of a deployment, whose status on the forge is one for
@@ -55,9 +58,7 @@ export function restartOffer(
  */
 export function restartableWorkflows(p: Pick<PipelineSummary, 'trigger' | 'workflows' | 'reused'>): number {
   if (p.trigger === 'deployment') return 0;
-  // as the server counts them: model.StatusValue.IsFailure
-  const failed = (w: { status: string; superseded_by?: number }) =>
-    !w.superseded_by && ['failure', 'error', 'timeout', 'killed'].includes(w.status);
+  const failed = (w: { status: string; superseded_by?: number }) => !w.superseded_by && didFail(w.status);
   return p.workflows.filter(failed).length + (p.reused ?? []).filter((r) => !r.awaits_rerun && failed(r)).length;
 }
 
@@ -79,7 +80,8 @@ export function cancelNote(p: Pick<PipelineSummary, 'waited_for_by' | 'reused'>)
 }
 
 /** A workflow by its name, one of a matrix with its variables. */
-const nameOf = (w: { name: string; variant?: string }): string => (w.variant ? `${w.name} ${w.variant}` : w.name);
+export const nameOf = (w: { name: string; variant?: string }): string =>
+  w.variant ? `${w.name} ${w.variant}` : w.name;
 
 /** One line about a failed action, for the note under the header. */
 export function actionError(action: Action, repo: string, e: unknown): string {

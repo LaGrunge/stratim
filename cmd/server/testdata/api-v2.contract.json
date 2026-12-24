@@ -4213,6 +4213,9 @@
         "param": {
           "type": "string"
         },
+        "pipeline_id": {
+          "type": "integer"
+        },
         "plan": {
           "allOf": [
             {
@@ -6833,11 +6836,21 @@
         "from_start": {
           "type": "boolean"
         },
+        "further_in": {
+          "$ref": "#/definitions/RestartPlanPipeline"
+        },
         "key": {
           "type": "string"
         },
         "next": {
           "type": "string"
+        },
+        "passed_in": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RestartPlanPipeline"
+            }
+          ]
         },
         "pipeline_id": {
           "type": "integer"
@@ -6894,6 +6907,17 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "RestartPlanPipeline": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
         }
       }
     },

@@ -59,7 +59,7 @@ export function groupByBucket(items: readonly PullView[]): BucketGroup[] {
 export type NextMove =
   | { t: 'cause'; label: 'Open cause' }
   | { t: 'error'; label: 'Open error' }
-  | { t: 'restart'; label: 'Restart failed' | 'Restart'; failedOnly: boolean }
+  | { t: 'restart'; label: 'Restart from failed' | 'Restart'; failedOnly: boolean }
   | { t: 'run'; label: 'Run CI' }
   | { t: 'approve'; label: 'Approve' }
   | { t: 'text'; label: string };
@@ -76,7 +76,7 @@ export function nextMove(p: PullView): NextMove {
       // no workflow ran: nothing failed to restart, all of it runs again
       if (!p.workflows?.length) return { t: 'restart', label: 'Restart', failedOnly: false };
       // no cause: the run may be infra, restart what failed
-      return { t: 'restart', label: 'Restart failed', failedOnly: true };
+      return { t: 'restart', label: 'Restart from failed', failedOnly: true };
     case 'rerun_ci':
       // stopped, not failed: run it whole again
       if (p.head) return { t: 'restart', label: 'Restart', failedOnly: false };

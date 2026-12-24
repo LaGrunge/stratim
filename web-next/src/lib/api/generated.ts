@@ -232,6 +232,7 @@ export interface ErrorBody {
   code?: string;
   message?: string;
   param?: string;
+  pipeline_id?: number;
   plan?: RestartPlan;
   retry_after_s?: number;
   retryable?: boolean;
@@ -1097,8 +1098,10 @@ export interface RestartPlan {
   from_id?: number;
   from_number?: number;
   from_start?: boolean;
+  further_in?: RestartPlanPipeline;
   key?: string;
   next?: string;
+  passed_in?: RestartPlanPipeline;
   pipeline_id?: number;
   reused?: ReusedView[];
   run?: string[];
@@ -1114,6 +1117,11 @@ export interface RestartPlanNote {
   step?: string;
   text?: string;
   without_outputs?: string[];
+}
+
+export interface RestartPlanPipeline {
+  id?: number;
+  number?: number;
 }
 
 export interface RestartPlanStep {

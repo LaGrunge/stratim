@@ -17,6 +17,7 @@
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
+import { allCredited, beforeText } from '../../lib/model/credited';
 import { countSteps, queuedAt, runPhrase } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
 import { human, spanSeconds } from '../../lib/model/words';
@@ -62,6 +63,7 @@ function pathScope(s: NonNullable<PipelineSummary['path_scope']>, branch = 'the 
 /** What the API tells of the run: rows without data are left out. */
 export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   const c = countSteps(p);
+  const before = allCredited(p);
   const wait = spanSeconds(queuedAt(p), p.started_at, now);
   const ran = spanSeconds(p.started_at, p.finished_at, now);
   const timing = [
@@ -110,13 +112,14 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   rows.push([
     'Steps',
     [
-      `${c.ok + c.flaky} of ${c.total - c.skip} passed`,
+      `${c.ok + c.flaky} of ${c.total - c.skip} passed${before.length ? ' here' : ''}`,
       c.fail && `${c.fail} failed`,
       c.killed && `${c.killed} killed`,
       c.flaky && `${c.flaky} on retry`,
       c.run && `${c.run} running`,
       c.pend && `${c.pend} waiting`,
       c.skip && `${c.skip} skipped`,
+      beforeText(before),
     ]
       .filter(Boolean)
       .join(' · '),

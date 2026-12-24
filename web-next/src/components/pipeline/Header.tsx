@@ -14,15 +14,16 @@
 
 // The header of the pipeline page: where it is, its title and status, and
 // what can be done with it: restart or cancel, its pull request or commit on
-// the forge, and a menu of the rest. Restart and cancel are shown to everyone; a
-// refusal says why under the header.
+// the forge, and a menu of the rest. Who may not push is told so
+// in place of a restart; cancel is shown to everyone, and a refusal says why under the header.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { cancelPipeline, keepAnswer, keys } from '../../lib/api/client';
+import { cancelPipeline, HttpError, keepAnswer, keys } from '../../lib/api/client';
 import { NotKnown } from '../../lib/api/kept';
-import { restartPipeline, useLost } from '../../lib/api/restart';
-import type { PipelineSummary } from '../../lib/api/types';
+import { restartAs, useLost, type Way } from '../../lib/api/restart';
+import { planKey } from '../../lib/api/restartPlan';
+import type { PipelineSummary, RestartPlan } from '../../lib/api/types';
 import {
   actionError,
   cancelNote,
@@ -37,11 +38,11 @@ import { ago } from '../../lib/model/days';
 import { clock, human, spanSeconds, statusWord } from '../../lib/model/words';
 import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
 import { hhmm } from '../../lib/model/days';
-import { repoParams } from '../../lib/model/pipelines';
+import { menuKeys } from '../../lib/focus';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { forgeName } from '../../lib/forge';
-import { startLink } from '../../lib/links';
+import { runLink, startLink } from '../../lib/links';
 import { useLayout } from '../../lib/layout';
 import { Avatar } from '../avatar';
 import { Back } from '../Back';
@@ -49,7 +50,9 @@ import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
+import { RestartText } from './RestartText';
 import { DecideButtons, type Deciding } from './Approval';
+import { CHOICES, loadRestart, PLAN_TO_COME, PlanLine, RestartChoice, type Choice } from './restartChoice';
 import './Header.css';
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
@@ -101,11 +104,31 @@ export const Header = memo(function Header({
   const navigate = useNavigate();
   const [busy, setBusy] = useState<Action | undefined>();
   const [error, setError] = useState<string | undefined>();
+  /** nothing broke: the plan changed, and what the button does with it */
+  const [moved, setMoved] = useState<{ text: string; passed?: number } | undefined>();
+  /** the run that came of a restart while another pipeline was on the page */
+  const [made, setMade] = useState<{ of: number; run: PipelineSummary }>();
   const [confirming, setConfirming] = useState(false);
   /** the note of a restart without an answer was put away */
   const [quiet, setQuiet] = useState(false);
   const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
-  const lost = useLost(offer && p.id, offer === 'failed');
+  // who may not push is told so by the line of the plan
+  const may = p.may_restart === true || p.rights.state !== 'fresh';
+  const [choice, setChoice] = useState<Choice>('failed');
+  const failedOnly = offer === 'failed' && choice === 'failed';
+  const lost = useLost(offer && p.id, failedOnly);
+  const menu = usePopover<HTMLDivElement>();
+  const planned = usePopover<HTMLDivElement>();
+  // the line of the plan is not on the way to the first content: its code and its answer come after
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const id = requestAnimationFrame(() => (t = setTimeout(() => setPainted(true))));
+    return () => {
+      cancelAnimationFrame(id);
+      clearTimeout(t);
+    };
+  }, []);
   // one that waits for an approval is declined
   const cancelable = canCancel(p.status) && p.status !== 'blocked';
   const links = forgeLinks(p);
@@ -117,26 +140,53 @@ export const Header = memo(function Header({
   // a new pipeline page starts without the note of the one before
   useEffect(() => {
     setError(undefined);
+    setMoved(undefined);
+    setMade(undefined);
     setConfirming(false);
     setQuiet(false);
+    setChoice('failed');
   }, [p.id]);
 
-  const restart = async () => {
+  const needsPush = `To restart it you need push access to ${p.repo}.`;
+  /** of the pipeline on the page; 0: the page was left */
+  const idRef = useRef(0);
+  useLayoutEffect(() => {
+    idRef.current = p.id;
+    return () => void (idRef.current = 0);
+  }, [p.id]);
+  const restart = async (way: Way = failedOnly ? 'failed' : 'all') => {
     if (!offer || busy) return;
+    if (!may) return setError(needsPush);
+    const { id } = p;
+    // another pipeline may be on the page when the answer comes
+    const here = () => idRef.current === id;
+    const seen = qc.getQueryData<RestartPlan>(planKey(p));
+    menu.setOpen(false);
+    planned.setOpen(false);
     setBusy('restart');
     setError(undefined);
+    setMoved(undefined);
     setQuiet(false);
     try {
-      const s = await restartPipeline(qc, p.id, offer === 'failed');
+      const s = await restartAs(qc, p.id, way, way === 'failed' ? seen?.key : undefined);
       // the new pipeline's page opens from the cache: its summary is the answer
       qc.setQueryData(keys.pipeline(s.id), s);
       qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
-      await navigate({
-        to: '/r/$owner/$repo/p/$number',
-        params: { ...repoParams(s.repo), number: String(s.number) },
-      });
+      // who went on to something else is not pulled away from it
+      if (!here()) return idRef.current && idRef.current !== s.id ? setMade({ of: p.number, run: s }) : undefined;
+      await navigate(runLink(s.repo, s.number));
     } catch (e) {
-      if (!(e instanceof NotKnown)) setError(actionError('restart', p.repo, e));
+      if (e instanceof HttpError && e.plan) {
+        // it does what was looked at or nothing: the plan of now is shown, for another press
+        qc.setQueryData(planKey(p), e.plan);
+        const { changes, passedSince } = await loadRestart();
+        if (!here()) return;
+        const passed = passedSince(seen, e.plan);
+        setMoved({
+          text: `Nothing restarted, the plan changed: ${changes(seen, e.plan).join('; ') || 'see what runs now'}. Press again to ${passed ? 'run them all the same' : 'go by the new plan'}.`,
+          passed,
+        });
+      } else if (!(e instanceof NotKnown) && here()) setError(actionError('restart', p.repo, e));
     } finally {
       setBusy(undefined);
     }
@@ -153,6 +203,7 @@ export const Header = memo(function Header({
     setConfirming(false);
     setBusy('cancel');
     setError(undefined);
+    setMoved(undefined);
     try {
       keepAnswer(qc, await cancelPipeline(qc, p.id));
     } catch (e) {
@@ -177,23 +228,83 @@ export const Header = memo(function Header({
   );
   const actions = (
     <>
-      {offer && (
+      {offer === 'failed' && may && (
+        <div className="split pop-anchor" ref={menu.ref} onKeyDown={menuKeys}>
+          <button
+            className="btn pri"
+            onClick={() => void restart()}
+            disabled={!!busy}
+            aria-busy={busy === 'restart'}
+            data-testid="restart"
+            title={
+              choice === 'full'
+                ? 'Run every workflow again as a new pipeline'
+                : cancelable
+                  ? 'Go on from what failed, now, as a new pipeline; the others run on'
+                  : 'Go on from what failed, as a new pipeline'
+            }
+          >
+            <Icon name="restart" />
+            {busy === 'restart' ? 'Restarting…' : CHOICES[choice]}
+            <kbd>r</kbd>
+          </button>
+          <button
+            className="btn pri icon"
+            aria-label="Choose the restart"
+            aria-haspopup="menu"
+            aria-expanded={menu.open}
+            disabled={!!busy}
+            onClick={() => menu.setOpen(!menu.open)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' || menu.open) return;
+              e.preventDefault();
+              e.stopPropagation();
+              menu.setOpen(true);
+            }}
+            data-testid="restart-choice"
+          >
+            <Icon name="chev-d" size={14} />
+          </button>
+          {menu.open && (
+            <RestartChoice
+              p={p}
+              choice={choice}
+              onChoice={(c) => {
+                setChoice(c);
+                // it told of the other choice
+                setMoved(undefined);
+              }}
+              onStart={() => void restart()}
+              onPlan={
+                compact
+                  ? undefined
+                  : () => {
+                      menu.setOpen(false);
+                      planned.setOpen(true);
+                    }
+              }
+              onClose={() => menu.setOpen(false)}
+            />
+          )}
+        </div>
+      )}
+      {offer && !may && (offer === 'all' || compact) && (
+        <button className="btn" disabled title={needsPush} data-testid="restart">
+          <Icon name="restart" />
+          {offer === 'all' ? 'Restart' : CHOICES.failed}
+        </button>
+      )}
+      {offer === 'all' && may && (
         <button
-          className={'btn' + (offer === 'failed' ? ' pri' : '')}
+          className="btn"
           onClick={() => void restart()}
           disabled={!!busy}
           aria-busy={busy === 'restart'}
           data-testid="restart"
-          title={
-            offer !== 'failed'
-              ? 'Run it again as a new pipeline'
-              : cancelable
-                ? 'Restart the failed workflows now as a new pipeline; the others run on'
-                : 'Restart the failed workflows as a new pipeline'
-          }
+          title="Run it again as a new pipeline"
         >
           <Icon name="restart" />
-          {busy === 'restart' ? 'Restarting…' : offer === 'failed' ? 'Restart failed' : 'Restart'}
+          {busy === 'restart' ? 'Restarting…' : 'Restart'}
           <kbd>r</kbd>
         </button>
       )}
@@ -237,16 +348,67 @@ export const Header = memo(function Header({
       <MoreMenu p={p} links={phone ? links : []} />
     </>
   );
+  const denied = offer && !may && !compact && (
+    <p className="rp-no" data-testid="restart-denied">
+      To restart it you need push access to <span className="mono">{p.repo}</span>.
+    </p>
+  );
+  const line = offer === 'failed' && !compact && (
+    <div className="rp-at" ref={planned.ref}>
+      {!painted && PLAN_TO_COME}
+      {painted && (
+        <PlanLine
+          p={p}
+          may={may}
+          choice={choice}
+          open={planned.open}
+          onOpen={planned.setOpen}
+          onWhole={() => void restart('start')}
+        />
+      )}
+    </div>
+  );
   const note = quiet ? undefined : lost?.text;
-  const told = error ?? note ?? deciding.error;
+  const told = error ?? moved?.text ?? (made && `#${made.of} was restarted.`) ?? note ?? deciding.error;
+  // the restart of the other choice, which the button does not send
+  const other = note && told === note && !lost?.again ? lost : undefined;
+  const calm = !error && !!(moved || made);
   const refused = told && (
-    <div className="act-note" role="alert" data-testid="action-error">
-      <Glyph kind="fail" size={12} />
-      <span>{told}</span>
+    <div className={'act-note' + (calm ? ' warn' : '')} role="alert" data-testid="action-error">
+      <Glyph kind={calm ? 'cause' : 'fail'} size={12} />
+      <span>
+        {told}
+        {other && ' Sent again, that one starts once, even if it came through.'}
+      </span>
+      {!error && moved?.passed && (
+        <Link className="btn sm" {...runLink(p.repo, moved.passed)}>
+          Open #{moved.passed}
+        </Link>
+      )}
+      {!error && !moved && made && (
+        <Link className="btn sm" {...runLink(made.run.repo, made.run.number)}>
+          Open #{made.run.number}
+        </Link>
+      )}
+      {other && (
+        <button className="btn sm" onClick={() => void restart(other.way)} disabled={!!busy}>
+          Send it again
+        </button>
+      )}
       <button
         className="btn sm icon quiet"
         aria-label="Dismiss"
-        onClick={() => (error ? setError(undefined) : note ? setQuiet(true) : deciding.dismiss())}
+        onClick={() =>
+          error
+            ? setError(undefined)
+            : moved
+              ? setMoved(undefined)
+              : made
+                ? setMade(undefined)
+                : note
+                  ? setQuiet(true)
+                  : deciding.dismiss()
+        }
       >
         <Icon name="x" size={14} />
       </button>
@@ -280,9 +442,14 @@ export const Header = memo(function Header({
         {!phone && actions}
       </div>
       {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}
+      {!compact && <RestartText key={p.id} p={p} />}
+      {!phone && denied}
+      {!phone && line}
       {phone ? (
         <div className="own-bar acts-bar" ref={barRef}>
           {refused}
+          {!question && denied}
+          {!question && line}
           <div className="r">
             {question || (
               <>
