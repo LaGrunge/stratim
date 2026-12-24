@@ -24,6 +24,7 @@ import { setScope as chooseScope } from '../../lib/prefs';
 import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/kind';
 import { Icon } from '../glyphs';
+import './ScopeList.css';
 
 export default function ScopeList({ repos: scope, auto, mine }: ScopeState) {
   const router = useRouter();
@@ -97,7 +98,11 @@ export default function ScopeList({ repos: scope, auto, mine }: ScopeState) {
           >
             <Dot s={stateOf.get(r)} />
             <span className="tag">{repoTag(r)}</span>
-            <span className="pop-t">{r}</span>
+            <span className="vh">{r}</span>
+            <span className="pop-t repos-own" aria-hidden="true">
+              <span>{r.slice(0, r.indexOf('/'))}</span>
+              <span>{r.slice(r.indexOf('/'))}</span>
+            </span>
             <Pulls s={stateOf.get(r)} />
             {on && <Icon name="check" size={14} />}
           </button>
@@ -142,7 +147,7 @@ function standing(s: RepoState | undefined): string {
 
 const Dot = ({ s }: { s: RepoState | undefined }) => (
   <i
-    className={'dot' + (s?.state === 'red' ? ' bad' : s?.state === 'green' ? '' : ' none')}
+    className={'repos-dot' + (s?.state === 'red' ? ' bad' : s?.state === 'green' ? '' : ' none')}
     role="img"
     aria-label={standing(s)}
     title={standing(s)}
@@ -152,7 +157,7 @@ const Dot = ({ s }: { s: RepoState | undefined }) => (
 /** Its open pull requests, once they are known. */
 const Pulls = ({ s }: { s: RepoState | undefined }) =>
   s?.pulls_open === undefined ? null : (
-    <span className="cnt">
+    <span className="repos-cnt">
       {s.pulls_open} PR{s.pulls_open === 1 ? '' : 's'}
       {!!s.pulls_red && (
         <>

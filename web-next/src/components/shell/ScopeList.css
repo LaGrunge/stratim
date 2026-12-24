@@ -1,0 +1,56 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The repositories to choose of: how each stands, and its name. */
+@layer components {
+  /* of a repository that does not fit, the owner is cut first */
+  .repos-own {
+    display: flex;
+  }
+  .repos-own > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .repos-own > :first-child {
+    flex-shrink: 9999;
+    min-width: 3ch;
+  }
+  /* how a repository stands: its colour, and how many pull requests are open */
+  .repos-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--ok);
+  }
+  .repos-dot.bad {
+    background: var(--fail);
+  }
+  .repos-dot.none {
+    background: none;
+    border: 1.5px solid var(--ink3);
+  }
+  .repos-cnt {
+    flex: none;
+    padding-left: 8px;
+    font-size: 13px;
+    color: var(--ink3);
+  }
+  .repos-cnt b {
+    font-weight: 500;
+    color: var(--fail-ink);
+  }
+}

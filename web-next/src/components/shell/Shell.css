@@ -323,6 +323,10 @@
     top: auto;
     bottom: calc(100% + 6px);
   }
+  .rail .scope + .pop:not(.sheet) {
+    width: max-content;
+    max-width: min(560px, 100vw - 80px);
+  }
   .pop.end {
     left: auto;
     right: 0;
@@ -367,31 +371,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  /* how a repository stands: its colour, and how many pull requests are open */
-  .pop-i .dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    flex: none;
-    background: var(--ok);
-  }
-  .pop-i .dot.bad {
-    background: var(--fail);
-  }
-  .pop-i .dot.none {
-    background: none;
-    border: 1.5px solid var(--ink3);
-  }
-  .pop-i .cnt {
-    flex: none;
-    padding-left: 8px;
-    font-size: 13px;
-    color: var(--ink3);
-  }
-  .pop-i .cnt b {
-    font-weight: 500;
-    color: var(--fail-ink);
   }
   .pop-add {
     display: flex;

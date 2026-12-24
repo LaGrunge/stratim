@@ -235,6 +235,19 @@ test('the choice of repositories tells how each stands', async ({ page }) => {
   await expect(item('LaGrunge/stratim')).toContainText(/\d+ PRs?/);
 });
 
+for (const width of [390, 360, 768, 1600])
+  test(`the choice of repositories has their names whole, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, 'cron');
+    if (width < 700) await page.getByRole('button', { name: 'More' }).click();
+    await page.locator('.scope').click();
+    const name = page.getByRole('menuitemcheckbox', { name: new RegExp(COL) }).locator('.repos-own > span');
+    await expect(page.locator('.repos-cnt').first()).toBeVisible();
+    // the owner may be cut on a phone
+    for (const part of width < 700 ? [name.last()] : await name.all())
+      expect(await part.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
 test('without the states the choice of repositories is as good', async ({ page }) => {
   await page.route(/\/repos\/state/, (r) => r.fulfill({ status: 500, body: '{}' }));
   await page.goto('/main');
