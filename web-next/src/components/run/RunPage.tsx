@@ -178,21 +178,43 @@ function NoRight({ repo, url, gone = false }: { repo: string; url?: string; gone
   );
 }
 
-/** Why a start failed, under what is known of it. */
-function startError(e: unknown, repo: string, forge: string): StartFault {
-  const status = e instanceof HttpError ? e.status : 0;
-  // the server itself tells of the forge with this code; any other 5xx may come after it was made
-  if (!status || (status >= 500 && (e as HttpError).code !== 'timeout'))
-    return {
-      title: 'It is not known whether it started',
-      short: 'Not known whether it started',
-      why: reasonOf(e) + ' Press Start again: it starts once, even if this one came through.',
-    };
+/** A start whose end is not known: it is sent again as it was, with its key, so that it starts once. */
+interface Lost {
+  req: RunRequest;
+  key: string;
+  branch: string | undefined;
+  why: string;
+}
+
+const sameRequest = (a: RunRequest, b: RunRequest) => JSON.stringify(a) === JSON.stringify(b);
+
+/** What is known of a lost start, by whether the form still asks for the same. */
+const lostFault = (lost: Lost, same: boolean): StartFault => ({
+  title: 'It is not known whether it started',
+  ...(same
+    ? {
+        short: 'Not known whether it started',
+        why: lost.why + ' Press Start again: it starts once, even if this one came through.',
+      }
+    : {
+        short: 'May be a second pipeline',
+        why: 'The form was changed since: a start now may make a second pipeline.',
+        branch: lost.branch,
+      }),
+});
+
+/** The server itself tells of a forge that is silent with this code; any other 5xx may come after it was made. */
+const isUnknown = (e: unknown) => !(e instanceof HttpError) || (e.status >= 500 && e.code !== 'timeout');
+/** Refused before the key is looked at: of a start sent before with it this tells nothing. */
+const BEFORE_KEY = [401, 403, 404, 429];
+
+/** Why nothing started. */
+function startError(e: HttpError, repo: string, forge: string): StartFault {
   const title = 'It did not start';
   const short = title;
-  if (status === 403) return { title, short, why: `To start it you need push access to ${repo}.` };
-  if (status === 504) return { title, short, why: `${forge} did not answer. Try again in a moment.` };
-  return { title, short, why: reasonOf(new Error((e as HttpError).message.replace(/^branch: /, ''))) };
+  if (e.status === 403) return { title, short, why: `To start it you need push access to ${repo}.` };
+  if (e.status === 504) return { title, short, why: `${forge} did not answer. Try again in a moment.` };
+  return { title, short, why: reasonOf(new Error(e.message.replace(/^branch: /, ''))) };
 }
 
 /** What is asked of the files, or of the start, is refused: not for a while, but as it is. */
@@ -245,18 +267,20 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   if (p && !firstCommit.has(p.branch)) firstCommit.set(p.branch, p.commit);
   const moved = p && firstCommit.get(p.branch) !== p.commit;
 
+  /** the variable whose name is being typed */
+  const [naming, setNaming] = useState<number>();
   // the address follows the form, a while behind the typing
   const own = useRef(router.latestLocation.pathname).current;
   useEffect(() => {
     // on the way to another page it stays there
-    if (router.latestLocation.pathname !== own) return;
+    if (asked !== form || router.latestLocation.pathname !== own) return;
     void navigate({
       to: '/r/$owner/$repo/run',
       params: repoParams(repo.full_name),
-      search: searchOf(asked, base, from),
+      search: searchOf(form, base, from, naming),
       replace: true,
     });
-  }, [asked, base, from, navigate, own, repo.full_name, router]);
+  }, [asked, form, base, from, naming, navigate, own, repo.full_name, router]);
 
   const reading = preview.isPending || !current;
   const now = useClock(1000, reading);
@@ -266,7 +290,10 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const waited = reading ? Math.max(0, Math.round((now - since.current.at) / 1000)) : 0;
 
   const [starting, setStarting] = useState(false);
-  const attempt = useRef<{ form: Form; message: string; req: RunRequest; key: string }>(undefined);
+  const [lost, setLost] = useState<Lost>();
+  const req: RunRequest = { ...requestOf(form), ...(message.trim() && { message: message.trim() }) };
+  const again = !!lost && sameRequest(lost.req, req);
+  const fault = failed ?? (lost && !starting ? lostFault(lost, again) : undefined);
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -276,7 +303,8 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const box = useRef<HTMLDivElement>(null);
 
   const stopped = current && (isRefusal(status) || (!!p && !p.starts));
-  const off = faults.size > 0 || stopped;
+  // one sent again may be there already: whether the form could start by now does not matter
+  const off = !again && (faults.size > 0 || stopped);
   const toAnswer = () => {
     answer.current?.focus({ preventScroll: true });
     answer.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -286,40 +314,32 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const start = async () => {
     if (sending.current) return;
     if (off) {
-      const fault = box.current?.querySelector<HTMLElement>('[data-fault]');
-      if (faults.size && fault) (fault.querySelector<HTMLElement>('button') ?? fault).focus();
+      const field = box.current?.querySelector<HTMLElement>('[data-fault]');
+      if (faults.size && field) (field.querySelector<HTMLElement>('button') ?? field).focus();
       else toAnswer();
       return;
     }
     sending.current = true;
     setStarting(true);
     setFailed(undefined);
-    // sent again after no answer, with nothing changed, it is the same request: it starts once
-    const was = attempt.current;
-    const sent =
-      was?.form === form && was.message === message
-        ? was
-        : {
-            form,
-            message,
-            key: idempotencyKey(),
-            req: { ...requestOf(form), ...(message.trim() && { message: message.trim() }) },
-          };
-    attempt.current = sent;
+    const sent = again ? lost : { req, key: idempotencyKey(), branch };
     try {
       const s = await startRun(qc, repo.id, sent.req, sent.key);
-      attempt.current = undefined;
       qc.setQueryData(keys.pipeline(s.id), s);
       qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
       // whoever left the form meanwhile stays where they are: the lists tell of it
       // (the form is there for a while yet, until the next page is read)
       if (here.current && router.latestLocation.pathname === own) await navigate(runLink(s.repo, s.number));
     } catch (e) {
-      setFailed(startError(e, repo.full_name, forge));
-      if (e instanceof HttpError && e.status < 500) {
-        attempt.current = undefined;
-        void preview.refetch();
+      const refusal = e instanceof HttpError && e;
+      if (isUnknown(e) || (again && refusal && BEFORE_KEY.includes(refusal.status)))
+        setLost({ ...sent, why: reasonOf(e) });
+      else if (refusal) {
+        // of another one sent before nothing more is known
+        if (again) setLost(undefined);
+        setFailed(startError(refusal, repo.full_name, forge));
       }
+      if (refusal && refusal.status < 500) void preview.refetch();
       requestAnimationFrame(() => answer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     } finally {
       sending.current = false;
@@ -336,8 +356,8 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const diff = p && current && asked.vars.length > 0 && !plain.isPlaceholderData ? change(plain.data, p) : '';
   const cancels = p && current && p.cancels?.length ? `cancels ${p.cancels.map((n) => '#' + n).join(', ')}` : '';
   const differs = [cancels, diff, setWords(sorted, known)].filter(Boolean).join(' · ');
-  const what = failed
-    ? failed.short
+  const what = fault
+    ? fault.short
     : p && !current
       ? 'Reading…'
       : error && !p
@@ -354,7 +374,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
               ? 'It cannot start as it is'
               : 'Nothing to start';
   const press = () => {
-    if (noBranch) box.current?.querySelector<HTMLElement>('[data-testid="run-branch"]')?.focus();
+    if (noBranch && !again) box.current?.querySelector<HTMLElement>('[data-testid="run-branch"]')?.focus();
     else void start();
   };
   const label = starting ? 'Starting…' : known || error || form.vars.length ? 'Start' : 'Start with defaults';
@@ -373,7 +393,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       className="btn pri"
       onClick={press}
       aria-keyshortcuts="Control+Enter Meta+Enter"
-      aria-disabled={off || starting || noBranch || undefined}
+      aria-disabled={off || starting || (noBranch && !again) || undefined}
       aria-busy={starting}
       data-testid="run-start"
     >
@@ -462,6 +482,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
             sorted={sorted}
             faults={faults}
             unsaid={(v) => unsaid(v, base)}
+            onNaming={setNaming}
             onChange={(to, typed) => update((f) => ({ ...f, vars: to(f.vars) }), typed)}
           />
           <section className="f after">
@@ -493,7 +514,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
           refused={isRefusal(status)}
           busy={preview.isFetching}
           marked={faults.size > 0}
-          started={failed}
+          started={fault}
           onRead={() => void preview.refetch()}
         />
       </div>

@@ -35,11 +35,13 @@ export interface VarsProps {
   faults: ReadonlyMap<number | string, string>;
   /** the address is without the value of it */
   unsaid: (v: Variable) => boolean;
+  /** the variable whose name has the focus */
+  onNaming: (id: number | undefined) => void;
   /** typed: more is likely to come */
   onChange: (change: (vars: Variable[]) => Variable[], typed?: boolean) => void;
 }
 
-export function Params({ repoId, preview, settled, unread, sorted, faults, unsaid, onChange }: VarsProps) {
+export function Params({ repoId, preview, settled, unread, sorted, faults, unsaid, onNaming, onChange }: VarsProps) {
   const box = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const set = (name: string, value: string | undefined, typed: boolean) =>
@@ -96,6 +98,7 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, unsai
             v={v}
             fault={faults.get(v.id)}
             unsaid={unsaid(v)}
+            onNaming={(on) => onNaming(on ? v.id : undefined)}
             onChange={(to) => edit(v.id, to)}
             onTakeOut={() => takeOut(v.id)}
           />
@@ -230,12 +233,14 @@ function Free({
   v,
   fault,
   unsaid,
+  onNaming,
   onChange,
   onTakeOut,
 }: {
   v: Variable;
   fault: string | undefined;
   unsaid: boolean;
+  onNaming: (on: boolean) => void;
   onChange: (to: Partial<Variable>) => void;
   onTakeOut: () => void;
 }) {
@@ -252,6 +257,8 @@ function Free({
         aria-invalid={!!fault || undefined}
         aria-describedby={id}
         data-fault={fault ? true : undefined}
+        onFocus={() => onNaming(true)}
+        onBlur={() => onNaming(false)}
         onChange={(e) => onChange({ name: e.target.value })}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || withModifier(e)) return;

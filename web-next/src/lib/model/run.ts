@@ -47,7 +47,7 @@ export const EMPTY: RunBase = { workflow: '', vars: {} };
 const ALL = '*';
 
 /** An address is seen by more people and programs than the page: what looks like a secret is not put there, rather one too many: the form tells which. */
-const SECRET = /key|token|passw|pwd|secret|credential|auth|private|signature|cert/i;
+const SECRET = /key|token|pass|pwd|secret|credential|auth|private|signature|cert/i;
 export const looksSecret = (name: string) => SECRET.test(name);
 
 let ids = 0;
@@ -61,7 +61,8 @@ export const newVariable = (name = '', value = '', added = false): Variable => (
 /** The form an address opens. */
 export function formOf(s: RunSearch, base: RunBase): RunForm {
   const vars = new Map(Object.entries(base.vars));
-  for (const n of s.empty ?? []) if (!vars.delete(n)) vars.set(n, '');
+  for (const n of s.without ?? []) vars.delete(n);
+  for (const n of s.empty ?? []) vars.set(n, '');
   for (const [k, v] of Object.entries(s)) if (k.startsWith('v.') && typeof v === 'string') vars.set(k.slice(2), v);
   return {
     branch: s.branch ?? base.branch,
@@ -74,8 +75,12 @@ export function formOf(s: RunSearch, base: RunBase): RunForm {
 export const unsaid = ({ name, value }: Pick<Variable, 'name' | 'value'>, base: RunBase): boolean =>
   !!value && looksSecret(name) && base.vars[name] !== value;
 
-/** The address of a form: only what differs from what it begins with. */
-export function searchOf(f: RunForm, base: RunBase, from?: number): RunSearch {
+/**
+ * The address of a form: only what differs from what it begins with. naming:
+ * the variable whose name is being typed, which waits: half a name does not
+ * tell yet whether it is that of a secret.
+ */
+export function searchOf(f: RunForm, base: RunBase, from?: number, naming?: number): RunSearch {
   const out: RunSearch = {
     from,
     branch: f.branch === base.branch ? undefined : f.branch,
@@ -83,15 +88,15 @@ export function searchOf(f: RunForm, base: RunBase, from?: number): RunSearch {
   };
   const left = new Set(Object.keys(base.vars));
   const empty: string[] = [];
-  for (const { name, value } of f.vars) {
+  for (const { id, name, value } of f.vars) {
     if (!name) continue;
     left.delete(name);
-    if (base.vars[name] === value || unsaid({ name, value }, base)) continue;
+    if (id === naming || base.vars[name] === value || unsaid({ name, value }, base)) continue;
     if (value) out[`v.${name}`] = value;
     else empty.push(name);
   }
-  empty.push(...left);
   if (empty.length) out.empty = empty;
+  if (left.size) out.without = [...left];
   return out;
 }
 

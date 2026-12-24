@@ -283,6 +283,39 @@ test('what looks like a secret is in no address, history entry or link that is c
   expect(await seen()).not.toContain('hush');
 });
 
+test('a name half typed is not in the address, whatever its value', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const was = history.replaceState.bind(history);
+    history.replaceState = (state, title, url) => {
+      seen.push(String(url));
+      was(state, title, url);
+    };
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.join('\n'));
+  await page.goto(RUN);
+  await told(page, 4);
+  await page.getByTestId('run-add').click();
+  const [name, value] = [page.getByLabel('Name').last(), page.getByLabel('Value').last()];
+  await value.fill('hush');
+  await name.focus();
+  await page.keyboard.type('NPM_TOK', { delay: 20 });
+  await page.waitForTimeout(600);
+  await page.keyboard.type('EN');
+  // left at once, before the typing rested
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(600);
+  expect(await seen()).not.toMatch(/NPM|hush/);
+  // another name is there once it is left
+  await name.fill('PLAIN');
+  await page.waitForTimeout(600);
+  expect(await seen()).not.toContain('PLAIN');
+  await value.focus();
+  await expect(page).toHaveURL(/v\.PLAIN=hush$/);
+  expect(await seen()).not.toMatch(/NPM|v\.P=|PLAI=/);
+});
+
 test('starts with the defaults while the files are still read', async ({ page }) => {
   await mode(page, 'slow');
   await page.goto(RUN);
@@ -341,6 +374,72 @@ test('sent again after no answer, it is the same start', async ({ page }) => {
   expect(seen).toHaveLength(2);
   expect(seen[0]).toBeTruthy();
   expect(seen[1]).toBe(seen[0]);
+});
+
+test('after no answer a changed form is told to make a second pipeline', async ({ page }) => {
+  const seen: { key?: string; message?: string }[] = [];
+  let lose = true;
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push({ key: r.request().headers()['idempotency-key'], message: r.request().postDataJSON().message });
+    return lose ? r.abort() : r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await start(page).click();
+  const fault = page.getByTestId('run-error');
+  await expect(fault).toContainText('it starts once');
+  for (const change of ['message', 'field']) {
+    if (change === 'message') await page.getByLabel('Message').fill('other');
+    else await tier(page).selectOption('full');
+    await expect(fault).toContainText('a start now may make a second pipeline');
+    await expect(fault).not.toContainText('it starts once');
+    await expect(says(page)).toContainText('May be a second pipeline');
+    await expect(fault.getByRole('link', { name: 'pipelines of stable-23.10' })).toHaveAttribute(
+      'href',
+      /\/pipelines\?repo=.*columnstore-engine&branch=stable-23\.10$/,
+    );
+    // as it was: the promise is back
+    if (change === 'message') await page.getByLabel('Message').fill('');
+    else await page.getByRole('button', { name: 'reset TIER' }).click();
+    await expect(fault).toContainText('it starts once');
+  }
+  // the first is sent again as it was, also where the form could not start by now
+  await page.route('**/pipelines/preview', (r) =>
+    r.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'not now' } } }),
+  );
+  await start(page).click();
+  await expect(fault).toContainText('it starts once');
+  await page.unroute('**/pipelines/preview');
+  expect(seen[1]).toEqual(seen[0]);
+  await page.getByLabel('Message').fill('other');
+  lose = false;
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(seen).toHaveLength(3);
+  expect(seen[2]!.message).toBe('other');
+  expect(seen[2]!.key).not.toBe(seen[0]!.key);
+});
+
+test('a refusal before it is looked at says nothing of the start without an answer', async ({ page }) => {
+  const seen: string[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push(r.request().headers()['idempotency-key'] ?? '');
+    if (seen.length === 1) return r.abort();
+    if (seen.length === 2)
+      return r.fulfill({ status: 429, json: { error: { code: 'overloaded', message: 'too many requests' } } });
+    return r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('it starts once');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText(/It is not known.*Too many requests.*it starts once/);
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(new Set(seen).size).toBe(1);
 });
 
 test('sent again after the files were read, it is the same start', async ({ page }) => {
@@ -619,7 +718,7 @@ test('a run of a pull request is repeated on its source branch, with its workflo
       json: { ...p, branch: 'stable-23.10', source_branch: 'develop', picked_workflow: 'packages' },
     });
   });
-  await page.goto(`${RUN}?from=${CRON}&empty=TIER,SUITE,UPLOAD_TOKEN`);
+  await page.goto(`${RUN}?from=${CRON}&without=TIER,SUITE,UPLOAD_TOKEN`);
   await told(page, 2);
   await expect(branch(page)).toContainText('develop');
   await expect(page.locator('#run-workflow')).toHaveValue('packages');

@@ -22,8 +22,10 @@ export type RunSearch = {
   from?: number;
   branch?: string;
   workflow?: string;
-  /** the variables of `from` left out, or set to nothing */
+  /** the variables set to nothing */
   empty?: string[];
+  /** the variables of `from` taken out */
+  without?: string[];
 } & { [name: `v.${string}`]: string | undefined };
 
 /** The router's validateSearch of the form. */
@@ -34,6 +36,7 @@ export function validateRunSearch(raw: Record<string, unknown>): RunSearch {
     branch: textParam(raw.branch),
     workflow: textParam(raw.workflow),
     empty: listParam(raw.empty, () => true),
+    without: listParam(raw.without, () => true),
   };
   // a value is taken as it is
   for (const k of Object.keys(raw))

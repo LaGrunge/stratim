@@ -29,6 +29,8 @@ export interface StartFault {
   /** the title in the bar */
   short: string;
   why: string;
+  /** the pipelines of this branch may have the one it is about */
+  branch?: string;
 }
 
 /** An answer that takes longer than this is told to: how long, in seconds. */
@@ -85,6 +87,16 @@ export function Answer({
         <div className="er" role="alert" data-testid="run-error">
           <b>{started.title}</b>
           <span>{started.why}</span>
+          {started.branch && (
+            <>
+              {' '}
+              See the{' '}
+              <Link className="lnk" to="/pipelines" search={{ repo: [repo], branch: started.branch }}>
+                pipelines of {started.branch}
+              </Link>{' '}
+              first.
+            </>
+          )}
         </div>
       )}
       {noBranch ? (

@@ -57,8 +57,8 @@ describe('the address of the form', () => {
   const round = (s: RunSearch, b: RunBase = EMPTY) => searchOf(formOf(s, b), b, s.from);
 
   it('is read of strings and gives nothing for what is not there', () => {
-    const raw = { from: '12', branch: ['a', 'b'], 'v.A': 'x,y', 'v.': 'z', empty: 'P,Q', other: '1' };
-    expect(validateRunSearch(raw)).toEqual({ from: 12, branch: 'a', empty: ['P', 'Q'], 'v.A': 'x,y' });
+    const raw = { from: '12', branch: ['a', 'b'], 'v.A': 'x,y', 'v.': 'z', empty: 'P,Q', without: 'R', other: '1' };
+    expect(validateRunSearch(raw)).toEqual({ from: 12, branch: 'a', empty: ['P', 'Q'], without: ['R'], 'v.A': 'x,y' });
     // the router reads what was read once more
     expect(validateRunSearch(validateRunSearch(raw))).toEqual(validateRunSearch(raw));
     for (const from of ['0', '-1', 'x', '1.5']) expect(validateRunSearch({ from }).from).toBeUndefined();
@@ -73,10 +73,23 @@ describe('the address of the form', () => {
   it('has only what differs from the pipeline repeated', () => {
     expect(round({ from: 7 }, base)).toEqual({ from: 7 });
     expect(plain(formOf({ from: 7, 'v.TIER': 'light' }, base).vars)).toEqual(['TIER=light', 'B=1']);
-    const all = { from: 7, workflow: '*', empty: ['B'] } as RunSearch;
+    const all = { from: 7, workflow: '*', without: ['B'] } as RunSearch;
     expect(formOf(all, base).workflow).toBe('');
     expect(plain(formOf(all, base).vars)).toEqual(['TIER=full']);
     expect(round(all, base)).toEqual(all);
+    // set to nothing is not taken out
+    const none = { from: 7, empty: ['B', 'NEW'] } as RunSearch;
+    expect(plain(formOf(none, base).vars)).toEqual(['TIER=full', 'B=', 'NEW=']);
+    expect(round(none, base)).toEqual(none);
+  });
+
+  it('waits for a name that is still typed', () => {
+    const half = newVariable('NPM_TOK', 'hush', true);
+    const f = { ...formOf({}, EMPTY), vars: [half, newVariable('A', '1')] };
+    expect(searchOf(f, EMPTY, undefined, half.id)).toEqual({ 'v.A': '1' });
+    // one of the pipeline repeated is not taken out by it
+    const b = formOf({}, base);
+    expect(searchOf(b, base, 7, b.vars[1]!.id)).toEqual({ from: 7 });
   });
 
   it('never has what looks like a secret, however it is set', () => {
@@ -87,6 +100,10 @@ describe('the address of the form', () => {
       'AWS_ACCESSKEY',
       'DB_PWD',
       'BASIC_AUTH',
+      'DB_PASS',
+      'MYSQL_PASS',
+      'SSHPASS',
+      'PASSPHRASE',
       'Signature',
       'TLS_CERT',
       'credentials',
