@@ -18368,6 +18368,57 @@ func (_c *MockStore_TaskSetQueued_Call) RunAndReturn(run func(id string, queued 
 	return _c
 }
 
+// TasksInsert provides a mock function for the type MockStore
+func (_mock *MockStore) TasksInsert(tasks []*model.Task) error {
+	ret := _mock.Called(tasks)
+
+	if len(ret) == 0 {
+		panic("no return value specified for TasksInsert")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func([]*model.Task) error); ok {
+		r0 = returnFunc(tasks)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_TasksInsert_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'TasksInsert'
+type MockStore_TasksInsert_Call struct {
+	*mock.Call
+}
+
+// TasksInsert is a helper method to define mock.On call
+//   - tasks []*model.Task
+func (_e *MockStore_Expecter) TasksInsert(tasks any) *MockStore_TasksInsert_Call {
+	return &MockStore_TasksInsert_Call{Call: _e.mock.On("TasksInsert", tasks)}
+}
+
+func (_c *MockStore_TasksInsert_Call) Run(run func(tasks []*model.Task)) *MockStore_TasksInsert_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []*model.Task
+		if args[0] != nil {
+			arg0 = args[0].([]*model.Task)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_TasksInsert_Call) Return(err error) *MockStore_TasksInsert_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_TasksInsert_Call) RunAndReturn(run func(tasks []*model.Task) error) *MockStore_TasksInsert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TestHistory provides a mock function for the type MockStore
 func (_mock *MockStore) TestHistory(key model.TestHistoryKey, limit int) ([]*model.TestRun, error) {
 	ret := _mock.Called(key, limit)

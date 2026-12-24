@@ -73,6 +73,7 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 	for _, task := range pending {
 		restoreDepStatus(s, task)
 	}
+	pq.holdForMissing(pending, stored)
 	if err := q.PushAtOnce(ctx, pending); err != nil {
 		log.Error().Err(err).Msg("PushAtOnce failed")
 	}
@@ -125,6 +126,26 @@ func restoreStamps(s store.Store, tasks []*model.Task) {
 	}
 }
 
+// holdForMissing has the restored tasks wait for the dependencies that did not end
+// and have no task stored either: they never reached the queue, and it would take
+// them for ended. They are waited for until the queue is told what became of them.
+func (q *persistentQueue) holdForMissing(tasks []*model.Task, stored map[string]struct{}) {
+	holder, ok := q.leaseHolder()
+	if !ok {
+		return
+	}
+	for _, task := range tasks {
+		for _, dep := range task.Dependencies {
+			_, isStored := stored[dep]
+			_, ended := task.DepStatus[dep]
+			if !isStored && !ended {
+				log.Warn().Str("task_id", task.ID).Str("dependency", dep).Msg("restore queue item: waits for a dependency that is not queued")
+				holder.waitFor(dep)
+			}
+		}
+	}
+}
+
 // restoreDepStatus sets the status of every finished dependency of a reloaded
 // task from its workflow. The queue keeps that status only in memory, so the
 // stored task still has the empty DepStatus it was inserted with and
@@ -137,6 +158,10 @@ func restoreDepStatus(s store.Store, task *model.Task) {
 			continue
 		}
 		workflow, err := s.WorkflowLoad(workflowID)
+		if errors.Is(err, types.ErrRecordNotExist) {
+			// deleted: it will not end any more
+			workflow, err = &model.Workflow{State: model.StatusKilled}, nil
+		}
 		if err != nil {
 			log.Error().Err(err).Msgf("restore queue item: %s: cannot load dependency %s", task.ID, dep)
 			continue
@@ -215,14 +240,13 @@ func isTerminalWorkflowState(state model.StatusValue) bool {
 
 // PushAtOnce pushes multiple tasks to the tail of this queue.
 func (q *persistentQueue) PushAtOnce(c context.Context, tasks []*model.Task) error {
-	// TODO: invent store.NewSession who return context including a session and make TaskInsert & TaskDelete use it
 	// stored with when they were queued, so that they are queued again in
 	// that order after a restart
 	stampQueued(tasks)
-	for _, task := range tasks {
-		if err := q.store.TaskInsert(task); err != nil {
-			return err
-		}
+	// all at once: of a pipeline stored in part a workflow would run without the
+	// ones it depends on after a restart
+	if err := q.store.TasksInsert(tasks); err != nil {
+		return err
 	}
 	err := q.Queue.PushAtOnce(c, tasks)
 	if err != nil {

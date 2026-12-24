@@ -212,6 +212,8 @@ type Store interface {
 	// TaskGet gives a stored task: types.ErrRecordNotExist if it is not.
 	TaskGet(id string) (*model.Task, error)
 	TaskInsert(*model.Task) error
+	// TasksInsert stores all of the tasks, or none.
+	TasksInsert([]*model.Task) error
 	TaskDelete(string) error
 	// TaskSetBoost sets the boost of the stored tasks of ids, those with a
 	// lower one; ones not stored are left out.

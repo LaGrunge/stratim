@@ -18,6 +18,7 @@ import (
 	"container/list"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -112,6 +113,9 @@ type fifo struct {
 	endAttempt func(task *model.Task) (attemptEnded, error)
 	// background are process and the ends of attempts.
 	background sync.WaitGroup
+	// missing are tasks the queue does not have and others wait for all the same,
+	// until it is told of their end, see persistentQueue.holdForMissing.
+	missing map[string]struct{}
 	// waits are why the tasks queued wait, by ID, to time their waits.
 	waits map[string]*waiting
 	// waitTick counts the ticks that noted why the tasks wait.
@@ -208,6 +212,27 @@ func (q *fifo) restoreRunning(tasks []runningTask) {
 		q.running[task.ID] = taskEntry
 	}
 	q.dirty = true
+}
+
+// waitFor has the tasks that depend on the one of id, which the queue does not
+// have, wait for its end; not if it runs, see depsInQueue.
+func (q *fifo) waitFor(id string) {
+	q.Lock()
+	defer q.Unlock()
+	if _, ok := q.running[id]; ok {
+		return
+	}
+	if q.missing == nil {
+		q.missing = make(map[string]struct{})
+	}
+	q.missing[id] = struct{}{}
+}
+
+// waitedFor are the IDs waitFor was told of whose end is not known yet.
+func (q *fifo) waitedFor() []string {
+	q.Lock()
+	defer q.Unlock()
+	return slices.Collect(maps.Keys(q.missing))
 }
 
 // putBack puts the task polled back to pending, at the head, as if its
@@ -949,6 +974,9 @@ func (q *fifo) depsInQueue(task *model.Task, pendingIDs map[string]struct{}) boo
 		if _, ok := pendingIDs[dep]; ok {
 			return true
 		}
+		if _, ok := q.missing[dep]; ok {
+			return true
+		}
 		// a canceled one ended for its dependents: they got its status
 		if running, ok := q.running[dep]; ok && !running.canceling {
 			return true
@@ -959,6 +987,7 @@ func (q *fifo) depsInQueue(task *model.Task, pendingIDs map[string]struct{}) boo
 
 // expects the q to be currently owned e.g. locked by caller!
 func (q *fifo) updateDepStatusInQueue(taskID string, status model.StatusValue) {
+	delete(q.missing, taskID)
 	for element := q.pending.Front(); element != nil; element = element.Next() {
 		pending, _ := element.Value.(*model.Task)
 		for _, dep := range pending.Dependencies {
