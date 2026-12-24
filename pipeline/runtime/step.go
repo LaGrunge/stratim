@@ -143,6 +143,10 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 	return nil
 }
 
+// ownFolder is what the log of a step that names inputs begins with: who misses a file of
+// another step finds why.
+const ownFolder = "what was cloned and the files of its inputs; files other steps left are not in it"
+
 // start has the backend start a step, with the files of its inputs. The time these
 // take is not the step's, as that to pull its image.
 func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
@@ -154,6 +158,9 @@ func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
 	backend, able := r.engine.(delivery.Backend)
 	if !able {
 		return fmt.Errorf("the step names inputs, and the %s backend cannot give it a folder of its own yet", r.engine.Name())
+	}
+	if r.inputs != nil {
+		r.inputs.Tell(step, ownFolder)
 	}
 	if len(step.Inputs) == 0 {
 		return plain()

@@ -101,7 +101,7 @@ steps:
 
 ## Persisting environment data between steps
 
-One can create a file containing environment variables, and then source it in each step that needs them.
+One can create a file containing environment variables, and then source it in each step that needs them. A step that names [`inputs`](./71-outputs.md#a-folder-of-its-own) finds the file only if it is one of them.
 
 ```yaml
 steps:

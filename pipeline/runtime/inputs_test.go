@@ -86,6 +86,11 @@ func withInput(workflow string) func(*types.Step) {
 	}
 }
 
+// inFolder is what the step a, which names inputs, tells first.
+const inFolder = "tell a: " + ownFolder
+
+func onlyCheckout(step *types.Step) { step.InputsDeclared = true }
+
 func oneStep(step *types.Step) *types.Config {
 	return &types.Config{Stages: []*types.Stage{{Steps: []*types.Step{step}}}}
 }
@@ -101,11 +106,12 @@ func TestStepInputs(t *testing.T) {
 		want    []string
 		fails   string
 	}{
-		"of another workflow": {step: cmdStep("a", withInput("pkg")), bring: bringer{files: oneFile}, want: []string{"bring a", "place a.deb", "start a"}},
-		"of the same one":     {step: cmdStep("a", withInput("")), bring: bringer{files: oneFile}, want: []string{"bring a", "place a.deb", "start a"}},
-		"only the checkout":   {step: cmdStep("a", func(s *types.Step) { s.InputsDeclared = true }), without: true, want: []string{"start a"}},
+		"of another workflow": {step: cmdStep("a", withInput("pkg")), bring: bringer{files: oneFile}, want: []string{inFolder, "bring a", "place a.deb", "start a"}},
+		"of the same one":     {step: cmdStep("a", withInput("")), bring: bringer{files: oneFile}, want: []string{inFolder, "bring a", "place a.deb", "start a"}},
+		"only the checkout":   {step: cmdStep("a", onlyCheckout), want: []string{inFolder, "start a"}},
+		"and nobody to tell":  {step: cmdStep("a", onlyCheckout), without: true, want: []string{"start a"}},
 		"no inputs":           {step: cmdStep("a"), want: []string{"start a"}},
-		"not got":             {step: cmdStep("a", withInput("pkg")), bring: bringer{err: errors.New("its files expired")}, want: []string{"bring a"}, fails: "its files expired"},
+		"not got":             {step: cmdStep("a", withInput("pkg")), bring: bringer{err: errors.New("its files expired")}, want: []string{inFolder, "bring a"}, fails: "its files expired"},
 		"nobody brings them":  {step: cmdStep("a", withInput("pkg")), without: true, fails: "nothing here brings their files"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -175,11 +181,54 @@ func TestIgnoredStepThatCannotStart(t *testing.T) {
 // A backend that has no folders does not start such a step.
 func TestStepInputsWithoutPlaces(t *testing.T) {
 	t.Parallel()
-	o := new(told)
-	err := New(oneStep(cmdStep("a", withInput("pkg"))), plainBackend{dummy.New(), o}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
-		WithInputs(bringer{told: o})).Run(t.Context())
-	assert.ErrorContains(t, err, "the dummy backend cannot give it a folder of its own yet")
-	assert.NotContains(t, o.what, "bring a")
+	for name, change := range map[string]func(*types.Step){"files": withInput("pkg"), "none": onlyCheckout} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := new(told)
+			err := New(oneStep(cmdStep("a", change)), plainBackend{dummy.New(), o}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
+				WithInputs(bringer{told: o})).Run(t.Context())
+			assert.ErrorContains(t, err, "the dummy backend cannot give it a folder of its own yet")
+			assert.Empty(t, o.what, "nothing is brought or told")
+		})
+	}
+}
+
+// tellingBackend tells of the folder of the step at each call.
+type tellingBackend struct{ *filesBackend }
+
+func (b tellingBackend) StartStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	delivery.Tell(ctx, "at the start")
+	return b.filesBackend.StartStep(ctx, step, taskUUID)
+}
+
+func (b tellingBackend) StopStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	delivery.Tell(ctx, "at the stop")
+	return b.filesBackend.StopStep(ctx, step, taskUUID)
+}
+
+func (b tellingBackend) DestroyStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	delivery.Tell(ctx, "at the end")
+	return b.filesBackend.DestroyStep(ctx, step, taskUUID)
+}
+
+// What a backend tells of the folder of a step is in the log of the step, whenever it is.
+func TestBackendTellsOfTheFolder(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		step *types.Step
+		want []string
+	}{
+		"plain":        {cmdStep("a"), []string{"tell a: at the start", "tell a: at the end", "destroy a"}},
+		"with outputs": {cmdStep("a", withOutput), []string{"tell a: at the start", "tell a: at the stop", "stop a", "keep a succeeded", "tell a: at the end", "destroy a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := new(told)
+			require.NoError(t, New(oneStep(c.step), tellingBackend{newFilesBackend(o)}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
+				WithInputs(bringer{told: o}), WithOutputs(slowKeeper{told: o})).Run(t.Context()))
+			assert.Equal(t, c.want, o.what)
+		})
+	}
 }
 
 // A cancel ends the wait for files, and the step is a canceled one.
@@ -193,7 +242,7 @@ func TestStepInputsCanceled(t *testing.T) {
 		WithInputs(bringer{told: o, time: time.Minute})).Run(t.Context())
 	assert.ErrorIs(t, err, pipeline_errors.ErrCancel)
 	assert.Less(t, time.Since(began), 10*time.Second)
-	assert.Equal(t, []string{"bring a"}, o.what)
+	assert.Equal(t, []string{inFolder, "bring a"}, o.what)
 }
 
 // The time the inputs of a finalizer take is not that of the finalizers.
@@ -212,6 +261,6 @@ func TestFinalizersInputs(t *testing.T) {
 	r.finalizeGrace = 200 * time.Millisecond
 	require.NoError(t, r.Run(t.Context()))
 	assert.NoError(t, r.Err())
-	assert.Equal(t, []string{"start build", "bring first", "place a.deb", "start first", "start second"}, o.what)
+	assert.Equal(t, []string{"start build", "tell first: " + ownFolder, "bring first", "place a.deb", "start first", "start second"}, o.what)
 	assert.InDelta(t, 2, r.keeping.total().Seconds(), 0.5)
 }

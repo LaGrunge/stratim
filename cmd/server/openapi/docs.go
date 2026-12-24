@@ -13744,7 +13744,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells why it failed or is absent.",
+                    "description": "Reason tells why it failed or is absent, else what its output left out, as\nsymbolic links.",
                     "type": "string"
                 },
                 "sha256": {

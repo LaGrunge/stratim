@@ -38,7 +38,8 @@ type StepInput struct {
 	// failed: the step does not start then, or absent: it is optional, and the
 	// step starts without.
 	State string `json:"state"`
-	// Reason tells why it failed or is absent.
+	// Reason tells why it failed or is absent, else what its output left out, as
+	// symbolic links.
 	Reason string    `json:"reason,omitempty"`
 	From   InputFrom `json:"from"`
 	// Path is the directory the files are put in, relative to the base of the

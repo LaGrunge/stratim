@@ -242,6 +242,31 @@ func TestFolders(t *testing.T) {
 	assert.Less(t, slices.Index(calls, "remove wp_clean"), slices.Index(calls, "remove wp_clean_folder"))
 }
 
+// The folder of a step is there before its container is, and one that cannot be made
+// keeps the step from starting.
+func TestFolderBeforeItsContainer(t *testing.T) {
+	d, e := newVolumeDaemon(t)
+	conf := folderConfig("clean")
+	require.NoError(t, e.SetupWorkflow(t.Context(), conf, ""))
+	d.take()
+	step := conf.Stages[2].Steps[0]
+	step.Image = "busybox"
+	require.ErrorContains(t, e.StartStep(t.Context(), step, ""), "could not attach", "which this daemon cannot")
+	calls := d.take()
+	made := slices.Index(calls, "volume wp_clean_folder")
+	require.GreaterOrEqual(t, made, 0, calls)
+	assert.Less(t, made, slices.Index(calls, "container wp_clean"))
+
+	conf = folderConfig("cleaner")
+	require.NoError(t, e.SetupWorkflow(t.Context(), conf, ""))
+	d.take()
+	d.away = true
+	step = conf.Stages[2].Steps[0]
+	step.Image = "busybox"
+	assert.ErrorContains(t, e.StartStep(t.Context(), step, ""), "the folder of the step could not be made")
+	assert.NotContains(t, d.take(), "container wp_cleaner")
+}
+
 // What a container still has is not taken from below it: the step is told which one.
 func TestFolderInUse(t *testing.T) {
 	d, e := newVolumeDaemon(t)

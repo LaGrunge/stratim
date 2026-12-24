@@ -285,6 +285,7 @@ func TestInputsWithoutAnAgent(t *testing.T) {
 	}, 20*time.Second, 100*time.Millisecond)
 	assert.Equal(t, view.WaitingNoCapableAgent, waiting.Reason)
 	assert.Contains(t, waiting.Message, "no agent with inputs")
+	assert.Contains(t, waiting.Message, setup.WhyNoInputs, "what the agent itself tells")
 
 	setup.StartAgent(t, env.GRPCAddr, setup.WithHostname("able"))
 	finished := setup.WaitForPipeline(t, env.Store, created.ID)

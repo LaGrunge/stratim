@@ -283,7 +283,7 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 	if row.Reason = l.lackSince(o, ended); row.Reason != "" {
 		return row, nil
 	}
-	row.State = model.InputPending
+	row.State, row.Reason = model.InputPending, o.Reason
 	row.Digest, row.Files, row.Size = o.Digest, o.Files, o.Size
 	switch {
 	case in.Path == ".":

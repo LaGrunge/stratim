@@ -58,9 +58,10 @@ type StepInput struct {
 	OutputID       int64 `xorm:"NOT NULL DEFAULT 0 'output_id'"`
 	// Path is the directory its files are put in, relative to the base of the
 	// workspace: "" for that itself.
-	Path   string     `xorm:"TEXT 'path'"`
-	State  InputState `xorm:"NOT NULL VARCHAR(10) 'state'"`
-	Reason string     `xorm:"TEXT 'reason'"`
+	Path  string     `xorm:"TEXT 'path'"`
+	State InputState `xorm:"NOT NULL VARCHAR(10) 'state'"`
+	// Reason is why it failed or is absent, else what its output left out.
+	Reason string `xorm:"TEXT 'reason'"`
 	// Digest, Files and Size are those of the output.
 	Digest string `xorm:"NOT NULL DEFAULT '' VARCHAR(64) 'digest'"`
 	Files  int    `xorm:"NOT NULL DEFAULT 0 'files'"`

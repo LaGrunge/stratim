@@ -15,6 +15,7 @@
 package linter_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,42 @@ func TestInputOfTheWorkflowItself(t *testing.T) {
 		} else if err != nil {
 			assert.NotContains(t, err.Error(), "is of this workflow", file)
 		}
+	}
+}
+
+// A step in a folder of its own whose files a later one may count on is told of once.
+func TestStepNobodySees(t *testing.T) {
+	const build = "build: { image: a, commands: x, outputs: { p: a/p } }"
+	for name, c := range map[string]struct{ steps, says string }{
+		"signed for nobody":       {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, publish: { image: a, commands: x }, more: { image: a, commands: x }", "nor does `publish` after it"},
+		"not the one right after": {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, test: { image: a, commands: x, inputs: [] , outputs: { l: l } }, publish: { image: a, commands: x }", "nor does `publish` after it"},
+		"of the checkout alone":   {"sign: { image: a, commands: x, inputs: [] }, publish: { image: a, commands: x }", "nor does `publish` after it"},
+		"for a finalizer":         {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, log: { image: a, commands: x, on_finish: true }", "nor does `log` after it"},
+		"by depends_on":           {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, test: { image: a, commands: x, depends_on: [ sign ] }", "nor does `test` after it"},
+		"it has outputs":          {build + ", sign: { image: a, commands: x, inputs: [ build/p ], outputs: { s: s } }, publish: { image: a, commands: x }", ""},
+		"the last":                {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }", ""},
+		"the others name theirs":  {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, publish: { image: a, commands: x, inputs: [ build/p ] }", ""},
+		"beside it":               {build + ", sign: { image: a, commands: x, inputs: [ build/p ] }, test: { image: a, commands: x, depends_on: [ build ] }", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := "steps: { " + c.steps + " }"
+			workflow, err := yaml.ParseString(config)
+			require.NoError(t, err)
+			err = linter.New().Lint([]*linter.WorkflowConfig{{File: "a", RawConfig: config, Workflow: workflow}})
+			assert.False(t, pipeline_errors.HasBlockingErrors(err), err)
+			var says []string
+			for _, e := range pipeline_errors.GetPipelineErrors(err) {
+				if strings.Contains(e.Message, "no other step sees") {
+					says = append(says, e.Message)
+				}
+			}
+			if c.says == "" {
+				assert.Empty(t, says)
+				return
+			}
+			require.Len(t, says, 1)
+			assert.Contains(t, says[0], "what `sign` writes no other step sees, "+c.says+": name in its `outputs`")
+		})
 	}
 }
 

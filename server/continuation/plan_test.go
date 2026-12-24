@@ -174,6 +174,19 @@ func TestPlan(t *testing.T) {
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "p"}: "its files expired", {Step: "pack", Name: "q"}: "its files expired"}},
 			want:  []string{"build run files_gone pack", "pack run files_gone test", "test run failed"},
 		},
+		"by a path of its own": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], outputs: {packages: out}}, {name: test, image: i, commands: [x], inputs: [{step: build, output: packages, path: in}]}]",
+			states: map[string]string{"test": "failure"}, from: "build",
+			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
+			want:  []string{"build run files_gone test", "test run failed"},
+		},
+		"an optional one has no step run again": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], outputs: {packages: out}}, {name: test, image: i, commands: [x], inputs: [{step: build, output: packages, path: in, optional: true}]}]",
+			states: map[string]string{"test": "failure"}, from: "test",
+			files: Files{Gone: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
+			want:  []string{"build credit passed", "test run failed"},
+			mind:  []string{"optional_gone test"},
+		},
 		"those of another output are not needed": {
 			config: brought, states: map[string]string{"test": "failure"}, from: "test",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "logs"}: "its files expired"}},

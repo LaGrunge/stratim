@@ -917,6 +917,8 @@ A file is always an attachment. The server sends it itself, ranges too, or answe
 | `failed`    | the files could not be had, `reason` tells why; the step does not start then                 |
 | `absent`    | there are no files, `reason` tells why; the input is `optional`, and the step starts without |
 
+Of a `pending` or `delivered` input `reason` tells what its output left out, as symbolic links.
+
 `waiting` of a pending workflow in the summary tells why it does not start, if that is more than its turn: `reason` is `no_capable_agent` if agents with its labels are connected and none of them is able to do what it needs, and `message` tells it for people. There may be more reasons later. The host name of an agent is not looked at.
 
 ## Untrusted text

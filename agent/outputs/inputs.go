@@ -227,7 +227,11 @@ func (w *Workflow) brought(s *step, inputs []*input, got, took time.Duration) {
 		case proto.InputAbsent:
 			w.linef(s, "%s: not there, and optional: %s", in.GetName(), in.GetReason())
 		default:
-			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took))
+			left := in.GetReason()
+			if left != "" {
+				left = "; not in the output: " + left
+			}
+			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)%s", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took), left)
 		}
 	}
 }

@@ -49,9 +49,10 @@ Only plain files are kept, with their permissions. Left out are:
 
 - symbolic links, which are not followed, also in place of a directory a path starts with
 - pipes, sockets and devices
+- empty directories: put a file in one others need
 - files whose path has a control character, as a line break, or a `\`, is no valid UTF-8, or is longer than 1000 bytes
 
-The other files of the output are kept. The log of the step and the `reason` of the output in the API tell how many were left out, and name the first.
+The other files of the output are kept. The log of the step and the `reason` of the output in the API tell how many links and other files were left out, and name the first. Directories are not told of.
 
 ## What becomes of them
 
@@ -136,13 +137,16 @@ inputs:
 - **Expired files are not made again.** The step fails and tells when they expired. Restart the whole pipeline then, as a restart of the failed workflows only takes the same files again. A longer `keep` of the output prevents it.
 - **A restart of the failed workflows** gives them the files of the workflows that passed, from the pipeline those ran in.
 
+An input has what its output has: [symbolic links and empty directories](#paths) are not brought. If links or other files were left out, the log of the step with the input tells so again. A library with links to its versions, or a directory tree a program expects, is best packed into an archive.
+
 Files that are brought are checked against their SHA-256, and put in the workspace once all of them are there. One that was cloned under the same name is replaced. They are of the time they were put there. If two inputs have the same file at the same place, with the same content but another mode, it gets the rights of both: who may run one of them may run it. Two files of another content at the same place are an error.
 
 With Docker the files, and the directories made for them, belong to the user the step runs as, so that it can read a file only its owner may, and write in those directories. If that user is not known, as the image has no `/etc/passwd` that names it, all may read what its owner may. An empty file `.stratim-inputs` stays in the base of the workspace.
 
-The log of the step tells where they are from, how long it took to get them, and how long until they were in place:
+The log of a step that names `inputs` begins with what is in its folder, and tells where the files are from, how long it took to get them, and how long until they were in place:
 
 ```text
+folder of the step: what was cloned and the files of its inputs; files other steps left are not in it
 inputs: build/packages of workflow pkg: getting 2 files, 310.4 MiB, for 16 min at most
 inputs: build/packages of workflow pkg: 2 files, 310.4 MiB of pipeline #812 (got in 2.1s, in place after 3.4s)
 ```
@@ -171,7 +175,7 @@ Only an agent that is able to gets a workflow with a step that names `inputs`: o
 A step that names `inputs` works in a folder of its own, at the place of the workspace. In it is what was cloned, with the submodules and [`checkout`](./20-workflow-syntax.md#checkout), and the files of its inputs, and nothing else:
 
 - **What it needs of other steps it has to name.** A file another step only left in the workspace is not there. So the step does the same whichever steps ran before it, and beside it.
-- **What it writes nobody else sees**, but through its [`outputs`](#settings). Steps that run at the same time may write files of the same name. The folder is removed after the step.
+- **What it writes nobody else sees**, but through its [`outputs`](#settings). Steps that run at the same time may write files of the same name. The folder is removed after the step. The linter warns of a step with `inputs` and no `outputs` if a step after it names no `inputs`, as that one may count on its files.
 - **`inputs: []`** is for a step that needs only what was cloned, as a linter.
 
 Steps without `inputs` share one workspace, as do [services](./60-services.md) and [detached](./20-workflow-syntax.md#detach) steps: they do not see what is in the folder of a step. A service sees what steps without `inputs` write. If no step of a workflow names `inputs`, all of them share the workspace.

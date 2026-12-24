@@ -353,6 +353,29 @@ func TestBringWithoutTheAbsent(t *testing.T) {
 	assert.Zero(t, f.calls["files"])
 }
 
+// What the output left out is told again where its files are missed, and is no failure.
+func TestBringTellsWhatWasLeftOut(t *testing.T) {
+	t.Parallel()
+	f := &inputServer{t: t, inputs: []map[string]string{{"a": "x"}}, change: func(in *proto.StepInput) { in.Reason = "symbolic links are not followed: 2, as lib/a.so" }}
+	got, err := f.bring(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"src/a": "x"}, got)
+	assert.Regexp(t, `inputs: build/0: 1 file, .* of pipeline #3 \(got in .*\); not in the output: symbolic links are not followed: 2, as lib/a.so`, f.log())
+	assert.Equal(t, []string{"0 delivered"}, f.told())
+}
+
+// The log of a step tells of its folder.
+func TestTell(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	w := New(t.Context(), nil, "dummy", snapshot.NewDisk(t.TempDir(), 1)).Workflow(Config{
+		Workflow: new(rpc.Workflow), Line: func(step *backend_types.Step, line string) { lines = append(lines, step.Name+" "+line) }, Flush: func(context.Context) {},
+	})
+	w.Tell(&backend_types.Step{Name: "a"}, "it is slow")
+	assert.Equal(t, []string{"a folder of the step: it is slow"}, lines)
+	assert.True(t, w.wrote, "the lines are flushed at the end")
+}
+
 // A step whose files are not there, or not the ones that were kept, does not start;
 // its log, the server and the user are told why.
 func TestBringFails(t *testing.T) {

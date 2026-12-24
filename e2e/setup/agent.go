@@ -120,8 +120,11 @@ func WithBackend(backend backend_types.Backend) AgentOption {
 	return func(c *agentConfig) { c.backend = backend }
 }
 
+// WhyNoInputs is what an agent of BringingNoInputs tells.
+const WhyNoInputs = "its backend has no folders"
+
 // BringingNoInputs makes the agent one that is not able to bring files to steps, as with
-// the Kubernetes backend: it does not tell that it is.
+// the Kubernetes backend: it tells WhyNoInputs.
 func BringingNoInputs() AgentOption {
 	return func(c *agentConfig) { c.noInputs = true }
 }
@@ -306,11 +309,12 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	}
 
 	capabilities := []string{rpc.CapabilityOutputs, rpc.CapabilityInputs}
+	var lacks map[string]string
 	switch {
 	case cfg.noOutputs:
 		capabilities = nil
 	case cfg.noInputs:
-		capabilities = capabilities[:1]
+		capabilities, lacks = capabilities[:1], map[string]string{rpc.CapabilityInputs: WhyNoInputs}
 	}
 	agentConn, err := agent_rpc.Dial(agentCtx, agent_rpc.DialConfig{
 		ServerAddr:       grpcAddr,
@@ -356,6 +360,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		Platform:     engInfo.Platform,
 		Capacity:     cfg.capacity,
 		CustomLabels: cfg.customLabels,
+		Lacks:        lacks,
 	})
 	require.NoErrorf(t, err, "StartAgent(%s): register with server: %v", cfg.hostname, err)
 

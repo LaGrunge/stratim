@@ -58,6 +58,28 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	return linterErr
 }
 
+// lintUnseen warns of a step whose files nobody sees: it names inputs, so it works in a
+// folder of its own, and no outputs, and a step after it names no inputs, which would find
+// what other steps leave. Of one that names inputs it is no question: it has only those.
+func lintUnseen(config *WorkflowConfig) (linterErr error) {
+	steps := config.Workflow.Steps.ContainerList
+	before := stepsBefore(steps)
+	for i, c := range steps {
+		if c.Inputs == nil || c.Detached || len(c.Outputs) > 0 {
+			continue
+		}
+		for j, after := range steps {
+			if after.Inputs == nil && slices.Contains(before[j], i) {
+				linterErr = multierr.Append(linterErr, newLinterError(fmt.Sprintf(
+					"what `%s` writes no other step sees, nor does `%s` after it: name in its `outputs` what others need", c.Name, after.Name,
+				), config.File, fmt.Sprintf("steps.%s.outputs", c.Name), true))
+				break
+			}
+		}
+	}
+	return linterErr
+}
+
 // workflowName is the name of the workflow of a config: the server gives that as the
 // file, the command line the name of the file. See jsonnet.WorkflowName.
 func workflowName(file string) string {

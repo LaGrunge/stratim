@@ -112,6 +112,22 @@ func TestAgentChangedAsItPolls(t *testing.T) {
 	}
 }
 
+// TestKickedPoll: an agent whose poll the server ended is told of no error and gets nothing.
+func TestKickedPoll(t *testing.T) {
+	rig := newAttemptRig(t)
+	agents, err := rig.store.AgentList(nil)
+	require.NoError(t, err)
+	time.AfterFunc(100*time.Millisecond, func() {
+		for _, agent := range agents {
+			rig.queue.KickAgentWorkers(agent.ID)
+		}
+	})
+	got, err := rig.Next(rig.agents[0], rpc.Filter{Labels: map[string]string{"repo": "*"}, Attempts: true})
+	assert.NoError(t, err)
+	assert.Nil(t, got)
+	assert.NoError(t, rig.agents[0].Err(), "it was the kick that ended it")
+}
+
 // pollOn polls for the agent until the test ends, and tells of what it is given.
 func pollOn(t *testing.T, rig *attemptRig, agent int) <-chan *rpc.Workflow {
 	t.Helper()

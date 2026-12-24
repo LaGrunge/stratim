@@ -102,7 +102,9 @@ func (env *inputsEnv) contentOf(position int, path string, offset int64) string 
 
 func TestInputsDelivered(t *testing.T) {
 	env := newInputsEnv(t, directory(t))
-	env.publish(keptOf("packages", [2]string{"build/a.deb", "a package"}), "a package")
+	packages := keptOf("packages", [2]string{"build/a.deb", "a package"})
+	packages.Reason = "symbolic links are not followed: 1, as build/b"
+	env.publish(packages, "a package")
 	env.publish(keptOf("logs", [2]string{"src/a/b.log", "log"}), "log")
 	to := env.input("packages")
 	to.Path = "pkg/all"
@@ -118,6 +120,7 @@ func TestInputsDelivered(t *testing.T) {
 		dirs = append(dirs, in.Path)
 	}
 	assert.Equal(t, []string{"src/a", "", "pkg/all", ""}, dirs, "where the files were, or as it says")
+	assert.Equal(t, []string{packages.Reason, ""}, []string{inputs[0].Reason, inputs[1].Reason}, "what the output left out")
 	o := env.output(env.from, "packages")
 	first := inputs[0]
 	assert.Equal(t, []any{o.ID, o.Digest, 1, int64(9), env.from.ID, 1, env.from.PipelineID, "pkg", "build"},

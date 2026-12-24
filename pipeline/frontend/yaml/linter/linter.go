@@ -107,6 +107,9 @@ func (l *Linter) lintFile(config *WorkflowConfig) error {
 	if err := l.lintContainers(config, "services"); err != nil {
 		linterErr = multierr.Append(linterErr, err)
 	}
+	if err := lintUnseen(config); err != nil {
+		linterErr = multierr.Append(linterErr, err)
+	}
 	if err := l.lintServiceNames(config); err != nil {
 		linterErr = multierr.Append(linterErr, err)
 	}
