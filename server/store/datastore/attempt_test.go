@@ -114,6 +114,7 @@ func TestWorkflowAttemptEnd(t *testing.T) {
 	first := *workflow.Children[0]
 	first.State, first.Finished, first.ExitCode, first.Error = model.StatusFailure, 150, 3, "boom"
 	first.ImageDigest = "sha256:abc"
+	first.After = &model.StepAfter{CommandsState: model.StatusFailure, CommandsExitCode: 3, State: model.StatusSuccess, LogFrom: 7}
 	won, err := s.StepReport(&first, model.StatusRunning)
 	require.NoError(t, err)
 	require.True(t, won)
@@ -142,6 +143,7 @@ func TestWorkflowAttemptEnd(t *testing.T) {
 		assert.Zero(t, step.Started+step.Finished+int64(step.ExitCode))
 		assert.Empty(t, step.Error)
 		assert.Empty(t, step.ImageDigest)
+		assert.Nil(t, step.After)
 	}
 	task := attemptTask(t, s, workflow.ID)
 	assert.Equal(t, 2, task.Attempt)
@@ -161,7 +163,7 @@ func TestWorkflowAttemptEnd(t *testing.T) {
 	assert.Equal(t, int64(100), past.Started)
 	assert.NotZero(t, past.Finished)
 	assert.Equal(t, []*model.StepAttempt{
-		{StepID: first.ID, Attempt: 1, State: model.StatusFailure, ExitCode: 3, Error: "boom", Started: 101, Finished: 150, ImageDigest: "sha256:abc"},
+		{StepID: first.ID, Attempt: 1, State: model.StatusFailure, ExitCode: 3, Error: "boom", Started: 101, Finished: 150, ImageDigest: "sha256:abc", After: first.After},
 		{StepID: second.ID, Attempt: 1, State: model.StatusKilled, Started: 151, Finished: past.Finished},
 	}, past.Steps, "the third never started")
 

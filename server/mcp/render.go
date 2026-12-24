@@ -518,6 +518,33 @@ func nameOf(name, variant string) string {
 	return oneLine(strings.TrimSpace(name + " " + variant))
 }
 
+// afterLines tell which steps of the workflows a cancel stopped go on with their after:
+//
+//	mtr of test goes on with its after until 14:32:10 UTC at most: cancel again to stop it
+func afterLines(sum *view.PipelineSummary) []string {
+	var lines []string
+	more := 0
+	for i := range sum.Workflows {
+		w := &sum.Workflows[i]
+		for j := range w.Steps {
+			s := &w.Steps[j]
+			if !w.Stopping || s.After == nil || s.Status != string(model.StatusRunning) || s.After.Until == "" {
+				continue
+			}
+			if len(lines) == maxAgentWorkflows {
+				more++
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s of %s goes on with its after until %s at most: cancel again to stop it",
+				oneLine(s.Name), nameOf(w.Name, w.Variant), at(s.After.Until).UTC().Format("15:04:05 UTC")))
+		}
+	}
+	if more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more steps", more))
+	}
+	return lines
+}
+
 // canceledLines tell what a cancel does to other pipelines: which wait for its
 // workflows, and which of the workflows it waited for run on.
 func canceledLines(sum *view.PipelineSummary) []string {

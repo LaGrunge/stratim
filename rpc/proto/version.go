@@ -19,4 +19,4 @@ package proto
 // wire cannot accept from the other side (a removed or retyped field, a
 // changed meaning). A new optional field whose zero value keeps the old
 // behavior needs no bump: an older peer leaves it unset.
-const Version int32 = 16
+const Version int32 = 17

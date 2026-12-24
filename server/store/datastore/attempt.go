@@ -127,7 +127,7 @@ func (s storage) attemptEnd(sess *xorm.Session, workflow *model.Workflow, reason
 		}
 		run := &model.StepAttempt{
 			StepID: step.ID, Attempt: step.Attempt - 1, State: step.State, ExitCode: step.ExitCode,
-			Error: step.Error, Started: step.Started, Finished: step.Finished, ImageDigest: step.ImageDigest,
+			Error: step.Error, Started: step.Started, Finished: step.Finished, ImageDigest: step.ImageDigest, After: step.After,
 		}
 		if step.Running() {
 			run.State, run.Finished = model.StatusKilled, now
@@ -180,10 +180,10 @@ func (s storage) stepsReset(sess *xorm.Session, steps []*model.Step, reason mode
 	for _, step := range steps {
 		step.State = model.StatusPending
 		step.Error, step.ExitCode, step.Started, step.Finished, step.LogDeleted, step.LogExpired = "", 0, 0, 0, false, 0
-		step.LogKeptDays, step.ImageDigest = 0, ""
+		step.LogKeptDays, step.ImageDigest, step.After = 0, "", nil
 		ids = append(ids, step.ID)
 	}
-	if _, err := sess.In("id", ids).Cols("state", "error", "exit_code", "started", "finished", "log_deleted", "log_expired", "log_kept_days", "image_digest").
+	if _, err := sess.In("id", ids).Cols("state", "error", "exit_code", "started", "finished", "log_deleted", "log_expired", "log_kept_days", "image_digest", "step_after").
 		Update(&model.Step{State: model.StatusPending}); err != nil {
 		return err
 	}

@@ -77,7 +77,7 @@ func (s storage) StepFinish(step *model.Step, from ...model.StatusValue) (bool, 
 }
 
 func (s storage) StepReport(step *model.Step, from model.StatusValue) (bool, error) {
-	return s.attemptUpdate(step.ID, step.Attempt, []model.StatusValue{from}, step, "state", "started", "finished", "exit_code", "error", "image_digest")
+	return s.attemptUpdate(step.ID, step.Attempt, []model.StatusValue{from}, step, "state", "started", "finished", "exit_code", "error", "image_digest", "step_after")
 }
 
 func (s storage) PipelineStart(pipeline *model.Pipeline) (bool, error) {

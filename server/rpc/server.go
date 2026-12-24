@@ -125,6 +125,20 @@ func (s *WoodpeckerServer) Update(c context.Context, req *proto.UpdateRequest) (
 		BuiltCommit: req.GetState().GetBuiltCommit(),
 		ImageDigest: req.GetState().GetImageDigest(),
 	}
+	if after := req.GetState().GetAfter(); after != nil {
+		state.After = &rpc.AfterState{
+			CommandsStatus:   after.GetCommandsStatus(),
+			CommandsExitCode: int(after.GetCommandsExitCode()),
+			CommandsError:    after.GetCommandsError(),
+			CommandsFinished: after.GetCommandsFinished(),
+			Status:           after.GetStatus(),
+			Started:          after.GetStarted(),
+			Finished:         after.GetFinished(),
+			ExitCode:         int(after.GetExitCode()),
+			Error:            after.GetError(),
+			LogFrom:          int(after.GetLogFrom()),
+		}
+	}
 	res := new(proto.Empty)
 	err := s.peer.Update(c, req.GetId(), int(req.GetAttempt()), state)
 	return res, err

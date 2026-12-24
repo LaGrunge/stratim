@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -40,7 +41,7 @@ type builtCommitWrite struct {
 // updateStep reports state of a step to a server whose store answers the
 // write of the built commit with storeErr, and returns that write, if any,
 // and whether the step's end was written after it.
-func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusValue, state *proto.StepState, storeErr error, others ...*model.Step) (write *builtCommitWrite, ended bool, err error) {
+func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusValue, state *proto.StepState, storeErr error, others ...any) (write *builtCommitWrite, ended bool, err error) {
 	t.Helper()
 	mockStore := store_mocks.NewMockStore(t)
 	logStore := log_mocks.NewMockService(t)
@@ -57,7 +58,17 @@ func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusVal
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 	mockStore.On("StepByUUID", "step-uuid-123").Return(step, nil)
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-	mockStore.On("StepListFromWorkflowFind", workflow).Return(append(others, step), nil).Maybe()
+	steps := []*model.Step{step}
+	written := func(*model.Step) {}
+	for _, other := range others {
+		switch other := other.(type) {
+		case *model.Step:
+			steps = append(steps, other)
+		case func(*model.Step):
+			written = other
+		}
+	}
+	mockStore.On("StepListFromWorkflowFind", workflow).Return(steps, nil).Maybe()
 	mockStore.EXPECT().WorkflowBuiltCommit(int64(30), 0, mock.Anything, mock.Anything).RunAndReturn(func(_ int64, _ int, commit string, first bool) error {
 		assert.False(t, ended, "written before the step's end")
 		write = &builtCommitWrite{commit, first}
@@ -66,6 +77,7 @@ func updateStep(t *testing.T, stepType model.StepType, stepState model.StatusVal
 	mockStore.EXPECT().StepReport(mock.Anything, mock.Anything).RunAndReturn(func(reported *model.Step, _ model.StatusValue) (bool, error) {
 		ended = true
 		assert.Equal(t, state.GetImageDigest(), reported.ImageDigest)
+		written(reported)
 		return true, nil
 	}).Maybe()
 
@@ -157,4 +169,25 @@ func TestUpdateStoresImageDigest(t *testing.T) {
 		&proto.StepState{Exited: true, ExitCode: 1, ImageDigest: "sha256:" + strings.Repeat("a", 64)}, nil)
 	require.NoError(t, err)
 	assert.True(t, ended)
+}
+
+// How the commands of a step ended and its after goes, on the wire, is written.
+func TestUpdateStoresAfter(t *testing.T) {
+	want := rpc.AfterState{
+		CommandsStatus: "failure", CommandsExitCode: 3, CommandsError: "e", CommandsFinished: 9,
+		Status: "timeout", Started: 10, Finished: 20, ExitCode: 124, Error: "late", LogFrom: 7,
+	}
+	got := new(rpc.AfterState)
+	_, _, err := updateStep(t, model.StepTypeCommands, model.StatusRunning, &proto.StepState{Exited: true, ExitCode: 3, After: &proto.AfterState{
+		CommandsStatus: want.CommandsStatus, CommandsExitCode: 3, CommandsError: want.CommandsError, CommandsFinished: want.CommandsFinished,
+		Status: want.Status, Started: want.Started, Finished: want.Finished, ExitCode: 124, Error: want.Error, LogFrom: 7,
+	}}, nil, func(step *model.Step) {
+		a := step.After
+		*got = rpc.AfterState{
+			CommandsStatus: string(a.CommandsState), CommandsExitCode: a.CommandsExitCode, CommandsError: a.CommandsError, CommandsFinished: a.CommandsFinished,
+			Status: string(a.State), Started: a.Started, Finished: a.Finished, ExitCode: a.ExitCode, Error: a.Error, LogFrom: a.LogFrom,
+		}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, want, *got)
 }

@@ -49,6 +49,7 @@ type StepState struct {
 	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`          // ended by its own or its workflow's timeout
 	BuiltCommit   string                 `protobuf:"bytes,10,opt,name=built_commit,json=builtCommit,proto3" json:"built_commit,omitempty"` // the commit a clone step left checked out, "unknown" if it could not be read; empty from a backend or an older agent that does not tell
 	ImageDigest   string                 `protobuf:"bytes,11,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"` // the digest the image the step ran in has in its registry, told with its end; empty if not known, and from a backend or an older agent that does not tell
+	After         *AfterState            `protobuf:"bytes,12,opt,name=after,proto3" json:"after,omitempty"`                                // of a step with an after whose commands ended
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -160,6 +161,131 @@ func (x *StepState) GetImageDigest() string {
 	return ""
 }
 
+func (x *StepState) GetAfter() *AfterState {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+// AfterState is how the commands of a step ended, told as its after begins, and how that did.
+// The statuses are success, failure, timeout or killed; status is running until it ended.
+type AfterState struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	CommandsStatus   string                 `protobuf:"bytes,1,opt,name=commands_status,json=commandsStatus,proto3" json:"commands_status,omitempty"`
+	CommandsExitCode int32                  `protobuf:"varint,2,opt,name=commands_exit_code,json=commandsExitCode,proto3" json:"commands_exit_code,omitempty"`
+	CommandsError    string                 `protobuf:"bytes,3,opt,name=commands_error,json=commandsError,proto3" json:"commands_error,omitempty"`
+	CommandsFinished int64                  `protobuf:"varint,4,opt,name=commands_finished,json=commandsFinished,proto3" json:"commands_finished,omitempty"`
+	Status           string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	Started          int64                  `protobuf:"varint,6,opt,name=started,proto3" json:"started,omitempty"`
+	Finished         int64                  `protobuf:"varint,7,opt,name=finished,proto3" json:"finished,omitempty"`
+	ExitCode         int32                  `protobuf:"varint,8,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Error            string                 `protobuf:"bytes,9,opt,name=error,proto3" json:"error,omitempty"`
+	LogFrom          int32                  `protobuf:"varint,10,opt,name=log_from,json=logFrom,proto3" json:"log_from,omitempty"` // the number of its first line in the log of the step
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *AfterState) Reset() {
+	*x = AfterState{}
+	mi := &file_woodpecker_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AfterState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AfterState) ProtoMessage() {}
+
+func (x *AfterState) ProtoReflect() protoreflect.Message {
+	mi := &file_woodpecker_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AfterState.ProtoReflect.Descriptor instead.
+func (*AfterState) Descriptor() ([]byte, []int) {
+	return file_woodpecker_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AfterState) GetCommandsStatus() string {
+	if x != nil {
+		return x.CommandsStatus
+	}
+	return ""
+}
+
+func (x *AfterState) GetCommandsExitCode() int32 {
+	if x != nil {
+		return x.CommandsExitCode
+	}
+	return 0
+}
+
+func (x *AfterState) GetCommandsError() string {
+	if x != nil {
+		return x.CommandsError
+	}
+	return ""
+}
+
+func (x *AfterState) GetCommandsFinished() int64 {
+	if x != nil {
+		return x.CommandsFinished
+	}
+	return 0
+}
+
+func (x *AfterState) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *AfterState) GetStarted() int64 {
+	if x != nil {
+		return x.Started
+	}
+	return 0
+}
+
+func (x *AfterState) GetFinished() int64 {
+	if x != nil {
+		return x.Finished
+	}
+	return 0
+}
+
+func (x *AfterState) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *AfterState) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *AfterState) GetLogFrom() int32 {
+	if x != nil {
+		return x.LogFrom
+	}
+	return 0
+}
+
 type WorkflowState struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Started       int64                  `protobuf:"varint,1,opt,name=started,proto3" json:"started,omitempty"`
@@ -173,7 +299,7 @@ type WorkflowState struct {
 
 func (x *WorkflowState) Reset() {
 	*x = WorkflowState{}
-	mi := &file_woodpecker_proto_msgTypes[1]
+	mi := &file_woodpecker_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -185,7 +311,7 @@ func (x *WorkflowState) String() string {
 func (*WorkflowState) ProtoMessage() {}
 
 func (x *WorkflowState) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[1]
+	mi := &file_woodpecker_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -198,7 +324,7 @@ func (x *WorkflowState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowState.ProtoReflect.Descriptor instead.
 func (*WorkflowState) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{1}
+	return file_woodpecker_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *WorkflowState) GetStarted() int64 {
@@ -251,7 +377,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_woodpecker_proto_msgTypes[2]
+	mi := &file_woodpecker_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +389,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[2]
+	mi := &file_woodpecker_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +402,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{2}
+	return file_woodpecker_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *LogEntry) GetStepUuid() string {
@@ -337,7 +463,7 @@ type Filter struct {
 
 func (x *Filter) Reset() {
 	*x = Filter{}
-	mi := &file_woodpecker_proto_msgTypes[3]
+	mi := &file_woodpecker_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -349,7 +475,7 @@ func (x *Filter) String() string {
 func (*Filter) ProtoMessage() {}
 
 func (x *Filter) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[3]
+	mi := &file_woodpecker_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -362,7 +488,7 @@ func (x *Filter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Filter.ProtoReflect.Descriptor instead.
 func (*Filter) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{3}
+	return file_woodpecker_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Filter) GetLabels() map[string]string {
@@ -387,7 +513,7 @@ type Workflow struct {
 
 func (x *Workflow) Reset() {
 	*x = Workflow{}
-	mi := &file_woodpecker_proto_msgTypes[4]
+	mi := &file_woodpecker_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -399,7 +525,7 @@ func (x *Workflow) String() string {
 func (*Workflow) ProtoMessage() {}
 
 func (x *Workflow) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[4]
+	mi := &file_woodpecker_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -412,7 +538,7 @@ func (x *Workflow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Workflow.ProtoReflect.Descriptor instead.
 func (*Workflow) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{4}
+	return file_woodpecker_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Workflow) GetId() string {
@@ -456,7 +582,7 @@ type NextRequest struct {
 
 func (x *NextRequest) Reset() {
 	*x = NextRequest{}
-	mi := &file_woodpecker_proto_msgTypes[5]
+	mi := &file_woodpecker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -468,7 +594,7 @@ func (x *NextRequest) String() string {
 func (*NextRequest) ProtoMessage() {}
 
 func (x *NextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[5]
+	mi := &file_woodpecker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -481,7 +607,7 @@ func (x *NextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NextRequest.ProtoReflect.Descriptor instead.
 func (*NextRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{5}
+	return file_woodpecker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *NextRequest) GetFilter() *Filter {
@@ -509,7 +635,7 @@ type InitRequest struct {
 
 func (x *InitRequest) Reset() {
 	*x = InitRequest{}
-	mi := &file_woodpecker_proto_msgTypes[6]
+	mi := &file_woodpecker_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +647,7 @@ func (x *InitRequest) String() string {
 func (*InitRequest) ProtoMessage() {}
 
 func (x *InitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[6]
+	mi := &file_woodpecker_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +660,7 @@ func (x *InitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitRequest.ProtoReflect.Descriptor instead.
 func (*InitRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{6}
+	return file_woodpecker_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *InitRequest) GetId() string {
@@ -572,7 +698,7 @@ type WaitRequest struct {
 
 func (x *WaitRequest) Reset() {
 	*x = WaitRequest{}
-	mi := &file_woodpecker_proto_msgTypes[7]
+	mi := &file_woodpecker_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -584,7 +710,7 @@ func (x *WaitRequest) String() string {
 func (*WaitRequest) ProtoMessage() {}
 
 func (x *WaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[7]
+	mi := &file_woodpecker_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -597,7 +723,7 @@ func (x *WaitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitRequest.ProtoReflect.Descriptor instead.
 func (*WaitRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{7}
+	return file_woodpecker_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WaitRequest) GetId() string {
@@ -632,7 +758,7 @@ type DoneRequest struct {
 
 func (x *DoneRequest) Reset() {
 	*x = DoneRequest{}
-	mi := &file_woodpecker_proto_msgTypes[8]
+	mi := &file_woodpecker_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -644,7 +770,7 @@ func (x *DoneRequest) String() string {
 func (*DoneRequest) ProtoMessage() {}
 
 func (x *DoneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[8]
+	mi := &file_woodpecker_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -657,7 +783,7 @@ func (x *DoneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DoneRequest.ProtoReflect.Descriptor instead.
 func (*DoneRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{8}
+	return file_woodpecker_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DoneRequest) GetId() string {
@@ -696,7 +822,7 @@ type ExtendRequest struct {
 
 func (x *ExtendRequest) Reset() {
 	*x = ExtendRequest{}
-	mi := &file_woodpecker_proto_msgTypes[9]
+	mi := &file_woodpecker_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -708,7 +834,7 @@ func (x *ExtendRequest) String() string {
 func (*ExtendRequest) ProtoMessage() {}
 
 func (x *ExtendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[9]
+	mi := &file_woodpecker_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -721,7 +847,7 @@ func (x *ExtendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExtendRequest.ProtoReflect.Descriptor instead.
 func (*ExtendRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{9}
+	return file_woodpecker_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ExtendRequest) GetId() string {
@@ -756,7 +882,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_woodpecker_proto_msgTypes[10]
+	mi := &file_woodpecker_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -768,7 +894,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[10]
+	mi := &file_woodpecker_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -781,7 +907,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{10}
+	return file_woodpecker_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UpdateRequest) GetId() string {
@@ -815,7 +941,7 @@ type LogRequest struct {
 
 func (x *LogRequest) Reset() {
 	*x = LogRequest{}
-	mi := &file_woodpecker_proto_msgTypes[11]
+	mi := &file_woodpecker_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -827,7 +953,7 @@ func (x *LogRequest) String() string {
 func (*LogRequest) ProtoMessage() {}
 
 func (x *LogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[11]
+	mi := &file_woodpecker_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -840,7 +966,7 @@ func (x *LogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogRequest.ProtoReflect.Descriptor instead.
 func (*LogRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{11}
+	return file_woodpecker_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LogRequest) GetLogEntries() []*LogEntry {
@@ -865,7 +991,7 @@ type Empty struct {
 
 func (x *Empty) Reset() {
 	*x = Empty{}
-	mi := &file_woodpecker_proto_msgTypes[12]
+	mi := &file_woodpecker_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -877,7 +1003,7 @@ func (x *Empty) String() string {
 func (*Empty) ProtoMessage() {}
 
 func (x *Empty) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[12]
+	mi := &file_woodpecker_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -890,7 +1016,7 @@ func (x *Empty) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Empty.ProtoReflect.Descriptor instead.
 func (*Empty) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{12}
+	return file_woodpecker_proto_rawDescGZIP(), []int{13}
 }
 
 type ReportHealthRequest struct {
@@ -905,7 +1031,7 @@ type ReportHealthRequest struct {
 
 func (x *ReportHealthRequest) Reset() {
 	*x = ReportHealthRequest{}
-	mi := &file_woodpecker_proto_msgTypes[13]
+	mi := &file_woodpecker_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +1043,7 @@ func (x *ReportHealthRequest) String() string {
 func (*ReportHealthRequest) ProtoMessage() {}
 
 func (x *ReportHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[13]
+	mi := &file_woodpecker_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +1056,7 @@ func (x *ReportHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportHealthRequest.ProtoReflect.Descriptor instead.
 func (*ReportHealthRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{13}
+	return file_woodpecker_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ReportHealthRequest) GetStatus() string {
@@ -962,7 +1088,7 @@ type AgentInfo struct {
 
 func (x *AgentInfo) Reset() {
 	*x = AgentInfo{}
-	mi := &file_woodpecker_proto_msgTypes[14]
+	mi := &file_woodpecker_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -974,7 +1100,7 @@ func (x *AgentInfo) String() string {
 func (*AgentInfo) ProtoMessage() {}
 
 func (x *AgentInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[14]
+	mi := &file_woodpecker_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -987,7 +1113,7 @@ func (x *AgentInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentInfo.ProtoReflect.Descriptor instead.
 func (*AgentInfo) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{14}
+	return file_woodpecker_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AgentInfo) GetPlatform() string {
@@ -1041,7 +1167,7 @@ type RegisterAgentRequest struct {
 
 func (x *RegisterAgentRequest) Reset() {
 	*x = RegisterAgentRequest{}
-	mi := &file_woodpecker_proto_msgTypes[15]
+	mi := &file_woodpecker_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1179,7 @@ func (x *RegisterAgentRequest) String() string {
 func (*RegisterAgentRequest) ProtoMessage() {}
 
 func (x *RegisterAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[15]
+	mi := &file_woodpecker_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1192,7 @@ func (x *RegisterAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAgentRequest.ProtoReflect.Descriptor instead.
 func (*RegisterAgentRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{15}
+	return file_woodpecker_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RegisterAgentRequest) GetInfo() *AgentInfo {
@@ -1086,7 +1212,7 @@ type VersionResponse struct {
 
 func (x *VersionResponse) Reset() {
 	*x = VersionResponse{}
-	mi := &file_woodpecker_proto_msgTypes[16]
+	mi := &file_woodpecker_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1098,7 +1224,7 @@ func (x *VersionResponse) String() string {
 func (*VersionResponse) ProtoMessage() {}
 
 func (x *VersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[16]
+	mi := &file_woodpecker_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1111,7 +1237,7 @@ func (x *VersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VersionResponse.ProtoReflect.Descriptor instead.
 func (*VersionResponse) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{16}
+	return file_woodpecker_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *VersionResponse) GetGrpcVersion() int32 {
@@ -1137,7 +1263,7 @@ type NextResponse struct {
 
 func (x *NextResponse) Reset() {
 	*x = NextResponse{}
-	mi := &file_woodpecker_proto_msgTypes[17]
+	mi := &file_woodpecker_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1149,7 +1275,7 @@ func (x *NextResponse) String() string {
 func (*NextResponse) ProtoMessage() {}
 
 func (x *NextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[17]
+	mi := &file_woodpecker_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1162,7 +1288,7 @@ func (x *NextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NextResponse.ProtoReflect.Descriptor instead.
 func (*NextResponse) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{17}
+	return file_woodpecker_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *NextResponse) GetWorkflow() *Workflow {
@@ -1181,7 +1307,7 @@ type RegisterAgentResponse struct {
 
 func (x *RegisterAgentResponse) Reset() {
 	*x = RegisterAgentResponse{}
-	mi := &file_woodpecker_proto_msgTypes[18]
+	mi := &file_woodpecker_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1319,7 @@ func (x *RegisterAgentResponse) String() string {
 func (*RegisterAgentResponse) ProtoMessage() {}
 
 func (x *RegisterAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[18]
+	mi := &file_woodpecker_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1332,7 @@ func (x *RegisterAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterAgentResponse.ProtoReflect.Descriptor instead.
 func (*RegisterAgentResponse) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{18}
+	return file_woodpecker_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RegisterAgentResponse) GetAgentId() int64 {
@@ -1225,7 +1351,7 @@ type WaitResponse struct {
 
 func (x *WaitResponse) Reset() {
 	*x = WaitResponse{}
-	mi := &file_woodpecker_proto_msgTypes[19]
+	mi := &file_woodpecker_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1237,7 +1363,7 @@ func (x *WaitResponse) String() string {
 func (*WaitResponse) ProtoMessage() {}
 
 func (x *WaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[19]
+	mi := &file_woodpecker_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1250,7 +1376,7 @@ func (x *WaitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WaitResponse.ProtoReflect.Descriptor instead.
 func (*WaitResponse) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{19}
+	return file_woodpecker_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *WaitResponse) GetCanceled() bool {
@@ -1270,7 +1396,7 @@ type AuthRequest struct {
 
 func (x *AuthRequest) Reset() {
 	*x = AuthRequest{}
-	mi := &file_woodpecker_proto_msgTypes[20]
+	mi := &file_woodpecker_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1282,7 +1408,7 @@ func (x *AuthRequest) String() string {
 func (*AuthRequest) ProtoMessage() {}
 
 func (x *AuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[20]
+	mi := &file_woodpecker_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1295,7 +1421,7 @@ func (x *AuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthRequest.ProtoReflect.Descriptor instead.
 func (*AuthRequest) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{20}
+	return file_woodpecker_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *AuthRequest) GetAgentToken() string {
@@ -1323,7 +1449,7 @@ type AuthResponse struct {
 
 func (x *AuthResponse) Reset() {
 	*x = AuthResponse{}
-	mi := &file_woodpecker_proto_msgTypes[21]
+	mi := &file_woodpecker_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1335,7 +1461,7 @@ func (x *AuthResponse) String() string {
 func (*AuthResponse) ProtoMessage() {}
 
 func (x *AuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_woodpecker_proto_msgTypes[21]
+	mi := &file_woodpecker_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1348,7 +1474,7 @@ func (x *AuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthResponse.ProtoReflect.Descriptor instead.
 func (*AuthResponse) Descriptor() ([]byte, []int) {
-	return file_woodpecker_proto_rawDescGZIP(), []int{21}
+	return file_woodpecker_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AuthResponse) GetStatus() string {
@@ -1376,7 +1502,7 @@ var File_woodpecker_proto protoreflect.FileDescriptor
 
 const file_woodpecker_proto_rawDesc = "" +
 	"\n" +
-	"\x10woodpecker.proto\x12\x05proto\"\xc2\x02\n" +
+	"\x10woodpecker.proto\x12\x05proto\"\xeb\x02\n" +
 	"\tStepState\x12\x1b\n" +
 	"\tstep_uuid\x18\x01 \x01(\tR\bstepUuid\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\x03R\astarted\x12\x1a\n" +
@@ -1389,7 +1515,21 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\ttimed_out\x18\t \x01(\bR\btimedOut\x12!\n" +
 	"\fbuilt_commit\x18\n" +
 	" \x01(\tR\vbuiltCommit\x12!\n" +
-	"\fimage_digest\x18\v \x01(\tR\vimageDigest\"\x94\x01\n" +
+	"\fimage_digest\x18\v \x01(\tR\vimageDigest\x12'\n" +
+	"\x05after\x18\f \x01(\v2\x11.proto.AfterStateR\x05after\"\xd3\x02\n" +
+	"\n" +
+	"AfterState\x12'\n" +
+	"\x0fcommands_status\x18\x01 \x01(\tR\x0ecommandsStatus\x12,\n" +
+	"\x12commands_exit_code\x18\x02 \x01(\x05R\x10commandsExitCode\x12%\n" +
+	"\x0ecommands_error\x18\x03 \x01(\tR\rcommandsError\x12+\n" +
+	"\x11commands_finished\x18\x04 \x01(\x03R\x10commandsFinished\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12\x18\n" +
+	"\astarted\x18\x06 \x01(\x03R\astarted\x12\x1a\n" +
+	"\bfinished\x18\a \x01(\x03R\bfinished\x12\x1b\n" +
+	"\texit_code\x18\b \x01(\x05R\bexitCode\x12\x14\n" +
+	"\x05error\x18\t \x01(\tR\x05error\x12\x19\n" +
+	"\blog_from\x18\n" +
+	" \x01(\x05R\alogFrom\"\x94\x01\n" +
 	"\rWorkflowState\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\x03R\astarted\x12\x1a\n" +
 	"\bfinished\x18\x02 \x01(\x03R\bfinished\x12\x14\n" +
@@ -1509,74 +1649,76 @@ func file_woodpecker_proto_rawDescGZIP() []byte {
 	return file_woodpecker_proto_rawDescData
 }
 
-var file_woodpecker_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_woodpecker_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_woodpecker_proto_goTypes = []any{
 	(*StepState)(nil),             // 0: proto.StepState
-	(*WorkflowState)(nil),         // 1: proto.WorkflowState
-	(*LogEntry)(nil),              // 2: proto.LogEntry
-	(*Filter)(nil),                // 3: proto.Filter
-	(*Workflow)(nil),              // 4: proto.Workflow
-	(*NextRequest)(nil),           // 5: proto.NextRequest
-	(*InitRequest)(nil),           // 6: proto.InitRequest
-	(*WaitRequest)(nil),           // 7: proto.WaitRequest
-	(*DoneRequest)(nil),           // 8: proto.DoneRequest
-	(*ExtendRequest)(nil),         // 9: proto.ExtendRequest
-	(*UpdateRequest)(nil),         // 10: proto.UpdateRequest
-	(*LogRequest)(nil),            // 11: proto.LogRequest
-	(*Empty)(nil),                 // 12: proto.Empty
-	(*ReportHealthRequest)(nil),   // 13: proto.ReportHealthRequest
-	(*AgentInfo)(nil),             // 14: proto.AgentInfo
-	(*RegisterAgentRequest)(nil),  // 15: proto.RegisterAgentRequest
-	(*VersionResponse)(nil),       // 16: proto.VersionResponse
-	(*NextResponse)(nil),          // 17: proto.NextResponse
-	(*RegisterAgentResponse)(nil), // 18: proto.RegisterAgentResponse
-	(*WaitResponse)(nil),          // 19: proto.WaitResponse
-	(*AuthRequest)(nil),           // 20: proto.AuthRequest
-	(*AuthResponse)(nil),          // 21: proto.AuthResponse
-	nil,                           // 22: proto.Filter.LabelsEntry
-	nil,                           // 23: proto.AgentInfo.CustomLabelsEntry
-	nil,                           // 24: proto.AgentInfo.LacksEntry
+	(*AfterState)(nil),            // 1: proto.AfterState
+	(*WorkflowState)(nil),         // 2: proto.WorkflowState
+	(*LogEntry)(nil),              // 3: proto.LogEntry
+	(*Filter)(nil),                // 4: proto.Filter
+	(*Workflow)(nil),              // 5: proto.Workflow
+	(*NextRequest)(nil),           // 6: proto.NextRequest
+	(*InitRequest)(nil),           // 7: proto.InitRequest
+	(*WaitRequest)(nil),           // 8: proto.WaitRequest
+	(*DoneRequest)(nil),           // 9: proto.DoneRequest
+	(*ExtendRequest)(nil),         // 10: proto.ExtendRequest
+	(*UpdateRequest)(nil),         // 11: proto.UpdateRequest
+	(*LogRequest)(nil),            // 12: proto.LogRequest
+	(*Empty)(nil),                 // 13: proto.Empty
+	(*ReportHealthRequest)(nil),   // 14: proto.ReportHealthRequest
+	(*AgentInfo)(nil),             // 15: proto.AgentInfo
+	(*RegisterAgentRequest)(nil),  // 16: proto.RegisterAgentRequest
+	(*VersionResponse)(nil),       // 17: proto.VersionResponse
+	(*NextResponse)(nil),          // 18: proto.NextResponse
+	(*RegisterAgentResponse)(nil), // 19: proto.RegisterAgentResponse
+	(*WaitResponse)(nil),          // 20: proto.WaitResponse
+	(*AuthRequest)(nil),           // 21: proto.AuthRequest
+	(*AuthResponse)(nil),          // 22: proto.AuthResponse
+	nil,                           // 23: proto.Filter.LabelsEntry
+	nil,                           // 24: proto.AgentInfo.CustomLabelsEntry
+	nil,                           // 25: proto.AgentInfo.LacksEntry
 }
 var file_woodpecker_proto_depIdxs = []int32{
-	22, // 0: proto.Filter.labels:type_name -> proto.Filter.LabelsEntry
-	3,  // 1: proto.NextRequest.filter:type_name -> proto.Filter
-	1,  // 2: proto.InitRequest.state:type_name -> proto.WorkflowState
-	1,  // 3: proto.DoneRequest.state:type_name -> proto.WorkflowState
-	0,  // 4: proto.UpdateRequest.state:type_name -> proto.StepState
-	2,  // 5: proto.LogRequest.logEntries:type_name -> proto.LogEntry
-	23, // 6: proto.AgentInfo.customLabels:type_name -> proto.AgentInfo.CustomLabelsEntry
-	24, // 7: proto.AgentInfo.lacks:type_name -> proto.AgentInfo.LacksEntry
-	14, // 8: proto.RegisterAgentRequest.info:type_name -> proto.AgentInfo
-	4,  // 9: proto.NextResponse.workflow:type_name -> proto.Workflow
-	12, // 10: proto.Woodpecker.Version:input_type -> proto.Empty
-	5,  // 11: proto.Woodpecker.Next:input_type -> proto.NextRequest
-	6,  // 12: proto.Woodpecker.Init:input_type -> proto.InitRequest
-	7,  // 13: proto.Woodpecker.Wait:input_type -> proto.WaitRequest
-	8,  // 14: proto.Woodpecker.Done:input_type -> proto.DoneRequest
-	9,  // 15: proto.Woodpecker.Extend:input_type -> proto.ExtendRequest
-	10, // 16: proto.Woodpecker.Update:input_type -> proto.UpdateRequest
-	11, // 17: proto.Woodpecker.Log:input_type -> proto.LogRequest
-	15, // 18: proto.Woodpecker.RegisterAgent:input_type -> proto.RegisterAgentRequest
-	12, // 19: proto.Woodpecker.UnregisterAgent:input_type -> proto.Empty
-	13, // 20: proto.Woodpecker.ReportHealth:input_type -> proto.ReportHealthRequest
-	20, // 21: proto.WoodpeckerAuth.Auth:input_type -> proto.AuthRequest
-	16, // 22: proto.Woodpecker.Version:output_type -> proto.VersionResponse
-	17, // 23: proto.Woodpecker.Next:output_type -> proto.NextResponse
-	12, // 24: proto.Woodpecker.Init:output_type -> proto.Empty
-	19, // 25: proto.Woodpecker.Wait:output_type -> proto.WaitResponse
-	12, // 26: proto.Woodpecker.Done:output_type -> proto.Empty
-	12, // 27: proto.Woodpecker.Extend:output_type -> proto.Empty
-	12, // 28: proto.Woodpecker.Update:output_type -> proto.Empty
-	12, // 29: proto.Woodpecker.Log:output_type -> proto.Empty
-	18, // 30: proto.Woodpecker.RegisterAgent:output_type -> proto.RegisterAgentResponse
-	12, // 31: proto.Woodpecker.UnregisterAgent:output_type -> proto.Empty
-	12, // 32: proto.Woodpecker.ReportHealth:output_type -> proto.Empty
-	21, // 33: proto.WoodpeckerAuth.Auth:output_type -> proto.AuthResponse
-	22, // [22:34] is the sub-list for method output_type
-	10, // [10:22] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 0: proto.StepState.after:type_name -> proto.AfterState
+	23, // 1: proto.Filter.labels:type_name -> proto.Filter.LabelsEntry
+	4,  // 2: proto.NextRequest.filter:type_name -> proto.Filter
+	2,  // 3: proto.InitRequest.state:type_name -> proto.WorkflowState
+	2,  // 4: proto.DoneRequest.state:type_name -> proto.WorkflowState
+	0,  // 5: proto.UpdateRequest.state:type_name -> proto.StepState
+	3,  // 6: proto.LogRequest.logEntries:type_name -> proto.LogEntry
+	24, // 7: proto.AgentInfo.customLabels:type_name -> proto.AgentInfo.CustomLabelsEntry
+	25, // 8: proto.AgentInfo.lacks:type_name -> proto.AgentInfo.LacksEntry
+	15, // 9: proto.RegisterAgentRequest.info:type_name -> proto.AgentInfo
+	5,  // 10: proto.NextResponse.workflow:type_name -> proto.Workflow
+	13, // 11: proto.Woodpecker.Version:input_type -> proto.Empty
+	6,  // 12: proto.Woodpecker.Next:input_type -> proto.NextRequest
+	7,  // 13: proto.Woodpecker.Init:input_type -> proto.InitRequest
+	8,  // 14: proto.Woodpecker.Wait:input_type -> proto.WaitRequest
+	9,  // 15: proto.Woodpecker.Done:input_type -> proto.DoneRequest
+	10, // 16: proto.Woodpecker.Extend:input_type -> proto.ExtendRequest
+	11, // 17: proto.Woodpecker.Update:input_type -> proto.UpdateRequest
+	12, // 18: proto.Woodpecker.Log:input_type -> proto.LogRequest
+	16, // 19: proto.Woodpecker.RegisterAgent:input_type -> proto.RegisterAgentRequest
+	13, // 20: proto.Woodpecker.UnregisterAgent:input_type -> proto.Empty
+	14, // 21: proto.Woodpecker.ReportHealth:input_type -> proto.ReportHealthRequest
+	21, // 22: proto.WoodpeckerAuth.Auth:input_type -> proto.AuthRequest
+	17, // 23: proto.Woodpecker.Version:output_type -> proto.VersionResponse
+	18, // 24: proto.Woodpecker.Next:output_type -> proto.NextResponse
+	13, // 25: proto.Woodpecker.Init:output_type -> proto.Empty
+	20, // 26: proto.Woodpecker.Wait:output_type -> proto.WaitResponse
+	13, // 27: proto.Woodpecker.Done:output_type -> proto.Empty
+	13, // 28: proto.Woodpecker.Extend:output_type -> proto.Empty
+	13, // 29: proto.Woodpecker.Update:output_type -> proto.Empty
+	13, // 30: proto.Woodpecker.Log:output_type -> proto.Empty
+	19, // 31: proto.Woodpecker.RegisterAgent:output_type -> proto.RegisterAgentResponse
+	13, // 32: proto.Woodpecker.UnregisterAgent:output_type -> proto.Empty
+	13, // 33: proto.Woodpecker.ReportHealth:output_type -> proto.Empty
+	22, // 34: proto.WoodpeckerAuth.Auth:output_type -> proto.AuthResponse
+	23, // [23:35] is the sub-list for method output_type
+	11, // [11:23] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_woodpecker_proto_init() }
@@ -1584,14 +1726,14 @@ func file_woodpecker_proto_init() {
 	if File_woodpecker_proto != nil {
 		return
 	}
-	file_woodpecker_proto_msgTypes[9].OneofWrappers = []any{}
+	file_woodpecker_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_woodpecker_proto_rawDesc), len(file_woodpecker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

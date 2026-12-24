@@ -77,10 +77,9 @@ func pipelineTasks(repo *model.Repo, repoTimeout int64, org *model.Org, activePi
 		// the linter fails a workflow out of range: a bound for any other way in
 		task.Priority = min(max(item.Priority, yaml_types.MinPriority), yaml_types.MaxPriority)
 
-		timeout := workflowTimeout(item.Timeout, repoTimeout)
+		timeout := limitTimes(item, repoTimeout)
 		if item.Config != nil {
 			task.Requires = requiredCapabilities(item)
-			item.Config.FinalizeTimeout = finalizeTimeout(item.Config.FinalizeTimeout, timeout)
 			task.FinalizeTimeout = int64(item.Config.FinalizeTimeout / time.Second)
 		}
 		task.Data, err = json.Marshal(rpc.Workflow{
@@ -119,6 +118,23 @@ func finalizeTimeout(compiled time.Duration, timeout int64) time.Duration {
 		return compiled
 	}
 	return min(compiled, time.Duration(timeout)*time.Minute)
+}
+
+// limitTimes has the workflow run no longer than the repository lets it, and what is left
+// to do once it was stopped no longer than that. It gives its timeout, in minutes. Done
+// again it changes nothing.
+func limitTimes(item *builder.Item, repoTimeout int64) int64 {
+	timeout := workflowTimeout(item.Timeout, repoTimeout)
+	item.Timeout = time.Duration(timeout) * time.Minute
+	if item.Config == nil || item.Config.FinalizeTimeout <= 0 {
+		return timeout
+	}
+	compiled := item.Config.FinalizeTimeout
+	item.Config.FinalizeTimeout = finalizeTimeout(compiled, timeout)
+	// cut as the whole is
+	share := float64(item.Config.FinalizeTimeout) / float64(compiled)
+	item.Config.AfterTimeout = time.Duration(float64(item.Config.AfterTimeout) * share)
+	return timeout
 }
 
 // workflowTimeout is the timeout of a workflow, in minutes: its own,

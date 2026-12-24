@@ -1,0 +1,8 @@
+steps:
+  - name: test
+    image: alpine
+    commands:
+      - ./test
+    after:
+      commands: ./collect-logs $STRATIM_STEP_STATUS
+      timeout: 20m

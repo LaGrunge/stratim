@@ -1276,7 +1276,7 @@ func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, er
 	var o out
 	o.linef("canceled pipeline %d #%d", sum.ID, sum.Number)
 	o.linef("%s · %s", sum.Status, sum.URL)
-	for _, line := range canceledLines(sum) {
+	for _, line := range slices.Concat(afterLines(sum), canceledLines(sum)) {
 		o.linef("%s", line)
 	}
 	return o.text(), nil

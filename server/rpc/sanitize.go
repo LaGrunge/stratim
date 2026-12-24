@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -230,5 +231,16 @@ func checkAgentReportedStepState(agentID int64, state rpc.StepState) error {
 		log.Error().Err(retErr).Int64("agentID", agentID).Msgf("update: impossible step state reported: %#v", state)
 		return retErr
 	}
+	if after := state.After; after != nil {
+		if !slices.Contains(afterStatuses, after.CommandsStatus) || after.Status != string(model.StatusRunning) && !slices.Contains(afterStatuses, after.Status) || after.LogFrom < 0 {
+			log.Error().Err(ErrAgentImpossibleStepState).Int64("agentID", agentID).Msgf("update: impossible after of a step reported: %#v", *after)
+			return ErrAgentImpossibleStepState
+		}
+	}
 	return nil
+}
+
+// afterStatuses are how the commands of a step with an after may end, and that itself.
+var afterStatuses = []string{
+	string(model.StatusSuccess), string(model.StatusFailure), string(model.StatusTimeout), string(model.StatusKilled),
 }

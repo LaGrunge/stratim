@@ -248,6 +248,9 @@ func (l *Linter) lintContainers(config *WorkflowConfig, area string) error {
 		if err := lintInputs(config, container, area); err != nil {
 			linterErr = multierr.Append(linterErr, err)
 		}
+		if err := lintAfter(config, container, area); err != nil {
+			linterErr = multierr.Append(linterErr, err)
+		}
 		if err := lintOnRestart(config, container, area); err != nil {
 			linterErr = multierr.Append(linterErr, err)
 		}

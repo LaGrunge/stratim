@@ -413,6 +413,7 @@ func TestCheckAgentReportedStepState(t *testing.T) {
 		"canceled":         {Canceled: true},
 		"exited":           {Exited: true, ExitCode: 124},
 		"started":          {Started: 100},
+		"in its after":     {Started: 100, After: &rpc.AfterState{CommandsStatus: "killed", Status: "running"}},
 	} {
 		t.Run(name+" is allowed", func(t *testing.T) {
 			t.Parallel()
@@ -421,8 +422,11 @@ func TestCheckAgentReportedStepState(t *testing.T) {
 	}
 
 	for name, state := range map[string]rpc.StepState{
-		"timed out while running": {Started: 100, TimedOut: true},
-		"timed out and skipped":   {Skipped: true, Exited: true, TimedOut: true},
+		"timed out while running":   {Started: 100, TimedOut: true},
+		"timed out and skipped":     {Skipped: true, Exited: true, TimedOut: true},
+		"commands that did not end": {Started: 100, After: &rpc.AfterState{CommandsStatus: "running", Status: "running"}},
+		"an after of no status":     {Started: 100, After: &rpc.AfterState{CommandsStatus: "success"}},
+		"an after before the log":   {Started: 100, After: &rpc.AfterState{CommandsStatus: "success", Status: "running", LogFrom: -1}},
 	} {
 		t.Run(name+" is rejected", func(t *testing.T) {
 			t.Parallel()

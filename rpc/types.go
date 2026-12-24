@@ -53,6 +53,26 @@ type (
 		// end, see backend_types.ImageDigester; "" is not told, as by an older
 		// agent.
 		ImageDigest string `json:"image_digest,omitempty"`
+		// After is told once the commands of a step with an after ended: first while the
+		// step goes on with it, then with the end of the step.
+		After *AfterState `json:"after,omitempty"`
+	}
+
+	// AfterState is how the commands of a step with an after ended, and how that did.
+	AfterState struct {
+		// The statuses are success, failure, timeout or killed.
+		CommandsStatus   string `json:"commands_status"`
+		CommandsExitCode int    `json:"commands_exit_code"`
+		CommandsError    string `json:"commands_error,omitempty"`
+		CommandsFinished int64  `json:"commands_finished"`
+		// Status is running until the after ended.
+		Status   string `json:"status"`
+		Started  int64  `json:"started,omitempty"`
+		Finished int64  `json:"finished,omitempty"`
+		ExitCode int    `json:"exit_code"`
+		Error    string `json:"error,omitempty"`
+		// LogFrom is the number of its first line in the log of the step.
+		LogFrom int `json:"log_from"`
 	}
 
 	// WorkflowState defines the workflow state.

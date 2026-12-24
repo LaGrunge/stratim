@@ -163,6 +163,30 @@ type StepView struct {
 	// once it ended and if its agent knows it; only in the steps of a
 	// PipelineSummary.
 	ImageDigest string `json:"image_digest,omitempty"`
+	// After tells of the after of the step, nil if it has none; only in the
+	// steps of a PipelineSummary.
+	After *StepAfter `json:"after,omitempty"`
+}
+
+// StepAfter is how the commands of a step ended, and how its after goes, which
+// runs then. The step runs until both ended.
+type StepAfter struct {
+	// Status is pending while the commands run, running, success, failure,
+	// timeout or killed.
+	Status     string    `json:"status"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	ExitCode   *int      `json:"exit_code,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	// Until is when it ends at the latest, while it runs or, of a canceled
+	// pipeline, is about to.
+	Until time.Time `json:"until,omitzero"`
+	// LogFrom is the number of its first line in the log of the step.
+	LogFrom            *int      `json:"log_from,omitempty"`
+	Commands           string    `json:"commands_status,omitempty"`
+	CommandsExitCode   *int      `json:"commands_exit_code,omitempty"`
+	CommandsFinishedAt time.Time `json:"commands_finished_at,omitzero"`
+	CommandsError      string    `json:"commands_error,omitempty"`
 }
 
 // StepCause is the short first cause of a failed step, without the lines of

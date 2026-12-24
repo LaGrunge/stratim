@@ -1,0 +1,7 @@
+steps:
+  - name: test
+    image: alpine
+    commands:
+      - ./test
+    after:
+      timeout: 20m

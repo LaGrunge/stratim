@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,9 @@ const (
 	// EnvKeyStepFiles are the files the step leaves in the workspace, as the
 	// JSON of a list of File.
 	EnvKeyStepFiles = "STEP_FILES"
+	// EnvKeyAfterPrefix before one of the names above has it control the after of
+	// the step, which heeds none without it.
+	EnvKeyAfterPrefix = "AFTER_"
 
 	// Internal const.
 	stepStateStarted   = "started"
@@ -86,6 +90,28 @@ const (
 // stepKey returns the kv-store key for a step's state.
 func stepKey(taskUUID, stepUUID string) string {
 	return "task_" + taskUUID + "_step_" + stepUUID
+}
+
+// controls are the names that control the step they are set for.
+var controls = []string{
+	EnvKeyStepSleep, EnvKeyStepType, EnvKeyStepStartFail, EnvKeyStepExitCode, EnvKeyStepTailFail, EnvKeyStepOOMKilled,
+	EnvKeyStepWaitFail, EnvKeyStepStateError, EnvKeyStepDestroyFail, EnvKeyStepEchoEnv, EnvKeyStepTick,
+}
+
+// controlled is the step, or one controlled by its AFTER_ names if it is the after of one.
+func controlled(step *backend_types.Step) *backend_types.Step {
+	if _, after := step.Environment["STRATIM_STEP_STATUS"]; !after {
+		return step
+	}
+	is := *step
+	is.Environment = maps.Clone(step.Environment)
+	for _, name := range controls {
+		delete(is.Environment, name)
+		if value, ok := step.Environment[EnvKeyAfterPrefix+name]; ok {
+			is.Environment[name] = value
+		}
+	}
+	return &is
 }
 
 // startedStep is when a step started, and what stops it.
@@ -147,6 +173,7 @@ func (e *dummy) SetupWorkflow(_ context.Context, _ *backend_types.Config, taskUU
 }
 
 func (e *dummy) StartStep(_ context.Context, step *backend_types.Step, taskUUID string) error {
+	step = controlled(step)
 	log.Trace().Str("taskUUID", taskUUID).Msgf("start step %s", step.Name)
 
 	// internal state checks
@@ -180,6 +207,7 @@ func (e *dummy) StartStep(_ context.Context, step *backend_types.Step, taskUUID 
 // StepRunning implements types.Backend: a step runs as long as it sleeps, a service until
 // it is stopped, any other ends at once.
 func (e *dummy) StepRunning(_ context.Context, step *backend_types.Step, taskUUID string) (bool, error) {
+	step = controlled(step)
 	started := e.started(taskUUID, step.UUID)
 	if state, _ := e.kv.Load(stepKey(taskUUID, step.UUID)); started == nil || state != stepStateStarted || started.stopped.Err() != nil {
 		return false, nil
@@ -217,6 +245,7 @@ func sleepWithContext(ctx context.Context, workflowEnd, stop <-chan struct{}, d 
 }
 
 func (e *dummy) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID string) (*backend_types.State, error) {
+	step = controlled(step)
 	log.Trace().Str("taskUUID", taskUUID).Msgf("wait for step %s", step.Name)
 
 	rawWC, exist := e.kv.Load(workflowKey(taskUUID))
@@ -302,6 +331,7 @@ func (e *dummy) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID
 }
 
 func (e *dummy) TailStep(ctx context.Context, step *backend_types.Step, taskUUID string) (io.ReadCloser, error) {
+	step = controlled(step)
 	log.Trace().Str("taskUUID", taskUUID).Msgf("tail logs of step %s", step.Name)
 
 	_, exist := e.kv.Load(workflowKey(taskUUID))
@@ -367,6 +397,7 @@ func (e *dummy) ImageDigest(_ context.Context, step *backend_types.Step, _ strin
 }
 
 func (e *dummy) DestroyStep(_ context.Context, step *backend_types.Step, taskUUID string) error {
+	step = controlled(step)
 	log.Trace().Str("taskUUID", taskUUID).Msgf("stop step %s", step.Name)
 
 	_, exist := e.kv.Load(workflowKey(taskUUID))

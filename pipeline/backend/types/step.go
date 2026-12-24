@@ -14,7 +14,10 @@
 
 package types
 
-import "time"
+import (
+	"maps"
+	"time"
+)
 
 // Step defines a container process.
 type Step struct {
@@ -77,6 +80,8 @@ type Step struct {
 	WantCommit string `json:"want_commit,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
+	// After are the commands that run once those of the step ended, however they did.
+	After *After `json:"after,omitempty"`
 	// NoOutputs tells that its config says it leaves nothing for others. For the server
 	// alone.
 	NoOutputs bool `json:"-"`
@@ -85,6 +90,43 @@ type Step struct {
 	// InputsDeclared tells that its config names inputs, be it none: besides them
 	// it needs only what was cloned. The plan of a restart goes by it.
 	InputsDeclared bool `json:"inputs_declared,omitempty"`
+}
+
+// After are commands that run in a container of their own once those of the step ended,
+// were stopped or timed out, with all else that the step has. The step ends with them.
+type After struct {
+	Commands []string      `json:"commands"`
+	Timeout  time.Duration `json:"timeout"`
+	// Env is what they are told of how the step ended, beside its environment.
+	Env map[string]string `json:"-"`
+}
+
+// AfterStep is the step that runs the After, nil if there is none. It is made of the step
+// as that is, so that a backend finds it where the step was, and of its UUID.
+func (s *Step) AfterStep() *Step {
+	if s.After == nil {
+		return nil
+	}
+	after := *s
+	after.UUID += "-after"
+	after.Commands, after.Timeout = s.After.Commands, s.After.Timeout
+	after.Environment = maps.Clone(s.Environment)
+	if after.Environment == nil {
+		after.Environment = make(map[string]string)
+	}
+	maps.Copy(after.Environment, s.After.Env)
+	after.Pull = false // the image is that the step ran in
+	after.After, after.Outputs, after.Inputs, after.InputsDeclared, after.WantCommit = nil, nil, nil, false, ""
+	return &after
+}
+
+// WithAfter are the step and its AfterStep, if it has one: all that a backend may have
+// made for it.
+func (s *Step) WithAfter() []*Step {
+	if after := s.AfterStep(); after != nil {
+		return []*Step{s, after}
+	}
+	return []*Step{s}
 }
 
 // Input is an output of another step of the pipeline.

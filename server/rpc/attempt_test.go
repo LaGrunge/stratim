@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -472,4 +473,48 @@ func TestCanceledWorkflowThatLostItsAgentsIsKilled(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return r.stored(t).State == model.StatusKilled }, 10*time.Second, 20*time.Millisecond)
 	assert.Empty(t, r.stored(t).Error)
+}
+
+// cancelLost is a store that was away for the first cancel of a pipeline.
+type cancelLost struct {
+	store.Store
+	cancels int
+}
+
+func (s *cancelLost) PipelineCancel(p *model.Pipeline) (bool, error) {
+	if s.cancels++; s.cancels == 1 {
+		return false, mysql.ErrInvalidConn
+	}
+	return s.Store.PipelineCancel(p)
+}
+
+// The commands of a step failed, which cancels its pipeline, but the store was away for
+// that: the same report made again cancels it, though it has nothing to write.
+func TestCancelBeforeAfterToldAgain(t *testing.T) {
+	r := newAttemptRig(t)
+	saved := server.Config.Services.Scheduler
+	server.Config.Services.Scheduler = r.scheduler
+	t.Cleanup(func() { server.Config.Services.Scheduler = saved })
+	lost := &cancelLost{Store: r.store.Store}
+	r.store.Store = lost
+	r.push(t)
+	require.NotNil(t, r.next(0, true, 5*time.Second))
+	r.start(t, 0, 1)
+	step := r.stored(t).Children[0]
+	step.Failure = model.FailureCancel
+	require.NoError(t, r.store.StepUpdate(step))
+
+	report := rpc.StepState{StepUUID: "compile", Started: 101, After: &rpc.AfterState{
+		CommandsStatus: "failure", CommandsExitCode: 3, CommandsFinished: 102, CommandsError: "exit code 3", Status: "running", Started: 102, LogFrom: 1,
+	}}
+	require.ErrorIs(t, r.Update(r.agents[0], r.workflow, 1, report), mysql.ErrInvalidConn, "the agent tells it again")
+	for range 2 {
+		require.NoError(t, r.Update(r.agents[0], r.workflow, 1, report))
+		p, err := r.store.GetPipeline(r.pipeline.ID)
+		require.NoError(t, err)
+		assert.Equal(t, model.StatusKilled, p.Status)
+		assert.Equal(t, "compile", p.CancelInfo.CanceledByStep)
+	}
+	assert.Equal(t, 2, lost.cancels, "once it was canceled no more")
+	assert.Equal(t, model.StatusRunning, r.stored(t).Children[0].State, "its after goes on")
 }

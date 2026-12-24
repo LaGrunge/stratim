@@ -270,3 +270,37 @@ steps:
 	assert.Equal(t, flags{failure: true}, got("finalizer-on-failure"), "a status keeps a finalizer to it")
 	assert.Equal(t, flags{runOn: []string{"timeout"}}, got("finalizer-on-timeout"), "a constraint that does not match does not run it always")
 }
+
+// What a stopped workflow may take: the longest after of its steps, then the finalizers, at
+// most the cap in all.
+func TestCompileAfterTimeout(t *testing.T) {
+	config := func(steps string) string { return "skip_clone: true\nsteps:\n" + steps }
+	after := func(name, timeout string) string {
+		step := "  - {name: " + name + ", image: a, commands: [x], after: {commands: [collect, logs]"
+		if timeout != "" {
+			step += ", timeout: " + timeout
+		}
+		return step + "}}\n"
+	}
+	finalizer := func(timeout string) string {
+		return "  - {name: last, image: a, commands: [x], on_finish: true, timeout: " + timeout + "}\n"
+	}
+	for _, tt := range []struct {
+		steps           string
+		after, finalize time.Duration
+	}{
+		{after("a", ""), DefaultAfterTimeout, DefaultAfterTimeout},
+		{after("a", "5m") + after("b", "20m"), 20 * time.Minute, 20 * time.Minute},
+		{after("a", "20m") + finalizer("1m"), 20 * time.Minute, 30 * time.Minute},
+		{after("a", "50m") + finalizer("30m"), 50 * time.Minute, MaxFinalizeTimeout},
+		{finalizer("1m"), 0, DefaultFinalizeTimeout},
+	} {
+		got, err := compileString(t, config(tt.steps))
+		require.NoError(t, err)
+		assert.Equal(t, tt.after, got.AfterTimeout, tt.steps)
+		assert.Equal(t, tt.finalize, got.FinalizeTimeout, tt.steps)
+	}
+	got, err := compileString(t, config(after("a", "5m")))
+	require.NoError(t, err)
+	assert.Equal(t, &backend_types.After{Commands: []string{"collect", "logs"}, Timeout: 5 * time.Minute}, stepByName(t, got, "a").After)
+}

@@ -127,6 +127,20 @@ func TestQueuePipelineFinalizeTimeout(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, workflow.Config.FinalizeTimeout)
 }
 
+// The time of the after of steps is cut in proportion with that of the finalizers.
+func TestQueuePipelineAfterTimeout(t *testing.T) {
+	item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "build"}}
+	require.NoError(t, json.Unmarshal([]byte(`{"finalize_timeout": 1200000000000, "after_timeout": 600000000000}`), &item.Config), "20 and 10 minutes")
+	_, err := pipelineTasks(&model.Repo{ID: 7}, 5, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 5*time.Minute, item.Config.FinalizeTimeout)
+	assert.Equal(t, 150*time.Second, item.Config.AfterTimeout)
+	assert.Equal(t, int64(5), limitTimes(item, 5), "as stored before")
+	assert.Equal(t, 150*time.Second, item.Config.AfterTimeout)
+	rows := workflowsFromPipelineBuilder(&model.Pipeline{}, []*builder.Item{item})
+	assert.Equal(t, []int64{300, 150}, []int64{rows[0].TimeoutS, rows[0].AfterS})
+}
+
 // The task of a workflow with files to be brought is for agents able to alone.
 func TestQueuePipelineRequires(t *testing.T) {
 	for config, want := range map[string][]string{

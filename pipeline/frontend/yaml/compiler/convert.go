@@ -15,6 +15,7 @@
 package compiler
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -196,6 +197,14 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		failure = string(metadata.FailureIgnore)
 	}
 
+	var after *backend_types.After
+	if container.After != nil {
+		after = &backend_types.After{
+			Commands: container.After.Commands,
+			Timeout:  min(cmp.Or(time.Duration(container.After.Timeout), DefaultAfterTimeout), MaxAfterTimeout),
+		}
+	}
+
 	return &backend_types.Step{
 		Name:           container.Name,
 		UUID:           uuid.String(),
@@ -228,6 +237,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		Ports:          ports,
 		BackendOptions: container.BackendOptions,
 		WorkflowLabels: workflow.Labels,
+		After:          after,
 		Outputs:        outputs,
 		NoOutputs:      container.Outputs.None(),
 		Inputs:         inputs,

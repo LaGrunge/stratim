@@ -53,6 +53,22 @@ message StepState {
   bool   timed_out = 9; // ended by its own or its workflow's timeout
   string built_commit = 10; // the commit a clone step left checked out, "unknown" if it could not be read; empty from a backend or an older agent that does not tell
   string image_digest = 11; // the digest the image the step ran in has in its registry, told with its end; empty if not known, and from a backend or an older agent that does not tell
+  AfterState after = 12; // of a step with an after whose commands ended
+}
+
+// AfterState is how the commands of a step ended, told as its after begins, and how that did.
+// The statuses are success, failure, timeout or killed; status is running until it ended.
+message AfterState {
+  string commands_status = 1;
+  int32  commands_exit_code = 2;
+  string commands_error = 3;
+  int64  commands_finished = 4;
+  string status = 5;
+  int64  started = 6;
+  int64  finished = 7;
+  int32  exit_code = 8;
+  string error = 9;
+  int32  log_from = 10; // the number of its first line in the log of the step
 }
 
 message WorkflowState {

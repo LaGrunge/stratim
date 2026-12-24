@@ -275,6 +275,8 @@ A failed step, in `failed_steps` of a page and of a summary and in the `steps` o
 
 A step in the `steps` of a summary has an `image_digest` once it ended: the digest its image has in its registry, as `sha256:…`, so that `<repository>@<image_digest>` is the image it ran in though the tag moved. It is that of the manifest for the platform the step ran on, or, where the agent's Docker does not keep that one, of the index the image was pulled by. It is left out when the agent [does not know it for sure](../30-administration/10-configuration/11-backends/10-docker.md#image-digests), and for a step that did not run. While a workflow runs again after its agent was lost, its steps have none until they end again.
 
+A step with an [`after`](./20-workflow-syntax.md#after) has an `after` there from its start: its `status` is `pending` while the commands run, then `running`, and `success`, `failure`, `timeout` or `killed` once it ended. The step itself stays `running` until then. `commands_status`, `commands_exit_code`, `commands_finished_at` and `commands_error` tell how the commands ended; the `status` and `exit_code` of the step are those of both, with the exit code of the commands. `started_at`, `finished_at`, `exit_code` and `error` are of the `after` itself, and `log_from` is the number of its first line in the log of the step. `until` is when it ends at the latest: while it runs, and of a canceled pipeline as soon as the cancel is told of.
+
 ```json
 {
   "id": 9120,

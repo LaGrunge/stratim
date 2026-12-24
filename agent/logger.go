@@ -33,24 +33,45 @@ import (
 // steps.
 type stepLogs struct {
 	mu      sync.Mutex
-	writers map[*backend_types.Step]io.Writer
+	writers map[*backend_types.Step]*stepLog
 	// open makes the writer of a step.
-	open func(step *backend_types.Step) io.Writer
+	open func(step *backend_types.Step) *stepLog
+}
+
+// stepLog writes the log of a step.
+type stepLog struct {
+	io.Writer
+	// lines tells how many lines were written.
+	lines func() int
+	// after is the number of the first line of the `after` of the step, nil before that.
+	after *int
 }
 
 // of is the writer of a step, one for all lines of its log.
-func (l *stepLogs) of(step *backend_types.Step) io.Writer {
+func (l *stepLogs) of(step *backend_types.Step) *stepLog {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w, there := l.writers[step]
 	if !there {
 		if l.writers == nil {
-			l.writers = make(map[*backend_types.Step]io.Writer)
+			l.writers = make(map[*backend_types.Step]*stepLog)
 		}
 		w = l.open(step)
 		l.writers[step] = w
 	}
 	return w
+}
+
+// afterFrom is the number of the first line of the `after` of a step, first asked for as
+// that begins: once all lines of the commands were written, and before one of its own.
+func (l *stepLogs) afterFrom(step *backend_types.Step) int {
+	w := l.of(step)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if w.after == nil {
+		w.after = new(w.lines())
+	}
+	return *w.after
 }
 
 // line adds a line to the log of a step, before the step writes to it or after:
@@ -64,8 +85,9 @@ func (r *Runner) newStepLogs(workflow *rpc.Workflow, run attemptRun) *stepLogs {
 	for _, secret := range workflow.Config.Secrets {
 		secrets = append(secrets, secret.Value)
 	}
-	return &stepLogs{open: func(step *backend_types.Step) io.Writer {
-		return shared.NewSecretsReplaceWriter(log.NewLineWriter(r.client, run.stepUUID(step), workflow.Attempt), secrets)
+	return &stepLogs{open: func(step *backend_types.Step) *stepLog {
+		lines := log.NewLineWriter(r.client, run.stepUUID(step), workflow.Attempt)
+		return &stepLog{Writer: shared.NewSecretsReplaceWriter(lines, secrets), lines: lines.Lines}
 	}}
 }
 

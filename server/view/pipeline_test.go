@@ -365,3 +365,53 @@ func TestSummaryImageDigest(t *testing.T) {
 	require.NotEmpty(t, sum.FailedSteps)
 	assert.Empty(t, sum.FailedSteps[0].ImageDigest)
 }
+
+// The after of a step is told in a summary: until when it goes on, and how both ended.
+func TestSummaryAfter(t *testing.T) {
+	after := func(p *model.Pipeline, s *model.Step) *AfterView {
+		p.Workflows[0].Children = []*model.Step{s}
+		return newSummary(&model.Repo{ID: 7}, p, pipelineInputs{now: time.Now()}, 1).Workflows[0].Steps[0].After
+	}
+	running := failingPipeline(1, "build")
+	running.Status, running.Workflows[0].State = model.StatusRunning, model.StatusRunning
+	canceled := failingPipeline(1, "build")
+	canceled.Status, canceled.Finished, canceled.Workflows[0].State = model.StatusKilled, 1000, model.StatusRunning
+	step := func(state model.StatusValue, a *model.StepAfter) *model.Step {
+		return &model.Step{ID: 1, Started: 100, State: state, AfterTimeout: 600, After: a}
+	}
+	begun := &model.StepAfter{CommandsState: model.StatusFailure, CommandsExitCode: 3, CommandsFinished: 800, State: model.StatusRunning, Started: 800, LogFrom: 7}
+
+	for _, p := range []*model.Pipeline{running, canceled} {
+		p.Workflows[0].Started, p.Workflows[0].TimeoutS, p.Workflows[0].AfterS = 100, 3600, 1200
+	}
+
+	assert.Nil(t, after(running, &model.Step{ID: 1, Started: 100, State: model.StatusRunning}), "it has none")
+	assert.Nil(t, after(running, step(model.StatusSkipped, nil)))
+	assert.Equal(t, &AfterView{Status: "pending"}, after(running, step(model.StatusRunning, nil)))
+	assert.Equal(t, &AfterView{Status: "pending", Until: TimeAt(1660)}, after(canceled, step(model.StatusRunning, nil)))
+	want := &AfterView{
+		Status: "running", StartedAt: TimeAt(800), Until: TimeAt(1430), LogFrom: new(7),
+		Commands: "failure", CommandsExitCode: new(3), CommandsFinishedAt: TimeAt(800),
+	}
+	assert.Equal(t, want, after(running, step(model.StatusRunning, begun)))
+	assert.Equal(t, want, after(canceled, step(model.StatusRunning, begun)), "its own time ends first")
+
+	// the workflow ends before
+	canceled.Workflows[0].AfterS = 300
+	assert.Equal(t, TimeAt(1330), after(canceled, step(model.StatusRunning, begun)).Until, "by the cancel")
+	assert.Equal(t, TimeAt(1330), after(canceled, step(model.StatusRunning, nil)).Until)
+	running.Workflows[0].TimeoutS, running.Workflows[0].AfterS = 900, 60
+	assert.Equal(t, TimeAt(1090), after(running, step(model.StatusRunning, begun)).Until, "by its timeout")
+	running.Workflows[0].TimeoutS = 0
+	assert.Equal(t, TimeAt(1430), after(running, step(model.StatusRunning, begun)).Until, "it has none")
+
+	gone := step(model.StatusKilled, begun) // the agent was lost
+	gone.Finished = 900
+	want.Status, want.Until, want.FinishedAt = "killed", "", TimeAt(900)
+	assert.Equal(t, want, after(canceled, gone))
+
+	ended := *begun
+	ended.State, ended.Finished, ended.ExitCode, ended.Error = model.StatusFailure, 850, 7, "after: exit code 7"
+	want.Status, want.FinishedAt, want.ExitCode, want.Error = "failure", TimeAt(850), new(7), "after: exit code 7"
+	assert.Equal(t, want, after(running, step(model.StatusFailure, &ended)))
+}
