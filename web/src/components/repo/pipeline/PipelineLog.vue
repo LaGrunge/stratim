@@ -191,7 +191,8 @@ import useConfig from '~/compositions/useConfig';
 import { requiredInject } from '~/compositions/useInjectProvide';
 import useNotifications from '~/compositions/useNotifications';
 import useUserConfig from '~/compositions/useUserConfig';
-import type { Pipeline, PipelineStep, PipelineWorkflow } from '~/lib/api/types';
+import type { ApiError } from '~/lib/api/client';
+import type { PipelineLog as ApiLog, Pipeline, PipelineStep, PipelineWorkflow } from '~/lib/api/types';
 import { debounce } from '~/lib/utils';
 
 interface LogLine {
@@ -430,7 +431,20 @@ async function loadLogs() {
 
   if (step.value.state !== 'running' && step.value.state !== 'pending') {
     loadedStepSlug.value = stepSlug.value;
-    const logs = await apiClient.getLogs(repo.value.id, pipeline.value.number, step.value.id);
+    const slug = stepSlug.value;
+    let logs: ApiLog[] | undefined;
+    try {
+      logs = await apiClient.getLogs(repo.value.id, pipeline.value.number, step.value.id);
+    } catch (e) {
+      if (((e as Error).cause as ApiError | undefined)?.status !== 410) {
+        throw e;
+      }
+      // the log was deleted
+      if (slug === stepSlug.value) {
+        log.value = [];
+      }
+      return;
+    }
     logs?.forEach((line) => writeLog({ index: line.line, text: line.data, time: line.time }));
     flushLogs(false);
   } else {

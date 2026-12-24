@@ -165,6 +165,17 @@ describe('pipelineLog', () => {
     expect(() => mountLog(pipeline, 7)).not.toThrow();
   });
 
+  it('shows that there is no log if it was deleted', async () => {
+    getLogs.mockRejectedValue(new Error('Gone', { cause: { status: 410, message: 'Gone' } }));
+    const step: PipelineStep = { ...makeStep(7), started: 1, finished: 2 };
+
+    const wrapper = mountLog(makePipeline([makeWorkflow(1, [step])]), 7);
+    await flushLogs();
+
+    expect(wrapper.text()).toContain('repo.pipeline.no_logs');
+    expect(wrapper.text()).not.toContain('repo.pipeline.loading');
+  });
+
   it('keeps ordinary, legacy and malformed markers as numbered output', async () => {
     pipelineConfigs.value = [{ hash: 'h', name: 'default', data: encode('steps:\n  - commands:\n      - make test') }];
     const lines = [

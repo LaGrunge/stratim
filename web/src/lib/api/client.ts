@@ -64,7 +64,7 @@ export default class ApiClient {
       if (this.onerror) {
         this.onerror(error);
       }
-      throw new Error(message);
+      throw new Error(message, { cause: error });
     }
 
     const contentType = res.headers.get('Content-Type');
