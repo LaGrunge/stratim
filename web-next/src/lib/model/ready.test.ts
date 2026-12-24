@@ -61,9 +61,11 @@ describe('ready to merge', () => {
   });
 
   it('is none whose head no run is of, while another ran: CI is to run', () => {
-    const p = pull('approved_merge', { bucket: 'rerun_ci', also: ['ci_outdated'] });
+    const p = pull('approved_merge', { bucket: 'rerun_ci', also: ['ci_outdated'], source_branch: 'fix' });
     expect(isReady(p)).toBe(false);
     expect(nextMove(p)).toEqual({ t: 'run', label: 'Run CI' });
+    // with no branch told it would be one of the default branch
+    expect(nextMove({ ...p, source_branch: undefined })).toEqual({ t: 'text', label: 'Waits for a push' });
     // the branch of a fork is not one of the repository: nothing here can start it
     expect(nextMove({ ...p, from_fork: true })).toEqual({ t: 'text', label: 'Waits for a push' });
     expect(myMoves([p])).toBe(1);

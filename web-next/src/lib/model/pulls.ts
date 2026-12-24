@@ -80,8 +80,9 @@ export function nextMove(p: PullView): NextMove {
     case 'rerun_ci':
       // stopped, not failed: run it whole again
       if (p.head) return { t: 'restart', label: 'Restart', failedOnly: false };
-      // the branch of a fork cannot be started by hand
-      return p.from_fork ? { t: 'text', label: 'Waits for a push' } : { t: 'run', label: 'Run CI' };
+      // by hand a branch of the repository is started: not one of a fork, nor one that is not told
+      if (p.from_fork || !p.source_branch) return { t: 'text', label: 'Waits for a push' };
+      return { t: 'run', label: 'Run CI' };
     case 'approve':
       return { t: 'approve', label: 'Approve' };
     case 'running':
