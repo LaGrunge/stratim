@@ -34,7 +34,8 @@ const fixture = (page: Page, mode: string) => page.request.post('/__fixture/cron
 async function open(page: Page, search = '', mode = 'many') {
   await fixture(page, mode);
   await page.goto(AT + search);
-  await page.locator('.crons .cr-r, .crons .cr-n').first().waitFor();
+  // the rows themselves: what stands there while they load has their class
+  await page.locator('.crons [role=listitem], .crons .cr-n').first().waitFor();
 }
 
 /** An event of a pipeline, on which the page reads the rows again. */
@@ -200,8 +201,10 @@ test.describe('in a wide window', () => {
 
   test('who may not push any more loses the buttons, and reads why', async ({ page }) => {
     await open(page);
+    const run = row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' });
+    await run.waitFor();
     await fixture(page, 'reader');
-    await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
+    await run.click();
     await expect(row(page, 'warm-cache').getByRole('alert')).toContainText('you need push access');
     await expect(page.getByRole('button', { name: /^(Run|More for) / })).toHaveCount(0);
   });
