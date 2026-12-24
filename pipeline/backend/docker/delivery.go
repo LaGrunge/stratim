@@ -153,8 +153,10 @@ func (e *docker) place(ctx context.Context, step *backend_types.Step, files []de
 	if volume == "" {
 		return errors.New("the step has no volume for its workspace")
 	}
-	p := placer{docker: e, step: step, with: helperName(step), base: strings.ReplaceAll(step.WorkspaceBase, `\`, "/")}
-	p.workspace = e.workspaces.of(strings.TrimSuffix(volume, ":"+step.WorkspaceBase))
+	p := placer{
+		docker: e, workspace: e.workspaces.of(strings.TrimSuffix(volume, ":"+step.WorkspaceBase)), step: step,
+		with: helperName(step), base: strings.ReplaceAll(step.WorkspaceBase, `\`, "/"),
+	}
 	select {
 	case p.turn <- struct{}{}:
 		defer func() { <-p.turn }()
