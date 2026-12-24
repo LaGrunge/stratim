@@ -32,6 +32,8 @@ test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
 });
 
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 test('Restart failed: the new pipeline opens, with the CSRF token whoami gave', async ({ page }) => {
@@ -53,7 +55,13 @@ test('Restart failed: the new pipeline opens, with the CSRF token whoami gave', 
 });
 
 test('a refused restart says why under the header', async ({ page }) => {
-  await page.request.post('/__fixture/deny?on=1');
+  // as for a user without push access; for this page alone, the server is of all the tests
+  await page.route('**/api/v2/pipelines/9118/restart', (route) =>
+    route.fulfill({
+      status: 403,
+      json: { error: { code: 'forbidden', message: 'restart needs push access to the repo' } },
+    }),
+  );
   await page.goto(P4518);
   await page.getByTestId('restart').click();
   await expect(page.getByTestId('action-error')).toContainText(
