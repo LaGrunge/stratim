@@ -939,11 +939,12 @@ func TestPlanDuringAnOutage(t *testing.T) {
 
 	t.Run("the forge limits the calls", func(t *testing.T) {
 		p := newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
-		p.repoErr = &forge_types.RateLimitError{Reset: time.Now().Add(20 * time.Minute)}
+		reset := time.Now().Add(20 * time.Minute)
+		p.repoErr = &forge_types.RateLimitError{Reset: reset}
 		_, err := p.plan(t, nil)
 		away, ok := errors.AsType[*ErrUnavailable](err)
 		require.True(t, ok, err)
-		assert.Contains(t, away.Msg, "o/other: the forge limits the calls")
+		assert.Equal(t, "o/other: the forge limits the calls until "+reset.UTC().Format(time.RFC3339)+": ask again after it", away.Msg)
 		assert.InDelta(t, 20*time.Minute, away.RetryAfter, float64(time.Minute))
 	})
 

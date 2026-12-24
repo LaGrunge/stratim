@@ -326,6 +326,9 @@ const (
 // toRequest is the error as a request is told it.
 func (e *errUnavailable) toRequest() *ErrUnavailable {
 	told := &ErrUnavailable{Msg: cmp.Or(e.told, e.Error()), RetryAfter: askAgainAfter, Err: e}
+	if away, ok := errors.AsType[*forgeAway](e.cause); ok {
+		told.Msg = away.toRequest()
+	}
 	if limited, ok := errors.AsType[*forge_types.RateLimitError](e.cause); ok && !limited.Reset.IsZero() {
 		told.RetryAfter = min(max(time.Until(limited.Reset).Round(time.Second), askAgainAfter), maxAskAgainAfter)
 	}

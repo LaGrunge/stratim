@@ -144,7 +144,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 		return fmt.Errorf("%s is not found, or is private: a private repository can not be checked out yet", c.Repo)
 	}
 	if err != nil {
-		return &errUnavailable{cause: &forgeAway{told: forgeError(c.Repo, err), cause: err}}
+		return &errUnavailable{cause: &forgeAway{repo: c.Repo, cause: err}}
 	}
 	c.Remote = repo.Clone
 
@@ -177,7 +177,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 			continue
 		}
 		if err != nil {
-			return &errUnavailable{cause: &forgeAway{told: forgeError(c.Repo, err), cause: err}}
+			return &errUnavailable{cause: &forgeAway{repo: c.Repo, cause: err}}
 		}
 		c.SHA, c.Branch, c.Rule = commit.SHA, next.branch, next.rule
 		return nil
@@ -203,10 +203,26 @@ func retryForge[T any](ctx context.Context, call func() (T, error)) (T, error) {
 	return call()
 }
 
-// forgeAway is told as forgeError tells it, and is the error of the forge.
-type forgeAway struct{ told, cause error }
+// forgeAway is the error of the forge about the repository: a pipeline is told it as
+// forgeError tells it.
+type forgeAway struct {
+	repo  string
+	cause error
+}
 
-func (e *forgeAway) Error() string { return e.told.Error() }
+func (e *forgeAway) Error() string { return forgeError(e.repo, e.cause).Error() }
+
+// toRequest is what a request is told, which made no pipeline to run again.
+func (e *forgeAway) toRequest() string {
+	limited, ok := errors.AsType[*forge_types.RateLimitError](e.cause)
+	switch {
+	case ok && !limited.Reset.IsZero():
+		return fmt.Sprintf("%s: the forge limits the calls until %s: ask again after it", e.repo, limited.Reset.UTC().Format(time.RFC3339))
+	case errors.Is(e.cause, forge_types.ErrRateLimited):
+		return e.repo + ": the forge limits the calls: ask again later"
+	}
+	return e.Error()
+}
 
 func (e *forgeAway) Unwrap() error { return e.cause }
 

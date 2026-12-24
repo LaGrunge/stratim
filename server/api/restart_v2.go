@@ -169,7 +169,7 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 func conflictError(err error) error {
 	e := view.Errorf(view.Conflict, "%s", err)
 	if c, ok := errors.AsType[*pipeline.ErrConflict](err); ok {
-		e.RetryAfter = c.RetryAfter
+		e.RetryAfter, e.PipelineID = c.RetryAfter, c.PipelineID
 	}
 	return e
 }

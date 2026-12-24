@@ -283,6 +283,9 @@ func ErrorText(err error) string {
 		if e.RetryAfter > 0 {
 			msg += fmt.Sprintf("; retry in %s", e.RetryAfter.Round(time.Second))
 		}
+		if e.PipelineID != 0 {
+			msg += fmt.Sprintf("\nnext: ci_wait pipeline=%d", e.PipelineID)
+		}
 		return msg
 	}
 	switch code {

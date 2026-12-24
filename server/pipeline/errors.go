@@ -63,6 +63,8 @@ type ErrConflict struct {
 	Msg string
 	// RetryAfter is set when it may allow it that much later.
 	RetryAfter time.Duration
+	// PipelineID is the pipeline to wait for instead, if there is one.
+	PipelineID int64
 }
 
 func (e ErrConflict) Error() string {
