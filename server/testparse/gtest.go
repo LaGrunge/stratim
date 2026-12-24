@@ -178,10 +178,8 @@ type cppOutput struct {
 	message      *cppNote
 	messageLines int
 	// told are the failures no result took yet, spent those one took as more of
-	// its own; owed are the results that failed and could not tell which of told
-	// is theirs. mixed tells that programs write at once.
+	// its own; mixed tells that programs write at once
 	told, spent []*cppNote
-	owed        int
 	mixed       bool
 	// doubted are the results whose message is of another test if programs turn
 	// out to write at once
@@ -402,10 +400,6 @@ func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote,
 	case len(own) > 0:
 		of = own
 	default:
-		if o.owed++; o.owed >= len(o.told) {
-			o.take(slices.Clone(o.told)) // each has one of them
-			o.owed = 0
-		}
 		o.unnote(of[0])
 		return nil, true
 	}
@@ -558,7 +552,6 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			told := len(o.told)
 			o.told = slices.DeleteFunc(o.told, func(n *cppNote) bool { return n.line < o.ranAt })
 			o.outside += told - len(o.told)
-			o.owed = 0
 		}
 		if o.totalsDue > 0 {
 			o.totalsDue--
@@ -858,7 +851,7 @@ func (p *cppTests) outsideFailed(o *cppOutput) {
 // was the only one that ran.
 func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
 	from := o.leftAt()
-	if o.owed > 0 || (len(o.running) > 0 && from == 0 && !alone) {
+	if len(o.running) == 0 || (from == 0 && !alone) {
 		return
 	}
 	var of []*cppNote
@@ -867,7 +860,7 @@ func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
 			of = append(of, n)
 		}
 	}
-	if len(of) == 0 || len(o.running) == 0 {
+	if len(of) == 0 {
 		return
 	}
 	o.take(of)
