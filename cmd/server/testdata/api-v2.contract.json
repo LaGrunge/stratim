@@ -1805,6 +1805,329 @@
         }
       }
     },
+    "/v2/repos/{repo_id}/crons": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/CronList"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cron",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CronRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "schema": {
+              "$ref": "#/definitions/CronView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/repos/{repo_id}/crons/preview": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cron",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CronPreviewRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/CronPreview"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/repos/{repo_id}/crons/{cron_id}": {
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cron_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
+      "patch": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cron_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "cron",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CronRequest"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/CronView"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos/{repo_id}/pipelines": {
       "post": {
         "produces": [
@@ -3236,6 +3559,237 @@
         },
         "v": {
           "type": "integer"
+        }
+      }
+    },
+    "CronList": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "default_branch": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CronView"
+          }
+        },
+        "repo": {
+          "type": "string"
+        }
+      }
+    },
+    "CronNameUse": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "CronPreview": {
+      "type": "object",
+      "properties": {
+        "cancels_last": {
+          "type": "boolean"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CronNameUse"
+          }
+        },
+        "next": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CronProblem"
+          }
+        },
+        "repeated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "run": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RunPreview"
+            }
+          ]
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variables_hidden": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CronPreviewRequest": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "schedule_only": {
+          "type": "boolean"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-nullable-values": true
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "CronProblem": {
+      "type": "object",
+      "properties": {
+        "blocks": {
+          "type": "boolean"
+        },
+        "field": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        }
+      }
+    },
+    "CronRequest": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-nullable-values": true
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "CronView": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "missed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadMissed"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_at": {
+          "type": "string"
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CronProblem"
+          }
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "variable_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "workflow": {
+          "type": "string"
         }
       }
     },

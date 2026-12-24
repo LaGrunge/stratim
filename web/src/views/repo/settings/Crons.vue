@@ -57,7 +57,7 @@
             icon="edit"
             class="h-8 w-8"
             :title="$t('repo.settings.crons.edit')"
-            @click="selectedCron = cron"
+            @click="selectedCron = { ...cron }"
           />
           <IconButton
             v-if="!cron.managed"
@@ -250,7 +250,14 @@ const { doSubmit: createCron, isLoading: isSaving } = useAsyncAction(async () =>
     // a cron of the config: only whether it is enabled changes here
     await apiClient.updateCron(repo.value.id, { id: selectedCron.value.id, enabled: selectedCron.value.enabled });
   } else if (isEditingCron.value) {
-    await apiClient.updateCron(repo.value.id, selectedCron.value);
+    // a variable that is not named stays: null removes one
+    const removed = Object.keys(crons.value.find((c) => c.id === selectedCron.value?.id)?.variables ?? {})
+      .filter((name) => !(name in selectedCronVariables.value))
+      .map((name) => [name, null]);
+    await apiClient.updateCron(repo.value.id, {
+      ...selectedCron.value,
+      variables: { ...selectedCronVariables.value, ...Object.fromEntries(removed) },
+    });
   } else {
     await apiClient.createCron(repo.value.id, selectedCron.value);
   }

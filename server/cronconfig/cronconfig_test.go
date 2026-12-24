@@ -52,6 +52,7 @@ crons:
 
 	assert.Equal(t, "build/hourly", crons[0].Name)
 	assert.Equal(t, "build", crons[0].Workflow)
+	assert.Equal(t, ".woodpecker/build.jsonnet", crons[0].File, "the one it is written in")
 	assert.Equal(t, "UTC", crons[0].Timezone)
 
 	nightly := crons[1]
@@ -59,6 +60,7 @@ crons:
 	assert.Equal(t, "0 3 * * *", nightly.Schedule)
 	assert.Equal(t, map[string]string{"TIER": "full", "N": "1", "B": "true"}, nightly.Variables)
 	assert.True(t, nightly.Managed)
+	assert.Equal(t, ".woodpecker/test.yaml", nightly.File)
 	assert.True(t, nightly.Enabled)
 	assert.Equal(t, time.Date(2026, 11, 6, 3, 0, 0, 0, time.UTC).Unix(), nightly.NextExec)
 
@@ -73,7 +75,9 @@ func TestDesiredErrors(t *testing.T) {
 		want  string
 	}{
 		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: never}}"+steps)}, "can't parse schedule"},
-		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '0 0 30 2 *'}}"+steps)}, "no future execution time"},
+		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '0 0 30 2 *'}}"+steps)}, "it never comes"},
+		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '@every 5s'}}"+steps)}, "once a minute at most"},
+		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: 'TZ=Local 0 3 * * *'}}"+steps)}, "give the timezone in `timezone`"},
 		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '@daily', timezone: Mars}}"+steps)}, "can't parse timezone"},
 		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '@daily', timezone: Local}}"+steps)}, "timezone Local"},
 		{[]*jsonnet.File{file("w.yaml", "crons: {n: {schedule: '@daily', timzone: UTC}}"+steps)}, `unknown key "timzone"`},
@@ -107,29 +111,37 @@ func TestPlan(t *testing.T) {
 		{ID: 1, Name: "w/same", Schedule: "@daily", Timezone: "UTC", Workflow: "w", Managed: true, Enabled: false, NextExec: 5},
 		{ID: 2, Name: "w/tz", Schedule: "@daily", Timezone: "UTC", Workflow: "w", Managed: true, Enabled: true, NextExec: 5},
 		{ID: 3, Name: "W/Case", Schedule: "@daily", Timezone: "UTC", Workflow: "w", Managed: true, Enabled: true, NextExec: 5},
+		{ID: 7, Name: "w/moved", Schedule: "@daily", Timezone: "UTC", Workflow: "w", File: "w.yml", Managed: true, Enabled: true, NextExec: 5},
 		{ID: 4, Name: "w/gone", Schedule: "@daily", Timezone: "UTC", Workflow: "w", Managed: true},
 		{ID: 5, Name: "w/ui", Schedule: "@daily", Timezone: "UTC"},
 		{ID: 6, Name: "ui-only", Schedule: "@daily", Timezone: "UTC"},
 	}
+	moved := desired("w/moved", "@daily", "UTC")
+	moved.File = "w.yaml"
 	p, changes := Plan(repo, existing, []*model.Cron{
 		desired("w/same", "@daily", "UTC"),
 		desired("w/tz", "@daily", "Europe/Berlin"),
 		desired("w/case", "@daily", "UTC"),
+		moved,
 		desired("w/ui", "@hourly", "UTC"),
 		desired("w/new", "@hourly", "UTC"),
 	}, now)
 
 	assert.ElementsMatch(t, []Change{
-		{"w/tz", Updated}, {"w/case", Updated}, {"w/ui", Skipped}, {"w/new", Created}, {"w/gone", Deleted},
+		{"w/tz", Updated}, {"w/case", Updated}, {"w/moved", Updated}, {"w/ui", Skipped}, {"w/new", Created}, {"w/gone", Deleted},
 	}, changes)
 	assert.Equal(t, []int64{4}, p.Delete)
 	require.Len(t, p.Create, 1)
 	assert.Equal(t, int64(1), p.Create[0].RepoID)
 	assert.Equal(t, int64(7), p.Create[0].CreatorID)
-	require.Len(t, p.Update, 2)
+	require.Len(t, p.Update, 3)
 	assert.True(t, p.Rescheduled[2], "a new timezone reschedules")
 	assert.False(t, p.Rescheduled[3], "a new case of the name does not")
 	for _, u := range p.Update {
+		if u.ID == 7 {
+			assert.Equal(t, "w.yaml", u.File)
+			assert.False(t, p.Rescheduled[7])
+		}
 		if u.ID == 2 {
 			assert.EqualValues(t, 99, u.NextExec)
 		}

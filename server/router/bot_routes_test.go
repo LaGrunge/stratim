@@ -144,6 +144,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/pulls",
 		"GET /api/v2/pulls/*path",
 		"GET /api/v2/repos",
+		"GET /api/v2/repos/:repo_id/crons",
 		"GET /api/v2/repos/:repo_id/settings",
 		"GET /api/v2/repos/state",
 		"GET /api/v2/settings/schema",
@@ -164,6 +165,7 @@ func TestBotRoutes(t *testing.T) {
 		"POST /api/v2/mcp/readonly",
 		"POST /api/v2/pipelines/:pipeline_id/cancel",
 		"POST /api/v2/pipelines/:pipeline_id/restart",
+		"POST /api/v2/repos/:repo_id/crons/preview",
 	}, env.bots.Keys())
 }
 
@@ -209,6 +211,8 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 	require.True(t, added)
 
 	foreign := map[string]string{
+		"GET /api/v2/repos/:repo_id/crons":                       fmt.Sprintf("/api/v2/repos/%d/crons", env.other.ID),
+		"POST /api/v2/repos/:repo_id/crons/preview":              fmt.Sprintf("/api/v2/repos/%d/crons/preview", env.other.ID),
 		"GET /api/v2/repos/:repo_id/settings":                    fmt.Sprintf("/api/v2/repos/%d/settings", env.other.ID),
 		"GET /api/v2/events":                                     fmt.Sprintf("/api/v2/events?repo=%d", env.other.ID),
 		"GET /api/v2/flakes":                                     fmt.Sprintf("/api/v2/flakes?repo=%d", env.other.ID),

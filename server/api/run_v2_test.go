@@ -55,10 +55,12 @@ const (
 // configs.
 type runEnv struct {
 	*eventsV2Env
-	configs   map[string]string
-	fetchErr  error
-	fetched   int
-	headErr   error
+	configs  map[string]string
+	fetchErr error
+	fetched  int
+	headErr  error
+	// onHead, if set, is called as the forge is asked for the head of a branch
+	onHead    func(context.Context) error
 	started   int
 	startErr  error
 	scheduler *scheduler_mocks.MockScheduler
@@ -80,7 +82,12 @@ func newRunEnv(t *testing.T) *runEnv {
 	forgeMock.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, forge_types.ErrRepoNotFound).Maybe()
 	forgeMock.On("Netrc", mock.Anything, mock.Anything).Return(&model.Netrc{}, nil).Maybe()
 	forgeMock.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(_ context.Context, _ *model.User, _ *model.Repo, branch string) (*model.Commit, error) {
+		RunAndReturn(func(ctx context.Context, _ *model.User, _ *model.Repo, branch string) (*model.Commit, error) {
+			if env.onHead != nil {
+				if err := env.onHead(ctx); err != nil {
+					return nil, err
+				}
+			}
 			switch {
 			case env.headErr != nil:
 				return nil, env.headErr
@@ -90,7 +97,12 @@ func newRunEnv(t *testing.T) *runEnv {
 			return &model.Commit{SHA: "sha-" + branch, ForgeURL: "https://forge.example.test/" + branch}, nil
 		}).Maybe()
 	forgeMock.EXPECT().Branches(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(_ context.Context, _ *model.User, _ *model.Repo, p *model.ListOptions) ([]string, error) {
+		RunAndReturn(func(ctx context.Context, _ *model.User, _ *model.Repo, p *model.ListOptions) ([]string, error) {
+			if env.onHead != nil {
+				if err := env.onHead(ctx); err != nil {
+					return nil, err
+				}
+			}
 			if env.headErr != nil {
 				return nil, env.headErr
 			}

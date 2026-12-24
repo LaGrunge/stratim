@@ -60,6 +60,8 @@ type MCPDeps struct {
 	// Keys are the idempotency keys of restarts, shared with the restarts of
 	// API v2.
 	Keys IdempotencyKeys
+	// Previews tell what a cron would start.
+	Previews *pipeline.Previewer
 }
 
 // MCPV2 is the MCP server, read-only or not, as the user of the request.
@@ -67,7 +69,7 @@ type MCPDeps struct {
 //	@Summary		MCP server
 //	@Description	The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.
 //	@Description	/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart
-//	@Description	scope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read
+//	@Description	scope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read
 //	@Description	is taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take
 //	@Description	when not told. The text of the tools may change in any version: it is read
 //	@Description	by models, not parsed.
@@ -314,6 +316,43 @@ func (b *mcpBackend) Heads(repos []string) (*view.HeadList, error) {
 	}
 	return list, err
 }
+
+func (b *mcpBackend) Crons(repo string) (*view.CronList, error) { return cronsOf(b.c, repo) }
+
+func (b *mcpBackend) PreviewCron(ref string, id int64, change *model.CronPatch) (*view.CronPreview, error) {
+	repo, err := cronRepo(b.c, ref)
+	if err != nil {
+		return nil, err
+	}
+	return previewCron(b.c, b.deps.Previews, repo, id, change, false)
+}
+
+func (b *mcpBackend) SetCron(ref string, id int64, change *model.CronPatch) (*view.CronView, error) {
+	repo, err := cronRepoToChange(b.c, ref)
+	if err != nil {
+		return nil, err
+	}
+	var cron *model.Cron
+	if id == 0 {
+		cron, err = createCron(b.c, repo, change)
+	} else {
+		cron, err = changeCron(b.c, repo, id, change)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return view.NewCronView(repo, cron, false, time.Now()), nil
+}
+
+func (b *mcpBackend) DeleteCron(ref string, id int64) error {
+	repo, err := cronRepoToChange(b.c, ref)
+	if err != nil {
+		return err
+	}
+	return deleteCron(b.c, repo, id)
+}
+
+func (b *mcpBackend) CronsRefused() error { return mayChangeCrons(b.c) }
 
 func (b *mcpBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	brief, err := b.deps.Views.FlakyStepBrief(b.access, id, days, manual)

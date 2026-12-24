@@ -16,7 +16,10 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -29,6 +32,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/config"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -67,6 +71,8 @@ const (
 type previewKey struct {
 	repoID              int64
 	config, ref, commit string
+	// asked is what an extension that gives the config is told of the pipeline.
+	asked string
 }
 
 type previewConfig struct {
@@ -98,8 +104,9 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 		pl.Number = last[0].Number + 1
 	}
 
-	key := previewKey{repoID: repo.ID, config: repo.Config, ref: pl.Ref, commit: pl.Commit}
-	config, err := p.config(ctx, key, _forge, owner, repo, pl)
+	service := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
+	key := keyOf(service, repo, pl)
+	config, err := p.config(ctx, key, service, _forge, owner, repo, pl)
 	switch {
 	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
 		return &Preview{NoConfig: true}, nil
@@ -177,13 +184,29 @@ func leftOut(outlines []*builder.Outline, name string) bool {
 	return out(name)
 }
 
+// keyOf tells apart the configs the service gives. The forge has one for a
+// commit; an extension may answer each pipeline with another.
+func keyOf(service config.Service, repo *model.Repo, pl *model.Pipeline) previewKey {
+	key := previewKey{repoID: repo.ID, config: repo.Config, ref: pl.Ref, commit: pl.Commit}
+	if config.Extended(service) {
+		told := *pl
+		told.Number, told.Timestamp = 0, 0 // other ones each time
+		data, err := json.Marshal(told)
+		if err != nil {
+			log.Error().Err(err).Msg("preview: cannot tell pipelines apart")
+		}
+		key.asked = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	return key
+}
+
 // config reads the config of the pipeline's commit, or gives the one read
 // before.
-func (p *Previewer) config(ctx context.Context, key previewKey, _forge forge.Forge, owner *model.User, repo *model.Repo, pl *model.Pipeline) (previewConfig, error) {
+func (p *Previewer) config(ctx context.Context, key previewKey, service config.Service, _forge forge.Forge, owner *model.User, repo *model.Repo, pl *model.Pipeline) (previewConfig, error) {
 	if kept, ok := p.kept(key); ok {
 		return kept, nil
 	}
-	files, err := server.Config.Services.Manager.ConfigServiceFromRepo(repo).Fetch(ctx, _forge, owner, repo, pl, nil, false)
+	files, err := service.Fetch(ctx, _forge, owner, repo, pl, nil, false)
 	if err != nil {
 		if files == nil || ctx.Err() != nil {
 			return previewConfig{}, err

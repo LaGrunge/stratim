@@ -198,7 +198,7 @@ func TestCronFollowsConfig(t *testing.T) {
 	require.Len(t, crons(), 1)
 	cron := crons()[0]
 	cron.Enabled = false
-	require.NoError(t, env.Store.CronSetEnabled(repo, cron))
+	require.NoError(t, env.Store.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
 
 	// a new schedule: rescheduled, still disabled
 	rescheduled := withCronSchedule(t, "0 4 * * *")

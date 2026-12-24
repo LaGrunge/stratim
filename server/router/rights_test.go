@@ -206,9 +206,13 @@ func TestRepoRightsRenewed(t *testing.T) {
 func TestRepoRightsGivenLater(t *testing.T) {
 	env := newBotRouterEnv(t)
 	given, stranger := env.person(t, "given", false, nil), env.person(t, "stranger", false, nil)
+	strangerAsked := make(chan struct{})
+	asked := make(chan struct{}, 2)
 	env.forge(t).EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, "owner", "mine").
 		RunAndReturn(func(_ context.Context, u *model.User, _ model.ForgeRemoteID, _, _ string) (*model.Repo, error) {
+			asked <- struct{}{}
 			if u.ID != given.ID {
+				close(strangerAsked)
 				return nil, errors.New("not found")
 			}
 			return &model.Repo{Perm: &model.Perm{Pull: true}}, nil
@@ -222,6 +226,19 @@ func TestRepoRightsGivenLater(t *testing.T) {
 	}
 	auth := personalAuth(t, given)
 	require.EventuallyWithT(t, func(t *assert.CollectT) { assert.True(t, tellNow(env, path, auth).Pull) }, 5*time.Second, 5*time.Millisecond)
+	// the forge is asked beside the answers, of each user on their own
+	select {
+	case <-strangerAsked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the forge is not asked about the stranger")
+	}
+	for range 2 {
+		select {
+		case <-asked:
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "the forge was not asked for both")
+		}
+	}
 	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, path, personalAuth(t, stranger)).Code)
 
 	// nobody asks the forge for a bot token

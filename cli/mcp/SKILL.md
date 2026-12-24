@@ -50,6 +50,8 @@ relative, log text after `|`.
    **Is main red, or a nightly run?** `ci_main` tells it of the default branch and of each cron: since which run, who
    repairs it, and with `repo` the failed steps and the pushes that may have broken it. `not confirmed`: no earlier
    run since the last green one failed the same, it may be a flake.
+   **When does a cron run, and what?** `ci_crons` tells it, with `cron=<name>` what it would start now. `ci_cron_set`
+   makes, changes or deletes one: only when the user asks, with `dry_run=true` first. It is not offered to a bot token.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once:
    do not wait for the others to end, they run on and count in the new pipeline. From then on wait for the pipeline

@@ -341,20 +341,21 @@ type Client interface {
 	// SetLogLevel sets the server's logging level.
 	SetLogLevel(logLevel *LogLevel) (*LogLevel, error)
 
-	// CronList list all cron jobs of a repo.
-	CronList(repoID int64, opt CronListOptions) ([]*Cron, error)
+	// Crons lists the crons of a repo.
+	Crons(repoID int64) (*CronList, error)
 
-	// CronGet get a specific cron job of a repo by id.
-	CronGet(repoID, cronID int64) (*Cron, error)
+	// CronCreate makes a cron in a repo.
+	CronCreate(repoID int64, cron *CronRequest) (*CronView, error)
 
-	// CronDelete delete a specific cron job of a repo by id.
+	// CronUpdate changes what is given of a cron.
+	CronUpdate(repoID, cronID int64, change *CronRequest) (*CronView, error)
+
+	// CronDelete deletes a cron.
 	CronDelete(repoID, cronID int64) error
 
-	// CronCreate create a new cron job in a repo.
-	CronCreate(repoID int64, cron *Cron) (*Cron, error)
-
-	// CronUpdate update an existing cron job of a repo.
-	CronUpdate(repoID int64, cron *Cron) (*Cron, error)
+	// CronPreview tells what a cron, or a change of one, would do; nothing is
+	// stored.
+	CronPreview(repoID int64, cron *CronPreviewRequest) (*CronPreview, error)
 
 	// AgentList returns the first page of registered agents.
 	//

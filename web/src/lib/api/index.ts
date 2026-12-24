@@ -263,7 +263,11 @@ export default class WoodpeckerClient extends ApiClient {
     return this._post(`/api/repos/${repoId}/cron`, cron);
   }
 
-  async updateCron(repoId: number, cron: Partial<Cron>): Promise<unknown> {
+  async updateCron(
+    repoId: number,
+    // null removes a variable, one that is not named stays
+    cron: Partial<Omit<Cron, 'variables'>> & { variables?: Record<string, string | null> },
+  ): Promise<unknown> {
     return this._patch(`/api/repos/${repoId}/cron/${cron.id}`, cron);
   }
 

@@ -40,6 +40,20 @@ type Outline struct {
 	// DependsOn are the workflows it cannot run without.
 	DependsOn []string
 	Params    []OutlineParam
+	// Crons are the names of crons that its when, or those of its steps, ask
+	// for.
+	Crons []OutlineCron
+
+	// untriggered is Unmet when what started the pipeline does not matter
+	untriggered *constraint.Unmet
+}
+
+// OutlineCron is a name of a cron a workflow asks for.
+type OutlineCron struct {
+	// Name is as it is written: it may be a pattern.
+	Name string
+	// Steps are those that ask for it; none if the workflow does.
+	Steps []string
 }
 
 // OutlineParam is a parameter of a workflow, its default and options with
@@ -68,7 +82,32 @@ func (b *PipelineBuilder) Outline() ([]*Outline, error) {
 		}
 		outlines = append(outlines, o)
 	}
+	if b.RunSelected && b.SelectedWorkflow != "" {
+		runAnyway(outlines, SanitizePath(b.SelectedWorkflow))
+	}
 	return outlines, nil
+}
+
+// runAnyway has the workflow, and those it depends on, run whatever started the
+// pipeline, as a build with RunSelected does.
+func runAnyway(outlines []*Outline, name string) {
+	seen := make(map[string]bool)
+	var run func(name string)
+	run = func(name string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		for _, o := range outlines {
+			if o.Name == name {
+				o.Unmet = o.untriggered
+				for _, dep := range o.DependsOn {
+					run(dep)
+				}
+			}
+		}
+	}
+	run(name)
 }
 
 func (b *PipelineBuilder) outline(o *Outline, src *workflowSource) error {
@@ -83,8 +122,7 @@ func (b *PipelineBuilder) outline(o *Outline, src *workflowSource) error {
 	if err != nil {
 		return err
 	}
-	runs := false
-	unmet := make([]*constraint.Unmet, 0, len(axes))
+	var unmet, untriggered unmetAxes
 	for i, axis := range axes {
 		md := b.GetWorkflowMetadata(&Workflow{Name: o.Name, Environ: axis})
 		config, err := b.parseWorkflow(src, axis, md)
@@ -94,28 +132,66 @@ func (b *PipelineBuilder) outline(o *Outline, src *workflowSource) error {
 		if i == 0 {
 			// the first of a matrix speaks for all: they declare the same
 			o.Params = outlineParams(declared, config, b.environmentVariables(md, axis), src.substitution())
+			o.Crons = outlineCrons(config.parsed)
 		}
 		for _, dep := range config.parsed.DependsOn {
 			if !dep.Optional && !slices.Contains(o.DependsOn, dep.Name) {
 				o.DependsOn = append(o.DependsOn, dep.Name)
 			}
 		}
-		u, err := unmetOf(config.parsed, md, config.environ)
-		if err != nil {
+		if err := unmet.add(config.parsed, config.parsed.When, md, config.environ); err != nil {
 			return err
 		}
-		runs = runs || u == nil
-		unmet = append(unmet, u)
+		if err := untriggered.add(config.parsed, config.parsed.When.WithoutTrigger(), md, config.environ); err != nil {
+			return err
+		}
 	}
-	if !runs {
-		o.Unmet = constraint.Closest(unmet)
-	}
+	o.Unmet, o.untriggered = unmet.closest(), untriggered.closest()
 	return nil
 }
 
-// unmetOf is why the workflow, or else every step of it, does not run.
-func unmetOf(parsed *yaml_types.Workflow, md metadata.Metadata, environ map[string]string) (*constraint.Unmet, error) {
-	if u, err := parsed.When.Unmet(md, true, environ); u != nil || err != nil {
+// unmetAxes is why the workflows of a matrix do not run.
+type unmetAxes struct {
+	runs  bool
+	unmet []*constraint.Unmet
+}
+
+func (a *unmetAxes) add(parsed *yaml_types.Workflow, when constraint.When, md metadata.Metadata, environ map[string]string) error {
+	u, err := unmetOf(parsed, when, md, environ)
+	a.runs = a.runs || u == nil
+	a.unmet = append(a.unmet, u)
+	return err
+}
+
+// closest is nil when one of them runs.
+func (a *unmetAxes) closest() *constraint.Unmet {
+	if a.runs {
+		return nil
+	}
+	return constraint.Closest(a.unmet)
+}
+
+func outlineCrons(parsed *yaml_types.Workflow) []OutlineCron {
+	var crons []OutlineCron
+	for _, name := range parsed.When.Crons() {
+		crons = append(crons, OutlineCron{Name: name})
+	}
+	for _, step := range parsed.Steps.ContainerList {
+		for _, name := range step.When.Crons() {
+			i := slices.IndexFunc(crons, func(c OutlineCron) bool { return c.Name == name && c.Steps != nil })
+			if i < 0 {
+				i = len(crons)
+				crons = append(crons, OutlineCron{Name: name})
+			}
+			crons[i].Steps = append(crons[i].Steps, step.Name)
+		}
+	}
+	return crons
+}
+
+// unmetOf is why the workflow with the when, or else every step of it, does not run.
+func unmetOf(parsed *yaml_types.Workflow, when constraint.When, md metadata.Metadata, environ map[string]string) (*constraint.Unmet, error) {
+	if u, err := when.Unmet(md, true, environ); u != nil || err != nil {
 		return u, err
 	}
 	steps := make([]*constraint.Unmet, 0, len(parsed.Steps.ContainerList))

@@ -38,9 +38,10 @@ export interface Schema {
   required?: string[];
   enum?: (string | number)[];
   description?: string;
-  /** The value may be null; the items of the array may. */
+  /** The value may be null; the items of the array may; the values of the map may. */
   'x-nullable'?: boolean;
   'x-nullable-items'?: boolean;
+  'x-nullable-values'?: boolean;
 }
 interface Param {
   name: string;
@@ -86,7 +87,7 @@ export function tsType(s: Schema | undefined, indent = ''): string {
     case undefined:
       if (s.properties) return objectType(s, indent);
       if (s.additionalProperties && typeof s.additionalProperties === 'object')
-        return `Record<string, ${tsType(s.additionalProperties, indent)}>`;
+        return `Record<string, ${tsType(s.additionalProperties, indent)}${s['x-nullable-values'] ? ' | null' : ''}>`;
       return s.type === 'object' ? 'Record<string, unknown>' : 'unknown';
     default:
       return 'unknown';

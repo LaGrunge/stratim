@@ -27,20 +27,21 @@ type UnmetKind string
 const (
 	UnmetEvent    UnmetKind = "event"
 	UnmetBranch   UnmetKind = "branch"
+	UnmetCron     UnmetKind = "cron"
 	UnmetOther    UnmetKind = "other"
 	UnmetEvaluate UnmetKind = "evaluate"
 )
 
-var unmetOrder = []UnmetKind{UnmetEvent, UnmetBranch, UnmetOther, UnmetEvaluate}
+var unmetOrder = []UnmetKind{UnmetEvent, UnmetBranch, UnmetCron, UnmetOther, UnmetEvaluate}
 
 // Unmet is why a when does not match: the condition its closest constraints
 // fail on, and what those ask for.
 type Unmet struct {
 	Kind UnmetKind
-	// Want are the events or branches asked for, or the expressions of
-	// evaluate: one of them would do.
+	// Want are the events, branches or names of crons asked for, or the
+	// expressions of evaluate: one of them would do.
 	Want []string
-	// Except are the branches left out.
+	// Except are the branches or names of crons left out.
 	Except []string
 }
 
@@ -104,10 +105,30 @@ func (c *Constraint) unmet(m metadata.Metadata, global bool, env map[string]stri
 	if m.Curr.Event != metadata.EventTag && !c.Branch.Match(m.Curr.Commit.Branch) {
 		return &Unmet{Kind: UnmetBranch, Want: c.Branch.Include, Except: c.Branch.Exclude}, nil
 	}
+	if m.Curr.Event == metadata.EventCron && !c.Cron.Match(m.Curr.Cron) {
+		return &Unmet{Kind: UnmetCron, Want: c.Cron.Include, Except: c.Cron.Exclude}, nil
+	}
 	if match, err := c.match(m, global, env, true); err != nil {
 		return nil, err
 	} else if !match {
 		return &Unmet{Kind: UnmetOther}, nil
 	}
 	return &Unmet{Kind: UnmetEvaluate, Want: []string{c.Evaluate}}, nil
+}
+
+// Crons are the names of crons the when asks for, as they are written, patterns
+// too.
+func (when *When) Crons() []string {
+	var names []string
+	for _, c := range when.Constraints {
+		if len(c.Event) > 0 && !slices.Contains(c.Event, string(metadata.EventCron)) {
+			continue
+		}
+		for _, name := range c.Cron.Include {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }

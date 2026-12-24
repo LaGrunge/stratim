@@ -22,10 +22,13 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// strictBody reads the JSON body of a request, limit bytes at most. A field that
+// maxStrictBody is the most bytes of a body strictBody reads.
+const maxStrictBody = 256 << 10
+
+// strictBody reads the JSON body of a request. A field that
 // is not of the request is refused, not dropped: it may be one misspelled.
-func strictBody(c *gin.Context, limit int64, to any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
+func strictBody(c *gin.Context, to any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxStrictBody))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(to)
 	if err == nil {

@@ -29,6 +29,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
@@ -63,6 +64,17 @@ type Backend interface {
 	Heads(repos []string) (*view.HeadList, error)
 	// Settings are those of a repo, with where each comes from.
 	Settings(repo string) (*view.SettingsView, error)
+	// Crons are the crons of a repo, for who may push to it.
+	Crons(repo string) (*view.CronList, error)
+	// PreviewCron tells what a cron of a repo would do once changed, a new one
+	// when id is 0; nothing is stored.
+	PreviewCron(repo string, id int64, change *model.CronPatch) (*view.CronPreview, error)
+	// SetCron changes a cron of a repo, or makes one when id is 0.
+	SetCron(repo string, id int64, change *model.CronPatch) (*view.CronView, error)
+	DeleteCron(repo string, id int64) error
+	// CronsRefused is why who calls may change no cron of any repo; nil if they
+	// may.
+	CronsRefused() error
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
@@ -126,9 +138,14 @@ type Tool struct {
 	// Description is one sentence: what it tells, and when to call it.
 	Description string
 	Props       []Prop
-	// ReadOnly tools change nothing; the others are only offered to who may
-	// restart and cancel pipelines, and never read-only.
+	// ReadOnly tools change nothing; the others are never offered read-only, and
+	// only to who may restart and cancel pipelines, unless Refused is set.
 	ReadOnly bool
+	// Destructive tools may delete something for good.
+	Destructive bool
+	// Refused, if set, is why who calls is not offered the tool, told when they
+	// call it all the same; nil if they are.
+	Refused func(Backend) error
 	// Lasts, if set, is how long a call with the arguments may take.
 	Lasts func(args json.RawMessage) time.Duration
 	// Call runs the tool with its arguments, a JSON object.
@@ -138,7 +155,7 @@ type Tool struct {
 // Prop is an argument of a tool.
 type Prop struct {
 	Name string
-	// Type is the JSON schema type: string, integer or boolean.
+	// Type is the JSON schema type: string, integer, boolean or object.
 	Type     string
 	Desc     string
 	Required bool
@@ -176,7 +193,7 @@ func (t *Tool) listing(d Defaults) map[string]any {
 		"inputSchema": schema,
 		"annotations": map[string]bool{
 			"readOnlyHint":    t.ReadOnly,
-			"destructiveHint": false,
+			"destructiveHint": t.Destructive,
 			"idempotentHint":  t.ReadOnly,
 			"openWorldHint":   false,
 		},

@@ -742,6 +742,47 @@ A cron that is disabled, deleted or named otherwise is not broken any more, nor 
 
 The three answers have an `ETag`, which `synced_at` and `reviews_read_at` alone do not change, and are compressed as a page of pipelines is; their `event_id` is where to follow the [events](#stream) from.
 
+## Crons
+
+`GET /api/v2/repos/{repo_id}/crons` lists the crons of a repository as they are set up, by name, for who may push to it; how their runs went is told by [`/heads`](#default-branches-and-crons):
+
+```json
+{
+  "repo": "owner/name",
+  "default_branch": "main",
+  "can_change": true,
+  "items": [
+    {
+      "id": 3,
+      "name": "nightly",
+      "managed": false,
+      "enabled": true,
+      "schedule": "0 3 * * *",
+      "timezone": "Europe/Berlin",
+      "branch": "",
+      "workflow": "test",
+      "variable_names": ["TIER"],
+      "variables": { "TIER": "full" },
+      "next_at": "2026-12-02T02:00:00Z"
+    }
+  ]
+}
+```
+
+`branch` is empty for the default one, `workflow` for all. `managed` tells of one of the [config](./45-cron.md#crons-in-the-config): it can only be turned on and off; `file` is the one it is written in and `key` its name there. `problems` keep it from running, as a repository that is turned off. `variables` are told to those who may push; a bot token needs the `restart` scope as well. `missed` is as that of `/heads`.
+
+`POST` of the same path makes a cron: `name` and `schedule`, and any of `timezone`, `branch`, `workflow`, `variables` and `enabled`. `PATCH /api/v2/repos/{repo_id}/crons/{cron_id}` changes what is given and leaves the rest: an empty `branch` is the default one again, an empty `workflow` all, and `variables` are changed by name: a value is set, `null` removes the variable, and one that is not named stays. `DELETE` deletes it. A field that is wrong, or that there is none of, is answered with 400 and its name as `param`, a name taken, or a change of a cron of the config, with 409. A bot token changes no crons.
+
+`POST /api/v2/repos/{repo_id}/crons/preview` takes the fields of a cron, and the `id` of the one they would change, and stores nothing:
+
+- `problems` are what is wrong with it, each with its `field` and `message`; the `field` is `repo` when it is about none of the request. Those with `blocks` keep it from being saved, others only from starting. `part` is the one of a schedule that is wrong: `minute`, `hour`, `day_of_month`, `month` or `day_of_week`.
+- `next` are the next 5 runs, none of one that is off; `skipped` the runs of the next year that do not come, as the clocks of the timezone skip them, and `repeated` those that come twice, as the clocks are set back over them, by those clocks.
+- `cancels_last` tells that a run cancels the last one of the cron on the same branch if that still goes on, as the repository is set up; else both go on.
+- `run` is what it would start now, as for a [pipeline started by hand](#starting-a-pipeline-by-hand); absent when a problem, as a branch that is gone, keeps it from being told. With `variables_hidden` it is worked out without the variables of the cron, whose values the token is not told.
+- `names` are the names of crons that the config of the branch asks for in a `when`, each with the `workflow`, and the `steps` if they ask.
+
+With `schedule_only` it tells the runs alone, and does not ask the forge.
+
 ## Why a step failed
 
 When a step fails, its `step.failed` goes out at once. In the background the server then reads the step's log without escape sequences: all of its last 4000 lines, at most 2 MiB of them, and of the lines before them those that look like a cause, with 5 lines before and 30 after each, the first ones first, at most 2000 lines and 1 MiB. So the first compiler error of a build that went on with `ninja -k 0`, or an MTR test that failed early in a long run, is found as well as what the log ends with. It looks for the first cause by a fixed set of rules, the first that matches by the order below. When it finds one, a `step.explained` event follows with the fields of the `step.failed`, its severity, and the cause in `cause`:

@@ -134,6 +134,77 @@ export interface CommitWaitResult {
   v?: number;
 }
 
+export interface CronList {
+  can_change?: boolean;
+  default_branch?: string;
+  items?: CronView[];
+  repo?: string;
+}
+
+export interface CronNameUse {
+  name?: string;
+  steps?: string[];
+  workflow?: string;
+}
+
+export interface CronPreview {
+  cancels_last?: boolean;
+  names?: CronNameUse[];
+  next?: string[];
+  problems?: CronProblem[];
+  repeated?: string[];
+  run?: RunPreview;
+  skipped?: string[];
+  variables_hidden?: boolean;
+}
+
+export interface CronPreviewRequest {
+  branch?: string;
+  enabled?: boolean;
+  id?: number;
+  name?: string;
+  schedule?: string;
+  schedule_only?: boolean;
+  timezone?: string;
+  variables?: Record<string, string | null>;
+  workflow?: string;
+}
+
+export interface CronProblem {
+  blocks?: boolean;
+  field?: string;
+  message?: string;
+  part?: string;
+}
+
+export interface CronRequest {
+  branch?: string;
+  enabled?: boolean;
+  name?: string;
+  schedule?: string;
+  timezone?: string;
+  variables?: Record<string, string | null>;
+  workflow?: string;
+}
+
+export interface CronView {
+  branch?: string;
+  enabled?: boolean;
+  file?: string;
+  id?: number;
+  key?: string;
+  managed?: boolean;
+  missed?: HeadMissed;
+  name?: string;
+  next_at?: string;
+  problems?: CronProblem[];
+  schedule?: string;
+  timezone?: string;
+  variable_names?: string[];
+  variables?: Record<string, string>;
+  workflow?: string;
+}
+
 export interface Error {
   error?: ErrorBody;
 }
@@ -1860,6 +1931,47 @@ export interface Paths {
       header: never;
       body: never;
       response: BranchList;
+    };
+  };
+  '/v2/repos/{repo_id}/crons': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: CronList;
+    };
+    post: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: CronRequest;
+      response: CronView;
+    };
+  };
+  '/v2/repos/{repo_id}/crons/preview': {
+    post: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: CronPreviewRequest;
+      response: CronPreview;
+    };
+  };
+  '/v2/repos/{repo_id}/crons/{cron_id}': {
+    delete: {
+      path: { repo_id: number; cron_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: void;
+    };
+    patch: {
+      path: { repo_id: number; cron_id: number };
+      query: never;
+      header: never;
+      body: CronRequest;
+      response: CronView;
     };
   };
   '/v2/repos/{repo_id}/pipelines': {

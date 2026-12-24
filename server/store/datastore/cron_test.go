@@ -15,11 +15,16 @@
 package datastore
 
 import (
+	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
+	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -154,7 +159,7 @@ func TestCronSetRun(t *testing.T) {
 
 	// a setting saved from what was read before
 	read.Branch = "next"
-	require.NoError(t, store.CronUpdate(repo, read))
+	require.NoError(t, store.CronUpdate(repo, read.ID, func(c *model.Cron) error { *c = *read; return nil }))
 	assert.Equal(t, "next", get().Branch)
 	assert.EqualValues(t, 1000, get().DueAt)
 	assert.EqualValues(t, 2000, get().NextExec)
@@ -166,7 +171,7 @@ func TestCronSetRun(t *testing.T) {
 	// a new schedule: no run is owed any more, one is still missed
 	owing, changed := get(), get()
 	changed.Schedule, changed.NextExec, changed.Rescheduled = "@hourly", 3000, true
-	require.NoError(t, store.CronUpdate(repo, changed))
+	require.NoError(t, store.CronUpdate(repo, changed.ID, func(c *model.Cron) error { *c = *changed; return nil }))
 	got = get()
 	assert.EqualValues(t, []int64{0, 3000, 0, 0, 0, 1000},
 		[]int64{got.DueAt, got.NextExec, got.RetryAt, got.RetryUntil, int64(got.Tries), got.MissedAt})
@@ -177,7 +182,7 @@ func TestCronSetRun(t *testing.T) {
 	owing = get()
 	off := get()
 	off.Enabled = false
-	require.NoError(t, store.CronSetEnabled(repo, off))
+	require.NoError(t, store.CronUpdate(repo, off.ID, func(c *model.Cron) error { *c = *off; return nil }))
 	assert.Zero(t, get().DueAt)
 	assert.EqualValues(t, 2000, get().NextExec)
 	assert.False(t, set(owing, func(c *model.Cron) { c.RetryAt++ }))
@@ -185,6 +190,59 @@ func TestCronSetRun(t *testing.T) {
 	assert.True(t, set(get(), func(c *model.Cron) { c.NextExec++; c.MissedAt, c.MissedReason = 0, "" }))
 	assert.Zero(t, get().MissedAt)
 	assert.Empty(t, get().MissedReason)
+}
+
+// A name is taken if the database would not store it again: MariaDB takes
+// Nightly for nightly.
+func TestCronNameTaken(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Cron))
+	defer closer()
+	repo := &model.Repo{ID: 1}
+	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily"}
+	require.NoError(t, store.CronCreate(cron))
+	for _, name := range []string{"nightly", "Nightly", "nightl\u00fd", "other"} {
+		taken, err := store.CronNameTaken(repo, name, 0)
+		require.NoError(t, err)
+		again := &model.Cron{RepoID: 1, Name: name, Schedule: "@daily"}
+		err = store.CronCreate(again)
+		assert.Equal(t, errors.Is(err, types.ErrInsertDuplicateDetected), taken, name)
+		if err == nil {
+			require.NoError(t, store.CronDelete(repo, again.ID))
+		}
+	}
+	taken, err := store.CronNameTaken(repo, "nightly", cron.ID)
+	require.NoError(t, err)
+	assert.False(t, taken, "its own")
+	taken, err = store.CronNameTaken(&model.Repo{ID: 2}, "nightly", 0)
+	require.NoError(t, err)
+	assert.False(t, taken, "of another repo")
+}
+
+// The variables there may be are all stored.
+func TestCronManyVariables(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Cron))
+	defer closer()
+	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily", Variables: map[string]string{"A": strings.Repeat("a", 1<<16-1-len(`{"A":""}`))}}
+	require.NoError(t, store.CronCreate(cron))
+	got, err := store.CronFind(&model.Repo{ID: 1}, cron.ID)
+	require.NoError(t, err)
+	assert.Equal(t, cron.Variables, got.Variables)
+}
+
+// A cron renamed to another one's name is refused as a new one of that name is.
+func TestCronRenamedToOneTaken(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Cron))
+	defer closer()
+	repo := &model.Repo{ID: 1}
+	taken, cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily"}, &model.Cron{RepoID: 1, Name: "weekly", Schedule: "@daily"}
+	require.NoError(t, store.CronCreate(taken))
+	require.NoError(t, store.CronCreate(cron))
+
+	cron.Name = "nightly"
+	assert.ErrorIs(t, store.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }), types.ErrInsertDuplicateDetected)
+	got, err := store.CronFind(repo, cron.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "weekly", got.Name)
 }
 
 func TestCronRunMade(t *testing.T) {
@@ -231,4 +289,43 @@ func TestCronsOweNone(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, []int64{c.DueAt, c.RetryAt, c.RetryUntil, int64(c.Tries), c.NextExec, c.MissedAt})
 	}
+}
+
+// Changes made at once are all kept.
+func TestCronUpdateAtOnce(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Cron))
+	defer closer()
+	if driver, _ := testDriverConfig(); driver == "sqlite3" {
+		// one in memory is of one connection
+		engine, err := xorm.NewEngine(driver, filepath.Join(t.TempDir(), "crons.sqlite")+"?_busy_timeout=5000")
+		require.NoError(t, err)
+		defer engine.Close()
+		store = &storage{engine: engine}
+		require.NoError(t, engine.Sync(new(model.Repo), new(model.Cron)))
+	}
+	store.engine.SetMaxOpenConns(4)
+	repo := &model.Repo{ID: 1}
+	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily", Enabled: true}
+	require.NoError(t, store.CronCreate(cron))
+
+	var changes errgroup.Group
+	for _, change := range []func(*model.Cron){
+		func(c *model.Cron) { c.Enabled = false },
+		func(c *model.Cron) { c.Branch = "next" },
+		func(c *model.Cron) { c.Workflow = "build" },
+	} {
+		changes.Go(func() error {
+			return store.CronUpdate(repo, cron.ID, func(c *model.Cron) error {
+				time.Sleep(20 * time.Millisecond)
+				change(c)
+				return nil
+			})
+		})
+	}
+	require.NoError(t, changes.Wait())
+	got, err := store.CronFind(repo, cron.ID)
+	require.NoError(t, err)
+	assert.False(t, got.Enabled)
+	assert.Equal(t, "next", got.Branch)
+	assert.Equal(t, "build", got.Workflow)
 }

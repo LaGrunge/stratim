@@ -94,7 +94,7 @@ func TestCronSupersedesPrevious(t *testing.T) {
 
 	// the cron due, as the scheduler finds it every minute
 	cron.NextExec, cron.Rescheduled = time.Now().Add(-time.Minute).Unix(), true
-	require.NoError(t, env.Store.CronUpdate(env.Fixtures.Repo, cron))
+	require.NoError(t, env.Store.CronUpdate(env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
 	cron_scheduler.RunDue(pipeline.InjectWorkflowEnd(t.Context(), env.WorkflowEnd), env.Store, time.Now())
 
 	assertSuperseded(t, env, first)

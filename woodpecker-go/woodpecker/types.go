@@ -277,19 +277,6 @@ type (
 		Type   LogEntryType `json:"type"`
 	}
 
-	// Cron is the JSON data of a cron job.
-	Cron struct {
-		ID        int64  `json:"id"`
-		Name      string `json:"name"`
-		RepoID    int64  `json:"repo_id"`
-		CreatorID int64  `json:"creator_id"`
-		NextExec  int64  `json:"next_exec"`
-		Schedule  string `json:"schedule"`
-		Created   int64  `json:"created"`
-		Branch    string `json:"branch"`
-		Enabled   bool   `json:"enabled"`
-	}
-
 	// PipelineOptions is the JSON data for creating a new pipeline.
 	PipelineOptions struct {
 		Branch    string            `json:"branch"`

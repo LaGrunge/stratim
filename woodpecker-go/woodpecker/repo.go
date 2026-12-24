@@ -45,8 +45,6 @@ const (
 	pathRepoSecret     = "%s/api/repos/%d/secrets/%s"
 	pathRepoRegistries = "%s/api/repos/%d/registries"
 	pathRepoRegistry   = "%s/api/repos/%d/registries/%s"
-	pathRepoCrons      = "%s/api/repos/%d/cron"
-	pathRepoCron       = "%s/api/repos/%d/cron/%d"
 )
 
 type PipelineListOptions struct {
@@ -57,10 +55,6 @@ type PipelineListOptions struct {
 	Events      []string
 	RefContains string
 	Status      string
-}
-
-type CronListOptions struct {
-	ListOptions
 }
 
 type RegistryListOptions struct {
@@ -311,42 +305,6 @@ func (c *client) SecretUpdate(repoID int64, in *Secret) (*Secret, error) {
 func (c *client) SecretDelete(repoID int64, secret string) error {
 	uri := fmt.Sprintf(pathRepoSecret, c.addr, repoID, secret)
 	return c.delete(uri)
-}
-
-// CronList returns a list of cronjobs for the specified repository.
-func (c *client) CronList(repoID int64, opt CronListOptions) ([]*Cron, error) {
-	out := make([]*Cron, 0, 5)
-	uri, _ := url.Parse(fmt.Sprintf(pathRepoCrons, c.addr, repoID))
-	uri.RawQuery = opt.getURLQuery().Encode()
-	return out, c.get(uri.String(), &out)
-}
-
-// CronCreate creates a new cron job for the specified repository.
-func (c *client) CronCreate(repoID int64, in *Cron) (*Cron, error) {
-	out := new(Cron)
-	uri := fmt.Sprintf(pathRepoCrons, c.addr, repoID)
-	return out, c.post(uri, in, out)
-}
-
-// CronUpdate updates an existing cron job for the specified repository.
-func (c *client) CronUpdate(repoID int64, in *Cron) (*Cron, error) {
-	out := new(Cron)
-	uri := fmt.Sprintf(pathRepoCron, c.addr, repoID, in.ID)
-	err := c.patch(uri, in, out)
-	return out, err
-}
-
-// CronDelete deletes a cron job by cron-id for the specified repository.
-func (c *client) CronDelete(repoID, cronID int64) error {
-	uri := fmt.Sprintf(pathRepoCron, c.addr, repoID, cronID)
-	return c.delete(uri)
-}
-
-// CronGet returns a cron job by cron-id for the specified repository.
-func (c *client) CronGet(repoID, cronID int64) (*Cron, error) {
-	out := new(Cron)
-	uri := fmt.Sprintf(pathRepoCron, c.addr, repoID, cronID)
-	return out, c.get(uri, out)
 }
 
 // Pipeline returns a repository pipeline by pipeline-id.

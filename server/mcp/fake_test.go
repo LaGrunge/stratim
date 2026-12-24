@@ -72,6 +72,12 @@ type fakeBackend struct {
 	headsOf    []string
 	// settings are those of the levels of every repo
 	settings []model.LevelSettings
+	// crons are those told, cronPreview what each would do; what was asked for is
+	// kept in cronCalls
+	crons        *view.CronList
+	cronPreview  *view.CronPreview
+	cronCalls    []cronCall
+	cronsRefused error
 	// flakedStep is the run of a step a brief tells of
 	flakedStep int64
 	// workflows are the workflows of each pipeline
@@ -81,6 +87,44 @@ type fakeBackend struct {
 
 	queries []view.PipelineQuery
 }
+
+type cronCall struct {
+	do     string
+	id     int64
+	change *model.CronPatch
+}
+
+func (b *fakeBackend) Crons(repo string) (*view.CronList, error) {
+	if b.crons == nil || b.crons.Repo != repo {
+		return nil, view.ErrNotFound
+	}
+	return b.crons, nil
+}
+
+func (b *fakeBackend) PreviewCron(_ string, id int64, change *model.CronPatch) (*view.CronPreview, error) {
+	b.cronCalls = append(b.cronCalls, cronCall{"preview", id, change})
+	if b.cronPreview == nil {
+		return nil, view.Errorf(view.Timeout, "the forge does not answer")
+	}
+	return b.cronPreview, nil
+}
+
+func (b *fakeBackend) SetCron(_ string, id int64, change *model.CronPatch) (*view.CronView, error) {
+	b.cronCalls = append(b.cronCalls, cronCall{"set", id, change})
+	for i := range b.crons.Items {
+		if b.crons.Items[i].ID == id {
+			return &b.crons.Items[i], nil
+		}
+	}
+	return &view.CronView{ID: 99, Name: *change.Name, Enabled: true, Schedule: *change.Schedule, Timezone: "UTC", NextAt: rfc(-time.Hour)}, nil
+}
+
+func (b *fakeBackend) DeleteCron(_ string, id int64) error {
+	b.cronCalls = append(b.cronCalls, cronCall{"delete", id, nil})
+	return nil
+}
+
+func (b *fakeBackend) CronsRefused() error { return b.cronsRefused }
 
 func newFake() *fakeBackend {
 	failedStep := view.StepView{

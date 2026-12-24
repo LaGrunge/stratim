@@ -169,7 +169,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					repo.GET("/cron", session.MustPush, api.GetCronList)
 					repo.POST("/cron", session.MustPush, api.PostCron)
 					repo.GET("/cron/:cron", session.MustPush, api.GetCron)
-					repo.POST("/cron/:cron", session.MustPush, api.RunCron)
+					repo.POST("/cron/:cron", session.MustPush, api.RunCron(api.NewIdempotencyKeys()))
 					repo.PATCH("/cron/:cron", session.MustPush, api.PatchCron)
 					repo.DELETE("/cron/:cron", session.MustPush, api.DeleteCron)
 
@@ -340,9 +340,18 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			// settings are changed by people, never with a bot token
 			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
+			previews := pipeline.NewPreviewer()
+			// crons are changed by people; a bot token reads them, and what one would start
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/crons", read(session.BotAuditSet),
+				middleware.Gzip, session.MustUser(), api.CronsV2)
+			bots.Handle(v2, http.MethodPost, "/repos/:repo_id/crons/preview", read(session.BotAuditSet),
+				middleware.Gzip, session.MustUser(), api.PreviewCronV2(previews))
+			v2.POST("/repos/:repo_id/crons", session.MustUser(), api.CreateCronV2)
+			v2.PATCH("/repos/:repo_id/crons/:cron_id", session.MustUser(), api.PatchCronV2)
+			v2.DELETE("/repos/:repo_id/crons/:cron_id", session.MustUser(), api.DeleteCronV2)
 			// pipelines are started by people: no scope of a bot token covers it
 			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
-			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(pipeline.NewPreviewer()))
+			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, api.NewIdempotencyKeys()))
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
@@ -419,7 +428,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Friction: server.Config.Services.MCP}
 			mcpDeps := api.MCPDeps{
 				Views: views, Explain: server.Config.Services.Explain, Windows: server.Config.Services.LogWindows,
-				SLO: server.Config.Services.SLO, Keys: restartKeys,
+				SLO: server.Config.Services.SLO, Keys: restartKeys, Previews: previews,
 			}
 			for path, readOnly := range map[string]bool{"/mcp": false, "/mcp/readonly": true} {
 				handler := api.MCPV2(mcpServer, mcpDeps, readOnly)

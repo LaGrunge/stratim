@@ -709,26 +709,26 @@ func (_c *MockClient_BotTokenRevoke_Call) RunAndReturn(run func(id int64) error)
 }
 
 // CronCreate provides a mock function for the type MockClient
-func (_mock *MockClient) CronCreate(repoID int64, cron *woodpecker.Cron) (*woodpecker.Cron, error) {
+func (_mock *MockClient) CronCreate(repoID int64, cron *woodpecker.CronRequest) (*woodpecker.CronView, error) {
 	ret := _mock.Called(repoID, cron)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronCreate")
 	}
 
-	var r0 *woodpecker.Cron
+	var r0 *woodpecker.CronView
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.Cron) (*woodpecker.Cron, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.CronRequest) (*woodpecker.CronView, error)); ok {
 		return returnFunc(repoID, cron)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.Cron) *woodpecker.Cron); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.CronRequest) *woodpecker.CronView); ok {
 		r0 = returnFunc(repoID, cron)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.Cron)
+			r0 = ret.Get(0).(*woodpecker.CronView)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, *woodpecker.Cron) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(int64, *woodpecker.CronRequest) error); ok {
 		r1 = returnFunc(repoID, cron)
 	} else {
 		r1 = ret.Error(1)
@@ -743,20 +743,20 @@ type MockClient_CronCreate_Call struct {
 
 // CronCreate is a helper method to define mock.On call
 //   - repoID int64
-//   - cron *woodpecker.Cron
+//   - cron *woodpecker.CronRequest
 func (_e *MockClient_Expecter) CronCreate(repoID any, cron any) *MockClient_CronCreate_Call {
 	return &MockClient_CronCreate_Call{Call: _e.mock.On("CronCreate", repoID, cron)}
 }
 
-func (_c *MockClient_CronCreate_Call) Run(run func(repoID int64, cron *woodpecker.Cron)) *MockClient_CronCreate_Call {
+func (_c *MockClient_CronCreate_Call) Run(run func(repoID int64, cron *woodpecker.CronRequest)) *MockClient_CronCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 *woodpecker.Cron
+		var arg1 *woodpecker.CronRequest
 		if args[1] != nil {
-			arg1 = args[1].(*woodpecker.Cron)
+			arg1 = args[1].(*woodpecker.CronRequest)
 		}
 		run(
 			arg0,
@@ -766,12 +766,12 @@ func (_c *MockClient_CronCreate_Call) Run(run func(repoID int64, cron *woodpecke
 	return _c
 }
 
-func (_c *MockClient_CronCreate_Call) Return(cron1 *woodpecker.Cron, err error) *MockClient_CronCreate_Call {
-	_c.Call.Return(cron1, err)
+func (_c *MockClient_CronCreate_Call) Return(cronView *woodpecker.CronView, err error) *MockClient_CronCreate_Call {
+	_c.Call.Return(cronView, err)
 	return _c
 }
 
-func (_c *MockClient_CronCreate_Call) RunAndReturn(run func(repoID int64, cron *woodpecker.Cron) (*woodpecker.Cron, error)) *MockClient_CronCreate_Call {
+func (_c *MockClient_CronCreate_Call) RunAndReturn(run func(repoID int64, cron *woodpecker.CronRequest) (*woodpecker.CronView, error)) *MockClient_CronCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -833,55 +833,55 @@ func (_c *MockClient_CronDelete_Call) RunAndReturn(run func(repoID int64, cronID
 	return _c
 }
 
-// CronGet provides a mock function for the type MockClient
-func (_mock *MockClient) CronGet(repoID int64, cronID int64) (*woodpecker.Cron, error) {
-	ret := _mock.Called(repoID, cronID)
+// CronPreview provides a mock function for the type MockClient
+func (_mock *MockClient) CronPreview(repoID int64, cron *woodpecker.CronPreviewRequest) (*woodpecker.CronPreview, error) {
+	ret := _mock.Called(repoID, cron)
 
 	if len(ret) == 0 {
-		panic("no return value specified for CronGet")
+		panic("no return value specified for CronPreview")
 	}
 
-	var r0 *woodpecker.Cron
+	var r0 *woodpecker.CronPreview
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, int64) (*woodpecker.Cron, error)); ok {
-		return returnFunc(repoID, cronID)
+	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.CronPreviewRequest) (*woodpecker.CronPreview, error)); ok {
+		return returnFunc(repoID, cron)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, int64) *woodpecker.Cron); ok {
-		r0 = returnFunc(repoID, cronID)
+	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.CronPreviewRequest) *woodpecker.CronPreview); ok {
+		r0 = returnFunc(repoID, cron)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.Cron)
+			r0 = ret.Get(0).(*woodpecker.CronPreview)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, int64) error); ok {
-		r1 = returnFunc(repoID, cronID)
+	if returnFunc, ok := ret.Get(1).(func(int64, *woodpecker.CronPreviewRequest) error); ok {
+		r1 = returnFunc(repoID, cron)
 	} else {
 		r1 = ret.Error(1)
 	}
 	return r0, r1
 }
 
-// MockClient_CronGet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronGet'
-type MockClient_CronGet_Call struct {
+// MockClient_CronPreview_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronPreview'
+type MockClient_CronPreview_Call struct {
 	*mock.Call
 }
 
-// CronGet is a helper method to define mock.On call
+// CronPreview is a helper method to define mock.On call
 //   - repoID int64
-//   - cronID int64
-func (_e *MockClient_Expecter) CronGet(repoID any, cronID any) *MockClient_CronGet_Call {
-	return &MockClient_CronGet_Call{Call: _e.mock.On("CronGet", repoID, cronID)}
+//   - cron *woodpecker.CronPreviewRequest
+func (_e *MockClient_Expecter) CronPreview(repoID any, cron any) *MockClient_CronPreview_Call {
+	return &MockClient_CronPreview_Call{Call: _e.mock.On("CronPreview", repoID, cron)}
 }
 
-func (_c *MockClient_CronGet_Call) Run(run func(repoID int64, cronID int64)) *MockClient_CronGet_Call {
+func (_c *MockClient_CronPreview_Call) Run(run func(repoID int64, cron *woodpecker.CronPreviewRequest)) *MockClient_CronPreview_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 int64
+		var arg1 *woodpecker.CronPreviewRequest
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(*woodpecker.CronPreviewRequest)
 		}
 		run(
 			arg0,
@@ -891,106 +891,38 @@ func (_c *MockClient_CronGet_Call) Run(run func(repoID int64, cronID int64)) *Mo
 	return _c
 }
 
-func (_c *MockClient_CronGet_Call) Return(cron *woodpecker.Cron, err error) *MockClient_CronGet_Call {
-	_c.Call.Return(cron, err)
+func (_c *MockClient_CronPreview_Call) Return(cronPreview *woodpecker.CronPreview, err error) *MockClient_CronPreview_Call {
+	_c.Call.Return(cronPreview, err)
 	return _c
 }
 
-func (_c *MockClient_CronGet_Call) RunAndReturn(run func(repoID int64, cronID int64) (*woodpecker.Cron, error)) *MockClient_CronGet_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// CronList provides a mock function for the type MockClient
-func (_mock *MockClient) CronList(repoID int64, opt woodpecker.CronListOptions) ([]*woodpecker.Cron, error) {
-	ret := _mock.Called(repoID, opt)
-
-	if len(ret) == 0 {
-		panic("no return value specified for CronList")
-	}
-
-	var r0 []*woodpecker.Cron
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.CronListOptions) ([]*woodpecker.Cron, error)); ok {
-		return returnFunc(repoID, opt)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.CronListOptions) []*woodpecker.Cron); ok {
-		r0 = returnFunc(repoID, opt)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*woodpecker.Cron)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.CronListOptions) error); ok {
-		r1 = returnFunc(repoID, opt)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockClient_CronList_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronList'
-type MockClient_CronList_Call struct {
-	*mock.Call
-}
-
-// CronList is a helper method to define mock.On call
-//   - repoID int64
-//   - opt woodpecker.CronListOptions
-func (_e *MockClient_Expecter) CronList(repoID any, opt any) *MockClient_CronList_Call {
-	return &MockClient_CronList_Call{Call: _e.mock.On("CronList", repoID, opt)}
-}
-
-func (_c *MockClient_CronList_Call) Run(run func(repoID int64, opt woodpecker.CronListOptions)) *MockClient_CronList_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int64
-		if args[0] != nil {
-			arg0 = args[0].(int64)
-		}
-		var arg1 woodpecker.CronListOptions
-		if args[1] != nil {
-			arg1 = args[1].(woodpecker.CronListOptions)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockClient_CronList_Call) Return(crons []*woodpecker.Cron, err error) *MockClient_CronList_Call {
-	_c.Call.Return(crons, err)
-	return _c
-}
-
-func (_c *MockClient_CronList_Call) RunAndReturn(run func(repoID int64, opt woodpecker.CronListOptions) ([]*woodpecker.Cron, error)) *MockClient_CronList_Call {
+func (_c *MockClient_CronPreview_Call) RunAndReturn(run func(repoID int64, cron *woodpecker.CronPreviewRequest) (*woodpecker.CronPreview, error)) *MockClient_CronPreview_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CronUpdate provides a mock function for the type MockClient
-func (_mock *MockClient) CronUpdate(repoID int64, cron *woodpecker.Cron) (*woodpecker.Cron, error) {
-	ret := _mock.Called(repoID, cron)
+func (_mock *MockClient) CronUpdate(repoID int64, cronID int64, change *woodpecker.CronRequest) (*woodpecker.CronView, error) {
+	ret := _mock.Called(repoID, cronID, change)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronUpdate")
 	}
 
-	var r0 *woodpecker.Cron
+	var r0 *woodpecker.CronView
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.Cron) (*woodpecker.Cron, error)); ok {
-		return returnFunc(repoID, cron)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, *woodpecker.CronRequest) (*woodpecker.CronView, error)); ok {
+		return returnFunc(repoID, cronID, change)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, *woodpecker.Cron) *woodpecker.Cron); ok {
-		r0 = returnFunc(repoID, cron)
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, *woodpecker.CronRequest) *woodpecker.CronView); ok {
+		r0 = returnFunc(repoID, cronID, change)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.Cron)
+			r0 = ret.Get(0).(*woodpecker.CronView)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(int64, *woodpecker.Cron) error); ok {
-		r1 = returnFunc(repoID, cron)
+	if returnFunc, ok := ret.Get(1).(func(int64, int64, *woodpecker.CronRequest) error); ok {
+		r1 = returnFunc(repoID, cronID, change)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -1004,35 +936,103 @@ type MockClient_CronUpdate_Call struct {
 
 // CronUpdate is a helper method to define mock.On call
 //   - repoID int64
-//   - cron *woodpecker.Cron
-func (_e *MockClient_Expecter) CronUpdate(repoID any, cron any) *MockClient_CronUpdate_Call {
-	return &MockClient_CronUpdate_Call{Call: _e.mock.On("CronUpdate", repoID, cron)}
+//   - cronID int64
+//   - change *woodpecker.CronRequest
+func (_e *MockClient_Expecter) CronUpdate(repoID any, cronID any, change any) *MockClient_CronUpdate_Call {
+	return &MockClient_CronUpdate_Call{Call: _e.mock.On("CronUpdate", repoID, cronID, change)}
 }
 
-func (_c *MockClient_CronUpdate_Call) Run(run func(repoID int64, cron *woodpecker.Cron)) *MockClient_CronUpdate_Call {
+func (_c *MockClient_CronUpdate_Call) Run(run func(repoID int64, cronID int64, change *woodpecker.CronRequest)) *MockClient_CronUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
 			arg0 = args[0].(int64)
 		}
-		var arg1 *woodpecker.Cron
+		var arg1 int64
 		if args[1] != nil {
-			arg1 = args[1].(*woodpecker.Cron)
+			arg1 = args[1].(int64)
+		}
+		var arg2 *woodpecker.CronRequest
+		if args[2] != nil {
+			arg2 = args[2].(*woodpecker.CronRequest)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *MockClient_CronUpdate_Call) Return(cron1 *woodpecker.Cron, err error) *MockClient_CronUpdate_Call {
-	_c.Call.Return(cron1, err)
+func (_c *MockClient_CronUpdate_Call) Return(cronView *woodpecker.CronView, err error) *MockClient_CronUpdate_Call {
+	_c.Call.Return(cronView, err)
 	return _c
 }
 
-func (_c *MockClient_CronUpdate_Call) RunAndReturn(run func(repoID int64, cron *woodpecker.Cron) (*woodpecker.Cron, error)) *MockClient_CronUpdate_Call {
+func (_c *MockClient_CronUpdate_Call) RunAndReturn(run func(repoID int64, cronID int64, change *woodpecker.CronRequest) (*woodpecker.CronView, error)) *MockClient_CronUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Crons provides a mock function for the type MockClient
+func (_mock *MockClient) Crons(repoID int64) (*woodpecker.CronList, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Crons")
+	}
+
+	var r0 *woodpecker.CronList
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.CronList, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.CronList); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.CronList)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Crons_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Crons'
+type MockClient_Crons_Call struct {
+	*mock.Call
+}
+
+// Crons is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockClient_Expecter) Crons(repoID any) *MockClient_Crons_Call {
+	return &MockClient_Crons_Call{Call: _e.mock.On("Crons", repoID)}
+}
+
+func (_c *MockClient_Crons_Call) Run(run func(repoID int64)) *MockClient_Crons_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_Crons_Call) Return(cronList *woodpecker.CronList, err error) *MockClient_Crons_Call {
+	_c.Call.Return(cronList, err)
+	return _c
+}
+
+func (_c *MockClient_Crons_Call) RunAndReturn(run func(repoID int64) (*woodpecker.CronList, error)) *MockClient_Crons_Call {
 	_c.Call.Return(run)
 	return _c
 }

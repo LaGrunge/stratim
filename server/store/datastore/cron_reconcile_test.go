@@ -87,46 +87,33 @@ func TestCronApplyConfig(t *testing.T) {
 	// the scheduler moves next_exec and a user disables it meanwhile: a new
 	// variable in the config keeps both
 	nightly.Enabled, nightly.NextExec, nightly.Rescheduled = false, 12345, true
-	require.NoError(t, store.CronUpdate(repo, nightly))
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
 	changed := managed("test/nightly", "0 3 * * *")
-	changed.Variables = map[string]string{"TIER": "full"}
+	changed.Variables, changed.File = map[string]string{"TIER": "full"}, ".woodpecker/test.yaml"
 	changes, applied = reconcile(11, changed)
 	require.True(t, applied)
 	assert.Equal(t, []cronconfig.Change{{Name: "test/nightly", Action: cronconfig.Updated}}, changes)
 	nightly = byName()["test/nightly"]
 	assert.Equal(t, map[string]string{"TIER": "full"}, nightly.Variables)
+	assert.Equal(t, ".woodpecker/test.yaml", nightly.File)
 	assert.False(t, nightly.Enabled, "the user's disable stays")
 	assert.EqualValues(t, 12345, nightly.NextExec, "the scheduler's next_exec stays")
 
-	// enabling a managed cron saves enabled and next_exec only: what the
-	// config owns stays as the store has it, even from an older copy
-	toggled := *nightly
-	toggled.Enabled, toggled.NextExec, toggled.Variables, toggled.Rescheduled = true, 777, nil, true
-	require.NoError(t, store.CronSetEnabled(repo, &toggled))
+	// a change is made of the cron as the config has it now
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error {
+		assert.Equal(t, map[string]string{"TIER": "full"}, c.Variables)
+		c.Enabled, c.NextExec, c.Rescheduled = true, 777, true
+		return nil
+	}))
 	got := byName()["test/nightly"]
 	assert.True(t, got.Enabled)
 	assert.EqualValues(t, 777, got.NextExec)
-	assert.Equal(t, map[string]string{"TIER": "full"}, got.Variables)
-	require.NoError(t, store.CronSetEnabled(repo, &toggled), "saving the same values is no error")
-	assert.ErrorIs(t, store.CronSetEnabled(repo, byName()["test/taken"]), types.ErrRecordNotExist, "not for the UI's crons")
-
-	// a next run worked out from a schedule the config changed meanwhile
-	staleCron := *got
-	staleCron.Schedule, staleCron.NextExec = "@hourly", 1
-	assert.ErrorIs(t, store.CronSetEnabled(repo, &staleCron), types.ErrRecordNotExist)
-	assert.EqualValues(t, 777, byName()["test/nightly"].NextExec)
-	staleZone := *got
-	staleZone.Timezone, staleZone.NextExec = "Europe/Berlin", 1
-	assert.ErrorIs(t, store.CronSetEnabled(repo, &staleZone), types.ErrRecordNotExist, "nor of a timezone")
-	assert.EqualValues(t, 777, byName()["test/nightly"].NextExec)
-
-	// disabling writes no next run, whatever schedule it was read with
-	staleCron.Enabled = false
-	require.NoError(t, store.CronSetEnabled(repo, &staleCron))
+	refused := errors.New("refused")
+	assert.ErrorIs(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { c.Enabled = false; return refused }), refused)
+	assert.True(t, byName()["test/nightly"].Enabled, "nothing is saved")
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { c.Enabled = false; return nil }))
 	got = byName()["test/nightly"]
-	assert.False(t, got.Enabled)
-	assert.EqualValues(t, 777, got.NextExec)
-	assert.Equal(t, "0 3 * * *", got.Schedule)
+	assert.ErrorIs(t, store.CronUpdate(&model.Repo{ID: repo.ID + 1}, nightly.ID, func(*model.Cron) error { return nil }), types.ErrRecordNotExist)
 
 	// rescheduled: next_exec moves, enabled stays, the run it owes is dropped
 	owing := *got
