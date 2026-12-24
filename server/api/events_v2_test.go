@@ -141,6 +141,9 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
 	env.views = views
+	v2.GET("/repos/:repo_id/branches", session.MustUser(), RepoBranchesV2)
+	v2.POST("/repos/:repo_id/pipelines/preview", session.MustUser(), PreviewRunV2(pipeline.NewPreviewer()))
+	v2.POST("/repos/:repo_id/pipelines", session.MustUser(), StartRunV2(views, NewIdempotencyKeys()))
 	bots.Handle(v2, http.MethodGet, "/pulls", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullsV2(views))
 	bots.Handle(v2, http.MethodGet, "/pulls/*path", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PullV2(views))
 	bots.Handle(v2, http.MethodGet, "/people", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), PeopleV2(views))

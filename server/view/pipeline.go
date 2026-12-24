@@ -304,7 +304,12 @@ type PipelineSummary struct {
 	// warnings: more than Errors tells when there are more than the cap.
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`
-	Workflows   []WorkflowView      `json:"workflows"`
+	// PickedWorkflow is the only workflow asked for, with those it depends on;
+	// "" when all were.
+	PickedWorkflow string `json:"picked_workflow,omitempty"`
+	// Variables are the values of parameters and the others it was started with.
+	Variables map[string]string `json:"variables,omitempty"`
+	Workflows []WorkflowView    `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over from
 	// earlier pipelines.
 	Reused []ReusedView `json:"reused,omitempty"`
@@ -489,8 +494,8 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
 		PipelineView: newPipelineView(repo, p, in),
-		EventID:      eventID,
-		Workflows:    make([]WorkflowView, 0, len(p.Workflows)),
+		EventID:      eventID, PickedWorkflow: p.SelectedWorkflow, Variables: p.AdditionalVariables,
+		Workflows: make([]WorkflowView, 0, len(p.Workflows)),
 	}
 	sum.Errors, sum.ErrorsTotal = pipelineErrors(p.Errors)
 	restarted := in.restarts[p.ID]

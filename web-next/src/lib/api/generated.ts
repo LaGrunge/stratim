@@ -65,6 +65,11 @@ export interface BotTokenRequest {
   scopes?: string[];
 }
 
+export interface BranchList {
+  items?: string[];
+  more?: boolean;
+}
+
 export interface BreakRun {
   commit?: string;
   commit_url?: string;
@@ -713,6 +718,7 @@ export interface PipelineSummary {
   inputs?: StepInput[];
   number?: number;
   path_scope?: PathScopeView;
+  picked_workflow?: string;
   pull_request?: string;
   pull_request_url?: string;
   repo?: string;
@@ -731,6 +737,7 @@ export interface PipelineSummary {
   title?: string;
   trigger?: string;
   url?: string;
+  variables?: Record<string, string>;
   waited_for_by?: WaiterView[];
   warnings?: number;
   workflows?: WorkflowView[];
@@ -929,6 +936,56 @@ export interface RunCell {
   started_at?: string;
   status?: string;
   title?: string;
+}
+
+export interface RunLeftOut {
+  except?: string[];
+  kind?: string;
+  want?: string[];
+}
+
+export interface RunParam {
+  default?: string;
+  defaults?: RunParamDefault[];
+  description?: string;
+  name?: string;
+  options?: string[];
+  required?: boolean;
+  workflows?: string[];
+}
+
+export interface RunParamDefault {
+  default?: string;
+  workflow?: string;
+}
+
+export interface RunPreview {
+  branch?: string;
+  cancels?: number[];
+  commit?: string;
+  commit_url?: string;
+  errors?: PipelineErrorView[];
+  errors_total?: number;
+  no_config?: boolean;
+  params?: RunParam[];
+  starts?: boolean;
+  workflow?: string;
+  workflows?: RunWorkflow[];
+}
+
+export interface RunRequest {
+  branch?: string;
+  message?: string;
+  variables?: Record<string, string>;
+  workflow?: string;
+}
+
+export interface RunWorkflow {
+  after?: string[];
+  count?: number;
+  name?: string;
+  state?: 'runs' | 'not_picked' | 'left_out' | 'unread';
+  why?: RunLeftOut;
 }
 
 export interface SLOCounter {
@@ -1604,6 +1661,33 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoStateList;
+    };
+  };
+  '/v2/repos/{repo_id}/branches': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: BranchList;
+    };
+  };
+  '/v2/repos/{repo_id}/pipelines': {
+    post: {
+      path: { repo_id: number };
+      query: never;
+      header: { 'Idempotency-Key'?: string };
+      body: RunRequest;
+      response: PipelineSummary;
+    };
+  };
+  '/v2/repos/{repo_id}/pipelines/preview': {
+    post: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: RunRequest;
+      response: RunPreview;
     };
   };
   '/v2/repos/{repo_id}/settings': {

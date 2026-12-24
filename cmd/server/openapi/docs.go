@@ -6820,6 +6820,243 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/repos/{repo_id}/branches": {
+            "get": {
+                "description": "The branches a pipeline can be started on, read from the forge: the default one first, about 2000 at most.\nNeeds push access to the repo.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "Branches of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BranchList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/pipelines": {
+            "post": {
+                "description": "Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or\nof one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with\nthe same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,\nnone is made: 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Start a pipeline by hand",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "what to start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/PipelineSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/pipelines/preview": {
+            "post": {
+                "description": "Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why\nthe others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the\nconfig. Nothing is started or stored. Needs push access to the repo.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Preview a pipeline started by hand",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "what to start",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RunRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RunPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/repos/{repo_id}/settings": {
             "get": {
                 "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.",
@@ -8229,6 +8466,22 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "BranchList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items are their names, the default branch first, the others as the forge\norders them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "more": {
+                    "description": "More: the repo has more of them. One not listed can be asked for too.",
+                    "type": "boolean"
                 }
             }
         },
@@ -11007,6 +11260,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "picked_workflow": {
+                    "description": "PickedWorkflow is the only workflow asked for, with those it depends on;\n\"\" when all were.",
+                    "type": "string"
+                },
                 "pull_request": {
                     "description": "PullRequest is the number of the pull request of a pull request\npipeline, as the forge numbers it.",
                     "type": "string"
@@ -11074,6 +11331,13 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
+                },
+                "variables": {
+                    "description": "Variables are the values of parameters and the others it was started with.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "waited_for_by": {
                     "description": "WaitedForBy are the restarts that took over a workflow of it that has not\nended: they do not pass if it is canceled.",
@@ -12232,6 +12496,199 @@ const docTemplate = `{
                 "title": {
                     "description": "Title is the first line of its commit's message: text of who wrote it.",
                     "type": "string"
+                }
+            }
+        },
+        "RunLeftOut": {
+            "type": "object",
+            "properties": {
+                "except": {
+                    "description": "Except are the branches it does not run on.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "kind": {
+                    "description": "Kind is event (it runs on others), branch (on others), evaluate (its\nexpression is false), needs (it needs a workflow that does not run) or\nother; more may come.",
+                    "type": "string"
+                },
+                "want": {
+                    "description": "Want are the events or branches it runs on, the expressions one of which\nhas to be true, or the workflows it needs.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "RunParam": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "description": "Default holds when none is given; \"\" when there is none, or when the\nworkflows differ in it.",
+                    "type": "string"
+                },
+                "defaults": {
+                    "description": "Defaults are those of each workflow, when they differ.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RunParamDefault"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "description": "Options are the values allowed, if not any.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "required": {
+                    "description": "Required: a value has to be given, for the default is not allowed.",
+                    "type": "boolean"
+                },
+                "workflows": {
+                    "description": "Workflows are those that take it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "RunParamDefault": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "string"
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "RunPreview": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "cancels": {
+                    "description": "Cancels are the numbers of the pipelines it would cancel.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "commit": {
+                    "description": "Commit is the newest one of the branch, which would run.",
+                    "type": "string"
+                },
+                "commit_url": {
+                    "type": "string"
+                },
+                "errors": {
+                    "description": "Errors keep it from starting, but for the warnings.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineErrorView"
+                    }
+                },
+                "errors_total": {
+                    "type": "integer"
+                },
+                "no_config": {
+                    "description": "NoConfig: the commit has no config.",
+                    "type": "boolean"
+                },
+                "params": {
+                    "description": "Params are the parameters of the workflows that can run by hand, or of the\none picked and those it needs, in the order they are declared.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RunParam"
+                    }
+                },
+                "starts": {
+                    "description": "Starts: a start now would run something.",
+                    "type": "boolean"
+                },
+                "workflow": {
+                    "description": "Workflow is the one picked, \"\" for all.",
+                    "type": "string"
+                },
+                "workflows": {
+                    "description": "Workflows are all of the config, in its order; none if it cannot be read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RunWorkflow"
+                    }
+                }
+            }
+        },
+        "RunRequest": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the default one of the repo if not given. Its newest commit runs.",
+                    "type": "string"
+                },
+                "message": {
+                    "description": "Message is told in the lists.",
+                    "type": "string"
+                },
+                "variables": {
+                    "description": "Variables are the values of parameters, and any others the steps get. An\nempty value of a parameter is its default.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "workflow": {
+                    "description": "Workflow, if given, is the only one that runs, with those it depends on.",
+                    "type": "string"
+                }
+            }
+        },
+        "RunWorkflow": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "description": "After are the workflows it waits for, or would.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "count": {
+                    "description": "Count is how many of a matrix run; 1 without one.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is runs, not_picked (it could, but another one is picked), left_out\nor unread (its file has an error).",
+                    "type": "string",
+                    "enum": [
+                        "runs",
+                        "not_picked",
+                        "left_out",
+                        "unread"
+                    ]
+                },
+                "why": {
+                    "description": "Why it is left out.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RunLeftOut"
+                        }
+                    ]
                 }
             }
         },

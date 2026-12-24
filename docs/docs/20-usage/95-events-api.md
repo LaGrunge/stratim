@@ -902,6 +902,22 @@ What the stream does not tell:
 - The same forgetting may send `pipeline.created` or `pipeline.blocked` again, with a new id, for a pipeline blocked for more than a day.
 - An event the server could not encode is dropped and logged, without taking an id.
 
+### Starting a pipeline by hand
+
+`POST /api/v2/repos/{repo_id}/pipelines` starts a pipeline of the `manual` event on the newest commit of a branch, and answers 201 with it. It needs push access to the repository; a bot token cannot start one.
+
+```json
+{ "branch": "main", "workflow": "packages", "variables": { "TIER": "full" }, "message": "for the report" }
+```
+
+All fields may be left out: the branch is then the default one, and all workflows that run on the event do. `workflow` runs that one and those it depends on. `variables` are the values of [parameters](./50-environment.md#parameters) and any others the steps get; whoever may read the pipeline reads them. An `Idempotency-Key` works as for a [restart](#restarting-safely). When no workflow would run, none is made: 409 `conflict`.
+
+`POST /api/v2/repos/{repo_id}/pipelines/preview` with the same body tells what that would start now, and starts nothing: `starts`, whether something would run; `workflows`, all of the configuration, each with its `state` (`runs`, `left_out` with `why`, `not_picked` or `unread`); `params`, with their defaults and options; `cancels`, the numbers of the pipelines it would [cancel](./75-project-settings.md#cancel-previous-pipelines); and `errors`, which keep it from starting unless `is_warning` is set. The files of a commit are read from the forge once in two minutes.
+
+`GET /api/v2/repos/{repo_id}/branches` lists the branches, the default one first. `more` tells that there are others: those can be started on too.
+
+A forge that does not answer is told as 504 `timeout`: the same request may succeed later.
+
 ### Restarting safely
 
 `POST /api/v2/pipelines/{pipeline_id}/restart` answers 201 with the new pipeline, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. With an `Idempotency-Key` header of at most 200 bytes, a request sent again with the same key within an hour answers with the pipeline the first one made, with `Idempotent-Replayed: true`, instead of making another; a key used for another pipeline or `failed_only` answers 409. The keys are kept by the server process, per user and bot token. A pipeline whose config selects none of its workflows any more is not made: 409 `conflict`.

@@ -1,0 +1,236 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+)
+
+// Preview is what a pipeline would run, were it created now.
+type Preview struct {
+	// Items are the workflows that would run, one for each axis of a matrix.
+	// None if Errors has one that is not a warning.
+	Items []*builder.Item
+	// Outlines are all the workflows of the config, whether they run or not;
+	// none if NoConfig, or if the config as a whole cannot be read.
+	Outlines []*builder.Outline
+	Errors   []*pipeline_errors.PipelineError
+	// NoConfig: the commit has no config.
+	NoConfig bool
+	// Cancels are the pipelines it would cancel, as those before it.
+	Cancels []*model.Pipeline
+}
+
+// Unavailable tells an error of what a config needs and did not get, as from
+// the forge: asked again, the same may succeed.
+func Unavailable(err error) bool {
+	_, ok := errors.AsType[*errUnavailable](err)
+	return ok
+}
+
+// Previewer tells what a pipeline would run. It keeps the configs it read for
+// a while: a form asks again with each change of a parameter.
+type Previewer struct {
+	now func() time.Time
+
+	mu      sync.Mutex
+	configs map[previewKey]*previewConfig
+}
+
+const (
+	// A config read is kept for previewTTL: the same commit has the same
+	// files, but an extension may answer with others.
+	previewTTL = 2 * time.Minute
+	// At most previewKept configs are kept.
+	previewKept = 32
+)
+
+type previewKey struct {
+	repoID              int64
+	config, ref, commit string
+}
+
+type previewConfig struct {
+	files []*forge_types.FileMeta
+	// checkout are the revisions of other repositories resolved for it
+	checkout []*model.CheckoutRepo
+	read     time.Time
+}
+
+func NewPreviewer() *Previewer { return newPreviewer(time.Now) }
+
+func newPreviewer(now func() time.Time) *Previewer {
+	return &Previewer{now: now, configs: make(map[previewKey]*previewConfig)}
+}
+
+// Preview builds the workflows of the pipeline as Create does, and stores
+// nothing. The error is one of reading what it needs; what is wrong with the
+// config is told in the preview.
+func (p *Previewer) Preview(ctx context.Context, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*Preview, error) {
+	pl.RepoID = repo.ID
+	last, err := _store.GetPipelineList(repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	// what the config may read of the run is as it will be
+	pl.Number = 1
+	if len(last) > 0 {
+		pl.Number = last[0].Number + 1
+	}
+
+	key := previewKey{repoID: repo.ID, config: repo.Config, ref: pl.Ref, commit: pl.Commit}
+	config, err := p.config(ctx, key, _forge, owner, repo, pl)
+	switch {
+	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
+		return &Preview{NoConfig: true}, nil
+	case err != nil:
+		return nil, &errUnavailable{fmt.Errorf("could not load the config: %w", err)}
+	}
+
+	pl.Checkout = config.checkout
+	preview := &Preview{}
+	var outlineErr error
+	items, err := parsePipeline(ctx, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) {
+		preview.Outlines, outlineErr = b.Outline()
+	})
+	p.keepCheckout(key, pl.Checkout)
+	if Unavailable(err) {
+		return nil, err
+	}
+	preview.Items = items
+	preview.Errors = previewErrors(preview.Outlines, pl.SelectedWorkflow, outlineErr, err)
+	if len(items) > 0 {
+		if preview.Cancels, err = previousToCancel(_store, repo, pl); err != nil {
+			return nil, err
+		}
+	}
+	return preview, nil
+}
+
+// previewErrors are what is wrong with the config: the files that cannot be read,
+// each named, or else what the build tells.
+func previewErrors(outlines []*builder.Outline, selected string, outlineErr, buildErr error) []*pipeline_errors.PipelineError {
+	if outlineErr != nil {
+		return pipeline_errors.GetPipelineErrors(outlineErr)
+	}
+	var unread []*pipeline_errors.PipelineError
+	for _, o := range outlines {
+		if o.Err == nil {
+			continue
+		}
+		for _, e := range pipeline_errors.GetPipelineErrors(o.Err) {
+			unread = append(unread, &pipeline_errors.PipelineError{
+				Type: e.Type, Message: e.Message, IsWarning: e.IsWarning,
+				Data: &pipeline_errors.LinterErrorData{File: o.Name},
+			})
+		}
+	}
+	// a workflow selected runs though a file it does not need cannot be read
+	if len(unread) > 0 && pipeline_errors.HasBlockingErrors(buildErr) {
+		return unread
+	}
+	// the selected workflow is left out: its outline tells why
+	if selected != "" && pipeline_errors.HasBlockingErrors(buildErr) && leftOut(outlines, selected) {
+		return nil
+	}
+	return pipeline_errors.GetPipelineErrors(buildErr)
+}
+
+// leftOut tells whether the named workflow, or one it cannot run without, does
+// not run on what starts the pipeline.
+func leftOut(outlines []*builder.Outline, name string) bool {
+	seen := map[string]bool{}
+	var out func(name string) bool
+	out = func(name string) bool {
+		if seen[name] {
+			return false
+		}
+		seen[name] = true
+		i := slices.IndexFunc(outlines, func(o *builder.Outline) bool { return o.Name == name })
+		return i >= 0 && (outlines[i].Unmet != nil || slices.ContainsFunc(outlines[i].DependsOn, out))
+	}
+	return out(name)
+}
+
+// config reads the config of the pipeline's commit, or gives the one read
+// before.
+func (p *Previewer) config(ctx context.Context, key previewKey, _forge forge.Forge, owner *model.User, repo *model.Repo, pl *model.Pipeline) (previewConfig, error) {
+	if kept, ok := p.kept(key); ok {
+		return kept, nil
+	}
+	files, err := server.Config.Services.Manager.ConfigServiceFromRepo(repo).Fetch(ctx, _forge, owner, repo, pl, nil, false)
+	if err != nil {
+		if files == nil {
+			return previewConfig{}, err
+		}
+		// as Create goes on with it
+		log.Warn().Err(err).Str("repo", repo.FullName).Msg("preview: the config extension failed, the config of the forge is taken")
+		return previewConfig{files: files}, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	for k, c := range p.configs {
+		if now.Sub(c.read) >= previewTTL {
+			delete(p.configs, k)
+		}
+	}
+	if len(p.configs) >= previewKept {
+		var oldest *previewKey
+		for k, c := range p.configs {
+			if oldest == nil || c.read.Before(p.configs[*oldest].read) {
+				oldest = &k
+			}
+		}
+		delete(p.configs, *oldest)
+	}
+	p.configs[key] = &previewConfig{files: files, read: now}
+	return *p.configs[key], nil
+}
+
+func (p *Previewer) kept(key previewKey) (previewConfig, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.configs[key]
+	if !ok || p.now().Sub(c.read) >= previewTTL {
+		return previewConfig{}, false
+	}
+	return *c, true
+}
+
+// keepCheckout has the next preview of the config not resolve the revisions
+// again.
+func (p *Previewer) keepCheckout(key previewKey, checkout []*model.CheckoutRepo) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if c, ok := p.configs[key]; ok {
+		c.checkout = checkout
+	}
+}
