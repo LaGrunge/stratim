@@ -44,6 +44,8 @@ func orderByInputs(steps, before []*dagCompilerStep, stepNames, finalizers map[s
 			}
 			at := slices.IndexFunc(steps, named)
 			switch _, inConfig := stepNames[in.Step]; {
+			case at < 0 && inConfig && in.Optional:
+				// it does without
 			case at < 0 && inConfig:
 				return &ErrStepFilteredDependency{name: step.name, dep: in.Step}
 			case at < 0:

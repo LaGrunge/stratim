@@ -61,7 +61,12 @@ type Ticket struct {
 // trackersSetting is the list of the trackers, by the prefix of their tickets.
 func trackersSetting() setting {
 	return setting{
-		key: SettingTrackers, judges: true,
+		spec: SettingSpec{
+			Key: SettingTrackers, Section: sectionPulls, Title: "Task links", Type: SettingMap, Levels: ofPulls,
+			About: "A ticket named in the title or the branch of a pull request becomes a link: the address of the tracker by the prefix of its keys.",
+			Words: []string{"tracker", "jira", "ticket", "issue", "link"},
+		},
+		judges: true,
 		validate: func(value json.RawMessage) error {
 			entries, err := trackerEntries(value)
 			if err != nil {

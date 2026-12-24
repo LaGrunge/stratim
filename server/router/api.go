@@ -303,6 +303,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			Memberships: func(user *model.User, org string) (*model.OrgPerm, time.Time, bool) {
 				return server.Config.Services.Membership.Known(user, org)
 			},
+			SettingsSchema: model.NewSettingsSchema(!server.Config.Agent.DisableUserRegisteredAgentRegistration),
 		}
 		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
 			views.AgentWaits = scheduler
@@ -334,6 +335,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.RepoStatesV2(views))
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
 				session.MustUser(), api.RepoSettingsV2(views))
+			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
+				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			// settings are changed by people, never with a bot token
 			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)

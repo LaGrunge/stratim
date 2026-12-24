@@ -39,6 +39,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/registry"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -379,4 +381,103 @@ func TestOrgs(t *testing.T) {
 	assert.Len(t, queries.Take(), 2, "the user, and the organizations")
 
 	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, "/api/v2/orgs", nil).Code)
+}
+
+// TestSettingsSchema: the schema is the same for everybody, and who it says sees
+// and changes what is in a section at a level is who the routes let.
+func TestSettingsSchema(t *testing.T) {
+	const path = "/api/v2/settings/schema"
+	for _, orgAgents := range []bool{true, false} {
+		t.Run(fmt.Sprintf("agents of organizations %t", orgAgents), func(t *testing.T) {
+			orig := server.Config.Agent.DisableUserRegisteredAgentRegistration
+			t.Cleanup(func() { server.Config.Agent.DisableUserRegisteredAgentRegistration = orig })
+			server.Config.Agent.DisableUserRegisteredAgentRegistration = !orgAgents
+			env := newBotRouterEnv(t)
+			env.mine.IsActive = true
+			acme := &model.Org{Name: "acme"}
+			require.NoError(t, env.store.OrgCreate(acme))
+			env.mine.OrgID = acme.ID
+			require.NoError(t, env.store.UpdateRepo(env.mine))
+			server.Config.Services.Membership = cache.NewMembershipService()
+			members := map[string]*model.OrgPerm{"repo admin": {Member: true, Admin: true}, "writer": {Member: true}}
+			f := env.forge(t)
+			f.EXPECT().OrgMembership(mock.Anything, mock.Anything, "acme").
+				RunAndReturn(func(_ context.Context, u *model.User, _ string) (*model.OrgPerm, error) { return members[u.Login], nil }).Maybe()
+			manager, ok := server.Config.Services.Manager.(*manager_mocks.MockManager)
+			require.True(t, ok)
+			manager.EXPECT().SecretServiceFromRepo(mock.Anything).Return(secret.NewDB(env.store)).Maybe()
+			manager.EXPECT().SecretService().Return(secret.NewDB(env.store)).Maybe()
+			manager.EXPECT().RegistryServiceFromRepo(mock.Anything).Return(registry.NewDB(env.store)).Maybe()
+			manager.EXPECT().RegistryService().Return(registry.NewDB(env.store)).Maybe()
+
+			now := time.Now().Unix()
+			people := []struct {
+				auth http.Header
+				// at a repo, its organization and the server; "" sees nothing
+				rights map[model.SettingsLevel]model.SettingRight
+			}{
+				{
+					personalAuth(t, env.person(t, "stranger", false, &model.Perm{Synced: now})),
+					map[model.SettingsLevel]model.SettingRight{model.SettingsServer: model.SettingForReaders},
+				},
+				{
+					personalAuth(t, env.person(t, "reader", false, &model.Perm{Synced: now, Pull: true})),
+					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForReaders, model.SettingsServer: model.SettingForReaders},
+				},
+				{
+					personalAuth(t, env.person(t, "writer", false, &model.Perm{Synced: now, Pull: true, Push: true})),
+					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForPushers, model.SettingsOrg: model.SettingForReaders, model.SettingsServer: model.SettingForReaders},
+				},
+				{
+					personalAuth(t, env.person(t, "repo admin", false, &model.Perm{Synced: now, Pull: true, Push: true, Admin: true})),
+					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForAdmins, model.SettingsOrg: model.SettingForAdmins, model.SettingsServer: model.SettingForReaders},
+				},
+				{
+					personalAuth(t, env.person(t, "root", true, nil)),
+					map[model.SettingsLevel]model.SettingRight{model.SettingsRepo: model.SettingForServerAdmins, model.SettingsOrg: model.SettingForServerAdmins, model.SettingsServer: model.SettingForServerAdmins},
+				},
+			}
+
+			schema := tell[model.SettingsSchema](t, env, path, people[0].auth)
+			assert.Equal(t, schema, tell[model.SettingsSchema](t, env, path, people[4].auth))
+			assert.Equal(t, schema, tell[model.SettingsSchema](t, env, path, http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}))
+			allowed := func(method, path string, auth http.Header) bool {
+				code := env.doBody(method, path, "{", auth).Code
+				switch code {
+				case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+					return false
+				}
+				return true
+			}
+			for _, section := range schema.Sections {
+				for _, at := range section.Levels {
+					of, change := map[model.SettingsLevel]string{
+						model.SettingsRepo: fmt.Sprintf("/api/repos/%d", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/orgs/%d", acme.ID), model.SettingsServer: "/api",
+					}[at.Level]+"/"+map[string]string{"crons": "cron"}[section.Key], http.MethodPost
+					switch section.Key {
+					case "pull_requests":
+						of = map[model.SettingsLevel]string{
+							model.SettingsRepo: fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/v2/orgs/%d/settings", acme.ID),
+						}[at.Level]
+						change = http.MethodPatch
+					case "crons":
+					default:
+						of += section.Key
+					}
+					for _, who := range people {
+						right, some := who.rights[at.Level]
+						name := fmt.Sprintf("%s of %s, %q", section.Key, at.Level, right)
+						assert.Equal(t, some && at.See.Within(right), allowed(http.MethodGet, of, who.auth), "see %s: %s", name, of)
+						assert.Equal(t, some && at.Change.Within(right), allowed(change, of, who.auth), "change %s: %s", name, of)
+					}
+				}
+			}
+
+			auth := people[0].auth
+			w := env.do(http.MethodGet, path, auth)
+			auth.Set("If-None-Match", w.Header().Get("ETag"))
+			assert.Equal(t, http.StatusNotModified, env.do(http.MethodGet, path, auth).Code)
+			assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, path, nil).Code)
+		})
+	}
 }

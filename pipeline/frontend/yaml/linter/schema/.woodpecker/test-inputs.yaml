@@ -15,3 +15,8 @@ steps:
       - workflow: other
         step: publish/all
         output: logs
+        optional: true
+  lint:
+    image: golang
+    commands: make lint
+    inputs: []

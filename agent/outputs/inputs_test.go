@@ -348,6 +348,30 @@ func TestBringOfTheWorkspace(t *testing.T) {
 	assert.Positive(t, f.calls["inputs"], "the server tells of it")
 }
 
+// A step starts without the files of an input that is absent, and its log tells so.
+func TestBringWithoutTheAbsent(t *testing.T) {
+	t.Parallel()
+	absent := func(input int32) func(*proto.StepInput) {
+		return func(in *proto.StepInput) {
+			if in.GetInput() == input {
+				in.State, in.Reason, in.Files, in.Size, in.Digest = proto.InputAbsent, "the step did not run", 0, 0, ""
+			}
+		}
+	}
+	f := &inputServer{t: t, inputs: []map[string]string{{"a": "x"}, {"b": "y"}}, perPage: 2, change: absent(0)}
+	got, err := f.bring(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"src/b": "y"}, got)
+	assert.Equal(t, []string{"1 delivered"}, f.told())
+	assert.Contains(t, f.log(), "inputs: build/0: not there, and optional: the step did not run")
+
+	f = &inputServer{t: t, inputs: []map[string]string{{"a": "x"}}, change: absent(0)}
+	got, err = f.bring(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Zero(t, f.calls["files"])
+}
+
 // A step whose files are not there, or not the ones that were kept, does not start;
 // its log, the server and the user are told why.
 func TestBringFails(t *testing.T) {

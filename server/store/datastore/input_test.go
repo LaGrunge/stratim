@@ -126,7 +126,7 @@ func TestInputsOfTheNextAttempt(t *testing.T) {
 	own := inputAt(step, 3, "own", model.InputPending)
 	own.FromStepID = workflow.Children[0].ID
 	_, err := s.InputsKeep(t.Context(), step.ID, 1, []*model.StepInput{
-		inputAt(step, 0, "delivered", model.InputPending), inputAt(step, 1, "failed", model.InputFailed), inputAt(step, 2, "local", model.InputLocal), own, inputAt(step, 4, "waiting", model.InputWaiting),
+		inputAt(step, 0, "delivered", model.InputPending), inputAt(step, 1, "failed", model.InputFailed), inputAt(step, 2, "local", model.InputLocal), own, inputAt(step, 4, "waiting", model.InputWaiting), inputAt(step, 5, "absent", model.InputAbsent),
 	})
 	require.NoError(t, err)
 	require.NoError(t, s.InputsSettle(t.Context(), step.ID, 1, []*model.InputResult{{Position: 0, State: model.InputDelivered, TookMS: 9}}, 5))

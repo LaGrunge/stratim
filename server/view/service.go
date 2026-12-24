@@ -80,6 +80,8 @@ type Service struct {
 	Board *Board
 	// Memberships are what is known of who is in which organization.
 	Memberships Memberships
+	// SettingsSchema are the settings there are.
+	SettingsSchema *model.SettingsSchema
 	// Now is the clock the days of the statistics are told by; time.Now if
 	// nil.
 	Now func() time.Time

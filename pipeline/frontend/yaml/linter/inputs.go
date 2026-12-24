@@ -28,7 +28,7 @@ import (
 // lintInputs checks the inputs: of steps. Of those of another workflow it is
 // not known here what steps it has: the build of the pipeline checks that.
 func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
-	if len(c.Inputs) == 0 {
+	if c.Inputs == nil {
 		return nil
 	}
 	field := fmt.Sprintf("%s.%s.inputs", area, c.Name)

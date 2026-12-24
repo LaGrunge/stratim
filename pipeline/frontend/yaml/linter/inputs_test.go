@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
 )
@@ -38,4 +39,15 @@ func TestInputOfTheWorkflowItself(t *testing.T) {
 			assert.NotContains(t, err.Error(), "is of this workflow", file)
 		}
 	}
+}
+
+// TestInputsOfNothing: a list left out does not say that the step needs nothing.
+func TestInputsOfNothing(t *testing.T) {
+	const config = "steps: { test: { image: a, commands: x, inputs: } }"
+	workflow, err := yaml.ParseString(config)
+	require.NoError(t, err)
+	assert.Nil(t, workflow.Steps.ContainerList[0].Inputs)
+	err = linter.New().Lint([]*linter.WorkflowConfig{{File: "a", RawConfig: config, Workflow: workflow}})
+	assert.ErrorContains(t, err, "write `inputs: []` if the checkout is all it needs")
+	assert.False(t, pipeline_errors.HasBlockingErrors(err))
 }

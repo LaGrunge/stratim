@@ -1046,6 +1046,24 @@ export interface SLOReport {
   window_s?: number;
 }
 
+export interface SettingOption {
+  about?: string;
+  title?: string;
+  value?: string;
+}
+
+export interface SettingSpec {
+  about?: string;
+  default?: unknown;
+  key?: string;
+  levels?: SettingsAt[];
+  options?: SettingOption[];
+  section?: string;
+  title?: string;
+  type?: string;
+  words?: string[];
+}
+
 export interface SettingValue {
   from?: string;
   from_id?: number;
@@ -1055,9 +1073,28 @@ export interface SettingValue {
   value?: string;
 }
 
+export interface SettingsAt {
+  change?: string;
+  level?: string;
+  see?: string;
+}
+
 export interface SettingsPatch {
   review_before_merge?: string | null;
   trackers?: Record<string, Tracker> | null;
+}
+
+export interface SettingsSchema {
+  sections?: SettingsSection[];
+  settings?: SettingSpec[];
+}
+
+export interface SettingsSection {
+  about?: string;
+  key?: string;
+  levels?: SettingsAt[];
+  title?: string;
+  words?: string[];
 }
 
 export interface SettingsValues {
@@ -1759,6 +1796,15 @@ export interface Paths {
       header: never;
       body: SettingsPatch;
       response: SettingsView;
+    };
+  };
+  '/v2/settings/schema': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: SettingsSchema;
     };
   };
   '/v2/stats': {

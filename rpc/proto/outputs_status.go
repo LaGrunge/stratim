@@ -51,6 +51,8 @@ const (
 	InputDelivered = "delivered"
 	// InputFailed cannot be had: the step is not to start.
 	InputFailed = "failed"
+	// InputAbsent has no files, and the step is to start without.
+	InputAbsent = "absent"
 )
 
 // OutputsReason tells an agent what to do after a call of StratimOutputs that

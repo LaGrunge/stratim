@@ -93,7 +93,7 @@ type LevelSettings struct {
 // the only place that knows which level wins, and what holds when none sets one.
 func ResolveSettings(levels []LevelSettings) SettingsInForce {
 	return SettingsInForce{
-		ReviewBeforeMerge: nearest(levels, ReviewRequired, func(s *Settings) *ReviewRule { return s.ReviewBeforeMerge }),
+		ReviewBeforeMerge: nearest(levels, reviewByDefault, func(s *Settings) *ReviewRule { return s.ReviewBeforeMerge }),
 		Trackers:          nearestEntries(levels, Tracker{Off: true}, func(s *Settings) map[string]Tracker { return s.Trackers }),
 	}
 }
@@ -158,7 +158,8 @@ func (e *SettingError) Error() string { return e.err.Error() }
 // is inherited again, and {"off": true} turning an inherited one off; its load
 // leaves out the entries it cannot read, and keeps the others.
 type setting struct {
-	key string
+	// spec tells of it: its key, words, levels, default and options are here alone
+	spec SettingSpec
 	// validate tells what is wrong with a value of a change, which is not null
 	validate func(value json.RawMessage) error
 	// load takes what is stored, as far as it can be read, and tells what was not
@@ -171,19 +172,35 @@ type setting struct {
 }
 
 var settings = []setting{
-	oneOf(SettingReviewBeforeMerge, true, func(s *Settings) **ReviewRule { return &s.ReviewBeforeMerge }, ReviewRequired, ReviewNotRequired),
+	oneOf(SettingSpec{
+		Key: SettingReviewBeforeMerge, Section: sectionPulls, Title: "Review before merge", Levels: ofPulls, Default: reviewByDefault,
+		About: "Whether a pull request nobody was asked to review waits for a reviewer.",
+		Words: []string{"approve", "reviewer", "merge", "required"},
+		Options: []SettingOption{
+			{Value: string(ReviewRequired), Title: "Required", About: "somebody is asked, and approves"},
+			{Value: string(ReviewNotRequired), Title: "Not required", About: "its author may merge it"},
+		},
+	}, true, func(s *Settings) **ReviewRule { return &s.ReviewBeforeMerge }),
 	trackersSetting(),
 }
 
-// oneOf is a setting of one of the values.
-func oneOf[T ~string](key string, judges bool, field func(*Settings) **T, values ...T) setting {
+// reviewByDefault is the rule nobody set.
+const reviewByDefault = ReviewRequired
+
+// oneOf is a setting of one of the options of the spec.
+func oneOf[T ~string](spec SettingSpec, judges bool, field func(*Settings) **T) setting {
+	spec.Type = SettingOneOf
+	values := make([]string, len(spec.Options))
+	for i := range spec.Options {
+		values[i] = spec.Options[i].Value
+	}
 	parse := func(value json.RawMessage) (T, bool) {
-		var is T
+		var is string
 		err := json.Unmarshal(value, &is)
-		return is, err == nil && slices.Contains(values, is)
+		return T(is), err == nil && slices.Contains(values, is)
 	}
 	return setting{
-		key: key,
+		spec: spec,
 		validate: func(value json.RawMessage) error {
 			if _, ok := parse(value); !ok {
 				return fmt.Errorf("want one of %q, or null to inherit it", values)
@@ -253,7 +270,7 @@ type PullAround struct {
 }
 
 func settingOf(key string) *setting {
-	i := slices.IndexFunc(settings, func(s setting) bool { return s.key == key })
+	i := slices.IndexFunc(settings, func(s setting) bool { return s.spec.Key == key })
 	if i < 0 {
 		return nil
 	}
@@ -264,7 +281,7 @@ func settingOf(key string) *setting {
 func SettingKeys() []string {
 	keys := make([]string, len(settings))
 	for i := range settings {
-		keys[i] = settings[i].key
+		keys[i] = settings[i].spec.Key
 	}
 	return keys
 }
@@ -277,9 +294,9 @@ func ReadSettings(stored string) (Settings, error) {
 	values, err := storedSettings(stored)
 	errs := []error{err}
 	for i := range settings {
-		if value := values[settings[i].key]; !isNull(value) {
+		if value := values[settings[i].spec.Key]; !isNull(value) {
 			if err := settings[i].load(&s, value); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", settings[i].key, err))
+				errs = append(errs, fmt.Errorf("%s: %w", settings[i].spec.Key, err))
 			}
 		}
 	}
@@ -301,14 +318,24 @@ func storedSettings(stored string) (map[string]json.RawMessage, error) {
 // inherited again. Those not in it stay.
 type SettingsPatch map[string]json.RawMessage
 
-// Validate tells what is wrong with the first, by key, that cannot be taken.
-func (p SettingsPatch) Validate() error {
+// ErrSettingRight is of a setting that somebody with more rights changes.
+var ErrSettingRight = errors.New("you may not change it")
+
+// Validate tells what is wrong with the first, by key, that cannot be taken at the
+// level from somebody with the right there.
+func (p SettingsPatch) Validate(level SettingsLevel, right SettingRight) error {
 	for _, key := range sortedKeys(p) {
 		of := settingOf(key)
 		if of == nil {
 			return fmt.Errorf("%.100q: no such setting, there are: %s", key, strings.Join(SettingKeys(), ", "))
 		}
-		if isNull(p[key]) {
+		at := slices.IndexFunc(of.spec.Levels, func(l SettingsAt) bool { return l.Level == level })
+		switch {
+		case at < 0:
+			return fmt.Errorf("%s: is not set of %s", key, level)
+		case !of.spec.Levels[at].Change.Within(right):
+			return fmt.Errorf("%s: %w", key, ErrSettingRight)
+		case isNull(p[key]):
 			continue
 		}
 		if err := of.validate(p[key]); err != nil {

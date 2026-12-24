@@ -687,9 +687,8 @@
       }
     },
     "step_inputs": {
-      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
+      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. An empty list tells that it needs only what was cloned. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
       "type": "array",
-      "minItems": 1,
       "maxItems": 50,
       "items": {
         "oneOf": [
@@ -722,6 +721,11 @@
                 "description": "The directory the files are put in, each at its own path in it, relative to the working directory of the workflow. Without it they are put where they were.",
                 "type": "string",
                 "minLength": 1
+              },
+              "optional": {
+                "description": "The step starts without the files if there are none, as the step that makes them did not run or did not get to them.",
+                "type": "boolean",
+                "default": false
               }
             }
           }

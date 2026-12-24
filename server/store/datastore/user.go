@@ -187,29 +187,40 @@ func (s storage) DeleteUser(user *model.User) error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.Begin(); err != nil {
-			return err
+			return lockErr(err)
 		}
-
-		if err := s.orgDelete(sess, user.OrgID); err != nil {
-			return fmt.Errorf("failed to delete org: %w", err)
+		if err := s.userDelete(sess, user); err != nil {
+			return lockErr(err)
 		}
-
-		if err := wrapDelete(sess.ID(user.ID).Delete(new(model.User))); err != nil {
-			return fmt.Errorf("failed to delete user: %w", err)
-		}
-
-		if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.Perm)); err != nil {
-			return fmt.Errorf("failed to delete perms: %w", err)
-		}
-
-		if _, err := sess.Where("owner_id = ?", user.ID).Delete(new(model.BotToken)); err != nil {
-			return fmt.Errorf("failed to delete bot tokens: %w", err)
-		}
-
-		if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.PullLimit)); err != nil {
-			return fmt.Errorf("failed to delete the limit of the user's token: %w", err)
-		}
-
-		return sess.Commit()
+		return lockErr(sess.Commit())
 	})
+}
+
+// userDelete deletes the user in the transaction of sess. Their row is locked first, as
+// permWrite does: in another order the two would wait for each other.
+func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
+	if _, err := s.lockUser(sess, user.ID); err != nil {
+		return fmt.Errorf("failed to lock user: %w", err)
+	}
+
+	if err := s.orgDelete(sess, user.OrgID); err != nil {
+		return fmt.Errorf("failed to delete org: %w", err)
+	}
+
+	if err := wrapDelete(sess.ID(user.ID).Delete(new(model.User))); err != nil {
+		return fmt.Errorf("failed to delete user: %w", err)
+	}
+
+	if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.Perm)); err != nil {
+		return fmt.Errorf("failed to delete perms: %w", err)
+	}
+
+	if _, err := sess.Where("owner_id = ?", user.ID).Delete(new(model.BotToken)); err != nil {
+		return fmt.Errorf("failed to delete bot tokens: %w", err)
+	}
+
+	if _, err := sess.Where("user_id = ?", user.ID).Delete(new(model.PullLimit)); err != nil {
+		return fmt.Errorf("failed to delete the limit of the user's token: %w", err)
+	}
+	return nil
 }

@@ -1836,6 +1836,35 @@
         }
       }
     },
+    "/v2/settings/schema": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsSchema"
+            }
+          },
+          "304": {},
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/stats": {
       "get": {
         "produces": [
@@ -5734,6 +5763,59 @@
         }
       }
     },
+    "SettingOption": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingSpec": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "default": {},
+        "key": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingsAt"
+          }
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingOption"
+          }
+        },
+        "section": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "SettingValue": {
       "type": "object",
       "properties": {
@@ -5757,6 +5839,20 @@
         }
       }
     },
+    "SettingsAt": {
+      "type": "object",
+      "properties": {
+        "change": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "see": {
+          "type": "string"
+        }
+      }
+    },
     "SettingsPatch": {
       "type": "object",
       "properties": {
@@ -5770,6 +5866,49 @@
             "$ref": "#/definitions/Tracker"
           },
           "x-nullable": true
+        }
+      }
+    },
+    "SettingsSchema": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingsSection"
+          }
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingSpec"
+          }
+        }
+      }
+    },
+    "SettingsSection": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingsAt"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
