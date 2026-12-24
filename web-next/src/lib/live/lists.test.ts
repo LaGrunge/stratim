@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { QueryClient, type InfiniteData } from '@tanstack/react-query';
+import { InfiniteQueryObserver, QueryClient, type InfiniteData } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { Pipeline, PipelinePage, PipelinesQuery } from '../api/types';
 import { event } from '../testing';
@@ -104,6 +104,71 @@ describe('createListLive', () => {
     await t.run();
     expect(t.qc.getQueryData<Data>(keys.pipelines(ALL))!.pages[0]!.items[0]!.steps_failed).toBe(1);
     expect(t.items(RUNNING)).toEqual([]);
+  });
+
+  it('of many pipelines at once it reads the lists again, not each', async () => {
+    const t = setup(new Map());
+    t.put(ALL, []);
+    t.lists.apply(
+      Array.from({ length: 400 }, (_, i) =>
+        event(10 + i, 'pipeline.created', {
+          pipeline_id: i + 1,
+          pipeline_number: i + 1,
+          repo: 'o/r',
+          severity: 'notice',
+        }),
+      ),
+    );
+    await t.run();
+    expect(t.asked).toEqual([]);
+    expect(t.qc.getQueryState(keys.pipelines(ALL))!.isInvalidated).toBe(true);
+  });
+
+  it('under a long burst it reads the lists one read after the other, a second apart, and once more after it', async () => {
+    const t = setup(new Map());
+    const answers: (() => void)[] = [];
+    let canceled = 0;
+    const list = new InfiniteQueryObserver(t.qc, {
+      queryKey: keys.pipelines(ALL),
+      initialPageParam: '',
+      initialData: { pages: [{ items: [], event_id: 1 }], pageParams: [''] } as Data,
+      staleTime: Infinity,
+      queryFn: ({ signal }) => {
+        signal.addEventListener('abort', () => canceled++);
+        return new Promise<PipelinePage>((r) => answers.push(() => r({ items: [], event_id: 1000 })));
+      },
+      getNextPageParam: () => undefined,
+    });
+    const stop = list.subscribe(() => {});
+    const burst = async () => {
+      t.lists.apply(
+        Array.from({ length: 60 }, (_, i) =>
+          event(10 + i, 'pipeline.created', {
+            pipeline_id: i + 1,
+            pipeline_number: i + 1,
+            repo: 'o/r',
+            severity: 'notice',
+          }),
+        ),
+      );
+      t.tick(1000);
+      await t.run();
+    };
+    await burst();
+    await burst();
+    await burst();
+    expect(answers).toHaveLength(1);
+    expect(canceled).toBe(0);
+    answers[0]!();
+    await expect.poll(() => t.timers.length).toBe(1);
+    expect(answers).toHaveLength(1); // not at once
+    await t.run();
+    expect(answers).toHaveLength(2);
+    answers[1]!();
+    await expect.poll(() => t.timers.length).toBe(1);
+    await t.run();
+    expect(answers).toHaveLength(2); // nothing came since
+    stop();
   });
 
   it('gathers events, reads each pipeline once per batch and at most once a second', async () => {

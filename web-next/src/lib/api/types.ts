@@ -314,8 +314,6 @@ export type StreamEnd = Req<G.EventsEnd, 'v' | 'code' | 'retryable'>;
 
 // ---------- U3: pull requests and heads ----------
 
-/** The buckets of Actions v0, in their order: CI only, before the PR store. */
-export const BUCKETS = ['fix_ci', 'rerun_ci', 'approve', 'running', 'green'] as const satisfies readonly G.Bucket[];
 export type Bucket = G.Bucket;
 
 /** G.WorkflowChip: a workflow of a PR's head pipeline, a check chip. */

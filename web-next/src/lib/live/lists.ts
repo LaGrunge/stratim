@@ -26,6 +26,9 @@ import { matchesQuery } from '../model/pipelines';
 type ListData = InfiniteData<PipelinePage, string>;
 type ListQuery = Omit<PipelinesQuery, 'cursor'>;
 
+/** More pipelines than this at once, as after a long absence: the lists are read again instead. */
+const MANY = 50;
+
 export interface ListLiveDeps {
   qc: QueryClient;
   /** Reads one pipeline by repository and number. */
@@ -105,6 +108,9 @@ export function createListLive(deps: ListLiveDeps): ListLive {
   /** When pipelines were last read: only those within spacingMs, which may not be read yet again. */
   const lastRead = new Map<number, number>();
   let timer = false;
+  /** The lists are being read again, or were less than spacingMs ago; and whether they have to be once more. */
+  let rereading = false;
+  let again = false;
 
   function schedule(ms: number) {
     if (timer) return;
@@ -113,6 +119,18 @@ export function createListLive(deps: ListLiveDeps): ListLive {
       timer = false;
       void run();
     }, ms);
+  }
+
+  /** Reads the lists again. A read under way is not canceled for the next one: in a long burst none would come in. */
+  async function rereadLists() {
+    again = rereading;
+    if (rereading) return;
+    rereading = true;
+    await qc.invalidateQueries({ queryKey: keys.allLists });
+    setTimer(() => {
+      rereading = false;
+      if (again) void rereadLists();
+    }, spacingMs);
   }
 
   async function run() {
@@ -131,6 +149,7 @@ export function createListLive(deps: ListLiveDeps): ListLive {
       lastRead.set(id, t);
     }
     if (wait < Infinity) schedule(wait);
+    if (batch.length > MANY) return void rereadLists();
     await Promise.all(
       batch.map(async ([id, ref]) => {
         let p: Pipeline | undefined;

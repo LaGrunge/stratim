@@ -18,7 +18,7 @@
 import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
+import { outputsQ } from '../../lib/api/outputs';
 import type { Output, OutputFile, PipelineSummary, Step, TakenOver } from '../../lib/api/types';
 import {
   baseName,
@@ -102,7 +102,7 @@ function FileMore({ o, path, file }: { o: Output; path: string; file?: OutputFil
 
 /** What is known of the only file of an output: its sum and mode once they are read. */
 function OnlyFile({ o, path }: { o: Output; path: string }) {
-  const { data } = useQuery(q.outputFiles(o));
+  const { data } = useQuery(outputsQ.files(o));
   return <FileMore o={o} path={path} file={data?.[0]} />;
 }
 
@@ -194,7 +194,7 @@ function More({
 }
 
 function FileList({ o }: { o: Output }) {
-  const { data: files, error, refetch } = useQuery(q.outputFiles(o));
+  const { data: files, error, refetch } = useQuery(outputsQ.files(o));
   const [text, setText] = useState('');
   const [largest, setLargest] = useState(false);
   const [shown, setShown] = useState(SHOWN);
@@ -334,7 +334,7 @@ function OutputSection({
   const [open, setOpen] = useState(!!first);
   const [all, setAll] = useState(false);
   const state = outputState(o, now);
-  const { data: files } = useQuery({ ...q.outputFiles(o), enabled: open && state === 'kept' && !o.path });
+  const { data: files } = useQuery({ ...outputsQ.files(o), enabled: open && state === 'kept' && !o.path });
   const dir = useMemo(() => commonDir(files ?? []), [files]);
   if (state !== 'kept') {
     const fate = fateOf(o, step, now);

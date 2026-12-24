@@ -18,7 +18,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
-import { useLiveState, useLost } from '../../lib/live/useLive';
+import { useLiveState, useLost, useNotLive } from '../../lib/live/useLive';
 import { useMe, useMyAvatar, typing } from '../../lib/hooks';
 import { APP_BASE, ROUTER_BASE } from '../../lib/base';
 import { useRailCounts } from './railCounts';
@@ -30,6 +30,7 @@ import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
 import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
 import { lazyPart } from '../lazyPart';
+import { NotLive } from './NotLive';
 import { TabBar } from './TabBar';
 import './Shell.css';
 
@@ -37,6 +38,7 @@ const JumpTo = lazyPart('Jump to could not be opened.', () => import('./JumpTo')
 
 export function Shell({ children }: { children: ReactNode }) {
   const live = useLiveState();
+  const notLive = useNotLive();
   const me = useMe();
   const avatar = useMyAvatar();
   const narrow = useRail() === 'narrow';
@@ -105,7 +107,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <span className="lbl">Stratim</span>
         <span className={'live ' + live} title={'Event stream: ' + live} data-testid="live">
           <i />
-          <span className="lbl">{lost || live === 'down' ? 'offline' : live}</span>
+          <span className="lbl">{lost || live === 'down' ? 'offline' : notLive ? 'not live' : live}</span>
         </span>
         {phone && <Close onClick={() => setMenu(false)} />}
       </div>
@@ -161,6 +163,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </span>
           </p>
         )}
+        {!!notLive && <NotLive error={notLive} />}
         {children}
       </main>
       {phone && <TabBar current={current} counts={counts} menu={menu} onMenu={() => setMenu(true)} />}

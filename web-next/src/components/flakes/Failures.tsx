@@ -15,7 +15,8 @@
 // The failures of a step, the newest first, a page at a time.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { q, type StepDays } from '../../lib/api/client';
+import type { StepDays } from '../../lib/api/client';
+import { reportsQ } from '../../lib/api/reports';
 import { dayName } from '../../lib/format';
 import { reasonOf } from '../../lib/reason';
 import {
@@ -46,7 +47,7 @@ export function Failures({ r, days, day, onDay }: { r: StepReport; days: StepDay
     fetchNextPage,
     refetch,
     dataUpdatedAt,
-  } = useInfiniteQuery(q.flakeFailures(r.step.id, days, day, failuresStamp(r)));
+  } = useInfiniteQuery(reportsQ.flakeFailures(r.step.id, days, day, failuresStamp(r)));
   // once the step tells of others, those read before stand until the new are in
   const of = [r.step.id, days.days, days.manual, day].join();
   const last = useRef<{ of: string; items: Failure[]; at: number }>(undefined);

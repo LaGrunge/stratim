@@ -101,6 +101,14 @@ export function createRollupLive(
   qc.getQueryCache().subscribe((e) => {
     if (e.type === 'updated' && e.action.type === 'error' && e.query.queryKey[0] === keys.allPulls[0]) applyPulls([]);
   });
+  // or failed before this was there
+  if (
+    qc
+      .getQueryCache()
+      .findAll({ queryKey: keys.allPulls })
+      .some((q) => q.state.status === 'error')
+  )
+    applyPulls([]);
   let due = false;
   let moved: PipelineEvent[] = [];
   return {

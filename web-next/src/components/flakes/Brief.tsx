@@ -16,7 +16,8 @@
 // as text, never as markup.
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { q, type StepDays } from '../../lib/api/client';
+import type { StepDays } from '../../lib/api/client';
+import { reportsQ } from '../../lib/api/reports';
 import { useCopy } from '../../lib/clipboard';
 import { ownArrows } from '../../lib/focus';
 import { briefLines } from '../../lib/model/flakes';
@@ -25,7 +26,7 @@ import { ReadError, Stale } from '../Report';
 import './Brief.css';
 
 export function Brief({ id, days, stamp }: { id: number; days: StepDays; stamp?: string }) {
-  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery(q.flakyBrief(id, days));
+  const { data, dataUpdatedAt, error, isFetching, refetch } = useQuery(reportsQ.flakyBrief(id, days));
   // it tells the numbers of the step: read again as they change
   const of = useRef(stamp);
   useEffect(() => {

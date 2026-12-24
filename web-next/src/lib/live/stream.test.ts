@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { InfiniteQueryObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { PipelineEvent, PipelineSummary } from '../api/types';
 import { CLOSED, createLiveStream, type LiveDeps, type Source } from './stream';
+import { readOn } from '../readOn';
 import { event, step, summary, workflow } from '../testing';
 
 class FakeSource implements Source {
@@ -83,6 +84,101 @@ describe('createLiveStream', () => {
     expect(u.searchParams.get('since')).toBe('100');
     expect(u.searchParams.has('repo')).toBe(false);
     expect(u.searchParams.has('focus_pipeline')).toBe(false);
+  });
+
+  it('reads again what is from before the stream began, when nobody told where to begin', () => {
+    const { qc, live, sources } = setup();
+    const stale = (key: readonly unknown[]) => qc.getQueryState(key)!.isInvalidated;
+    live.start();
+    qc.setQueryData(keys.pipelines(LQ), { pages: [{ items: [], event_id: 50 }], pageParams: [''] });
+    qc.setQueryData(['later'], { event_id: 60 });
+    live.start(50);
+    sources[0]!.emit('hello', '{}', '60');
+    expect(sources).toHaveLength(1);
+    expect(stale(keys.pipelines(LQ))).toBe(true);
+    expect(stale(['later'])).toBe(false);
+  });
+
+  it('reads again, once, an answer from before the stream began that comes after it, whoever asked for it', async () => {
+    const { qc, live, sources } = setup();
+    const answers: ((of: { event_id: number }) => void)[] = [];
+    const queryFn = () => new Promise<{ event_id: number }>((r) => answers.push(r));
+    const stop = new QueryObserver(qc, { queryKey: keys.allApprovals, queryFn }).subscribe(() => {});
+    live.start();
+    sources[0]!.emit('hello', '{}', '60');
+    answers[0]!({ event_id: 55 });
+    await expect.poll(() => answers.length).toBe(2);
+    answers[1]!({ event_id: 55 }); // a server that stays behind is not asked for ever
+    await expect.poll(() => qc.getQueryState(keys.allApprovals)!.fetchStatus).toBe('idle');
+    expect(answers).toHaveLength(2);
+    stop();
+  });
+
+  it('reads a list again whose further page was being read as the stream began', async () => {
+    const { qc, live, sources } = setup();
+    const asked: string[] = [];
+    let answer = (_: number) => {};
+    const list = new InfiniteQueryObserver(qc, {
+      queryKey: keys.pipelines(LQ),
+      initialPageParam: '',
+      queryFn: ({ pageParam }) => {
+        asked.push(pageParam);
+        return new Promise<{ event_id: number }>((r) => (answer = (event_id) => r({ event_id })));
+      },
+      getNextPageParam: () => 'next',
+    });
+    const stop = list.subscribe(() => {});
+    answer(50);
+    await expect.poll(() => list.getCurrentResult().isSuccess).toBe(true);
+    live.start();
+    void list.fetchNextPage();
+    expect(asked).toEqual(['', 'next']);
+    sources[0]!.emit('hello', '{}', '60');
+    answer(61);
+    await expect.poll(() => asked).toEqual(['', 'next', '']);
+    answer(62);
+    await expect.poll(() => asked).toEqual(['', 'next', '', 'next']);
+    answer(62);
+    await expect.poll(() => list.getCurrentResult().data?.pages).toEqual([{ event_id: 62 }, { event_id: 62 }]);
+    stop();
+  });
+
+  it('a further page does not take the place of the read that brings a list up to date', async () => {
+    const { qc, live, sources } = setup();
+    const asked: string[] = [];
+    let answer = (_: number) => {};
+    const list = new InfiniteQueryObserver(qc, {
+      queryKey: keys.pipelines(LQ),
+      initialPageParam: '',
+      queryFn: ({ pageParam }) => {
+        asked.push(pageParam);
+        return new Promise<{ event_id: number }>((r) => (answer = (event_id) => r({ event_id })));
+      },
+      getNextPageParam: () => 'next',
+    });
+    const stop = list.subscribe(() => {});
+    live.start();
+    sources[0]!.emit('hello', '{}', '100');
+    answer(95);
+    await expect.poll(() => asked).toEqual(['', '']); // the answer was of before the stream
+    readOn(list.getCurrentResult());
+    expect(asked).toEqual(['', '']);
+    answer(101);
+    await expect.poll(() => list.getCurrentResult().isFetching).toBe(false);
+    readOn(list.getCurrentResult());
+    expect(asked).toEqual(['', '', 'next']);
+    answer(101);
+    await expect.poll(() => list.getCurrentResult().data?.pages).toEqual([{ event_id: 101 }, { event_id: 101 }]);
+    stop();
+  });
+
+  it('reads again what a page kept of before the stream began and put in after it', () => {
+    const { qc, live, sources } = setup();
+    live.start();
+    sources[0]!.emit('hello', '{}', '40');
+    qc.setQueryData(['heads'], { event_id: 20 });
+    live.start(20);
+    expect(qc.getQueryState(['heads'])!.isInvalidated).toBe(true);
   });
 
   it('a focused pipeline reopens the one stream with focus_pipeline, from the older cursor', () => {

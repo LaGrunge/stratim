@@ -27,6 +27,12 @@ export function useLiveState(): LiveState {
   return useSyncExternalStore(live.subscribe, live.state);
 }
 
+/** Why the page is not kept current by itself any more. */
+export function useNotLive(): unknown {
+  const live = useLive();
+  return useSyncExternalStore(live.subscribe, () => live.failed?.());
+}
+
 /** The browser tries a lost stream again by itself and does not tell for how long: this long is a loss. */
 const LOST_MS = 5000;
 

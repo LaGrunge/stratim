@@ -19,7 +19,8 @@ import { describe, expect, it } from 'vitest';
 import { flakeFailures, flakesReport, flakyBrief, flakyStep, type FlakesMode } from '../../../fixtures/flakes';
 import { REPO } from '../../../fixtures/data';
 import { STR_REPO } from '../../../fixtures/history';
-import { keys, q } from '../../lib/api/client';
+import { keys } from '../../lib/api/client';
+import { reportsQ } from '../../lib/api/reports';
 import type { FlakeFailurePage, FlakesReport, FlakyStepReport } from '../../lib/api/generated';
 import { failuresStamp, readFlakes, readStep, type Asked } from '../../lib/model/flakes';
 import type { FlakesSearch } from '../../lib/model/flakesQuery';
@@ -44,7 +45,7 @@ function draw(
     const { step: id } = search;
     qc.setQueryData(keys.flakyStep(id, days), step);
     qc.setQueryData(keys.flakyBrief(id, days), flakyBrief(id, 28, false, 'whole', NOW, 'http://ci')!);
-    qc.setQueryData(q.flakeFailures(id, days, search.day, failuresStamp(readStep(step))).queryKey, {
+    qc.setQueryData(reportsQ.flakeFailures(id, days, search.day, failuresStamp(readStep(step))).queryKey, {
       pages: [
         failures ?? flakeFailures(id, new URL('http://x/?' + (search.day ? 'day=' + search.day : '')), 'whole', NOW)!,
       ],

@@ -29,12 +29,7 @@ import type {
   HeadList,
   RepoStateList,
   Output,
-  OutputFile,
-  OutputPage,
-  OutputsPage,
   PeopleList,
-  TestHistory,
-  TestsPage,
   PullDetail,
   PullList,
   Pipeline,
@@ -45,14 +40,7 @@ import type {
   RestartRequest,
   Whoami,
 } from './types';
-import type {
-  FlakeFailurePage,
-  FlakesReport,
-  FlakyStepBrief,
-  FlakyStepReport,
-  StatsReport,
-  StatsSteps,
-} from './generated';
+import type { FlakesReport, FlakyStepReport, StatsReport } from './generated';
 import type { ReportQuery } from '../model/reportQuery';
 import { flakesAre, statsAre } from './statsHold';
 
@@ -234,21 +222,6 @@ export const api = {
   repoStates: (query: { repo?: string[] }, signal?: AbortSignal) =>
     get<RepoStateList>('api/v2/repos/state' + qs({ ...query }), signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`api/v2/steps/${stepId}/explain`, signal),
-  /** The tests of a step, as its log told them; status "all" lists every test that did not pass. */
-  tests: (stepId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
-    get<TestsPage>(`api/v2/steps/${stepId}/tests` + qs({ ...query }), signal),
-  /** The tests of a pipeline's steps, summed, and those of a status. */
-  pipelineTests: (pipelineId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
-    get<TestsPage>(`api/v2/pipelines/${pipelineId}/tests` + qs({ ...query }), signal),
-  /** The outputs of a pipeline's steps, of each attempt. */
-  outputs: (pipelineId: number, signal?: AbortSignal) =>
-    get<OutputsPage>(`api/v2/pipelines/${pipelineId}/outputs`, signal),
-  /** An output with a page of its files. */
-  output: (o: Output, query: { limit?: number; cursor?: string }, signal?: AbortSignal) =>
-    get<OutputPage>(`api/v2/steps/${o.step_id}/outputs/${o.name}` + qs({ attempt: o.attempt, ...query }), signal),
-  /** The runs of a test in the steps of the same name, up to the step, the newest first. */
-  testHistory: (stepId: number, name: string, framework: string | undefined, limit: number, signal?: AbortSignal) =>
-    get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, framework, limit }), signal),
   /** Open pull requests with their head pipelines; author is a forge login, none = everybody's. */
   pulls: (query: PullsQuery, signal?: AbortSignal) => get<PullList>('api/v2/pulls' + qs({ ...query }), signal),
   /** One pull request: its commits, their attempts and the checks of each. */
@@ -263,18 +236,11 @@ export const api = {
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** What the pipelines of the repositories took, by whole days up to yesterday. */
   stats: (query: ReportQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
-  /** The same of the steps of a workflow; repo is an id or a full name. */
-  statsSteps: (repo: number, workflow: string, days: number, signal?: AbortSignal) =>
-    get<StatsSteps>('api/v2/stats/steps' + qs({ repo, workflow, days }), signal),
   /** The steps that failed and passed on the same code, by whole days up to today. */
   flakes: (query: FlakesQuery, signal?: AbortSignal) => get<FlakesReport>('api/v2/flakes' + qs({ ...query }), signal),
   /** One of them, by its id there; its failures, a page at a time; and the task for an agent. */
   flakyStep: (id: number, days: StepDays, signal?: AbortSignal) =>
     get<FlakyStepReport>(`api/v2/flakes/steps/${id}` + qs({ ...days }), signal),
-  flakeFailures: (id: number, query: StepDays & { day?: string; cursor?: string }, signal?: AbortSignal) =>
-    get<FlakeFailurePage>(`api/v2/flakes/steps/${id}/failures` + qs({ ...query }), signal),
-  flakyBrief: (id: number, days: StepDays, signal?: AbortSignal) =>
-    get<FlakyStepBrief>(`api/v2/flakes/steps/${id}/brief` + qs({ ...days }), signal),
   /** 201: the new pipeline's summary. */
   restart: (id: number, req: RestartRequest, csrf: string | undefined, key: string) =>
     post<PipelineSummary>(`api/v2/pipelines/${id}/restart`, req, postHeaders(csrf, key)),
@@ -374,21 +340,6 @@ export const keys = {
   logAround: (stepId: number) => ['log', stepId, 'cause'] as const,
 };
 
-/** The files of a page, the most the API gives. */
-const FILES_PAGE = 1000;
-
-/** All files of an output, by path. */
-async function fetchOutputFiles(o: Output, signal?: AbortSignal): Promise<OutputFile[]> {
-  const files: OutputFile[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await api.output(o, { limit: FILES_PAGE, cursor }, signal);
-    files.push(...page.files);
-    cursor = page.next;
-  } while (cursor);
-  return files;
-}
-
 export const q = {
   /** A list, newest first, a page at a time (next_cursor). */
   pipelines: (query: Omit<PipelinesQuery, 'cursor'>) =>
@@ -434,20 +385,6 @@ export const q = {
     queryOptions({
       queryKey: keys.explain(stepId),
       queryFn: ({ signal }) => api.explain(stepId, signal),
-      staleTime: Infinity,
-    }),
-  /** The outputs of all steps of a pipeline. */
-  outputs: (pipelineId: number) =>
-    queryOptions({
-      queryKey: keys.outputs(pipelineId),
-      queryFn: ({ signal }) => api.outputs(pipelineId, signal),
-      staleTime: 30_000,
-    }),
-  /** The files of an output that is kept: they do not change. */
-  outputFiles: (o: Output) =>
-    queryOptions({
-      queryKey: keys.outputFiles(o),
-      queryFn: ({ signal }) => fetchOutputFiles(o, signal),
       staleTime: Infinity,
     }),
   /**
@@ -506,16 +443,6 @@ export const q = {
       // another period or other repositories: the page stands as it was until they are in
       placeholderData: keepPreviousData,
     }),
-  statsSteps: (repo: number, workflow: string, days: number) =>
-    queryOptions({
-      queryKey: keys.statsSteps(repo, workflow, days),
-      queryFn: async ({ signal }): Promise<StatsSteps> =>
-        statsAre.saw(await api.statsSteps(repo, workflow, days, signal)),
-      staleTime: statsAre.hold,
-      refetchInterval: statsAre.left,
-      // a tab in the background does not read: once it is back, if it is time
-      refetchOnWindowFocus: true,
-    }),
   flakes: (query: FlakesQuery) =>
     queryOptions({
       queryKey: keys.flakes(query),
@@ -533,26 +460,5 @@ export const q = {
       staleTime: flakesAre.hold,
       refetchInterval: flakesAre.left,
       refetchOnWindowFocus: true,
-    }),
-  /**
-   * The failures of a step, the newest first, a page at a time. The pages are
-   * of one list: once the step tells of others (its stamp), the first page is
-   * read anew; by themselves they are not read again.
-   */
-  flakeFailures: (id: number, days: StepDays, day: string | undefined, stamp: string) =>
-    infiniteQueryOptions({
-      queryKey: [...keys.flakeFailures(id, days, day), stamp],
-      queryFn: ({ signal, pageParam }) =>
-        api.flakeFailures(id, { ...days, day, cursor: pageParam || undefined }, signal),
-      initialPageParam: '',
-      getNextPageParam: (last: FlakeFailurePage) => last.next_cursor || undefined,
-      staleTime: Infinity,
-    }),
-  flakyBrief: (id: number, days: StepDays) =>
-    queryOptions({
-      queryKey: keys.flakyBrief(id, days),
-      queryFn: ({ signal }) => api.flakyBrief(id, days, signal),
-      // of the step as it is now: read when it is opened, and as the step changes
-      staleTime: 0,
     }),
 };

@@ -17,7 +17,8 @@
 // read again only when the events cannot bring it up to date (a reset, an
 // event it cannot place). Created once with what it depends on, so that it
 // runs in tests without a browser (stream.test.ts).
-import type { QueryClient } from '@tanstack/react-query';
+import type { Query, QueryClient } from '@tanstack/react-query';
+import { asOf } from './asOf';
 import { keys } from '../api/client';
 import { EVENT_TYPES, type PipelineEvent, type PipelineSummary, type StreamEnd } from '../api/types';
 import { applyEvents } from './apply';
@@ -66,6 +67,8 @@ export interface LiveStream {
    */
   focus(pipelineId: number, since?: number): void;
   state(): LiveState;
+  /** Why there is no stream, when only loading the page again may help (later.ts). */
+  failed?(): unknown;
   subscribe(listener: () => void): () => void;
   close(): void;
 }
@@ -95,6 +98,8 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
   let source: Source | null = null;
   let focused = 0;
   let lastId = 0;
+  /** The event from which on the tab has been told all. */
+  let began = 0;
   let failures = 0;
   let reconnecting = false;
   let pending: PipelineEvent[] = [];
@@ -117,9 +122,22 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
       void qc.invalidateQueries({ queryKey });
   };
 
+  // answers from before the stream began: nobody told what came between
+  const isOlder = ({ state: { data } }: Query) => (asOf(data) ?? Infinity) < began;
+  const rereadOlder = () => void qc.invalidateQueries({ predicate: isOlder }, { cancelRefetch: false });
+  /** Those that came older once the stream had begun: read again once, the next answer is newer. */
+  const cameOlder = new WeakSet<Query>();
+
   // a summary that arrives applies the events held for it
   const unsubscribeCache = qc.getQueryCache().subscribe((e) => {
     if (e.type !== 'updated') return;
+    // whatever was being read as the stream began. A further page of a list brings back the
+    // old ones before it, each time
+    const more = !!(e.query.state.fetchMeta as { fetchMore?: unknown } | null)?.fetchMore;
+    if (e.action.type === 'success' && !e.action.manual && isOlder(e.query) && (more || !cameOlder.has(e.query))) {
+      if (!more) cameOlder.add(e.query);
+      void qc.invalidateQueries({ predicate: (q) => q === e.query });
+    }
     const key = e.query.queryKey;
     if (key[0] !== keys.allPipelines[0] || typeof key[1] !== 'number') return;
     const id = key[1];
@@ -211,13 +229,20 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
     // every page wants the lists' events (notice); the focused pipeline's come at debug
     const params = new URLSearchParams({ min_severity: 'notice' });
     if (focused) params.set('focus_pipeline', String(focused));
-    if (lastId) params.set('since', String(lastId));
+    if (lastId) {
+      params.set('since', String(lastId));
+      if (!began || lastId < began) began = lastId;
+    }
     const es = openSource(url(params.toString()));
     source = es;
     es.addEventListener('hello', (e) => {
       failures = 0;
       setState('live');
       const id = Number(e.lastEventId);
+      if (!began) {
+        began = id;
+        rereadOlder();
+      }
       if (id > lastId) lastId = id;
     });
     es.addEventListener('reset', () => {
@@ -259,6 +284,8 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
 
   return {
     start(since) {
+      // what a page kept is put in by hand, which the cache does not tell as an answer
+      if (since && since < began) rereadOlder();
       if (source && (source.readyState !== CLOSED || reconnecting)) return;
       if (!lastId && since) lastId = since;
       open();

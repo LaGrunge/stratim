@@ -24,6 +24,7 @@ import type { PipelinesQuery } from '../../lib/api/types';
 import { useClock, useMe, typing } from '../../lib/hooks';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
+import { readOn } from '../../lib/readOn';
 import {
   listCounts,
   listRows,
@@ -162,9 +163,7 @@ export function PipelinesPage() {
             view={JSON.stringify([search, query])}
             accentRepo={(search.repo ?? scope)[0]}
             names={names}
-            more={() => {
-              if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage();
-            }}
+            more={() => readOn(list)}
             onUnfold={unfold}
             onFilter={() => filterRef.current?.focus()}
             none={

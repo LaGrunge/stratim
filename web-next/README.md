@@ -264,6 +264,7 @@ node tests/screenshots.ts <out dir> http://127.0.0.1:8787 graphite,espresso,porc
 | `src/routes/`            | file-based routes (TanStack Router plugin → `src/routeTree.gen.ts`, committed)      |
 | `src/components/`        | shell (rail, Jump to, scope, theme), pipelines list, pipeline page; CSS beside each |
 | `src/lib/api/`           | generated API v2 types, their aliases, the typed client, number → id                |
+| `src/lib/live/later.ts`  | asking for the stream before its code is there, and from which event it starts then |
 | `src/lib/live/stream.ts` | the one EventSource per tab; events patch cached summaries in place                 |
 | `src/lib/live/apply.ts`  | applying events to a summary (pure)                                                 |
 | `src/lib/live/lists.ts`  | keeping the cached lists current from the events                                    |
