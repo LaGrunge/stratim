@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -584,4 +585,41 @@ func TestGTestTotalsOfOther(t *testing.T) {
 	const running, ran = "[==========] Running 1 test from 1 test suite.", "[==========] 1 test from 1 test suite ran. (1 ms total)"
 	rep := cppReports(running, running, ran, "[  PASSED  ] 1 test.", "[----------] 1 test from A", "Segmentation fault (core dumped)")[GTest]
 	assert.Equal(t, Failed, onlyResult(t, rep).Status)
+}
+
+// What is kept of a line is a copy: the rest of a long one is not kept with
+// it.
+func TestCppNamesAreCopies(t *testing.T) {
+	const lines, size = 100, 1 << 17
+	tail := strings.Repeat("x", size)
+	for name, line := range map[string]string{
+		"held":    "%d: [  FAILED  ] A.T%d, where GetParam() = " + tail + " (1 ms)",
+		"kept":    "[ DISABLED ] A.T%d%d" + tail,
+		"running": "%d: [ RUN      ] A.T%d" + tail,
+		"started": "    Start %d: rows%d" + tail,
+		"ended":   "1/1 Test #%d: rows%d ............***Failed  Error regular expression found in output. Regex=[" + tail + "]  0.05 sec",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newCppTests()
+			p.Line(0, []byte("Test project /build"))
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			for i := range lines {
+				p.Line(i, fmt.Appendf(nil, line, i, i))
+			}
+			runtime.GC()
+			runtime.ReadMemStats(&after)
+			assert.Less(t, int64(after.HeapAlloc)-int64(before.HeapAlloc), int64(10*size))
+			runtime.KeepAlive(p)
+		})
+	}
+}
+
+// A duration is a short number, else it is of the name.
+func TestGTestDuration(t *testing.T) {
+	for _, took := range []string{"", "x", "-1", "+1", strings.Repeat("1", 13)} {
+		reports := cppReports("Running main() from gtest_main.cc", "[  FAILED  ] A.One ("+took+" ms)")
+		assert.NotContains(t, reports, GTest, took)
+	}
 }

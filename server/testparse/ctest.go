@@ -35,7 +35,7 @@ var ctestResult = regexp.MustCompile(`^\s*(?:\d+/\d+\s+)?(?:Test|MemCheck)\s+#(\
 
 // ctestTime ends the line, but after a regular expression that has a line
 // break.
-var ctestTime = regexp.MustCompile(`\s+(\d+\.\d+) sec.*$`)
+var ctestTime = regexp.MustCompile(`\s+(\d{1,12}\.\d{1,12}) sec.*$`)
 
 // ctestDots ends a name the log did not tell before.
 var ctestDots = regexp.MustCompile(` \.{3,}`)
@@ -246,7 +246,9 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		if len(p.started) == cppMaxNames {
 			return true
 		}
-		start := &ctestStarted{text: string(name), program: p.programOf(string(name)), line: n}
+		start := &ctestStarted{
+			text: string(name[:min(len(name), cppLineBytes)]), program: p.programOf(goName(string(name))), line: n,
+		}
 		p.started[k] = start
 		if o := p.numbered[k]; o != nil {
 			p.crashedAll(o)
@@ -258,7 +260,7 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		return true
 	case c == 'T' && bytes.HasPrefix(line, []byte("Test project ")):
 		p.endOutput()
-		p.ctest, p.dir = true, string(line[len("Test project "):])
+		p.ctest, p.dir = true, goName(string(line[len("Test project "):]))
 		return true
 	case c == 'T' && bytes.HasPrefix(line, []byte("The following tests ")):
 		p.endOutput()
@@ -274,7 +276,7 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 	}
 	if p.failedList {
 		if m := ctestListed.FindSubmatch(text); m != nil {
-			name := string(m[2])
+			name := goName(string(m[2]))
 			if key := (gtestCase{p.programOf(name), name}); p.outer.runs[key] == nil {
 				p.listed = true
 				p.outer.add(key, &Result{Name: name, Status: Failed, Runs: 1, Line: n, Message: clip(string(m[3]))})
@@ -321,6 +323,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	// "Subprocess aborted***Exception:"
 	what, how, failed := strings.Cut(end, "***")
 	how = strings.Join(strings.Fields(how+" "+what), " ")
+	name = goName(name)
 	res := &Result{Name: name, Runs: 1, Line: n}
 	switch {
 	case !failed && how == "Passed":
@@ -331,7 +334,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	case how == "Not Run (Disabled)":
 		res.Status, res.Runs = Disabled, 0
 	case failed:
-		res.Status, res.Message = Failed, how
+		res.Status, res.Message = Failed, clip(how)
 	default:
 		return false
 	}
@@ -349,7 +352,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	if o == nil {
 		o = &cppOutput{program: program, part: program, used: true}
 	}
-	o.reason = how
+	o.reason = clip(how)
 	if res.Status == Passed {
 		o.reason = ""
 		p.outer.passed++

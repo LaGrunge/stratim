@@ -474,7 +474,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	res := &Result{Name: rest, Status: status, Runs: 1, Line: n}
 	timed, held := false, false
 	if name, took, ok := strings.CutLast(rest, " ("); ok {
-		if ms, ok := strings.CutSuffix(took, " ms)"); ok {
+		if ms, ok := strings.CutSuffix(took, " ms)"); ok && isShortNumber(ms) {
 			res.Name, res.DurationMS, timed = name, count64(ms), true
 		}
 	}
@@ -494,16 +494,12 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 			return false
 		}
 		for _, param := range []string{", where TypeParam = ", ", where GetParam() = "} {
-			if name, _, ok := strings.Cut(res.Name, param); ok {
-				res.Name = strings.Clone(name)
-			}
+			res.Name, _, _ = strings.Cut(res.Name, param)
 		}
 		if !strings.Contains(res.Name, ".") || res.Name[0] == ' ' {
 			return !timed && o.used // the head of a list
 		}
-		if len(res.Name) > MaxName {
-			res.Name = goName(res.Name)
-		}
+		res.Name = goName(res.Name)
 		if !timed && (!isGTestName(res.Name) || p.inner.runs[gtestCase{o.part, res.Name}] != nil) {
 			return true // listed again
 		}
@@ -533,6 +529,13 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	o.used = true
 	p.keepGTest(o, res)
 	return true
+}
+
+// maxDurationDigits are the most digits of a duration: of 31 years, in ms.
+const maxDurationDigits = 12
+
+func isShortNumber(s string) bool {
+	return s != "" && len(s) <= maxDurationDigits && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
 // gtestFrame is a line of GoogleTest between tests.
@@ -629,6 +632,7 @@ func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
 			o.failing = cppNote{text: res.Name, line: res.Line}
 		}
 	}
+	res.Name = goName(res.Name)
 	o.listed = true
 	if res.Status == Skipped && o.skipped.line == 0 && res.Message != "" {
 		o.skipped = cppNote{text: res.Message, line: res.MessageLine}

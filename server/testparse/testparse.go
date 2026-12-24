@@ -170,15 +170,16 @@ func (rep *Report) count(of func(*Result) bool) Counts {
 }
 
 // clip is s as a report keeps it: valid UTF-8, spaces trimmed, at most
-// MaxName (or MaxMessage, the same) bytes cut between runes.
+// MaxName (or MaxMessage, the same) bytes cut between runes. It is a copy: a
+// part of a line would keep all of it.
 func clip(s string) string {
 	s = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(s, string(utf8.RuneError)), "\x00", ""))
 	if len(s) <= MaxMessage {
-		return s
+		return strings.Clone(s)
 	}
 	cut := MaxMessage
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
-	return s[:cut]
+	return strings.Clone(s[:cut])
 }
