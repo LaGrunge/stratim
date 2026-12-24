@@ -68,7 +68,7 @@ type RunWorkflow struct {
 	Name string `json:"name"`
 	// State is runs, not_picked (it could, but another one is picked), left_out
 	// or unread (its file has an error).
-	State string `json:"state" enums:"runs,not_picked,left_out,unread"`
+	State string `enums:"runs,not_picked,left_out,unread" json:"state"`
 	// Count is how many of a matrix run; 1 without one.
 	Count int `json:"count,omitempty"`
 	// After are the workflows it waits for, or would.

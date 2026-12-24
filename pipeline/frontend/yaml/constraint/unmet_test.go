@@ -55,6 +55,6 @@ func TestUnmet(t *testing.T) {
 	}
 
 	broken := When{Constraints: []Constraint{{Evaluate: "TIER =="}}}
-	_, err := broken.Unmet(m, true, map[string]string{})
+	_, err := broken.Unmet(m, true, make(map[string]string))
 	assert.Error(t, err)
 }

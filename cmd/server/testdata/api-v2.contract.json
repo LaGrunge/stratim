@@ -4761,6 +4761,12 @@
         "url": {
           "type": "string"
         },
+        "variable_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "variables": {
           "type": "object",
           "additionalProperties": {

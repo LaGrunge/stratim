@@ -166,7 +166,7 @@ func previewErrors(outlines []*builder.Outline, selected string, outlineErr, bui
 // leftOut tells whether the named workflow, or one it cannot run without, does
 // not run on what starts the pipeline.
 func leftOut(outlines []*builder.Outline, name string) bool {
-	seen := map[string]bool{}
+	seen := make(map[string]bool)
 	var out func(name string) bool
 	out = func(name string) bool {
 		if seen[name] {

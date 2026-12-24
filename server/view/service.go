@@ -355,6 +355,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		// a name is by default the name of the agent's machine: not for all
 		// who may read the repo
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
+		in.variables = true
 	}
 	sum := newSummary(repo, p, in, eventID)
 	sum.Inputs = summaryInputs(a.Store(), p)

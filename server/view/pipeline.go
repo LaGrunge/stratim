@@ -307,7 +307,11 @@ type PipelineSummary struct {
 	// PickedWorkflow is the only workflow asked for, with those it depends on;
 	// "" when all were.
 	PickedWorkflow string `json:"picked_workflow,omitempty"`
-	// Variables are the values of parameters and the others it was started with.
+	// VariableNames are the names of the variables it was started with, those
+	// of parameters among them, sorted.
+	VariableNames []string `json:"variable_names,omitempty"`
+	// Variables are their values, for those who may push: only they can run it
+	// again.
 	Variables map[string]string `json:"variables,omitempty"`
 	Workflows []WorkflowView    `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over from
@@ -404,6 +408,8 @@ type pipelineInputs struct {
 	// agents are the names of the agents of its workflows, by id: none for a
 	// user not to be told them.
 	agents map[int64]string
+	// variables: the user is to be told the values of its variables.
+	variables bool
 	// waiting tells why no agent takes a workflow, by id: see waitingOf.
 	waiting map[int64]*Waiting
 	// restarts is how its workflows that did not pass stand, by its id: see
@@ -494,8 +500,14 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
 		PipelineView: newPipelineView(repo, p, in),
-		EventID:      eventID, PickedWorkflow: p.SelectedWorkflow, Variables: p.AdditionalVariables,
+		EventID:      eventID, PickedWorkflow: p.SelectedWorkflow,
 		Workflows: make([]WorkflowView, 0, len(p.Workflows)),
+	}
+	if len(p.AdditionalVariables) > 0 {
+		sum.VariableNames = slices.Sorted(maps.Keys(p.AdditionalVariables))
+		if in.variables {
+			sum.Variables = p.AdditionalVariables
+		}
 	}
 	sum.Errors, sum.ErrorsTotal = pipelineErrors(p.Errors)
 	restarted := in.restarts[p.ID]

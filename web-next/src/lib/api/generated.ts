@@ -737,6 +737,7 @@ export interface PipelineSummary {
   title?: string;
   trigger?: string;
   url?: string;
+  variable_names?: string[];
   variables?: Record<string, string>;
   waited_for_by?: WaiterView[];
   warnings?: number;

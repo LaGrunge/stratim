@@ -910,7 +910,7 @@ What the stream does not tell:
 { "branch": "main", "workflow": "packages", "variables": { "TIER": "full" }, "message": "for the report" }
 ```
 
-All fields may be left out: the branch is then the default one, and all workflows that run on the event do. `workflow` runs that one and those it depends on. `variables` are the values of [parameters](./50-environment.md#parameters) and any others the steps get; whoever may read the pipeline reads them. An `Idempotency-Key` works as for a [restart](#restarting-safely). When no workflow would run, none is made: 409 `conflict`.
+All fields may be left out: the branch is then the default one, and all workflows that run on the event do. `workflow` runs that one and those it depends on. `variables` are the values of [parameters](./50-environment.md#parameters) and any others the steps get; the summary of the pipeline tells their names as `variable_names`, and their values as `variables` to those who may push (a bot token needs the `restart` scope as well); a step can print them for all. An `Idempotency-Key` works as for a [restart](#restarting-safely). When no workflow would run, none is made: 409 `conflict`.
 
 `POST /api/v2/repos/{repo_id}/pipelines/preview` with the same body tells what that would start now, and starts nothing: `starts`, whether something would run; `workflows`, all of the configuration, each with its `state` (`runs`, `left_out` with `why`, `not_picked` or `unread`); `params`, with their defaults and options; `cancels`, the numbers of the pipelines it would [cancel](./75-project-settings.md#cancel-previous-pipelines); and `errors`, which keep it from starting unless `is_warning` is set. The files of a commit are read from the forge once in two minutes.
 

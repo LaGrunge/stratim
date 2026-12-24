@@ -24,6 +24,7 @@ import (
 	"maps"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -284,6 +285,7 @@ func TestStartRunV2(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &p))
 	assert.Equal(t, "next", p.Branch)
 	assert.Equal(t, "build", p.PickedWorkflow)
+	assert.Equal(t, []string{"SAN"}, p.VariableNames)
 	assert.Equal(t, map[string]string{"SAN": "asan"}, p.Variables)
 	assert.Len(t, p.Workflows, 2)
 	stored, err := env.store.GetPipeline(p.ID)
@@ -374,4 +376,50 @@ func TestRunV2Refused(t *testing.T) {
 			assert.Contains(t, string(body), "push access")
 		}
 	})
+}
+
+// The values of the variables of a pipeline are told to those who may push, and
+// nowhere to those who only read it: these are told the names.
+func TestPipelineV2Variables(t *testing.T) {
+	env := newRunEnv(t)
+	const value = "a-value-of-a-run"
+	of := make(map[int64]string, 2)
+	for _, repo := range []*model.Repo{env.mine, env.open} {
+		p := &model.Pipeline{
+			RepoID: repo.ID, Number: 1, Event: model.EventManual, Branch: "main", Status: model.StatusSuccess,
+			AdditionalVariables: map[string]string{"TO": value, "A": value},
+		}
+		require.NoError(t, env.store.CreatePipeline(p))
+		of[repo.ID] = fmt.Sprintf("/api/v2/pipelines/%d", p.ID)
+	}
+	reads := env.createBot(t, BotTokenRequest{Name: "reads", Scopes: []model.BotScope{model.BotScopeRead}})
+	restarts := env.createBot(t, BotTokenRequest{Name: "restarts", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
+	told := func(repo *model.Repo, header http.Header) bool {
+		t.Helper()
+		status, body := env.call(t, http.MethodGet, of[repo.ID], header, nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		assert.Equal(t, []string{"A", "TO"}, p.VariableNames)
+		if p.Variables == nil {
+			assert.NotContains(t, string(body), value)
+			return false
+		}
+		assert.Equal(t, map[string]string{"TO": value, "A": value}, p.Variables)
+		return true
+	}
+
+	assert.True(t, told(env.mine, userAuth(t, env.user)), "who may push")
+	assert.False(t, told(env.mine, botAuth(reads.Token)), "a bot token that only reads, of one who may push")
+	assert.True(t, told(env.mine, botAuth(restarts.Token)), "a bot token that may restart")
+	assert.False(t, told(env.open, userAuth(t, env.user)), "a guest of a public repo")
+	assert.False(t, told(env.open, botAuth(restarts.Token)), "a bot token that may restart, of a guest")
+	status, list := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines?repo=%d", env.mine.ID), userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, string(list), `"trigger":"manual"`)
+	assert.NotContains(t, string(list), value, "the list has none")
+
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: time.Now().Unix()}))
+	assert.False(t, told(env.mine, userAuth(t, env.user)), "a reader")
+	assert.False(t, told(env.mine, botAuth(restarts.Token)), "a bot token that may restart, of a reader")
 }

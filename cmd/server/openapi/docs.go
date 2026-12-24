@@ -11332,8 +11332,15 @@ const docTemplate = `{
                     "description": "URL is the page of the pipeline on this server; CommitURL the page of\nits commit on the forge, if the forge tells it; PullRequestURL the page of its\npull request on the forge.",
                     "type": "string"
                 },
+                "variable_names": {
+                    "description": "VariableNames are the names of the variables it was started with, those\nof parameters among them, sorted.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "variables": {
-                    "description": "Variables are the values of parameters and the others it was started with.",
+                    "description": "Variables are their values, for those who may push: only they can run it\nagain.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
