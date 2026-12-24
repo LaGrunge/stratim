@@ -6523,7 +6523,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/cancel": {
             "post": {
-                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops\nthose too. waited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
+                "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run the after of a step or their\nfinalizers, a cancel stops those too: until in the after of a step tells how long that may go on.\nwaited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
                 "produces": [
                     "application/json"
                 ],
@@ -9533,6 +9533,49 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "AfterView": {
+            "type": "object",
+            "properties": {
+                "commands_error": {
+                    "type": "string"
+                },
+                "commands_exit_code": {
+                    "type": "integer"
+                },
+                "commands_finished_at": {
+                    "type": "string"
+                },
+                "commands_status": {
+                    "description": "Commands is how the commands ended: success, failure, timeout or killed.",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "exit_code": {
+                    "description": "ExitCode is set once it ended by itself.",
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "log_from": {
+                    "description": "LogFrom is the number of its first line in the log of the step, once it began.",
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is pending while the commands run, running, or how it ended: success,\nfailure, timeout or killed. An after that did not succeed fails a step whose commands\npassed; one that was stopped has it killed.",
+                    "type": "string"
+                },
+                "until": {
+                    "description": "Until is when it ends at the latest, while it runs, or waits for commands that a\ncancel stopped.",
+                    "type": "string"
+                }
+            }
+        },
         "Agent": {
             "type": "object",
             "properties": {
@@ -16608,6 +16651,14 @@ const docTemplate = `{
         "StepView": {
             "type": "object",
             "properties": {
+                "after": {
+                    "description": "After tells of the after of the step, which runs once its commands ended, whatever\ntheir end: the step runs until both did. Only in the steps of a PipelineSummary,\nabsent of a step without.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AfterView"
+                        }
+                    ]
+                },
                 "cause": {
                     "description": "Cause is the first cause found in the log of a step that failed, once\nthe server found it in the background: none before, nor for a step\nit found none of, nor in the result of a wait, which is small.\n/api/v2/steps/{id}/explain tells all, with the lines of the log.",
                     "allOf": [

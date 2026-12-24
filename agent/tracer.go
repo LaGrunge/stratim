@@ -21,6 +21,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/tracing"
@@ -32,7 +33,7 @@ import (
 // workflow's timeout from a canceled one. Of an attempt that is over, attemptOver
 // is called.
 func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerolog.Logger, workflow *rpc.Workflow,
-	run attemptRun, attemptOver func(error),
+	run attemptRun, logs *stepLogs, attemptOver func(error),
 ) tracing.TraceFunc {
 	return func(state *state.State) error {
 		stepLogger := logger.With().
@@ -58,6 +59,15 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 		// timeout times it out, it is killed when anything else stops it
 		stepState.TimedOut = stepTimedOut(state.CurrStepState.Error) ||
 			(stepState.Canceled && !stepState.Skipped && !state.CurrStepFinalizer && workflowTimedOut(workflowCtx))
+		if after := state.CurrStepAfter; after != nil {
+			stepState.After = &rpc.AfterState{
+				CommandsStatus: after.CommandsStatus, CommandsExitCode: after.CommandsExitCode, CommandsError: after.CommandsError, CommandsFinished: after.CommandsFinished,
+				Status: after.Status, Started: after.Started, Finished: after.Finished, ExitCode: after.ExitCode, Error: after.Error,
+				LogFrom: logs.afterFrom(state.CurrStep),
+			}
+			// one that was stopped while its after ran did not time out
+			stepState.TimedOut = after.CommandsStatus == pipeline.StatusTimeout && (stepState.Exited || stepState.Canceled)
+		}
 		if state.CurrStepState.Error != nil {
 			stepState.Error = state.CurrStepState.Error.Error()
 		}

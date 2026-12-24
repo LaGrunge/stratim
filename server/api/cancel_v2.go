@@ -44,8 +44,9 @@ type CancelRequest struct {
 //	@Description	Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a
 //	@Description	bot token needs the restart scope and the repo among those it may use. The body is optional. A
 //	@Description	pipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the
-//	@Description	first one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops
-//	@Description	those too. waited_for_by of the answer names the restarts that took over its workflows that had not
+//	@Description	first one took. Of a canceled pipeline whose workflows still run the after of a step or their
+//	@Description	finalizers, a cancel stops those too: until in the after of a step tells how long that may go on.
+//	@Description	waited_for_by of the answer names the restarts that took over its workflows that had not
 //	@Description	ended: they do not pass now.
 //	@Router			/v2/pipelines/{pipeline_id}/cancel [post]
 //	@Produce		json

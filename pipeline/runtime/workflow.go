@@ -67,8 +67,9 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	stages, finalizers := splitFinalizers(r.spec.Stages)
 	r.finalizers = finalizerSteps(finalizers)
 	var endDetached context.CancelCauseFunc
-	if len(finalizers) > 0 {
-		// detached steps, services above all, stay up for the finalizers
+	if len(finalizers) > 0 || r.spec.AfterTimeout > 0 {
+		// detached steps, services above all, stay up for the finalizers, and for the
+		// after of steps
 		detachedCtx, end := context.WithCancelCause(context.WithoutCancel(r.ctx))
 		defer end(nil)
 		endDetached = end

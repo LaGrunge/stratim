@@ -190,6 +190,7 @@ func (r *Runtime) telling(ctx context.Context, step *backend_types.Step) context
 	if r.inputs == nil {
 		return ctx
 	}
+	step = r.stepOf(step)
 	return delivery.WithTell(ctx, func(text string) { r.inputs.Tell(step, text) })
 }
 
@@ -241,7 +242,7 @@ func (r *Runtime) startStep(step *backend_types.Step) (stepCtx context.Context, 
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		logger := r.makeLogger()
-		if err := r.logger(step, rc); err != nil {
+		if err := r.logger(r.stepOf(step), rc); err != nil {
 			logger.Error().Err(err).Str("step", step.Name).Msg("step log streaming failed")
 		}
 		_ = rc.Close()
@@ -327,7 +328,7 @@ const imageDigestGrace = 200 * time.Millisecond
 // readImageDigest reads the digest of the image of a step that started, for
 // traceStep to tell. The function it returns waits for the end of the read.
 func (r *Runtime) readImageDigest(runnerCtx, stepCtx context.Context, step *backend_types.Step) func() {
-	if r.images == nil {
+	if r.images == nil || r.afterOf(step) != nil { // which has the image of its step
 		return func() {}
 	}
 	ctx, cancel := context.WithCancelCause(runnerCtx)
@@ -347,7 +348,7 @@ func (r *Runtime) readImageDigest(runnerCtx, stepCtx context.Context, step *back
 
 // completeStep drains the log stream, waits for the process to exit, destroys
 // the container, and maps exit conditions (OOM kill, non-zero exit code, context
-// cancellation) to typed errors. A step with outputs is only stopped: see
+// cancellation) to typed errors. A step with outputs or an After is only stopped: see
 // keepOutputs.
 //
 // The runnerCtx is intentionally used for DestroyStep so that container cleanup can
@@ -388,7 +389,7 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 	// Use runnerCtx here: the workflow context may already be canceled but we
 	// still need to reach the backend to stop/remove the container.
 	end := r.engine.DestroyStep
-	if r.files != nil && r.keepsOutputs(step) {
+	if r.files != nil && (r.keepsOutputs(step) || step.After != nil) {
 		end = r.files.StopStep
 	}
 	if err := end(r.telling(runnerCtx, step), step, r.taskUUID); err != nil {
@@ -548,10 +549,19 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 	if r.cancelFallout(step, err) {
 		err = r.cancelErr(err, step)
 	}
+	if processState != nil && step.After != nil {
+		processState, err = r.runAfter(runnerCtx, step, processState, err)
+	}
 
 	err = r.traceStep(processState, err, step)
-	if processState != nil && r.keepsOutputs(step) {
+	switch {
+	case processState != nil && r.keepsOutputs(step):
 		r.keepOutputs(runnerCtx, step, err == nil && processState.Error == nil)
+	case r.files != nil && step.After != nil:
+		// only stopped, for its After to have its folder
+		if err := r.engine.DestroyStep(r.telling(runnerCtx, step), step, r.taskUUID); err != nil {
+			logger.Error().Err(err).Str("step", step.Name).Msg("could not destroy a step with an after")
+		}
 	}
 	if err != nil && metadata.Failure(step.Failure) == metadata.FailureIgnore {
 		// never that the code is another than that of the steps that do not run
@@ -630,6 +640,10 @@ func (r *Runtime) traceStep(processState *backend_types.State, err error, step *
 	}
 	if digest, ok := r.imageDigests.Load(step.UUID); ok {
 		s.CurrStepState.ImageDigest, _ = digest.(string)
+	}
+
+	if after, ok := r.afterEnds.Load(step); ok {
+		s.CurrStepAfter, _ = after.(*state.After)
 	}
 
 	if traceErr := r.tracer.Trace(s); traceErr != nil {

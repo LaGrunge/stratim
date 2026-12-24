@@ -338,8 +338,16 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		stage.Finalizer = true
 	}
 	stepStages = append(stepStages, finalizerStages...)
+	for _, stage := range stepStages {
+		for _, step := range stage.Steps {
+			if step.After != nil { // those of a stage run beside one another
+				config.AfterTimeout = max(config.AfterTimeout, step.After.Timeout)
+			}
+		}
+	}
+	config.FinalizeTimeout = config.AfterTimeout
 	if len(finalizers) > 0 {
-		config.FinalizeTimeout = finalizeTimeout(finalizers)
+		config.FinalizeTimeout += min(finalizeTimeout(finalizers), MaxFinalizeTimeout-config.AfterTimeout)
 	}
 
 	if c.runs != nil {
@@ -354,9 +362,13 @@ const (
 	// DefaultFinalizeTimeout is how long a workflow's finalizers may run in
 	// all, unless their own timeouts add up to more.
 	DefaultFinalizeTimeout = 10 * time.Minute
-	// MaxFinalizeTimeout caps that: finalizers may run after the workflow's
+	// MaxFinalizeTimeout caps that, with the `after` of steps: finalizers may run after the workflow's
 	// timeout, so they have to end by themselves.
 	MaxFinalizeTimeout = time.Hour
+	// DefaultAfterTimeout is how long the `after` of a step may run if it does not tell.
+	DefaultAfterTimeout = 10 * time.Minute
+	// MaxAfterTimeout caps what it may tell: the finalizers have the rest.
+	MaxAfterTimeout = MaxFinalizeTimeout - DefaultFinalizeTimeout
 )
 
 // finalizeTimeout is how long the finalizers may run in all: the sum of

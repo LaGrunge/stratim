@@ -508,6 +508,20 @@ func (c *client) Update(ctx context.Context, workflowID string, attempt int, sta
 			ImageDigest: state.ImageDigest,
 		},
 	}
+	if after := state.After; after != nil {
+		req.State.After = &proto.AfterState{
+			CommandsStatus:   after.CommandsStatus,
+			CommandsExitCode: int32(after.CommandsExitCode),
+			CommandsError:    after.CommandsError,
+			CommandsFinished: after.CommandsFinished,
+			Status:           after.Status,
+			Started:          after.Started,
+			Finished:         after.Finished,
+			ExitCode:         int32(after.ExitCode),
+			Error:            after.Error,
+			LogFrom:          int32(after.LogFrom),
+		}
+	}
 
 	_, err := retryRPC(ctx, c, "update", func() (*proto.Empty, error) {
 		if !c.IsConnected() {

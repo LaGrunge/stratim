@@ -22,10 +22,14 @@ type Config struct {
 	Network string    `json:"network"`  // network definition
 	Volume  string    `json:"volume"`   // volume definition
 	Secrets []*Secret `json:"secrets"`  // secret definitions
-	// FinalizeTimeout is how long the finalizer stages may run in all, set
-	// by the compiler when there are any; zero bounds them only by their
-	// steps' own timeouts.
+	// FinalizeTimeout is how long what is left to do once the workflow was stopped may take: the
+	// After of its steps (see AfterTimeout) and the finalizer stages, which have the rest
+	// whether it was stopped or not. The compiler sets it when there are any; zero bounds
+	// them only by their steps' own timeouts.
 	FinalizeTimeout time.Duration `json:"finalize_timeout,omitempty"`
+	// AfterTimeout is the part of it the steps with an After may take once the workflow
+	// was stopped, together, before the finalizers: zero if there are none.
+	AfterTimeout time.Duration `json:"after_timeout,omitempty"`
 }
 
 // CliCommand is the context key to pass cli context to backends if needed.

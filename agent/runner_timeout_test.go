@@ -295,3 +295,36 @@ func TestRunReportsImageDigest(t *testing.T) {
 		})
 	}
 }
+
+// How the commands of a step ended and how its after did goes to the server, with where
+// the log of the after begins; a step stopped in its after did not time out.
+func TestRunReportsAfter(t *testing.T) {
+	for name, c := range map[string]struct {
+		env      map[string]string
+		commands string
+		after    string
+		exit     int
+		says     string
+	}{
+		"passed":            {commands: "success", after: "success"},
+		"failed":            {env: map[string]string{dummy.EnvKeyStepExitCode: "3"}, commands: "failure", after: "success", exit: 3},
+		"the after did not": {env: map[string]string{"AFTER_" + dummy.EnvKeyStepExitCode: "7"}, commands: "success", after: "failure", says: "after: exit code 7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workflow := sleepingWorkflow(0, 0)
+			step := workflow.Config.Stages[0].Steps[0]
+			delete(step.Environment, dummy.EnvKeyStepSleep)
+			step.After = &backend_types.After{Commands: []string{"collect"}, Timeout: time.Minute}
+			maps.Copy(step.Environment, c.env)
+			got := runOnDummy(t, workflow, 200*time.Millisecond, false).steps["step-uuid"]
+			require.NotNil(t, got.After)
+			assert.True(t, got.Exited)
+			assert.Equal(t, c.exit, got.ExitCode)
+			assert.Contains(t, got.Error, c.says)
+			assert.Equal(t, c.commands, got.After.CommandsStatus)
+			assert.Equal(t, c.after, got.After.Status)
+			assert.False(t, got.TimedOut)
+			assert.Positive(t, got.After.LogFrom, "after the lines of the commands")
+		})
+	}
+}

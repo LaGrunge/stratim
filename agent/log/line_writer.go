@@ -17,7 +17,6 @@ package log
 
 import (
 	"bytes"
-	"io"
 	"sync"
 	"time"
 
@@ -42,7 +41,7 @@ type LineWriter struct {
 //
 // Secret masking is not handled here; wrap the writer with
 // shared.NewSecretsReplaceWriter.
-func NewLineWriter(peer rpc.Peer, stepUUID string, attempt int) io.Writer {
+func NewLineWriter(peer rpc.Peer, stepUUID string, attempt int) *LineWriter {
 	lw := &LineWriter{
 		peer:      peer,
 		stepUUID:  stepUUID,
@@ -52,9 +51,18 @@ func NewLineWriter(peer rpc.Peer, stepUUID string, attempt int) io.Writer {
 	return lw
 }
 
+// Lines tells how many lines were written.
+func (w *LineWriter) Lines() int {
+	w.Lock()
+	defer w.Unlock()
+	return w.num
+}
+
 func (w *LineWriter) Write(p []byte) (n int, err error) {
 	log.Trace().Str("step-uuid", w.stepUUID).Msgf("grpc write line: %s", p)
 
+	w.Lock()
+	defer w.Unlock()
 	line := &rpc.LogEntry{
 		// remove trailing newline; clone as p must not be retained
 		Data:     bytes.Clone(bytes.TrimSuffix(p, []byte("\n"))),

@@ -267,7 +267,7 @@ func (r *Runner) Run(runnerCtx context.Context) (ran bool, _ error) {
 		pipeline_runtime.WithKillSignal(killSignal),
 		pipeline_runtime.WithTaskUUID(attempt.id),
 		pipeline_runtime.WithLogger(r.createLogger(logger, logs)),
-		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow, attempt, attemptOver)),
+		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow, attempt, logs, attemptOver)),
 		pipeline_runtime.WithDescription(map[string]string{
 			"workflow_id":     workflow.ID,
 			"repo":            repoName,

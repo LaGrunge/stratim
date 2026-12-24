@@ -374,8 +374,8 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state
 		metric.FailurePipelineStepInfoCount.WithLabelValues(workflow.Name, repo.FullName, step.Name, string(step.Type)).Inc()
 	}
 
-	if metric.StepDurationRecord != nil && ended && step.Started > 0 && step.Finished >= step.Started {
-		duration := step.Finished - step.Started
+	if metric.StepDurationRecord != nil && ended && step.Started > 0 && step.CommandsEnd() >= step.Started {
+		duration := step.CommandsEnd() - step.Started
 		metric.StepDurationRecord.WithLabelValues(
 			workflow.Name,
 			repo.FullName,
@@ -385,7 +385,7 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state
 	}
 
 	if updateErr != nil {
-		if (state.Skipped || stepEnds(state)) && transient.Is(updateErr) {
+		if (state.Skipped || state.After != nil || stepEnds(state)) && transient.Is(updateErr) {
 			// the agent reports the end again
 			return fmt.Errorf("store the end of step %d: %w", step.ID, updateErr)
 		}

@@ -15,6 +15,10 @@
 package types
 
 import (
+	"fmt"
+
+	"go.yaml.in/yaml/v4"
+
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types/base"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/utils"
@@ -44,6 +48,8 @@ type Container struct {
 	// OnFinish makes a step a finalizer, run after all other steps whatever
 	// their outcome.
 	OnFinish bool `yaml:"on_finish,omitempty"`
+	// After are commands to run once those of the step ended, however they did.
+	After *After `yaml:"after,omitempty"`
 	// OnRestart tells that a restart of the failed workflow runs the step again
 	// though it passed.
 	OnRestart OnRestart `yaml:"on_restart,omitempty"`
@@ -71,6 +77,25 @@ type Container struct {
 	ExtraHosts  []string `yaml:"extra_hosts,omitempty"`
 	NetworkMode string   `yaml:"network_mode,omitempty"`
 	Tmpfs       []string `yaml:"tmpfs,omitempty"`
+}
+
+// After are commands that run once those of the step ended, however they did.
+type After struct {
+	Commands base.StringOrSlice `yaml:"commands"`
+	// Timeout ends them when they run longer.
+	Timeout base.Timeout `yaml:"timeout,omitempty"`
+}
+
+// UnmarshalYAML implements the Unmarshaler interface.
+func (a *After) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.AliasNode {
+		value = value.Alias
+	}
+	if value.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: `after` has `commands` and a `timeout`; to run a step after another use `depends_on`", value.Line)
+	}
+	type plain After
+	return value.Decode((*plain)(a))
 }
 
 func (c *Container) IsPlugin() bool {

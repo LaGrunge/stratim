@@ -3624,6 +3624,44 @@
     }
   },
   "definitions": {
+    "AfterView": {
+      "type": "object",
+      "properties": {
+        "commands_error": {
+          "type": "string"
+        },
+        "commands_exit_code": {
+          "type": "integer"
+        },
+        "commands_finished_at": {
+          "type": "string"
+        },
+        "commands_status": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "log_from": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      }
+    },
     "AgentView": {
       "type": "object",
       "properties": {
@@ -8638,6 +8676,13 @@
     "StepView": {
       "type": "object",
       "properties": {
+        "after": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AfterView"
+            }
+          ]
+        },
         "cause": {
           "allOf": [
             {

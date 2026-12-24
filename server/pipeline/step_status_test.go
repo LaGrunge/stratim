@@ -542,3 +542,29 @@ func TestCalcStepStatusImageDigest(t *testing.T) {
 		assert.Equal(t, c.want, got.ImageDigest, name)
 	}
 }
+
+// The pipeline is canceled as the commands of a step failed, its after going on, and not
+// as they were stopped; the step ends as both of them did.
+func TestStepStatusAfter(t *testing.T) {
+	t.Parallel()
+	step := model.Step{State: model.StatusRunning, Failure: model.FailureCancel}
+	for status, cancels := range map[string]bool{"success": false, "failure": true, "timeout": true, "killed": false} {
+		got, cancel, err := CalcStepStatus(step, rpc.StepState{Started: 1, After: &rpc.AfterState{
+			CommandsStatus: status, CommandsExitCode: 3, CommandsFinished: 9, CommandsError: "e", Status: "running", Started: 10, LogFrom: 7,
+		}})
+		require.NoError(t, err)
+		assert.Equal(t, cancels, cancel, status)
+		assert.Equal(t, model.StatusRunning, got.State)
+		assert.Equal(t, &model.StepAfter{
+			CommandsState: model.StatusValue(status), CommandsExitCode: 3, CommandsFinished: 9, CommandsError: "e", State: model.StatusRunning, Started: 10, LogFrom: 7,
+		}, got.After)
+	}
+	got, cancel, err := CalcStepStatus(step, rpc.StepState{Exited: true, Finished: 20, Error: "after: exit code 7", After: &rpc.AfterState{
+		CommandsStatus: "success", CommandsFinished: 9, Status: "failure", Finished: 20, ExitCode: 7, Error: "after: exit code 7",
+	}})
+	require.NoError(t, err)
+	assert.True(t, cancel, "at its end, as nothing else failed")
+	assert.Equal(t, model.StatusFailure, got.State)
+	assert.Equal(t, 0, got.ExitCode)
+	assert.Equal(t, int64(9), got.CommandsEnd())
+}

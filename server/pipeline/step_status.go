@@ -32,6 +32,12 @@ import (
 func CalcStepStatus(step model.Step, state rpc.StepState) (_ *model.Step, cancelPipelineFromStep bool, _ error) {
 	log.Debug().Str("StepUUID", step.UUID).Msgf("Update step %#v state %#v", step, state)
 
+	if after := state.After; after != nil {
+		step.After = newStepAfter(after)
+		// at once, though the step goes on: what is canceled does not wait for its after
+		cancelPipelineFromStep = cancelsBeforeAfter(&step)
+	}
+
 	switch step.State {
 	case model.StatusPending:
 		// Handle skip before anything else — skipped steps never started,
@@ -135,6 +141,12 @@ func finishedStepStatus(state rpc.StepState) model.StatusValue {
 func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, step *model.Step, state rpc.StepState) error {
 	log.Debug().Str("StepUUID", step.UUID).Msgf("Update step %#v state %#v", *step, state)
 
+	if afterToldAgain(step, state) { // nothing to write, which some databases take for no row
+		if cancelsBeforeAfter(step) {
+			return cancelPipelineFromStep(ctx, store, end, step)
+		}
+		return nil
+	}
 	if toldAgain(step, state) {
 		// its end was written, the cancel may not have been
 		return cancelPipelineFromStep(ctx, store, end, step)
@@ -169,6 +181,25 @@ func UpdateStepStatus(ctx context.Context, store store.Store, end WorkflowEnd, s
 func toldAgain(step *model.Step, state rpc.StepState) bool {
 	return step.Failure == model.FailureCancel && state.Exited && !state.Canceled && step.State.IsFailure() &&
 		step.State == finishedStepStatus(state) && step.Finished == state.Finished && step.ExitCode == state.ExitCode
+}
+
+// afterToldAgain is toldAgain of the report that the after of a step that runs began.
+func afterToldAgain(step *model.Step, state rpc.StepState) bool {
+	return step.State == model.StatusRunning && step.After != nil && state.After != nil && *step.After == *newStepAfter(state.After) &&
+		!state.Exited && !state.Canceled && state.Error == ""
+}
+
+func newStepAfter(after *rpc.AfterState) *model.StepAfter {
+	return &model.StepAfter{
+		CommandsState: model.StatusValue(after.CommandsStatus), CommandsExitCode: after.CommandsExitCode, CommandsError: after.CommandsError, CommandsFinished: after.CommandsFinished,
+		State: model.StatusValue(after.Status), Started: after.Started, Finished: after.Finished, ExitCode: after.ExitCode, Error: after.Error, LogFrom: after.LogFrom,
+	}
+}
+
+// cancelsBeforeAfter tells that the commands of the step ended so that it cancels its pipeline.
+func cancelsBeforeAfter(step *model.Step) bool {
+	return step.Failure == model.FailureCancel &&
+		(step.After.CommandsState == model.StatusFailure || step.After.CommandsState == model.StatusTimeout)
 }
 
 // ErrStepEnded is UpdateStepStatus finding the step changed since it was

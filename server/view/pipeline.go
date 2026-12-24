@@ -210,7 +210,34 @@ type StepView struct {
 	// Only in the steps of a PipelineSummary, once the step ended; none if the
 	// agent does not know it for sure, as of an image built on its machine.
 	ImageDigest string `json:"image_digest,omitempty"`
+	// After tells of the after of the step, which runs once its commands ended, whatever
+	// their end: the step runs until both did. Only in the steps of a PipelineSummary,
+	// absent of a step without.
+	After *AfterView `json:"after,omitempty"`
 } //	@name	StepView
+
+// AfterView is how the commands of a step ended, and how its after goes.
+type AfterView struct {
+	// Status is pending while the commands run, running, or how it ended: success,
+	// failure, timeout or killed. An after that did not succeed fails a step whose commands
+	// passed; one that was stopped has it killed.
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	// ExitCode is set once it ended by itself.
+	ExitCode *int   `json:"exit_code,omitempty"`
+	Error    string `json:"error,omitempty"`
+	// Until is when it ends at the latest, while it runs, or waits for commands that a
+	// cancel stopped.
+	Until string `json:"until,omitempty"`
+	// LogFrom is the number of its first line in the log of the step, once it began.
+	LogFrom *int `json:"log_from,omitempty"`
+	// Commands is how the commands ended: success, failure, timeout or killed.
+	Commands           string `json:"commands_status,omitempty"`
+	CommandsExitCode   *int   `json:"commands_exit_code,omitempty"`
+	CommandsFinishedAt string `json:"commands_finished_at,omitempty"`
+	CommandsError      string `json:"commands_error,omitempty"`
+} //	@name	AfterView
 
 // CauseView is the short first cause of a failed step, as a step.explained
 // event tells it, without the lines of the log.
@@ -693,6 +720,55 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 	return v
 }
 
+// newAfterView tells of the after of a step, nil if it has none, or did not come to it.
+func newAfterView(p *model.Pipeline, w *model.Workflow, s *model.Step) *AfterView {
+	a := s.After
+	switch {
+	case a == nil && (s.AfterTimeout == 0 || !s.Running()):
+		return nil
+	case a == nil:
+		v := &AfterView{Status: string(model.StatusPending)}
+		if stopping(p, w) { // it is about to begin
+			v.Until = TimeAt(afterEnd(p, w, p.Finished+stopTime+s.AfterTimeout))
+		}
+		return v
+	}
+	v := &AfterView{
+		Status: string(a.State), StartedAt: TimeAt(a.Started), FinishedAt: TimeAt(a.Finished), Error: cut(a.Error),
+		Commands: string(a.CommandsState), CommandsExitCode: &a.CommandsExitCode, CommandsFinishedAt: TimeAt(a.CommandsFinished), CommandsError: cut(a.CommandsError),
+	}
+	if a.Started > 0 {
+		v.LogFrom = &a.LogFrom
+	}
+	switch {
+	case a.State != model.StatusRunning:
+		if a.State == model.StatusSuccess || a.State == model.StatusFailure {
+			v.ExitCode = &a.ExitCode
+		}
+	case s.Running():
+		v.Until = TimeAt(afterEnd(p, w, a.Started+s.AfterTimeout))
+	default: // its end was never told: the workflow was ended without its agent
+		v.Status, v.FinishedAt = string(model.StatusKilled), TimeAt(s.Finished)
+	}
+	return v
+}
+
+// stopTime is how many seconds a container that is told to stop takes at most until it is
+// gone, by the defaults of the backends.
+const stopTime = 30
+
+// afterEnd is when an after of the workflow that is stopped at own is gone at the latest:
+// once the workflow was stopped, by a cancel or its timeout, all have AfterS left.
+func afterEnd(p *model.Pipeline, w *model.Workflow, own int64) int64 {
+	if stopping(p, w) {
+		own = min(own, p.Finished+w.AfterS)
+	}
+	if w.TimeoutS > 0 && w.Started > 0 {
+		own = min(own, w.Started+w.TimeoutS+w.AfterS)
+	}
+	return own + stopTime
+}
+
 func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
 		PipelineView: newPipelineView(repo, p, in),
@@ -721,7 +797,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		}
 		for _, s := range w.Children {
 			sv := newStepView(w, s, in.causes)
-			sv.ImageDigest = s.ImageDigest
+			sv.ImageDigest, sv.After = s.ImageDigest, newAfterView(p, w, s)
 			wv.Steps = append(wv.Steps, sv)
 		}
 		sum.Workflows = append(sum.Workflows, wv)

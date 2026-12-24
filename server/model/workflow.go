@@ -59,6 +59,10 @@ type Workflow struct {
 	NamesAttempt bool `json:"-" xorm:"NOT NULL DEFAULT false 'names_attempt'"`
 	// Requires are the capabilities its agent has to have, see Task.Requires.
 	Requires []string `json:"-" xorm:"json 'requires'"`
+	// TimeoutS is how many seconds it may run, 0 for no end; AfterS is how many more all
+	// `after` of its steps have together once it was stopped, by that or by a cancel.
+	TimeoutS int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'timeout_s'"`
+	AfterS   int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'after_s'"`
 	// RequeueReason is why the attempt before ended, "" for a first one.
 	RequeueReason AttemptEnd `json:"requeue_reason,omitempty" xorm:"varchar(32) NOT NULL DEFAULT '' 'requeue_reason'"`
 

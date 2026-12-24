@@ -30,6 +30,27 @@ type State struct {
 	CurrStepState backend_types.State
 	// CurrStepFinalizer is set when the current step is a finalizer.
 	CurrStepFinalizer bool `json:"finalizer,omitempty"`
+	// CurrStepAfter is set once the commands of a step with an `after` ended.
+	CurrStepAfter *After `json:"after,omitempty"`
+}
+
+// AfterRunning is the Status of an After that did not end.
+const AfterRunning = "running"
+
+// After is how the commands of a step ended, and what is known of its `after`.
+type After struct {
+	// The status is success, failure, timeout or killed.
+	CommandsStatus   string
+	CommandsExitCode int
+	CommandsError    string
+	CommandsFinished int64
+	// Status is that of the `after`: AfterRunning, or as above once it ended. One that
+	// was stopped before it began is killed too.
+	Status   string
+	Started  int64
+	Finished int64
+	ExitCode int
+	Error    string
 }
 
 type Workflow struct {

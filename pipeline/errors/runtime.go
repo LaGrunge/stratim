@@ -80,6 +80,16 @@ func (e *TimeoutError) Error() string {
 	return fmt.Sprintf("uuid=%s: step timed out after %s", e.UUID, e.Timeout)
 }
 
+// An AfterError reports that the `after` of a step failed whose commands passed. It says
+// nothing of the commands, so it is none of the errors above.
+type AfterError struct {
+	UUID string
+	Text string
+}
+
+// Error returns the error message in string format.
+func (e *AfterError) Error() string { return e.Text }
+
 // IsStepFailure reports whether err was caused by a step itself terminating
 // unsuccessfully (non-zero exit code, oom kill, its timeout or a clone of other code), as opposed to
 // the runtime or backend failing to execute the workflow.
@@ -88,5 +98,6 @@ func IsStepFailure(err error) bool {
 	var oomErr *OomError
 	var timeoutErr *TimeoutError
 	var commitErr *CommitError
-	return errors.As(err, &commitErr) || errors.As(err, &exitErr) || errors.As(err, &oomErr) || errors.As(err, &timeoutErr)
+	var afterErr *AfterError
+	return errors.As(err, &afterErr) || errors.As(err, &commitErr) || errors.As(err, &exitErr) || errors.As(err, &oomErr) || errors.As(err, &timeoutErr)
 }

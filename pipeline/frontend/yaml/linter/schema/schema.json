@@ -526,6 +526,9 @@
         "commands": {
           "$ref": "#/definitions/step_commands"
         },
+        "after": {
+          "$ref": "#/definitions/step_after"
+        },
         "environment": {
           "$ref": "#/definitions/step_environment"
         },
@@ -657,6 +660,21 @@
         },
         "backend_options": {
           "$ref": "#/definitions/step_backend_options"
+        }
+      }
+    },
+    "step_after": {
+      "description": "Commands that run once those of the step ended, whether they passed, failed, timed out or were canceled, in a new container with the same image, workspace, environment and secrets. The step ends with them. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#after",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands"],
+      "properties": {
+        "commands": {
+          "$ref": "#/definitions/step_commands"
+        },
+        "timeout": {
+          "description": "End them when they run longer: a duration such as 90s or 1h30m, or minutes. 10m if left out, 50m at most.",
+          "$ref": "#/definitions/duration"
         }
       }
     },

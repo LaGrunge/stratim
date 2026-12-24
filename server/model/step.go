@@ -64,7 +64,37 @@ type Step struct {
 	// ImageDigest is the digest the image the step ran in has in its registry,
 	// told with the end of the step; "" if it is not known.
 	ImageDigest string `json:"-" xorm:"varchar(160) NOT NULL DEFAULT '' 'image_digest'"`
+	// AfterTimeout is how many seconds the `after` of the step may run, 0 if it has none.
+	AfterTimeout int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'after_timeout'"`
+	// After is how the commands of a step with an `after` ended, and how that goes: nil
+	// until they ended. The step runs until both did.
+	After *StepAfter `json:"-" xorm:"json 'step_after'"`
 } //	@name	Step
+
+// CommandsEnd is when the commands of the step ended, 0 if they did not: its end, if it has
+// no `after`.
+func (p *Step) CommandsEnd() int64 {
+	if p.After != nil {
+		return p.After.CommandsFinished
+	}
+	return p.Finished
+}
+
+// StepAfter is how the commands of a step ended, and what is known of its `after`.
+type StepAfter struct {
+	CommandsState    StatusValue `json:"commands_state"`
+	CommandsExitCode int         `json:"commands_exit_code"`
+	CommandsError    string      `json:"commands_error,omitempty"`
+	CommandsFinished int64       `json:"commands_finished"`
+	// State is running until the `after` ended.
+	State    StatusValue `json:"state"`
+	Started  int64       `json:"started,omitempty"`
+	Finished int64       `json:"finished,omitempty"`
+	ExitCode int         `json:"exit_code"`
+	Error    string      `json:"error,omitempty"`
+	// LogFrom is the number of its first line in the log of the step.
+	LogFrom int `json:"log_from"`
+}
 
 // StallNever is the StallAfter of a step never told stalled.
 const StallNever = -1

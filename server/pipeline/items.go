@@ -213,6 +213,9 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	if b.SecretAsks != nil && pipeline_errors.HasBlockingErrors(err) {
 		b.ReadSecretAsks()
 	}
+	for _, item := range items { // as they are stored
+		limitTimes(item, model.TimeoutMinutes.In(is))
+	}
 	if !pipeline_errors.HasBlockingErrors(err) && len(items) == 0 && currentPipeline.Event == model.EventCron {
 		could := b
 		could.ListOnly, could.ListSteps = true, true
@@ -347,6 +350,8 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 
 			BuiltCommit: builtCommitAtStart(item),
 			Requires:    requiredCapabilities(item),
+			TimeoutS:    int64(item.Timeout / time.Second),
+			AfterS:      int64(item.Config.AfterTimeout / time.Second),
 		}
 
 		if pipeline.Status == model.StatusBlocked {
@@ -357,6 +362,7 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 		for _, stage := range item.Config.Stages {
 			for _, step := range stage.Steps {
 				pidSequence++
+				after := step.After
 				step := &model.Step{
 					Name:       step.Name,
 					UUID:       step.UUID,
@@ -370,6 +376,9 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 					Finalizer:  stage.Finalizer,
 					N:          step.N,
 					StallAfter: stallAfter(step.Detached, step.StallAfter),
+				}
+				if after != nil {
+					step.AfterTimeout = int64(after.Timeout / time.Second)
 				}
 
 				if pipeline.Status == model.StatusBlocked {

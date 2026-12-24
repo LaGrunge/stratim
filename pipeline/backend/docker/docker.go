@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
@@ -474,7 +475,11 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 		for _, step := range stage.Steps {
 			errWG.Go(func() error {
 				defer e.folders.of.Delete(step.UUID)
-				return e.DestroyStep(ctx, step, taskUUID)
+				var err error
+				for _, s := range slices.Backward(step.WithAfter()) { // the step's removes the folder
+					err = errors.Join(err, e.DestroyStep(ctx, s, taskUUID))
+				}
+				return err
 			})
 		}
 	}

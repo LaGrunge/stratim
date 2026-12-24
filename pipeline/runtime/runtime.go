@@ -63,6 +63,10 @@ type Runtime struct {
 	// inputs brings the files of the inputs of steps. Nil if none are brought.
 	inputs InputBringer
 
+	// afters are the `after` at work, an afterRun by their step, and afterEnds what is to
+	// be told of them, a state.After by the step they are of.
+	afters, afterEnds sync.Map
+
 	uploadWait sync.WaitGroup
 	// detached are the detached steps, services too, that did not end yet, each
 	// with whether it still ran when the workflow came to its end and stopped it.
@@ -99,7 +103,8 @@ type Runtime struct {
 	// finalizeGrace replaces the const of the name when set; only tests do.
 	finalizeGrace time.Duration
 	// detachedCtx is the context detached steps run in when there are
-	// finalizers: it outlives the workflow's until they ended. Nil otherwise.
+	// finalizers, or steps with an after: it outlives the workflow's until they ended.
+	// Nil otherwise.
 	detachedCtx context.Context
 	// cancelSignal ends when the workflow is canceled, also once its context
 	// ended (see WithCancelSignal). Nil if not set.
@@ -147,6 +152,9 @@ func (r *Runtime) Err() error {
 // stepParent is the context that stops a step: the finalizers' for a
 // finalizer, the workflow's for any other step.
 func (r *Runtime) stepParent(step *backend_types.Step) context.Context {
+	if after := r.afterOf(step); after != nil {
+		return after.ctx
+	}
 	if r.isFinalizer(step) {
 		if ctx := r.finalCtx.Load(); ctx != nil {
 			return *ctx

@@ -831,6 +831,23 @@ func TestCancel(t *testing.T) {
 	assert.True(t, strings.HasPrefix(h.ok("ci_cancel", map[string]any{"pipeline": 48190}), "canceled pipeline 48190 #1203"))
 }
 
+// The answer to a cancel tells which steps go on with their after, and until when.
+func TestCancelAfter(t *testing.T) {
+	h := newHarness(t)
+	until := &view.AfterView{Status: "pending", Until: "2026-12-24T14:32:10Z"}
+	steps := []view.StepView{
+		{Name: "mtr", Status: "running", After: until}, {Name: "unit", Status: "running"}, {Name: "lint", Status: "success", After: &view.AfterView{Status: "success"}},
+	}
+	h.backend.workflows = map[int64][]view.WorkflowView{48213: {
+		{Name: "test", Variant: "OS=a", Status: "running", Stopping: true, Steps: steps}, {Name: "other", Status: "running", Steps: steps},
+	}}
+	h.backend.pipelines[0].Status = "running"
+	assert.Contains(t, h.ok("ci_cancel", map[string]any{"pipeline": 48213}), "\nmtr of test OS=a goes on with its after until 14:32:10 UTC at most: cancel again to stop it")
+	many := &view.PipelineSummary{Workflows: []view.WorkflowView{{Stopping: true, Steps: slices.Repeat(steps[:1], maxAgentWorkflows+2)}}}
+	assert.Len(t, afterLines(many), maxAgentWorkflows+1)
+	assert.Equal(t, "and 2 more steps", afterLines(many)[maxAgentWorkflows])
+}
+
 // Why a pipeline waits for an approval is told, by ci_status and ci_wait, as is
 // who declined it.
 func TestStatusOfApproval(t *testing.T) {

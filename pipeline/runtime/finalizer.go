@@ -68,7 +68,7 @@ func finalizerSteps(stages []*backend_types.Stage) map[*backend_types.Step]struc
 // runFinalizers runs the finalizer stages once the other steps ended, or
 // were stopped when stopped is set. The workflow's context may be done by
 // then, so they run in one of their own, all of them within the config's
-// FinalizeTimeout: each step's timeout is at most what is left of it, and
+// finalizersTime: each step's timeout is at most what is left of it, and
 // once it is spent the finalizers left do not start. A cancel that comes
 // while they run stops them, the workflow's timeout does not: they may have
 // started just before it. It reports whether a cancel stopped them.
@@ -174,14 +174,16 @@ func (k *keepingTime) total() time.Duration {
 	return min(total, maxKeepingTime)
 }
 
-// finalizeTimeUp reports whether the finalizers' context ended, step being
-// one, by their time and its grace being up.
+// finalizeTimeUp reports whether the context of a finalizer, or of the `after` of a step,
+// ended by their time and its grace being up.
 func (r *Runtime) finalizeTimeUp(step *backend_types.Step) bool {
-	if !r.isFinalizer(step) {
-		return false
-	}
-	ctx := r.finalCtx.Load()
-	return ctx != nil && errors.Is(context.Cause(*ctx), errFinalizeTimeUp)
+	return errors.Is(context.Cause(r.stepParent(step)), errFinalizeTimeUp)
+}
+
+// finalizersTime is how long the finalizers may run in all, zero for no end. The `after`
+// of steps have the rest of the FinalizeTimeout.
+func (r *Runtime) finalizersTime() time.Duration {
+	return max(r.spec.FinalizeTimeout-r.spec.AfterTimeout, 0)
 }
 
 // finalizerContext is the context finalizers run in. It keeps the values of
@@ -192,7 +194,7 @@ func (r *Runtime) finalizeTimeUp(step *backend_types.Step) bool {
 func (r *Runtime) finalizerContext(runnerCtx context.Context) (context.Context, func()) {
 	base := context.WithoutCancel(r.ctx)
 	stopDeadline := context.CancelFunc(func() {})
-	if budget := r.spec.FinalizeTimeout; budget > 0 {
+	if budget := r.finalizersTime(); budget > 0 {
 		end := time.Now().Add(budget)
 		grace := r.finalizeGrace
 		if grace == 0 {
@@ -259,7 +261,7 @@ func (r *Runtime) traceFinalizeTimeSpent(stages []*backend_types.Stage) {
 	for _, stage := range stages {
 		for _, step := range stage.Steps {
 			logger.Debug().Str("step", step.Name).Msg("not started: the finalizers' time is up")
-			timeoutErr := &pipeline_errors.TimeoutError{UUID: step.UUID, Timeout: r.spec.FinalizeTimeout}
+			timeoutErr := &pipeline_errors.TimeoutError{UUID: step.UUID, Timeout: r.finalizersTime()}
 			_ = r.traceStep(&backend_types.State{
 				Exited:   true,
 				ExitCode: pipeline_errors.TimeoutExitCode,

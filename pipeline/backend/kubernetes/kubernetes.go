@@ -585,9 +585,10 @@ func (e *kube) DestroyWorkflow(ctx context.Context, conf *types.Config, taskUUID
 
 	for _, stage := range conf.Stages {
 		for _, step := range stage.Steps {
-			err := stopPod(ctx, e, step, e.config.newDefaultDeleteOptions())
-			if err != nil {
-				return err
+			for _, s := range step.WithAfter() {
+				if err := stopPod(ctx, e, s, e.config.newDefaultDeleteOptions()); err != nil {
+					return err
+				}
 			}
 		}
 	}
