@@ -14,8 +14,7 @@
  * limitations under the License.
  */
 
-/* The form that starts a pipeline in a narrow window: one column, on a phone
-   with what will start right after what is asked for, over the parameters. */
+/* The form that starts a pipeline in a narrow window: what will start is over the parameters. */
 @layer phone {
   .rnp .in {
     height: 44px;

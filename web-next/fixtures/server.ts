@@ -819,7 +819,7 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
   const key = req.headers['idempotency-key'] as string | undefined;
   const again = key ? pipelines.get(restarts.get(key) ?? 0) : undefined;
   if (again) return send(req, res, 201, { ...summary(again), event_id: nextId - 1 }, { 'Idempotent-Replayed': 'true' });
-  if (mode === 'nostart' || !p.starts) return error(409, 'conflict', `no workflow of ${p.branch} would run`);
+  if (mode === 'refused' || !p.starts) return error(409, 'conflict', `no workflow of ${p.branch} would run`);
   const made = create(new URL('http://fixture/?repo=' + repo));
   made.trigger = 'manual';
   made.branch = p.branch;

@@ -18,7 +18,7 @@ import { REPO_ID } from './data.ts';
 import type { PipelineSummary, RunParam, RunPreview, RunRequest, RunWorkflow } from '../src/lib/api/types.ts';
 
 /** How the forge and the server stand: POST /__fixture/run?mode=. */
-export type RunMode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'nostart';
+export type RunMode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'refused';
 let mode: RunMode = 'whole';
 export const setRun = (m: RunMode) => void (mode = m);
 export const runMode = () => mode;

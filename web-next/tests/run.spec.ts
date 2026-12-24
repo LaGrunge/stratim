@@ -14,6 +14,7 @@
 
 // A pipeline started by hand: what will start is told before, the start leads
 // to the new pipeline, and a run is repeated with one change in three presses.
+// cspell:ignore tsan ubsan
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
@@ -22,7 +23,7 @@ const RUN = REPO + '/run';
 /** a cron's, with TIER=full, SUITE and a token */
 const CRON = 4516;
 
-type Mode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'nostart';
+type Mode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'refused';
 const mode = (page: Page, m: Mode) => page.request.post('/__fixture/run?mode=' + m);
 
 test.beforeEach(async ({ page }) => {
@@ -238,7 +239,7 @@ test('who may only read is told so instead of the form', async ({ page }) => {
 });
 
 test('a start refused is told, the form as it was', async ({ page }) => {
-  await mode(page, 'nostart');
+  await mode(page, 'refused');
   await page.goto(RUN + '?v.TIER=full');
   await start(page).click();
   await expect(page.getByTestId('run-error')).toContainText('would run');
