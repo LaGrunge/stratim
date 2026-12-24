@@ -22,7 +22,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { api, HttpError, keys, q } from '../../lib/api/client';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, type AttentionGroup } from '../../lib/model/pipeline';
-import { human, num, statusWord } from '../../lib/model/words';
+import { human, num, removedLog, statusWord } from '../../lib/model/words';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
 import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
@@ -240,6 +240,7 @@ function LogTab({
   const explain = useQuery({ ...q.explain(step.id), enabled: failed });
   const meta = useQuery(q.logMeta(step.id, running));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
+  const removed = removedLog(meta.data);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(
     () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
@@ -485,6 +486,7 @@ function LogTab({
         )}
         <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
           {note?.text ??
+            removed?.short ??
             (lineCount !== undefined
               ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
               : 'reading the log…')}
@@ -527,7 +529,15 @@ function LogTab({
           </button>
         </div>
       )}
-      {lineCount !== undefined ? (
+      {removed ? (
+        <div className="logw gone" data-testid="log-removed">
+          <p>
+            <b>{removed.full}</b>
+            <br />
+            Logs are kept for a time only. The result of the step stays.
+          </p>
+        </div>
+      ) : lineCount !== undefined ? (
         <LogView
           ref={viewRef}
           stepId={step.id}

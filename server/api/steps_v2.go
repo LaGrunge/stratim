@@ -136,7 +136,8 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Summary		What a step's log is
 //	@Description	The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the
 //	@Description	time of its last line in seconds since the step started: what to know before reading it. Of a store
-//	@Description	that cannot tell them, the log is read.
+//	@Description	that cannot tell them, the log is read. Of a log that the server deleted as it was kept for long
+//	@Description	enough, expired_at tells when, and kept_days for how many days it was kept.
 //	@Router			/v2/steps/{step_id}/log/meta [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.LogMeta

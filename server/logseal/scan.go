@@ -29,8 +29,9 @@ package logseal
 // or erased, but for those whose cause is in the log itself (see Sealer.left).
 //
 // Let go is a log that was left when the scan looked last, and is out of the time
-// now. It stays in the log store; a warning and the outcome "left" tell so. A log
-// that cannot be looked at holds up no other.
+// now. It stays in the log store until it is old enough to be deleted
+// (Options.Keep); a warning and the outcome "left" tell so. A log that cannot be
+// looked at holds up no other.
 
 import (
 	"context"
@@ -135,6 +136,9 @@ func (s *Sealer) scanLog(ctx context.Context, step *model.Step, late bool) (done
 		s.forget(p)
 		return true, nil
 	case late:
+		if err := s.leave(ctx, step); err != nil {
+			return false, fmt.Errorf("keep since when the log is kept: %w", err)
+		}
 		s.forget(p)
 		s.seals.WithLabelValues(outcomeLeft).Inc()
 		log.Warn().Err(err).Int64("step", step.ID).Int("attempt", step.Attempt).

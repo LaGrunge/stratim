@@ -26,6 +26,13 @@
     background: var(--inset);
     border-top: 1px solid var(--line);
   }
+  .ppl .logw.gone {
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    color: var(--ink2);
+  }
   .ppl .log {
     position: relative;
     overflow: hidden;

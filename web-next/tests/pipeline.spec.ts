@@ -335,3 +335,24 @@ test('Run details tell why the path filters matched more than the push changed',
   await expect(page.locator('.det')).toBeVisible();
   await expect(row).toHaveCount(0);
 });
+
+for (const width of [360, 390, 1920]) {
+  test(`a log the server removed by its age says so, ${width} px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route(`**/api/v2/steps/${UNIT_STEP}/log/meta`, async (route) => {
+      const res = await route.fetch();
+      const meta = (await res.json()) as object;
+      await route.fulfill({
+        json: { ...meta, line_count: 0, bytes: 0, last_line_t_s: 0, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 },
+      });
+    });
+    await page.goto(`${P4518}?step=${UNIT_STEP}`);
+    const gone = page.getByTestId('log-removed');
+    await expect(gone).toContainText('The log was removed after 90 days, on 2026-12-24.');
+    await gone.scrollIntoViewIfNeeded();
+    await expect(gone).toBeInViewport();
+    await expect(page.getByTestId('log-note')).toHaveText('removed after 90 days');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/removed-${width}.png` });
+  });
+}

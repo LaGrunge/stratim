@@ -136,6 +136,10 @@ func (s *Sealer) expireOne(ctx context.Context, object *model.LogObject) error {
 		// only this one: what is kept of the step is of its last attempt
 		return s.logs.LogDelete(ctx, step)
 	}
+	// before: once the log is gone, nobody comes back to tell
+	if err := s.store.StepLogExpire(ctx, step, s.opts.Now().Unix()); err != nil {
+		return err
+	}
 	return s.opts.Delete(ctx, step)
 }
 

@@ -7213,7 +7213,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/log/meta": {
             "get": {
-                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read.",
+                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read. Of a log that the server deleted as it was kept for long\nenough, expired_at tells when, and kept_days for how many days it was kept.",
                 "produces": [
                     "application/json"
                 ],
@@ -9657,6 +9657,14 @@ const docTemplate = `{
                     "description": "Bytes are the bytes the log takes in the store; its text takes at\nmost as many.",
                     "type": "integer"
                 },
+                "expired_at": {
+                    "description": "ExpiredAt is when it was deleted, in RFC 3339.",
+                    "type": "string"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
+                    "type": "integer"
+                },
                 "last_line_t_s": {
                     "description": "LastLineTS is the time of its last line, in seconds since the step\nstarted.",
                     "type": "integer"
@@ -9684,6 +9692,14 @@ const docTemplate = `{
                 "eof": {
                     "description": "EOF tells the window ends at the end of the log, as it is now.",
                     "type": "boolean"
+                },
+                "expired_at": {
+                    "description": "ExpiredAt is when it was deleted, in RFC 3339.",
+                    "type": "string"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
+                    "type": "integer"
                 },
                 "lines": {
                     "description": "Lines are the lines of the window, without escape sequences.",

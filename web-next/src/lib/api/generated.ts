@@ -431,6 +431,8 @@ export interface LogLine {
 
 export interface LogMeta {
   bytes?: number;
+  expired_at?: string;
+  kept_days?: number;
   last_line_t_s?: number;
   line_count?: number;
   step_id?: number;
@@ -440,6 +442,8 @@ export interface LogMeta {
 export interface LogWindow {
   around?: number;
   eof?: boolean;
+  expired_at?: string;
+  kept_days?: number;
   lines?: LogWindowLine[];
   next_from?: number;
   step_id?: number;

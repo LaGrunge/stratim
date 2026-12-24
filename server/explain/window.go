@@ -86,6 +86,7 @@ type Window struct {
 	Around int `json:"around,omitempty"`
 	// Untrusted is always true: the lines are text of the log.
 	Untrusted bool `json:"untrusted"`
+	Expired
 } //	@name	LogWindow
 
 // WindowLine is a line of a log window.
@@ -159,6 +160,9 @@ func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (
 		return nil, err
 	}
 	window.StepStatus, window.EOF = string(step.State), window.StoppedBy == ""
+	if len(window.Lines) == 0 {
+		window.Expired = expiredOf(step)
+	}
 	return window, nil
 }
 

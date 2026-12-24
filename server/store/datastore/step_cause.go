@@ -103,6 +103,13 @@ func (s storage) StepLogForget(ctx context.Context, stepID int64) error {
 	})
 }
 
+func (s storage) StepLogExpire(ctx context.Context, step *model.Step, at int64) error {
+	return retryWriteCtx(ctx, func() error {
+		_, err := s.engine.Context(ctx).Exec("UPDATE steps SET log_expired = ? WHERE id = ? AND attempt = ?", at, step.ID, step.Attempt)
+		return err
+	})
+}
+
 // StepCausesFind gives the causes of the failed steps of the pipelines, by
 // step id, in one query: without their excerpts.
 func (s storage) StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error) {

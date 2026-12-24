@@ -1058,6 +1058,13 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 	head := fmt.Sprintf("step %d %s", w.StepID, w.StepStatus)
 	if len(w.Lines) == 0 {
 		switch {
+		case meta.ExpiredAt != "":
+			after := ""
+			if meta.KeptDays > 0 {
+				after = fmt.Sprintf(" after %d days", meta.KeptDays)
+			}
+			day, _, _ := strings.Cut(meta.ExpiredAt, "T")
+			o.linef("%s · the log was removed%s, on %s: the server keeps logs for a time only", head, after, day)
 		case q.Grep != "" || q.Regex != nil:
 			o.linef("%s · no line of %d matches", head, meta.LineCount)
 		default:

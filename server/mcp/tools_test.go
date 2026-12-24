@@ -1145,3 +1145,12 @@ func TestSuperseded(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "END success\n"), text)
 	assert.Contains(t, text, "superseded by #3, not counted")
 }
+
+func TestLogExpired(t *testing.T) {
+	h := newHarness(t)
+	h.backend.logs[9912], h.backend.logs[9001] = nil, nil
+	h.backend.expired = map[int64]explain.Expired{9912: {ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}}
+	assert.Equal(t, "step 9912 failure · the log was removed after 90 days, on 2026-12-24: the server keeps logs for a time only",
+		h.ok("ci_log", map[string]any{"step": 9912}))
+	assert.NotContains(t, h.ok("ci_log", map[string]any{"step": 9001}), "removed", "somebody deleted it")
+}

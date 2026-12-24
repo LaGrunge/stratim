@@ -851,6 +851,9 @@ type LogObjectStore interface {
 	// LogObjectsPending gives at most limit that are pending since before then, in
 	// unix seconds, with an ID after that, by ID.
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	// StepLogExpire keeps when the log of the step, if it is at this attempt still,
+	// was deleted by its age, in unix seconds.
+	StepLogExpire(ctx context.Context, step *model.Step, at int64) error
 	// LogObjectsOld gives at most limit that are sealed or left and were created before
 	// then, in unix seconds, with an ID after that, by ID.
 	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)

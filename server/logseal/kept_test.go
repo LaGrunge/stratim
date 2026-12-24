@@ -503,6 +503,12 @@ func TestScanGoesOn(t *testing.T) {
 			assert.Empty(t, e.scanned())
 			assert.Equal(t, 1, e.count(outcomeLeft))
 			assert.Equal(t, e.step.ID, e.after, "it is let go")
+
+			// and deleted once it was kept for long enough
+			e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+			e.now = e.now.Add(e.opts.Keep + time.Minute)
+			require.NoError(t, e.Sweep(t.Context()))
+			assert.NoFileExists(t, filepath.Join(e.logsDir, fmt.Sprintf("%d.json", first)))
 		})
 	}
 }

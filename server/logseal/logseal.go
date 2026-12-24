@@ -107,6 +107,7 @@ type Store interface {
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	LogObjectDrop(ctx context.Context, id int64) error
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	StepLogExpire(ctx context.Context, step *model.Step, at int64) error
 	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error

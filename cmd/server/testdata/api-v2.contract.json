@@ -3594,6 +3594,12 @@
         "bytes": {
           "type": "integer"
         },
+        "expired_at": {
+          "type": "string"
+        },
+        "kept_days": {
+          "type": "integer"
+        },
         "last_line_t_s": {
           "type": "integer"
         },
@@ -3616,6 +3622,12 @@
         },
         "eof": {
           "type": "boolean"
+        },
+        "expired_at": {
+          "type": "string"
+        },
+        "kept_days": {
+          "type": "integer"
         },
         "lines": {
           "type": "array",
