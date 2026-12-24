@@ -17,6 +17,7 @@
 // they are, and what is set in words.
 import type { HeadView, LevelSettings, Repo, RepoState, SettingsPatch, SettingValue } from '../api/types';
 import { standOf } from './heads';
+import { isOther, TRACKERS_KEY, trackersOf } from './trackers';
 
 export type Level = 'repo' | 'org' | 'you' | 'server';
 
@@ -141,24 +142,31 @@ interface Own {
   other: boolean;
 }
 
-/** What is told of the settings the level sets itself. */
-const WORDS: Record<string, (own: unknown) => string> = {
-  [REVIEW_KEY]: (own) => `review is ${own === 'required' ? 'required' : 'not required'}`,
-};
-
 /** What the level sets itself of the settings of these keys, or of all it is told of. */
-function ownOf({ settings }: LevelSettings, keys = Object.keys(settings)): Own[] {
-  return keys.flatMap((key) => {
-    const is = settings[key];
+function ownOf(s: LevelSettings, keys = Object.keys(s.settings)): Own[] {
+  return keys.flatMap((key): Own[] => {
+    if (key === TRACKERS_KEY)
+      return trackersOf(s).flatMap((t) =>
+        t.own
+          ? {
+              words: `${t.prefix} ${t.own.off ? 'has no links' : t.inherited ? 'has its own address' : 'has links'}`,
+              other: isOther(t),
+            }
+          : [],
+      );
+    const is = s.settings[key];
     return (is?.entries ? Object.values(is.entries) : is ? [is] : [])
       .filter((v) => v.own !== undefined)
-      .map(({ own, inherited }) => ({ words: WORDS[key]?.(own), other: !same(own, inherited) }));
+      .map(({ own, inherited }) => ({
+        words: key === REVIEW_KEY ? `review is ${own === 'required' ? 'required' : 'not required'}` : undefined,
+        other: !same(own, inherited),
+      }));
   });
 }
 
 /** How much of the section Pull requests is set there. */
 export function setHere(s: LevelSettings | undefined): Mark | undefined {
-  const n = s && ownOf(s, [REVIEW_KEY]).length;
+  const n = s && ownOf(s, [REVIEW_KEY, TRACKERS_KEY]).length;
   return n ? { text: `${n} set here` } : undefined;
 }
 

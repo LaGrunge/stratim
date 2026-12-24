@@ -31,6 +31,9 @@ const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections'
 const SETTINGS = '**/api/v2/repos/*/settings';
 /** By the links of the page: what it has read is kept. */
 const toAll = (page: Page) => page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('link').click();
+const links = (page: Page) => page.getByTestId('task-links');
+const tracker = (page: Page, prefix: string) => links(page).getByRole('listitem').filter({ hasText: prefix });
+const press = (page: Page, name: string) => links(page).getByRole('button', { name, exact: true }).click();
 const summary = (page: Page) => page.locator('.stg .sum');
 
 test.beforeEach(async ({ page }) => {
@@ -417,6 +420,305 @@ test('rights not known yet are asked for, and then the settings can be changed',
   );
 });
 
+test('the first tracker comes from the address of a ticket', async ({ page }) => {
+  await page.goto(AT);
+  await expect(links(page)).toContainText('No trackers yet, so tickets are plain text.');
+  await links(page)
+    .getByRole('button', { name: /^Add a tracker for MCOL/ })
+    .click();
+  const form = page.getByRole('form', { name: 'Add a tracker' });
+  await expect(form.getByLabel('Prefix')).toHaveValue('MCOL');
+  await expect(form.getByLabel('Address of a ticket')).toBeFocused();
+  await form.getByLabel('Prefix').fill('');
+  await form.getByLabel('Address of a ticket').fill('https://jira.example.com/browse/mcol-5512');
+  await expect(form).toContainText('Saved for all of them: https://jira.example.com/browse/{key}');
+  await expect(form.getByLabel('Prefix')).toHaveValue('MCOL');
+  // on a pull request that names one
+  const key = form.getByRole('link', { name: /^MCOL-\d+$/ });
+  await expect(key).toHaveAttribute('href', 'https://jira.example.com/browse/' + (await key.textContent()));
+  await page.keyboard.press('Enter');
+  await expect(tracker(page, 'MCOL')).toContainText('https://jira.example.com/browse/{key}');
+  await expect(tracker(page, 'MCOL')).toContainText('Set here');
+  await expect(links(page)).toContainText('MCOL tickets are links now.');
+  await expect(summary(page)).toHaveText('1 setting differs from what is inherited: MCOL has links.');
+  await press(page, 'Undo');
+  await expect(links(page)).toContainText('No trackers yet');
+  await expect(links(page).getByRole('button', { name: 'Add a tracker', exact: true })).toBeFocused();
+});
+
+test('a tracker of the organization is turned off, replaced and inherited again', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await expect(summary(page)).toHaveText(
+    '2 settings differ from what is inherited: MDEV has its own address, TEST has no links.',
+  );
+  await expect(tracker(page, 'MDEV')).toContainText('instead of https://jira.example.com/browse/{key}');
+  await expect(tracker(page, 'TEST')).toContainText('No links for this prefix');
+  await expect(tracker(page, 'MCOL').getByRole('link', { name: 'mariadb-corporation' })).toHaveAttribute('href', ORG);
+  await press(page, 'Turn off MCOL');
+  await expect(tracker(page, 'MCOL')).toContainText('Turned off here');
+  await expect(links(page)).toContainText('MCOL is turned off here.');
+  await press(page, 'Undo');
+  await expect(tracker(page, 'MCOL')).toContainText('From mariadb-corporation');
+  await press(page, 'Reset to inherited: MDEV');
+  await expect(tracker(page, 'MDEV')).toContainText('From mariadb-corporation');
+  // back as it was, not as it is inherited
+  await press(page, 'Undo');
+  await expect(tracker(page, 'MDEV')).toContainText('https://tickets.example.com/issue/{key}');
+  await press(page, 'Replace MCOL');
+  const form = page.getByRole('form', { name: 'Another tracker for MCOL here' });
+  await expect(form.getByLabel('Prefix')).toHaveCount(0);
+  await form.getByLabel('Address of a ticket').fill('https://t.example.com/{number}');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(tracker(page, 'MCOL')).toContainText('https://t.example.com/{number}');
+  await page.reload();
+  await expect(tracker(page, 'MCOL')).toContainText('Set here');
+});
+
+test('an address that cannot be is told, and nothing is saved', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await press(page, 'Add a tracker');
+  const form = page.getByRole('form', { name: 'Add a tracker' });
+  const [url, prefix] = [form.getByLabel('Address of a ticket'), form.getByLabel('Prefix')];
+  const add = form.getByRole('button', { name: 'Add' });
+  await add.click();
+  await expect(url).toHaveAccessibleDescription('Paste the address of a ticket.');
+  await url.fill('https://jira.example.com/projects/MCOL');
+  await expect(url).toHaveAccessibleDescription(/does not say where the key goes. Put {key} there, or {number}/);
+  await expect(url).toBeFocused();
+  await url.fill('https://jira.example.com/{number}');
+  await add.click();
+  await expect(prefix).toHaveAccessibleDescription('2 to 10 letters and digits, a letter first.');
+  await prefix.fill('mdev');
+  await expect(prefix).toHaveAccessibleDescription('MDEV is set here already.');
+  // nothing of what is pasted is cut
+  await prefix.fill('columnstore');
+  await expect(prefix).toHaveValue('COLUMNSTORE');
+  await expect(prefix).toHaveAccessibleDescription(/^2 to 10 letters/);
+  await url.fill('https://jira.example.com/{key}?'.padEnd(600, 'x'));
+  await expect(url).toHaveAccessibleDescription(/^At most 512 characters/);
+  await prefix.fill('DOC');
+  await url.fill('https://{key}.example.com/');
+  await add.click();
+  await expect(form.getByRole('alert')).toContainText('It was not changed.');
+  await expect(form.getByRole('alert')).toContainText('want the ticket after the host');
+  await expect(url).toHaveValue('https://{key}.example.com/');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(links(page).getByRole('listitem')).toHaveCount(3);
+});
+
+test('a tracker whose answer was lost holds, and its form is closed', async ({ page }) => {
+  await page.goto(AT);
+  await press(page, 'Add a tracker');
+  const form = page.getByRole('form', { name: 'Add a tracker' });
+  await form.getByLabel('Address of a ticket').fill('https://jira.example.com/browse/MCOL-1');
+  await page.route(SETTINGS, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(links(page)).toContainText('MCOL tickets are links now.');
+  await expect(form).toHaveCount(0);
+  await expect(tracker(page, 'MCOL')).toContainText('Set here');
+});
+
+test('a tracker instead of an inherited one is told as that, and so is a ticket of another prefix', async ({
+  page,
+}) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await press(page, 'Add a tracker');
+  const form = links(page).getByRole('form');
+  const url = form.getByLabel('Address of a ticket');
+  await url.fill('https://t.example.com/DOC-5');
+  await expect(form).not.toContainText('Instead of');
+  await url.fill('https://t.example.com/MCOL-5');
+  await expect(form).toContainText('Instead of the one of mariadb-corporation.');
+  await press(page, 'Cancel');
+  await press(page, 'Replace MCOL');
+  await expect(form).toContainText('Instead of the one of mariadb-corporation.');
+  await url.fill('https://t.example.com/MDEV-5');
+  await expect(url).toHaveAccessibleDescription(/^This is a ticket of MDEV, not of MCOL. Saved for all of them/);
+  await url.fill('https://t.example.com/MCOL-5');
+  await expect(url).toHaveAccessibleDescription(/^Saved for all of them/);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(links(page)).toContainText('MCOL has another address here now.');
+});
+
+test('one its organization turned off is replaced, not turned off again', async ({ page }) => {
+  await page.route(SETTINGS, async (route) => {
+    const response = await route.fetch();
+    const s = (await response.json()) as { settings: { trackers: object } };
+    const MCOL = { value: { off: true }, from: 'org', from_id: 1, from_name: 'mariadb-corporation', can_change: true };
+    s.settings.trackers = { can_change: true, entries: { MCOL } };
+    await route.fulfill({ response, json: s });
+  });
+  await page.goto(AT);
+  await expect(tracker(page, 'MCOL')).toContainText('No links for this prefix');
+  await expect(tracker(page, 'MCOL').getByRole('button')).toHaveText(['Replace']);
+});
+
+test('while a form is open the other rows wait, and it is told why', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await press(page, 'Add a tracker');
+  const off = links(page).getByRole('button', { name: 'Turn off MCOL' });
+  await expect(off).toHaveAttribute('aria-disabled', 'true');
+  await expect(off).toHaveAccessibleDescription('Finish the form that is open first, or cancel it.');
+  await off.click({ force: true });
+  await links(page).getByRole('button', { name: 'Edit MDEV' }).click({ force: true });
+  await expect(page.getByRole('form', { name: 'Add a tracker' })).toBeVisible();
+  await press(page, 'Cancel');
+  await expect(tracker(page, 'MCOL')).toContainText('From mariadb-corporation');
+  await expect(off).toHaveAttribute('aria-disabled', 'false');
+  await off.click();
+  await expect(links(page)).toContainText('MCOL is turned off here.');
+});
+
+test('a late answer is told where it is of, and nothing else is begun until it is in', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(SETTINGS, async (route) => {
+    if (route.request().method() === 'PATCH') await held;
+    await route.continue();
+  });
+  await press(page, 'Replace MCOL');
+  await links(page).getByLabel('Address of a ticket').fill('https://t.example.com/MCOL-1');
+  await press(page, 'Save');
+  await press(page, 'Cancel');
+  const edit = links(page).getByRole('button', { name: 'Edit MDEV' });
+  await edit.click({ force: true });
+  await expect(links(page).getByRole('form')).toHaveCount(0);
+  await expect(links(page)).toContainText('Saving…');
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  answer();
+  await expect(links(page)).toContainText('MCOL has another address here now.');
+  // nor does it take the focus
+  await expect(page.locator('body')).toBeFocused();
+  await edit.click();
+  await expect(links(page).getByRole('form', { name: 'The tracker of MDEV' })).toBeVisible();
+});
+
+test('a form keeps what is typed when its row was removed meanwhile', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(ORG);
+  await press(page, 'Edit MDEV');
+  const url = links(page).getByLabel('Address of a ticket');
+  await url.fill('https://t.example.com/{number}');
+  // somebody else removes it, and this one is refused
+  let refused = 0;
+  await page.route('**/api/v2/orgs/*/settings', async (route) => {
+    const r = route.request();
+    if (r.method() !== 'PATCH' || refused++) return route.continue();
+    await route.fetch({ postData: JSON.stringify({ settings: { trackers: { MDEV: null } } }) });
+    await route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'no' } } });
+  });
+  await press(page, 'Save');
+  await expect(links(page).getByRole('alert')).toContainText('It was not changed.');
+  await expect(summary(page)).toContainText('2 settings are set here.');
+  await expect(url).toHaveValue('https://t.example.com/{number}');
+  await press(page, 'Save');
+  await expect(tracker(page, 'MDEV')).toContainText('https://t.example.com/{number}');
+});
+
+test('the focus goes back to the row its form was opened by', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  const edit = links(page).getByRole('button', { name: 'Edit MDEV' });
+  await edit.press('Enter');
+  await links(page).getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(edit).toBeFocused();
+  await edit.press('Enter');
+  await links(page).getByLabel('Address of a ticket').fill('https://t.example.com/{key}');
+  await page.keyboard.press('Enter');
+  await expect(links(page)).toContainText('MDEV has another address now.');
+  await expect(edit).toBeFocused();
+});
+
+test('a prefix that is turned off here is given an address at once', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await press(page, 'Replace TEST');
+  const form = page.getByRole('form', { name: 'Another tracker for TEST here' });
+  await form.getByLabel('Address of a ticket').fill('https://t.example.com/TEST-4?comment=abc-7#comment-7');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(links(page)).toContainText('TEST tickets are links now.');
+  await expect(tracker(page, 'TEST')).toContainText('https://t.example.com/{key}?comment=abc-7#comment-7');
+});
+
+test('a refused change of a tracker leaves it as it is', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(AT);
+  await expect(tracker(page, 'MCOL')).toBeVisible();
+  await page.route('**/api/v2/repos/*/settings', (r) =>
+    r.request().method() === 'PATCH'
+      ? r.fulfill({
+          status: 403,
+          json: { error: { code: 'forbidden', message: 'only an admin changes the settings' } },
+        })
+      : r.continue(),
+  );
+  await press(page, 'Turn off MCOL');
+  await expect(links(page).getByRole('alert')).toContainText('It was not changed. Only an admin changes the settings.');
+  await expect(tracker(page, 'MCOL')).toContainText('From mariadb-corporation');
+  await expect(links(page).getByRole('button', { name: 'Add a tracker' })).toBeVisible();
+  await page.unroute('**/api/v2/repos/*/settings');
+  await press(page, 'Try again');
+  await expect(tracker(page, 'MCOL')).toContainText('Turned off here');
+});
+
+test('who may not change the trackers reads them', async ({ page }) => {
+  await fixture(page, 'mode=reader&trackers=mixed');
+  await page.goto(AT);
+  await expect(tracker(page, 'MDEV')).toContainText('Set by the repository');
+  await expect(tracker(page, 'TEST')).toContainText('Turned off by the repository');
+  await expect(links(page).getByRole('button')).toHaveCount(0);
+});
+
+test('the trackers of an organization are removed, and no pull requests are named', async ({ page }) => {
+  await fixture(page, 'trackers=mixed');
+  await page.goto(ORG);
+  await expect(summary(page)).toContainText('3 settings are set here.');
+  for (const prefix of ['MCOL', 'MDEV', 'TEST']) await press(page, 'Remove: ' + prefix);
+  await expect(links(page)).toContainText('No trackers yet');
+  await expect(links(page)).not.toContainText('Named in open pull requests');
+  await press(page, 'Undo');
+  await expect(tracker(page, 'TEST')).toContainText('Set here');
+});
+
+test('on a phone the form is a sheet, and Back closes it', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await page.goto(PULLS);
+  await press(page, 'Add a tracker');
+  const form = page.getByRole('dialog', { name: 'Add a tracker' });
+  await expect(form.getByLabel('Address of a ticket')).toBeFocused();
+  await page.goBack();
+  await expect(form).toHaveCount(0);
+  await expect(page).toHaveURL(PULLS);
+  await press(page, 'Add a tracker');
+  await form.getByLabel('Address of a ticket').fill('https://jira.example.com/browse/MCOL-1');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(tracker(page, 'MCOL')).toContainText('Set here');
+  await expect(form).toHaveCount(0);
+});
+
+test('in a low window the sheet scrolls to its button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto(PULLS);
+  await press(page, 'Add a tracker');
+  const form = page.getByRole('dialog', { name: 'Add a tracker' });
+  await form.getByLabel('Address of a ticket').fill('https://jira.example.com/browse/MCOL-1');
+  const add = form.getByRole('button', { name: 'Add', exact: true });
+  await add.scrollIntoViewIfNeeded();
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await add.click();
+  await expect(tracker(page, 'MCOL')).toContainText('Set here');
+});
+
 test('settings that cannot be read are told, and asked for again', async ({ page }) => {
   await fixture(page, 'mode=down');
   await page.goto(AT);
@@ -520,12 +822,17 @@ for (const width of [360, 390, 1440])
 
 for (const width of [320, 360, 390, 768, 1180, 1360])
   test(`nothing goes over the edge, a finger has its room: ${width}`, async ({ page }) => {
-    await fixture(page, 'repo=not_required');
+    await fixture(page, 'repo=not_required&trackers=mixed');
     await page.setViewportSize({ width, height: 844 });
     for (const at of ['/settings', '/settings/you', '/settings/server', AT, PULLS, AT + '/crons', ORG]) {
       await page.goto(at);
       await expect(page.locator('.stg :is(a, button)').nth(1)).toBeVisible();
       await expect(page.locator('.stg [aria-busy=true]')).toHaveCount(0);
+      if (at === PULLS) {
+        await press(page, 'Add a tracker');
+        await page.getByLabel('Address of a ticket').fill('https://jira.example.com/browse/MCOL-5512');
+        await expect(page.locator('.stg .pv')).toBeVisible();
+      }
       const faults = await page.locator('.stg').evaluate((root, narrow) => {
         const out = root.scrollWidth > root.clientWidth ? ['the page scrolls sideways'] : [];
         for (const e of root.querySelectorAll('a, button')) {
@@ -541,12 +848,24 @@ for (const width of [320, 360, 390, 768, 1180, 1360])
   });
 
 test('the words can be read in each theme', async ({ page }) => {
-  await fixture(page, 'repo=not_required');
+  await fixture(page, 'repo=not_required&trackers=mixed');
   for (const theme of ['graphite', 'espresso', 'porcelain', 'linen']) {
     await page.addInitScript((t) => localStorage.setItem('stratim.theme', t), theme);
     await page.goto(AT);
     await expect(rule(page)).toBeVisible();
-    for (const of of ['.sn .on', '.sn .own', '.sn p', '.hh p', '.one p', '.foot .here', '.foot .btn'])
+    for (const of of [
+      '.sn .on',
+      '.sn .own',
+      '.sn p',
+      '.hh p',
+      '.one p',
+      '.foot .here',
+      '.foot .btn',
+      '.no .px',
+      '.ad b',
+      '.was',
+      '.src .here',
+    ])
       expect(await contrast(page.locator('.stg ' + of).first()), `${theme} ${of}`).toBeGreaterThanOrEqual(4.5);
   }
 });

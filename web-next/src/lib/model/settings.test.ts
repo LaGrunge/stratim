@@ -53,8 +53,34 @@ describe('summaryOf', () => {
     ]);
     // only its own are of the section
     expect(setHere(s)?.text).toBe('1 set here');
+    s.settings.map = { can_change: true, entries: { A: { value: 1, own: 1, can_change: true } } };
+    expect(summaryOf('repo', s)[0]).toBe('4 settings differ from what is inherited:');
+    delete s.settings.map;
     delete s.settings.review_before_merge;
     expect(summaryOf('repo', s)).toEqual(['2 settings differ from what is inherited.', '']);
+  });
+  it('tells of the trackers, each by its prefix', () => {
+    const jira = { url: 'https://a.example/{key}' };
+    const other = { url: 'https://b.example/{key}' };
+    const off = { off: true };
+    const can_change = true;
+    const s = of();
+    s.settings.trackers = {
+      can_change,
+      entries: {
+        TEST: { value: off, own: off, inherited: jira, can_change },
+        MDEV: { value: other, own: other, inherited: jira, can_change },
+        SAME: { value: jira, own: jira, inherited: jira, can_change },
+        GONE: { value: off, own: off, can_change },
+        DOC: { value: jira, own: jira, can_change },
+        MCOL: { value: jira, from: 'org', inherited: jira, can_change },
+      },
+    };
+    expect(summaryOf('repo', s)).toEqual([
+      '3 settings differ from what is inherited:',
+      'DOC has links, MDEV has its own address, TEST has no links.',
+    ]);
+    expect(setHere(s)?.text).toBe('5 set here');
   });
   it('tells of an organization for whom it holds', () => {
     expect(summaryOf('org', of('required')).join(' ')).toBe(

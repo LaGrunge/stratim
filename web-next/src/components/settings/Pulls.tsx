@@ -12,60 +12,50 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The section Pull requests: what one waits for before it is merged. What is
-// picked holds at once, and can be undone.
-import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { settingsQ, type SetsAt } from '../../lib/api/settings';
+// The section Pull requests: what one waits for before it is merged, picked at
+// once and undone; under it, the task links.
+import type { SetsAt } from '../../lib/api/settings';
 import type { LevelSettings, SettingValue } from '../../lib/api/types';
 import { REVIEW, REVIEW_KEY, reviewOf, reviewSays, reviewWord } from '../../lib/model/settings';
-import { orgSettingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 import { Segments } from '../Segments';
 import { Unread } from '../Unread';
 import { SectionHead } from './Frame';
+import { From } from './From';
 import { UNREAD, useLevel } from './level';
 import { Foot, useSaving } from './saving';
+import { TaskLinks } from './TaskLinks';
 
 export function Pulls({ at, name }: { at: SetsAt; name: string }) {
   const { settings: s, error, retry } = useLevel(at, name);
   const is = s && reviewOf(s);
   return (
-    <section>
-      <SectionHead title="Pull requests">
-        {at === 'repo'
-          ? 'What a pull request waits for before it is merged.'
-          : 'What holds for the repositories that set nothing themselves.'}
-        {s?.can_change && ' A pick holds at once.'}
-      </SectionHead>
-      {s && !s.can_change && (
-        <p className="ro">
-          <Icon name="how" size={14} />
-          {s.rights_state === 'fresh'
-            ? `You can read these. Only admins of the ${at === 'repo' ? 'repository' : 'organization'} change them.`
-            : 'Your rights here are not known yet: until the forge tells them, you can only read these.'}
-        </p>
-      )}
-      {s ? (
-        is && <Review key={s.id} at={at} s={s} is={is} />
-      ) : error ? (
-        <Unread title={UNREAD} error={error} onRetry={retry} />
-      ) : (
-        <div className="card wait" aria-busy="true" />
-      )}
-    </section>
-  );
-}
-
-/** The one who sets what is inherited: a link for who may read it there. */
-function From({ name }: { name: string }) {
-  const orgs = useQuery(settingsQ.orgs()).data;
-  return orgs?.items.some((o) => o.name === name) ? (
-    <Link className="lnk" {...orgSettingsLink(name)}>
-      {name}
-    </Link>
-  ) : (
-    <>{name}</>
+    <>
+      <section>
+        <SectionHead title="Pull requests">
+          {at === 'repo'
+            ? 'What a pull request waits for before it is merged.'
+            : 'What holds for the repositories that set nothing themselves.'}
+          {s?.can_change && ' A pick holds at once.'}
+        </SectionHead>
+        {s && !s.can_change && (
+          <p className="ro">
+            <Icon name="how" size={14} />
+            {s.rights_state === 'fresh'
+              ? `You can read these. Only admins of the ${at === 'repo' ? 'repository' : 'organization'} change them.`
+              : 'Your rights here are not known yet: until the forge tells them, you can only read these.'}
+          </p>
+        )}
+        {s ? (
+          is && <Review key={s.id} at={at} s={s} is={is} />
+        ) : error ? (
+          <Unread title={UNREAD} error={error} onRetry={retry} />
+        ) : (
+          <div className="card wait" aria-busy="true" />
+        )}
+      </section>
+      {s?.settings.trackers && <TaskLinks key={s.id} at={at} s={s} />}
+    </>
   );
 }
 

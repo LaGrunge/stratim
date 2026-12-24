@@ -35,7 +35,7 @@
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
-// POST /__fixture/settings?mode=&org=&repo=&timeout=&agents= who asks for the settings, and what is set (SettingsMode),
+// POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/rights?mode= what the user may do: push, pull, asking (told once the summary was read twice) or
 // away (the forge does not tell). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
@@ -934,7 +934,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       if (refused(req, res)) return;
       if (settingsMode() === 'refused')
         return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin changes the settings' } });
-      changeSettings(level, id, (await body(req)).settings as SettingsPatch);
+      const wrong = changeSettings(level, id, (await body(req)).settings as SettingsPatch);
+      if (wrong) return send(req, res, 400, { error: { code: 'bad_request', message: wrong } });
     }
     return send(req, res, 200, settingsOf(level, id, name));
   }

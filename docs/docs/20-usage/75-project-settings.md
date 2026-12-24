@@ -96,7 +96,7 @@ woodpecker-cli repo settings set acme/engine review_before_merge=not_required
 
 ## Trackers
 
-Where the tickets are that titles and branches name. With the address of a tracker for the prefix of its keys, every place that tells a pull request or a pipeline links its tickets: the lists of pull requests, Team, the pages of a pull request and of a pipeline, and the answers to agents.
+Where the tickets are that titles and branches name. With the address of a tracker for the prefix of its keys, every place that tells a pull request or a pipeline links its tickets: the lists of pull requests, Team, the pages of a pull request and of a pipeline, and the answers to agents. In the UI they are under Settings, Pull requests, Task links: the address of any ticket is enough there, its key gives the prefix. With the CLI:
 
 ```bash
 woodpecker-cli repo settings set acme/engine 'trackers:={"ABC": {"url": "https://jira.example.com/browse/{key}"}}'
