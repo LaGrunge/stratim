@@ -130,21 +130,6 @@ steps:
 	require.ErrorContains(t, err, "gone")
 }
 
-// The steps work in the volume kept, and have a network of their own.
-func TestCompileWithKeptVolume(t *testing.T) {
-	t.Parallel()
-	workflow, err := yaml.ParseString("skip_clone: true\nsteps: [{name: build, image: a, commands: [x]}]")
-	require.NoError(t, err)
-	for kept, want := range map[string]string{"": "test_default", "wp_x_default-2": "wp_x_default-2"} {
-		config, err := New(WithPrefix("test"), WithKeptVolume(kept)).Compile(workflow)
-		require.NoError(t, err)
-		assert.Equal(t, want, config.Volume)
-		assert.Equal(t, kept != "", config.VolumeKept)
-		assert.Equal(t, "test_default", config.Network)
-		assert.Equal(t, want+":", config.Stages[0].Steps[0].Volumes[0])
-	}
-}
-
 // The place of a step among those of its name counts those its when leaves out.
 func TestCompilePlaces(t *testing.T) {
 	t.Parallel()

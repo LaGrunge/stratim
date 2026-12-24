@@ -57,9 +57,9 @@ type PipelineBuilder struct {
 	RunSelected bool
 	// ListOnly reports the workflows that could run instead of building them.
 	ListOnly bool
-	// GoesOn, if set, tells of a workflow that goes on from an earlier run of it
-	// where, and which of its steps run; nil for one that starts anew.
-	GoesOn func(workflow *Workflow) *GoesOn
+	// GoesOn, if set, tells which steps of a workflow that goes on from an earlier
+	// run of it run, the others count as done; nil for one that starts anew.
+	GoesOn func(workflow *Workflow) (runs func(compiler.StepRef) bool)
 	// ListSteps, with ListOnly, leaves out the workflows none of whose steps
 	// could run.
 	ListSteps bool
@@ -383,8 +383,8 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 	// to override any of the default options set above
 	options = append(options, b.CompilerOptions...)
 	if b.GoesOn != nil {
-		if from := b.GoesOn(workflow); from != nil {
-			options = append(options, compiler.WithKeptVolume(from.Volume), compiler.WithSteps(from.Runs))
+		if runs := b.GoesOn(workflow); runs != nil {
+			options = append(options, compiler.WithSteps(runs))
 		}
 	}
 

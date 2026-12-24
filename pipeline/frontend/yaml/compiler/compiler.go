@@ -100,8 +100,6 @@ type Compiler struct {
 	securityTrustedPipeline bool
 	// runs, if set, tells which steps to compile, see WithSteps.
 	runs func(StepRef) bool
-	// keptVolume, if set, is the volume of the workspace, see WithKeptVolume.
-	keptVolume string
 	// TODO: remove with version 4.x
 	forceIgnoreServiceFailure bool
 }
@@ -138,7 +136,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	}
 
 	// create a default volume
-	config.Volume, config.VolumeKept = c.volume(), c.keptVolume != ""
+	config.Volume = fmt.Sprintf("%s_default", c.prefix)
 
 	// create a default network
 	config.Network = fmt.Sprintf("%s_default", c.prefix)

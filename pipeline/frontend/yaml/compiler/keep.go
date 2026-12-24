@@ -15,7 +15,6 @@
 package compiler
 
 import (
-	"cmp"
 	"slices"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
@@ -65,18 +64,6 @@ func WithSteps(runs func(StepRef) bool) Option {
 	return func(compiler *Compiler) {
 		compiler.runs = runs
 	}
-}
-
-// WithKeptVolume has the steps work in the volume an earlier run of the workflow
-// left, not in one of their own; "" for one of their own.
-func WithKeptVolume(name string) Option {
-	return func(compiler *Compiler) {
-		compiler.keptVolume = name
-	}
-}
-
-func (c *Compiler) volume() string {
-	return cmp.Or(c.keptVolume, c.prefix+"_default")
 }
 
 func (c *Compiler) runsOf(finalizers bool) func(*backend_types.Step) bool {

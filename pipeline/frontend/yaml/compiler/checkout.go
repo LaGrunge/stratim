@@ -124,6 +124,7 @@ func (c *Compiler) checkoutStage(conf *yaml_types.Workflow) (*backend_types.Stag
 		if err != nil {
 			return nil, err
 		}
+		step.Checkout = true
 		if stage == nil {
 			stage = new(backend_types.Stage)
 		}

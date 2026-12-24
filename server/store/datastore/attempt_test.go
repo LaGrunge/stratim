@@ -265,16 +265,16 @@ func TestWorkflowHandOut(t *testing.T) {
 	assert.Equal(t, stored.AgentID, task.AgentID)
 	if won[0] {
 		assert.Equal(t, int64(1), stored.AgentID)
-		assert.Equal(t, []string{"linux/arm64", "docker"}, []string{stored.Platform, stored.Backend})
-		stored.Backend = ""
+		assert.Equal(t, "linux/arm64", stored.Platform)
+		stored.Platform = ""
 		require.NoError(t, s.WorkflowUpdate(stored))
-		assert.Equal(t, "docker", attemptStored(t, s, workflow.ID).Backend, "a write of the row leaves whose it is")
+		assert.Equal(t, "linux/arm64", attemptStored(t, s, workflow.ID).Platform, "a write of the row leaves whose it is")
 		_, err = s.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
 		require.NoError(t, err)
-		assert.Empty(t, attemptStored(t, s, workflow.ID).Backend)
+		assert.Empty(t, attemptStored(t, s, workflow.ID).Platform)
 	} else {
 		assert.Equal(t, int64(2), stored.AgentID)
-		assert.Empty(t, stored.Platform+stored.Backend)
+		assert.Empty(t, stored.Platform)
 	}
 }
 

@@ -16,6 +16,7 @@ package ran
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -90,4 +91,29 @@ func TestFindCredited(t *testing.T) {
 	none, err := s.Find(w, 5, "clone")
 	require.NoError(t, err)
 	assert.Nil(t, none)
+}
+
+func (s *steps) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
+	if id != 40 {
+		return nil, s.err
+	}
+	return []*model.StepOutput{{Name: "packages", Attempt: 2, State: model.OutputKept}, {Name: "old", Attempt: 1, State: model.OutputKept}}, s.err
+}
+
+// Of the attempt that ran the files are told, wherever that was.
+func TestLack(t *testing.T) {
+	w := &model.Workflow{ID: 7, PipelineID: 70, ReusedSteps: []*model.ReusedStep{
+		{Kind: "step", Name: "pack", StepID: 40, PipelineNumber: 3, State: model.StatusSuccess}, {Kind: "step", Name: "gone", StepID: 41, PipelineNumber: 4},
+	}}
+	for name, want := range map[string]Lack{
+		"pack/packages": {Ran: true, Had: true, Why: "its files expired on 1970-01-01 00:00 UTC"},
+		"pack/old":      {Ran: true, Why: "the server was not told of it"},
+		"gone/packages": {Ran: true, Had: true, Why: "pipeline #4 that made it was deleted"},
+		"none/packages": {},
+	} {
+		step, output, _ := strings.Cut(name, "/")
+		lack, err := New(new(steps)).Lack(w, 5, step, output)
+		require.NoError(t, err)
+		assert.Equal(t, want, lack, name)
+	}
 }

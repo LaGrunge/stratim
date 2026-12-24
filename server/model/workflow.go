@@ -17,8 +17,6 @@ package model
 
 import (
 	"slices"
-
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 )
 
 // Workflow represents a workflow in the pipeline.
@@ -64,28 +62,12 @@ type Workflow struct {
 	// RequeueReason is why the attempt before ended, "" for a first one.
 	RequeueReason AttemptEnd `json:"requeue_reason,omitempty" xorm:"varchar(32) NOT NULL DEFAULT '' 'requeue_reason'"`
 
-	// Backend is that of its agent, as Platform is.
-	Backend string `json:"-" xorm:"varchar(100) NOT NULL DEFAULT '' 'backend'"`
-	// WorkspaceKey names the volume it works in on the machine of its agent, that
-	// of its first attempt, see Volume.
-	WorkspaceKey string `json:"-" xorm:"varchar(80) NOT NULL DEFAULT '' 'workspace_key'"`
-	// WorkspaceKept: the volume is that of a run before it, which it goes on from.
-	WorkspaceKept bool `json:"-" xorm:"NOT NULL DEFAULT false 'workspace_kept'"`
 	// ReusedSteps are the steps it does not run, as they passed in a run before
 	// it, which it goes on from, or had no reason to run there. They have no Step
 	// rows of its own.
 	ReusedSteps []*ReusedStep `json:"-" xorm:"json LONGTEXT 'reused_steps'"`
 
 	Children []*Step `json:"children,omitempty" xorm:"-"`
-}
-
-// Volume is the name of the volume the workflow works in, or worked: an attempt
-// after the first has one of its own, but in one kept of a run before all go on.
-func (w *Workflow) Volume() string {
-	if w.WorkspaceKept {
-		return w.WorkspaceKey
-	}
-	return w.WorkspaceKey + pipeline.AttemptSuffix(w.Attempt)
 }
 
 // ReusedStep is a step a workflow took over from the run that ran it, however
