@@ -35,6 +35,8 @@ func planOf() *view.RestartPlan {
 	log, alarm := run("mtrlog", "after", "it comes after mtr, which runs"), run("alarm", "after", "")
 	log.Of, alarm.Of, alarm.OnlyOnFailure = "mtr", "mtr", true
 	login := run("login", "asked", "`on_restart` of its config runs it")
+	unit := run("unit", "judged", "it passed, but mtr runs again, which may look at what it left on the machine")
+	unit.Of = "mtr"
 	scan := credit("scan")
 	scan.Status, scan.Reason, scan.Why = "failure", "ignored", "it failed, and its failure is ignored"
 	of := func(workflow string, steps ...view.RestartPlanStep) []view.RestartPlanStep {
@@ -47,9 +49,9 @@ func planOf() *view.RestartPlan {
 		PipelineID: 48213, FromID: 48250, FromNumber: 1250, Key: "0123456789abcdef", Run: []string{"pkg(ARCH=amd64,OS=a)/login"},
 		Workflows: []view.RestartPlanWorkflow{
 			{
-				Name: "pkg", Variant: "ARCH=amd64", FromStep: "login", Run: 4, Credited: 4, Skipped: 1, EstimateS: new(int64(4200)), WholeS: new(int64(5820)),
+				Name: "pkg", Variant: "ARCH=amd64", FromStep: "login", Run: 5, Credited: 3, Skipped: 1, EstimateS: new(int64(4200)), WholeS: new(int64(5820)),
 				Steps: []view.RestartPlanStep{
-					credit("clone"), credit("build"), credit("unit"), scan,
+					credit("clone"), credit("build"), unit, scan,
 					{Name: "docs", Kind: "step", Action: "skip", Reason: "when"},
 					login,
 					run("mtr", "failed", "it failed"), log, alarm,
@@ -85,7 +87,7 @@ func TestRestartPlanOfAReader(t *testing.T) {
 func TestRestartPlan(t *testing.T) {
 	h := newHarness(t)
 	h.backend.plan = planOf()
-	golden(t, "restart-plan", h.ok("ci_restart", map[string]any{"pipeline": 48213, "plan": true}), 330)
+	golden(t, "restart-plan", h.ok("ci_restart", map[string]any{"pipeline": 48213, "plan": true}), 340)
 	assert.Empty(t, h.backend.restarts, "nothing is restarted")
 
 	h.ok("ci_restart", map[string]any{"pipeline": 48213, "plan": true, "run": "smoke, pkg/unit"})
@@ -136,7 +138,7 @@ func TestRestartPlanIsBounded(t *testing.T) {
 	plan.ConfigWarnings = 61
 	text := restartPlanText(plan)
 	assert.Less(t, len(text), 8<<10)
-	assert.Contains(t, text, " and 64 more")
+	assert.Contains(t, text, " and 63 more")
 	assert.NotContains(t, text, "\nnext: x")
 	assert.Regexp(t, `\nand \d+ more workflows, see GET /api/v2/pipelines/48213/restart-plan\n`, text)
 	assert.Regexp(t, `\nand \d+ more notes, see GET`, text)

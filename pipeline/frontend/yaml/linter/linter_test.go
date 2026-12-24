@@ -325,7 +325,7 @@ func TestLintErrors(t *testing.T) {
 		},
 		{
 			from: "steps: { build: { image: golang, on_restart: never } }",
-			want: "`on_restart` must be run, not \"never\"",
+			want: "`on_restart` must be run or alone, not \"never\"",
 		},
 		{
 			from: "{steps: { build: { image: golang } }, services: [ { name: database, image: mysql, on_restart: run } ] }",
@@ -336,8 +336,12 @@ func TestLintErrors(t *testing.T) {
 			want: "`on_restart` does nothing for a detached step: it is always started again",
 		},
 		{
+			from: "steps: { build: { image: golang, on_restart: alone } }",
+			want: "`on_restart: alone` is for a step that runs after a success and a failure, or an `on_finish` step: it does nothing for others",
+		},
+		{
 			from: "steps: { build: { image: golang }, logs: { image: golang, on_finish: true, on_restart: run } }",
-			want: "`on_restart` does nothing for an `on_finish` step: it always runs",
+			want: "`on_restart: run` does nothing for an `on_finish` step: it always runs",
 		},
 		{
 			from: "steps: { logs: { image: golang, on_finish: true }, build: { image: golang, depends_on: [ logs ] } }",

@@ -57,7 +57,11 @@ func TestRestartNotes(t *testing.T) {
 		},
 		"a finalizer": {
 			config: "steps: {build: {image: a, outputs: {packages: out}}, log: {image: a, on_finish: true, inputs: [], outputs: {l: l}}, publish: {image: a, on_finish: true}}",
-			want:   []string{"steps.publish"}, says: "- {step: log, output: l, optional: true}\n  - {step: build, output: packages, optional: true}",
+			want:   []string{"steps.log", "steps.publish"},
+		},
+		"a finalizer without inputs": {
+			config: "steps: {build: {image: a, outputs: {packages: out}}, log: {image: a, on_finish: true, inputs: [], on_restart: alone, outputs: {l: l}}, publish: {image: a, on_finish: true}}",
+			want:   []string{"steps.publish", "steps.publish"}, says: "- {step: log, output: l, optional: true}\n  - {step: build, output: packages, optional: true}",
 		},
 		"services and detached steps have no inputs": {
 			config: "{services: [{name: db, image: a}], steps: {build: {image: a}, serve: {image: a, detach: true}}}",
@@ -71,6 +75,20 @@ func TestRestartNotes(t *testing.T) {
 		"after one that leaves nothing": {config: "steps: {lint: {image: a, inputs: [], outputs: {}}, test: {image: a, inputs: []}}"},
 		"after one that leaves nothing, without inputs": {
 			config: "steps: {lint: {image: a, outputs: {}}, test: {image: a}}", want: []string{"steps.test"}, says: "if the checkout is all it needs, add `inputs: []`\n",
+		},
+		"one that runs after a failure too": {
+			config: "steps: {build: {image: a, inputs: [], outputs: {p: a}}, mtr: {image: a, inputs: [build/p], outputs: {l: l}}, log: {image: a, when: {status: [success, failure]}, inputs: []}}",
+			want:   []string{"steps.log"}, says: "a restart runs it together with build and mtr",
+		},
+		"with dependencies those it names": {
+			config: "steps: {build: {image: a, depends_on: [], inputs: [], outputs: {p: a}}, mtr: {image: a, depends_on: [build], inputs: [build/p], outputs: {l: l}}, log: {image: a, depends_on: [mtr], when: {status: [success, failure]}, inputs: []}}",
+			want:   []string{"steps.log"}, says: "a restart runs it together with mtr, and with them what",
+		},
+		"one that runs after a failure too and is brought the files": {
+			config: "steps: {mtr: {image: a, inputs: [], outputs: {l: l}}, log: {image: a, when: {status: [success, failure]}, inputs: [mtr/l]}}",
+		},
+		"one that needs nothing of the others": {
+			config: "steps: {mtr: {image: a, inputs: [], outputs: {l: l}}, tell: {image: a, when: {status: [success, failure]}, inputs: [], on_restart: alone}}",
 		},
 		"after one that prepares": {config: "steps: {login: {image: a, on_restart: run, inputs: []}, test: {image: a, inputs: []}}"},
 		"the first, if it prepares": {

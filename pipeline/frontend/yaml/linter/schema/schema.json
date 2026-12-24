@@ -190,9 +190,9 @@
   },
   "definitions": {
     "on_restart": {
-      "description": "`run`: the step prepares what is not a file, such as a login or the data of a service. A restart of the failed workflow runs it again, though it passed, whenever a step after it runs. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#on_restart",
+      "description": "`run`: the step prepares what is not a file, such as a login or the data of a service. A restart of the failed workflow runs it again, though it passed, whenever a step after it runs. `alone`: the step, which runs after a failure too or at the end, needs nothing that steps before it left on the machine: if it did not pass, a restart runs it without them. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#on_restart",
       "type": "string",
-      "enum": ["run"]
+      "enum": ["run", "alone"]
     },
     "duration": {
       "oneOf": [

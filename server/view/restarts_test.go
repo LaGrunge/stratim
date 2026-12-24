@@ -98,69 +98,32 @@ func TestRestartOf(t *testing.T) {
 	assert.Equal(t, last.ID, r.Tries[MaxRestartTries-1].ID)
 	assert.Equal(t, third.ID, r.Tries[0].ID)
 
-	// one in the middle is not there any more: those before it are told all the same
-	ids := func(p *model.Pipeline) (ids []int64) {
+	// one that ran whole starts anew
+	whole := make(&model.Pipeline{Status: model.StatusFailure, Parent: first.Number, FirstNumber: 1, Message: "whole"}, failed("mtr"))
+	r, err = restartOf(s, make(restart(whole, model.StatusRunning, "of whole")))
+	require.NoError(t, err)
+	assert.Equal(t, 2, r.TriesTotal)
+	assert.Equal(t, whole.ID, r.Tries[0].ID)
+	assert.False(t, r.EarlierDeleted)
+
+	// one in the middle is not there any more: what it went on from is not known
+	ids := func(p *model.Pipeline) (ids []int64, deleted bool) {
 		t.Helper()
 		r, err := restartOf(s, p)
 		require.NoError(t, err)
 		for _, try := range r.Tries {
 			ids = append(ids, try.ID)
 		}
-		assert.Equal(t, len(ids), r.TriesTotal)
-		return ids
+		return ids, r.EarlierDeleted
 	}
-	beside.CancelInfo = &model.CancelInfo{CanceledByUser: "u"}
-	require.NoError(t, s.UpdatePipeline(beside))
-	other := make(&model.Pipeline{Status: model.StatusFailure, Message: "other"}, failed("mtr"))
-	again := make(&model.Pipeline{
-		Status: model.StatusFailure, Parent: other.Number, FirstNumber: other.Number, PartialRestart: true, Message: "again",
-	}, failed("mtr"))
-	more := make(restart(second, model.StatusFailure, "more"), failed("mtr"))
-	next := make(restart(more, model.StatusFailure, "next"), failed("mtr"))
-	require.NoError(t, s.DeletePipeline(more))
+	told, deleted := ids(third)
+	assert.Equal(t, []int64{first.ID, second.ID, third.ID}, told)
+	assert.False(t, deleted)
 	require.NoError(t, s.DeletePipeline(second))
-	assert.Equal(t, []int64{first.ID, third.ID}, ids(third))
-	r, err = restartOf(s, next)
-	require.NoError(t, err)
-	assert.Equal(t, 12, r.TriesTotal)
-	for _, try := range r.Tries {
-		assert.NotContains(t, []int64{other.ID, again.ID}, try.ID, "of the same commit, but no try of this")
-	}
-	require.NoError(t, s.DeletePipeline(first))
-	assert.Equal(t, []int64{third.ID}, ids(third))
-	assert.Equal(t, []int64{third.ID + 1, third.ID + 2}, ids(last)[1:3])
-}
-
-// What a deleted pipeline went on from is told only if that is known.
-func TestWentOnFrom(t *testing.T) {
-	red, green := model.StatusFailure, model.StatusSuccess
-	whole := func(number int64, status model.StatusValue) *model.Pipeline {
-		return &model.Pipeline{Number: number, Status: status, Parent: 1, FirstNumber: 1}
-	}
-	part := func(number, parent int64, status model.StatusValue) *model.Pipeline {
-		return &model.Pipeline{Number: number, Status: status, Parent: parent, FirstNumber: 1, PartialRestart: true}
-	}
-	first := &model.Pipeline{Number: 1, Status: red}
-	canceled := part(3, 1, model.StatusCanceled)
-	canceled.CancelInfo = &model.CancelInfo{CanceledByUser: "u"}
-	for name, tt := range map[string]struct {
-		restart *model.Pipeline
-		chain   []*model.Pipeline
-		want    int64
-	}{
-		"it is there":                       {part(4, 2, red), []*model.Pipeline{whole(3, green), part(2, 1, red), first}, 2},
-		"a whole restart since that passed": {part(4, 2, red), []*model.Pipeline{whole(3, green), first}, 1},
-		"one before it that passed":         {part(5, 4, red), []*model.Pipeline{whole(3, green), part(2, 1, red), first}, 2},
-		"a canceled one before it":          {part(5, 4, red), []*model.Pipeline{canceled, part(2, 1, red), first}, 2},
-		"a whole restart before it":         {part(5, 4, red), []*model.Pipeline{whole(3, red), part(2, 1, red), first}, 0},
-		"the first":                         {part(3, 1, red), []*model.Pipeline{part(2, 1, red)}, 0},
-		"none is left":                      {part(3, 2, red), nil, 0},
-	} {
-		got := wentOnFrom(append([]*model.Pipeline{tt.restart}, tt.chain...), tt.restart)
-		if tt.want == 0 {
-			assert.Nil(t, got, name)
-		} else if assert.NotNil(t, got, name) {
-			assert.Equal(t, tt.want, got.Number, name)
-		}
-	}
+	told, deleted = ids(third)
+	assert.Equal(t, []int64{third.ID}, told)
+	assert.True(t, deleted)
+	told, deleted = ids(last)
+	assert.Equal(t, []int64{third.ID, third.ID + 1}, told[:2])
+	assert.True(t, deleted)
 }

@@ -15,6 +15,7 @@
 package view
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -33,6 +34,9 @@ const (
 	// At most treeSteps steps are kept in the trees of all pipelines; the
 	// trees asked for least lately are forgotten first.
 	treeSteps = 200_000
+	// Up to sharedReads trees of pipelines that ended are read each on its own, so that
+	// requests at the same time share the reads.
+	sharedReads = 4
 )
 
 // treeEntry is the workflows tree kept of a pipeline: its workflows, each
@@ -41,6 +45,10 @@ type treeEntry struct {
 	asked time.Time
 	tree  kept[[]*model.Workflow]
 	steps int
+	// hasEnd: the tree was read after the end of its pipeline, for the version endVer, and
+	// something in it runs all the same: no read will tell its end.
+	hasEnd bool
+	endVer uint64
 }
 
 // asOfNow is the event bound of what was read of the store just now: it
@@ -57,6 +65,71 @@ type treeReader func(ids ...int64) (map[int64][]*model.Workflow, int64, error)
 // event_id to the bound told.
 func (b *Board) treesOf(st store.Store) treeReader {
 	return func(ids ...int64) (map[int64][]*model.Workflow, int64, error) { return b.heldTrees(st, true, ids...) }
+}
+
+// treesFor reads the trees of the pipelines as treesOf does. The steps of a pipeline are
+// written before its end: where a tree kept is from before that, it is read again, once for
+// an event, as else a pipeline that ended would be told with steps that run. One that was
+// canceled ended before its steps.
+func (b *Board) treesFor(st store.Store, pipelines ...*model.Pipeline) (map[int64][]*model.Workflow, int64, error) {
+	ids := make([]int64, len(pipelines))
+	for i, p := range pipelines {
+		ids[i] = p.ID
+	}
+	trees, upTo, err := b.treesOf(st)(ids...)
+	if err != nil || b == nil {
+		return trees, upTo, err
+	}
+	before := make(map[int64]uint64)
+	b.mu.Lock()
+	for _, p := range pipelines {
+		if !p.Status.IsDone() || p.CancelInfo != nil || !runs(trees[p.ID]) {
+			continue
+		}
+		if e, ok := b.trees[p.ID]; !ok || !e.hasEnd || e.endVer != e.tree.want {
+			before[p.ID] = 0
+			if ok {
+				before[p.ID] = e.tree.want
+			}
+		}
+	}
+	b.mu.Unlock()
+	// The first read may be one that began before the end, which others wait for too. Those
+	// who ask for a few ended pipelines share the reads; one for many is each its own.
+	for range 2 {
+		ids := slices.DeleteFunc(slices.Sorted(maps.Keys(before)), func(id int64) bool { return !runs(trees[id]) })
+		if len(ids) == 0 {
+			break
+		}
+		n := 1
+		if len(ids) > sharedReads {
+			n = len(ids)
+		}
+		for some := range slices.Chunk(ids, n) {
+			ended, _, err := b.readTrees(some...)
+			if err != nil {
+				return nil, 0, err
+			}
+			for _, id := range some {
+				trees[id] = ended[id]
+			}
+		}
+	}
+	b.mu.Lock()
+	for id, ver := range before {
+		if e, ok := b.trees[id]; ok && runs(trees[id]) {
+			e.hasEnd, e.endVer = true, ver
+		}
+	}
+	b.mu.Unlock()
+	return trees, upTo, nil
+}
+
+// runs tells whether a workflow or step of the tree did not end.
+func runs(tree []*model.Workflow) bool {
+	return slices.ContainsFunc(tree, func(w *model.Workflow) bool {
+		return w.Running() || slices.ContainsFunc(w.Children, (*model.Step).Running)
+	})
 }
 
 // freshTrees reads the trees kept by the board, none stale: for the rows the

@@ -85,7 +85,7 @@ const (
 )
 
 // wentOn tells how a workflow ended that steps of a run before are credited to, as
-// "Passed from mtr on, 13 steps credited from #4631"; "" of another, and of one that
+// "Passed from mtr on, 13 steps not run again (#4631)"; "" of another, and of one that
 // did not pass nor fail. It fails at the first of its Children that did.
 func wentOn(w *model.Workflow) string {
 	var runs []string
@@ -127,7 +127,7 @@ func wentOn(w *model.Workflow) string {
 	if len(runs) > maxStatusRuns {
 		from = fmt.Sprintf("%d runs", len(runs))
 	}
-	return model.StatusNoteText(fmt.Sprintf("%s, %d step%s credited from %s", text, credited, plural, from))
+	return model.StatusNoteText(fmt.Sprintf("%s, %d step%s not run again (%s)", text, credited, plural, from))
 }
 
 // GetPipelineStatusDescription is a helper function that generates a description

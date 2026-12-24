@@ -36,10 +36,10 @@ func TestRestartView(t *testing.T) {
 		{"on from a step", model.Workflow{
 			Restart:     &model.WorkflowRestart{FromStep: "mtr"},
 			ReusedSteps: []*model.ReusedStep{step(1, 4310, "success"), step(2, 4310, "failure"), step(3, 4308, "success"), step(4, 4310, "skipped")},
-		}, "goes on from mtr, 3 steps credited of #4308, #4310", []bool{false, true, true}},
+		}, "goes on from mtr, 3 steps not run again (#4308, #4310)", []bool{false, true, true}},
 		{"one step", model.Workflow{
 			Restart: &model.WorkflowRestart{FromStep: "b"}, ReusedSteps: []*model.ReusedStep{step(1, 7, "success")},
-		}, "goes on from b, 1 step credited of #7", []bool{false}},
+		}, "goes on from b, 1 step not run again (#7)", []bool{false}},
 		{"nothing passed", model.Workflow{Restart: &model.WorkflowRestart{FromStep: "a"}}, "goes on from a", nil},
 		{"asked steps, files gone and a note", model.Workflow{
 			Restart: &model.WorkflowRestart{
@@ -48,13 +48,13 @@ func TestRestartView(t *testing.T) {
 				Mind:     []model.RestartNote{{Code: "checkout_only", Text: "db starts anew"}, {Code: "files_gone", Step: "mtr", Text: "step mtr needs packages of lib/build: gone"}},
 			},
 			ReusedSteps: []*model.ReusedStep{step(1, 7, "success")},
-		}, "goes on from mtr, smoke, lint run too, 1 step credited of #7; build runs again: mtr needs its output packages: its files expired; step mtr needs packages of lib/build: gone", []bool{false}},
+		}, "goes on from mtr, smoke, lint run too, 1 step not run again (#7); build runs again: mtr needs its output packages: its files expired; step mtr needs packages of lib/build: gone", []bool{false}},
 		{"many asked", model.Workflow{Restart: &model.WorkflowRestart{
 			FromStep: "z", Again: []model.StepAgain{{Step: "a", Reason: "asked"}, {Step: "b", Reason: "asked"}, {Step: "c", Reason: "asked"}, {Step: "d", Reason: "asked"}},
 		}}, "goes on from z, a, b, c and 1 more run too", nil},
 		{"only finalizers", model.Workflow{
 			Restart: new(model.WorkflowRestart), ReusedSteps: []*model.ReusedStep{step(1, 7, "success")},
-		}, "runs only the steps that always run, 1 step credited of #7", []bool{false}},
+		}, "runs only the steps that always run, 1 step not run again (#7)", []bool{false}},
 		{
 			"whole",
 			model.Workflow{Restart: &model.WorkflowRestart{WholeReason: "undeclared", Whole: "step a names no inputs"}},

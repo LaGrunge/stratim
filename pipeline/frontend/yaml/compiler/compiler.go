@@ -307,6 +307,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		for _, dep := range container.DependsOn {
 			if _, isStep := stepNames[dep.Name]; isStep {
 				if _, isFinalizer := finalizerNames[dep.Name]; !isFinalizer {
+					step.Finishes = append(step.Finishes, dep.Name)
 					continue
 				}
 			}

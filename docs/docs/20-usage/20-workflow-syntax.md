@@ -274,7 +274,30 @@ A [restart of the failed workflows](./25-workflows.md#the-plan-of-a-restart) cre
 +    on_restart: run
 ```
 
-The steps after it do not run again for that alone. Files belong in [`outputs`](#outputs) and [`inputs`](#inputs). The step itself needs `inputs` too, `inputs: []` if the checkout is all it needs. Services and detached steps are always started again and [finalizers](#on_finish) always run, so none of them has `on_restart`.
+The steps after it do not run again for that alone. Files belong in [`outputs`](#outputs) and [`inputs`](#inputs). The step itself needs `inputs` too, `inputs: []` if the checkout is all it needs. Services and detached steps are always started again and [finalizers](#on_finish) always run, so none of them has `on_restart: run`.
+
+A step that runs after a success and a failure, or a [finalizer](#on_finish), often looks at what the steps before it left on the machine, such as the logs in a container they started. If it did not pass itself, a restart runs those steps again with it: the ones in its `depends_on`, without `depends_on` all before it. For a finalizer that names no step the whole workflow runs from the start. So name in `depends_on` every step it looks at: in a chain of tests in one container each of them, not only the last.
+
+One that needs nothing of that, as it notifies or cleans up, says so with `on_restart: alone`. Then it runs again without them, and they stay credited:
+
+```yaml
+steps:
+  - name: test
+    image: debian:stable-slim
+    commands:
+      - ./run-tests.sh
+    inputs: []
+  - name: notify
+    image: debian:stable-slim
+    commands:
+      - ./notify.sh
+    inputs: []
+    when:
+      - status: [success, failure]
+    on_restart: alone
+```
+
+A test that runs after a failure of another test too is such a step as well: with `on_restart: alone` only the test itself runs again.
 
 ### `when` - Conditional Execution
 

@@ -138,7 +138,7 @@ func TestRestartBySteps(t *testing.T) {
 	require.Len(t, summary.Workflows, 1)
 	goes := summary.Workflows[0].Restart
 	require.NotNil(t, goes)
-	assert.Equal(t, "goes on from test, 2 steps credited of #1", goes.Text)
+	assert.Equal(t, "goes on from test, 2 steps not run again (#1)", goes.Text)
 	require.Len(t, goes.Credited, 2)
 	assert.Equal(t, woodpecker.CreditedStepView{
 		StepID: build.ID, PipelineNumber: 1, PipelineID: first.ID, Name: "build", Kind: "step", Status: "success", StartedAt: goes.Credited[0].StartedAt, FinishedAt: goes.Credited[0].FinishedAt,
@@ -187,7 +187,7 @@ func TestRestartBySteps(t *testing.T) {
 	var asked, id int64
 	_, err = fmt.Sscanf(text, "restarted the failed workflows of pipeline %d as pipeline %d", &asked, &id)
 	require.NoError(t, err, text)
-	assert.Contains(t, text, "pkg goes on from test, 2 steps credited of #1")
+	assert.Contains(t, text, "pkg goes on from test, 2 steps not run again (#1)")
 	assert.Contains(t, s.tool("ci_status", map[string]any{"pipeline": id}), "try 3, after #2 failure at test · #1 failure at test")
 	third := setup.WaitForPipeline(t, env.Store, id)
 	require.Equal(t, model.StatusSuccess, third.Status)
@@ -204,6 +204,65 @@ func TestRestartBySteps(t *testing.T) {
 	summary, err = client.PipelineSummary(third.ID)
 	require.NoError(t, err)
 	assert.True(t, summary.Workflows[0].Restart.Credited[0].LogGone)
+}
+
+// TestRestartOfTheLogsOfATest: a step that collects the logs of a test failed, so the test
+// runs again with it, and the build does not. Then a finalizer did that names the test it
+// looks at. What notifies runs alone.
+func TestRestartOfTheLogsOfATest(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  build: { image: dummy, commands: [echo building], depends_on: [], inputs: [] }
+  test: { image: dummy, commands: [echo testing], depends_on: [build], inputs: [] }
+  testlog:
+    image: dummy
+    environment: { STEP_EXIT_CODE: '${CI_PIPELINE_NUMBER/2/0}' }
+    commands: [echo logs]
+    depends_on: [test]
+    inputs: []
+    when: { status: [success, failure] }
+  notify:
+    image: dummy
+    environment: { STEP_EXIT_CODE: '${CI_PIPELINE_NUMBER/3/0}' }
+    commands: [echo told]
+    depends_on: [build]
+    inputs: []
+    when: { status: [success, failure] }
+    on_restart: alone
+  crash:
+    image: dummy
+    environment: { STEP_EXIT_CODE: '${CI_PIPELINE_NUMBER/3/0}' }
+    commands: [echo cores]
+    on_finish: true
+    depends_on: [test]
+    inputs: []
+`)}})
+	restart := func(p *model.Pipeline) (*woodpecker.PipelineSummary, *model.Pipeline) {
+		t.Helper()
+		restarted, err := env.OwnerClient(t).PipelineRestart(p.ID, woodpecker.PipelineRestartOptions{FailedOnly: true})
+		require.NoError(t, err)
+		return restarted, setup.WaitForPipeline(t, env.Store, restarted.ID)
+	}
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	require.Equal(t, model.StatusFailure, first.Status)
+
+	told, second := restart(first)
+	goes := told.Workflows[0].Restart
+	require.NotNil(t, goes)
+	assert.Contains(t, goes.Text, "goes on from test")
+	assert.Equal(t, []woodpecker.StepAgainView{{
+		Step: "test", Reason: "judged", Why: "it passed, but testlog runs again, which may look at what it left on the machine",
+	}}, goes.Again)
+	assert.Equal(t, map[string]model.StatusValue{
+		"test": model.StatusSuccess, "testlog": model.StatusSuccess, "notify": model.StatusFailure, "crash": model.StatusFailure,
+	}, stepStates(t, env, second))
+
+	_, third := restart(second)
+	assert.Equal(t, model.StatusSuccess, third.Status)
+	assert.Equal(t, map[string]model.StatusValue{
+		"test": model.StatusSuccess, "notify": model.StatusSuccess, "crash": model.StatusSuccess,
+	}, stepStates(t, env, third), "the logs of the test passed, and need not run again")
 }
 
 // TestRestartOfTwoWorkflows: of two workflows with steps of the same names, that failed at
@@ -362,7 +421,7 @@ func TestStatusOfARestart(t *testing.T) {
 	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
 	last := setup.WaitForPipeline(t, env.Store, created.ID)
-	for _, want := range []string{"Failed at test, 2 steps credited from #1", "Failed at test, 2 steps credited from #1", "Passed from test on, 2 steps credited from #1"} {
+	for _, want := range []string{"Failed at test, 2 steps not run again (#1)", "Failed at test, 2 steps not run again (#1)", "Passed from test on, 2 steps not run again (#1)"} {
 		restarted, err := pipeline.RestartFailed(t.Context(), env.Store, last, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
 		require.NoError(t, err)
 		last = setup.WaitForPipeline(t, env.Store, restarted.ID)

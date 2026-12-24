@@ -12737,6 +12737,10 @@ const docTemplate = `{
         "PipelineRestart": {
             "type": "object",
             "properties": {
+                "earlier_deleted": {
+                    "description": "EarlierDeleted: the one the oldest of them went on from was deleted.",
+                    "type": "boolean"
+                },
                 "from_steps": {
                     "description": "FromSteps are the steps its workflows go on from, each once; none of those that\nrun from the start.",
                     "type": "array",
@@ -14159,11 +14163,11 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "add": {
-                    "description": "Add is what to add to the config of the step, of add_inputs: lines of YAML\nwith all it may need, of which it is to keep what it does.",
+                    "description": "Add is what to add to the config of the step: lines of YAML, of add_inputs with\nall it may need, of which it is to keep what it does, and of judges what has it\nrun alone, if it needs nothing of those steps.",
                     "type": "string"
                 },
                 "code": {
-                    "description": "Code is add_inputs: the step has to run and names no inputs; checkout_only:\nthe service or detached step starts anew, without what credited steps made for\nit; files_gone: files of an input, of a workflow that is taken over, are not\nthere, and the step will fail; or optional_gone: it starts without those of an\noptional input, which are not there any more. More may come.",
+                    "description": "Code is add_inputs: the step has to run and names no inputs; checkout_only:\nthe service or detached step starts anew, without what credited steps made for\nit; files_gone: files of an input, of a workflow that is taken over, are not\nthere, and the step will fail; optional_gone: it starts without those of an\noptional input, which are not there any more; or judges: it runs again for itself\n(it did not pass, was asked for or has to make files again), and may look at what\nthe steps before it left on the machine, so they run again with it, or it finds\nnothing of them. More may come.",
                     "type": "string"
                 },
                 "step": {
@@ -14209,7 +14213,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "of": {
-                    "description": "Of is the step the reason names, of after and files_gone, or the workflow, of\nfiles_gone.",
+                    "description": "Of is the step the reason names, of after, files_gone and judged, or the workflow, of\nfiles_gone.",
                     "type": "string"
                 },
                 "only_on_failure": {
@@ -14220,7 +14224,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "reason": {
-                    "description": "Reason is why: failed, not_run, new, after, files_gone, asked, beside,\nfinalizer, clone, whole, passed, ignored or when. More may come. Why tells it\nin words.",
+                    "description": "Reason is why: failed, not_run, new, after, files_gone, asked, judged, beside,\nfinalizer, clone, whole, passed, ignored or when. More may come. Why tells it\nin words.",
                     "type": "string"
                 },
                 "ref": {
@@ -14300,7 +14304,7 @@ const docTemplate = `{
                     }
                 },
                 "whole_reason": {
-                    "description": "WholeReason is why it runs from the start, absent if it does not have to:\nnew, run_gone, not_run, config_changed, variables_changed, steps_changed,\nafter, awaits_rerun, undeclared, clone_failed, merges_target, checkout_unknown,\ncheckout_changed, asked or unknown. More may come.\nWhole tells it in words, WholeOf are the names it has: of the workflow, of\nafter, the variables, of variables_changed, or the steps that name no\ninputs, of undeclared.",
+                    "description": "WholeReason is why it runs from the start, absent if it does not have to:\nnew, run_gone, not_run, config_changed, variables_changed, steps_changed,\nafter, awaits_rerun, undeclared, clone_failed, merges_target, checkout_unknown,\ncheckout_changed, finalizer_failed, asked or unknown. More may come.\nWhole tells it in words, WholeOf are the names it has: of the workflow, of\nafter, the variables, of variables_changed, the steps that name no inputs, of\nundeclared, or the finalizers, of finalizer_failed: they did not pass, and may\nlook at what any step leaves on the machine.",
                     "type": "string"
                 },
                 "whole_s": {
@@ -14396,7 +14400,7 @@ const docTemplate = `{
                     }
                 },
                 "text": {
-                    "description": "Text tells it in a line: \"goes on from mtr, smoke runs too, 12 steps credited of\n#4310\", or \"from the start: \" and why; then why a step that passed runs again for\nits files, and what a step will miss.",
+                    "description": "Text tells it in a line: \"goes on from mtr, smoke runs too, 12 steps not run again\n(#4310)\", or \"from the start: \" and why; then why a step that passed runs again for\nits files, and what a step will miss.",
                     "type": "string"
                 },
                 "whole": {
@@ -15836,7 +15840,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "reason": {
-                    "description": "Reason is asked, by the request or its config, or files_gone: a step that runs, or\nanother workflow, needs its files. Why tells it in words.",
+                    "description": "Reason is asked, by the request or its config; files_gone: a step that runs, or\nanother workflow, needs its files; or judged: a step that runs again for itself,\nand does after a failure too or at the end, may look at what it leaves on the machine.\nWhy tells it in words.",
                     "type": "string"
                 },
                 "step": {

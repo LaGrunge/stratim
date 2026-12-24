@@ -228,7 +228,7 @@ type RestartView struct {
 	Credited []CreditedStepView `json:"credited,omitempty"`
 }
 
-// StepAgainView is a step that passed and runs again all the same: asked, or files_gone.
+// StepAgainView is a step that passed and runs again all the same: asked, files_gone or judged.
 type StepAgainView struct {
 	Step   string `json:"step"`
 	Reason string `json:"reason"`
@@ -349,6 +349,8 @@ type PipelineRestart struct {
 	// newest 10 of the TriesTotal.
 	Tries      []RestartTry `json:"tries"`
 	TriesTotal int          `json:"tries_total"`
+	// EarlierDeleted: the one the oldest of them went on from was deleted.
+	EarlierDeleted bool `json:"earlier_deleted,omitempty"`
 	// FromSteps are the steps its workflows go on from.
 	FromSteps []string `json:"from_steps,omitempty"`
 	// SavedS is about how many seconds the credited steps would take again.

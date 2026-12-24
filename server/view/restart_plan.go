@@ -67,7 +67,7 @@ const (
 	// RestartPlanOfReader is told instead of RestartPlanNext who may not restart.
 	RestartPlanOfReader = "a restart needs push access to the repo, and a bot token the restart scope"
 	// RestartPlanCredits is told if a step is credited.
-	RestartPlanCredits = "credited steps ran with the secrets of their time: name a step in `run` to run it anew"
+	RestartPlanCredits = "the steps that do not run again ran with the secrets of their time: name a step in `run` to run it anew"
 )
 
 // RestartPlanWorkflow is the plan of a workflow, of a matrix each by itself.
@@ -89,10 +89,11 @@ type RestartPlanWorkflow struct {
 	// WholeReason is why it runs from the start, absent if it does not have to:
 	// new, run_gone, not_run, config_changed, variables_changed, steps_changed,
 	// after, awaits_rerun, undeclared, clone_failed, merges_target, checkout_unknown,
-	// checkout_changed, asked or unknown. More may come.
+	// checkout_changed, finalizer_failed, asked or unknown. More may come.
 	// Whole tells it in words, WholeOf are the names it has: of the workflow, of
-	// after, the variables, of variables_changed, or the steps that name no
-	// inputs, of undeclared.
+	// after, the variables, of variables_changed, the steps that name no inputs, of
+	// undeclared, or the finalizers, of finalizer_failed: they did not pass, and may
+	// look at what any step leaves on the machine.
 	WholeReason string   `json:"whole_reason,omitempty"`
 	Whole       string   `json:"whole,omitempty"`
 	WholeOf     []string `json:"whole_of,omitempty"`
@@ -114,14 +115,18 @@ type RestartPlanNote struct {
 	// Code is add_inputs: the step has to run and names no inputs; checkout_only:
 	// the service or detached step starts anew, without what credited steps made for
 	// it; files_gone: files of an input, of a workflow that is taken over, are not
-	// there, and the step will fail; or optional_gone: it starts without those of an
-	// optional input, which are not there any more. More may come.
+	// there, and the step will fail; optional_gone: it starts without those of an
+	// optional input, which are not there any more; or judges: it runs again for itself
+	// (it did not pass, was asked for or has to make files again), and may look at what
+	// the steps before it left on the machine, so they run again with it, or it finds
+	// nothing of them. More may come.
 	Code string `json:"code"`
 	// Step is the one it is about, Text tells it in a sentence.
 	Step string `json:"step,omitempty"`
 	Text string `json:"text"`
-	// Add is what to add to the config of the step, of add_inputs: lines of YAML
-	// with all it may need, of which it is to keep what it does.
+	// Add is what to add to the config of the step: lines of YAML, of add_inputs with
+	// all it may need, of which it is to keep what it does, and of judges what has it
+	// run alone, if it needs nothing of those steps.
 	Add string `json:"add,omitempty"`
 	// Without are the steps right before it that do not tell in the config what they
 	// leave for others, of add_inputs: if it needs files of one, that has to name them
@@ -151,12 +156,12 @@ type RestartPlanStep struct {
 	Status         string `json:"status,omitempty"`
 	// Action is run, credit, or skip: it did not run before and need not.
 	Action string `json:"action"`
-	// Reason is why: failed, not_run, new, after, files_gone, asked, beside,
+	// Reason is why: failed, not_run, new, after, files_gone, asked, judged, beside,
 	// finalizer, clone, whole, passed, ignored or when. More may come. Why tells it
 	// in words.
 	Reason string `json:"reason"`
 	Why    string `json:"why"`
-	// Of is the step the reason names, of after and files_gone, or the workflow, of
+	// Of is the step the reason names, of after, files_gone and judged, or the workflow, of
 	// files_gone.
 	Of string `json:"of,omitempty"`
 	// Gone is the output it makes again, of files_gone.

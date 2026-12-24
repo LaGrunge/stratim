@@ -73,6 +73,14 @@ type Step struct {
 	// Direct are those of Before it names, or the one right before it. Of a finalizer
 	// they are other finalizers.
 	Direct []int
+	// Judges are the steps whose work it may look at on the machine, by index, as it runs
+	// whether they passed or not: those it depends on, or without dependencies all before
+	// it. One whose files it is brought is not among them. Of a finalizer those it names, or
+	// all with JudgesAll.
+	Judges []int
+	// JudgesAll tells of a finalizer that it may look at what any step left there: it
+	// names none, and is brought no files.
+	JudgesAll bool
 	// OnSuccess tells whether it runs when none failed so far.
 	OnSuccess bool
 	// Declared tells that its config names its inputs, be it none.
@@ -97,6 +105,11 @@ type Step struct {
 	Machine bool
 	// OnRestart is what its config says of it.
 	OnRestart yaml_types.OnRestart
+}
+
+// takes tells whether files of the step of the name are brought to it.
+func (s *Step) takes(name string) bool {
+	return slices.ContainsFunc(slices.Concat(s.Inputs, s.Optional), func(o Output) bool { return o.Step == name })
 }
 
 // Output is an output of a step of the workflow, by the name of the step.
@@ -161,8 +174,32 @@ func StepsOf(item *builder.Item, clonePlugins ...string) []Step {
 				}
 				slices.Sort(step.Before)
 				step.Before = slices.Compact(step.Before)
+				if step.Role == RoleStep && step.OnSuccess && step.OnFailure && step.OnRestart != yaml_types.OnRestartAlone {
+					judges := step.Before
+					if dag[false] {
+						judges = step.Direct
+					}
+					for _, i := range judges {
+						if steps[i].Role == RoleStep && !step.takes(steps[i].Name) {
+							step.Judges = append(step.Judges, i)
+						}
+					}
+				}
 			}
 			if step.Role == RoleFinalizer {
+				if step.OnRestart != yaml_types.OnRestartAlone {
+					step.JudgesAll = len(s.Finishes)+len(step.Inputs)+len(step.Optional) == 0
+					for i := range steps {
+						if step.JudgesAll && steps[i].Role == RoleStep {
+							step.Judges = append(step.Judges, i)
+						}
+					}
+					for _, dep := range s.Finishes {
+						if i, ok := byName[dep]; ok && steps[i].Role == RoleStep && !step.takes(dep) {
+							step.Judges = append(step.Judges, i)
+						}
+					}
+				}
 				if !dag[true] {
 					step.Direct = last[max(len(last)-1, 0):]
 				}

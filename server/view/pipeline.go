@@ -265,8 +265,8 @@ type WorkflowView struct {
 // RestartView is how a workflow that did not pass runs again: from the steps that did
 // not pass, or from the start.
 type RestartView struct {
-	// Text tells it in a line: "goes on from mtr, smoke runs too, 12 steps credited of
-	// #4310", or "from the start: " and why; then why a step that passed runs again for
+	// Text tells it in a line: "goes on from mtr, smoke runs too, 12 steps not run again
+	// (#4310)", or "from the start: " and why; then why a step that passed runs again for
 	// its files, and what a step will miss.
 	Text string `json:"text"`
 	// FromStep, WholeReason, Whole and WholeOf are as in RestartPlanWorkflow.
@@ -287,8 +287,10 @@ type RestartView struct {
 // StepAgainView is a step that passed and runs again all the same.
 type StepAgainView struct {
 	Step string `json:"step"`
-	// Reason is asked, by the request or its config, or files_gone: a step that runs, or
-	// another workflow, needs its files. Why tells it in words.
+	// Reason is asked, by the request or its config; files_gone: a step that runs, or
+	// another workflow, needs its files; or judged: a step that runs again for itself,
+	// and does after a failure too or at the end, may look at what it leaves on the machine.
+	// Why tells it in words.
 	Reason string `json:"reason"`
 	Why    string `json:"why"`
 } //	@name	StepAgainView
@@ -374,7 +376,7 @@ func newRestartView(w *model.Workflow, steps map[int64]*model.Step) *RestartView
 		if n == 1 {
 			plural = ""
 		}
-		v.Text += fmt.Sprintf(", %d step%s credited of %s", n, plural, strings.Join(numbers, ", "))
+		v.Text += fmt.Sprintf(", %d step%s not run again (%s)", n, plural, strings.Join(numbers, ", "))
 	}
 	if more := len(why) - maxToldAgain; more > 0 {
 		why = append(why[:maxToldAgain], fmt.Sprintf("and %d more", more))
