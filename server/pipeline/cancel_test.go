@@ -359,6 +359,39 @@ func TestCancelPreviousPipelinesOfACron(t *testing.T) {
 	}
 }
 
+// A pipeline started by hand cancels those before it on the same branch with the
+// same choice of workflow, not all of the repo: none has a refspec.
+func TestCancelPreviousPipelinesByHand(t *testing.T) {
+	newer := &model.Pipeline{ID: 2, Event: model.EventManual, Branch: "next", SelectedWorkflow: "mtr"}
+	for _, tt := range []struct {
+		name   string
+		active model.Pipeline
+		want   bool
+	}{
+		{"the same", model.Pipeline{Event: model.EventManual, Branch: "next", SelectedWorkflow: "mtr"}, true},
+		{"another branch", model.Pipeline{Event: model.EventManual, Branch: "main", SelectedWorkflow: "mtr"}, false},
+		{"another workflow", model.Pipeline{Event: model.EventManual, Branch: "next", SelectedWorkflow: "build"}, false},
+		{"all workflows", model.Pipeline{Event: model.EventManual, Branch: "next"}, false},
+		{"a push", model.Pipeline{Event: model.EventPush, Branch: "next"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &model.Repo{ID: 1, Branch: "main", CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventManual, model.EventPush}}
+			tt.active.ID, tt.active.Status = 1, model.StatusRunning
+			s := store_mocks.NewMockStore(t)
+			s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{&tt.active}, nil).Once()
+			canceled := false
+			// the first thing a cancel does; it goes no further here
+			s.EXPECT().WorkflowGetTree(mock.Anything).RunAndReturn(func(*model.Pipeline) ([]*model.Workflow, error) {
+				canceled = true
+				return nil, assert.AnError
+			}).Maybe()
+			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+			assert.Equal(t, tt.want, canceled)
+		})
+	}
+}
+
 // A cancel without the server's end of workflows refuses: it could not
 // end the workflows no agent holds.
 func TestCancelWithoutWorkflowEnd(t *testing.T) {

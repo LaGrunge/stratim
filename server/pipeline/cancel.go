@@ -253,6 +253,8 @@ func cancelPreviousPipelines(
 			return pipeline.Branch == active.Branch
 		case model.EventCron:
 			return pipeline.Cron == active.Cron && pipeline.Branch == active.Branch
+		case model.EventManual:
+			return pipeline.SelectedWorkflow == active.SelectedWorkflow && pipeline.Branch == active.Branch
 		default:
 			return pipeline.Refspec == active.Refspec
 		}
