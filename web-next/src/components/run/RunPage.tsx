@@ -275,7 +275,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const answer = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
-  const stopped = current && (p ? !p.starts : isRefusal(status));
+  const stopped = current && (isRefusal(status) || (!!p && !p.starts));
   const off = faults.size > 0 || stopped;
   const toAnswer = () => {
     answer.current?.focus({ preventScroll: true });

@@ -498,6 +498,14 @@ test('what refuses the start too keeps it off, with the reason', async ({ page }
   await page.getByTestId('run-read').click();
   await told(page, 4);
   await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
+  // refused as it is read again, with the answer before still there
+  await page.clock.install();
+  await page.reload();
+  await told(page, 4);
+  status = 409;
+  await page.clock.fastForward(61_000);
+  await expect(answer(page)).toContainText('It could not be read again. The repo is not active.');
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('the answer to the form as it was is dimmed until the new one is in', async ({ page }) => {
