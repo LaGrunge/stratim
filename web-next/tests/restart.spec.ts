@@ -50,6 +50,7 @@ function sameOnce({ sent, made }: Lost) {
 
 /** The lists and the pull request stay as they were first read: no event tells of the new pipeline. */
 async function tellNothingNew(page: Page) {
+  await page.route('**/api/v2/events*', (route) => route.abort());
   const first = new Map<string, string>();
   await page.route('**/api/v2/pulls**', async (route) => {
     const url = route.request().url();
@@ -149,7 +150,7 @@ for (const width of [1440, 360]) {
     await page.addInitScript(
       ([id, at]) => {
         const lost = { key: 'k', at, me: 'LaGrunge', lost: 1 };
-        sessionStorage.setItem('stratim.restarts', JSON.stringify([[`${id}/true`, lost]]));
+        sessionStorage.setItem('stratim.requests', JSON.stringify([[`restart/${id}/failed`, lost]]));
       },
       [id, Date.now()],
     );

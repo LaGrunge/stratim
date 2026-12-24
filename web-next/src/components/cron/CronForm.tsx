@@ -21,7 +21,8 @@ import { HttpError } from '../../lib/api/client';
 import { keepCron, saveCron, setupQ } from '../../lib/api/cronSetup';
 import type { RunRepo } from '../../lib/api/runRepo';
 import type { CronList, CronProblem, CronRequest, CronView, RunPreview } from '../../lib/api/types';
-import { isRunLost, runCron } from '../../lib/api/cronActions';
+import { runCron } from '../../lib/api/cronActions';
+import { NotKnown } from '../../lib/api/kept';
 import { forgeName } from '../../lib/forge';
 import { useClock } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
@@ -192,7 +193,7 @@ export function CronForm({
   useEffect(() => void (kept.current = unsaved));
   const asksToLeave = useCallback(() => kept.current && !free.current, []);
   const leaving = useBlocker({ shouldBlockFn: asksToLeave, enableBeforeUnload: asksToLeave, withResolver: true });
-  const does = useCronDo(repo, cron, unsaved, free);
+  const does = useCronDo(repo, cron, unsaved, free, !!failed || !!saving);
   const repoProblem = lets(p, 'repo') ?? lets(times, 'repo');
   const inactive = repo.active === false || !!lets(times, 'repo');
   const stopped = noName || stops.size > 0 || !!fault || nameless;
@@ -300,7 +301,7 @@ export function CronForm({
         if (now && !now.items.some((c) => c.id === was.id)) return;
       }
       const why: Failed = saved
-        ? e !== NOTHING && isRunLost(e)
+        ? e instanceof NotKnown
           ? {
               title: 'It is saved; it is not known whether it started',
               why: 'No answer came. Save and run now again: it starts no second one.',

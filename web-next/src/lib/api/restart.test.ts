@@ -44,7 +44,8 @@ let NotKnown: new () => Error;
 /** The page is loaded anew: the storage stays. */
 async function load() {
   vi.resetModules();
-  ({ restartPipeline, NotKnown } = await import('./restart'));
+  ({ restartPipeline } = await import('./restart'));
+  ({ NotKnown } = await import('./kept'));
 }
 const press = (failedOnly = true) => restartPipeline(new QueryClient(), id, failedOnly);
 

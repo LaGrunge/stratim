@@ -20,7 +20,8 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { cancelPipeline, keepAnswer, keys } from '../../lib/api/client';
-import { NotKnown, restartPipeline, useLost } from '../../lib/api/restart';
+import { NotKnown } from '../../lib/api/kept';
+import { restartPipeline, useLost } from '../../lib/api/restart';
 import type { PipelineSummary } from '../../lib/api/types';
 import {
   actionError,

@@ -36,6 +36,17 @@ export function reasonOf(error: unknown): string {
 export function isUnknown(error: unknown, again = false): boolean {
   const { status, code } = (error ?? {}) as { status?: number; code?: string };
   if (!status) return true;
-  if (again) return status !== 400 && status !== 409;
+  if (again) return ![400, 409, 422].includes(status);
   return status >= 500 && (!code || code.startsWith('http_') || code === 'timeout');
 }
+
+/** For a question that changes nothing: one whose answer was lost on its way is asked again, twice. */
+export const askAgain = {
+  retry: (failures: number, error: Error) => {
+    const { status, code } = error as { status?: number; code?: string };
+    // what the server itself tells is an answer
+    return failures < 2 && (!status || ([502, 503, 504].includes(status) && !!code?.startsWith('http_')));
+  },
+  retryDelay: (failures: number) => 500 * 3 ** failures,
+  refetchOnReconnect: 'always' as const,
+};

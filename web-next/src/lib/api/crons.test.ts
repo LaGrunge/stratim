@@ -100,7 +100,7 @@ describe('an action', () => {
     expect(new Set([0, 1, 2].map(keyOf)).size).toBe(1);
 
     // of a cron that was changed since, or much later, it is another run
-    for (const since of [() => forgetRun(9), () => vi.setSystemTime(Date.now() + 11 * 60_000)]) {
+    for (const since of [() => forgetRun(9), () => vi.setSystemTime(Date.now() + 61 * 60_000)]) {
       answers(new Response(null, { status: 502 }), json({ number: 3 }));
       await expect(runCron(qc, 2, 9)).rejects.toThrow();
       since();
@@ -118,8 +118,6 @@ describe('an action', () => {
     expect(cronError('delete', 'o/r', new TypeError('Failed to fetch'))).toContain(
       'Could not reach the server to delete it.',
     );
-    for (const e of [new TypeError('Failed to fetch'), new HttpError(502, '', '')])
-      expect(cronError('run', 'o/r', e)).toContain('It is not known whether it started');
     expect(cronError('run', 'o/r', new HttpError(500, '', 'no such branch'))).toBe('Could not run it: no such branch.');
   });
 });

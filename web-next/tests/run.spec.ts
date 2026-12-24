@@ -462,6 +462,164 @@ test('sent again after no answer, it is the same start', async ({ page }) => {
   expect(seen[1]).toBe(seen[0]);
 });
 
+test('after a reload it is the same start, with its message, and still told', async ({ page }) => {
+  const seen: { key?: string; body: unknown }[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push({ key: r.request().headers()['idempotency-key'], body: r.request().postDataJSON() });
+    return seen.length === 1 ? r.abort() : r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await tier(page).selectOption('full');
+  await page.getByLabel('Message').fill('for the report');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('it starts once');
+  await expect(page).toHaveURL(/v\.TIER=full/);
+  await page.reload();
+  await expect(page.getByLabel('Message')).toHaveValue('for the report');
+  await expect(page.getByTestId('run-error')).toContainText(/It is not known whether it started.*it starts once/);
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toEqual(seen[0]);
+  // its end is known: nothing is told of it any more
+  await page.goto(RUN);
+  await told(page, 4);
+  await expect(page.getByTestId('run-error')).toHaveCount(0);
+});
+
+for (const who of ['another login', 'nobody known'])
+  test(`the message of a start without an answer is not told to ${who}`, async ({ page }) => {
+    await page.route('**/api/v2/repos/2/pipelines', (r) =>
+      r.request().method() === 'POST' ? r.abort() : r.fallback(),
+    );
+    await page.goto(RUN);
+    await told(page, 4);
+    await page.getByLabel('Message').fill('for my eyes');
+    await start(page).click();
+    await expect(page.getByTestId('run-error')).toContainText('it starts once');
+    await page.route('**/api/v2/whoami', async (r) => {
+      if (who === 'nobody known') return r.fulfill({ status: 500, body: '' });
+      const answer = await r.fetch();
+      const json = await answer.json();
+      await r.fulfill({ response: answer, json: { ...json, user: { ...json.user, login: 'somebody' } } });
+    });
+    const read = page.waitForResponse('**/api/v2/whoami');
+    await page.reload();
+    await read;
+    // without a login nothing can be asked
+    if (who === 'another login') await told(page, 4);
+    await expect(page.getByTestId('run-error')).toHaveCount(who === 'nobody known' ? 1 : 0);
+    await expect(page.getByLabel('Message')).toHaveValue('');
+  });
+
+test('another can be started though the answer to the first was lost', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push(r.request().headers()['idempotency-key']);
+    return seen.length === 1 ? r.abort() : r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await start(page).click();
+  await page.getByTestId('run-another').click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).not.toBe(seen[0]);
+});
+
+test('a start with a value the address does not tell is another one after a reload', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push(r.request().headers()['idempotency-key']);
+    return r.abort();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  const fill = async () => {
+    await page.getByTestId('run-add').click();
+    await page.getByLabel('Name').last().fill('UPLOAD_TOKEN');
+    await page.getByLabel('Value').last().fill('abc');
+  };
+  await fill();
+  const fault = page.getByTestId('run-error');
+  for (let i = 0; i < 2; i++) {
+    await start(page).click();
+    await expect(fault).toContainText('it starts once');
+    await expect.poll(() => seen.length).toBe(i + 1);
+  }
+  expect(seen[1]).toBe(seen[0]);
+  await page.reload();
+  await told(page, 4);
+  await expect(fault).toContainText('It was started with another form');
+  await fill();
+  await expect(fault).toContainText('It was started with another form');
+});
+
+test('the same address is another form once the run to repeat cannot be read', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push(r.request().headers()['idempotency-key']);
+    return seen.length === 1 ? r.abort() : r.fallback();
+  });
+  await page.goto(`${RUN}?from=${CRON}`);
+  await told(page, 5);
+  await start(page).click();
+  const fault = page.getByTestId('run-error');
+  await expect(fault).toContainText('it starts once');
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, (r) => r.fulfill({ status: 500, body: '' }));
+  await page.reload();
+  await expect(page.getByText('The form has the defaults.')).toBeVisible();
+  await expect(fault).toContainText('It was started with another form');
+  await start(page).click();
+  await expect.poll(() => seen.length).toBe(2);
+  expect(seen[1]).toBeTruthy();
+  expect(seen[1]).not.toBe(seen[0]);
+});
+
+test('another is not started while the form has a fault, and the first stays known', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push(r.request().headers()['idempotency-key']);
+    return r.abort();
+  });
+  await page.goto(RUN + '?branch=develop&v.SANITIZER=tsan');
+  await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await start(page).click();
+  const fault = page.getByTestId('run-error');
+  await expect(fault).toContainText('it starts once');
+  // the file declares other values since
+  await page.route('**/api/v2/repos/2/pipelines/preview', async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replaceAll('"tsan"', '"ubsan"') });
+  });
+  await page.reload();
+  await expect(page.getByTestId('param-SANITIZER')).toContainText('is not one of');
+  await page.getByTestId('run-another').click();
+  await expect(page.locator('#param-SANITIZER')).toBeFocused();
+  await expect(fault).toContainText('it starts once');
+  expect(seen).toHaveLength(1);
+  await start(page).click();
+  await expect.poll(() => seen.length).toBe(2);
+  expect(seen[1]).toBe(seen[0]);
+});
+
+test('the values of a start without an answer are not kept', async ({ page }) => {
+  await page.route('**/api/v2/repos/2/pipelines', (r) => (r.request().method() === 'POST' ? r.abort() : r.fallback()));
+  await page.goto(`${RUN}?from=${CRON}`);
+  await told(page, 5);
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('it starts once');
+  const kept = await page.evaluate(() => sessionStorage.getItem('stratim.requests'));
+  expect(kept).toContain('run/2/');
+  for (const value of ['abc', 'long', 'UPLOAD_TOKEN']) expect(kept).not.toContain(value);
+});
+
 test('after no answer a changed form is told to make a second pipeline', async ({ page }) => {
   const seen: { key?: string; message?: string }[] = [];
   let lose = true;
@@ -686,6 +844,30 @@ test('a value of several lines is shown and sent as it is', async ({ page }) => 
   const request = sent(page);
   await start(page).click();
   expect((await request).postDataJSON().variables).toEqual({ PKG_SUFFIX: 'a\nb', LIST: 'x\ny\nz\nw' });
+});
+
+test('a preview whose answer was lost is asked for again by itself', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/pipelines/preview', (r) => {
+    asked++;
+    if (asked === 1) return r.abort('failed');
+    return asked === 2 ? r.fulfill({ status: 502, body: 'Bad Gateway' }) : r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  expect(asked).toBe(3);
+
+  // three times is enough, till the network is there again
+  asked = 0;
+  await page.unroute('**/pipelines/preview');
+  await page.route('**/pipelines/preview', (r) => (asked++, r.abort('failed')));
+  await page.goto(RUN);
+  await expect(answer(page)).toContainText('You can start it all the same');
+  expect(asked).toBe(3);
+  await page.unroute('**/pipelines/preview');
+  // as the browser tells it: a container without a network is never online
+  await page.evaluate(() => ['offline', 'online'].forEach((e) => window.dispatchEvent(new Event(e))));
+  await told(page, 4);
 });
 
 test('what refuses the start too keeps it off, with the reason', async ({ page }) => {

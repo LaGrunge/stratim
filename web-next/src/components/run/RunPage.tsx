@@ -17,8 +17,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate, useRouter } from '@tanstack/react-router';
-import { HttpError, idempotencyKey, keys } from '../../lib/api/client';
-import { repeated, runQ, startRun, valuesMissing } from '../../lib/api/run';
+import { HttpError, keys } from '../../lib/api/client';
+import { forget, useKept, type Kept } from '../../lib/api/kept';
+import { repeated, runQ, startRun, startsOf, startSlot, valuesMissing } from '../../lib/api/run';
 import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
 import type { RunPreview, RunRequest } from '../../lib/api/types';
 import { forgeName } from '../../lib/forge';
@@ -46,7 +47,7 @@ import {
 } from '../../lib/model/run';
 import type { RunSearch } from '../../lib/model/runSearch';
 import { repoParams } from '../../lib/model/pipelines';
-import { isUnknown, reasonOf } from '../../lib/reason';
+import { reasonOf } from '../../lib/reason';
 import { Back } from '../Back';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
@@ -174,28 +175,18 @@ function NoRight({ repo, url, gone = false }: { repo: string; url?: string; gone
   );
 }
 
-/** A start whose end is not known: it is sent again as it was, with its key, so that it starts once. */
-interface Lost {
-  req: RunRequest;
-  key: string;
-  branch: string | undefined;
-  why: string;
-}
-
-const sameRequest = (a: RunRequest, b: RunRequest) => JSON.stringify(a) === JSON.stringify(b);
-
 /** What is known of a lost start, by whether the form still asks for the same. */
-const lostFault = (lost: Lost, same: boolean): StartFault => ({
+const lostFault = (lost: Kept, same: boolean): StartFault => ({
   title: 'It is not known whether it started',
   ...(same
     ? {
         short: 'Not known whether it started',
-        why: lost.why + ' Press Start again: it starts once, even if this one came through.',
+        why: (lost.why ?? 'No answer came.') + ' Press Start again: it starts once, even if this one came through.',
       }
     : {
         short: 'May be a second pipeline',
-        why: 'The form was changed since: a start now may make a second pipeline.',
-        branch: lost.branch,
+        why: 'It was started with another form: a start now may make a second pipeline.',
+        branch: lost.note?.branch || undefined,
       }),
 });
 
@@ -263,9 +254,24 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const waited = useWaited(form, reading);
 
   const [starting, setStarting] = useState(false);
-  const [lost, setLost] = useState<Lost>();
   const req: RunRequest = { ...requestOf(form), ...(message.trim() && { message: message.trim() }) };
-  const again = !!lost && sameRequest(lost.req, req);
+  // until its end is known a start is sent again as it was, also after a reload
+  const kept = useKept(startsOf(repo.id));
+  const address = form.vars.some((v) => v.name && unsaid(v, base)) ? undefined : searchOf(form, base, from);
+  const slot = startSlot(repo.id, req, address, base);
+  const same = kept.find(([k]) => k === slot)?.[1];
+  const again = !!same;
+  const lost = same ?? kept.at(-1)?.[1];
+  // the address does not have the message
+  const untouched = useRef(true);
+  const said = kept.find(
+    ([k, x]) => x.note?.message && address && k === startSlot(repo.id, { message: x.note.message }, address, base),
+  )?.[1].note?.message;
+  useEffect(() => {
+    if (!untouched.current || !said) return;
+    untouched.current = false;
+    setMessage((typed) => typed || said);
+  }, [said]);
   const fault = failed ?? (lost && !starting ? lostFault(lost, again) : undefined);
   const here = useRef(false);
   useEffect(() => {
@@ -277,29 +283,31 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
 
   const stopped = current && (isRefusal(status) || (!!p && !p.starts));
   // one sent again may be there already: whether the form could start by now does not matter
-  const off = !again && (faults.size > 0 || stopped);
+  const blocked = faults.size > 0 || stopped;
+  const off = !again && blocked;
   const toAnswer = () => {
     answer.current?.focus({ preventScroll: true });
     answer.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
   const sending = useRef(false);
-  const start = async () => {
+  /** another: not the one again whose answer was lost */
+  const start = async (another = false) => {
     if (sending.current) return;
-    if (off) {
+    if (another ? blocked : off) {
       const field = box.current?.querySelector<HTMLElement>('[data-fault]');
       if (faults.size && field) (field.querySelector<HTMLElement>('button') ?? field).focus();
       else toAnswer();
       return;
     }
+    if (another) forget(slot);
     sending.current = true;
     setStarting(true);
     setFailed(undefined);
     // the page it leads to is read meanwhile
     void router.loadRouteChunk(router.routesByPath['/r/$owner/$repo/p/$number'])?.catch(() => {});
-    const sent = again ? lost : { req, key: idempotencyKey(), branch };
     try {
-      const s = await startRun(qc, repo.id, sent.req, sent.key);
+      const s = await startRun(qc, repo.id, req, slot, branch);
       qc.setQueryData(keys.pipeline(s.id), s);
       qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
       // whoever left the form meanwhile stays where they are: the lists tell of it
@@ -307,12 +315,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       if (here.current && router.latestLocation.pathname === own) await navigate(runLink(s.repo, s.number));
     } catch (e) {
       const refusal = e instanceof HttpError && e;
-      if (isUnknown(e, again)) setLost({ ...sent, why: reasonOf(e) });
-      else if (refusal) {
-        // of another one sent before nothing more is known
-        if (again) setLost(undefined);
-        setFailed(startError(refusal, repo.full_name));
-      }
+      if (refusal) setFailed(startError(refusal, repo.full_name));
       if (refusal && refusal.status < 500) void preview.refetch();
       requestAnimationFrame(() => answer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     } finally {
@@ -484,6 +487,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
           marked={faults.size > 0}
           started={fault}
           onRead={() => void preview.refetch()}
+          onAnother={again && fault && !failed ? () => void start(true) : undefined}
         />
       </div>
       <p className="vh" role="status">

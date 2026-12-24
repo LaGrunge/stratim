@@ -202,6 +202,52 @@ test.describe('in a wide window', () => {
     expect(asked).toBe(2);
   });
 
+  for (const width of [1440, 360])
+    test(`after a reload it is the same run, and still told, at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page);
+      const seen: (string | undefined)[] = [];
+      await page.route('**/api/repos/2/cron/108', async (route) => {
+        seen.push(route.request().headers()['idempotency-key']);
+        if (seen.length > 1) return route.continue();
+        await route.fetch();
+        await route.abort();
+      });
+      const it = row(page, 'warm-cache');
+      const run = async () => {
+        if (width > 700) return it.getByRole('button', { name: 'Run warm-cache now' }).click();
+        await it.getByRole('button', { name: 'More for warm-cache' }).click();
+        await page.getByRole('menuitem', { name: 'Run now' }).click();
+      };
+      if (width < 700) await it.getByRole('button', { name: /^warm-cache/ }).click();
+      await run();
+      await expect(it.getByRole('alert')).toContainText('It is not known whether it started');
+      await page.reload();
+      await expect(it.getByRole('alert')).toContainText('It is not known whether it started');
+      await run();
+      await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
+      await expect(it.getByRole('alert')).toHaveCount(0);
+      expect(seen).toEqual([seen[0], seen[0]]);
+    });
+
+  test('once its note is closed, a run is another one', async ({ page }) => {
+    await open(page);
+    const seen: (string | undefined)[] = [];
+    await page.route('**/api/repos/2/cron/108', (route) => {
+      seen.push(route.request().headers()['idempotency-key']);
+      return seen.length > 1 ? route.continue() : route.abort();
+    });
+    const it = row(page, 'warm-cache');
+    const run = it.getByRole('button', { name: 'Run warm-cache now' });
+    await run.click();
+    await it.getByRole('alert').getByRole('button', { name: 'Close' }).click();
+    await expect(it.getByRole('alert')).toHaveCount(0);
+    await run.click();
+    await expect(page.getByRole('status')).toContainText('warm-cache started as');
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).not.toBe(seen[0]);
+  });
+
   test('one is turned off and on from the keyboard, in its place', async ({ page }) => {
     await open(page);
     const before = await names(page);

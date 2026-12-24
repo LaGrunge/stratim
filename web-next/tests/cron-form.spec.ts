@@ -708,6 +708,49 @@ test('a run whose answer is lost is not known, and asked for again it starts onc
   expect(keys).toEqual([keys[0], keys[0]]);
 });
 
+test('after a reload it is the same run, told on the page of the cron', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/repos/2/cron/106', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    seen.push(route.request().headers()['idempotency-key']);
+    if (seen.length > 1) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.goto(RELEASE);
+  await expect(answer(page)).toContainText('It will start 6 workflows');
+  await saveRun(page).click();
+  await expect(page.getByTestId('cron-failed')).toContainText('it is not known whether it started');
+  // once, not by its head as well
+  await expect(page.getByTestId('cron-error')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('cron-error')).toContainText('It is not known whether it started');
+  await saveRun(page).click();
+  await expect(page).toHaveURL(/\/p\/4600$/);
+  expect(seen).toEqual([seen[0], seen[0]]);
+});
+
+test('once the note of a run is closed on the page of the cron, a run is another one', async ({ page }) => {
+  const seen: (string | undefined)[] = [];
+  await page.route('**/api/repos/2/cron/106', (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    seen.push(route.request().headers()['idempotency-key']);
+    return seen.length > 1 ? route.continue() : route.abort();
+  });
+  await page.goto(RELEASE);
+  const run = async () => {
+    await page.getByRole('button', { name: 'More for release-11.4' }).click();
+    await page.getByRole('menuitem', { name: 'Run now' }).click();
+  };
+  await run();
+  await page.getByTestId('cron-error').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('cron-error')).toHaveCount(0);
+  await run();
+  await expect(page).toHaveURL(/\/p\/4600$/);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).not.toBe(seen[0]);
+});
+
 test('a run after a change is another one, also where the answers to both were lost', async ({ page }) => {
   const keys: (string | undefined)[] = [];
   await page.route('**/api/repos/2/cron/106', async (route) => {
