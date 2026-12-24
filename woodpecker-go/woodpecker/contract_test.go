@@ -59,6 +59,9 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"SettingsView":     reflect.TypeFor[SettingsView](),
 		"SettingsValues":   reflect.TypeFor[SettingsValues](),
 		"SettingValue":     reflect.TypeFor[SettingValue](),
+		"TrackerSetting":   reflect.TypeFor[TrackerSetting](),
+		"Tracker":          reflect.TypeFor[Tracker](),
+		"Ticket":           reflect.TypeFor[Ticket](),
 		"RepoList":         reflect.TypeFor[RepoViewList](),
 		"WaitResult":       reflect.TypeFor[PipelineWaitResult](),
 		"BotToken":         reflect.TypeFor[BotToken](),
@@ -90,6 +93,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"PersonView":       reflect.TypeFor[PersonView](),
 		"PeopleList":       reflect.TypeFor[PeopleList](),
 		"HeadList":         reflect.TypeFor[HeadList](),
+		"RepoState":        reflect.TypeFor[RepoState](),
+		"RepoStateList":    reflect.TypeFor[RepoStateList](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
 	} {
 		def, ok := contract.Definitions[name]

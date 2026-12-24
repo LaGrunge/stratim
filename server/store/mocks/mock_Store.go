@@ -14708,6 +14708,74 @@ func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.R
 	return _c
 }
 
+// RepoFindMany provides a mock function for the type MockStore
+func (_mock *MockStore) RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error) {
+	ret := _mock.Called(ids, fullNames)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoFindMany")
+	}
+
+	var r0 []*model.Repo
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, []string) ([]*model.Repo, error)); ok {
+		return returnFunc(ids, fullNames)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, []string) []*model.Repo); ok {
+		r0 = returnFunc(ids, fullNames)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Repo)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, []string) error); ok {
+		r1 = returnFunc(ids, fullNames)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RepoFindMany_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoFindMany'
+type MockStore_RepoFindMany_Call struct {
+	*mock.Call
+}
+
+// RepoFindMany is a helper method to define mock.On call
+//   - ids []int64
+//   - fullNames []string
+func (_e *MockStore_Expecter) RepoFindMany(ids any, fullNames any) *MockStore_RepoFindMany_Call {
+	return &MockStore_RepoFindMany_Call{Call: _e.mock.On("RepoFindMany", ids, fullNames)}
+}
+
+func (_c *MockStore_RepoFindMany_Call) Run(run func(ids []int64, fullNames []string)) *MockStore_RepoFindMany_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoFindMany_Call) Return(repos []*model.Repo, err error) *MockStore_RepoFindMany_Call {
+	_c.Call.Return(repos, err)
+	return _c
+}
+
+func (_c *MockStore_RepoFindMany_Call) RunAndReturn(run func(ids []int64, fullNames []string) ([]*model.Repo, error)) *MockStore_RepoFindMany_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RepoList provides a mock function for the type MockStore
 func (_mock *MockStore) RepoList(user *model.User, owned bool, active bool, filter *model.RepoFilter) ([]*model.Repo, error) {
 	ret := _mock.Called(user, owned, active, filter)
@@ -14914,6 +14982,77 @@ func (_c *MockStore_RepoListLatest_Call) Return(feeds []*model.Feed, err error) 
 }
 
 func (_c *MockStore_RepoListLatest_Call) RunAndReturn(run func(user *model.User) ([]*model.Feed, error)) *MockStore_RepoListLatest_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RepoSettings provides a mock function for the type MockStore
+func (_mock *MockStore) RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error) {
+	var tmpRet mock.Arguments
+	if len(repoIDs) > 0 {
+		tmpRet = _mock.Called(repoIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoSettings")
+	}
+
+	var r0 map[int64]model.SettingsInForce
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]model.SettingsInForce, error)); ok {
+		return returnFunc(repoIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]model.SettingsInForce); ok {
+		r0 = returnFunc(repoIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]model.SettingsInForce)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(repoIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RepoSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoSettings'
+type MockStore_RepoSettings_Call struct {
+	*mock.Call
+}
+
+// RepoSettings is a helper method to define mock.On call
+//   - repoIDs ...int64
+func (_e *MockStore_Expecter) RepoSettings(repoIDs ...any) *MockStore_RepoSettings_Call {
+	return &MockStore_RepoSettings_Call{Call: _e.mock.On("RepoSettings",
+		append([]any{}, repoIDs...)...)}
+}
+
+func (_c *MockStore_RepoSettings_Call) Run(run func(repoIDs ...int64)) *MockStore_RepoSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoSettings_Call) Return(int64ToSettingsInForce map[int64]model.SettingsInForce, err error) *MockStore_RepoSettings_Call {
+	_c.Call.Return(int64ToSettingsInForce, err)
+	return _c
+}
+
+func (_c *MockStore_RepoSettings_Call) RunAndReturn(run func(repoIDs ...int64) (map[int64]model.SettingsInForce, error)) *MockStore_RepoSettings_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -17690,8 +17829,8 @@ func (_c *MockStore_TestHistory_Call) RunAndReturn(run func(key model.TestHistor
 }
 
 // TestResultsFind provides a mock function for the type MockStore
-func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
-	ret := _mock.Called(stepIDs, statuses, limit)
+func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error) {
+	ret := _mock.Called(stepIDs, statuses, repeats, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for TestResultsFind")
@@ -17699,18 +17838,18 @@ func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestSt
 
 	var r0 []*model.TestResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) ([]*model.TestResult, error)); ok {
-		return returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) ([]*model.TestResult, error)); ok {
+		return returnFunc(stepIDs, statuses, repeats, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) []*model.TestResult); ok {
-		r0 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) []*model.TestResult); ok {
+		r0 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.TestResult)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, int) error); ok {
-		r1 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, bool, int) error); ok {
+		r1 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -17725,12 +17864,13 @@ type MockStore_TestResultsFind_Call struct {
 // TestResultsFind is a helper method to define mock.On call
 //   - stepIDs []int64
 //   - statuses []model.TestStatus
+//   - repeats bool
 //   - limit int
-func (_e *MockStore_Expecter) TestResultsFind(stepIDs any, statuses any, limit any) *MockStore_TestResultsFind_Call {
-	return &MockStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, limit)}
+func (_e *MockStore_Expecter) TestResultsFind(stepIDs any, statuses any, repeats any, limit any) *MockStore_TestResultsFind_Call {
+	return &MockStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, repeats, limit)}
 }
 
-func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, limit int)) *MockStore_TestResultsFind_Call {
+func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int)) *MockStore_TestResultsFind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 []int64
 		if args[0] != nil {
@@ -17740,14 +17880,19 @@ func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses
 		if args[1] != nil {
 			arg1 = args[1].([]model.TestStatus)
 		}
-		var arg2 int
+		var arg2 bool
 		if args[2] != nil {
-			arg2 = args[2].(int)
+			arg2 = args[2].(bool)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -17758,7 +17903,7 @@ func (_c *MockStore_TestResultsFind_Call) Return(testResults []*model.TestResult
 	return _c
 }
 
-func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
+func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
 	_c.Call.Return(run)
 	return _c
 }

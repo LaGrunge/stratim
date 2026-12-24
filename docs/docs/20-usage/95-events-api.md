@@ -318,6 +318,31 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit` answers 400.
 
+`GET /api/v2/repos/state` tells how repositories are, each in a few words and numbers, for a client that shows many at once. `repo` selects them, by id or full name, 50 at most, in the order given; without it they are the user's, as above, the first 50.
+
+```json
+{
+  "items": [
+    {
+      "repo": "owner/name",
+      "repo_id": 7,
+      "state": "red",
+      "main": "green",
+      "main_running": true,
+      "crons_red": 0,
+      "crons_missed": 1,
+      "pulls_open": 23,
+      "pulls_red": 4
+    }
+  ],
+  "event_id": 5120
+}
+```
+
+`main` is `green` or `red` as the last run of the default branch that ended so, also while a newer one runs, which `main_running` tells; `none` without one. `crons_red` counts the enabled crons that are red, `crons_missed` those whose last run [could not start](./45-cron.md#when-a-cron-cannot-start). `state` is `red` when any of the three is, else as `main`. [Default branches and crons](#default-branches-and-crons) tells which and why.
+
+`pulls_open` counts the open pull requests, `pulls_red` those of them whose newest pipeline on their head failed: the `total` and `fix_ci` of [their list](#pull-requests). Both are absent while the pull requests are not known, and `errors` tells why, with the codes of that list. The answer has an `ETag` and an `event_id`, and comes from what the server keeps after each event: no forge is asked.
+
 ## Pull requests
 
 `GET /api/v2/pulls` lists the open pull requests of repositories, as their forges list them, each with the CI of its head commit. It is what the Actions page of the web UI shows. Of GitHub it also tells who reviews them, the open threads, and whether they merge.
@@ -397,6 +422,16 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 `reviewers` are who was asked for a review or gave one, neither bots nor the author; `state` is `approved`, `changes_requested`, `commented` or `dismissed`, absent before a review. `threads_open` are the threads on the code that are not resolved, the last word not the author's; absent while they are not known. `mergeable` is `yes`, `no` or `unknown`, which it is for a moment after each push to the head or the base; `conflict_since` and `behind_since` stay through that until the pull request is known not to be so any more. `merge_state` is `ready`, `behind` (it needs the newest commits of its base), `blocked` by a rule of the base, `conflicts` or `unknown`. `reviews` tells of an open one whether that is known: `read`, `unread` when it will be read, `unsupported` when its forge is not asked for reviews. `reviews_read_at` is when the forge last told the reviewers and the threads, up to a day ago when nothing told of a change since; it is absent while they are not read, and for forges that are not asked for reviews. It says nothing of `mergeable` and `merge_state`, which are asked apart.
 
 `reviews_stale` is `true` on a pull request whose reviews, or whether it merges, are told as they were 15 minutes ago or before though they changed or may have. `author_bot` is `true` when the author is a bot.
+
+### Tickets
+
+A pull request and a pipeline have `tickets` when their title or their branch names tickets of a [tracker](./75-project-settings.md#trackers) of the repository, 8 at most, those of the title first:
+
+```json
+"tickets": [{ "key": "ABC-12", "url": "https://jira.example.com/browse/ABC-12" }]
+```
+
+The branch is the one the work is on: the source branch of a pull request. The `head` of a pull request has none, as the pull request tells them. The server asks the tracker nothing, so a ticket told may not exist.
 
 ### Whose move
 
@@ -515,9 +550,24 @@ Each is told once, by login, however many of the repositories they took part in;
 
 A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it, and `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change them. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
-| Setting               | Values                                                                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move) |
+| Setting               | Values                                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move)     |
+| `trackers`            | A list: the trackers by the prefix of the keys of their tickets, each `{"url": "https://jira.example.com/browse/{key}"}` or `{"off": true}`. See [trackers](./75-project-settings.md#trackers) |
+
+`trackers` is absent when there is none. Each of its entries is told as a setting of one value is, with a `value`, `from` and the rest, without `inherited` when nothing is:
+
+```json
+"trackers": {
+  "ABC": {
+    "value": { "url": "https://jira.example.com/browse/{key}" },
+    "from": "repo",
+    "from_id": 7,
+    "from_name": "acme/engine",
+    "own": { "url": "https://jira.example.com/browse/{key}" }
+  }
+}
+```
 
 `value` is the rule, not what comes of it for one pull request: that is its `group` and `unreviewed`. More settings, more values of one and more places a value comes from may be added, so pass over what you do not know, and the default of a setting may change: set the value you rely on.
 
@@ -527,13 +577,13 @@ A setting is one of the repository; its organization may set it for the reposito
 { "review_before_merge": null }
 ```
 
-A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited.
+A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited: `{ "trackers": { "ABC": null, "DOC": { "off": true } } }`. `null` for the whole list has all of it inherited.
 
-The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for is worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
+The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for and the tickets they name are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 ## Default branches and crons
 
-`GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its enabled crons, with their last 30 runs. `repo` selects the repositories as for pull requests.
+`GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its crons, with their last 30 runs. `repo` selects the repositories as for pull requests.
 
 ```json
 {
@@ -600,7 +650,9 @@ The answer is as that of the `GET`. A setting there is not, or a value it cannot
 
 A cron whose last run could not start has `missed`, until one starts: `at`, when it was due, `code` and `text`, why, and `retry_at` while it is still tried again. Its runs are those before. [When a cron cannot start](./45-cron.md#when-a-cron-cannot-start) has the codes; more may come.
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
+A cron that is off has `disabled`: its `state` is `none`, whatever its last run ended with, it has no `next_at`, and its runs are those it had. A client that counts the crons that run leaves it out.
+
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `waiting_since` is there while the newest run waits for an agent, none of its workflows started yet: since when, which is when it was made or approved, or later when it waited for something else first. It is left out while no agent would help: while the run waits for a place under a concurrency limit, or the queue is paused. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, also while a newer run of theirs runs, then the crons with `missed`, then the running ones, those that are off last; else by repository, the branch before its crons.
 
 A red row has a `break`, judged as a run of it ends and kept: the forge is not asked, nor a log read. The default branch and every cron have their own, several crons of one branch too.
 

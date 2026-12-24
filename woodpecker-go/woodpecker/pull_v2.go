@@ -25,26 +25,28 @@ const (
 	pathPullsV2  = "%s/api/v2/pulls"
 	pathPullV2   = "%s/api/v2/pulls/%s/%s/%d"
 	pathHeadsV2  = "%s/api/v2/heads"
+	pathStatesV2 = "%s/api/v2/repos/state"
 	pathPeopleV2 = "%s/api/v2/people"
 )
 
 // PullView is a pull request with the CI of its head commit: the twin
 // of the server's view.PullView.
 type PullView struct {
-	Repo         string `json:"repo"`
-	RepoID       int64  `json:"repo_id"`
-	Number       int64  `json:"number"`
-	Title        string `json:"title"`
-	Author       string `json:"author,omitempty"`
-	AuthorAvatar string `json:"author_avatar,omitempty"`
-	AuthorBot    bool   `json:"author_bot,omitempty"`
-	Draft        bool   `json:"draft"`
-	SourceBranch string `json:"source_branch,omitempty"`
-	TargetBranch string `json:"target_branch,omitempty"`
-	HeadSHA      string `json:"head_sha,omitempty"`
-	URL          string `json:"url,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
-	UpdatedAt    string `json:"updated_at,omitempty"`
+	Repo         string   `json:"repo"`
+	RepoID       int64    `json:"repo_id"`
+	Number       int64    `json:"number"`
+	Title        string   `json:"title"`
+	Tickets      []Ticket `json:"tickets,omitempty"`
+	Author       string   `json:"author,omitempty"`
+	AuthorAvatar string   `json:"author_avatar,omitempty"`
+	AuthorBot    bool     `json:"author_bot,omitempty"`
+	Draft        bool     `json:"draft"`
+	SourceBranch string   `json:"source_branch,omitempty"`
+	TargetBranch string   `json:"target_branch,omitempty"`
+	HeadSHA      string   `json:"head_sha,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	CreatedAt    string   `json:"created_at,omitempty"`
+	UpdatedAt    string   `json:"updated_at,omitempty"`
 	// State is open, closed or merged, or unknown when only its pipelines
 	// tell of it. Those of a list are open.
 	State string `json:"state,omitempty"`
@@ -193,17 +195,21 @@ type HeadView struct {
 	Repo   string `json:"repo"`
 	RepoID int64  `json:"repo_id"`
 	// Kind is branch or cron.
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	Branch   string `json:"branch"`
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Branch string `json:"branch"`
+	// Disabled tells of a cron that is off: its state is none.
+	Disabled bool   `json:"disabled,omitempty"`
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
 	// Missed is the last run of a cron that could not start, until one does.
 	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is green, red, running or none.
-	State     string       `json:"state"`
-	RedSince  *PipelineRef `json:"red_since"`
-	LastGreen *PipelineRef `json:"last_green"`
+	State string `json:"state"`
+	// WaitingSince is since when the newest run waits for an agent.
+	WaitingSince string       `json:"waiting_since,omitempty"`
+	RedSince     *PipelineRef `json:"red_since"`
+	LastGreen    *PipelineRef `json:"last_green"`
 	// Commit is that of the newest run.
 	Commit *HeadCommit `json:"commit"`
 	Runs   []RunCell   `json:"runs"`
@@ -289,6 +295,34 @@ type HeadList struct {
 	EventID int64      `json:"event_id"`
 }
 
+// RepoState is how a repo is: State is red when its default branch or an enabled
+// cron is, or a cron did not start, else that of Main, the default branch. The
+// numbers of its pull requests are nil while they are not known.
+type RepoState struct {
+	Repo        string `json:"repo"`
+	RepoID      int64  `json:"repo_id"`
+	State       string `json:"state"`
+	Main        string `json:"main"`
+	MainRunning bool   `json:"main_running"`
+	CronsRed    int    `json:"crons_red"`
+	CronsMissed int    `json:"crons_missed"`
+	PullsOpen   *int   `json:"pulls_open,omitempty"`
+	PullsRed    *int   `json:"pulls_red,omitempty"`
+}
+
+// RepoStateList are the states of repos. Errors tells of those whose pull
+// requests are not known, or not as they are now.
+type RepoStateList struct {
+	Items   []RepoState `json:"items"`
+	Errors  []RepoError `json:"errors,omitempty"`
+	EventID int64       `json:"event_id"`
+}
+
+// RepoStatesOptions select the repos: the user's own when none.
+type RepoStatesOptions struct {
+	Repos []string
+}
+
 // PullsOptions select the pull requests listed: of Repos (the user's own
 // when none), of Author (a forge login) when set, those Person (one too) has to
 // do with when set, with one of Numbers when any.
@@ -367,6 +401,16 @@ func (c *client) Heads(opt HeadsOptions) (*HeadList, error) {
 	}
 	out := new(HeadList)
 	return out, c.get(withQuery(fmt.Sprintf(pathHeadsV2, c.addr), query), out)
+}
+
+// RepoStates tells how repos are.
+func (c *client) RepoStates(opt RepoStatesOptions) (*RepoStateList, error) {
+	query := url.Values{}
+	for _, repo := range opt.Repos {
+		query.Add("repo", repo)
+	}
+	out := new(RepoStateList)
+	return out, c.get(withQuery(fmt.Sprintf(pathStatesV2, c.addr), query), out)
 }
 
 // People lists who takes part in the pull requests of repos.

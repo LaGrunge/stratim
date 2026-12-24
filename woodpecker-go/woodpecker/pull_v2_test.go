@@ -38,6 +38,8 @@ func TestPulls(t *testing.T) {
 				`"failed_step":null,"flaky":true}]}]}],"rows":["b"],"event_id":6}`))
 		case "/api/v2/people":
 			_, _ = w.Write([]byte(`{"items":[{"login":"anna","avatar":"a"}],"since":"2026-01-01T00:00:00Z","errors":[{"repo":"o/r","code":"history_reading"}]}`))
+		case "/api/v2/repos/state":
+			_, _ = w.Write([]byte(`{"items":[{"repo":"o/r","state":"red","main":"green","crons_missed":1,"pulls_open":2,"pulls_red":0},{"repo":"o/s"}],"event_id":7}`))
 		case "/api/v2/heads":
 			_, _ = w.Write([]byte(`{"items":[{"repo":"o/r","kind":"cron","name":"nightly","branch":"main","state":"red",` +
 				`"red_since":{"id":3,"number":2},"last_green":null,"runs":[{"id":3,"number":2,"status":"failure","cause_title":"x"}],` +
@@ -82,4 +84,10 @@ func TestPulls(t *testing.T) {
 	require.Len(t, heads.Items, 1)
 	assert.Equal(t, "x", heads.Items[0].Runs[0].CauseTitle)
 	assert.Equal(t, int64(3), heads.Items[0].RedSince.ID)
+
+	states, err := c.RepoStates(RepoStatesOptions{Repos: []string{"o/r", "o/s"}})
+	require.NoError(t, err)
+	assert.Equal(t, "repo=o%2Fr&repo=o%2Fs", query)
+	open, red := 2, 0
+	assert.Equal(t, []RepoState{{Repo: "o/r", State: "red", Main: "green", CronsMissed: 1, PullsOpen: &open, PullsRed: &red}, {Repo: "o/s"}}, states.Items)
 }

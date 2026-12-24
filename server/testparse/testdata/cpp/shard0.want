@@ -1,0 +1,27 @@
+== gtest, unlisted: false
+7 passed runs 1, 0 ms: Rows.Passes
+12 failed runs 1, 0 ms: Rows.Throws
+	C++ exception with description "decimal overflow" thrown in the test body.
+	at 9
+17 skipped runs 0, 0 ms: Rows.SkipsSilently
+	rows.cpp:9
+	at 14
+18 disabled runs 0, 0 ms: Rows.DISABLED_Later
+24 failed runs 1, 0 ms: Rows.PrintsWithoutEndFails
+	rows.cpp:12: Failed, why
+	at 20
+26 passed runs 1, 30 ms: Rows.Sleeps
+31 passed runs 1, 0 ms: Typed/1.Wide
+42 skipped runs 0, 0 ms: SetUpFails.One
+	rows.cpp:29
+	at 40
+53 failed runs 1, 0 ms: Numbers/Param.Even/1
+	rows.cpp:16: Expected equality of these values: GetParam() % 2, Which is: 1, 0
+	at 47
+58 passed runs 1, 0 ms: Named/Param.Even/n2
+69 failed runs 1, 0 ms: S/Str.Empty/0
+	rows.cpp:20: Expected equality of these values: GetParam(), Which is: "a (1 ms)", ""
+	at 63
+85 failed runs 1, 0 ms: SetUpFails.*
+	rows.cpp:28: Failed, no suite
+	at 35

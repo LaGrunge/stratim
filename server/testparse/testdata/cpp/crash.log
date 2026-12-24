@@ -1,0 +1,10 @@
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from Crash
+[ RUN      ] Crash.Before
+[       OK ] Crash.Before (0 ms)
+[ RUN      ] Crash.Death
+[       OK ] Crash.Death (0 ms)
+[ RUN      ] Crash.Null
+going down

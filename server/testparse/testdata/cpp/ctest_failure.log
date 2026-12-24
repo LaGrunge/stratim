@@ -1,0 +1,518 @@
+Test project /build
+      Start  2: disc:Rows.Fails
+      Start  3: disc:Rows.Throws
+      Start  8: disc:Rows.PrintsWithoutEndFails
+ 1/33 Test  #2: disc:Rows.Fails ..............................***Failed    0.00 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Rows.Fails
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Rows
+[ RUN      ] Rows.Fails
+/src/rows.cpp:6: Failure
+Expected equality of these values:
+  rows
+    Which is: 7
+  8
+rows of the group
+
+/src/rows.cpp:6: Failure
+Value of: false
+  Actual: false
+Expected: true
+
+[  FAILED  ] Rows.Fails (0 ms)
+[----------] 1 test from Rows (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Rows.Fails
+
+ 1 FAILED TEST
+
+      Start  9: disc:Rows.FailedOnce
+ 2/33 Test  #3: disc:Rows.Throws .............................***Failed    0.00 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Rows.Throws
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Rows
+[ RUN      ] Rows.Throws
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[  FAILED  ] Rows.Throws (0 ms)
+[----------] 1 test from Rows (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Rows.Throws
+
+ 1 FAILED TEST
+
+ 3/33 Test  #8: disc:Rows.PrintsWithoutEndFails ..............***Failed    0.00 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Rows.PrintsWithoutEndFails
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Rows
+[ RUN      ] Rows.PrintsWithoutEndFails
+half a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[  FAILED  ] Rows.PrintsWithoutEndFails (0 ms)
+[----------] 1 test from Rows (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Rows.PrintsWithoutEndFails
+
+ 1 FAILED TEST
+
+      Start 13: disc:Typed.Wide<char>
+      Start 17: disc:Numbers/Param.Even/3
+ 4/33 Test  #9: disc:Rows.FailedOnce .........................***Failed    0.02 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Rows.FailedOnce
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Rows
+[ RUN      ] Rows.FailedOnce
+/src/rows.cpp:13: Failure
+Expected: (n++) != (0), actual: 0 vs 0
+
+[  FAILED  ] Rows.FailedOnce (0 ms)
+[----------] 1 test from Rows (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Rows.FailedOnce
+
+ 1 FAILED TEST
+
+ 5/33 Test #13: disc:Typed.Wide<char> ........................***Failed    0.02 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Typed/2.Wide
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Typed/2, where TypeParam = char
+[ RUN      ] Typed/2.Wide
+/src/rows.cpp:25: Failure
+Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+
+[  FAILED  ] Typed/2.Wide, where TypeParam = char (0 ms)
+[----------] 1 test from Typed/2 (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Typed/2.Wide, where TypeParam = char
+
+ 1 FAILED TEST
+
+      Start 20: disc:Named/Param.Even/n5  # GetParam() = 5
+      Start 21: disc:S/Str.Empty/"a (1 ms)"
+ 6/33 Test #17: disc:Numbers/Param.Even/3 ....................***Failed    0.02 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Numbers/Param.Even/1
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Numbers/Param
+[ RUN      ] Numbers/Param.Even/1
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3 (0 ms)
+[----------] 1 test from Numbers/Param (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3
+
+ 1 FAILED TEST
+
+      Start 22: disc:S/Str.Empty/"b, where x\nnew"
+ 7/33 Test #20: disc:Named/Param.Even/n5  # GetParam() = 5 ...***Failed    0.01 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = Named/Param.Even/n5
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Named/Param
+[ RUN      ] Named/Param.Even/n5
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5 (0 ms)
+[----------] 1 test from Named/Param (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5
+
+ 1 FAILED TEST
+
+ 8/33 Test #21: disc:S/Str.Empty/"a (1 ms)" ..................***Failed    0.07 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = S/Str.Empty/0
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from S/Str
+[ RUN      ] S/Str.Empty/0
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)" (0 ms)
+[----------] 1 test from S/Str (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)"
+
+ 1 FAILED TEST
+
+      Start 23: rows_all
+      Start 24: crash_all
+ 9/33 Test #22: disc:S/Str.Empty/"b, where x\nnew" ...........***Failed    0.06 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = S/Str.Empty/1
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from S/Str
+[ RUN      ] S/Str.Empty/1
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "b, where x\nnew"
+  ""
+With diff:
+@@ -1,2 +1,1 @@
+-b, where x
+-new
++""
+
+
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew" (0 ms)
+[----------] 1 test from S/Str (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew"
+
+ 1 FAILED TEST
+
+      Start 26: plain_fails
+10/33 Test #26: plain_fails ..................................***Failed    0.00 sec
+plain says 1
+
+      Start 27: plain_sleeps
+11/33 Test #24: crash_all ....................................***Exception: SegFault  0.01 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from Crash
+[ RUN      ] Crash.Before
+[       OK ] Crash.Before (0 ms)
+[ RUN      ] Crash.Death
+[       OK ] Crash.Death (3 ms)
+[ RUN      ] Crash.Null
+going down
+
+      Start 30: no_binary
+Could not find executable /nonexistent/binary
+Looked in the following places:
+/nonexistent/binary
+/nonexistent/binary
+/nonexistent/Release/binary
+/nonexistent/Release/binary
+/nonexistent/Debug/binary
+/nonexistent/Debug/binary
+/nonexistent/MinSizeRel/binary
+/nonexistent/MinSizeRel/binary
+/nonexistent/RelWithDebInfo/binary
+/nonexistent/RelWithDebInfo/binary
+/nonexistent/Deployment/binary
+/nonexistent/Deployment/binary
+/nonexistent/Development/binary
+/nonexistent/Development/binary
+nonexistent/binary
+nonexistent/binary
+nonexistent/Release/binary
+nonexistent/Release/binary
+nonexistent/Debug/binary
+nonexistent/Debug/binary
+nonexistent/MinSizeRel/binary
+nonexistent/MinSizeRel/binary
+nonexistent/RelWithDebInfo/binary
+nonexistent/RelWithDebInfo/binary
+nonexistent/Deployment/binary
+nonexistent/Deployment/binary
+nonexistent/Development/binary
+nonexistent/Development/binary
+Unable to find executable: /nonexistent/binary
+12/33 Test #30: no_binary ....................................***Not Run   0.00 sec
+      Start 31: will_fail
+13/33 Test #31: will_fail ....................................***Failed    0.00 sec
+plain says 0
+
+      Start 32: bad_regex
+14/33 Test #32: bad_regex ....................................***Failed  Required regular expression not found. Regex=[never printed
+]  0.00 sec
+plain says 0
+
+      Start 33: flaky
+15/33 Test #33: flaky ........................................   Passed    0.00 sec
+      Start 12: disc:Typed.Wide<long>
+16/33 Test #12: disc:Typed.Wide<long> ........................   Passed    0.00 sec
+      Start 10: disc:Rows.Sleeps
+17/33 Test #23: rows_all .....................................***Failed    0.04 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[==========] Running 20 tests from 8 test suites.
+[----------] Global test environment set-up.
+[----------] 9 tests from Rows
+[ RUN      ] Rows.Passes
+[       OK ] Rows.Passes (0 ms)
+[ RUN      ] Rows.Fails
+/src/rows.cpp:6: Failure
+Expected equality of these values:
+  rows
+    Which is: 7
+  8
+rows of the group
+
+/src/rows.cpp:6: Failure
+Value of: false
+  Actual: false
+Expected: true
+
+[  FAILED  ] Rows.Fails (0 ms)
+[ RUN      ] Rows.Throws
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[  FAILED  ] Rows.Throws (0 ms)
+[ RUN      ] Rows.Skips
+/src/rows.cpp:8: Skipped
+no cluster here
+
+[  SKIPPED ] Rows.Skips (0 ms)
+[ RUN      ] Rows.SkipsSilently
+/src/rows.cpp:9: Skipped
+
+
+[  SKIPPED ] Rows.SkipsSilently (0 ms)
+[ DISABLED ] Rows.DISABLED_Later
+[ RUN      ] Rows.PrintsWithoutEnd
+half a line[       OK ] Rows.PrintsWithoutEnd (0 ms)
+[ RUN      ] Rows.PrintsWithoutEndFails
+half a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[  FAILED  ] Rows.PrintsWithoutEndFails (0 ms)
+[ RUN      ] Rows.FailedOnce
+/src/rows.cpp:13: Failure
+Expected: (n++) != (0), actual: 0 vs 0
+
+[  FAILED  ] Rows.FailedOnce (0 ms)
+[ RUN      ] Rows.Sleeps
+[       OK ] Rows.Sleeps (30 ms)
+[----------] 9 tests from Rows (30 ms total)
+
+[----------] 1 test from Typed/0, where TypeParam = int
+[ RUN      ] Typed/0.Wide
+[       OK ] Typed/0.Wide (0 ms)
+[----------] 1 test from Typed/0 (0 ms total)
+
+[----------] 1 test from Typed/1, where TypeParam = long
+[ RUN      ] Typed/1.Wide
+[       OK ] Typed/1.Wide (0 ms)
+[----------] 1 test from Typed/1 (0 ms total)
+
+[----------] 1 test from Typed/2, where TypeParam = char
+[ RUN      ] Typed/2.Wide
+/src/rows.cpp:25: Failure
+Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+
+[  FAILED  ] Typed/2.Wide, where TypeParam = char (0 ms)
+[----------] 1 test from Typed/2 (0 ms total)
+
+[----------] 1 test from SetUpFails
+/src/rows.cpp:28: Failure
+Failed
+no suite
+
+[ RUN      ] SetUpFails.One
+/src/rows.cpp:29: Skipped
+
+[  SKIPPED ] SetUpFails.One (0 ms)
+[----------] 1 test from SetUpFails (0 ms total)
+
+[----------] 3 tests from Numbers/Param
+[ RUN      ] Numbers/Param.Even/0
+[       OK ] Numbers/Param.Even/0 (0 ms)
+[ RUN      ] Numbers/Param.Even/1
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3 (0 ms)
+[ RUN      ] Numbers/Param.Even/2
+[       OK ] Numbers/Param.Even/2 (0 ms)
+[----------] 3 tests from Numbers/Param (0 ms total)
+
+[----------] 2 tests from Named/Param
+[ RUN      ] Named/Param.Even/n2
+[       OK ] Named/Param.Even/n2 (0 ms)
+[ RUN      ] Named/Param.Even/n5
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5 (0 ms)
+[----------] 2 tests from Named/Param (0 ms total)
+
+[----------] 2 tests from S/Str
+[ RUN      ] S/Str.Empty/0
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)" (0 ms)
+[ RUN      ] S/Str.Empty/1
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "b, where x\nnew"
+  ""
+With diff:
+@@ -1,2 +1,1 @@
+-b, where x
+-new
++""
+
+
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew" (0 ms)
+[----------] 2 tests from S/Str (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 20 tests from 8 test suites ran. (30 ms total)
+[  PASSED  ] 8 tests.
+[  SKIPPED ] 3 tests, listed below:
+[  SKIPPED ] Rows.Skips
+[  SKIPPED ] Rows.SkipsSilently
+[  SKIPPED ] SetUpFails.One
+[  FAILED  ] 9 tests, listed below:
+[  FAILED  ] Rows.Fails
+[  FAILED  ] Rows.Throws
+[  FAILED  ] Rows.PrintsWithoutEndFails
+[  FAILED  ] Rows.FailedOnce
+[  FAILED  ] Typed/2.Wide, where TypeParam = char
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)"
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew"
+
+ 9 FAILED TESTS
+[  FAILED  ] SetUpFails: SetUpTestSuite or TearDownTestSuite
+
+ 1 FAILED TEST SUITE
+  YOU HAVE 2 DISABLED TESTS
+
+
+      Start  1: disc:Rows.Passes
+18/33 Test  #1: disc:Rows.Passes .............................   Passed    0.00 sec
+      Start 18: disc:Numbers/Param.Even/4
+19/33 Test #18: disc:Numbers/Param.Even/4 ....................   Passed    0.01 sec
+      Start  7: disc:Rows.PrintsWithoutEnd
+20/33 Test #10: disc:Rows.Sleeps .............................   Passed    0.05 sec
+      Start 16: disc:Numbers/Param.Even/2
+21/33 Test  #7: disc:Rows.PrintsWithoutEnd ...................   Passed    0.00 sec
+      Start 11: disc:Typed.Wide<int>
+22/33 Test #16: disc:Numbers/Param.Even/2 ....................   Passed    0.00 sec
+      Start  4: disc:Rows.Skips
+23/33 Test #11: disc:Typed.Wide<int> .........................   Passed    0.01 sec
+      Start  5: disc:Rows.SkipsSilently
+24/33 Test  #4: disc:Rows.Skips ..............................***Skipped   0.00 sec
+      Start  6: disc:Rows.Later
+25/33 Test  #6: disc:Rows.Later ..............................***Not Run (Disabled)   0.00 sec
+26/33 Test  #5: disc:Rows.SkipsSilently ......................***Skipped   0.05 sec
+      Start 14: disc:Whole.One
+27/33 Test #14: disc:Whole.One ...............................***Not Run (Disabled)   0.00 sec
+      Start 15: disc:SetUpFails.One
+      Start 19: disc:Named/Param.Even/n2  # GetParam() = 2
+28/33 Test #15: disc:SetUpFails.One ..........................***Skipped   0.00 sec
+      Start 25: plain test with spaces
+29/33 Test #19: disc:Named/Param.Even/n2  # GetParam() = 2 ...   Passed    0.00 sec
+      Start 28: plain_skips
+30/33 Test #25: plain test with spaces .......................   Passed    0.00 sec
+      Start 29: plain_disabled
+31/33 Test #29: plain_disabled ...............................***Not Run (Disabled)   0.00 sec
+32/33 Test #28: plain_skips ..................................***Skipped   0.00 sec
+33/33 Test #27: plain_sleeps .................................***Timeout   1.01 sec
+plain says 2
+
+
+47% tests passed, 16 tests failed out of 30
+
+Total Test time (real) =   1.17 sec
+
+The following tests did not run:
+	  4 - disc:Rows.Skips (Skipped)
+	  5 - disc:Rows.SkipsSilently (Skipped)
+	  6 - disc:Rows.Later (Disabled)
+	 14 - disc:Whole.One (Disabled)
+	 15 - disc:SetUpFails.One (Skipped)
+	 28 - plain_skips (Skipped)
+	 29 - plain_disabled (Disabled)
+
+The following tests FAILED:
+	  2 - disc:Rows.Fails (Failed)
+	  3 - disc:Rows.Throws (Failed)
+	  8 - disc:Rows.PrintsWithoutEndFails (Failed)
+	  9 - disc:Rows.FailedOnce (Failed)
+	 13 - disc:Typed.Wide<char> (Failed)
+	 17 - disc:Numbers/Param.Even/3 (Failed)
+	 20 - disc:Named/Param.Even/n5  # GetParam() = 5 (Failed)
+	 21 - disc:S/Str.Empty/"a (1 ms)" (Failed)
+	 22 - disc:S/Str.Empty/"b, where x\nnew" (Failed)
+	 23 - rows_all (Failed)
+	 24 - crash_all (SEGFAULT)
+	 26 - plain_fails (Failed)
+	 27 - plain_sleeps (Timeout)
+	 30 - no_binary (Not Run)
+	 31 - will_fail (Failed)
+	 32 - bad_regex (Failed)
+Errors while running CTest

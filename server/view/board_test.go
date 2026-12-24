@@ -243,3 +243,76 @@ func TestBoardWarm(t *testing.T) {
 	defer b.mu.Unlock()
 	assert.Len(t, b.repos, 1, "the active repo only")
 }
+
+// TestBoardLists: a list of heads, or of states, is as of the oldest event its rows
+// have the changes of, which alone does not change its ETag; one with a repo that
+// could not be read is no list.
+func TestBoardLists(t *testing.T) {
+	st := mocks.NewMockStore(t)
+	b := NewBoard(events.NewHub(events.Options{}), st)
+	b.live, b.seen = true, 7
+	repos := []*model.Repo{
+		{ID: 1, FullName: "o/one", Branch: "main", IsActive: true, Visibility: model.VisibilityPublic},
+		{ID: 2, FullName: "o/two", Branch: "main", IsActive: true, Visibility: model.VisibilityPublic},
+	}
+	st.On("RepoFindMany", mock.Anything, mock.Anything).Return(repos, nil)
+	st.On("PermFindMany", mock.Anything, mock.Anything).Return(make(map[int64]*model.Perm), nil)
+	for _, repo := range repos {
+		e := keepHeads(b, repo)
+		e.heads.seen = 7
+		e.pulls = kept[*repoPulls]{rows: &repoPulls{}, has: true, at: b.now(), seen: 7}
+	}
+	s := &Service{Board: b}
+	type list interface{ ETag() string }
+	lists := map[string]func() (list, int64, error){
+		"heads": func() (list, int64, error) {
+			l, err := s.Heads(NewAccess(st, Principal{User: &model.User{ID: 1}}), []string{"o/one", "o/two"})
+			if err != nil {
+				return nil, 0, err
+			}
+			return l, l.EventID, nil
+		},
+		"states": func() (list, int64, error) {
+			l, err := s.RepoStates(NewAccess(st, Principal{User: &model.User{ID: 1}}), []string{"o/one", "o/two"})
+			if err != nil {
+				return nil, 0, err
+			}
+			return l, l.EventID, nil
+		},
+	}
+	tags := make(map[string]string)
+	for name, get := range lists {
+		l, eventID, err := get()
+		require.NoError(t, err, name)
+		assert.Equal(t, int64(7), eventID, name)
+		tags[name] = l.ETag()
+	}
+
+	b.mu.Lock()
+	b.seen = 9 // of another repo
+	b.mu.Unlock()
+	for name, get := range lists {
+		l, eventID, err := get()
+		require.NoError(t, err, name)
+		assert.Equal(t, int64(9), eventID, name)
+		assert.Equal(t, tags[name], l.ETag(), "%s: the same but for the event", name)
+	}
+
+	b.mu.Lock()
+	b.repos[2].heads.want++ // an event of the second, not read again yet
+	b.mu.Unlock()
+	for name, get := range lists {
+		_, eventID, err := get()
+		require.NoError(t, err, name)
+		assert.Equal(t, int64(7), eventID, "%s: as of the oldest rows", name)
+	}
+
+	st.On("PipelineFind", mock.Anything, mock.Anything).Panic("a read that panics")
+	b.mu.Lock()
+	b.repos[2].heads.has = false
+	b.mu.Unlock()
+	for name, get := range lists {
+		_, _, err := get()
+		assert.ErrorIs(t, err, errBoardNotRead, name)
+	}
+}

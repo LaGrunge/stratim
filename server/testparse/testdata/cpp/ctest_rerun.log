@@ -1,0 +1,32 @@
+Test project /build
+    Start 24: crash_all
+1/3 Test #24: crash_all ........................***Exception: SegFault  0.03 sec
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from Crash
+[ RUN      ] Crash.Before
+[       OK ] Crash.Before (0 ms)
+[ RUN      ] Crash.Death
+[       OK ] Crash.Death (29 ms)
+[ RUN      ] Crash.Null
+going down
+
+    Start 26: plain_fails
+2/3 Test #26: plain_fails ......................***Failed    0.00 sec
+plain says 1
+
+    Start 27: plain_sleeps
+3/3 Test #27: plain_sleeps .....................***Timeout   1.01 sec
+plain says 2
+
+
+0% tests passed, 3 tests failed out of 3
+
+Total Test time (real) =   1.04 sec
+
+The following tests FAILED:
+	 24 - crash_all (SEGFAULT)
+	 26 - plain_fails (Failed)
+	 27 - plain_sleeps (Timeout)
+Errors while running CTest

@@ -1,0 +1,46 @@
+== gtest, unlisted: false
+7 failed runs 1, 0 ms: Global test environment set-up
+	setup.cpp:2: Failed, no cluster
+38 passed runs 1, 0 ms: Env.One
+40 passed runs 1, 0 ms: Env.Two
+44 failed runs 1, 0 ms: Global test environment tear-down
+	teardown.cpp:2: Failed, no cluster
+64 failed runs 9, 0 ms: Dup.One
+	dup.cpp:2: Failed, bad
+	at 60
+85 failed runs 8, 0 ms: Dies.Now
+	Exception: Subprocess aborted
+== ctest, unlisted: false
+4 failed runs 1, 0 ms: env_setup
+	Failed: Global test environment set-up
+	at 7
+33 failed runs 1, 0 ms: env_teardown
+	Failed: Global test environment tear-down
+	at 44
+55 failed runs 1, 0 ms: dupbad
+	Failed: Dup.One
+	at 64
+76 failed runs 1, 0 ms: sig_ABRT
+	Exception: Subprocess aborted: Dies.Now
+	at 85
+88 failed runs 1, 0 ms: sig_KILL
+	Exception: Subprocess killed: Dies.Now
+	at 97
+100 failed runs 1, 0 ms: sig_TERM
+	Exception: Subprocess terminated: Dies.Now
+	at 109
+112 failed runs 1, 0 ms: sig_FPE
+	Exception: Numerical: Dies.Now
+	at 121
+124 failed runs 1, 0 ms: sig_ILL
+	Exception: Illegal: Dies.Now
+	at 133
+136 failed runs 1, 0 ms: sig_BUS
+	Exception: Bus error: Dies.Now
+	at 145
+148 failed runs 1, 0 ms: sig_INT
+	Exception: Interrupt: Dies.Now
+	at 157
+159 failed runs 1, 0 ms: throws
+	Exception: Subprocess aborted: Dies.Now
+	at 168

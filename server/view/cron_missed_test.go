@@ -43,6 +43,11 @@ func TestNewHeadMissed(t *testing.T) {
 		{"tried again", active, model.Cron{NextExec: soon, MissedAt: 9000, DueAt: 9000, RetryAt: 10_010, MissedReason: forge}, &HeadMissed{At: TimeAt(9000), Code: "forge", Text: forge.Text(), RetryAt: TimeAt(10_010)}},
 		{"the next is on its way", active, model.Cron{NextExec: soon, MissedAt: 9000, DueAt: 9900, RetryAt: 10_010, MissedReason: forge}, &HeadMissed{At: TimeAt(9000), Code: "forge", Text: forge.Text()}},
 	} {
-		t.Run(tt.name, func(t *testing.T) { assert.Equal(t, tt.want, newHeadMissed(tt.repo, &tt.cron, now)) })
+		t.Run(tt.name, func(t *testing.T) {
+			tt.cron.Enabled = true
+			assert.Equal(t, tt.want, newHeadMissed(tt.repo, &tt.cron, now))
+			tt.cron.Enabled = false
+			assert.Nil(t, newHeadMissed(tt.repo, &tt.cron, now), "one that is off owes no run")
+		})
 	}
 }

@@ -1,0 +1,52 @@
+== ctest, unlisted: false
+5 passed runs 1, 20 ms: disc:Rows.Passes
+7 failed runs 1, 0 ms: disc:Rows.Fails
+	Failed
+9 failed runs 1, 0 ms: disc:Rows.Throws
+	Failed
+11 disabled runs 0, 0 ms: disc:Rows.Later
+13 skipped runs 0, 0 ms: disc:Rows.Skips
+15 skipped runs 0, 0 ms: disc:Rows.SkipsSilently
+17 passed runs 1, 0 ms: disc:Rows.PrintsWithoutEnd
+19 failed runs 1, 0 ms: disc:Rows.PrintsWithoutEndFails
+	Failed
+21 failed runs 1, 0 ms: disc:Rows.FailedOnce
+	Failed
+23 passed runs 1, 0 ms: disc:Typed.Wide<int>
+25 passed runs 1, 50 ms: disc:Rows.Sleeps
+26 passed runs 1, 50 ms: disc:Typed.Wide<long>
+28 disabled runs 0, 0 ms: disc:Whole.One
+30 failed runs 1, 0 ms: disc:Typed.Wide<char>
+	Failed
+33 skipped runs 0, 0 ms: disc:SetUpFails.One
+35 passed runs 1, 0 ms: disc:Numbers/Param.Even/2
+37 failed runs 1, 0 ms: disc:Numbers/Param.Even/3
+	Failed
+39 passed runs 1, 0 ms: disc:Numbers/Param.Even/4
+41 passed runs 1, 20 ms: disc:Named/Param.Even/n2  # GetParam() = 2
+42 failed runs 1, 0 ms: disc:Named/Param.Even/n5  # GetParam() = 5
+	Failed
+45 failed runs 1, 0 ms: disc:S/Str.Empty/"a (1 ms)"
+	Failed
+47 failed runs 1, 0 ms: disc:S/Str.Empty/"b, where x\nnew"
+	Failed
+49 passed runs 1, 0 ms: plain test with spaces
+51 failed runs 1, 0 ms: crash_all
+	Exception: SegFault
+53 failed runs 1, 0 ms: plain_fails
+	Failed
+55 skipped runs 0, 0 ms: plain_skips
+57 disabled runs 0, 0 ms: plain_disabled
+58 failed runs 1, 0 ms: rows_all
+	Failed
+91 failed runs 1, 0 ms: no_binary
+	Not Run: Unable to find executable: /nonexistent/binary
+	at 90
+94 failed runs 1, 0 ms: will_fail
+	Failed
+96 failed runs 1, 0 ms: bad_regex
+	Failed: Required regular expression not found. Regex=[never printed
+98 failed runs 1, 0 ms: flaky
+	Failed
+99 failed runs 1, 0 ms: plain_sleeps
+	Timeout

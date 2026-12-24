@@ -32,12 +32,15 @@ import {
 } from '../../lib/model/pipeline';
 import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model/outputs';
 import { clock, spanSeconds } from '../../lib/model/words';
+import { useLayout } from '../../lib/layout';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const ROW_H = { wf: 38, step: 30 } as const;
+const ROW_H = { wf: 38, step: 30 };
+/** For a finger; PipelinePhone.css has them too. */
+const ROW_H_NARROW = { wf: 46, step: 44 };
 
 /** Typing in a field must not move the tree. */
 export function typing(e: KeyboardEvent): boolean {
@@ -65,7 +68,8 @@ export function Navigator({
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set());
   const [filter, setFilter] = useState<TreeFilter>('all');
   const [name, setName] = useState('');
-  const [naOpen, setNaOpen] = useState(true);
+  // in a low window it would leave no room for the tree
+  const [naOpen, setNaOpen] = useState(() => window.innerHeight >= 500);
   const rows = useMemo(() => treeRows(p, collapsed, filter, name), [p, collapsed, filter, name]);
   const counts = useMemo(() => countSteps(p), [p]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -74,21 +78,24 @@ export function Navigator({
   const [cursorKey, setCursorKey] = useState<string | undefined>('s' + selected);
   const cursor = rows.findIndex((r) => r.key === cursorKey);
 
+  const narrow = useLayout() !== 'wide';
+  const rowH = narrow ? ROW_H_NARROW : ROW_H;
   const v = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => ROW_H[rows[i]!.t],
+    estimateSize: (i) => rowH[rows[i]!.t],
     getItemKey: (i) => rows[i]!.key,
     overscan: 10,
     paddingStart: 6,
     paddingEnd: 6,
   });
 
-  // the selected step is brought into view when it changes
+  // the selected step is brought into view when it changes; in a sheet, which
+  // is opened to choose another, with those around it
   useEffect(() => {
     const i = rows.findIndex((r) => r.key === 's' + selected);
     setCursorKey('s' + selected);
-    if (i >= 0) v.scrollToIndex(i, { align: 'auto' });
+    if (i >= 0) v.scrollToIndex(i, { align: narrow ? 'center' : 'auto' });
     // rows change with every event; follow the selection only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
@@ -112,17 +119,21 @@ export function Navigator({
   );
 
   useEffect(() => {
+    // a sheet keeps its keys to itself, and closes by Esc
+    const sheet = scrollRef.current?.closest('dialog');
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {
+        if (sheet) return;
         if (typing(e)) (e.target as HTMLElement).blur();
         else onClose();
         return;
       }
       if (typing(e)) return;
-      if (e.key === 'j' || e.key === 'k') {
+      const arrow = e.target === scrollRef.current && (e.key === 'ArrowDown' || e.key === 'ArrowUp');
+      if (e.key === 'j' || e.key === 'k' || arrow) {
         e.preventDefault();
-        const next = moveCursor(rows, cursorKey, e.key === 'j' ? 1 : -1);
+        const next = moveCursor(rows, cursorKey, e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1);
         setCursorKey(next);
         const i = rows.findIndex((r) => r.key === next);
         if (i >= 0) v.scrollToIndex(i, { align: 'auto' });
@@ -136,8 +147,9 @@ export function Navigator({
         filterRef.current?.focus();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const from: Pick<Window, 'addEventListener' | 'removeEventListener'> = sheet ?? window;
+    from.addEventListener('keydown', onKey as EventListener);
+    return () => from.removeEventListener('keydown', onKey as EventListener);
   }, [rows, v, activate, onClose, cursorKey]);
 
   const items = v.getVirtualItems();
@@ -195,8 +207,18 @@ export function Navigator({
           ))}
         </div>
       </div>
-      <div className="tsc" ref={scrollRef} data-testid="tree-scroll">
-        <div style={{ height: v.getTotalSize(), position: 'relative' }}>
+      <div
+        className="tsc"
+        ref={scrollRef}
+        role="tree"
+        // in a sheet its keys are ready at once
+        data-first={narrow || undefined}
+        aria-label="Workflows and their steps"
+        tabIndex={0}
+        aria-activedescendant={items.some((it) => it.index === cursor) ? 'tree-' + cursorKey : undefined}
+        data-testid="tree-scroll"
+      >
+        <div role="none" style={{ height: v.getTotalSize(), position: 'relative' }}>
           {items.map((it) => {
             const r = rows[it.index]!;
             const cur = it.index === cursor;
@@ -302,6 +324,8 @@ const WorkflowNode = memo(function WorkflowNode({
       style={{ transform: `translateY(${y}px)` }}
       onClick={() => onToggle(r.wf.id)}
       role="treeitem"
+      id={'tree-' + r.key}
+      aria-level={1}
       aria-expanded={r.open}
     >
       <span className="chev">
@@ -350,6 +374,8 @@ const StepNode = memo(function StepNode({
       style={{ transform: `translateY(${y}px)` }}
       onClick={() => onOpen(step)}
       role="treeitem"
+      id={'tree-s' + step.id}
+      aria-level={2}
       aria-selected={sel}
       data-step={step.id}
     >

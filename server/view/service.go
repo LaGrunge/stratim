@@ -47,6 +47,11 @@ type Stalls interface {
 	Stalled(pipelineID int64) bool
 }
 
+// AgentWaits tell which pipelines wait for an agent: the queue.
+type AgentWaits interface {
+	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
+}
+
 // Service answers the operations of API v2. Its store and principal are
 // those of the Access of each call.
 type Service struct {
@@ -58,6 +63,9 @@ type Service struct {
 	// Stalls tell whether a step of a pipeline stalled now, for a wait for
 	// one; without them only a step.stalled ends it.
 	Stalls Stalls
+	// AgentWaits tell whether the newest run of a head waits for an agent;
+	// without them none is told to.
+	AgentWaits AgentWaits
 	// ForgeOf is the forge of a repo, which may tell the links of its
 	// commits (forge.Linker); none if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
@@ -192,16 +200,21 @@ func (s *Service) Pipelines(a *Access, q PipelineQuery) (*PipelinePage, error) {
 		linksOf[repoID] = s.links(repos[repoID])
 	}
 	in := pipelineInputs{now: time.Now(), causes: causesOf(a.Store(), trees, ids)}
-	for _, p := range pipelines {
+	names := make([]named, len(pipelines))
+	for i, p := range pipelines {
 		p.Workflows = trees[p.ID]
+		names[i] = namedBy(p)
 	}
+	tickets := ticketsOf(a.Store(), names...)
 	in.restarts = restartsOf(a.Store(), pipelines...)
-	for _, p := range pipelines {
+	for i, p := range pipelines {
 		repo := repos[p.RepoID]
 		in.links = linksOf[p.RepoID]
 		// the ETA of a page is what is known without a read
 		in.typical, _ = s.Durations.Cached(repo, p)
-		page.Items = append(page.Items, newPipelineView(repo, p, in))
+		v := newPipelineView(repo, p, in)
+		v.Tickets = tickets[i]
+		page.Items = append(page.Items, v)
 	}
 	return page, nil
 }
@@ -315,7 +328,7 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
 // workflows, their steps and the causes of the failed ones; two more for one
-// with a workflow that did not pass, one for one with a workflow not ended; and, once in a while, the names of its
+// with a workflow that did not pass, one for one with a workflow not ended, two for one that may name a ticket; and, once in a while, the names of its
 // agents and the pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
@@ -342,6 +355,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
 	}
 	sum := newSummary(repo, p, in, eventID)
+	sum.Tickets = ticketsOf(a.Store(), namedBy(p))[0]
 	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
 		return nil, err
 	}

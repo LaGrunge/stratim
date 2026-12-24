@@ -73,6 +73,7 @@ export function headWord(h: HeadView): HeadWord {
   const unit = h.kind === 'cron' ? 'night' : 'run';
   const newest = h.runs.at(-1);
   const n = streak(h.runs);
+  if (h.disabled) return { text: 'Off', sub: '', tone: 'idle' };
   switch (h.state) {
     case 'running':
       return {

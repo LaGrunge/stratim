@@ -1,0 +1,9 @@
+== gtest, unlisted: false
+6 failed runs 2, 0 ms: Global test environment set-up
+	setup.cpp:2: Failed, no cluster
+14 skipped runs 0, 0 ms: Env.One
+	setup.cpp:3
+	at 12
+18 skipped runs 0, 0 ms: Env.Two
+	setup.cpp:4
+	at 16

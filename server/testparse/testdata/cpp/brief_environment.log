@@ -1,0 +1,6 @@
+/src/teardown.cpp:2: Failure
+Failed
+no cluster
+
+[==========] 1 test from 1 test suite ran. (3 ms total)
+[  PASSED  ] 1 test.

@@ -14,3 +14,9 @@ lagrunge/stratim cron soak red since #1000, 1h ago · bert repairs it · not con
 lagrunge/stratim cron new red since #1205, ? · not judged yet
 lagrunge/stratim cron fine green · last run #2 success
 lagrunge/stratim cron never none
+lagrunge/stratim cron off disabled
+lagrunge/stratim cron retried green · last run #4 success · the run due 20m ago did not start: the forge does not answer, tried again in 5m00s
+lagrunge/stratim cron given up red since #1205, ? · not judged yet · the run due 3h ago did not start: the forge does not answer, not tried again
+lagrunge/stratim cron late none · the run due 6m ago did not start: not started yet
+lagrunge/stratim cron waits running · last run #5 pending · waits for an agent for 38m00s
+lagrunge/stratim cron queued running · last run #6 pending

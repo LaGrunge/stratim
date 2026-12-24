@@ -1,0 +1,6 @@
+== gtest, unlisted: false
+6 passed runs 1, 0 ms: Crash.Before
+8 passed runs 1, 0 ms: Crash.Death
+9 failed runs 1, 0 ms: Crash.Null
+	did not end: going down
+	at 10
