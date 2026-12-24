@@ -16,35 +16,10 @@ package explain
 
 import (
 	"context"
-	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
-
-// Gone tells why a log has no lines, if it had some: a step that wrote none has
-// nothing of it.
-type Gone struct {
-	// Deleted tells that the log was deleted: by the server, as it keeps logs for a
-	// time only, if there is an expired_at, by somebody if not.
-	Deleted bool `json:"deleted,omitempty"`
-	// ExpiredAt is when the server deleted it, in RFC 3339.
-	ExpiredAt string `json:"expired_at,omitempty"`
-	// KeptDays is for how many days it was kept.
-	KeptDays int `json:"kept_days,omitempty"`
-}
-
-func goneOf(step *model.Step) Gone {
-	if !step.LogDeleted || step.LogExpired == 0 {
-		return Gone{Deleted: step.LogDeleted}
-	}
-	e := Gone{Deleted: true, ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339)}
-	if step.Finished > 0 {
-		const day = 24 * time.Hour
-		e.KeptDays = int(max(step.LogExpired-step.Finished, 0) / int64(day/time.Second))
-	}
-	return e
-}
 
 // LogMeta is what a step's log is, as told without reading it if the store
 // can.
@@ -71,14 +46,14 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	}
 	meta := &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}
 	if m.Lines == 0 {
-		meta.Gone = goneOf(step)
+		meta.Gone = GoneOf(step)
 	}
 	return meta, nil
 }
 
 // Lines are the lines of logs kept beside the log store.
 type Lines interface {
-	StepLogForget(ctx context.Context, stepID int64) error
+	StepLogForget(ctx context.Context, step *model.Step) error
 }
 
 // ForgetDeleted wraps a log store so that deleting the log of a step drops
@@ -105,7 +80,7 @@ func (f forgetting) LogMeta(ctx context.Context, step *model.Step) (log.Meta, er
 
 func (f forgetting) LogDelete(ctx context.Context, step *model.Step) error {
 	// first: once the log is gone, nobody asks to delete it again
-	if err := f.kept.StepLogForget(ctx, step.ID); err != nil {
+	if err := f.kept.StepLogForget(ctx, step); err != nil {
 		return err
 	}
 	err := f.Service.LogDelete(ctx, step)

@@ -17182,80 +17182,17 @@ func (_c *MockStore_StepLoad_Call) RunAndReturn(run func(pipelineID int64, stepI
 	return _c
 }
 
-// StepLogExpire provides a mock function for the type MockStore
-func (_mock *MockStore) StepLogExpire(ctx context.Context, step *model.Step, at int64) error {
-	ret := _mock.Called(ctx, step, at)
-
-	if len(ret) == 0 {
-		panic("no return value specified for StepLogExpire")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Step, int64) error); ok {
-		r0 = returnFunc(ctx, step, at)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_StepLogExpire_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepLogExpire'
-type MockStore_StepLogExpire_Call struct {
-	*mock.Call
-}
-
-// StepLogExpire is a helper method to define mock.On call
-//   - ctx context.Context
-//   - step *model.Step
-//   - at int64
-func (_e *MockStore_Expecter) StepLogExpire(ctx any, step any, at any) *MockStore_StepLogExpire_Call {
-	return &MockStore_StepLogExpire_Call{Call: _e.mock.On("StepLogExpire", ctx, step, at)}
-}
-
-func (_c *MockStore_StepLogExpire_Call) Run(run func(ctx context.Context, step *model.Step, at int64)) *MockStore_StepLogExpire_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 *model.Step
-		if args[1] != nil {
-			arg1 = args[1].(*model.Step)
-		}
-		var arg2 int64
-		if args[2] != nil {
-			arg2 = args[2].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_StepLogExpire_Call) Return(err error) *MockStore_StepLogExpire_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_StepLogExpire_Call) RunAndReturn(run func(ctx context.Context, step *model.Step, at int64) error) *MockStore_StepLogExpire_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // StepLogForget provides a mock function for the type MockStore
-func (_mock *MockStore) StepLogForget(ctx context.Context, stepID int64) error {
-	ret := _mock.Called(ctx, stepID)
+func (_mock *MockStore) StepLogForget(ctx context.Context, step *model.Step) error {
+	ret := _mock.Called(ctx, step)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StepLogForget")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
-		r0 = returnFunc(ctx, stepID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Step) error); ok {
+		r0 = returnFunc(ctx, step)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -17269,20 +17206,20 @@ type MockStore_StepLogForget_Call struct {
 
 // StepLogForget is a helper method to define mock.On call
 //   - ctx context.Context
-//   - stepID int64
-func (_e *MockStore_Expecter) StepLogForget(ctx any, stepID any) *MockStore_StepLogForget_Call {
-	return &MockStore_StepLogForget_Call{Call: _e.mock.On("StepLogForget", ctx, stepID)}
+//   - step *model.Step
+func (_e *MockStore_Expecter) StepLogForget(ctx any, step any) *MockStore_StepLogForget_Call {
+	return &MockStore_StepLogForget_Call{Call: _e.mock.On("StepLogForget", ctx, step)}
 }
 
-func (_c *MockStore_StepLogForget_Call) Run(run func(ctx context.Context, stepID int64)) *MockStore_StepLogForget_Call {
+func (_c *MockStore_StepLogForget_Call) Run(run func(ctx context.Context, step *model.Step)) *MockStore_StepLogForget_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
-		var arg1 int64
+		var arg1 *model.Step
 		if args[1] != nil {
-			arg1 = args[1].(int64)
+			arg1 = args[1].(*model.Step)
 		}
 		run(
 			arg0,
@@ -17297,7 +17234,7 @@ func (_c *MockStore_StepLogForget_Call) Return(err error) *MockStore_StepLogForg
 	return _c
 }
 
-func (_c *MockStore_StepLogForget_Call) RunAndReturn(run func(ctx context.Context, stepID int64) error) *MockStore_StepLogForget_Call {
+func (_c *MockStore_StepLogForget_Call) RunAndReturn(run func(ctx context.Context, step *model.Step) error) *MockStore_StepLogForget_Call {
 	_c.Call.Return(run)
 	return _c
 }

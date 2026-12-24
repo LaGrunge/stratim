@@ -26,7 +26,7 @@ const (
 	// LogObjectSealed: the object is there whole, and the log is read from it.
 	LogObjectSealed LogObjectState = "sealed"
 	// LogObjectLeft: the log was not sealed and stays in the log store. Nothing was
-	// written to the key; the row tells since when it is kept.
+	// written to the key; the row tells how long it is kept.
 	LogObjectLeft LogObjectState = "left"
 	// LogObjectDead: the log was deleted, or another object has it. Nothing
 	// reads the object any more, it is to be deleted, and the row after it.
@@ -46,9 +46,11 @@ type LogObject struct {
 	// see blob.ID.
 	Key     string         `xorm:"NOT NULL VARCHAR(100) UNIQUE 'blob_key'"`
 	StoreID string         `xorm:"NOT NULL VARCHAR(64) 'store_id'"`
-	State   LogObjectState `xorm:"NOT NULL VARCHAR(10) INDEX(log_object_step) INDEX(log_object_week) INDEX(log_object_state) 'state'"`
+	State   LogObjectState `xorm:"NOT NULL VARCHAR(10) INDEX(log_object_step) INDEX(log_object_week) INDEX(log_object_state) INDEX(log_object_ended) 'state'"`
 	// Created is when the key was given out, in unix seconds.
 	Created int64 `xorm:"NOT NULL INDEX(log_object_state) 'created'"`
+	// Ended is when the step ended, in unix seconds: the log is kept from then on.
+	Ended int64 `xorm:"NOT NULL DEFAULT 0 INDEX(log_object_ended) 'ended'"`
 
 	// What follows is told as it is sealed.
 

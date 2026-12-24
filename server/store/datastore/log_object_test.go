@@ -31,7 +31,7 @@ import (
 func (env *outputEnv) logObject(key string, attempt int) *model.LogObject {
 	env.t.Helper()
 	o := &model.LogObject{
-		StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000,
+		StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000, Ended: 1000,
 	}
 	require.NoError(env.t, env.LogObjectCreate(env.t.Context(), o))
 	require.NotZero(env.t, o.ID)
@@ -172,7 +172,7 @@ func TestLogObjectsOfADeletedLog(t *testing.T) {
 
 	// the step is told of as without a log before that: none is begun after
 	begun := env.logObject("logs/d", 2)
-	require.NoError(t, env.StepLogForget(t.Context(), env.step.ID))
+	require.NoError(t, env.StepLogForget(t.Context(), env.step))
 	require.False(t, env.seal(begun, 9))
 	require.ErrorIs(t, env.LogObjectCreate(t.Context(), &model.LogObject{StepID: env.step.ID, Attempt: 1, Key: "logs/e"}), types.ErrLogDeleted)
 	require.ErrorIs(t, env.LogObjectCreate(t.Context(), &model.LogObject{StepID: 999, Attempt: 1, Key: "logs/e"}), types.ErrRecordNotExist)
@@ -375,7 +375,7 @@ func TestLogObjectLeave(t *testing.T) {
 	leave := func(key string, attempt int) {
 		t.Helper()
 		require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{
-			StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000,
+			StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 5000, Ended: 1000,
 		}))
 	}
 	old := func() (keys []string) {
@@ -400,9 +400,9 @@ func TestLogObjectLeave(t *testing.T) {
 	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 2))
 	assert.Equal(t, []string{"logs/d"}, old())
 
-	require.NoError(t, env.StepLogForget(t.Context(), env.step.ID))
+	require.NoError(t, env.StepLogForget(t.Context(), env.step))
 	leave("logs/f", 2)
 	assert.Equal(t, []string{"logs/d"}, old())
-	require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{StepID: 1 << 40, Attempt: 1, Key: "logs/g", Created: 1000}))
+	require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{StepID: 1 << 40, Attempt: 1, Key: "logs/g", Ended: 1000}))
 	assert.Equal(t, []string{"logs/d"}, old())
 }

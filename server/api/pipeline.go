@@ -33,6 +33,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/metadata"
@@ -352,7 +353,8 @@ func GetPipelineLastByBranch(c *gin.Context) {
 //	@Summary	Get logs for a pipeline step
 //	@Router		/repos/{repo_id}/logs/{pipeline_number}/{step_id} [get]
 //	@Produce	json
-//	@Success	200	{array}	LogEntry
+//	@Success	200	{array}		LogEntry
+//	@Failure	410	{string}	string	"the log was deleted"
 //	@Tags		Pipeline logs
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_id			path	int		true	"the repository id"
@@ -361,9 +363,13 @@ func GetPipelineLastByBranch(c *gin.Context) {
 func GetStepLogs(c *gin.Context) {
 	step := session.Step(c)
 
-	logs, err := server.Config.Services.LogStore.LogFind(c, step)
+	logs, err := server.Config.Services.LogStore.LogFind(c.Request.Context(), step)
 	if err != nil {
 		handleDBError(c, err)
+		return
+	}
+	if gone := explain.GoneOf(step); len(logs) == 0 && gone.Deleted {
+		c.String(http.StatusGone, gone.String())
 		return
 	}
 
@@ -388,6 +394,7 @@ func GetStepLogs(c *gin.Context) {
 //	@Router			/repos/{repo_id}/logs/{pipeline_number}/{step_id}/download [get]
 //	@Produce		plain
 //	@Success		200	{string}	string
+//	@Failure		410	{string}	string	"the log was deleted"
 //	@Tags			Pipeline logs
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int		true	"the repository id"
@@ -419,13 +426,20 @@ func DownloadStepLogs(c *gin.Context) {
 	ctx := c.Request.Context()
 	w := bufio.NewWriterSize(c.Writer, downloadBufferSize)
 	var line []byte
+	empty := true
 	err = server.Config.Services.LogStore.LogStream(ctx, step, func(entry *model.LogEntry) error {
+		empty = false
 		line = appendDownloadLine(line[:0], entry, lineNumbers, raw)
 		if _, err := w.Write(line); err != nil {
 			return clientError{err}
 		}
 		return nil
 	})
+	if gone := explain.GoneOf(step); err == nil && empty && gone.Deleted {
+		c.Header("Content-Disposition", "")
+		c.String(http.StatusGone, gone.String())
+		return
+	}
 	if err == nil {
 		if err = w.Flush(); err != nil {
 			err = clientError{err}

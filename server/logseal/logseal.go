@@ -107,7 +107,6 @@ type Store interface {
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	LogObjectDrop(ctx context.Context, id int64) error
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
-	StepLogExpire(ctx context.Context, step *model.Step, at int64) error
 	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
@@ -118,7 +117,6 @@ type Store interface {
 type Logs interface {
 	LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error
 	LogLastLine(ctx context.Context, step *model.Step) (int, error)
-	LogDelete(ctx context.Context, step *model.Step) error
 	// What follows is about the store that the logs are erased in.
 	CanErase() bool
 	LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error)
@@ -134,9 +132,10 @@ type Options struct {
 	// NoSweep keeps the objects that are dead, or were given up.
 	NoSweep bool
 	// Keep is how long the logs are kept that were sealed, or found not to be fit
-	// for it, for ever if 0.
+	// for it, from the end of their step on, for ever if 0.
 	Keep time.Duration
-	// Delete deletes the log of a step, and what is kept of it elsewhere.
+	// Delete deletes the log of the attempt of a step, and what is kept of it
+	// elsewhere. The step has its IDs and LogExpired only.
 	Delete func(ctx context.Context, step *model.Step) error
 	// Workers is how many logs are sealed at once, half of the processors if 0. It
 	// is at most as many as leave some workers of the runner to other jobs.
@@ -167,8 +166,11 @@ type Sealer struct {
 	// left are the logs known to be left in the log store, by job.
 	left map[string]leftLog
 
-	// What follows is for the jobs of SweepKind, of which one runs at a time.
+	// What follows is for the jobs of ScanKind and SweepKind, of each of which one
+	// runs at a time: after is the scan's, the rest the sweep's.
 
+	// batch is how many old logs are asked for at once.
+	batch int
 	// after is the ID of the last step up to which the scan passed all.
 	after int64
 	// unknowns are the objects the sweep told of, by ID, and when it looked last.
@@ -186,7 +188,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 		opts.Now = time.Now
 	}
 	return &Sealer{
-		store: store, logs: logs, blobs: blobs, opts: opts,
+		store: store, logs: logs, blobs: blobs, opts: opts, batch: sweepBatch,
 		mismatches: make(map[string]int), left: make(map[string]leftLog), unknowns: make(map[int64]time.Time),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
@@ -227,12 +229,11 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 	}); err != nil {
 		return err
 	}
-	return r.Handle(SweepKind, func(ctx context.Context, job jobs.Job) error {
-		if job.Key == scanKey {
-			return s.Scan(ctx)
-		}
-		return s.Sweep(ctx)
-	},
+	if err := r.Handle(ScanKind, func(ctx context.Context, _ jobs.Job) error { return s.Scan(ctx) },
+		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease}); err != nil {
+		return err
+	}
+	return r.Handle(SweepKind, func(ctx context.Context, _ jobs.Job) error { return s.Sweep(ctx) },
 		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease})
 }
 
@@ -347,7 +348,7 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	return err
 }
 
-// leave keeps since when a log is kept that stays in the log store.
+// leave has a log that stays in the log store deleted there by its age.
 func (s *Sealer) leave(ctx context.Context, step *model.Step) error {
 	pipeline, err := s.store.GetPipeline(step.PipelineID)
 	if errors.Is(err, types.ErrRecordNotExist) {
@@ -368,11 +369,12 @@ func (s *Sealer) newObject(ctx context.Context, pipeline *model.Pipeline, step *
 	if err != nil {
 		return nil, err
 	}
+	now := s.opts.Now().Unix()
 	return &model.LogObject{
 		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
 		// the name tells of what it is, also if its row is lost
 		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
-		StoreID: storeID, Created: s.opts.Now().Unix(),
+		StoreID: storeID, Created: now, Ended: cmp.Or(step.Finished, pipeline.Finished, now),
 	}, nil
 }
 

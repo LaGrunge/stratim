@@ -85,28 +85,16 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM steps WHERE id = ?`,
 }
 
 // StepLogForget clears the lines kept from the log of a step that is deleted,
-// and has none kept later.
-func (s storage) StepLogForget(ctx context.Context, stepID int64) error {
-	return retryWriteCtx(ctx, func() error {
-		sess := s.engine.NewSession().Context(ctx)
-		defer sess.Close()
-		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
-			return lockErr(err)
+// and has none kept later, unless the step runs again since the attempt.
+func (s storage) StepLogForget(ctx context.Context, step *model.Step) error {
+	return s.logObjectsTx(ctx, step.ID, func(sess *xorm.Session, now *model.Step) error {
+		if now == nil || now.Attempt != max(step.Attempt, 1) {
+			return nil
 		}
-		if _, err := sess.Exec("UPDATE steps SET log_deleted = ? WHERE id = ?", true, stepID); err != nil {
-			return lockErr(err)
+		if err := exec(sess, "UPDATE steps SET log_deleted = ?, log_expired = ? WHERE id = ?", true, step.LogExpired, step.ID); err != nil {
+			return err
 		}
-		if _, err := sess.Exec("UPDATE step_causes SET excerpt = NULL WHERE step_id = ?", stepID); err != nil {
-			return lockErr(err)
-		}
-		return lockErr(sess.Commit())
-	})
-}
-
-func (s storage) StepLogExpire(ctx context.Context, step *model.Step, at int64) error {
-	return retryWriteCtx(ctx, func() error {
-		_, err := s.engine.Context(ctx).Exec("UPDATE steps SET log_expired = ? WHERE id = ? AND attempt = ?", at, step.ID, step.Attempt)
-		return err
+		return exec(sess, "UPDATE step_causes SET excerpt = NULL WHERE step_id = ?", step.ID)
 	})
 }
 

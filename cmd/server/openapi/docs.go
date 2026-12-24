@@ -2859,6 +2859,12 @@ const docTemplate = `{
                                 "$ref": "#/definitions/LogEntry"
                             }
                         }
+                    },
+                    "410": {
+                        "description": "the log was deleted",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             },
@@ -2964,6 +2970,12 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "410": {
+                        "description": "the log was deleted",
                         "schema": {
                             "type": "string"
                         }
@@ -12976,11 +12988,23 @@ const docTemplate = `{
                         "$ref": "#/definitions/ExplainCause"
                     }
                 },
+                "deleted": {
+                    "description": "Deleted tells that the log was deleted: by the server, as it keeps logs for a\ntime only, if there is an expired_at, by somebody if not.",
+                    "type": "boolean"
+                },
                 "exit_code": {
                     "description": "ExitCode is set once a step that started ended.",
                     "type": "integer"
                 },
+                "expired_at": {
+                    "description": "ExpiredAt is when the server deleted it, in RFC 3339.",
+                    "type": "string"
+                },
                 "from": {
+                    "type": "integer"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
                     "type": "integer"
                 },
                 "line_count": {

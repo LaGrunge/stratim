@@ -251,7 +251,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	logs := chunked.New(server.Config.Services.LogStore, s, blobs)
 	server.Config.Services.LogStore = logs
 	server.Config.Server.PublicOutputs = c.Bool("outputs-public")
-	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s})
+	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s, Causes: s})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogSeal = logseal.New(s, logs, blobs, logseal.Options{
 		Enabled: c.Bool("log-seal"), NoSweep: !c.Bool("log-seal-sweep"), Workers: c.Int("log-seal-workers"),

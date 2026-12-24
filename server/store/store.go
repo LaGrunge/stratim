@@ -453,8 +453,10 @@ type Store interface {
 	// kept, if the step runs again since.
 	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 	// StepLogForget clears the lines kept from the log of a step that is
-	// deleted, and has none kept later; the rest of its cause stays.
-	StepLogForget(ctx context.Context, stepID int64) error
+	// deleted, and has none kept later; the rest of its cause stays. It keeps
+	// the LogExpired of the step with it. Nothing is written if the step runs
+	// again since the attempt.
+	StepLogForget(ctx context.Context, step *model.Step) error
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)
@@ -858,11 +860,8 @@ type LogObjectStore interface {
 	// LogObjectsPending gives at most limit that are pending since before then, in
 	// unix seconds, with an ID after that, by ID.
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
-	// StepLogExpire keeps when the log of the step, if it is at this attempt still,
-	// was deleted by its age, in unix seconds.
-	StepLogExpire(ctx context.Context, step *model.Step, at int64) error
-	// LogObjectsOld gives at most limit that are sealed or left and were created before
-	// then, in unix seconds, with an ID after that, by ID.
+	// LogObjectsOld gives at most limit that are sealed or left and whose step ended
+	// before then, in unix seconds, with an ID after that, by ID.
 	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	// LogObjectsDead gives at most limit dead ones with an ID after that, by ID:
 	// what it takes to delete the objects.

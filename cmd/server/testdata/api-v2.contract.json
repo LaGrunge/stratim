@@ -5681,10 +5681,19 @@
             "$ref": "#/definitions/ExplainCause"
           }
         },
+        "deleted": {
+          "type": "boolean"
+        },
         "exit_code": {
           "type": "integer"
         },
+        "expired_at": {
+          "type": "string"
+        },
         "from": {
+          "type": "integer"
+        },
+        "kept_days": {
           "type": "integer"
         },
         "line_count": {

@@ -50,6 +50,15 @@ import (
 type hookedStore struct {
 	store.Store
 	sealing, sealed func()
+	// leaving is the error of LogObjectLeave.
+	leaving error
+}
+
+func (s *hookedStore) LogObjectLeave(ctx context.Context, object *model.LogObject) error {
+	if s.leaving != nil {
+		return s.leaving
+	}
+	return s.Store.LogObjectLeave(ctx, object)
 }
 
 func (s *hookedStore) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error) {
@@ -351,7 +360,7 @@ func TestDeletedWhileSealed(t *testing.T) {
 	e := newEnv(t, "file")
 	e.add(0, 100)
 	e.db.sealing = func() {
-		require.NoError(t, e.db.StepLogForget(context.WithoutCancel(t.Context()), e.step.ID))
+		require.NoError(t, e.db.StepLogForget(context.WithoutCancel(t.Context()), e.step))
 		require.NoError(t, e.logs.LogDelete(context.WithoutCancel(t.Context()), e.step))
 	}
 	require.NoError(t, e.run(0))

@@ -1115,8 +1115,11 @@ export interface StepCause {
 
 export interface StepExplanation {
   causes?: ExplainCause[];
+  deleted?: boolean;
   exit_code?: number;
+  expired_at?: string;
   from?: number;
+  kept_days?: number;
   line_count?: number;
   step_id?: number;
   step_status?: string;

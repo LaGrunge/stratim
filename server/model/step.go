@@ -49,7 +49,7 @@ type Step struct {
 	// kept any more. Only StepLogForget sets it: a write of a Step does not.
 	LogDeleted bool `json:"-" xorm:"NOT NULL DEFAULT false 'log_deleted'"`
 	// LogExpired is when the server deleted the log as it was kept for long enough,
-	// in unix seconds, 0 if it did not. Only StepLogExpire sets it.
+	// in unix seconds, 0 if it did not. Only StepLogForget sets it.
 	LogExpired int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'log_expired'"`
 	// Attempt counts the runs of the step, from 1: what a run leaves, as its
 	// log, is kept by it. It is the step's own number, not its workflow's

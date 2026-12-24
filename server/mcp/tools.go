@@ -300,7 +300,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 	}
 	if first != nil {
 		first.write(o)
-		next = append(next, first.next())
+		if n := first.next(); n != "" {
+			next = append(next, n)
+		}
 	}
 	if len(p.FailedSteps) > 0 {
 		for _, s := range p.FailedSteps[1:] {
@@ -359,6 +361,9 @@ func (f *firstCause) write(o *out) {
 		c := f.live.Causes[0]
 		o.linef("first cause, step %d%s · %s · %s (%s):", f.stepID, lineOf(c.Line, f.live.LineCount), c.Kind, c.Confidence, DataNote)
 		writeCause(o, c, StatusExcerpt)
+		if f.live.Deleted {
+			o.linef("  %s", f.live.Gone)
+		}
 	case f.stored != nil:
 		c := f.stored
 		o.linef("first cause, step %d%s · %s · %s (%s):", f.stepID, lineAt(c.Line), c.Kind, c.Confidence, DataNote)
@@ -369,8 +374,11 @@ func (f *firstCause) write(o *out) {
 }
 
 // next is the call to make next about the step: to read its log around its
-// cause, or to look for one.
+// cause, or to look for one; "" if its log is gone.
 func (f *firstCause) next() string {
+	if f.live != nil && f.live.Deleted {
+		return ""
+	}
 	if f.none != "" {
 		return fmt.Sprintf("ci_explain step=%d", f.stepID)
 	}
@@ -756,7 +764,11 @@ func callExplain(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	if r.ExitCode != nil {
 		head += fmt.Sprintf(" exit %d", *r.ExitCode)
 	}
-	head += fmt.Sprintf(" · %d lines", r.LineCount)
+	if r.Deleted {
+		head += " · " + r.String()
+	} else {
+		head += fmt.Sprintf(" · %d lines", r.LineCount)
+	}
 	if len(r.Causes) == 0 {
 		o.linef("%s · no cause found — ci_log step=%d", head, r.StepID)
 		env.writeFiles(ctx, &o, r.StepID)
@@ -1061,15 +1073,8 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 	head := fmt.Sprintf("step %d %s", w.StepID, w.StepStatus)
 	if len(w.Lines) == 0 {
 		switch {
-		case meta.ExpiredAt != "":
-			after := ""
-			if meta.KeptDays > 0 {
-				after = fmt.Sprintf(" after %d days", meta.KeptDays)
-			}
-			day, _, _ := strings.Cut(meta.ExpiredAt, "T")
-			o.linef("%s · the log was removed%s, on %s: the server keeps logs for a time only", head, after, day)
 		case meta.Deleted:
-			o.linef("%s · somebody deleted the log", head)
+			o.linef("%s · %s", head, meta.Gone)
 		case meta.LineCount == 0 && model.StatusValue(w.StepStatus).IsDone():
 			o.linef("%s · the step wrote no lines", head)
 		case meta.LineCount == 0:

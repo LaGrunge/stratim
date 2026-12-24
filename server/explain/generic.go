@@ -141,7 +141,7 @@ func generic(in *Input) *Cause {
 	}
 	if len(errs) == 0 {
 		excerpt := in.lastLines()
-		if len(excerpt) == 0 {
+		if len(excerpt) == 0 && !in.Gone {
 			title += ", the log is empty"
 		}
 		return &Cause{Kind: GenericKind, Title: title, Line: lineOf(excerpt), Confidence: Low, Excerpt: excerpt}

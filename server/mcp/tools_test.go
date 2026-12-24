@@ -1163,7 +1163,7 @@ func TestLogWithoutLines(t *testing.T) {
 		status, want string
 		gone         explain.Gone
 	}{
-		{"failure", "the log was removed after 90 days, on 2026-12-24: the server keeps logs for a time only", explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}},
+		{"failure", "the log was removed after 90 days, on 2026-12-24: logs are kept for a time only", explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}},
 		{"failure", "somebody deleted the log", explain.Gone{Deleted: true}},
 		{"failure", "the step wrote no lines", explain.Gone{}},
 		{"running", "no lines yet", explain.Gone{}},
@@ -1173,4 +1173,24 @@ func TestLogWithoutLines(t *testing.T) {
 			assert.Equal(t, "step 9912 "+tc.status+" · "+tc.want, h.ok("ci_log", args))
 		}
 	}
+}
+
+// The cause of a step whose log is gone is told with that, and no call reads the
+// log.
+func TestCauseOfAGoneLog(t *testing.T) {
+	h := newHarness(t)
+	gone := explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}
+	h.backend.causes[9912] = &explain.Result{
+		StepID: 9912, StepStatus: "failure", Whole: true, Gone: gone,
+		Causes: []explain.Cause{{Kind: "compile", Title: "main.cc:3: boom", Confidence: explain.High, Excerpt: []explain.Line{}}},
+	}
+	text := h.ok("ci_explain", map[string]any{"step": 9912})
+	assert.Contains(t, text, "step 9912 failure · the log was removed after 90 days, on 2026-12-24")
+	assert.Contains(t, text, "main.cc:3: boom")
+	assert.NotContains(t, text, "0 lines")
+	assert.NotContains(t, text, "ci_log")
+	text = h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
+	assert.Contains(t, text, "main.cc:3: boom")
+	assert.Contains(t, text, "the log was removed after 90 days, on 2026-12-24")
+	assert.NotContains(t, text, "ci_log step=9912")
 }

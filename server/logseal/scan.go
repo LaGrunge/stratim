@@ -124,7 +124,7 @@ func (s *Sealer) scan(ctx context.Context, step *model.LogStep) (pass bool, _ er
 	pass = over
 	var failed error
 	for attempt := range max(step.Attempt, 1) {
-		of := &model.Step{ID: step.ID, PipelineID: step.PipelineID, Attempt: attempt + 1}
+		of := &model.Step{ID: step.ID, PipelineID: step.PipelineID, Attempt: attempt + 1, Finished: step.Finished}
 		done, err := s.scanLog(ctx, of, late, look)
 		if err != nil {
 			failed = err
@@ -158,6 +158,7 @@ func (s *Sealer) scanLog(ctx context.Context, step *model.Step, late, look bool)
 		s.forget(p)
 		return true, nil
 	case late:
+		s.setLeft(p, leftToRetry) // if what follows fails
 		if err := s.leave(ctx, step); err != nil {
 			return false, fmt.Errorf("keep since when the log is kept: %w", err)
 		}
