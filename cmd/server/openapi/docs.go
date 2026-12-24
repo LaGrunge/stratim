@@ -7003,6 +7003,45 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/settings/schema": {
+            "get": {
+                "description": "Each setting of repos and organizations with its key, type, levels, default and words to search it by,\nand the sections they are shown in, those that are lists too, as secrets. Each level tells who sees and who\nchanges it there: whether that is the user follows from their rights, as /v2/repos and /v2/orgs tell them.\nThe same for everybody, and no values. With If-None-Match and the ETag of a schema that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "The settings there are",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsSchema"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/stats": {
             "get": {
                 "description": "The time on agents of the repos given, or of the user's repos (20 at most), by whole UTC days up to\nyesterday: in all, by workflow, event and architecture, and the pull requests that took most; how long\npushes and pull requests waited for their outcome; the red pushes to the default branch; and what the\npipelines a newer one canceled took. Every repo given must be one the user can read, else 404. A\npipeline counts once it ended, on the day it was created. The lists by day and by week, and the sums,\nare of all the days asked for; p50_s, p90_s, max_s, week_runs, count and of are of the last 7 days\nalone, and those named prev of the 7 days before. While the pipelines from before the server counted\nthem still are counted (counting), the numbers of weeks and those named prev are null for a week not\nall of which is counted; the others are not null for that, but of what is counted so far: those of\nthe last 7 days are of all of them once counted_since is no later than the first. Medians and\npercentiles are within 1 %, or a second. With If-None-Match and the ETag of a report that did not\nchange, 304.",
@@ -12521,6 +12560,66 @@ const docTemplate = `{
                 }
             }
         },
+        "SettingOption": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "SettingSpec": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "default": {
+                    "description": "Default is what holds when nobody sets it; absent for nothing."
+                },
+                "key": {
+                    "description": "Key names it, and is its anchor on the page of its section.",
+                    "type": "string"
+                },
+                "levels": {
+                    "description": "Levels are where it is set: of a repo, or of an org for the repos that do not.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingsAt"
+                    }
+                },
+                "options": {
+                    "description": "Options are the values of one_of.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingOption"
+                    }
+                },
+                "section": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "Type is one_of or map. More may come.",
+                    "type": "string"
+                },
+                "words": {
+                    "description": "Words are others it is searched by.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "SettingValue": {
             "type": "object",
             "properties": {
@@ -12549,6 +12648,22 @@ const docTemplate = `{
                 }
             }
         },
+        "SettingsAt": {
+            "type": "object",
+            "properties": {
+                "change": {
+                    "type": "string"
+                },
+                "level": {
+                    "description": "Level is repo, org or server.",
+                    "type": "string"
+                },
+                "see": {
+                    "description": "See and Change are who sees it there and who changes it: read, push, admin or\nserver_admin.",
+                    "type": "string"
+                }
+            }
+        },
         "SettingsPatch": {
             "type": "object",
             "properties": {
@@ -12564,6 +12679,51 @@ const docTemplate = `{
                         "$ref": "#/definitions/Tracker"
                     },
                     "x-nullable": true
+                }
+            }
+        },
+        "SettingsSchema": {
+            "type": "object",
+            "properties": {
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingsSection"
+                    }
+                },
+                "settings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingSpec"
+                    }
+                }
+            }
+        },
+        "SettingsSection": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "levels": {
+                    "description": "Levels are where it is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingsAt"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "words": {
+                    "description": "Words are others it is searched by.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

@@ -145,6 +145,7 @@ func TestBotRoutes(t *testing.T) {
 		"GET /api/v2/repos",
 		"GET /api/v2/repos/:repo_id/settings",
 		"GET /api/v2/repos/state",
+		"GET /api/v2/settings/schema",
 		"GET /api/v2/stats",
 		"GET /api/v2/stats/steps",
 		"GET /api/v2/steps/:step_id/explain",
@@ -239,7 +240,7 @@ func TestBotTokenRestrictedToItsRepos(t *testing.T) {
 		"POST /api/v2/pipelines/:pipeline_id/restart":            fmt.Sprintf("/api/v2/pipelines/%d/restart", pipeline.ID),
 	}
 	for _, key := range env.bots.Keys() {
-		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" || key == "GET /api/v2/meta" {
+		if key == "GET /api/v2/whoami" || key == "GET /api/v2/health/slo" || key == "GET /api/v2/meta" || key == "GET /api/v2/settings/schema" {
 			continue // about no repo
 		}
 		if strings.Contains(key, "/api/v2/mcp") {

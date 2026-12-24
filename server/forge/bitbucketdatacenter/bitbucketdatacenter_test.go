@@ -189,8 +189,12 @@ func TestBitbucketDCRepoByIDElsewhere(t *testing.T) {
 			for _, repo := range []*bitbucket.Repository{
 				{ID: 1, Slug: "moved", Project: &bitbucket.Project{Key: "NEW"}},
 				{ID: 2, Slug: "readable", Project: &bitbucket.Project{Key: "OLD"}},
+				{ID: 4, Slug: "archived", Project: &bitbucket.Project{Key: "OLD"}, Archived: true},
 			} {
 				key := q.Get("projectkey")
+				if repo.Archived && q.Get("archived") != "ALL" {
+					continue // as Bitbucket does unless asked
+				}
 				if (key == "" || key == repo.Project.Key) && (repo.ID == 1 || q.Get("permission") == "REPO_READ") {
 					found.Repositories = append(found.Repositories, repo)
 				}
@@ -209,6 +213,9 @@ func TestBitbucketDCRepoByIDElsewhere(t *testing.T) {
 	assert.Equal(t, "NEW/moved", repo.FullName)
 	assert.True(t, repo.Perm.Push)
 	repo, err = c.Repo(t.Context(), fakeUser, "2", "OLD", "readable")
+	require.NoError(t, err)
+	assert.Equal(t, &model.Perm{Pull: true}, repo.Perm)
+	repo, err = c.Repo(t.Context(), fakeUser, "4", "OLD", "archived")
 	require.NoError(t, err)
 	assert.Equal(t, &model.Perm{Pull: true}, repo.Perm)
 	_, err = c.Repo(t.Context(), fakeUser, "3", "OLD", "gone")

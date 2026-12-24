@@ -23,6 +23,7 @@ import (
 
 	"github.com/cenkalti/backoff/v7"
 	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -50,13 +51,16 @@ func retryWriteCtx(ctx context.Context, fn func() error) error {
 	return err
 }
 
-// isErrLockConflict reports whether err is MariaDB/MySQL choosing the write
-// as a deadlock's victim (1213), or MariaDB finding a row it locks changed
+// isErrLockConflict reports whether err is MariaDB/MySQL (1213) or Postgres
+// (40P01) choosing the write as a deadlock's victim, or MariaDB finding a row it locks changed
 // since its transaction's snapshot (1020, with snapshot isolation, on
 // by default from 11.6): it was rolled back, and is tried again from the
 // start. A lock wait timeout (1205) is not: the lock is held long, and
 // waiting again only adds to the queue.
 func isErrLockConflict(err error) bool {
+	if pgErr, ok := errors.AsType[*pq.Error](err); ok {
+		return pgErr.Code == pgErrDeadlock
+	}
 	var myErr *mysql.MySQLError
 	return errors.As(err, &myErr) && (myErr.Number == mysqlErrDeadlock || myErr.Number == mysqlErrRecordChanged)
 }
@@ -64,6 +68,7 @@ func isErrLockConflict(err error) bool {
 const (
 	mysqlErrDeadlock      = 1213
 	mysqlErrRecordChanged = 1020
+	pgErrDeadlock         = "40P01"
 )
 
 // isErrDatabaseLocked reports whether err is a transient SQLite lock error

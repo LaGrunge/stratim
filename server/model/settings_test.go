@@ -73,13 +73,13 @@ func TestResolveSettings(t *testing.T) {
 }
 
 func TestSettingsPatch(t *testing.T) {
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate())
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Validate())
-	assert.NoError(t, SettingsPatch{}.Validate())
+	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate(SettingsRepo, SettingForAdmins))
+	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins))
+	assert.NoError(t, SettingsPatch{}.Validate(SettingsRepo, SettingForAdmins))
 	for _, value := range []string{`""`, `"Required"`, `true`, `["required"]`, `{}`} {
-		assert.ErrorContains(t, SettingsPatch{SettingReviewBeforeMerge: []byte(value)}.Validate(), "review_before_merge: want", value)
+		assert.ErrorContains(t, SettingsPatch{SettingReviewBeforeMerge: []byte(value)}.Validate(SettingsRepo, SettingForAdmins), "review_before_merge: want", value)
 	}
-	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(), "no such setting, there are: review_before_merge")
+	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins), "no such setting, there are: review_before_merge")
 
 	assert.True(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Judges())
 	assert.False(t, SettingsPatch{}.Judges())

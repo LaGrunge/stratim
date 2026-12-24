@@ -168,11 +168,12 @@ func (c *client) Repo(ctx context.Context, u *model.User, rID model.ForgeRemoteI
 	var repo *bitbucket.Repository
 	perms := &model.Perm{Pull: true, Push: true}
 	if rID.IsValid() {
-		// where it was first; it may be in another project by now, or may only be read
+		// where it was first; it may be in another project by now, or may only be read,
+		// as an archived one
 		for _, opts := range []bitbucket.RepositorySearchOptions{
 			{ProjectKey: owner, Permission: bitbucket.PermissionRepoWrite},
 			{Permission: bitbucket.PermissionRepoWrite},
-			{Permission: bitbucket.PermissionRepoRead},
+			{Permission: bitbucket.PermissionRepoRead, Archived: bitbucket.RepositoryArchivedAll},
 		} {
 			if repo, err = findRepo(ctx, bc, rID, opts); err != nil {
 				return nil, err

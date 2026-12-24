@@ -20,12 +20,13 @@ import (
 	"testing"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// TestLockConflict: a MariaDB deadlock, or a row changed since the snapshot,
+// TestLockConflict: a deadlock, or a row changed since the snapshot of MariaDB,
 // is tried again, wrapped or not; a lock wait timeout and other errors are
 // not.
 func TestLockConflict(t *testing.T) {
@@ -39,6 +40,8 @@ func TestLockConflict(t *testing.T) {
 		{deadlock, true},
 		{fmt.Errorf("CronApplyConfig: %w", deadlock), true},
 		{changed, true},
+		{fmt.Errorf("DeleteUser: %w", &pq.Error{Code: "40P01"}), true},
+		{&pq.Error{Code: "55P03"}, false}, // lock_not_available
 		{timeout, false},
 		{errors.New("Deadlock found when trying to get lock"), false}, // the text alone is no driver's error
 		{errors.New("syntax error"), false},

@@ -126,14 +126,14 @@ func TestTrackersValidate(t *testing.T) {
 		`[]`:                                                              "want an object",
 		`"https://a.b/{key}"`:                                             "want an object",
 	} {
-		err := SettingsPatch{SettingTrackers: json.RawMessage(value)}.Validate()
+		err := SettingsPatch{SettingTrackers: json.RawMessage(value)}.Validate(SettingsRepo, SettingForAdmins)
 		if want == "" {
 			assert.NoError(t, err, value)
 		} else {
 			assert.ErrorContains(t, err, want, value)
 		}
 	}
-	assert.NoError(t, SettingsPatch{SettingTrackers: []byte("null")}.Validate())
+	assert.NoError(t, SettingsPatch{SettingTrackers: []byte("null")}.Validate(SettingsRepo, SettingForAdmins))
 	assert.True(t, SettingsPatch{SettingTrackers: nil}.Judges())
 }
 
@@ -175,7 +175,7 @@ func TestTrackersMerge(t *testing.T) {
 	change, err = json.Marshal(many)
 	require.NoError(t, err)
 	long := SettingsPatch{SettingTrackers: change}
-	require.NoError(t, long.Validate())
+	require.NoError(t, long.Validate(SettingsRepo, SettingForAdmins))
 	_, err = long.Apply("")
 	require.ErrorAs(t, err, &refused)
 	assert.ErrorContains(t, refused, "65535 bytes at most")
