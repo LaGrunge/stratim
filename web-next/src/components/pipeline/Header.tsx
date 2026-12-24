@@ -32,7 +32,7 @@ import {
 import { hasPipelineErrors, pipelineWarnings } from '../../lib/model/pipelineErrors';
 import { type Counts } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
-import { clock, human, spanSeconds, splitTicket, statusWord } from '../../lib/model/words';
+import { clock, human, spanSeconds, statusWord } from '../../lib/model/words';
 import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
 import { hhmm } from '../../lib/model/days';
 import { repoParams } from '../../lib/model/pipelines';
@@ -43,6 +43,7 @@ import { forgeName } from '../../lib/forge';
 import { useLayout } from '../../lib/layout';
 import { Avatar } from '../avatar';
 import { Back } from '../Back';
+import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
@@ -96,7 +97,6 @@ export const Header = memo(function Header({
   onWarnings?: () => void;
 }) {
   const kind = kindOf(p.status);
-  const [key, title] = splitTicket(p.title);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<Action | undefined>();
@@ -260,8 +260,8 @@ export const Header = memo(function Header({
       <div className="head">
         <Glyph kind={kind} size={compact ? 16 : 22} label={statusWord(p.status, kind)} />
         <h1>
-          {key && <span className="k">{key} </span>}
-          {title || p.commit.slice(0, 7)}
+          {!compact && <Tickets of={p.tickets} />}
+          {p.title ? <Title p={compact ? { title: p.title } : p} /> : p.commit.slice(0, 7)}
         </h1>
         {compact && <CompactMeta p={p} kind={kind} now={now} />}
         {!phone && actions}

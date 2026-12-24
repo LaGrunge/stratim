@@ -169,7 +169,7 @@ test.describe('a row begins with what the screen is about', () => {
     expect(state.x).toBeGreaterThan(name.x);
     // the names of the columns are over them
     const cols = page.locator('.pulls .cols');
-    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.tt', Branch: '.br', Checks: '.ck' };
+    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.m .a', Branch: '.br', Checks: '.ck' };
     for (const [head, cell] of Object.entries(over))
       expect((await box(cols.getByText(head, { exact: true }))).x, head).toBeCloseTo(
         (await box(row.locator(cell).first())).x,

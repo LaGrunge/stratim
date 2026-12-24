@@ -18,10 +18,8 @@
 // its details follow under it. No moves here: those are on Actions and on the
 // page of the pull request.
 import { memo } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
-import { pullLink } from '../../lib/links';
-import { human, KIND_WORD, splitTicket } from '../../lib/model/words';
+import { human, KIND_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { etaLeft, MAX_LISTED_CHECKS, SORT_META, STATE_META, type PullItem } from '../../lib/model/pullList';
 import { type PullSort } from '../../lib/model/pullsSearch';
@@ -31,6 +29,8 @@ import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
+import { pullLink } from '../../lib/links';
+import { openRow, PullTitle } from '../PullTitle';
 import { PullDetails } from './PullDetails';
 import { BaseMark, Reviewers, ThreadsMark } from './ReviewMarks';
 
@@ -60,10 +60,7 @@ export const PullsRow = memo(function PullsRow({
   open: boolean;
   onToggle: (key: string) => void;
 }) {
-  const navigate = useNavigate();
   const { p } = it;
-  const [ticket, title] = splitTicket(p.title);
-  const toPull = pullLink(p.repo, p.number);
   const age = shortAge(p[SORT_META[sort].time], now);
   return (
     <div
@@ -72,14 +69,7 @@ export const PullsRow = memo(function PullsRow({
       data-testid={'pull-' + p.number}
       aria-current={selected ? 'true' : undefined}
     >
-      <div
-        className="rw"
-        onClick={(e) => {
-          // the row opens the pull request; its links and its button do their own
-          if ((e.target as HTMLElement).closest('a,button')) return;
-          void navigate(toPull);
-        }}
-      >
+      <div className="rw" onClick={openRow}>
         <div className="au">
           <Avatar login={it.author} me={me} size={28} src={it.avatar} />
           <div className="wo">
@@ -100,10 +90,7 @@ export const PullsRow = memo(function PullsRow({
         </span>
         <div className="m">
           <div className="a">
-            <Link {...toPull} className="tt ph-clamp" title={p.title}>
-              {ticket && <span className="k">{ticket} </span>}
-              {title}
-            </Link>
+            <PullTitle p={p} to={pullLink(p.repo, p.number)} />
             {p.draft && <span className="df">draft</span>}
             <ThreadsMark n={p.threads_open} />
           </div>
