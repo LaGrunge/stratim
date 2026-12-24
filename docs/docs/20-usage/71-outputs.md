@@ -85,7 +85,7 @@ On the page of a pipeline:
 
 The address of a file can be passed on. Who opens it in a browser and is not logged in is asked to log in, and the download begins then. A program gets the status 401 and needs a token.
 
-A text file can be read without a download, as the log of a service or of a test: in windows, from its start or its end, and searched, in the [API](./95-events-api.md#text-files) and by an agent with [`ci_log`](./97-mcp.md#tools). A `.gz` is unpacked for it, while other archives are only to be downloaded. So keep a log a step wrote as a file of its own, not in an archive.
+A text file can be read without a download, as the log of a service or of a test. A click on its name opens it on the page, at its start or its end, and finds the lines a text or a regex matches. A click on the number of a line puts it into the address of the page, so that a link leads to it. The same windows are in the [API](./95-events-api.md#text-files), and an agent reads them with [`ci_log`](./97-mcp.md#tools). A `.gz` is unpacked for it, while other archives are only to be downloaded. So keep a log a step wrote as a file of its own, not in an archive.
 
 If only the failed workflows ran again, the list names the pipelines that have the files of the others.
 

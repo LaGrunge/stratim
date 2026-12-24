@@ -19,7 +19,9 @@ import type { Output, OutputFile, PipelineSummary, Step } from '../api/types';
 import { TERMINAL } from './kind';
 import {
   attemptOf,
+  baseName,
   bytes,
+  coreFile,
   day,
   filesText,
   HOUR,
@@ -30,10 +32,24 @@ import {
 } from './outputs';
 import { stepKind } from './pipeline';
 
+/** What fileParam told of, if it may be a file of an output: anybody may write an address. */
+export function parseFile(s: string): { attempt: number; name: string; path: string } | undefined {
+  const m = /^(\d{1,9}):([a-z0-9][a-z0-9._-]*)\/(\P{Cc}+)$/u.exec(s);
+  if (!m || m[3]!.split('/').some((x) => x === '' || x === '.' || x === '..')) return undefined;
+  return { attempt: Number(m[1]), name: m[2]!, path: m[3]! };
+}
+/** The line of a file an address has, negative if from its end; of a range the first. */
+export const parseLine = (s = '') => Number(/^-?\d{1,15}(?=$|-)/.exec(s)?.[0]) || undefined;
+
 export interface OutputRow {
   o: Output;
   s: Step;
 }
+
+/** Files of which it is known by the name that nobody reads them; what the others are the server tells once they are opened. */
+const NO_TEXT =
+  /\.(tgz|tar(\.\w+)?|t[bx]z2?|zip|7z|rar|xz|bz2|zst|lz4|deb|rpm|apk|pkg|msi|dmg|jar|whl|so(\.\d+)*|dylib|dll|exe|[ao]|bin|iso|img|png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|sqlite3?|db|gc(da|no)|pyc|class|wasm|dmp|profraw|pprof|mp4|webm)$/i;
+export const mayBeText = (path: string) => !NO_TEXT.test(path) && !coreFile(baseName(path));
 
 const PACKAGE_FILE = /\.(rpm|deb|apk|pkg|msi|dmg|whl|jar)$/i;
 const isPackage = (o: Output) => /(^|[._-])(packages?|pkgs?)([._-]|$)/.test(o.name) || PACKAGE_FILE.test(o.path ?? '');

@@ -14,9 +14,8 @@
 // What the files of steps are shown with: their paths, and the buttons that
 // get them.
 import { Fragment } from 'react';
-import type { Output } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
-import { baseName, curlOf, fileUrl, plain } from '../../lib/model/outputs';
+import { baseName, curlOf, fileUrl, plain, type OutputRef } from '../../lib/model/outputs';
 import { Icon } from '../glyphs';
 
 /** A path, or a text with one: it may break after / _ - and a dot. Its letters go their way within it. */
@@ -58,12 +57,12 @@ export function Copy({ text, label, of, icon }: { text: string; label: string; o
   );
 }
 
-export const CopyCurl = ({ o, path, icon }: { o: Output; path: string; icon?: boolean }) => (
+export const CopyCurl = ({ o, path, icon }: { o: OutputRef; path: string; icon?: boolean }) => (
   <Copy text={curlOf(o, path, location.origin)} label="Copy curl" of={baseName(path)} icon={icon} />
 );
 
 /** A link to the file itself: the server sends it to keep, or asks to log in first. */
-export function Download({ o, path, icon }: { o: Output; path: string; icon?: boolean }) {
+export function Download({ o, path, icon }: { o: OutputRef; path: string; icon?: boolean }) {
   const name = plain(baseName(path));
   return (
     <a

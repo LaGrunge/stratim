@@ -21,6 +21,12 @@ import { TERMINAL } from './kind';
 import { stepKind } from './pipeline';
 import { num } from './words';
 
+/** What names an output: a step, its attempt, and the name. */
+export type OutputRef = Pick<Output, 'step_id' | 'attempt' | 'name'>;
+
+/** A file that is read, for the address: 1:logs/var/log/mariadb.log is of attempt 1, output logs. */
+export const fileParam = (o: Pick<OutputRef, 'attempt' | 'name'>, path: string) => `${o.attempt}:${o.name}/${path}`;
+
 /** The outputs of a step: those of its attempt now, and what earlier ones kept. */
 export interface StepOutputs {
   now: Output[];
@@ -100,7 +106,7 @@ const TEXT_FILE =
   /\.(log|txt|out|err|xml|jsonl?|ya?ml|toml|ini|conf|cfg|csv|tsv|md|html?|css|[cm]?[jt]sx?|py|go|rs|rb|java|sh|sql|c|cc|cpp|cxx|h|hpp|diff|patch)$/i;
 const CORE_OUTPUT = /(^|[._-])(cores?|core-?dumps?)$/;
 
-const coreFile = (name: string) => CORE_FILE.test(name) && !TEXT_FILE.test(name);
+export const coreFile = (name: string) => CORE_FILE.test(name) && !TEXT_FILE.test(name);
 
 /** The core of a crash: kept only of a step that failed, and named so. */
 export const isCore = (o: Output) =>
@@ -147,22 +153,37 @@ export function untilText(o: Output, now: number): string {
 /** A part of a path as an address has it, and a shell takes it unquoted. */
 const part = (s: string) =>
   encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-export const outputUrl = (o: Output) => `${API_ROOT}api/v2/steps/${o.step_id}/outputs/${part(o.name)}`;
+/** A path with a step out of it, which no output has, would be another address. */
+function parts(path: string): string {
+  const all = path.split('/');
+  if (all.some((s) => s === '' || s === '.' || s === '..')) throw new Error(`${plain(path)} is no path of a file`);
+  return all.map(part).join('/');
+}
+export const outputPath = (o: OutputRef) => `api/v2/steps/${o.step_id}/outputs/${parts(o.name)}`;
+export const outputUrl = (o: Output) => API_ROOT + outputPath(o);
 
 /**
  * The attempt that has it, always: without it the server takes the one that is
  * now, which may have been skipped or canceled before it had any output.
  */
-export const attemptOf = (o: Output) => `attempt=${o.attempt}`;
+export const attemptOf = (o: OutputRef) => `attempt=${o.attempt}`;
 
+/** Where a file is in the API, to download or, as text, to read. */
+export const outputUrlPath = (o: OutputRef, as: 'files' | 'text', path: string) =>
+  `${outputPath(o)}/${as}/${parts(path)}?${attemptOf(o)}`;
 /** Where a file is, under the origin. */
-export const fileUrl = (o: Output, path: string) =>
-  `${outputUrl(o)}/files/${path.split('/').map(part).join('/')}?${attemptOf(o)}`;
+export const fileUrl = (o: OutputRef, path: string) => API_ROOT + outputUrlPath(o, 'files', path);
 
-const quoted = (s: string) => (/^[\w./:%@+-]+$/.test(s) ? s : `'${s.replaceAll("'", String.raw`'\''`)}'`);
+/** For a shell: nothing in it is run, and what is no letter is written out. */
+function quoted(s: string): string {
+  if (/^[\w./:%@+-]+$/.test(s)) return s;
+  if (!/\p{Cc}/u.test(s)) return `'${s.replaceAll("'", String.raw`'\''`)}'`;
+  const code = (c: string) => '\\' + (/\p{Cc}/u.test(c) ? 'u' + c.charCodeAt(0).toString(16).padStart(4, '0') : c);
+  return `$'${s.replace(/[\p{Cc}'\\]/gu, code)}'`;
+}
 
 /** The command that gets a file under its name, told: an older curl takes what is after the ? for a part of it. */
-export function curlOf(o: Output, path: string, origin: string): string {
+export function curlOf(o: OutputRef, path: string, origin: string): string {
   const url = origin + fileUrl(o, path);
   const name = baseName(path);
   return `curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" -o ${quoted(name)} ${quoted(url)}`;

@@ -211,6 +211,15 @@ export interface OutputsPage {
 /** G.OutputFile */
 export type OutputFile = Req<G.OutputFile, 'path' | 'size' | 'sha256' | 'mode'>;
 
+/** G.TextLine */
+export type TextLine = Req<G.TextLine, 'n' | 'text'>;
+
+/** G.OutputText: GET /api/v2/steps/{step_id}/outputs/{output}/text/{path} */
+export type OutputText = Req<Omit<G.OutputText, 'lines' | 'kind'>, 'step_id' | 'size' | 'eof'> & {
+  kind: 'text' | 'binary';
+  lines: TextLine[];
+};
+
 /** G.OutputPage: GET /api/v2/steps/{step_id}/outputs/{output} */
 export type OutputPage = Output & { files: OutputFile[]; next?: string };
 

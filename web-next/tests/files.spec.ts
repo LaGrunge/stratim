@@ -268,10 +268,10 @@ test('the outputs are read again after an agent takes a workflow, which declares
 
 test('a core that expired is not told at its cause, nor counted', async ({ page }) => {
   await page.goto(REPO + '4509');
-  await expect(page.getByTestId('files-entry')).toHaveText(/^Files 2\s007 · 89 MB$/);
+  await expect(page.getByTestId('files-entry')).toHaveText(/^Files 2\s008 · 89 MB$/);
   await expect(page.getByTestId('crash-files')).not.toContainText('Core');
   await page.goto(`${REPO}4509?step=${ODD}&tab=files`);
-  await expect(page.getByRole('tab', { name: /Files/ })).toHaveText(/^Files2\s007$/);
+  await expect(page.getByRole('tab', { name: /Files/ })).toHaveText(/^Files2\s008$/);
   await expect(output(page, 'cores')).toContainText(/Expired \w+ \d+1 file, 700 MB, deleted/);
 });
 

@@ -15,8 +15,9 @@
 // What the steps of a pipeline left: their tests, and their outputs with the
 // files. The keys are in client.ts, as those of all that is kept.
 import { queryOptions } from '@tanstack/react-query';
+import { outputPath, type OutputRef } from '../model/outputs';
 import { get, keys, qs } from './client';
-import type { Output, OutputFile, OutputPage, OutputsPage, TestHistory, TestsPage } from './types';
+import type { OutputFile, OutputPage, OutputsPage, TestHistory, TestsPage } from './types';
 
 /** The tests of a step, as its log told them; status "all" lists every test that did not pass. */
 export const readTests = (stepId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
@@ -31,8 +32,8 @@ export const readPipelineTests = (
 const readOutputs = (pipelineId: number, signal?: AbortSignal) =>
   get<OutputsPage>(`api/v2/pipelines/${pipelineId}/outputs`, signal);
 /** An output with a page of its files. */
-const readOutput = (o: Output, query: { limit?: number; cursor?: string }, signal?: AbortSignal) =>
-  get<OutputPage>(`api/v2/steps/${o.step_id}/outputs/${o.name}` + qs({ attempt: o.attempt, ...query }), signal);
+const readOutput = (o: OutputRef, query: { limit?: number; cursor?: string }, signal?: AbortSignal) =>
+  get<OutputPage>(outputPath(o) + qs({ attempt: o.attempt, ...query }), signal);
 /** The runs of a test in the steps of the same name, up to the step, the newest first. */
 export const readTestHistory = (
   stepId: number,
@@ -46,7 +47,7 @@ export const readTestHistory = (
 const FILES_PAGE = 1000;
 
 /** All files of an output, by path. */
-async function fetchOutputFiles(o: Output, signal?: AbortSignal): Promise<OutputFile[]> {
+async function fetchOutputFiles(o: OutputRef, signal?: AbortSignal): Promise<OutputFile[]> {
   const files: OutputFile[] = [];
   let cursor: string | undefined;
   do {
@@ -66,7 +67,7 @@ export const outputsQ = {
       staleTime: 30_000,
     }),
   /** The files of an output that is kept: they do not change. */
-  files: (o: Output) =>
+  files: (o: OutputRef) =>
     queryOptions({
       queryKey: keys.outputFiles(o),
       queryFn: ({ signal }) => fetchOutputFiles(o, signal),

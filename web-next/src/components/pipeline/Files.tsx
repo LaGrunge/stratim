@@ -15,9 +15,19 @@
 // The files the steps left, loaded when they are asked for: the Files tab of a
 // step, and the list of all files of a pipeline. An output is a row; it opens
 // to its files, whose list is read then, or to what is known of its only one.
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouter } from '@tanstack/react-router';
 import { outputsQ } from '../../lib/api/outputs';
 import type { Output, OutputFile, PipelineSummary, Step, TakenOver } from '../../lib/api/types';
 import {
@@ -25,10 +35,13 @@ import {
   bytes,
   curlOf,
   filesText,
+  HOUR,
   isKept,
   outputState,
   totals,
   untilText,
+  plain,
+  type OutputRef,
   type PipelineOutputs,
   type StepOutputs,
 } from '../../lib/model/outputs';
@@ -41,13 +54,22 @@ import {
   outputRows,
   treeOf,
   type Dir,
+  mayBeText,
+  parseFile,
+  parseLine,
 } from '../../lib/model/outputFiles';
 import { stepKind } from '../../lib/model/pipeline';
 import { repoParams } from '../../lib/model/pipelines';
 import { num } from '../../lib/model/words';
 import { Glyph, Icon } from '../glyphs';
+import { lazyPart } from '../lazyPart';
 import { Copy, CopyCurl, Download, Path } from './FileParts';
 import './Files.css';
+
+const TextFile = lazyPart('The file could not be shown.', () => import('./TextFile'), <div className="of" />);
+
+/** Opens a file to be read in place. */
+const OpenFile = createContext<(o: Output, path: string) => void>(() => {});
 
 /** The files, or directories, shown of a list; each press of the button below shows as many more. */
 const SHOWN = 100;
@@ -77,7 +99,7 @@ function Command({ text, note }: { text: string; note: string }) {
   );
 }
 
-function FileMore({ o, path, file }: { o: Output; path: string; file?: OutputFile }) {
+function FileMore({ o, path, file }: { o: OutputRef; path: string; file?: OutputFile }) {
   return (
     <div className="of-more">
       <Command text={curlOf(o, path, location.origin)} note={TOKEN} />
@@ -100,20 +122,28 @@ function FileMore({ o, path, file }: { o: Output; path: string; file?: OutputFil
   );
 }
 
-/** What is known of the only file of an output: its sum and mode once they are read. */
-function OnlyFile({ o, path }: { o: Output; path: string }) {
+/** What is known of a file by its path: its sum and mode once the list is read. */
+export function FileDetails({ o, path }: { o: OutputRef; path: string }) {
   const { data } = useQuery(outputsQ.files(o));
-  return <FileMore o={o} path={path} file={data?.[0]} />;
+  return <FileMore o={o} path={path} file={data?.find((f) => f.path === path)} />;
 }
 
 const depthOf = (d: number) => ({ '--d': Math.min(d, 6) }) as CSSProperties;
 
 function FileRow({ o, f, depth, dir }: { o: Output; f: OutputFile; depth: number; dir?: string }) {
   const [open, setOpen] = useState(false);
+  const read = useContext(OpenFile);
+  const text = mayBeText(f.path);
   return (
     <li className="of-f" style={depthOf(depth)}>
       <div className="of-fr">
-        <button type="button" className="of-fn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className={'of-fn' + (text ? ' text' : '')}
+          title={text ? 'Read the file' : undefined}
+          aria-expanded={text ? undefined : open}
+          onClick={() => (text ? read(o, f.path) : setOpen(!open))}
+        >
           <Icon name="file" size={14} />
           <span className="mono">
             {dir && (
@@ -333,6 +363,7 @@ function OutputSection({
 }) {
   const [open, setOpen] = useState(!!first);
   const [all, setAll] = useState(false);
+  const read = useContext(OpenFile);
   const state = outputState(o, now);
   const { data: files } = useQuery({ ...outputsQ.files(o), enabled: open && state === 'kept' && !o.path });
   const dir = useMemo(() => commonDir(files ?? []), [files]);
@@ -400,6 +431,11 @@ function OutputSection({
         </button>
         {o.path ? (
           <div className="of-acts">
+            {mayBeText(o.path) && (
+              <button type="button" className="btn sm of-read" onClick={() => read(o, o.path!)}>
+                Open
+              </button>
+            )}
             <CopyCurl o={o} path={o.path} />
             <Download o={o} path={o.path} />
           </div>
@@ -428,7 +464,7 @@ function OutputSection({
       )}
       {open &&
         (o.path ? (
-          <OnlyFile o={o} path={o.path} />
+          <FileDetails o={o} path={o.path} />
         ) : (
           <>
             {all && (
@@ -448,21 +484,77 @@ function OutputSection({
 
 // ---------- the tab of a step ----------
 
+/** The file an address asks for: only one that is in the list of its output is read. */
+function useAsked(file: string | undefined, { now: last, earlier }: StepOutputs, step: Step, now: number) {
+  const ref = file ? parseFile(file) : undefined;
+  const its = ref && [...last, ...earlier].find((o) => o.attempt === ref.attempt && o.name === ref.name);
+  const o = its && isKept(its, now) ? its : undefined;
+  const list = useQuery({ ...outputsQ.files(o ?? { step_id: 0, attempt: 0, name: '' }), enabled: !!o && !o.path });
+  const path = ref?.path ?? '';
+  if (!file) return { path };
+  if (o && (o.path ? o.path === path : list.data?.some((f) => f.path === path))) return { o, path };
+  if (o && !o.path && !list.data)
+    return list.error
+      ? { path, error: true, note: 'The file could not be read: ' + list.error.message }
+      : { path, note: 'Reading the list of files…' };
+  if (its && !o) {
+    const { word, text } = fateOf(its, step, now);
+    return { path, error: its.state !== 'pending', note: `${its.name}/${plain(path)}: ${word}. ${text}` };
+  }
+  return { path, error: true, note: 'No such file' + (ref ? `: ${plain(ref.name)}/${plain(path)}` : '') + '.' };
+}
+
 export function FilesTab({
   outputs,
   step,
-  now,
+  now: told,
   onLog,
+  file,
+  line,
+  onFile,
+  onLine,
+  wrap,
+  onWrap,
 }: {
   outputs: StepOutputs;
   step: Step;
   now: number;
   onLog: () => void;
+  /** the file that is read, as the address has it (fileParam) */
+  file?: string;
+  line?: string;
+  /** undefined: to the list again */
+  onFile: (o: OutputRef | undefined, path?: string) => void;
+  onLine: (n: number | undefined) => void;
+  wrap: boolean;
+  onWrap: (on: boolean) => void;
 }) {
+  // the clock of the page stands once nothing runs, but a file that is read may expire
+  const [later, setLater] = useState(0);
+  const now = Math.max(told, later);
   // the only one with files is open; one opened stays so when others come
   const kept = outputs.now.filter((o) => isKept(o, now));
-  return (
-    <div className="of" data-testid="files-tab">
+  const asked = useAsked(file, outputs, step, now);
+  const shown = asked.o;
+  const term = shown?.expires_at;
+  useEffect(() => {
+    const ms = term ? Date.parse(term) - Date.now() : Infinity;
+    // nobody has it open for days, and a timer cannot wait for weeks
+    if (ms > 24 * HOUR) return;
+    const t = setTimeout(() => setLater(Date.now()), ms + 1);
+    return () => clearTimeout(t);
+  }, [term]);
+  const { history } = useRouter();
+  /** opened from the list: that is the page before it, whatever line was picked since */
+  const here = useRef(false);
+  if (!file) here.current = false;
+  const list = (
+    <div className="of" data-testid="files-tab" hidden={!!shown}>
+      {asked.note && (
+        <p className="of-none" role={asked.error ? 'alert' : 'status'}>
+          {asked.note}
+        </p>
+      )}
       {outputs.now.map((o) => (
         <OutputSection
           key={`${o.attempt} ${o.name} ${o.state}`}
@@ -484,6 +576,29 @@ export function FilesTab({
         />
       ))}
     </div>
+  );
+  return (
+    <OpenFile
+      value={(o, path) => {
+        here.current = true;
+        onFile(o, path);
+      }}
+    >
+      {list}
+      {shown && (
+        <TextFile
+          key={file}
+          o={shown}
+          path={asked.path}
+          attempts={Math.max(step.attempts ?? 1, ...[...outputs.now, ...outputs.earlier].map((o) => o.attempt))}
+          line={parseLine(line)}
+          onLine={onLine}
+          wrap={wrap}
+          onWrap={onWrap}
+          onClose={() => (here.current ? history.back() : onFile(undefined))}
+        />
+      )}
+    </OpenFile>
   );
 }
 
@@ -522,12 +637,14 @@ export function AllFiles({
   outputs,
   now,
   onStep,
+  onFile,
   onClose,
 }: {
   p: PipelineSummary;
   outputs: PipelineOutputs;
   now: number;
   onStep: (s: Step) => void;
+  onFile: (o: OutputRef, path: string) => void;
   onClose: () => void;
 }) {
   const rows = useMemo(() => outputRows(outputs, p), [outputs, p]);
@@ -550,89 +667,91 @@ export function AllFiles({
   );
   const taken = show === 'kept' ? outputs.takenOver.filter((w) => has(w.workflow)) : [];
   return (
-    <div className="of-page" data-testid="all-files">
-      <div className="of-top">
-        <h2>Files</h2>
-        <label className="grep">
-          <Icon name="search" size={14} />
-          <input
-            placeholder="Find an output or a step"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            aria-label="Find an output or a step"
-            spellCheck={false}
+    <OpenFile value={onFile}>
+      <div className="of-page" data-testid="all-files">
+        <div className="of-top">
+          <h2>Files</h2>
+          <label className="grep">
+            <Icon name="search" size={14} />
+            <input
+              placeholder="Find an output or a step"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              aria-label="Find an output or a step"
+              spellCheck={false}
+            />
+          </label>
+          <Pick
+            label="Show"
+            value={show}
+            options={[
+              ['kept', <Counted text="All" n={of.kept.length} />],
+              ['failed', <Counted text="Failed steps" n={of.failed.length} />],
+              ['not', <Counted text="Not kept" n={of.not.length} />],
+            ]}
+            onPick={setPicked}
           />
-        </label>
-        <Pick
-          label="Show"
-          value={show}
-          options={[
-            ['kept', <Counted text="All" n={of.kept.length} />],
-            ['failed', <Counted text="Failed steps" n={of.failed.length} />],
-            ['not', <Counted text="Not kept" n={of.not.length} />],
-          ]}
-          onPick={setPicked}
-        />
-        <Pick
-          label="Group"
-          value={by}
-          options={[
-            ['output', 'By output'],
-            ['workflow', 'By workflow'],
-          ]}
-          onPick={setBy}
-        />
-        <button type="button" className="btn sm quiet bk" onClick={onClose}>
-          <Icon name="x" size={15} />
-          Close
-        </button>
-      </div>
-      {groups.map((g) => {
-        const sum = totals(g.rows.map((r) => r.o));
-        return (
-          <section key={g.name} className="of-g">
-            <h3>
-              {g.name}{' '}
-              <span>
-                {show === 'not' ? plural(g.rows.length, 'output') : `${filesText(sum.files)}, ${bytes(sum.size)}`}
-              </span>
-            </h3>
-            <div className="of card">
-              {g.rows.map(({ o, s }) => (
-                <OutputSection
-                  key={`${s.id} ${o.attempt} ${o.name}`}
-                  o={o}
-                  step={s}
-                  now={now}
-                  onLog={() => onStep(s)}
-                  head={
-                    <span className="of-st">
-                      <Glyph kind={stepKind(s)} size={12} />
-                      <span>
-                        {by === 'workflow' ? (
-                          <>
-                            <b>{o.name}</b> <span className="i2">{s.name}</span>
-                          </>
-                        ) : (
-                          `${s.workflow} › ${s.name}`
-                        )}
-                        {o.earlier && <span className="i3"> attempt {o.attempt}</span>}
+          <Pick
+            label="Group"
+            value={by}
+            options={[
+              ['output', 'By output'],
+              ['workflow', 'By workflow'],
+            ]}
+            onPick={setBy}
+          />
+          <button type="button" className="btn sm quiet bk" onClick={onClose}>
+            <Icon name="x" size={15} />
+            Close
+          </button>
+        </div>
+        {groups.map((g) => {
+          const sum = totals(g.rows.map((r) => r.o));
+          return (
+            <section key={g.name} className="of-g">
+              <h3>
+                {g.name}{' '}
+                <span>
+                  {show === 'not' ? plural(g.rows.length, 'output') : `${filesText(sum.files)}, ${bytes(sum.size)}`}
+                </span>
+              </h3>
+              <div className="of card">
+                {g.rows.map(({ o, s }) => (
+                  <OutputSection
+                    key={`${s.id} ${o.attempt} ${o.name}`}
+                    o={o}
+                    step={s}
+                    now={now}
+                    onLog={() => onStep(s)}
+                    head={
+                      <span className="of-st">
+                        <Glyph kind={stepKind(s)} size={12} />
+                        <span>
+                          {by === 'workflow' ? (
+                            <>
+                              <b>{o.name}</b> <span className="i2">{s.name}</span>
+                            </>
+                          ) : (
+                            `${s.workflow} › ${s.name}`
+                          )}
+                          {o.earlier && <span className="i3"> attempt {o.attempt}</span>}
+                        </span>
                       </span>
-                    </span>
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        );
-      })}
-      {taken.length > 0 && <Taken workflows={taken} repo={p.repo} />}
-      {!groups.length && !taken.length && (
-        <p className="of-none">
-          {t ? 'No output or step has this in its name. Open an output to find a file in it.' : 'No files here.'}
-        </p>
-      )}
-    </div>
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+        {taken.length > 0 && <Taken workflows={taken} repo={p.repo} />}
+        {!groups.length && !taken.length && (
+          <p className="of-none">
+            {t ? 'No output or step has this in its name. Open an output to find a file in it.' : 'No files here.'}
+          </p>
+        )}
+      </div>
+    </OpenFile>
   );
 }
 
