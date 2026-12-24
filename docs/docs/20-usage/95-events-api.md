@@ -398,6 +398,16 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `reviews_stale` is `true` on a pull request whose reviews, or whether it merges, are told as they were 15 minutes ago or before though they changed or may have. `author_bot` is `true` when the author is a bot.
 
+### Tickets
+
+A pull request and a pipeline have `tickets` when their title or their branch names tickets of a [tracker](./75-project-settings.md#trackers) of the repository, 8 at most, those of the title first:
+
+```json
+"tickets": [{ "key": "ABC-12", "url": "https://jira.example.com/browse/ABC-12" }]
+```
+
+The branch is the one the work is on: the source branch of a pull request. The `head` of a pull request has none, as the pull request tells them. The server asks the tracker nothing, so a ticket told may not exist.
+
 ### Whose move
 
 What each open pull request waits for is worked out as it, its review or its CI changes, and kept with it. `group` is what it waits for, each in one; `mover_role` is who has the move, `movers` their logins, `waiting_since` since when it waits for them: not since before the move became theirs, nor before the pull request was last reopened.
@@ -515,9 +525,24 @@ Each is told once, by login, however many of the repositories they took part in;
 
 A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it, and `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change them. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
-| Setting               | Values                                                                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move) |
+| Setting               | Values                                                                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move)     |
+| `trackers`            | A list: the trackers by the prefix of the keys of their tickets, each `{"url": "https://jira.example.com/browse/{key}"}` or `{"off": true}`. See [trackers](./75-project-settings.md#trackers) |
+
+`trackers` is absent when there is none. Each of its entries is told as a setting of one value is, with a `value`, `from` and the rest, without `inherited` when nothing is:
+
+```json
+"trackers": {
+  "ABC": {
+    "value": { "url": "https://jira.example.com/browse/{key}" },
+    "from": "repo",
+    "from_id": 7,
+    "from_name": "acme/engine",
+    "own": { "url": "https://jira.example.com/browse/{key}" }
+  }
+}
+```
 
 `value` is the rule, not what comes of it for one pull request: that is its `group` and `unreviewed`. More settings, more values of one and more places a value comes from may be added, so pass over what you do not know, and the default of a setting may change: set the value you rely on.
 
@@ -527,9 +552,9 @@ A setting is one of the repository; its organization may set it for the reposito
 { "review_before_merge": null }
 ```
 
-A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited.
+A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited: `{ "trackers": { "ABC": null, "DOC": { "off": true } } }`. `null` for the whole list has all of it inherited.
 
-The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for is worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
+The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for and the tickets they name are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 ## Default branches and crons
 

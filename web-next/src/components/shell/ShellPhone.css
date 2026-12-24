@@ -99,13 +99,24 @@ body {
     margin: -10px;
   }
   /* a link in a text: the finger's area is larger than the word */
-  :is(.crumbs a, .lnk, .side-h .r) {
+  :is(.crumbs a, .lnk, .tks a, .side-h .r) {
     position: relative;
   }
   :is(.crumbs a, .lnk, .side-h .r)::after {
     content: '';
     position: absolute;
     inset: -12px -4px;
+  }
+  /* the finger's area of a title may begin right under it */
+  .tks a::after {
+    content: '';
+    position: absolute;
+    inset: -18px -4px -3px;
+  }
+  .head h1:has(.tks) {
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
   }
 
   .ph-side {

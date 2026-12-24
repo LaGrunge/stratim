@@ -191,6 +191,7 @@
     border: 1px solid var(--line);
     border-radius: 12px;
     box-shadow: var(--card-shadow);
+    cursor: pointer;
   }
   .team .lc:hover {
     border-color: var(--line2);
@@ -206,7 +207,9 @@
   .team .lc .h .id {
     margin-left: auto;
   }
-  .team .lc .tt {
+  .team .lc .a {
+    display: flex;
+    gap: 0 8px;
     margin-top: 2px;
     font: 600 14px/20px var(--sans);
   }

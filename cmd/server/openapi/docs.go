@@ -10955,6 +10955,13 @@ const docTemplate = `{
                 "target_branch": {
                     "type": "string"
                 },
+                "tickets": {
+                    "description": "Tickets are those of the trackers of the repo that its title or its branch\nnames, 8 at most. The head of a pull request has none: that tells its own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Ticket"
+                    }
+                },
                 "title": {
                     "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
                     "type": "string"
@@ -11094,6 +11101,13 @@ const docTemplate = `{
                 },
                 "target_branch": {
                     "type": "string"
+                },
+                "tickets": {
+                    "description": "Tickets are those of the trackers of the repo that its title or its branch\nnames, 8 at most. The head of a pull request has none: that tells its own.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Ticket"
+                    }
                 },
                 "title": {
                     "description": "Title is the first line of the commit message or the pull request's\ntitle, cut to 200 characters: text of whoever wrote it.",
@@ -11454,6 +11468,13 @@ const docTemplate = `{
                 "threads_open": {
                     "description": "ThreadsOpen are the threads on its code that are not resolved, the last\nword not the author's; absent when they are not known.",
                     "type": "integer"
+                },
+                "tickets": {
+                    "description": "Tickets are those of the trackers of its repo that its title or its source\nbranch names, 8 at most.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Ticket"
+                    }
                 },
                 "title": {
                     "description": "Title is the forge's title of it: text of whoever wrote it.",
@@ -12236,6 +12257,14 @@ const docTemplate = `{
                     "description": "ReviewBeforeMerge is required, not_required or null.",
                     "type": "string",
                     "x-nullable": true
+                },
+                "trackers": {
+                    "description": "Trackers are changed one by one, by the prefix of their tickets: one left out\nstays, null has it inherited again. Null for all has all inherited.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Tracker"
+                    },
+                    "x-nullable": true
                 }
             }
         },
@@ -12249,6 +12278,13 @@ const docTemplate = `{
                             "$ref": "#/definitions/SettingValue"
                         }
                     ]
+                },
+                "trackers": {
+                    "description": "Trackers are where the tickets are that titles and branches name, by the\nprefix of their keys; absent when there is none. One turned off is told too.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/TrackerSetting"
+                    }
                 }
             }
         },
@@ -13343,6 +13379,64 @@ const docTemplate = `{
                             "$ref": "#/definitions/TestCounts"
                         }
                     ]
+                }
+            }
+        },
+        "Ticket": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "Tracker": {
+            "type": "object",
+            "properties": {
+                "off": {
+                    "description": "Off: the prefix is of no tracker, whatever is inherited.",
+                    "type": "boolean"
+                },
+                "url": {
+                    "description": "URL is an http or https address with {key} for the key of the ticket, as\nABC-12, or {number} for its number.",
+                    "type": "string"
+                }
+            }
+        },
+        "TrackerSetting": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "description": "From is repo or org.",
+                    "type": "string"
+                },
+                "from_id": {
+                    "type": "integer"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "inherited": {
+                    "description": "Inherited is what holds when this level does not set it, absent for none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Tracker"
+                        }
+                    ]
+                },
+                "own": {
+                    "description": "Own is what this level sets itself, absent when it inherits.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Tracker"
+                        }
+                    ]
+                },
+                "value": {
+                    "$ref": "#/definitions/Tracker"
                 }
             }
         },

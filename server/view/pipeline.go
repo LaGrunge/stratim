@@ -72,8 +72,11 @@ type PipelineView struct {
 	PullRequest string `json:"pull_request,omitempty"`
 	// Title is the first line of the commit message or the pull request's
 	// title, cut to 200 characters: text of whoever wrote it.
-	Title  string `json:"title,omitempty"`
-	Author string `json:"author,omitempty"`
+	Title string `json:"title,omitempty"`
+	// Tickets are those of the trackers of the repo that its title or its branch
+	// names, 8 at most. The head of a pull request has none: that tells its own.
+	Tickets []TicketView `json:"tickets,omitempty"`
+	Author  string       `json:"author,omitempty"`
 	// AuthorAvatar is the URL of the author's picture, as the forge told it.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Status       string `json:"status"`

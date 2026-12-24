@@ -219,6 +219,8 @@ type Store interface {
 	// Settings are those the levels of what is asked for store, the nearest
 	// first: of a repo its own and those of its organization.
 	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
+	// RepoSettings are the settings that hold for the repos, by id, in two reads.
+	RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error)
 	// SettingsPatch writes the patch, valid, into the settings of one level. Of
 	// two at once one is written after the other: those only one names are as it
 	// told.

@@ -4473,6 +4473,12 @@
         "target_branch": {
           "type": "string"
         },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ticket"
+          }
+        },
         "title": {
           "type": "string"
         },
@@ -4595,6 +4601,12 @@
         },
         "target_branch": {
           "type": "string"
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ticket"
+          }
         },
         "title": {
           "type": "string"
@@ -4874,6 +4886,12 @@
         "threads_open": {
           "type": "integer"
         },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Ticket"
+          }
+        },
         "title": {
           "type": "string"
         },
@@ -5121,6 +5139,13 @@
         "review_before_merge": {
           "type": "string",
           "x-nullable": true
+        },
+        "trackers": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Tracker"
+          },
+          "x-nullable": true
         }
       }
     },
@@ -5133,6 +5158,12 @@
               "$ref": "#/definitions/SettingValue"
             }
           ]
+        },
+        "trackers": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TrackerSetting"
+          }
         }
       }
     },
@@ -5925,6 +5956,59 @@
               "$ref": "#/definitions/TestCounts"
             }
           ]
+        }
+      }
+    },
+    "Ticket": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "Tracker": {
+      "type": "object",
+      "properties": {
+        "off": {
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "TrackerSetting": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "from_id": {
+          "type": "integer"
+        },
+        "from_name": {
+          "type": "string"
+        },
+        "inherited": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Tracker"
+            }
+          ]
+        },
+        "own": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Tracker"
+            }
+          ]
+        },
+        "value": {
+          "$ref": "#/definitions/Tracker"
         }
       }
     },

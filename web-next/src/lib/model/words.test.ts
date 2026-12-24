@@ -13,11 +13,17 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { clock, human, num, statusWord } from './words';
+import { clock, human, num, splitTicket, statusWord } from './words';
 
 it('statusWord names a status it does not know as the server does', () => {
   expect(statusWord('frozen', 'unknown')).toBe('frozen');
   expect(statusWord('failure', 'fail')).toBe('Failed');
+});
+
+it('splitTicket takes the key off a title that tells more', () => {
+  expect(splitTicket('MCOL-5512: Fix join')).toEqual(['MCOL-5512', 'Fix join']);
+  for (const title of ['MCOL-5512:', 'MCOL-5512', 'MCOL-5512 : ', 'Fix MCOL-5512'])
+    expect(splitTicket(title)).toEqual(['', title]);
 });
 
 describe('formatting', () => {

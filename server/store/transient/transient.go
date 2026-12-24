@@ -24,7 +24,9 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/lib/pq"
@@ -64,7 +66,8 @@ var pqErrors = map[pqerror.Code]bool{
 
 // Is reports whether err is the store being unavailable for a while (a
 // connection lost or refused, the database restarting or switching
-// primaries, a lock conflict) rather than the request being wrong: the
+// primaries, a lock conflict, a disk that is full until somebody frees it, also
+// that of the log files) rather than the request being wrong: the
 // same request may succeed once tried again.
 func Is(err error) bool {
 	if err == nil {
@@ -77,10 +80,10 @@ func Is(err error) bool {
 		return true
 	}
 	if myErr, ok := errors.AsType[*mysql.MySQLError](err); ok {
-		return mysqlErrors[myErr.Number]
+		return mysqlErrors[myErr.Number] || mysqlFull(myErr)
 	}
 	if pqErr, ok := errors.AsType[*pq.Error](err); ok {
-		return pqErrors[pqErr.Code] || pqErr.Code.Class() == "08"
+		return pqErrors[pqErr.Code] || pqErr.Code == pqDiskFull || pqErr.Code.Class() == "08"
 	}
 	// an HTTP call failing (a forge, an addon) is not the store's
 	if _, ok := errors.AsType[*url.Error](err); ok {
@@ -89,7 +92,52 @@ func Is(err error) bool {
 	if _, ok := errors.AsType[*net.OpError](err); ok {
 		return true
 	}
+	if NoRoom(err) || errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
+		return true
+	}
 	// SQLite reports its locks only as text
 	msg := err.Error()
 	return strings.Contains(msg, "database is locked") || strings.Contains(msg, "database table is locked")
 }
+
+// mysqlFull tells an error of writing a file, as that of the binlog, that is for
+// a full disk or a quota: only its text says so.
+func mysqlFull(err *mysql.MySQLError) bool {
+	switch err.Number {
+	case mysqlDiskFull, mysqlTableFull:
+		return true
+	case mysqlErrorOnWrite, mysqlFileNotWritten:
+		return errcodeFull.MatchString(err.Message)
+	}
+	return false
+}
+
+const (
+	mysqlErrorOnWrite   = 3
+	mysqlDiskFull       = 1021
+	mysqlFileNotWritten = 1026
+	mysqlTableFull      = 1114
+)
+
+// ENOSPC and EDQUOT of Linux.
+var errcodeFull = regexp.MustCompile(`Errcode: (28|122)\b`)
+
+// NoRoom tells an error of the store, or of the files of logs, that is for a
+// full disk or a quota.
+func NoRoom(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) {
+		return true
+	}
+	if myErr, ok := errors.AsType[*mysql.MySQLError](err); ok {
+		return mysqlFull(myErr)
+	}
+	if pqErr, ok := errors.AsType[*pq.Error](err); ok {
+		return pqErr.Code == pqDiskFull
+	}
+	return strings.Contains(err.Error(), "database or disk is full") // SQLite
+}
+
+const pqDiskFull pqerror.Code = "53100"
