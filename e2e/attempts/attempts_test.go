@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -219,6 +220,60 @@ func TestAgentKilled(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"workflow.started 0 ", "workflow.requeued 2 agent_lost", "workflow.started 2 ", "workflow.finished 2 "}, told)
+}
+
+// An agent is killed once a step has its inputs: the step gets the same ones on the
+// next, and the attempt before keeps what it had.
+func TestAgentKilledWithInputs(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: build
+    image: dummy
+    environment: { STEP_FILES: '[{"path": "build/a.deb", "content": "a package"}]' }
+    commands: [echo building]
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: test
+    image: dummy
+    environment: { SLEEP: 3s, TICK: 200ms }
+    commands: [echo testing]
+    inputs: [ { workflow: pkg, step: build, output: packages } ]
+`)}})
+	kill := startAgentProcess(t, env.GRPCAddr)
+	p, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	setup.WaitForStepRunning(t, env.Store, p.ID, "test")
+	logged := func(attempt int) string {
+		steps, err := env.Store.StepList(p.ID)
+		require.NoError(t, err)
+		of := *steps[slices.IndexFunc(steps, func(s *model.Step) bool { return s.Name == "test" })]
+		of.Attempt = attempt
+		entries, err := env.Store.LogFind(t.Context(), &of)
+		require.NoError(t, err)
+		var log strings.Builder
+		for _, e := range entries {
+			log.WriteString(string(e.Data) + "\n")
+		}
+		return log.String()
+	}
+	const brought = "inputs: build/packages: 1 file, 9 B of pipeline #1"
+	require.Eventually(t, func() bool { return strings.Contains(logged(1), brought) }, 20*time.Second, 50*time.Millisecond)
+	kill()
+
+	setup.StartAgent(t, env.GRPCAddr)
+	require.Eventually(t, func() bool { return strings.Contains(logged(2), brought) }, 30*time.Second, 100*time.Millisecond)
+	assert.Contains(t, logged(1), brought)
+	finished := setup.WaitForPipelineStatus(t, env.Store, p.ID, model.StatusSuccess, time.Minute)
+	step := setup.WaitForStep(t, env.Store, finished, "test")
+	assert.Equal(t, 2, step.Attempt)
+	inputs, err := env.Store.InputsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	assert.Equal(t, model.InputDelivered, inputs[0].State)
+	assert.Equal(t, p.Number, inputs[0].FromPipeline)
 }
 
 // A workflow loses its third agent too: it fails, its pipeline with it, and

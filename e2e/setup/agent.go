@@ -18,6 +18,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"math"
 	"testing"
@@ -32,6 +33,7 @@ import (
 	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -94,6 +96,22 @@ type agentConfig struct {
 
 	// noOutputs is an agent of the version before. See KeepingNoOutputs.
 	noOutputs bool
+	// noInputs is one of the version before too. See BringingNoInputs.
+	noInputs bool
+
+	// backend runs the steps, dummy.New() if nil. See WithBackend.
+	backend backend_types.Backend
+}
+
+// WithBackend has the agent run its steps with the backend, not the dummy one.
+func WithBackend(backend backend_types.Backend) AgentOption {
+	return func(c *agentConfig) { c.backend = backend }
+}
+
+// BringingNoInputs makes the agent one of the version before inputs: it does not
+// tell that it brings them.
+func BringingNoInputs() AgentOption {
+	return func(c *agentConfig) { c.noInputs = true }
 }
 
 // KeepingNoOutputs makes the agent one of the version before outputs: it
@@ -208,6 +226,15 @@ func (b *heldBackend) WaitStep(ctx context.Context, step *backend_types.Step, ta
 	return b.Backend.WaitStep(ctx, step, taskUUID)
 }
 
+// StartStepWith implements delivery.Backend.
+func (b *heldBackend) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File) error {
+	backend, ok := b.Backend.(delivery.Backend)
+	if !ok {
+		return errors.New("the backend puts no files in workspaces")
+	}
+	return backend.StartStepWith(ctx, step, taskUUID, files)
+}
+
 // StartAgent connects an in-process agent using the dummy backend to the gRPC
 // server at grpcAddr and returns an *AgentEnv whose AgentID is populated once
 // the agent has registered. Pass AgentOption values to configure labels, hostname,
@@ -252,9 +279,12 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		agentToken = agent.Token
 	}
 
-	capabilities := []string{rpc.CapabilityOutputs}
-	if cfg.noOutputs {
+	capabilities := []string{rpc.CapabilityOutputs, rpc.CapabilityInputs}
+	switch {
+	case cfg.noOutputs:
 		capabilities = nil
+	case cfg.noInputs:
+		capabilities = capabilities[:1]
 	}
 	agentConn, err := agent_rpc.Dial(agentCtx, agent_rpc.DialConfig{
 		ServerAddr:       grpcAddr,
@@ -279,16 +309,19 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 
 	grpcCtx := metadata.NewOutgoingContext(agentCtx, metadata.Pairs("hostname", cfg.hostname))
 
-	backend := dummy.New()
+	backend := cfg.backend
+	if backend == nil {
+		backend = dummy.New()
+	}
 	if cfg.hold != nil || cfg.heldSteps != nil {
 		backend = &heldBackend{Backend: backend, hold: cfg.hold, steps: cfg.heldSteps}
 	}
 	if !backend.IsAvailable(agentCtx) {
-		t.Fatalf("StartAgent(%s): dummy backend is not available", cfg.hostname)
+		t.Fatalf("StartAgent(%s): the backend is not available", cfg.hostname)
 	}
 	engInfo, err := backend.Load(agentCtx)
 	if err != nil {
-		t.Fatalf("StartAgent(%s): load dummy backend: %v", cfg.hostname, err)
+		t.Fatalf("StartAgent(%s): load the backend: %v", cfg.hostname, err)
 	}
 
 	env.AgentID, err = client.RegisterAgent(grpcCtx, rpc.AgentInfo{
@@ -299,6 +332,8 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		CustomLabels: cfg.customLabels,
 	})
 	require.NoErrorf(t, err, "StartAgent(%s): register with server: %v", cfg.hostname, err)
+
+	require.NoErrorf(t, client.ReportHealth(grpcCtx, false), "StartAgent(%s): report health", cfg.hostname)
 
 	t.Cleanup(func() {
 		if err := client.UnregisterAgent(grpcCtx); err != nil {
