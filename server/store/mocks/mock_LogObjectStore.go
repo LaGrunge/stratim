@@ -588,23 +588,23 @@ func (_c *MockLogObjectStore_LogObjectsPending_Call) RunAndReturn(run func(ctx c
 }
 
 // LogSteps provides a mock function for the type MockLogObjectStore
-func (_mock *MockLogObjectStore) LogSteps(ctx context.Context, after int64, limit int) ([]*model.Step, error) {
+func (_mock *MockLogObjectStore) LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error) {
 	ret := _mock.Called(ctx, after, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LogSteps")
 	}
 
-	var r0 []*model.Step
+	var r0 []*model.LogStep
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) ([]*model.Step, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) ([]*model.LogStep, error)); ok {
 		return returnFunc(ctx, after, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) []*model.Step); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) []*model.LogStep); ok {
 		r0 = returnFunc(ctx, after, limit)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*model.Step)
+			r0 = ret.Get(0).([]*model.LogStep)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int) error); ok {
@@ -651,12 +651,12 @@ func (_c *MockLogObjectStore_LogSteps_Call) Run(run func(ctx context.Context, af
 	return _c
 }
 
-func (_c *MockLogObjectStore_LogSteps_Call) Return(steps []*model.Step, err error) *MockLogObjectStore_LogSteps_Call {
-	_c.Call.Return(steps, err)
+func (_c *MockLogObjectStore_LogSteps_Call) Return(logSteps []*model.LogStep, err error) *MockLogObjectStore_LogSteps_Call {
+	_c.Call.Return(logSteps, err)
 	return _c
 }
 
-func (_c *MockLogObjectStore_LogSteps_Call) RunAndReturn(run func(ctx context.Context, after int64, limit int) ([]*model.Step, error)) *MockLogObjectStore_LogSteps_Call {
+func (_c *MockLogObjectStore_LogSteps_Call) RunAndReturn(run func(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)) *MockLogObjectStore_LogSteps_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -847,7 +847,7 @@ type LogObjectStore interface {
 	LogObjectForget(ctx context.Context, id int64) error
 	// LogSteps gives at most limit steps, by ID, with an ID after that, and only
 	// what it takes to tell whether their logs are to be sealed.
-	LogSteps(ctx context.Context, after int64, limit int) ([]*model.Step, error)
+	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
 }
 
 // OutputStore keeps the outputs of steps, the sets of their files and the

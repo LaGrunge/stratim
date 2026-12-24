@@ -93,6 +93,7 @@ const (
 	outcomeUnerased   = "unerased"   // sealed, and stays as well: it cannot be erased safely
 	outcomeLater      = "later"      // sealed, and stays until the lines after those sealed are too
 	outcomeGap        = "gap"        // stays while its missing lines may still come
+	outcomeLeft       = "left"       // stays: it could not be sealed for scanFor
 	outcomePartial    = "partial"    // stays: its first lines are missing, it may be the end of a log that is elsewhere
 )
 
@@ -107,10 +108,9 @@ type Store interface {
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
-	LogSteps(ctx context.Context, after int64, limit int) ([]*model.Step, error)
+	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
 	ServerConfigGet(key string) (string, error)
 	ServerConfigSet(key, value string) error
-	ServerConfigDelete(key string) error
 }
 
 // Logs are the logs, as chunked.Store has them.
@@ -150,14 +150,23 @@ type Sealer struct {
 	seals   *prometheus.CounterVec
 	bytes   *prometheus.CounterVec
 	deletes prometheus.Counter
-	unknown prometheus.Counter
+	unknown prometheus.Gauge
 	queue   jobs.Enqueuer
 
 	mu sync.Mutex
 	// mismatches counts the objects of a log that read back wrong, by job.
 	mismatches map[string]int
-	// stay are the logs that no other run would seal: the scan leaves them.
+	// stay are the logs that no other run of this server would seal: the scan does
+	// not queue them.
 	stay map[string]bool
+
+	// What follows is for the jobs of SweepKind, of which one runs at a time.
+
+	// letGo is the end of the pipelines up to which the scan told of the logs it let
+	// go.
+	letGo int64
+	// unknowns are the objects the sweep told of, by ID, and when it looked last.
+	unknowns map[int64]time.Time
 }
 
 // New makes a Sealer.
@@ -172,10 +181,10 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	}
 	return &Sealer{
 		store: store, logs: logs, blobs: blobs, opts: opts,
-		mismatches: make(map[string]int), stay: make(map[string]bool),
+		mismatches: make(map[string]int), stay: make(map[string]bool), unknowns: make(map[int64]time.Time),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
-			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial.",
+			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial, left.",
 		}, []string{"outcome"}),
 		bytes: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_sealed_bytes_total",
@@ -185,9 +194,9 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 			Namespace: "stratim", Name: "log_objects_deleted_total",
 			Help: "Objects of logs deleted, or replaced by one with later lines.",
 		}),
-		unknown: prometheus.NewCounter(prometheus.CounterOpts{
-			Namespace: "stratim", Name: "log_objects_unknown_total",
-			Help: "Times the sweep found an object that is not used and may have lines that the log lacks. It stays.",
+		unknown: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "stratim", Name: "log_objects_unknown",
+			Help: "Objects that are not used and may have lines that the log lacks. They stay until somebody looks at them.",
 		}),
 	}
 }
@@ -202,12 +211,10 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 			}
 		}
 	}
-	if err := r.Handle(Kind, s.handle, jobs.KindOptions{
-		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: min(s.opts.Workers, max(r.Workers()-otherWorkers, 1)), Lease: sealLease,
-	}); err != nil {
+	s.queue = r
+	if err := s.registerSeal(r); err != nil {
 		return err
 	}
-	s.queue = r
 	return r.Handle(SweepKind, func(ctx context.Context, job jobs.Job) error {
 		if job.Key == scanKey {
 			return s.Scan(ctx)
@@ -215,6 +222,17 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 		return s.Sweep(ctx)
 	},
 		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease})
+}
+
+// registerSeal has the runner seal logs. While that is turned off nobody runs its
+// jobs: they wait.
+func (s *Sealer) registerSeal(r *jobs.Runner) error {
+	if !s.opts.Enabled {
+		return nil
+	}
+	return r.Handle(Kind, s.handle, jobs.KindOptions{
+		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: min(s.opts.Workers, max(r.Workers()-otherWorkers, 1)), Lease: sealLease,
+	})
 }
 
 // payload is a job's: the log it seals.
@@ -260,9 +278,6 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	if err := job.Decode(&p); err != nil {
 		return err
 	}
-	if !s.opts.Enabled {
-		return nil // no more: the log stays where it is
-	}
 	step, err := s.store.StepLoad(p.Pipeline, p.Step)
 	if errors.Is(err, types.ErrRecordNotExist) {
 		return nil // deleted with its pipeline
@@ -297,6 +312,9 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	if err != nil && job.Failures+1 >= sealAttempts {
 		outcome = outcomeGivenUp
 	}
+	if outcome == outcomePartial {
+		why = errPartial
+	}
 	if why != nil && (err == nil || outcome == outcomeGivenUp) {
 		log.Warn().Err(why).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
 	}
@@ -309,7 +327,7 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 		delete(s.mismatches, p.key())
 	}
 	switch outcome {
-	case outcomeUnreadable, outcomeMismatch, outcomeUnerased, outcomePartial:
+	case outcomeUnreadable, outcomeMismatch, outcomePartial:
 		s.stay[p.key()] = true
 	default:
 		delete(s.stay, p.key())

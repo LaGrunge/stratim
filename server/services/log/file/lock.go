@@ -22,9 +22,6 @@ import (
 	"syscall"
 )
 
-// canLock tells whether lockFile does.
-const canLock = true
-
 // lockFile locks the file, against those who lock it too, until it is closed.
 func lockFile(file *os.File) error {
 	for {

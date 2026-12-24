@@ -45,6 +45,9 @@ const (
 	sweepBatch   = 1000
 	// An object pending for longer was given up by who wrote it.
 	pendingFor = 24 * time.Hour
+	// An object of which it cannot be told whether it is needed is read again after
+	// unknownEvery: somebody may have seen to it.
+	unknownEvery = 24 * time.Hour
 	// Whoever writes an object ends within writtenFor: from then on one that
 	// was deleted does not come again.
 	writtenFor = sealTimeout + 2*sealLease
@@ -132,6 +135,7 @@ func (s *Sealer) sweepDead(ctx context.Context, storeID string) error {
 func (s *Sealer) sweepPending(ctx context.Context, storeID string) error {
 	before := s.opts.Now().Add(-pendingFor).Unix()
 	var errs error
+	unknowns := make(map[int64]time.Time) // those that are still there
 	for after := int64(0); ; {
 		rows, err := s.store.LogObjectsPending(ctx, before, after, sweepBatch)
 		if err != nil {
@@ -142,62 +146,75 @@ func (s *Sealer) sweepPending(ctx context.Context, storeID string) error {
 			if row.StoreID != storeID {
 				continue // what it is cannot be told here
 			}
-			if err := s.settle(ctx, row); err != nil {
+			if looked, ok := s.unknowns[row.ID]; ok && looked.After(s.opts.Now().Add(-unknownEvery)) {
+				unknowns[row.ID] = looked
+				continue
+			}
+			isUnknown, err := s.settle(ctx, row)
+			if err != nil {
 				err = fmt.Errorf("the object %s, which is not used: %w", row.Key, err)
 				if ctx.Err() != nil || errors.Is(err, blob.ErrTemporary) {
 					return err
 				}
 				errs = errors.Join(errs, err)
 			}
+			if isUnknown {
+				unknowns[row.ID] = s.opts.Now()
+			}
 		}
 		if len(rows) < sweepBatch {
+			s.unknowns = unknowns
+			s.unknown.Set(float64(len(unknowns)))
 			return errs
 		}
 	}
 }
 
 // settle has the log read from the object, if that is whole and has lines that
-// are nowhere else, and else gives it up.
-func (s *Sealer) settle(ctx context.Context, object *model.LogObject) error {
+// are nowhere else, and else gives it up. If it cannot tell, it leaves the object,
+// says so once, and tells that it is unknown.
+func (s *Sealer) settle(ctx context.Context, object *model.LogObject) (isUnknown bool, _ error) {
 	step, err := s.store.StepLoad(object.PipelineID, object.StepID)
 	if errors.Is(err, types.ErrRecordNotExist) || err == nil && step.LogDeleted {
-		return s.store.LogObjectDrop(ctx, object.ID)
+		return false, s.store.LogObjectDrop(ctx, object.ID)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !step.State.IsDone() && object.Attempt >= step.Attempt {
-		return nil // it is not known yet what its log will be
+		return false, nil // it is not known yet what its log will be
 	}
 	failed := step.State.IsFailure() || object.Attempt < step.Attempt
 	step.Attempt = object.Attempt
 	sum, err := read(ctx, s.blobs, object.Key)
 	if errors.Is(err, blob.ErrNotFound) || errors.Is(err, ErrMismatch) || err == nil && sum.Lines == 0 {
-		return s.store.LogObjectDrop(ctx, object.ID)
+		return false, s.store.LogObjectDrop(ctx, object.ID)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	now, err := s.store.LogObjectFind(ctx, step.ID, step.Attempt, false)
 	if err != nil {
-		return err
+		return false, err
 	}
 	kept, err := s.logs.LogKept(ctx, step)
 	if errors.Is(err, errors.ErrUnsupported) {
-		return s.store.LogObjectDrop(ctx, object.ID) // nothing was erased
+		return false, s.store.LogObjectDrop(ctx, object.ID) // nothing was erased
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.fill(object, sum, failed)
 	switch needed(object, now, kept) {
 	case no:
-		return s.store.LogObjectDrop(ctx, object.ID)
+		return false, s.store.LogObjectDrop(ctx, object.ID)
 	case unknown:
+		if _, told := s.unknowns[object.ID]; told {
+			return true, nil
+		}
 		log.Error().Int64("step", step.ID).Int("attempt", step.Attempt).Str("object", object.Key).
 			Msg("logseal: an object that is not used may have lines that the log does not: it is left where it is")
-		s.unknown.Inc()
-		return nil
+		return true, nil
 	}
 	from := int64(0)
 	if now != nil {
@@ -209,7 +226,7 @@ func (s *Sealer) settle(ctx context.Context, object *model.LogObject) error {
 			Msg("logseal: the log had lines missing that this object has: it is read from it now")
 		s.seals.WithLabelValues(outcomeSealed).Inc()
 	}
-	return err
+	return false, err
 }
 
 type answer int
@@ -223,19 +240,18 @@ const (
 // needed tells whether the log, of which now is the object it is read from, nil
 // for none, and kept what the log store has, lacks lines that the object has.
 func needed(object, now *model.LogObject, kept service_log.Kept) answer {
-	next, count := 0, 0 // of what is sealed
-	if now != nil {
-		next, count = now.LastLine+1, now.LineCount
+	next := 0 // the log has all lines before it
+	if now != nil && whole(now) {
+		next = now.LastLine + 1
+	}
+	if kept.Count > 0 && kept.First <= next && kept.Count == kept.Last-kept.First+1 {
+		next = max(next, kept.Last+1)
 	}
 	switch {
-	case whole(object) && next > object.LastLine && count == next:
+	case next > object.LastLine:
 		return no
-	case whole(object) && next <= object.LastLine:
-		// all that is sealed is in it as well
-		if (now == nil || whole(now)) && kept.Count > 0 && kept.First <= next && kept.Last >= object.LastLine && kept.Count == kept.Last-kept.First+1 {
-			return no
-		}
-		return yes
+	case whole(object) && (now == nil || now.LastLine < object.LastLine):
+		return yes // all that is sealed is in it as well
 	case now == nil && kept.Count == 0:
 		return yes
 	case now != nil && now.LastLine == object.LastLine && now.LineCount == object.LineCount && now.RawSize == object.RawSize:

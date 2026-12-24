@@ -304,7 +304,12 @@ func TestLogSteps(t *testing.T) {
 	steps, err := env.LogSteps(t.Context(), 0, 10)
 	require.NoError(t, err)
 	require.NotEmpty(t, steps)
-	assert.Equal(t, env.step.PipelineID, steps[0].PipelineID)
+	pipeline, err := env.GetPipeline(env.step.PipelineID)
+	require.NoError(t, err)
+	assert.Equal(t, &model.LogStep{
+		ID: steps[0].ID, PipelineID: pipeline.ID, State: steps[0].State, Attempt: steps[0].Attempt, Finished: steps[0].Finished,
+		PipelineStatus: pipeline.Status, PipelineFinished: pipeline.Finished,
+	}, steps[0])
 	next, err := env.LogSteps(t.Context(), steps[0].ID, 1)
 	require.NoError(t, err)
 	if len(steps) > 1 {

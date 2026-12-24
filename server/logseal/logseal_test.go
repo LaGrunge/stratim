@@ -17,6 +17,7 @@ package logseal
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,10 +122,11 @@ func openEnv(t *testing.T, db store.Store, dir, kind string) *env {
 
 func (e *env) addStep() {
 	e.t.Helper()
-	repo := &model.Repo{ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r"}
+	name := rand.Text()
+	repo := &model.Repo{ForgeRemoteID: model.ForgeRemoteID(name), Owner: "o", Name: name, FullName: "o/" + name}
 	require.NoError(e.t, e.db.CreateRepo(repo))
 	pipeline := &model.Pipeline{RepoID: repo.ID, Status: model.StatusFailure}
-	e.step = &model.Step{UUID: "u", Name: "build", State: model.StatusFailure, Attempt: 1}
+	e.step = &model.Step{UUID: rand.Text(), Name: "build", State: model.StatusFailure, Attempt: 1}
 	require.NoError(e.t, e.db.CreatePipeline(pipeline, e.step))
 }
 
@@ -372,10 +374,6 @@ func TestNothingToSeal(t *testing.T) {
 	e.step.State = model.StatusRunning
 	require.NoError(t, e.db.StepUpdate(e.step))
 	require.True(t, jobs.IsNotYet(e.run(0)), "its end is not written")
-	e.opts.Enabled = false
-	require.NoError(t, e.run(0))
-	assert.Nil(t, e.object())
-	e.opts.Enabled = true
 	e.step.ID++
 	require.NoError(t, e.run(0), "a step that was deleted")
 }

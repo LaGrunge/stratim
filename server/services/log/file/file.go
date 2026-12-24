@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/rs/zerolog/log"
 
@@ -46,6 +48,10 @@ type logStore struct {
 	appends *[appendLocks]sync.Mutex
 	// write is how a file is written, for tests.
 	write func(file *os.File, data []byte) (int, error)
+	// lock is how a file is locked, for tests.
+	lock func(file *os.File) error
+	// unlockable is set once the file system told that it has no locks.
+	unlockable *atomic.Bool
 }
 
 // appendLocks are the locks the appends of all steps share.
@@ -61,7 +67,7 @@ func NewLogStore(base string) (service_log.Service, error) {
 			return nil, err
 		}
 	}
-	return logStore{base: base, appends: new([appendLocks]sync.Mutex), write: (*os.File).Write}, nil
+	return logStore{base: base, appends: new([appendLocks]sync.Mutex), write: (*os.File).Write, lock: lockFile, unlockable: new(atomic.Bool)}, nil
 }
 
 // filePath is the file of the log of the attempt of the step; that of a first
@@ -372,7 +378,7 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 	lock.Lock()
 	defer lock.Unlock()
 
-	file, err := openLocked(path, os.O_APPEND|os.O_CREATE|os.O_RDWR)
+	file, _, err := l.openLocked(path, os.O_APPEND|os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		log.Error().Err(err).Msgf("could not open log file %s", path)
 		return err
@@ -494,19 +500,20 @@ func keptIn(ctx context.Context, file io.ReaderAt, size int64) (service_log.Kept
 	return kept, s.Err()
 }
 
+// CanErase tells whether files can be locked, as far as it is known: what appends
+// to a file without a lock may do so while it is deleted.
+func (l logStore) CanErase() bool { return !l.unlockable.Load() }
+
 // LogErase deletes the file if it has what is kept and nothing else, while
 // nobody appends to it. A file that ends within a record stays: what that was is
 // not known.
 func (l logStore) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
-	if !canLock {
-		return false, fmt.Errorf("files cannot be locked here: %w", errors.ErrUnsupported)
-	}
 	lock := &l.appends[uint64(step.ID)%appendLocks]
 	lock.Lock()
 	defer lock.Unlock()
 
 	path := l.filePath(step)
-	file, err := openLocked(path, os.O_RDWR)
+	file, locked, err := l.openLocked(path, os.O_RDWR)
 	if errors.Is(err, os.ErrNotExist) {
 		return true, nil
 	}
@@ -514,6 +521,9 @@ func (l logStore) LogErase(ctx context.Context, step *model.Step, kept service_l
 		return false, err
 	}
 	defer file.Close()
+	if !locked {
+		return false, fmt.Errorf("files cannot be locked here: %w", errors.ErrUnsupported)
+	}
 	info, err := file.Stat()
 	if err != nil {
 		return false, err
@@ -537,29 +547,37 @@ func (l logStore) LogErase(ctx context.Context, step *model.Step, kept service_l
 
 // openLocked opens the file, and locks it against other processes until it is
 // closed: a server may still run while the next one starts. The file is the one
-// at the path then: one that was deleted before the lock was got is not.
-func openLocked(path string, flag int) (*os.File, error) {
+// at the path then: one that was deleted before the lock was got is not. Where the
+// file system has no locks it is not locked, and nobody deletes logs there but who
+// is asked to.
+func (l logStore) openLocked(path string, flag int) (_ *os.File, locked bool, _ error) {
 	for {
 		file, err := os.OpenFile(path, flag, 0o600)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if err := lockFile(file); err != nil {
+		switch err := l.lock(file); {
+		case errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.ENOLCK):
+			if !l.unlockable.Swap(true) {
+				log.Warn().Err(err).Str("dir", l.base).Msg("the files of logs cannot be locked here: run one server only, and logs are not deleted here once they are sealed")
+			}
+			return file, false, nil
+		case err != nil:
 			file.Close()
-			return nil, fmt.Errorf("lock %s: %w", path, err)
+			return nil, false, fmt.Errorf("lock %s: %w", path, err)
 		}
-		locked, err := file.Stat()
+		opened, err := file.Stat()
 		if err != nil {
 			file.Close()
-			return nil, err
+			return nil, false, err
 		}
 		there, err := os.Stat(path)
-		if err == nil && os.SameFile(locked, there) {
-			return file, nil
+		if err == nil && os.SameFile(opened, there) {
+			return file, true, nil
 		}
 		file.Close()
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
+			return nil, false, err
 		}
 	}
 }

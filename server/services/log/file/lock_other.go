@@ -16,9 +16,10 @@
 
 package file
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
-// canLock tells whether lockFile does.
-const canLock = false
-
-func lockFile(*os.File) error { return nil }
+// lockFile tells that it cannot.
+func lockFile(*os.File) error { return errors.ErrUnsupported }

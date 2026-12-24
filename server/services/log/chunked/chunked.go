@@ -268,6 +268,9 @@ var errNoEraser = fmt.Errorf("the log store cannot erase a log that is kept else
 
 // CanErase tells whether the store it wraps can erase a log safely.
 func (l *Store) CanErase() bool {
+	if s, ok := l.Service.(interface{ CanErase() bool }); ok && !s.CanErase() {
+		return false
+	}
 	_, ok := l.Service.(service_log.Eraser)
 	return ok
 }

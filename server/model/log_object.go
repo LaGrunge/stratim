@@ -69,6 +69,19 @@ type LogObject struct {
 // TableName return database table name for xorm.
 func (LogObject) TableName() string { return "log_objects" }
 
+// LogStep is what of a step tells whether its logs are to be sealed.
+type LogStep struct {
+	ID         int64       `xorm:"'id'"`
+	PipelineID int64       `xorm:"'pipeline_id'"`
+	State      StatusValue `xorm:"'state'"`
+	Attempt    int         `xorm:"'attempt'"`
+	Finished   int64       `xorm:"'finished'"`
+	LogDeleted bool        `xorm:"'log_deleted'"`
+	// PipelineStatus and PipelineFinished are those of its pipeline.
+	PipelineStatus   StatusValue `xorm:"'pipeline_status'"`
+	PipelineFinished int64       `xorm:"'pipeline_finished'"`
+}
+
 // LogWeek is the ISO week of the time in UTC, as 202652.
 func LogWeek(t time.Time) int {
 	year, week := t.UTC().ISOWeek()

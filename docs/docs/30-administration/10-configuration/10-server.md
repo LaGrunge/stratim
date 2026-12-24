@@ -1437,13 +1437,15 @@ If [`WOODPECKER_LOG_STORE`](#log_store) is:
 
 Move the logs of steps that ended from the [log store](#log_store) to the [blob store](#blob_store), each as one compressed object. They are read as before, but only while the blob store can be reached. You have to configure the blob store: set [`WOODPECKER_BLOB_STORE`](#blob_store) or [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path), or the server does not start.
 
-A log is deleted in the log store only after its object was read back and compared with it. If anything is wrong with a log, it stays in the log store. A log store of the kind `addon` keeps its logs as well, and so does the kind `file` on Windows. With the kind `file`, run one server only: each server reads the files of its own directory.
+A log is deleted in the log store only after its object was read back and compared with it. If anything is wrong with a log, it stays in the log store. A log store of the kind `addon` keeps its logs as well, and so does the kind `file` on Windows. With the kind `file`, run one server only: each server reads the files of its own directory. If the file system has no locks (`flock`), as some network file systems, logs are not deleted there either.
 
-If a move fails, it is tried again for about 12 hours. Every hour the server looks for logs that were left, of steps that ended in the last 7 days, and tries them again.
+Turn this on only with a server that ran this version before: during an update an older server may still write to files that the new one deletes.
 
-Logs of steps that ended before you turned this on stay where they are. If you turn it off again, the logs moved are still read from the blob store. Logs of steps that end while it is off stay in the log store, also after you turn it on again.
+If a move fails, it is tried again for about 12 hours. Every hour the server looks for logs that were left, of pipelines that ended in the last 7 days, and tries them again. After that a log stays in the log store, and the server logs a warning.
 
-Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes_total`, `stratim_log_objects_deleted_total` and `stratim_log_objects_unknown_total`. The first one has these outcomes, of which one run may count two:
+Logs of steps that ended before you turned this on stay where they are. If you turn it off again, the logs moved are still read from the blob store. If you turn it on again, the logs that were still to be moved are moved, and those of steps that ended in the last 7 days while it was off.
+
+Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes_total`, `stratim_log_objects_deleted_total` and `stratim_log_objects_unknown`. The first one has these outcomes, of which one run may count two:
 
 - `sealed`: the log was moved
 - `dropped`: the log was deleted meanwhile
@@ -1451,10 +1453,13 @@ Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes
 - `given_up`: the last try failed. The hourly search tries the log again
 - `later`: the log got more lines meanwhile. It is moved with them later
 - `gap`: lines are missing that the agent may still send. The log is moved once it cannot, 5 minutes after the end of the pipeline
+- `left`: the log could not be moved for 7 days. It stays in the log store
 - `partial`: the first lines are missing. The log stays in the log store
 - `unreadable`: the log cannot be read. It stays in the log store
 - `mismatch`: the object did not read back as the log, three times. The log stays in the log store
 - `unerased`: the log was moved, but cannot be deleted safely in the log store. It stays there as well
+
+`stratim_log_objects_unknown` is how many objects in the blob store are not used, but may have lines that the log lacks. This can only be so after you restored a database from a backup. The server logs an error with the name of each, once per start, and keeps it. Compare the object, which is compressed with zstd, with the log that the server shows. If the log has all you need, delete the object. The server forgets it within a day.
 
 ---
 
