@@ -204,6 +204,7 @@
     "markdownlint",
     "maxbodylength",
     "mcol",
+    "mdev",
     "MCPV",
     "mdbook",
     "memswap",

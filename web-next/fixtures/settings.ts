@@ -16,7 +16,7 @@
 // fixture server: what each level sets, and what holds of it.
 import { REPO_ID } from './data.ts';
 import { STR_REPO } from './history.ts';
-import type { SettingsPatch } from '../src/lib/api/types.ts';
+import type { SettingsPatch, Tracker } from '../src/lib/api/types.ts';
 
 /** Who asks: an admin of all, or one who reads; or what goes wrong: POST /__fixture/settings?mode=. */
 /** asking: the forge tells the rights once the settings were read twice. */
@@ -29,7 +29,9 @@ type Rule = 'required' | 'not_required';
 interface Own {
   review?: Rule;
   timeout?: number;
+  trackers?: Record<string, Tracker>;
 }
+const JIRA = { url: 'https://jira.example.com/browse/{key}' };
 /** By the id of an organization, and of a repository. */
 let org = new Map<number, Own>();
 let repo = new Map<number, Own>();
@@ -37,10 +39,11 @@ let repo = new Map<number, Own>();
 /** Whether an organization may have agents of its own. */
 let orgAgents = true;
 
-/** org, repo: what they set of the review from the start, timeout: of the repo; agents=0: only the server has any. */
+/** org, repo: what they set of the review from the start, timeout: of the repo; agents=0: only the server has any;
+ * trackers=mixed: of both, one of each kind. */
 export function setSettings(
   m: SettingsMode,
-  given: { org?: string; repo?: string; timeout?: string; agents?: string } = {},
+  given: { org?: string; repo?: string; timeout?: string; agents?: string; trackers?: string } = {},
 ) {
   mode = m;
   asked = 0;
@@ -49,6 +52,12 @@ export function setSettings(
   repo = new Map([
     [REPO_ID, { review: given.repo as Rule | undefined, timeout: given.timeout ? Number(given.timeout) : undefined }],
   ]);
+  if (given.trackers !== 'mixed') return;
+  org.set(1, { ...org.get(1), trackers: { MCOL: JIRA, MDEV: JIRA, TEST: JIRA } });
+  repo.set(REPO_ID, {
+    ...repo.get(REPO_ID),
+    trackers: { MDEV: { url: 'https://tickets.example.com/issue/{key}' }, TEST: { off: true } },
+  });
 }
 
 export const ORGS = [
@@ -85,6 +94,23 @@ function setting(level: 'repo' | 'org', id: number, name: string, change: boolea
   return { value: own ?? inherited, ...from, own, inherited, can_change: change };
 }
 
+/** The trackers of both, each as a setting is told. */
+function trackers(level: 'repo' | 'org', id: number, name: string, can_change: boolean) {
+  const ownT = (level === 'org' ? org : repo).get(id)?.trackers ?? {};
+  const above = level === 'repo' ? orgOf(name) : undefined;
+  const orgT = (above && org.get(above.id)?.trackers) ?? {};
+  const entries = Object.fromEntries(
+    Object.keys({ ...orgT, ...ownT }).map((prefix) => {
+      const who = ownT[prefix]
+        ? { from: level, from_id: id, from_name: name }
+        : { from: 'org', from_id: above!.id, from_name: above!.name };
+      const is = { value: ownT[prefix] ?? orgT[prefix], ...who, own: ownT[prefix], can_change };
+      return [prefix, { ...is, inherited: orgT[prefix]?.off ? undefined : orgT[prefix] }];
+    }),
+  );
+  return { can_change, ...(Object.keys(entries).length ? { entries } : {}) };
+}
+
 export function settingsOf(level: 'repo' | 'org', id: number, name: string) {
   const asking = mode === 'asking' && asked++ < 2;
   const can_change = mode !== 'reader' && !asking;
@@ -95,12 +121,25 @@ export function settingsOf(level: 'repo' | 'org', id: number, name: string) {
     name,
     can_change,
     rights_state: asking ? 'unknown' : 'fresh',
-    settings: { review_before_merge: of('review', 'required'), timeout_minutes: of('timeout', 60) },
+    settings: {
+      review_before_merge: of('review', 'required'),
+      timeout_minutes: of('timeout', 60),
+      trackers: trackers(level, id, name, can_change),
+    },
   };
 }
 
-export function changeSettings(level: 'repo' | 'org', id: number, settings: SettingsPatch) {
+/** What is wrong with the change; none: it is made. */
+export function changeSettings(level: 'repo' | 'org', id: number, settings: SettingsPatch): string | undefined {
   const of = level === 'org' ? org : repo;
+  const trackers = { ...of.get(id)?.trackers };
+  for (const [prefix, to] of Object.entries((settings.trackers ?? {}) as Record<string, Tracker | null>)) {
+    if (/^\w+:\/\/[^/]*[{}]/.test(to?.url ?? ''))
+      return `trackers: ${prefix}: url: want the ticket after the host, not in it`;
+    if (to) trackers[prefix] = to;
+    else delete trackers[prefix];
+  }
+  of.set(id, { ...of.get(id), trackers });
   if (settings.review_before_merge !== undefined)
     of.set(id, { ...of.get(id), review: (settings.review_before_merge as Rule | null) ?? undefined });
 }

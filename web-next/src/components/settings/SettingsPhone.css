@@ -23,6 +23,18 @@
     padding-block: 12px;
   }
 
+  /* what is done with a tracker is under its address */
+  @media (width < 1000px) {
+    .stg .tr {
+      grid-template-columns: 96px minmax(0, 1fr) auto;
+      gap: 4px 16px;
+    }
+    .stg .dos {
+      grid-column: 2 / -1;
+      margin-left: -10px;
+      justify-content: flex-start;
+    }
+  }
   @media (width < 700px) {
     .stg .head h1 {
       font-size: 22px;
@@ -140,6 +152,57 @@
     .stg .foot .btn.quiet {
       border-color: var(--line2);
       color: var(--ink);
+    }
+
+    .stg .tr {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 12px;
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+    .stg .tr .src {
+      text-align: right;
+    }
+    .stg .tr :is(.ad, .dos) {
+      grid-column: 1 / -1;
+    }
+    .stg .tr .ad {
+      grid-row: 2;
+    }
+    .stg .dos {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 8px;
+      margin: 8px 0 0;
+    }
+    .stg .dos .btn {
+      border-color: var(--line2);
+      color: var(--ink);
+    }
+    .stg .none {
+      padding: 16px;
+    }
+    .stg .sheet .fm {
+      padding: 14px 8px 4px;
+    }
+    .stg .fs {
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: 0;
+    }
+    .stg .in {
+      height: 48px;
+      font-size: 16px;
+    }
+    .stg .bt {
+      flex-wrap: wrap;
+    }
+    .stg .bt span {
+      flex: 1 0 100%;
+    }
+    .stg .bt .btn {
+      flex: 1;
+      height: 48px;
+      justify-content: center;
     }
 
     .stg .hub {

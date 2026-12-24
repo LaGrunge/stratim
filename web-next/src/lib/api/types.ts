@@ -483,6 +483,15 @@ export type SettingValue<T = unknown> = Omit<
   inherited?: T;
   entries?: Record<string, SettingValue>;
 };
+/**
+ * Where the tickets of a prefix are, an entry of the setting trackers: a URL
+ * with {key} or {number} in it; off: nowhere, whatever is inherited.
+ */
+export interface Tracker {
+  url?: string;
+  off?: boolean;
+}
+export type TrackerSetting = SettingValue<Tracker> & { value: Tracker };
 /** G.SettingsView: GET /api/v2/repos/{id}/settings, and of /orgs/{id} */
 export type LevelSettings = Req<Omit<G.SettingsView, 'settings'>, 'id' | 'name' | 'can_change' | 'rights_state'> & {
   /** by key; one the user may not see is absent */

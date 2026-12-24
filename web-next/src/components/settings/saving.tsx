@@ -40,10 +40,12 @@ export function useSaving(at: SetsAt, id: number, focus: string) {
   });
   const saving = useSyncExternalStore(saver.listen, saver.get);
   const card = useRef<HTMLDivElement>(null);
-  const pressed = useRef(false);
+  /** what has the focus then, sooner than `focus` */
+  const pressed = useRef<string | false>(false);
   useEffect(() => {
-    if (!pressed.current) return;
-    if (document.activeElement === document.body) card.current?.querySelector<HTMLElement>(focus)?.focus();
+    if (pressed.current === false) return;
+    const find = (what: string) => (what ? card.current?.querySelector<HTMLElement>(what) : undefined);
+    if (document.activeElement === document.body) (find(pressed.current) ?? find(focus))?.focus();
     else if (saving.pending) return;
     pressed.current = false;
   });
@@ -53,8 +55,8 @@ export function useSaving(at: SetsAt, id: number, focus: string) {
     save: saver.save,
     clear: saver.clear,
     /** what a button does that may be gone after it */
-    press: (does: () => void) => () => {
-      pressed.current = true;
+    press: (does: () => void, first?: string) => () => {
+      pressed.current = first ?? '';
       does();
     },
   };
@@ -62,11 +64,13 @@ export function useSaving(at: SetsAt, id: number, focus: string) {
 
 export type Saves = ReturnType<typeof useSaving>;
 
-/** The foot of a card: how the last change went, else what is given; can: the right to change it is there still. */
-export function Foot({ of: { saving, press }, can, children }: { of: Saves; can: boolean; children: ReactNode }) {
-  const { pending, said, undo, failed } = saving;
+/** The foot of a card: how the last change went, else what is given; can: the right to change it
+ * is there still; end: a button that is there with either. */
+export function Foot({ of, can, end, children }: { of?: Saves; can: boolean; end?: ReactNode; children: ReactNode }) {
+  const { pending, said, undo, failed } = of?.saving ?? {};
+  const press = of?.press;
   const Undo = can && undo && (
-    <button type="button" className="btn sm" onClick={press(undo)}>
+    <button type="button" className="btn sm" onClick={press?.(undo)}>
       Undo
     </button>
   );
@@ -85,7 +89,7 @@ export function Foot({ of: { saving, press }, can, children }: { of: Saves; can:
           </span>
           {Undo}
           {can && failed.again && (
-            <button type="button" className="btn sm" onClick={press(failed.again)}>
+            <button type="button" className="btn sm" onClick={press?.(failed.again)}>
               Try again
             </button>
           )}
@@ -98,6 +102,7 @@ export function Foot({ of: { saving, press }, can, children }: { of: Saves; can:
       ) : (
         children
       )}
+      {end}
     </div>
   );
 }
