@@ -138,9 +138,17 @@ func (s storage) LogObjectDrop(ctx context.Context, id int64) error {
 }
 
 func (s storage) LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
+	return s.logObjectsBefore(ctx, model.LogObjectPending, before, after, limit)
+}
+
+func (s storage) LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
+	return s.logObjectsBefore(ctx, model.LogObjectSealed, before, after, limit)
+}
+
+func (s storage) logObjectsBefore(ctx context.Context, state model.LogObjectState, before, after int64, limit int) ([]*model.LogObject, error) {
 	var rows []*model.LogObject
 	err := s.engine.Context(ctx).Omit("catalog").
-		Where("state = ? AND created < ? AND id > ?", model.LogObjectPending, before, after).Asc("id").Limit(limit).Find(&rows)
+		Where("state = ? AND created < ? AND id > ?", state, before, after).Asc("id").Limit(limit).Find(&rows)
 	return rows, err
 }
 

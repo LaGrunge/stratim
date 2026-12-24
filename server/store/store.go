@@ -848,6 +848,9 @@ type LogObjectStore interface {
 	// LogObjectsPending gives at most limit that are pending since before then, in
 	// unix seconds, with an ID after that, by ID.
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	// LogObjectsOld gives at most limit that are sealed and were created before
+	// then, in unix seconds, with an ID after that, by ID.
+	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	// LogObjectsDead gives at most limit dead ones with an ID after that, by ID:
 	// what it takes to delete the objects.
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)

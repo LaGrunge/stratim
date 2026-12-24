@@ -7964,6 +7964,86 @@ func (_c *MockStore_LogObjectsDelete_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// LogObjectsOld provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectsOld(ctx context.Context, before int64, after int64, limit int) ([]*model.LogObject, error) {
+	ret := _mock.Called(ctx, before, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectsOld")
+	}
+
+	var r0 []*model.LogObject
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.LogObject, error)); ok {
+		return returnFunc(ctx, before, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.LogObject); ok {
+		r0 = returnFunc(ctx, before, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.LogObject)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, before, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_LogObjectsOld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectsOld'
+type MockStore_LogObjectsOld_Call struct {
+	*mock.Call
+}
+
+// LogObjectsOld is a helper method to define mock.On call
+//   - ctx context.Context
+//   - before int64
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) LogObjectsOld(ctx any, before any, after any, limit any) *MockStore_LogObjectsOld_Call {
+	return &MockStore_LogObjectsOld_Call{Call: _e.mock.On("LogObjectsOld", ctx, before, after, limit)}
+}
+
+func (_c *MockStore_LogObjectsOld_Call) Run(run func(ctx context.Context, before int64, after int64, limit int)) *MockStore_LogObjectsOld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectsOld_Call) Return(logObjects []*model.LogObject, err error) *MockStore_LogObjectsOld_Call {
+	_c.Call.Return(logObjects, err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectsOld_Call) RunAndReturn(run func(ctx context.Context, before int64, after int64, limit int) ([]*model.LogObject, error)) *MockStore_LogObjectsOld_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogObjectsPending provides a mock function for the type MockStore
 func (_mock *MockStore) LogObjectsPending(ctx context.Context, before int64, after int64, limit int) ([]*model.LogObject, error) {
 	ret := _mock.Called(ctx, before, after, limit)

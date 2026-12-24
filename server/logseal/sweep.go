@@ -78,9 +78,9 @@ func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
 	}
 }
 
-// Sweep deletes the objects that are dead, and sees to those that are pending for
-// too long. The row of one that may still be being written stays, so that it is
-// deleted again.
+// Sweep sees to the objects that are pending for too long, deletes the logs that
+// were kept for long enough, and the objects that are dead. The row of one that may
+// still be being written stays, so that it is deleted again.
 func (s *Sealer) Sweep(ctx context.Context) error {
 	if s.opts.NoSweep {
 		return nil
@@ -89,7 +89,54 @@ func (s *Sealer) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.sweepPending(ctx, storeID), s.sweepDead(ctx, storeID))
+	return errors.Join(s.sweepPending(ctx, storeID), s.expire(ctx), s.sweepDead(ctx, storeID))
+}
+
+// expire deletes the logs that were sealed longer ago than they are kept. Their
+// objects are dead then, and deleted with the others.
+func (s *Sealer) expire(ctx context.Context) error {
+	if s.opts.Keep <= 0 || s.opts.Delete == nil {
+		return nil
+	}
+	before := s.opts.Now().Add(-s.opts.Keep).Unix()
+	var errs error
+	for after := int64(0); ; {
+		rows, err := s.store.LogObjectsOld(ctx, before, after, sweepBatch)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			after = row.ID
+			if err := s.expireOne(ctx, row); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				errs = errors.Join(errs, fmt.Errorf("delete the log of step %d, attempt %d: %w", row.StepID, row.Attempt, err))
+				continue
+			}
+			s.expired.Inc()
+		}
+		if len(rows) < sweepBatch {
+			return errs
+		}
+	}
+}
+
+func (s *Sealer) expireOne(ctx context.Context, object *model.LogObject) error {
+	step, err := s.store.StepLoad(object.PipelineID, object.StepID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return s.logs.LogDelete(ctx, &model.Step{ID: object.StepID, Attempt: object.Attempt})
+	}
+	if err != nil {
+		return err
+	}
+	last := object.Attempt >= step.Attempt
+	step.Attempt = object.Attempt
+	if !last {
+		// only this one: what is kept of the step is of its last attempt
+		return s.logs.LogDelete(ctx, step)
+	}
+	return s.opts.Delete(ctx, step)
 }
 
 func (s *Sealer) sweepDead(ctx context.Context, storeID string) error {

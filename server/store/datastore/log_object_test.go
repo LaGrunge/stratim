@@ -334,6 +334,14 @@ func TestLogObjectsSwept(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	assert.Equal(t, fresh.ID, pending[0].ID)
+	for before, want := range map[int64]int{1000: 0, 1001: 1, 3000: 1} {
+		old, err := env.LogObjectsOld(t.Context(), before, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, old, want, "only those sealed, before %d", before)
+	}
+	none, err := env.LogObjectsOld(t.Context(), 3000, sealed.ID, 10)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 	require.NoError(t, env.LogObjectDrop(t.Context(), sealed.ID))
 	assert.Equal(t, model.LogObjectSealed, env.logState(sealed), "only one that is pending")
 	require.NoError(t, env.LogObjectDrop(t.Context(), old.ID))

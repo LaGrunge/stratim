@@ -106,6 +106,7 @@ type Store interface {
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	LogObjectDrop(ctx context.Context, id int64) error
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
 	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
@@ -115,6 +116,7 @@ type Store interface {
 type Logs interface {
 	LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error
 	LogLastLine(ctx context.Context, step *model.Step) (int, error)
+	LogDelete(ctx context.Context, step *model.Step) error
 	// What follows is about the store that the logs are erased in.
 	CanErase() bool
 	LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error)
@@ -129,6 +131,10 @@ type Options struct {
 	Enabled bool
 	// NoSweep keeps the objects that are dead, or were given up.
 	NoSweep bool
+	// Keep is how long the logs sealed are kept, for ever if 0.
+	Keep time.Duration
+	// Delete deletes the log of a step, and what is kept of it elsewhere.
+	Delete func(ctx context.Context, step *model.Step) error
 	// Workers is how many logs are sealed at once, half of the processors if 0. It
 	// is at most as many as leave some workers of the runner to other jobs.
 	Workers int
@@ -148,6 +154,7 @@ type Sealer struct {
 	seals   *prometheus.CounterVec
 	bytes   *prometheus.CounterVec
 	deletes prometheus.Counter
+	expired prometheus.Counter
 	unknown prometheus.Gauge
 	queue   jobs.Enqueuer
 
@@ -191,6 +198,10 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 			Namespace: "stratim", Name: "log_objects_deleted_total",
 			Help: "Objects of logs deleted, or replaced by one with later lines.",
 		}),
+		expired: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "stratim", Name: "logs_expired_total",
+			Help: "Logs of steps deleted as they were kept for long enough.",
+		}),
 		unknown: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "stratim", Name: "log_objects_unknown",
 			Help: "Objects that are not used and may have lines that the log lacks. They stay until somebody looks at them.",
@@ -202,7 +213,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 // before Run. The registerer takes the metrics, none if nil.
 func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) error {
 	if registerer != nil {
-		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes, s.unknown} {
+		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes, s.expired, s.unknown} {
 			if err := registerer.Register(c); err != nil {
 				return err
 			}

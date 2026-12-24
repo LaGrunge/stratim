@@ -17,6 +17,7 @@ package logseal
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -621,3 +622,75 @@ func TestScanSeals(t *testing.T) {
 }
 
 func bytesOf(n int) io.Reader { return bytes.NewReader(make([]byte, n)) }
+
+// A log is deleted once it was kept for long enough, its row with its object, and
+// that of another attempt only when its own time is over.
+func TestExpire(t *testing.T) {
+	e := newEnv(t, "file")
+	e.step = &model.Step{UUID: "again", State: model.StatusFailure, Attempt: 2}
+	require.NoError(t, e.db.CreatePipeline(&model.Pipeline{RepoID: 1, Status: model.StatusFailure}, e.step))
+	start := e.now
+	seal := func(attempt int) {
+		t.Helper()
+		e.step.Attempt = attempt
+		e.add(0, 100)
+		require.NoError(t, e.run(0))
+	}
+	seal(1)
+	e.now = start.Add(time.Hour)
+	seal(2)
+	require.Len(t, e.keys(), 2)
+	var deleted []int
+	e.opts.Delete = func(ctx context.Context, step *model.Step) error {
+		deleted = append(deleted, step.Attempt)
+		return errors.Join(e.db.StepLogForget(ctx, step.ID), e.logs.LogDelete(ctx, step))
+	}
+	sweepAt := func(at time.Duration) {
+		t.Helper()
+		e.now = start.Add(at)
+		require.NoError(t, e.Sweep(t.Context()))
+	}
+	const day = 24 * time.Hour
+	sweepAt(1000 * day)
+	assert.Len(t, e.keys(), 2, "they are kept for ever")
+
+	e.opts.Keep = 90 * day
+	sweepAt(90 * day)
+	assert.Len(t, e.keys(), 2)
+	e.opts.NoSweep = true
+	sweepAt(200 * day)
+	assert.Len(t, e.keys(), 2)
+	e.opts.NoSweep = false
+	sweepAt(90*day + time.Minute)
+	assert.Equal(t, []string{e.object().Key}, e.keys(), "the other attempt was sealed later")
+	assert.Empty(t, deleted)
+	assert.Equal(t, text(lines(e.step, 0, 100)), e.text(e.logs))
+	sweepAt(91 * day)
+	assert.Equal(t, []int{2}, deleted)
+	assert.Empty(t, e.keys())
+	assert.Empty(t, e.text(e.logs))
+	assert.InDelta(t, 2, testutil.ToFloat64(e.expired), 0)
+	rows, err := e.db.LogObjectsDead(t.Context(), 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "no row is left")
+	require.NoError(t, e.Sweep(t.Context()))
+
+	step, err := e.db.StepLoad(e.step.PipelineID, e.step.ID)
+	require.NoError(t, err)
+	assert.True(t, step.LogDeleted)
+}
+
+// A log that cannot be deleted stays whole, and is deleted later.
+func TestExpireFailsAndGoesOn(t *testing.T) {
+	e := newEnv(t, "file")
+	e.add(0, 10)
+	require.NoError(t, e.run(0))
+	e.opts.Keep = time.Hour
+	e.opts.Delete = func(context.Context, *model.Step) error { return errors.New("not now") }
+	e.now = e.now.Add(2 * time.Hour)
+	require.ErrorContains(t, e.Sweep(t.Context()), "not now")
+	assert.Equal(t, text(lines(e.step, 0, 10)), e.text(e.logs))
+	e.opts.Delete = e.logs.LogDelete
+	require.NoError(t, e.Sweep(t.Context()))
+	assert.Empty(t, e.keys())
+}
