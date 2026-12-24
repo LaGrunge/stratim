@@ -115,6 +115,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		log.Error().Str("repo", repo.FullName).Err(err).Msg(msg.Error())
 		return nil, msg
 	}
+	defer hold(pipeline.ID)()
 	if options.onStored != nil {
 		options.onStored(pipeline)
 	}

@@ -10813,6 +10813,126 @@ func (_c *MockStore_PipelineConfigCreate_Call) RunAndReturn(run func(pipelineCon
 	return _c
 }
 
+// PipelineEndUnstarted provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineEndUnstarted(pipeline *model.Pipeline) (bool, error) {
+	ret := _mock.Called(pipeline)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineEndUnstarted")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) (bool, error)); ok {
+		return returnFunc(pipeline)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) bool); ok {
+		r0 = returnFunc(pipeline)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(pipeline)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineEndUnstarted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineEndUnstarted'
+type MockStore_PipelineEndUnstarted_Call struct {
+	*mock.Call
+}
+
+// PipelineEndUnstarted is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+func (_e *MockStore_Expecter) PipelineEndUnstarted(pipeline any) *MockStore_PipelineEndUnstarted_Call {
+	return &MockStore_PipelineEndUnstarted_Call{Call: _e.mock.On("PipelineEndUnstarted", pipeline)}
+}
+
+func (_c *MockStore_PipelineEndUnstarted_Call) Run(run func(pipeline *model.Pipeline)) *MockStore_PipelineEndUnstarted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineEndUnstarted_Call) Return(b bool, err error) *MockStore_PipelineEndUnstarted_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineEndUnstarted_Call) RunAndReturn(run func(pipeline *model.Pipeline) (bool, error)) *MockStore_PipelineEndUnstarted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelineErrorsUpdate provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineErrorsUpdate(pipeline *model.Pipeline) (bool, error) {
+	ret := _mock.Called(pipeline)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineErrorsUpdate")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) (bool, error)); ok {
+		return returnFunc(pipeline)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) bool); ok {
+		r0 = returnFunc(pipeline)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(pipeline)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineErrorsUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineErrorsUpdate'
+type MockStore_PipelineErrorsUpdate_Call struct {
+	*mock.Call
+}
+
+// PipelineErrorsUpdate is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+func (_e *MockStore_Expecter) PipelineErrorsUpdate(pipeline any) *MockStore_PipelineErrorsUpdate_Call {
+	return &MockStore_PipelineErrorsUpdate_Call{Call: _e.mock.On("PipelineErrorsUpdate", pipeline)}
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) Run(run func(pipeline *model.Pipeline)) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) Return(b bool, err error) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineErrorsUpdate_Call) RunAndReturn(run func(pipeline *model.Pipeline) (bool, error)) *MockStore_PipelineErrorsUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineFind provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineFind(repoID int64, q *model.PipelineQuery) ([]*model.Pipeline, error) {
 	ret := _mock.Called(repoID, q)
@@ -11383,6 +11503,61 @@ func (_c *MockStore_PipelinesLeftUnended_Call) Return(pipelines []*model.Pipelin
 }
 
 func (_c *MockStore_PipelinesLeftUnended_Call) RunAndReturn(run func(endedBefore int64, limit int) ([]*model.Pipeline, error)) *MockStore_PipelinesLeftUnended_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelinesLeftUnstarted provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesLeftUnstarted() ([]int64, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesLeftUnstarted")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]int64, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []int64); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesLeftUnstarted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesLeftUnstarted'
+type MockStore_PipelinesLeftUnstarted_Call struct {
+	*mock.Call
+}
+
+// PipelinesLeftUnstarted is a helper method to define mock.On call
+func (_e *MockStore_Expecter) PipelinesLeftUnstarted() *MockStore_PipelinesLeftUnstarted_Call {
+	return &MockStore_PipelinesLeftUnstarted_Call{Call: _e.mock.On("PipelinesLeftUnstarted")}
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) Run(run func()) *MockStore_PipelinesLeftUnstarted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) Return(int64s []int64, err error) *MockStore_PipelinesLeftUnstarted_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesLeftUnstarted_Call) RunAndReturn(run func() ([]int64, error)) *MockStore_PipelinesLeftUnstarted_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -19874,6 +20049,66 @@ func (_c *MockStore_WorkflowByStep_Call) Return(workflow *model.Workflow, err er
 }
 
 func (_c *MockStore_WorkflowByStep_Call) RunAndReturn(run func(step *model.Step) (*model.Workflow, error)) *MockStore_WorkflowByStep_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// WorkflowEndUnstarted provides a mock function for the type MockStore
+func (_mock *MockStore) WorkflowEndUnstarted(workflow *model.Workflow) (bool, error) {
+	ret := _mock.Called(workflow)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WorkflowEndUnstarted")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Workflow) (bool, error)); ok {
+		return returnFunc(workflow)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Workflow) bool); ok {
+		r0 = returnFunc(workflow)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Workflow) error); ok {
+		r1 = returnFunc(workflow)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_WorkflowEndUnstarted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WorkflowEndUnstarted'
+type MockStore_WorkflowEndUnstarted_Call struct {
+	*mock.Call
+}
+
+// WorkflowEndUnstarted is a helper method to define mock.On call
+//   - workflow *model.Workflow
+func (_e *MockStore_Expecter) WorkflowEndUnstarted(workflow any) *MockStore_WorkflowEndUnstarted_Call {
+	return &MockStore_WorkflowEndUnstarted_Call{Call: _e.mock.On("WorkflowEndUnstarted", workflow)}
+}
+
+func (_c *MockStore_WorkflowEndUnstarted_Call) Run(run func(workflow *model.Workflow)) *MockStore_WorkflowEndUnstarted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Workflow
+		if args[0] != nil {
+			arg0 = args[0].(*model.Workflow)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_WorkflowEndUnstarted_Call) Return(b bool, err error) *MockStore_WorkflowEndUnstarted_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_WorkflowEndUnstarted_Call) RunAndReturn(run func(workflow *model.Workflow) (bool, error)) *MockStore_WorkflowEndUnstarted_Call {
 	_c.Call.Return(run)
 	return _c
 }

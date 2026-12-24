@@ -231,6 +231,38 @@ func TestWithTaskStoreReadsDependencyAgain(t *testing.T) {
 	}
 }
 
+// Dependencies that cannot be read at all do not keep the others from being.
+func TestWithTaskStoreReadsOtherDependencies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		gate := func(id, dependency string) *model.Task {
+			return &model.Task{ID: id, Dependencies: []string{dependency}, DepStatus: make(map[string]model.StatusValue)}
+		}
+		tasks := []*model.Task{gate("100", "1")}
+		s := store_mocks.NewMockStore(t)
+		s.EXPECT().WorkflowLoad(int64(1)).Return(nil, errors.New("db down")).Once()
+		s.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusSuccess}, nil).Once()
+		const broken = 20 // they are read in any order
+		for i := range broken {
+			id := int64(2 + i)
+			tasks = append(tasks, gate(fmt.Sprint(100+id), fmt.Sprint(id)))
+			s.EXPECT().WorkflowLoad(id).Return(nil, errors.New("broken row"))
+		}
+		s.EXPECT().TaskList().Return(tasks, nil)
+		s.EXPECT().TaskSetQueued(mock.Anything, mock.Anything).Return(nil)
+		s.EXPECT().WorkflowsRunning(mock.Anything, mock.Anything).Return(nil, nil)
+		s.EXPECT().ServerConfigGet(mock.Anything).Return("", types.ErrRecordNotExist)
+		q, ok := WithTaskStore(ctx, NewMemoryQueue(ctx), s).(*persistentQueue)
+		require.True(t, ok)
+		time.Sleep(time.Second)
+		assert.Equal(t, broken+1, q.Info(ctx).Stats.WaitingOnDeps)
+		time.Sleep(orphansCheckInterval)
+		assert.Equal(t, broken, q.Info(ctx).Stats.WaitingOnDeps)
+		cancel(nil)
+		q.WaitBackground()
+	})
+}
+
 // One whose dependency was deleted, or whose dependency runs though no task of it
 // was stored, does not wait for ever.
 func TestWithTaskStoreMissingDependencyEnds(t *testing.T) {

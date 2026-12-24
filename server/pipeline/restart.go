@@ -84,6 +84,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		return nil, errors.New(msg)
 	}
 
+	defer hold(newPipeline.ID)()
 	if failedOnly && restarting.start(newPipeline.ID) {
 		// its workflows are not all written yet: no restart is made out of it
 		defer restarting.done(newPipeline.ID)

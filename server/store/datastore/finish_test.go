@@ -15,12 +15,14 @@
 package datastore
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -408,6 +410,115 @@ func TestPipelinesLeftUnended(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pipelines, 1, "a batch at most")
 	assert.Equal(t, unended.ID, pipelines[0].ID, "by ID")
+}
+
+func TestPipelinesLeftUnstarted(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Task))
+	defer closer()
+	createTestRepo(t, store)
+	const pending, running = model.StatusPending, model.StatusRunning
+	add := func(status model.StatusValue, queued int, states ...model.StatusValue) int64 {
+		t.Helper()
+		p := &model.Pipeline{RepoID: 1, Status: status}
+		require.NoError(t, store.CreatePipeline(p))
+		for i, state := range states {
+			w := &model.Workflow{PipelineID: p.ID, PID: i + 1, Name: "w", State: state}
+			require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+			if i < queued {
+				require.NoError(t, store.TaskInsert(&model.Task{ID: strconv.FormatInt(w.ID, 10), PipelineID: p.ID}))
+			}
+		}
+		return p.ID
+	}
+	ids, err := store.PipelinesLeftUnstarted()
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+
+	left := []int64{
+		add(pending, 1, pending, pending, pending), // told once
+		add(model.StatusCreated, 0),
+		add(pending, 0),
+		add(running, 1, running, pending),
+		add(model.StatusCreated, 0, pending),
+	}
+	add(pending, 2, pending, pending)
+	add(running, 0, running) // its task is another's to see to
+	add(model.StatusBlocked, 0)
+	add(model.StatusBlocked, 0, model.StatusBlocked)
+	add(model.StatusKilled, 0, pending)
+	add(model.StatusSuccess, 0)
+	ids, err = store.PipelinesLeftUnstarted()
+	require.NoError(t, err)
+	assert.Equal(t, left, ids)
+}
+
+func TestPipelineErrorsUpdate(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+	createTestRepo(t, store)
+	for status, writes := range map[model.StatusValue]bool{model.StatusRunning: true, model.StatusPending: true, model.StatusKilled: false} {
+		p := &model.Pipeline{RepoID: 1, Status: status, Message: "is"}
+		require.NoError(t, store.CreatePipeline(p))
+		won, err := store.PipelineErrorsUpdate(&model.Pipeline{ID: p.ID, Message: "was", Errors: []*pipeline_errors.PipelineError{{Message: "broken"}}})
+		require.NoError(t, err)
+		assert.Equal(t, writes, won, status)
+		now, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, writes, len(now.Errors) == 1, status)
+		assert.Equal(t, status, now.Status)
+		assert.Equal(t, "is", now.Message)
+	}
+}
+
+// The end of what never ran is written alone, and only while it did not start or end.
+func TestEndUnstarted(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	for status, writes := range map[model.StatusValue]bool{
+		model.StatusCreated: true, model.StatusPending: true,
+		model.StatusRunning: false, model.StatusBlocked: false, model.StatusKilled: false,
+	} {
+		p := &model.Pipeline{RepoID: 1, Status: status, Message: "is", CancelInfo: &model.CancelInfo{CanceledByUser: "octocat"}}
+		require.NoError(t, store.CreatePipeline(p))
+		won, err := store.PipelineEndUnstarted(&model.Pipeline{
+			ID: p.ID, Status: model.StatusError, Started: 5, Finished: 6,
+			Message: "was", Errors: []*pipeline_errors.PipelineError{{Message: "broken"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, writes, won, status)
+		now, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "is", now.Message)
+		assert.Equal(t, p.CancelInfo, now.CancelInfo)
+		if writes {
+			assert.Equal(t, model.StatusError, now.Status)
+			assert.Equal(t, []int64{5, 6}, []int64{now.Started, now.Finished})
+			assert.Len(t, now.Errors, 1)
+		} else {
+			assert.Equal(t, status, now.Status)
+			assert.Empty(t, now.Errors)
+		}
+
+		w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "is", State: status}
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+		end := *w
+		end.Name, end.State, end.Error, end.Finished = "was", model.StatusError, "broken", 6
+		won, err = store.WorkflowEndUnstarted(&end)
+		require.NoError(t, err)
+		assert.Equal(t, status == model.StatusPending, won, status)
+		got, err := store.WorkflowLoad(w.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "is", got.Name)
+		if won {
+			assert.Equal(t, model.StatusError, got.State)
+			assert.Equal(t, "broken", got.Error)
+			assert.Equal(t, int64(6), got.Finished)
+		} else {
+			assert.Equal(t, status, got.State)
+			assert.Empty(t, got.Error)
+		}
+	}
 }
 
 // What a pipeline took over is written with its end, or before it while it
