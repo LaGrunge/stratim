@@ -41,15 +41,21 @@ type Data = InfiniteData<PipelinePage, string>;
 function setup(server: Map<number, Pipeline>) {
   const qc = new QueryClient();
   const timers: (() => void)[] = [];
+  const waits: number[] = [];
   let clock = 0;
   const asked: number[] = [];
+  const down = { on: false };
   const lists = createListLive({
     qc,
     fetchOne: async (_repo, number) => {
       asked.push(number);
+      if (down.on) throw new TypeError('Failed to fetch');
       return [...server.values()].find((x) => x.number === number);
     },
-    setTimer: (fn) => timers.push(fn),
+    setTimer: (fn, ms) => {
+      waits.push(ms);
+      return timers.push(fn);
+    },
     now: () => clock,
   });
   const run = async () => {
@@ -60,7 +66,7 @@ function setup(server: Map<number, Pipeline>) {
     qc.setQueryData<Data>(keys.pipelines(q), { pages: [{ items, event_id: 1 }], pageParams: [''] });
   const items = (q: Omit<PipelinesQuery, 'cursor'>) =>
     qc.getQueryData<Data>(keys.pipelines(q))!.pages.flatMap((pg) => pg.items.map((x) => x.id));
-  return { qc, lists, run, put, items, asked, tick: (ms: number) => (clock += ms), timers };
+  return { qc, lists, run, put, items, asked, down, waits, tick: (ms: number) => (clock += ms), timers };
 }
 
 const ALL = { repo: ['o/r'] };
@@ -169,6 +175,158 @@ describe('createListLive', () => {
     await t.run();
     expect(answers).toHaveLength(2); // nothing came since
     stop();
+  });
+
+  describe('an event that comes while a list is being read', () => {
+    /** A list whose reads are answered by hand, and the events of pipelines. */
+    function watched(q: Omit<PipelinesQuery, 'cursor'>, server: Map<number, Pipeline>) {
+      const t = setup(server);
+      let answer = (_: PipelinePage) => {};
+      const list = new InfiniteQueryObserver(t.qc, {
+        queryKey: keys.pipelines(q),
+        initialPageParam: '',
+        staleTime: Infinity,
+        queryFn: () => new Promise<PipelinePage>((r) => (answer = r)),
+        getNextPageParam: (last: PipelinePage) => last.next_cursor,
+      });
+      const stop = list.subscribe(() => {});
+      const comes = async (page: PipelinePage) => {
+        answer(page);
+        await expect.poll(() => list.getCurrentResult().isFetching).toBe(false);
+      };
+      const tell = (id: number, pipeline: number, type: 'pipeline.created' | 'pipeline.canceled', repo = 'o/r') =>
+        t.lists.apply([
+          event(id, type, {
+            pipeline_id: pipeline,
+            pipeline_number: pipeline + 100,
+            repo,
+            severity: 'notice',
+            status: type === 'pipeline.canceled' ? 'killed' : 'pending',
+          }),
+        ]);
+      return { ...t, list, stop, comes, tell };
+    }
+
+    it('is not lost for the first answer of the list', async () => {
+      const t = watched(RUNNING, new Map([3, 4, 5].map((id) => [id, p(id, id === 3 ? { status: 'killed' } : {})])));
+      t.tell(10, 3, 'pipeline.canceled');
+      t.tell(11, 5, 'pipeline.created');
+      t.tell(12, 6, 'pipeline.created', 'o/other');
+      await t.comes({ items: [p(4), p(3)], event_id: 9 });
+      await t.run();
+      expect(t.asked).toEqual([103, 105]);
+      expect(t.items(RUNNING)).toEqual([5, 4]);
+      t.stop();
+    });
+
+    it('is not lost for a later one, and an answer that knows it asks for nothing', async () => {
+      const server = new Map([[3, p(3)]]);
+      const t = watched(RUNNING, server);
+      await t.comes({ items: [p(3)], event_id: 9 });
+      void t.list.refetch();
+      server.set(3, p(3, { status: 'killed' }));
+      t.tell(10, 3, 'pipeline.canceled');
+      await t.run(); // read alone while the list is still being read
+      await t.comes({ items: [p(3)], event_id: 9 });
+      t.tick(2000);
+      await t.run();
+      expect(t.items(RUNNING)).toEqual([]);
+
+      void t.list.refetch();
+      await t.comes({ items: [], event_id: 10 });
+      expect(t.timers).toHaveLength(0);
+      t.stop();
+    });
+
+    it('is not lost for the pages before a further one, nor for that one', async () => {
+      const server = new Map([1, 2, 4, 5].map((id) => [id, p(id, id < 4 ? { status: 'killed' } : {})]));
+      const t = watched(ALL, server);
+      await t.comes({ items: [p(4), p(2)], event_id: 9, next_cursor: 'x' });
+      t.tell(10, 5, 'pipeline.created');
+      void t.list.fetchNextPage();
+      await t.run(); // 5 is put in while the page is being read
+      expect(t.items(ALL)).toEqual([5, 4, 2]);
+      t.tell(11, 2, 'pipeline.canceled');
+      t.tell(12, 1, 'pipeline.canceled');
+      await t.comes({ items: [p(1)], event_id: 9 });
+      t.tick(2000);
+      await t.run();
+      await t.run();
+      const now = t.qc.getQueryData<Data>(keys.pipelines(ALL))!.pages.map((pg) => pg.items.map((x) => x.id + x.status));
+      expect(now).toEqual([['5running', '4running', '2killed'], ['1killed']]);
+
+      const asked = t.asked.length;
+      void t.list.refetch(); // nothing is asked for what a further page alone would lack
+      await t.comes({ items: [p(5), p(4)], event_id: 12 });
+      expect(t.timers).toHaveLength(0);
+      expect(t.asked).toHaveLength(asked);
+      t.stop();
+    });
+  });
+
+  it('waits longer for each reading of the lists that brings them no further', async () => {
+    const t = setup(new Map());
+    let as = 5;
+    const list = new InfiniteQueryObserver(t.qc, {
+      queryKey: keys.pipelines(ALL),
+      initialPageParam: '',
+      staleTime: Infinity,
+      queryFn: async () => ({ items: [], event_id: as }) as PipelinePage,
+      getNextPageParam: () => undefined,
+    });
+    const stop = list.subscribe(() => {});
+    await expect.poll(() => list.getCurrentResult().isSuccess).toBe(true);
+    t.lists.apply(
+      Array.from({ length: 60 }, (_, i) =>
+        event(10 + i, 'pipeline.created', {
+          pipeline_id: i + 1,
+          pipeline_number: i + 1,
+          repo: 'o/r',
+          severity: 'notice',
+        }),
+      ),
+    );
+    const settles = async () => {
+      for (let n = 0; n < 12; n++) {
+        t.tick(20_000);
+        await t.run();
+      }
+    };
+    await settles();
+    const waits = t.waits.filter((ms) => ms !== 250);
+    expect(waits.slice(0, 5)).toEqual([1000, 2000, 4000, 8000, 10_000]);
+    as = 100; // the answers have caught up
+    await settles();
+    expect(t.timers).toHaveLength(0);
+    expect(t.waits.at(-1)).toBe(1000);
+    stop();
+  });
+
+  it('a pipeline that could not be read is read once more, without an event', async () => {
+    const server = new Map([[3, p(3, { status: 'killed' })]]);
+    const t = setup(server);
+    t.put(RUNNING, [p(3)]);
+    t.down.on = true;
+    const ev = event(10, 'pipeline.canceled', {
+      pipeline_id: 3,
+      pipeline_number: 103,
+      repo: 'o/r',
+      severity: 'notice',
+      status: 'killed',
+    });
+    t.lists.apply([ev]);
+    await t.run();
+    t.tick(1000);
+    await t.run();
+    expect(t.asked).toEqual([103, 103]);
+    expect(t.timers).toHaveLength(0); // not for ever
+    t.lists.apply([{ ...ev, id: 11 }]);
+    t.tick(1000);
+    await t.run();
+    t.down.on = false;
+    t.tick(1000);
+    await t.run();
+    expect(t.items(RUNNING)).toEqual([]);
   });
 
   it('gathers events, reads each pipeline once per batch and at most once a second', async () => {

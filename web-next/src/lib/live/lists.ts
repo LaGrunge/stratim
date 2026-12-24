@@ -17,8 +17,9 @@
 // cached list at once; the pipeline is then read alone (repo + number: one
 // small request, batched and spaced out) for its counts and causes, and put
 // in, moved within or taken out of each list by the list's own query. A new
-// pipeline appears that way too.
-import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
+// pipeline appears that way too. An answer may be of before an event that came
+// while a list was being read: what it lacks is read the same way.
+import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { Pipeline, PipelineEvent, PipelinePage, PipelinesQuery } from '../api/types';
 import { matchesQuery } from '../model/pipelines';
@@ -28,6 +29,10 @@ type ListQuery = Omit<PipelinesQuery, 'cursor'>;
 
 /** More pipelines than this at once, as after a long absence: the lists are read again instead. */
 const MANY = 50;
+/** The latest events of so many pipelines are remembered: of more an answer that lacks them is read again whole. */
+const REMEMBERED = 1000;
+/** Each reading of the lists that brings them no further doubles the wait for the next one, up to this. */
+const MAX_WAIT_MS = 10_000;
 
 export interface ListLiveDeps {
   qc: QueryClient;
@@ -39,6 +44,12 @@ export interface ListLiveDeps {
   batchMs?: number;
   /** A pipeline is read again at most once in this long. */
   spacingMs?: number;
+}
+
+interface Due {
+  repo: string;
+  number: number;
+  again?: boolean;
 }
 
 export interface ListLive {
@@ -97,20 +108,31 @@ function patchStatus(p: Pipeline, ev: PipelineEvent): Pipeline {
   return out;
 }
 
+/** The lists move at notice; the debug events of a focused pipeline are its page's. */
+const moves = (ev: PipelineEvent) => ev.severity !== 'debug' && ev.severity !== 'info' && !!ev.pipeline_id;
+
 export function createListLive(deps: ListLiveDeps): ListLive {
   const { qc, fetchOne } = deps;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const now = deps.now ?? Date.now;
   const batchMs = deps.batchMs ?? 250;
   const spacingMs = deps.spacingMs ?? 1000;
-  /** Pipelines to read: id → repo and number. */
-  const due = new Map<number, { repo: string; number: number }>();
+  /** Pipelines to read: id → repo and number; again: a read of it failed. */
+  const due = new Map<number, Due>();
   /** When pipelines were last read: only those within spacingMs, which may not be read yet again. */
   const lastRead = new Map<number, number>();
+  /** The newest event of each pipeline, those told last at the end, and the count when it last changed the lists. */
+  const latest = new Map<number, { ev: PipelineEvent; at: number }>();
+  /** Counts the changes made to the lists here; and what it was when a list began to be read. */
+  let count = 0;
+  const readFrom = new WeakMap<Query, number>();
   let timer = false;
   /** The lists are being read again, or were less than spacingMs ago; and whether they have to be once more. */
   let rereading = false;
   let again = false;
+  /** So many readings in a row brought no answer newer than those before. */
+  let behind = 0;
+  const newest = () => Math.max(0, ...lists(qc).flatMap(([, data]) => data.pages.map((page) => page.event_id)));
 
   function schedule(ms: number) {
     if (timer) return;
@@ -126,18 +148,23 @@ export function createListLive(deps: ListLiveDeps): ListLive {
     again = rereading;
     if (rereading) return;
     rereading = true;
+    const was = newest();
     await qc.invalidateQueries({ queryKey: keys.allLists });
-    setTimer(() => {
-      rereading = false;
-      if (again) void rereadLists();
-    }, spacingMs);
+    behind = newest() > was ? 0 : behind + 1;
+    setTimer(
+      () => {
+        rereading = false;
+        if (again) void rereadLists();
+      },
+      Math.min(spacingMs * 2 ** Math.max(0, behind - 1), MAX_WAIT_MS),
+    );
   }
 
   async function run() {
     const t = now();
     // a read older than the spacing no longer holds a pipeline back
     for (const [id, at] of lastRead) if (at + spacingMs <= t) lastRead.delete(id);
-    const batch: [number, { repo: string; number: number }][] = [];
+    const batch: [number, Due][] = [];
     let wait = Infinity;
     for (const [id, ref] of due) {
       const next = (lastRead.get(id) ?? -Infinity) + spacingMs;
@@ -156,8 +183,15 @@ export function createListLive(deps: ListLiveDeps): ListLive {
         try {
           p = await fetchOne(ref.repo, ref.number);
         } catch {
-          return; // the next event of the pipeline tries again
+          // once more: one that ended has no further event
+          if (!ref.again && !due.has(id)) {
+            due.set(id, { ...ref, again: true });
+            schedule(spacingMs);
+          }
+          return;
         }
+        const last = latest.get(id);
+        if (last) last.at = ++count;
         for (const [key, data] of lists(qc)) {
           const belongs = p !== undefined && p.id === id && matchesQuery(p, queryOf(key));
           const next = p ? placeIn(data, p, belongs) : data;
@@ -167,14 +201,43 @@ export function createListLive(deps: ListLiveDeps): ListLive {
     );
   }
 
+  const wants = (key: QueryKey, ev: PipelineEvent) => queryOf(key).repo.includes(ev.repo);
+  const read = (ev: PipelineEvent) => due.set(ev.pipeline_id, { repo: ev.repo, number: ev.pipeline_number });
+
+  /** What the answer of a list is too old for. */
+  function lateFor(query: Query) {
+    const { pages } = query.state.data as ListData;
+    // a further page comes with those before it as they were when it was asked for
+    const more = !!(query.state.fetchMeta as { fetchMore?: unknown } | null)?.fetchMore;
+    const from = readFrom.get(query) ?? 0;
+    const asOf = Math.min(...(more ? pages.slice(-1) : pages).map((page) => page.event_id));
+    const has = new Set(pages.flatMap((page) => page.items.map((p) => p.id)));
+    const its = new Set(pages.at(-1)?.items.map((p) => p.id));
+    for (const { ev, at } of latest.values()) {
+      const late = more ? at > from || (ev.id > asOf && its.has(ev.pipeline_id)) : ev.id > asOf;
+      if (late && (has.has(ev.pipeline_id) || wants(query.queryKey, ev))) read(ev);
+    }
+    if (due.size) schedule(batchMs);
+  }
+  qc.getQueryCache().subscribe((e) => {
+    if (e.query.queryKey[0] !== keys.allLists[0] || e.type !== 'updated') return;
+    if (e.action.type === 'fetch') readFrom.set(e.query, count);
+    else if (e.action.type === 'success' && !e.action.manual) lateFor(e.query);
+  });
+
   return {
     remembered: () => lastRead.size,
     apply(evs) {
+      for (const ev of evs) {
+        if (!moves(ev) || ev.id < (latest.get(ev.pipeline_id)?.ev.id ?? 0)) continue;
+        latest.delete(ev.pipeline_id);
+        latest.set(ev.pipeline_id, { ev, at: ++count });
+        if (latest.size > REMEMBERED) latest.delete(latest.keys().next().value!);
+      }
       const cached = lists(qc);
       if (!cached.length) return;
       for (const ev of evs) {
-        // the lists move at notice; the debug events of a focused pipeline are its page's
-        if (ev.severity === 'debug' || ev.severity === 'info' || !ev.pipeline_id) continue;
+        if (!moves(ev)) continue;
         let known = false;
         if (ev.type.startsWith('pipeline.')) {
           for (const [key, data] of cached) {
@@ -192,8 +255,7 @@ export function createListLive(deps: ListLiveDeps): ListLive {
           known = cached.some(([, d]) => d.pages.some((pg) => pg.items.some((x) => x.id === ev.pipeline_id)));
         }
         // a pipeline of a list, or a new one of a repository a list shows
-        const wanted = known || cached.some(([key]) => queryOf(key).repo.includes(ev.repo));
-        if (wanted) due.set(ev.pipeline_id, { repo: ev.repo, number: ev.pipeline_number });
+        if (known || cached.some(([key]) => wants(key, ev))) read(ev);
       }
       if (due.size) schedule(batchMs);
     },
