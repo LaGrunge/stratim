@@ -130,6 +130,10 @@ func (d *stepDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, "/archive") && r.Method == http.MethodHead:
 		d.stat(w, r)
 	case strings.HasSuffix(path, "/archive") && r.Method == http.MethodGet:
+		if strings.HasSuffix(r.URL.Query().Get("path"), "/.") {
+			d.giveAll(w, r)
+			return
+		}
 		d.give(w, r)
 	case strings.HasSuffix(path, "/archive"):
 		d.unpack(w, r)

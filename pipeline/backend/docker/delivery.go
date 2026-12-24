@@ -19,12 +19,12 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,16 +154,6 @@ func (e *docker) place(ctx context.Context, step *backend_types.Step, files []de
 		return errors.New("the step has no volume for its workspace")
 	}
 	p := placer{docker: e, step: step, with: helperName(step), base: strings.ReplaceAll(step.WorkspaceBase, `\`, "/")}
-	// this is there only once the step runs
-	for _, memory := range step.Tmpfs {
-		memory, _, _ = strings.Cut(memory, ":")
-		for _, f := range files {
-			if within(path.Join(p.base, f.Path), memory) {
-				return f.Refused("it would not be there for the step, which has a tmpfs at "+memory, delivery.OtherPath)
-			}
-		}
-	}
-
 	p.workspace = e.workspaces.of(strings.TrimSuffix(volume, ":"+step.WorkspaceBase))
 	select {
 	case p.turn <- struct{}{}:
@@ -172,24 +162,7 @@ func (e *docker) place(ctx context.Context, step *backend_types.Step, files []de
 		return ctx.Err()
 	}
 
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeEnd)
-		defer cancel()
-		if err := e.removeHelper(ctx, step); err != nil {
-			log.Error().Err(err).Msg("files of inputs")
-		}
-	}()
-	if err := e.createContainer(ctx, client.ContainerCreateOptions{
-		Name: p.with,
-		Config: &container.Config{
-			// the image is there already
-			Image: step.Image, Entrypoint: []string{"true"}, Labels: map[string]string{"wp_uuid": step.UUID, "wp_step": step.Name},
-		},
-		HostConfig: &container.HostConfig{Binds: []string{volume}, NetworkMode: network.NetworkNone},
-	}); err != nil {
-		return fmt.Errorf("the Docker daemon could not make the container to put them there with: %w", err)
-	}
-	return p.put(ctx, files)
+	return p.put(ctx, volume, files)
 }
 
 // createContainer creates a container. Canceled meanwhile it waits for the daemon, which
@@ -215,7 +188,68 @@ func within(name, dir string) bool {
 	return strings.HasPrefix(name, strings.TrimSuffix(path.Clean(strings.ReplaceAll(dir, `\`, "/")), "/")+"/")
 }
 
-func (p *placer) put(ctx context.Context, files []delivery.File) error {
+// hidden tells of a file that a tmpfs of the step in the workspace would hide. It is
+// there only once the step runs, so neither the daemon nor the look at the files knows of
+// it.
+func (p *placer) hidden(ctx context.Context, files []delivery.File) error {
+	real := make(map[string]string)
+	for _, memory := range p.step.Tmpfs {
+		at, _, _ := strings.Cut(memory, ":")
+		at = path.Clean(strings.ReplaceAll(at, `\`, "/"))
+		in := at
+		if !within(p.base+"/", at) {
+			if !within(at, p.base) {
+				continue // a link that leads there leads out of the workspace
+			}
+			var err error
+			if in, err = p.follow(ctx, at, real); err != nil {
+				return err
+			}
+		}
+		for _, f := range files {
+			dir, err := p.follow(ctx, path.Join(p.base, path.Dir(f.Path)), real)
+			if err != nil {
+				return err
+			}
+			if name := path.Join(dir, path.Base(f.Path)); name == in || within(name, in) {
+				return f.Refused("it would not be there for the step, which has a tmpfs at "+at, delivery.OtherPath)
+			}
+		}
+	}
+	return nil
+}
+
+// follow gives a path of the container of the step without the links on the way, and
+// keeps those it found.
+func (p *placer) follow(ctx context.Context, name string, real map[string]string) (string, error) {
+	if at, known := real[name]; known {
+		return at, nil
+	}
+	parent := path.Dir(name)
+	if parent == name || parent == "." {
+		return name, nil
+	}
+	at, err := p.follow(ctx, parent, real)
+	if err != nil {
+		return "", err
+	}
+	at = path.Join(at, path.Base(name))
+	stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: at})
+	switch {
+	case errdefs.IsNotFound(err): // nor is what is in it
+	case err != nil:
+		return "", fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(at), err)
+	case stat.Stat.LinkTarget != "":
+		at = path.Clean(strings.ReplaceAll(stat.Stat.LinkTarget, `\`, "/")) // where it leads in the end
+	}
+	real[name] = at
+	return at, nil
+}
+
+func (p *placer) put(ctx context.Context, volume string, files []delivery.File) error {
+	if err := p.hidden(ctx, files); err != nil {
+		return err
+	}
 	uid, known, err := p.user(ctx)
 	if err != nil {
 		return fmt.Errorf("the Docker daemon does not tell of the user of the step: %w", err)
@@ -235,10 +269,27 @@ func (p *placer) put(ctx context.Context, files []delivery.File) error {
 	if len(missing) == 0 {
 		return nil
 	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeEnd)
+		defer cancel()
+		if err := p.removeHelper(ctx, p.step); err != nil {
+			log.Error().Err(err).Msg("files of inputs")
+		}
+	}()
+	if err := p.createContainer(ctx, client.ContainerCreateOptions{
+		Name: p.with,
+		Config: &container.Config{
+			// the image is there already
+			Image: p.step.Image, Entrypoint: []string{"true"}, Labels: map[string]string{"wp_uuid": p.step.UUID, "wp_step": p.step.Name},
+		},
+		HostConfig: &container.HostConfig{Binds: []string{volume}, NetworkMode: network.NetworkNone},
+	}); err != nil {
+		return fmt.Errorf("the Docker daemon could not make the container to put them there with: %w", err)
+	}
 	if err := p.unpack(ctx, missing, uid); err != nil {
 		return p.explain(ctx, missing, err)
 	}
-	if err := p.sees(ctx, missing, sample); err != nil {
+	if err := p.sees(ctx, missing); err != nil {
 		return err
 	}
 	for _, f := range missing {
@@ -251,16 +302,19 @@ func (p *placer) put(ctx context.Context, files []delivery.File) error {
 // explain gives why the daemon could not unpack the files, with the one it is about if
 // that is known, and what to do.
 func (p *placer) explain(ctx context.Context, files []placement, err error) error {
-	text := err.Error()
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	text := err.Error()
+	of := files
+	if i := p.told(files, text); i >= 0 {
+		of = files[i : i+1]
+	}
+	switch {
 	case strings.Contains(text, crossDevice):
-		// not all versions of the daemon tell of which one
-		if lost := p.sees(ctx, files, len(files)); lost != nil {
-			return lost
-		}
-		return files[0].Refused(lostWhy, delivery.OtherPath)
+		return of[0].Refused(lostWhy, delivery.OtherPath)
+	case strings.Contains(text, readOnly), strings.Contains(text, busy):
+		return of[0].Refused("the Docker daemon could not put it there: "+text, delivery.OtherPath)
 	case strings.Contains(text, overDirectory):
 		for _, f := range files {
 			if strings.Contains(text, p.inRoot(f.Path)+`" with`) {
@@ -268,7 +322,7 @@ func (p *placer) explain(ctx context.Context, files []placement, err error) erro
 			}
 		}
 	}
-	for _, f := range files {
+	for _, f := range of {
 		for dir := path.Dir(f.Path); dir != "."; dir = path.Dir(dir) {
 			at := path.Join(p.base, dir)
 			stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: at})
@@ -283,15 +337,34 @@ func (p *placer) explain(ctx context.Context, files []placement, err error) erro
 			}
 		}
 	}
-	return files[0].Refused("the Docker daemon could not put it there: "+text, "look at the disk and the daemon of the agent")
+	return of[0].Refused("the Docker daemon could not put it there: "+text, "look at the disk and the daemon of the agent")
+}
+
+// told is the file the daemon tells of, by where it was staged, its place, or a directory
+// on the way; -1 if it tells of none.
+func (p *placer) told(files []placement, text string) int {
+	if at := stagedFile.FindStringSubmatch(text); at != nil {
+		if i, err := strconv.Atoi(at[1]); err == nil && i < len(files) {
+			return i
+		}
+	}
+	at, longest := -1, 0
+	for i, f := range files {
+		for name := f.Path; name != "." && len(name) > longest; name = path.Dir(name) {
+			_, after, tells := strings.Cut(text, p.inRoot(name))
+			if tells && (after == "" || strings.ContainsAny(after[:1], `: "`)) {
+				at, longest = i, len(name)
+			}
+		}
+	}
+	return at
 }
 
 // placements are the files as they are to be, those with a time that are there, as
 // put there before.
 func (p *placer) placements(ctx context.Context, files []delivery.File, uid int, known bool) ([]placement, error) {
 	all := make([]placement, len(files))
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(seesAtOnce)
+	var were []placement // they may be there still
 	for i, f := range files {
 		before, again := p.placed[f.Path]
 		if again = again && before.Sum == f.Sum && f.Sum != ""; again {
@@ -306,16 +379,20 @@ func (p *placer) placements(ctx context.Context, files []delivery.File, uid int,
 			all[i].Mode |= f.Mode>>3&0o050 | f.Mode>>6&0o005 //nolint:mnd // what the owner may
 		}
 		if again && before.Mode == all[i].Mode && (before.uid == all[i].uid || forAll(before.Mode)) {
-			group.Go(func() error {
-				there, err := p.holds(ctx, before)
-				if there {
-					all[i].uid, all[i].made = before.uid, before.made
-				}
-				return err
-			})
+			were = append(were, before)
 		}
 	}
-	return all, group.Wait()
+	there, err := p.kept(ctx, were)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range all {
+		if there[f.Path] {
+			before := p.placed[f.Path]
+			all[i].uid, all[i].made = before.uid, before.made
+		}
+	}
+	return all, nil
 }
 
 // forAll tells that all users may do with a file what its owner may, but write.
@@ -358,34 +435,8 @@ func (p *placer) user(ctx context.Context) (uid int, known bool, err error) {
 	return 0, false, nil
 }
 
-// holds tells that the step finds the file with the content, the mode and the owner it
-// was put there with. The content is read: a step may change it and leave its time.
-func (p *placer) holds(ctx context.Context, f placement) (bool, error) {
-	res, err := p.client.CopyFromContainer(ctx, toContainerName(p.step), client.CopyFromContainerOptions{SourcePath: path.Join(p.base, f.Path)})
-	if errdefs.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("the Docker daemon does not give %s: %w", snapshot.Text(f.Path), err)
-	}
-	defer res.Content.Close()
-	archive := tar.NewReader(res.Content)
-	h, err := archive.Next()
-	if err != nil {
-		return false, fmt.Errorf("the Docker daemon does not give %s: %w", snapshot.Text(f.Path), err)
-	}
-	if h.Typeflag != tar.TypeReg || h.Size != f.Size || h.FileInfo().Mode() != f.Mode.Perm() || h.Uid != f.uid {
-		return false, nil
-	}
-	sum := sha256.New()
-	if _, err := io.Copy(sum, archive); err != nil {
-		return false, fmt.Errorf("the Docker daemon does not give %s: %w", snapshot.Text(f.Path), err)
-	}
-	return string(sum.Sum(nil)) == f.Sum, nil
-}
-
-// is tells that the step finds the file at its place, as it was put there.
-func (p *placer) is(ctx context.Context, f placement) (bool, error) {
+// found tells that the step finds the file at its place, as it was put there.
+func (p *placer) found(ctx context.Context, f placement) (bool, error) {
 	stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: path.Join(p.base, f.Path)})
 	if errdefs.IsNotFound(err) {
 		return false, nil
@@ -404,19 +455,19 @@ const lostWhy = "it is not there for the step, as a directory on the way is a li
 const sample = 8
 
 // sees checks that the step finds the files, one of each of so many directories.
-func (p *placer) sees(ctx context.Context, files []placement, most int) error {
+func (p *placer) sees(ctx context.Context, files []placement) error {
 	seen := make(map[string]bool)
 	lost := make([]error, len(files))
 	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(seesAtOnce)
 	for i, f := range files {
 		dir := path.Dir(f.Path)
-		if seen[dir] || len(seen) == most {
+		if seen[dir] || len(seen) == sample {
 			continue
 		}
 		seen[dir] = true
 		group.Go(func() error {
-			there, err := p.is(ctx, f)
+			there, err := p.found(ctx, f)
 			if err == nil && !there {
 				lost[i] = f.Refused(lostWhy, delivery.OtherPath)
 			}
@@ -435,6 +486,16 @@ func (p *placer) unpack(ctx context.Context, files []placement, uid int) error {
 	if err != nil {
 		return err
 	}
+	// whatever comes, so that a disk that is full does not stay so
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeEnd)
+		defer cancel()
+		if err := p.copy(ctx, p.with, true, func(w *tar.Writer) error {
+			return w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: p.inRoot(stagedAt), Mode: 0o600})
+		}); err != nil {
+			log.Warn().Err(err).Str("step", p.step.Name).Msgf("files of inputs are left in %s too", path.Join(p.base, stagedAt))
+		}
+	}()
 	staged := func(i int) string { return path.Join(p.inRoot(stagedAt), strconv.Itoa(i)) }
 	if err := p.copy(ctx, p.with, true, func(w *tar.Writer) error {
 		if err := w.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: p.inRoot(stagedAt), Mode: 0o700}); err != nil {
@@ -454,7 +515,7 @@ func (p *placer) unpack(ctx context.Context, files []placement, uid int) error {
 	}); err != nil {
 		return err
 	}
-	err = p.copy(ctx, toContainerName(p.step), false, func(w *tar.Writer) error {
+	return p.copy(ctx, toContainerName(p.step), false, func(w *tar.Writer) error {
 		for _, dir := range dirs {
 			if err := w.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: p.inRoot(dir), Mode: 0o755, ModTime: files[0].made, Uid: uid}); err != nil {
 				return err
@@ -469,12 +530,6 @@ func (p *placer) unpack(ctx context.Context, files []placement, uid int) error {
 		}
 		return nil
 	})
-	if emptyErr := p.copy(ctx, p.with, true, func(w *tar.Writer) error {
-		return w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: p.inRoot(stagedAt), Mode: 0o600})
-	}); emptyErr != nil {
-		log.Warn().Err(emptyErr).Str("step", p.step.Name).Msgf("files of inputs are left in %s too", path.Join(p.base, stagedAt))
-	}
-	return err
 }
 
 // newDirectories are those of the files that are not there, for a step that is not
@@ -532,7 +587,13 @@ func (p *placer) inRoot(name string) string {
 const (
 	crossDevice   = "invalid cross-device link"
 	overDirectory = "cannot overwrite directory"
+	readOnly      = "read-only file system"
+	busy          = "device or resource busy"
 )
+
+// stagedFile is how the daemon tells of a file that it could not put in its place, or
+// not unpack.
+var stagedFile = regexp.MustCompile(regexp.QuoteMeta(stagedAt) + `/(\d+)\b`)
 
 // copy has the daemon unpack an archive in a container. Each try writes it anew.
 func (p *placer) copy(ctx context.Context, with string, overDirectories bool, write func(*tar.Writer) error) error {

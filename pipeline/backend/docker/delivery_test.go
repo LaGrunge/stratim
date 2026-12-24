@@ -25,10 +25,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,7 +61,13 @@ type placing struct {
 	dirs    []string          // made, with their owners
 	got     map[string]string // the files in their places, with their owners and modes
 	stats   map[string]container.PathStat
-	asked   []string // what the containers were asked for
+	asked   []string          // what the containers were asked for
+	given   []string          // the files and directories asked for whole
+	links   map[string]string // directories that are links, and where to
+	beside  map[string]int64  // other files there, and their sizes
+	hard    string            // a file that an archive has as a link to another name
+	cut     bool              // archives of directories end in the middle
+	full    bool              // there is no room for contents
 }
 
 func (d *stepDaemon) create(r *http.Request) {
@@ -106,15 +114,16 @@ func (d *stepDaemon) unpack(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		if h.Typeflag != tar.TypeLink && d.full && len(content) > 0 {
+			d.refuse(w, "write /"+h.Name+": no space left on device")
+			return
+		}
 		if h.Typeflag != tar.TypeLink {
 			d.staged[h.Name] = fmt.Sprintf("%d %s %s", h.Uid, h.FileInfo().Mode(), content)
 			continue
 		}
 		if d.refuses != "" {
-			text, _ := json.Marshal(map[string]string{"message": d.refuses}) //nolint:errchkjson
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write(text)
+			d.refuse(w, d.refuses)
 			return
 		}
 		name := strings.TrimPrefix(h.Name, base)
@@ -125,35 +134,102 @@ func (d *stepDaemon) unpack(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (d *stepDaemon) refuse(w http.ResponseWriter, why string) {
+	text, _ := json.Marshal(map[string]string{"message": why}) //nolint:errchkjson
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = w.Write(text)
+}
+
 // tell tells of the container of the step.
 func (d *stepDaemon) tell(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = fmt.Fprintf(w, `{"Config": {"User": %q}}`, d.user)
 }
 
+// giveAll gives a directory of the workspace, in the order of the names.
+func (d *stepDaemon) giveAll(w http.ResponseWriter, r *http.Request) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	dir := strings.TrimSuffix(strings.TrimPrefix(r.URL.Query().Get("path"), "/woodpecker/"), ".")
+	d.given = append(d.given, dir)
+	if len(d.got) == 0 {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	headers := make(map[string]*tar.Header)
+	contents := make(map[string]string)
+	for name, is := range d.got {
+		headers[name], contents[name] = headerOf(is)
+		if name == d.hard {
+			headers[name], contents[name] = &tar.Header{Typeflag: tar.TypeLink, Linkname: "./other"}, ""
+		}
+	}
+	for name, size := range d.beside {
+		headers[name] = &tar.Header{Size: size}
+	}
+	for link := range d.links {
+		for name := range headers {
+			if strings.HasPrefix(name, link+"/") && link+"/" != dir {
+				delete(headers, name)
+			}
+		}
+		headers[link] = &tar.Header{Typeflag: tar.TypeSymlink, Linkname: d.links[link]}
+	}
+	w.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString([]byte("{}")))
+	archive := tar.NewWriter(w)
+	names := slices.Sorted(maps.Keys(headers))
+	for i, name := range names {
+		in, inside := strings.CutPrefix(name, dir)
+		if !inside || in == "" {
+			continue
+		}
+		if d.cut && i > len(names)/2 {
+			return
+		}
+		headers[name].Name = "./" + in
+		_ = archive.WriteHeader(headers[name])
+		if size, is := d.beside[name]; is {
+			_, _ = io.Copy(archive, io.LimitReader(zeros{}, size))
+		}
+		_, _ = io.WriteString(archive, contents[name])
+	}
+	_ = archive.Close()
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { return len(p), nil }
+
+// headerOf is that of a file with an owner, a mode and a content as in got.
+func headerOf(is string) (*tar.Header, string) {
+	owner, rest, _ := strings.Cut(is, " ")
+	mode, content, _ := strings.Cut(rest, " ")
+	h := &tar.Header{Size: int64(len(content))}
+	h.Uid, _ = strconv.Atoi(owner)
+	for i, bit := range mode[1:] {
+		if bit != '-' {
+			h.Mode |= 1 << (8 - i)
+		}
+	}
+	return h, content
+}
+
 // give gives a file of the workspace, or the users of the image.
 func (d *stepDaemon) give(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	h, content := &tar.Header{Name: "file", Mode: 0o644}, "root:x:0:0:root:/root:/bin/sh\napp:x:123:50::/:/bin/false\n"
+	h, content := &tar.Header{Mode: 0o644}, "root:x:0:0:root:/root:/bin/sh\napp:x:123:50::/:/bin/false\n"
 	if name := r.URL.Query().Get("path"); name != "/etc/passwd" {
+		d.given = append(d.given, strings.TrimPrefix(name, "/woodpecker/"))
 		is, there := d.got[strings.TrimPrefix(name, "/woodpecker/")]
 		if !there {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		var mode string
-		mode, content, _ = strings.Cut(is, " ")
-		h.Uid, _ = strconv.Atoi(mode)
-		mode, content, _ = strings.Cut(content, " ")
-		h.Mode = 0
-		for i, bit := range mode[1:] {
-			if bit != '-' {
-				h.Mode |= 1 << (8 - i)
-			}
-		}
+		h, content = headerOf(is)
 	}
-	h.Size = int64(len(content))
+	h.Name, h.Size = "file", int64(len(content))
 	w.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString([]byte("{}")))
 	archive := tar.NewWriter(w)
 	_ = archive.WriteHeader(h)
@@ -173,6 +249,9 @@ func (d *stepDaemon) stat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stat, there := d.stats[name]
+	if to := d.links[strings.TrimPrefix(name, "/woodpecker/")]; to != "" {
+		stat, there = container.PathStat{Name: name, LinkTarget: to}, true
+	}
 	if name == d.short {
 		stat.Size--
 	}
@@ -256,6 +335,73 @@ func TestPlaceTwice(t *testing.T) {
 	assert.Len(t, e.workspaces.by, 1)
 }
 
+// manyFiles are of 4 directories, 10 of each.
+func manyFiles() (files []delivery.File) {
+	for i := range 40 {
+		files = append(files, inputFile(fmt.Sprintf("src/%d/f%d", i%4, i), fmt.Sprint("content ", i), 0o644))
+	}
+	return files
+}
+
+// Whether files are there still is asked for by the directory.
+func TestPlaceManyTwice(t *testing.T) {
+	for name, c := range map[string]struct {
+		set    func(*stepDaemon)
+		placed int      // again
+		given  []string // asked for
+		each   int      // files asked for alone
+	}{
+		"as they were": {func(*stepDaemon) {}, 0, []string{"src/"}, 0},
+		"one is gone":  {func(d *stepDaemon) { delete(d.got, "src/2/f6") }, 1, []string{"src/"}, 1},
+		"some changed": {func(d *stepDaemon) {
+			d.got["src/1/f1"], d.got["src/1/f5"], d.got["src/1/f9"] = "0 -rw-r--r-- kontent 1", "0 -rwxr-xr-x content 5", "7 -rw-r--r-- content 9"
+		}, 3, []string{"src/"}, 0},
+		"a link to another name":  {func(d *stepDaemon) { d.hard = "src/1/f1" }, 0, []string{"src/"}, 1},
+		"behind a link":           {func(d *stepDaemon) { d.links = map[string]string{"src/3": "/woodpecker/real"} }, 0, []string{"src/", "src/3/"}, 0},
+		"beside something big":    {func(d *stepDaemon) { d.beside = map[string]int64{"src/.git": besideBytes} }, 0, []string{"src/", "src/0/", "src/1/", "src/2/", "src/3/"}, 0},
+		"beside something bigger": {func(d *stepDaemon) { d.beside = map[string]int64{"src/.git": 1 << 40} }, 0, []string{"src/", "src/0/", "src/1/", "src/2/", "src/3/"}, 0},
+		"all are gone":            {func(d *stepDaemon) { clear(d.got) }, 40, []string{"src/"}, 0},
+		"broken off, of each too": {func(d *stepDaemon) { d.cut = true }, 0, nil, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, e := newStepDaemon(t)
+			require.NoError(t, e.place(t.Context(), inputStep(), manyFiles()))
+			want := maps.Clone(d.got)
+			created := len(d.created)
+			assert.Empty(t, d.given)
+			c.set(d)
+			clear(d.staged)
+			require.NoError(t, e.place(t.Context(), inputStep(), manyFiles()))
+			assert.Equal(t, want, d.got)
+			contents := 0
+			for _, content := range d.staged {
+				if strings.Contains(content, "content") {
+					contents++
+				}
+			}
+			assert.Equal(t, c.placed, contents)
+			if c.placed == 0 {
+				assert.Len(t, d.created, created, "no container is needed")
+			}
+			if c.each < 0 {
+				return
+			}
+			assert.Equal(t, c.given, d.given[:len(c.given)])
+			assert.Len(t, d.given, len(c.given)+c.each)
+		})
+	}
+}
+
+// Contents that did not all fit are taken away, for the steps after this one.
+func TestPlaceOnAFullDisk(t *testing.T) {
+	d, e := newStepDaemon(t)
+	d.full = true
+	err := e.place(t.Context(), inputStep(), inputFiles())
+	assert.ErrorContains(t, err, "src/pkg/a.deb of build/packages: ")
+	assert.ErrorContains(t, err, "no space left on device; look at the disk")
+	assert.Equal(t, map[string]string{"woodpecker/" + stagedAt: "0 -rw------- "}, d.staged)
+}
+
 // What only its owner may read is of the user of the step.
 func TestPlaceForAUser(t *testing.T) {
 	for user, want := range map[string]string{
@@ -293,8 +439,8 @@ func TestStartStepWithALostFile(t *testing.T) {
 		want string
 	}{
 		"a link leads out": {func(d *stepDaemon, _ *backend_types.Step) {
-			d.refuses, d.lost = "linkat woodpecker/.stratim-inputs/0 etc/a.deb: invalid cross-device link", at
-		}, "src/pkg/a.deb of build/packages: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume; give the input another `path`"},
+			d.refuses, d.lost = "linkat woodpecker/.stratim-inputs/1 etc/run: invalid cross-device link", at
+		}, "src/run of build/packages: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume; give the input another `path`"},
 		"a directory": {func(d *stepDaemon, _ *backend_types.Step) {
 			d.refuses = fmt.Sprintf("cannot overwrite directory %q with non-directory %q", at, "/")
 		}, "src/pkg/a.deb of build/packages: a directory is there; give the input another `path`"},
@@ -307,6 +453,21 @@ func TestStartStepWithALostFile(t *testing.T) {
 		"a tmpfs": {func(_ *stepDaemon, s *backend_types.Step) {
 			s.Tmpfs = []string{"/tmp", "/woodpecker/src/pkg:size=1m"}
 		}, "src/pkg/a.deb of build/packages: it would not be there for the step, which has a tmpfs at /woodpecker/src/pkg; give the input another `path`"},
+		"a tmpfs behind a link": {func(d *stepDaemon, s *backend_types.Step) {
+			d.links = map[string]string{"src/pkg": "/woodpecker/src/mem/in"}
+			s.Tmpfs = []string{"/woodpecker/src/mem"}
+		}, "src/pkg/a.deb of build/packages: it would not be there for the step, which has a tmpfs at /woodpecker/src/mem;"},
+		"a tmpfs at a link": {func(d *stepDaemon, s *backend_types.Step) {
+			d.links = map[string]string{"mem": "/woodpecker/src/pkg"}
+			s.Tmpfs = []string{"/woodpecker/mem"}
+		}, "src/pkg/a.deb of build/packages: it would not be there for the step, which has a tmpfs at /woodpecker/mem;"},
+		"a tmpfs over all": {func(_ *stepDaemon, s *backend_types.Step) { s.Tmpfs = []string{"/woodpecker"} }, "which has a tmpfs at /woodpecker;"},
+		"read only": {func(d *stepDaemon, _ *backend_types.Step) {
+			d.refuses = "link /woodpecker/.stratim-inputs/1 /woodpecker/src/run: read-only file system"
+		}, "read-only file system; give the input another `path`"},
+		"a mount on the way": {func(d *stepDaemon, _ *backend_types.Step) {
+			d.refuses = "mkdir /woodpecker/src/run: device or resource busy"
+		}, "src/run of build/packages: the Docker daemon"},
 		"no volume": {func(_ *stepDaemon, s *backend_types.Step) { s.Volumes = nil }, "no volume for its workspace"},
 		"busy":      {func(d *stepDaemon, _ *backend_types.Step) { d.busy = placeTries }, "src/pkg/a.deb of build/packages: the Docker daemon could not put it there: "},
 	} {
@@ -322,7 +483,7 @@ func TestStartStepWithALostFile(t *testing.T) {
 			if len(d.created) > 1 {
 				assert.Contains(t, d.Calls(), "DELETE wp_1_files")
 			}
-			if d.refuses != "" && name != "a file on the way" {
+			if strings.Contains(d.refuses, crossDevice) || strings.Contains(d.refuses, overDirectory) {
 				assert.Len(t, d.at, 3, "no other try, and nothing is left staged")
 			}
 		})
@@ -436,6 +597,23 @@ func TestPlaceCanceledOfDocker(t *testing.T) {
 	assert.Empty(t, left())
 }
 
+// A disk that was too full for the files of one step has its room for the next.
+func TestPlaceOnAFullDiskOfDocker(t *testing.T) {
+	e, image, volume, run := realDocker(t)
+	small := volume + "-small"
+	run("volume", "create", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", "o=size=20m", small)
+	t.Cleanup(func() { run("volume", "rm", small) })
+	holds := realStep(t, e, image, small, "holds", "sleep 600") // it is there only while used
+	require.NoError(t, e.StartStep(t.Context(), holds, ""))
+	step := realStep(t, e, image, small, "big", "true")
+	big := inputFile("big", string(make([]byte, 30<<20)), 0o644)
+	assert.ErrorContains(t, e.StartStepWith(t.Context(), step, "", []delivery.File{big}, func() {}), "no space left on device")
+	next := realStep(t, e, image, small, "next", "wc -c <half")
+	require.NoError(t, e.StartStepWith(t.Context(), next, "", []delivery.File{inputFile("half", string(make([]byte, 15<<20)), 0o644)}, func() {}))
+	run("wait", toContainerName(next))
+	assert.Equal(t, fmt.Sprint(15<<20), run("logs", toContainerName(next)))
+}
+
 // The step, whoever runs it, reads its files; what would be lost is told of.
 func TestPlaceOfDocker(t *testing.T) {
 	e, image, volume, run := realDocker(t)
@@ -505,6 +683,35 @@ func TestPlaceOfDocker(t *testing.T) {
 		t.Log(dir, err)
 	}
 	e.config.volumes = nil
+
+	// a tmpfs of the step behind a link
+	step = realStep(t, e, image, volume, "memory", "true")
+	step.Tmpfs = []string{"/w/mem"}
+	run("run", "--rm", "-v", volume+":/w", image, "sh", "-c", "mkdir -p /w/mem /w/some; ln -s ../mem /w/some/in; ln -s some/in /w/more")
+	for _, dir := range []string{"mem", "some/in", "more"} {
+		assert.ErrorContains(t, e.StartStepWith(t.Context(), step, "", files(dir, 0), func() {}), "which has a tmpfs at /w/mem", dir)
+		require.NoError(t, e.DestroyStep(t.Context(), step, ""))
+	}
+	require.NoError(t, e.StartStepWith(t.Context(), step, "", files("some", 0), func() {}))
+
+	// files that are there for one step, and for another behind a volume, or in one that is read only
+	spread := func(content string) (files []delivery.File) {
+		for i := range 40 {
+			files = append(files, inputFile(fmt.Sprintf("spread/%d/f", i), content, 0o644))
+		}
+		return files
+	}
+	step = realStep(t, e, image, volume, "bare", "true")
+	require.NoError(t, e.StartStepWith(t.Context(), step, "", spread("x"), func() {}))
+	step = realStep(t, e, image, volume, "covered", "true")
+	step.Volumes = append(step.Volumes, "/srv:/w/spread/19")
+	assert.ErrorContains(t, e.StartStepWith(t.Context(), step, "", spread("x"), func() {}), "spread/19/f of build/packages: it is not there for the step")
+	t.Cleanup(func() { run("volume", "rm", volume+"-ro") })
+	step = realStep(t, e, image, volume, "readonly", "true")
+	step.Volumes = append(step.Volumes, volume+"-ro:/w/spread/23:ro")
+	err = e.StartStepWith(t.Context(), step, "", spread("y"), func() {})
+	assert.ErrorContains(t, err, "spread/23/f of build/packages: ")
+	assert.ErrorContains(t, err, delivery.OtherPath)
 
 	step = realStep(t, e, image, volume, "many", "true")
 	step.Volumes = append(step.Volumes, "/srv:/w/over/19")
