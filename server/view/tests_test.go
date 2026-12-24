@@ -192,3 +192,46 @@ func TestTestHistory(t *testing.T) {
 
 // errOf is the error of a call that also tells whether it wrote.
 func errOf(_ bool, err error) error { return err }
+
+// A test of ctest whose program told the same of its own tests is counted
+// once, and listed once.
+func TestTestsOfTwoFrameworks(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	user := &model.User{Login: "me", ForgeRemoteID: "u1", Hash: "h1"}
+	require.NoError(t, s.CreateUser(user))
+	r := &model.Repo{UserID: user.ID, ForgeRemoteID: "r", Owner: "o", Name: "r", FullName: "o/r", IsActive: true, Branch: "main"}
+	require.NoError(t, s.CreateRepo(r))
+	require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: true, Synced: time.Now().Unix()}))
+	p := &model.Pipeline{RepoID: r.ID, Status: model.StatusFailure}
+	step := &model.Step{UUID: "a", PID: 1, Name: "ctest", State: model.StatusFailure}
+	require.NoError(t, s.CreatePipeline(p, step))
+	result := func(framework, name string, line int, repeats bool) *model.TestResult {
+		return &model.TestResult{PipelineID: p.ID, RepoID: r.ID, Framework: framework, Name: name, Status: model.TestFailed, Line: line, Repeats: repeats}
+	}
+	require.NoError(t, errOf(s.StepTestsSave(t.Context(), step.ID, 1, []*model.StepTests{
+		{PipelineID: p.ID, RepoID: r.ID, Framework: "gtest", Total: 20, Passed: 18, Failed: 2, DurationMS: 100},
+		{
+			PipelineID: p.ID, RepoID: r.ID, Framework: "ctest", Total: 21, Passed: 18, Failed: 3, DurationMS: 150,
+			Repeats: model.TestCounts{Passed: 18, Failed: 2, DurationMS: 120},
+		},
+	}, []*model.TestResult{
+		result("gtest", "A.One", 1, false), result("ctest", "A.One", 2, true),
+		result("gtest", "A.Two", 3, false), result("ctest", "A.Two", 4, true),
+		result("ctest", "script", 5, false),
+	})))
+
+	a := NewAccess(s, Principal{User: user})
+	page, err := (&Service{}).Tests(a, TestsQuery{StepID: step.ID, Limit: 3})
+	require.NoError(t, err)
+	assert.Equal(t, TestCounts{Total: 21, Passed: 18, Failed: 3, DurationMS: 130}, page.Total)
+	assert.False(t, page.More, "those left out are no more to ask for")
+	names := make([]string, 0, len(page.Results))
+	for _, res := range page.Results {
+		names = append(names, res.Framework+" "+res.Name)
+	}
+	assert.Equal(t, []string{"gtest A.One", "gtest A.Two", "ctest script"}, names)
+	page, err = (&Service{}).Tests(a, TestsQuery{StepID: step.ID, Limit: 2})
+	require.NoError(t, err)
+	assert.Len(t, page.Results, 2)
+	assert.True(t, page.More)
+}

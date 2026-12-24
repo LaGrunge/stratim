@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
@@ -188,7 +189,7 @@ func TestSetupJobs(t *testing.T) {
 		},
 	)
 	s.EXPECT().JobsPurge(mock.Anything, mock.Anything).Return(0, nil).Maybe()
-	runner, err := setupJobs(s, nil, pulls.New(nil, nil, nil), kept, reg)
+	runner, err := setupJobs(s, nil, pulls.New(nil, nil, nil), kept, logseal.New(nil, nil, nil, logseal.Options{}), reg)
 	require.NoError(t, err)
 	assert.NotNil(t, runner)
 	go runner.Run(ctx)

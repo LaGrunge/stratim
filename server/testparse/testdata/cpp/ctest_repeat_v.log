@@ -1,0 +1,87 @@
+UpdateCTestConfiguration  from :/build/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/build/DartConfiguration.tcl
+Test project /build
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 24
+    Start 24: crash_all
+
+24: Test command: /build/crash
+24: Working Directory: /build
+24: Test timeout computed to be: 10000000
+24: Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+24: [==========] Running 4 tests from 1 test suite.
+24: [----------] Global test environment set-up.
+24: [----------] 4 tests from Crash
+24: [ RUN      ] Crash.Before
+24: [       OK ] Crash.Before (0 ms)
+24: [ RUN      ] Crash.Death
+24: [       OK ] Crash.Death (0 ms)
+24: [ RUN      ] Crash.Null
+24: going down
+1/2 Test #24: crash_all ........................***Exception: SegFault  0.00 sec
+    Start 24: crash_all
+
+24: Test command: /build/crash
+24: Working Directory: /build
+24: Test timeout computed to be: 10000000
+24: Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+24: [==========] Running 4 tests from 1 test suite.
+24: [----------] Global test environment set-up.
+24: [----------] 4 tests from Crash
+24: [ RUN      ] Crash.Before
+24: [       OK ] Crash.Before (0 ms)
+24: [ RUN      ] Crash.Death
+24: [       OK ] Crash.Death (0 ms)
+24: [ RUN      ] Crash.Null
+24: going down
+    Test #24: crash_all ........................***Exception: SegFault  0.00 sec
+    Start 24: crash_all
+
+24: Test command: /build/crash
+24: Working Directory: /build
+24: Test timeout computed to be: 10000000
+24: Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+24: [==========] Running 4 tests from 1 test suite.
+24: [----------] Global test environment set-up.
+24: [----------] 4 tests from Crash
+24: [ RUN      ] Crash.Before
+24: [       OK ] Crash.Before (0 ms)
+24: [ RUN      ] Crash.Death
+24: [       OK ] Crash.Death (58 ms)
+24: [ RUN      ] Crash.Null
+24: going down
+    Test #24: crash_all ........................***Exception: SegFault  0.06 sec
+test 33
+    Start 33: flaky
+
+33: Test command: /build/plain "3" "/build/flag"
+33: Working Directory: /build
+33: Test timeout computed to be: 10000000
+33: plain says 3
+33: not yet
+2/2 Test #33: flaky ............................***Failed    0.00 sec
+    Start 33: flaky
+
+33: Test command: /build/plain "3" "/build/flag"
+33: Working Directory: /build
+33: Test timeout computed to be: 10000000
+33: plain says 3
+    Test #33: flaky ............................   Passed    0.00 sec
+
+The following tests passed:
+	flaky
+
+50% tests passed, 1 tests failed out of 2
+
+Total Test time (real) =   0.07 sec
+
+The following tests FAILED:
+	 24 - crash_all (SEGFAULT)
+Errors while running CTest
+Output from these tests are in: /build/Testing/Temporary/LastTest.log
+Use "--rerun-failed --output-on-failure" to re-run the failed cases verbosely.

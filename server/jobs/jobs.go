@@ -306,6 +306,9 @@ func New(s store.JobStore, opts Options) (*Runner, error) {
 	return r, nil
 }
 
+// Workers is how many jobs it runs at once, of all kinds together.
+func (r *Runner) Workers() int { return r.workers }
+
 // ErrRunning is a kind handled after Run started: it would never run.
 var ErrRunning = errors.New("jobs: a kind handled after Run")
 

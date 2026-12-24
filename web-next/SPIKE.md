@@ -25,8 +25,8 @@ the table gives the range. Sizes from `pnpm size` (size-limit on the normal buil
 | List → pipeline from cache                            | ≤ 100 ms                | 78–81 ms first visit (summary preloaded on hover), 34–37 ms revisit  | met     |
 | A failed step shows its cause after its SSE event     | ≤ 1 s                   | 51–89 ms                                                             | met     |
 | Open the log at the cause of the "300 MB" log         | ≤ 300 ms                | 150–165 ms; a minimap jump to line 1 of 4.2M: 40–46 ms               | met     |
-| Scroll the 215-step tree                              | 60 fps, no task > 50 ms | 60 fps, p95 frame 16.8 ms, 0 long tasks                              | met     |
-| Scroll the log through pages it has to fetch          | 60 fps, no task > 50 ms | 60 fps, p95 frame 16.8 ms, 0 long tasks                              | met     |
+| Scroll the 215-step tree                              | 60 fps, no task > 50 ms | 60 fps, 0 long tasks                                                 | met     |
+| Scroll the log through pages it has to fetch          | 60 fps, no task > 50 ms | 60 fps, 0 long tasks                                                 | met     |
 | Fonts (not a budget; Golos Text + Inconsolata, woff2) | —                       | 57 KB, 2 files, preloaded                                            | —       |
 
 How each is measured (`tests/budgets.spec.ts`; the app sets User Timing marks in `src/perf.ts`):
@@ -44,11 +44,14 @@ How each is measured (`tests/budgets.spec.ts`; the app sets User Timing marks in
   the log (≤ 10 s by its own timeout). The test also checks that the summary was read once: the
   events patched it in place.
 - **Log at cause**: from the click on "Open log at cause" to the cause line painted with its text.
-- **Scrolling**: 60 wheel steps on the tree, 90 on the log (which fetches ~14 pages of 200 lines
-  on the way), frames counted by `requestAnimationFrame`, long tasks by `PerformanceObserver`
-  (checked to report a 120 ms busy loop). Headless Chromium paints at 60 Hz, so 60 fps is the cap.
-  The tests also check that the tree really scrolled, that the log fetched its pages on the way
-  (15) and has text in the middle of the window, and they assert fps ≥ 55 and p95 ≤ 20 ms.
+- **Scrolling**: 60 wheel steps on the tree and on the list of pull requests, 90 on the log (which
+  fetches ~14 pages of 200 lines on the way), one step a frame. Held to a budget is the CPU time of
+  the main thread per frame, over that of the page at rest: ≤ 14 ms with the CPU 4× slower. Frames
+  come every 16.7 ms or not at all, so their percentile jumps from 16.8 to 33.3 by a few dropped
+  frames, which a busy machine does to any page; the frames a second are only compared with main's.
+  Long tasks are counted by `PerformanceObserver` (checked to report a 120 ms busy loop). The tests
+  also check that the lists really scrolled, that the log fetched its pages on the way and has text
+  in the middle of the window.
 - **Keyboard**: j/k/Enter/Esc in the tree, Enter folding a workflow, k stopping at the top, `f`
   focusing the filter, keys typed in the filter not moving the tree, Esc there only leaving it.
 

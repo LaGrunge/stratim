@@ -1,0 +1,89 @@
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+Note: This is test shard 1 of 2.
+[==========] Running 10 tests from 6 test suites.
+[----------] Global test environment set-up.
+[----------] 5 tests from Rows
+[ RUN      ] Rows.Passes
+[       OK ] Rows.Passes (0 ms)
+[ RUN      ] Rows.Throws
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[  FAILED  ] Rows.Throws (0 ms)
+[ RUN      ] Rows.SkipsSilently
+/src/rows.cpp:9: Skipped
+
+
+[  SKIPPED ] Rows.SkipsSilently (0 ms)
+[ DISABLED ] Rows.DISABLED_Later
+[ RUN      ] Rows.PrintsWithoutEndFails
+half a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[  FAILED  ] Rows.PrintsWithoutEndFails (0 ms)
+[ RUN      ] Rows.Sleeps
+[       OK ] Rows.Sleeps (30 ms)
+[----------] 5 tests from Rows (30 ms total)
+
+[----------] 1 test from Typed/1, where TypeParam = long
+[ RUN      ] Typed/1.Wide
+[       OK ] Typed/1.Wide (0 ms)
+[----------] 1 test from Typed/1 (0 ms total)
+
+[----------] 1 test from SetUpFails
+/src/rows.cpp:28: Failure
+Failed
+no suite
+
+[ RUN      ] SetUpFails.One
+/src/rows.cpp:29: Skipped
+
+[  SKIPPED ] SetUpFails.One (0 ms)
+[----------] 1 test from SetUpFails (0 ms total)
+
+[----------] 1 test from Numbers/Param
+[ RUN      ] Numbers/Param.Even/1
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3 (0 ms)
+[----------] 1 test from Numbers/Param (0 ms total)
+
+[----------] 1 test from Named/Param
+[ RUN      ] Named/Param.Even/n2
+[       OK ] Named/Param.Even/n2 (0 ms)
+[----------] 1 test from Named/Param (0 ms total)
+
+[----------] 1 test from S/Str
+[ RUN      ] S/Str.Empty/0
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)" (0 ms)
+[----------] 1 test from S/Str (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 10 tests from 6 test suites ran. (30 ms total)
+[  PASSED  ] 4 tests.
+[  SKIPPED ] 2 tests, listed below:
+[  SKIPPED ] Rows.SkipsSilently
+[  SKIPPED ] SetUpFails.One
+[  FAILED  ] 4 tests, listed below:
+[  FAILED  ] Rows.Throws
+[  FAILED  ] Rows.PrintsWithoutEndFails
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)"
+
+ 4 FAILED TESTS
+[  FAILED  ] SetUpFails: SetUpTestSuite or TearDownTestSuite
+
+ 1 FAILED TEST SUITE
+  YOU HAVE 1 DISABLED TEST
+

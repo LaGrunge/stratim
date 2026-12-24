@@ -1,0 +1,35 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gtest",
+      "title": "gtest: Rows.FailedOnce failed at rows.cpp:13",
+      "line": 12,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 12,
+          "text": "/src/rows.cpp:13: Failure"
+        },
+        {
+          "n": 13,
+          "text": "Expected: (n++) != (0), actual: 0 vs 0"
+        },
+        {
+          "n": 14,
+          "text": ""
+        },
+        {
+          "n": 15,
+          "text": "[  FAILED  ] Rows.FailedOnce (0 ms)"
+        }
+      ]
+    }
+  ],
+  "line_count": 52,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

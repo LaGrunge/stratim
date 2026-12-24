@@ -1,0 +1,160 @@
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[0;32m[==========] [mRunning 20 tests from 8 test suites.
+[0;32m[----------] [mGlobal test environment set-up.
+[0;32m[----------] [m9 tests from Rows
+[0;32m[ RUN      ] [mRows.Passes
+[0;32m[       OK ] [mRows.Passes (0 ms)
+[0;32m[ RUN      ] [mRows.Fails
+/src/rows.cpp:6: Failure
+Expected equality of these values:
+  rows
+    Which is: 7
+  8
+rows of the group
+
+/src/rows.cpp:6: Failure
+Value of: false
+  Actual: false
+Expected: true
+
+[0;31m[  FAILED  ] [mRows.Fails (0 ms)
+[0;32m[ RUN      ] [mRows.Throws
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[0;31m[  FAILED  ] [mRows.Throws (0 ms)
+[0;32m[ RUN      ] [mRows.Skips
+/src/rows.cpp:8: Skipped
+no cluster here
+
+[0;32m[  SKIPPED ] [mRows.Skips (0 ms)
+[0;32m[ RUN      ] [mRows.SkipsSilently
+/src/rows.cpp:9: Skipped
+
+
+[0;32m[  SKIPPED ] [mRows.SkipsSilently (0 ms)
+[0;33m[ DISABLED ] [mRows.DISABLED_Later
+[0;32m[ RUN      ] [mRows.PrintsWithoutEnd
+half a line[0;32m[       OK ] [mRows.PrintsWithoutEnd (0 ms)
+[0;32m[ RUN      ] [mRows.PrintsWithoutEndFails
+half a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[0;31m[  FAILED  ] [mRows.PrintsWithoutEndFails (0 ms)
+[0;32m[ RUN      ] [mRows.FailedOnce
+/src/rows.cpp:13: Failure
+Expected: (n++) != (0), actual: 0 vs 0
+
+[0;31m[  FAILED  ] [mRows.FailedOnce (0 ms)
+[0;32m[ RUN      ] [mRows.Sleeps
+[0;32m[       OK ] [mRows.Sleeps (30 ms)
+[0;32m[----------] [m9 tests from Rows (30 ms total)
+
+[0;32m[----------] [m1 test from Typed/0, where TypeParam = int
+[0;32m[ RUN      ] [mTyped/0.Wide
+[0;32m[       OK ] [mTyped/0.Wide (0 ms)
+[0;32m[----------] [m1 test from Typed/0 (0 ms total)
+
+[0;32m[----------] [m1 test from Typed/1, where TypeParam = long
+[0;32m[ RUN      ] [mTyped/1.Wide
+[0;32m[       OK ] [mTyped/1.Wide (0 ms)
+[0;32m[----------] [m1 test from Typed/1 (0 ms total)
+
+[0;32m[----------] [m1 test from Typed/2, where TypeParam = char
+[0;32m[ RUN      ] [mTyped/2.Wide
+/src/rows.cpp:25: Failure
+Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+
+[0;31m[  FAILED  ] [mTyped/2.Wide, where TypeParam = char (0 ms)
+[0;32m[----------] [m1 test from Typed/2 (0 ms total)
+
+[0;32m[----------] [m1 test from SetUpFails
+/src/rows.cpp:28: Failure
+Failed
+no suite
+
+[0;32m[ RUN      ] [mSetUpFails.One
+/src/rows.cpp:29: Skipped
+
+[0;32m[  SKIPPED ] [mSetUpFails.One (0 ms)
+[0;32m[----------] [m1 test from SetUpFails (0 ms total)
+
+[0;32m[----------] [m3 tests from Numbers/Param
+[0;32m[ RUN      ] [mNumbers/Param.Even/0
+[0;32m[       OK ] [mNumbers/Param.Even/0 (0 ms)
+[0;32m[ RUN      ] [mNumbers/Param.Even/1
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[0;31m[  FAILED  ] [mNumbers/Param.Even/1, where GetParam() = 3 (0 ms)
+[0;32m[ RUN      ] [mNumbers/Param.Even/2
+[0;32m[       OK ] [mNumbers/Param.Even/2 (0 ms)
+[0;32m[----------] [m3 tests from Numbers/Param (0 ms total)
+
+[0;32m[----------] [m2 tests from Named/Param
+[0;32m[ RUN      ] [mNamed/Param.Even/n2
+[0;32m[       OK ] [mNamed/Param.Even/n2 (0 ms)
+[0;32m[ RUN      ] [mNamed/Param.Even/n5
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[0;31m[  FAILED  ] [mNamed/Param.Even/n5, where GetParam() = 5 (0 ms)
+[0;32m[----------] [m2 tests from Named/Param (0 ms total)
+
+[0;32m[----------] [m2 tests from S/Str
+[0;32m[ RUN      ] [mS/Str.Empty/0
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[0;31m[  FAILED  ] [mS/Str.Empty/0, where GetParam() = "a (1 ms)" (0 ms)
+[0;32m[ RUN      ] [mS/Str.Empty/1
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "b, where x\nnew"
+  ""
+With diff:
+@@ -1,2 +1,1 @@
+-b, where x
+-new
++""
+
+
+[0;31m[  FAILED  ] [mS/Str.Empty/1, where GetParam() = "b, where x\nnew" (0 ms)
+[0;32m[----------] [m2 tests from S/Str (0 ms total)
+
+[0;32m[----------] [mGlobal test environment tear-down
+[0;32m[==========] [m20 tests from 8 test suites ran. (30 ms total)
+[0;32m[  PASSED  ] [m8 tests.
+[0;32m[  SKIPPED ] [m3 tests, listed below:
+[0;32m[  SKIPPED ] [mRows.Skips
+[0;32m[  SKIPPED ] [mRows.SkipsSilently
+[0;32m[  SKIPPED ] [mSetUpFails.One
+[0;31m[  FAILED  ] [m9 tests, listed below:
+[0;31m[  FAILED  ] [mRows.Fails
+[0;31m[  FAILED  ] [mRows.Throws
+[0;31m[  FAILED  ] [mRows.PrintsWithoutEndFails
+[0;31m[  FAILED  ] [mRows.FailedOnce
+[0;31m[  FAILED  ] [mTyped/2.Wide, where TypeParam = char
+[0;31m[  FAILED  ] [mNumbers/Param.Even/1, where GetParam() = 3
+[0;31m[  FAILED  ] [mNamed/Param.Even/n5, where GetParam() = 5
+[0;31m[  FAILED  ] [mS/Str.Empty/0, where GetParam() = "a (1 ms)"
+[0;31m[  FAILED  ] [mS/Str.Empty/1, where GetParam() = "b, where x\nnew"
+
+ 9 FAILED TESTS
+[0;31m[  FAILED  ] [mSetUpFails: SetUpTestSuite or TearDownTestSuite
+
+ 1 FAILED TEST SUITE
+[0;33m  YOU HAVE 2 DISABLED TESTS
+
+[m

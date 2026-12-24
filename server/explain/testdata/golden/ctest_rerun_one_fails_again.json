@@ -1,0 +1,51 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "ctest",
+      "title": "ctest: unit_key_tuple failed (Failed)",
+      "line": 12,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 12,
+          "text": "2/2 Test #2: unit_key_tuple ...................***Failed    0.02 sec"
+        },
+        {
+          "n": 13,
+          "text": "no server yet"
+        },
+        {
+          "n": 14,
+          "text": ""
+        },
+        {
+          "n": 15,
+          "text": "0% tests passed, 2 tests failed out of 2"
+        },
+        {
+          "n": 16,
+          "text": ""
+        },
+        {
+          "n": 17,
+          "text": "The following tests FAILED:"
+        },
+        {
+          "n": 18,
+          "text": "\t  1 - unit_mem_buffer (Failed)"
+        },
+        {
+          "n": 19,
+          "text": "\t  2 - unit_key_tuple (Failed)"
+        }
+      ]
+    }
+  ],
+  "line_count": 32,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

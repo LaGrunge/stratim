@@ -89,7 +89,7 @@ func TestRead(t *testing.T) {
 	assert.Equal(t, []int{3, 1, 1, 0, 1}, []int{got.Total, got.Passed, got.Failed, got.Flaky, got.Skipped})
 	assert.Equal(t, int64(1000), got.Created)
 
-	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 2, "the tests that did not pass, a row each")
 	assert.Equal(t, "main.b 'innodb'", results[0].Name, "colors stripped")
@@ -101,7 +101,7 @@ func TestRead(t *testing.T) {
 
 	// read again: the same, not twice
 	require.NoError(t, h.handle(t.Context(), job(t, step)))
-	results, err = s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err = s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	assert.Len(t, results, 2)
 }
@@ -122,12 +122,40 @@ func TestReadGoTest(t *testing.T) {
 	assert.Equal(t, "gotest", found[0].Framework)
 	assert.Equal(t, 1, found[0].Total)
 	assert.True(t, found[0].PassedUnlisted)
-	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "example.com/ci/store.TestOpen/empty", results[0].Name)
 	assert.Equal(t, "store_test.go:43: want 1, got 2", results[0].Message)
 	assert.Equal(t, 3, results[0].Line)
+}
+
+// A program of GoogleTest that ctest runs: its tests and those of ctest are
+// counted apart.
+func TestReadCTest(t *testing.T) {
+	s, step := setup(t, model.StatusFailure, "Test project /build\n"+
+		"    Start 1: rows\n"+
+		"1/1 Test #1: rows .............***Failed    0.05 sec\n"+
+		"\x1b[0;32m[ RUN      ] \x1b[mRows.Nulls\n"+
+		"/src/rows.cpp:12: Failure\nwant 1\n\n"+
+		"\x1b[0;31m[  FAILED  ] \x1b[mRows.Nulls (2 ms)\n"+
+		"[ RUN      ] Rows.Append\n"+
+		"[       OK ] Rows.Append (3 ms)\n")
+	h := &reader{store: s, logs: s, now: time.Now}
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	found, err := s.StepTestsOfStep(step.ID)
+	require.NoError(t, err)
+	require.Len(t, found, 2)
+	assert.Equal(t, testparse.GTest, found[1].Framework)
+	assert.Equal(t, []int{2, 1, 1}, []int{found[1].Total, found[1].Passed, found[1].Failed})
+	assert.Equal(t, testparse.CTest, found[0].Framework)
+	assert.Equal(t, []int{1, 0, 1}, []int{found[0].Total, found[0].Passed, found[0].Failed})
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.Equal(t, "rows.cpp:12: want 1", results[0].Message)
+	assert.Equal(t, 8, results[0].Line)
+	assert.Equal(t, "Failed: Rows.Nulls", results[1].Message)
 }
 
 // The durations of a step are kept up to what a row holds; all are counted.

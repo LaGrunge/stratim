@@ -7561,6 +7561,63 @@ func (_c *MockStore_LogObjectCreate_Call) RunAndReturn(run func(ctx context.Cont
 	return _c
 }
 
+// LogObjectDrop provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectDrop(ctx context.Context, id int64) error {
+	ret := _mock.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectDrop")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_LogObjectDrop_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectDrop'
+type MockStore_LogObjectDrop_Call struct {
+	*mock.Call
+}
+
+// LogObjectDrop is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id int64
+func (_e *MockStore_Expecter) LogObjectDrop(ctx any, id any) *MockStore_LogObjectDrop_Call {
+	return &MockStore_LogObjectDrop_Call{Call: _e.mock.On("LogObjectDrop", ctx, id)}
+}
+
+func (_c *MockStore_LogObjectDrop_Call) Run(run func(ctx context.Context, id int64)) *MockStore_LogObjectDrop_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectDrop_Call) Return(err error) *MockStore_LogObjectDrop_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectDrop_Call) RunAndReturn(run func(ctx context.Context, id int64) error) *MockStore_LogObjectDrop_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogObjectFind provides a mock function for the type MockStore
 func (_mock *MockStore) LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error) {
 	ret := _mock.Called(ctx, stepID, attempt, catalog)
@@ -7641,9 +7698,66 @@ func (_c *MockStore_LogObjectFind_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// LogObjectForget provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectForget(ctx context.Context, id int64) error {
+	ret := _mock.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectForget")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) error); ok {
+		r0 = returnFunc(ctx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_LogObjectForget_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectForget'
+type MockStore_LogObjectForget_Call struct {
+	*mock.Call
+}
+
+// LogObjectForget is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id int64
+func (_e *MockStore_Expecter) LogObjectForget(ctx any, id any) *MockStore_LogObjectForget_Call {
+	return &MockStore_LogObjectForget_Call{Call: _e.mock.On("LogObjectForget", ctx, id)}
+}
+
+func (_c *MockStore_LogObjectForget_Call) Run(run func(ctx context.Context, id int64)) *MockStore_LogObjectForget_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectForget_Call) Return(err error) *MockStore_LogObjectForget_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectForget_Call) RunAndReturn(run func(ctx context.Context, id int64) error) *MockStore_LogObjectForget_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogObjectSeal provides a mock function for the type MockStore
-func (_mock *MockStore) LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error) {
-	ret := _mock.Called(ctx, object)
+func (_mock *MockStore) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error) {
+	ret := _mock.Called(ctx, object, from)
 
 	if len(ret) == 0 {
 		panic("no return value specified for LogObjectSeal")
@@ -7651,16 +7765,16 @@ func (_mock *MockStore) LogObjectSeal(ctx context.Context, object *model.LogObje
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.LogObject) (bool, error)); ok {
-		return returnFunc(ctx, object)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.LogObject, int64) (bool, error)); ok {
+		return returnFunc(ctx, object, from)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.LogObject) bool); ok {
-		r0 = returnFunc(ctx, object)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.LogObject, int64) bool); ok {
+		r0 = returnFunc(ctx, object, from)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.LogObject) error); ok {
-		r1 = returnFunc(ctx, object)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *model.LogObject, int64) error); ok {
+		r1 = returnFunc(ctx, object, from)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -7675,11 +7789,12 @@ type MockStore_LogObjectSeal_Call struct {
 // LogObjectSeal is a helper method to define mock.On call
 //   - ctx context.Context
 //   - object *model.LogObject
-func (_e *MockStore_Expecter) LogObjectSeal(ctx any, object any) *MockStore_LogObjectSeal_Call {
-	return &MockStore_LogObjectSeal_Call{Call: _e.mock.On("LogObjectSeal", ctx, object)}
+//   - from int64
+func (_e *MockStore_Expecter) LogObjectSeal(ctx any, object any, from any) *MockStore_LogObjectSeal_Call {
+	return &MockStore_LogObjectSeal_Call{Call: _e.mock.On("LogObjectSeal", ctx, object, from)}
 }
 
-func (_c *MockStore_LogObjectSeal_Call) Run(run func(ctx context.Context, object *model.LogObject)) *MockStore_LogObjectSeal_Call {
+func (_c *MockStore_LogObjectSeal_Call) Run(run func(ctx context.Context, object *model.LogObject, from int64)) *MockStore_LogObjectSeal_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -7689,9 +7804,14 @@ func (_c *MockStore_LogObjectSeal_Call) Run(run func(ctx context.Context, object
 		if args[1] != nil {
 			arg1 = args[1].(*model.LogObject)
 		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -7702,7 +7822,81 @@ func (_c *MockStore_LogObjectSeal_Call) Return(b bool, err error) *MockStore_Log
 	return _c
 }
 
-func (_c *MockStore_LogObjectSeal_Call) RunAndReturn(run func(ctx context.Context, object *model.LogObject) (bool, error)) *MockStore_LogObjectSeal_Call {
+func (_c *MockStore_LogObjectSeal_Call) RunAndReturn(run func(ctx context.Context, object *model.LogObject, from int64) (bool, error)) *MockStore_LogObjectSeal_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LogObjectsDead provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error) {
+	ret := _mock.Called(ctx, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectsDead")
+	}
+
+	var r0 []*model.LogObject
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) ([]*model.LogObject, error)); ok {
+		return returnFunc(ctx, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) []*model.LogObject); ok {
+		r0 = returnFunc(ctx, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.LogObject)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int) error); ok {
+		r1 = returnFunc(ctx, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_LogObjectsDead_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectsDead'
+type MockStore_LogObjectsDead_Call struct {
+	*mock.Call
+}
+
+// LogObjectsDead is a helper method to define mock.On call
+//   - ctx context.Context
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) LogObjectsDead(ctx any, after any, limit any) *MockStore_LogObjectsDead_Call {
+	return &MockStore_LogObjectsDead_Call{Call: _e.mock.On("LogObjectsDead", ctx, after, limit)}
+}
+
+func (_c *MockStore_LogObjectsDead_Call) Run(run func(ctx context.Context, after int64, limit int)) *MockStore_LogObjectsDead_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectsDead_Call) Return(logObjects []*model.LogObject, err error) *MockStore_LogObjectsDead_Call {
+	_c.Call.Return(logObjects, err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectsDead_Call) RunAndReturn(run func(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)) *MockStore_LogObjectsDead_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -7766,6 +7960,160 @@ func (_c *MockStore_LogObjectsDelete_Call) Return(err error) *MockStore_LogObjec
 }
 
 func (_c *MockStore_LogObjectsDelete_Call) RunAndReturn(run func(ctx context.Context, stepID int64, attempt int) error) *MockStore_LogObjectsDelete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LogObjectsPending provides a mock function for the type MockStore
+func (_mock *MockStore) LogObjectsPending(ctx context.Context, before int64, after int64, limit int) ([]*model.LogObject, error) {
+	ret := _mock.Called(ctx, before, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectsPending")
+	}
+
+	var r0 []*model.LogObject
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.LogObject, error)); ok {
+		return returnFunc(ctx, before, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.LogObject); ok {
+		r0 = returnFunc(ctx, before, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.LogObject)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, before, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_LogObjectsPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectsPending'
+type MockStore_LogObjectsPending_Call struct {
+	*mock.Call
+}
+
+// LogObjectsPending is a helper method to define mock.On call
+//   - ctx context.Context
+//   - before int64
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) LogObjectsPending(ctx any, before any, after any, limit any) *MockStore_LogObjectsPending_Call {
+	return &MockStore_LogObjectsPending_Call{Call: _e.mock.On("LogObjectsPending", ctx, before, after, limit)}
+}
+
+func (_c *MockStore_LogObjectsPending_Call) Run(run func(ctx context.Context, before int64, after int64, limit int)) *MockStore_LogObjectsPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogObjectsPending_Call) Return(logObjects []*model.LogObject, err error) *MockStore_LogObjectsPending_Call {
+	_c.Call.Return(logObjects, err)
+	return _c
+}
+
+func (_c *MockStore_LogObjectsPending_Call) RunAndReturn(run func(ctx context.Context, before int64, after int64, limit int) ([]*model.LogObject, error)) *MockStore_LogObjectsPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// LogSteps provides a mock function for the type MockStore
+func (_mock *MockStore) LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error) {
+	ret := _mock.Called(ctx, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogSteps")
+	}
+
+	var r0 []*model.LogStep
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) ([]*model.LogStep, error)); ok {
+		return returnFunc(ctx, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int) []*model.LogStep); ok {
+		r0 = returnFunc(ctx, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.LogStep)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int) error); ok {
+		r1 = returnFunc(ctx, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_LogSteps_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogSteps'
+type MockStore_LogSteps_Call struct {
+	*mock.Call
+}
+
+// LogSteps is a helper method to define mock.On call
+//   - ctx context.Context
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) LogSteps(ctx any, after any, limit any) *MockStore_LogSteps_Call {
+	return &MockStore_LogSteps_Call{Call: _e.mock.On("LogSteps", ctx, after, limit)}
+}
+
+func (_c *MockStore_LogSteps_Call) Run(run func(ctx context.Context, after int64, limit int)) *MockStore_LogSteps_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_LogSteps_Call) Return(logSteps []*model.LogStep, err error) *MockStore_LogSteps_Call {
+	_c.Call.Return(logSteps, err)
+	return _c
+}
+
+func (_c *MockStore_LogSteps_Call) RunAndReturn(run func(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)) *MockStore_LogSteps_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -17481,8 +17829,8 @@ func (_c *MockStore_TestHistory_Call) RunAndReturn(run func(key model.TestHistor
 }
 
 // TestResultsFind provides a mock function for the type MockStore
-func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
-	ret := _mock.Called(stepIDs, statuses, limit)
+func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error) {
+	ret := _mock.Called(stepIDs, statuses, repeats, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for TestResultsFind")
@@ -17490,18 +17838,18 @@ func (_mock *MockStore) TestResultsFind(stepIDs []int64, statuses []model.TestSt
 
 	var r0 []*model.TestResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) ([]*model.TestResult, error)); ok {
-		return returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) ([]*model.TestResult, error)); ok {
+		return returnFunc(stepIDs, statuses, repeats, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) []*model.TestResult); ok {
-		r0 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) []*model.TestResult); ok {
+		r0 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.TestResult)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, int) error); ok {
-		r1 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, bool, int) error); ok {
+		r1 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -17516,12 +17864,13 @@ type MockStore_TestResultsFind_Call struct {
 // TestResultsFind is a helper method to define mock.On call
 //   - stepIDs []int64
 //   - statuses []model.TestStatus
+//   - repeats bool
 //   - limit int
-func (_e *MockStore_Expecter) TestResultsFind(stepIDs any, statuses any, limit any) *MockStore_TestResultsFind_Call {
-	return &MockStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, limit)}
+func (_e *MockStore_Expecter) TestResultsFind(stepIDs any, statuses any, repeats any, limit any) *MockStore_TestResultsFind_Call {
+	return &MockStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, repeats, limit)}
 }
 
-func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, limit int)) *MockStore_TestResultsFind_Call {
+func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int)) *MockStore_TestResultsFind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 []int64
 		if args[0] != nil {
@@ -17531,14 +17880,19 @@ func (_c *MockStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses
 		if args[1] != nil {
 			arg1 = args[1].([]model.TestStatus)
 		}
-		var arg2 int
+		var arg2 bool
 		if args[2] != nil {
-			arg2 = args[2].(int)
+			arg2 = args[2].(bool)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -17549,7 +17903,7 @@ func (_c *MockStore_TestResultsFind_Call) Return(testResults []*model.TestResult
 	return _c
 }
 
-func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
+func (_c *MockStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error)) *MockStore_TestResultsFind_Call {
 	_c.Call.Return(run)
 	return _c
 }
