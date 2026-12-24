@@ -249,7 +249,7 @@ func TestAttemptOverWritesNothing(t *testing.T) {
 func TestWorkflowHandOut(t *testing.T) {
 	servers := attemptServers(t)
 	s := servers[0]
-	require.NoError(t, s.AgentCreate(&model.Agent{Name: "a", Token: "a", Platform: "linux/arm64"}))
+	require.NoError(t, s.AgentCreate(&model.Agent{Name: "a", Token: "a", Platform: "linux/arm64", Backend: "docker"}))
 	workflow := &model.Workflow{PipelineID: 1, PID: 1, State: model.StatusPending}
 	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{workflow}))
 	_, err := s.WorkflowHandOut(workflow.ID, 1, 1, false)
@@ -265,10 +265,16 @@ func TestWorkflowHandOut(t *testing.T) {
 	assert.Equal(t, stored.AgentID, task.AgentID)
 	if won[0] {
 		assert.Equal(t, int64(1), stored.AgentID)
-		assert.Equal(t, "linux/arm64", stored.Platform)
+		assert.Equal(t, []string{"linux/arm64", "docker"}, []string{stored.Platform, stored.Backend})
+		stored.Backend = ""
+		require.NoError(t, s.WorkflowUpdate(stored))
+		assert.Equal(t, "docker", attemptStored(t, s, workflow.ID).Backend, "a write of the row leaves whose it is")
+		_, err = s.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
+		require.NoError(t, err)
+		assert.Empty(t, attemptStored(t, s, workflow.ID).Backend)
 	} else {
 		assert.Equal(t, int64(2), stored.AgentID)
-		assert.Empty(t, stored.Platform)
+		assert.Empty(t, stored.Platform+stored.Backend)
 	}
 }
 

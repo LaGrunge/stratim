@@ -56,7 +56,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		// plugins have a predefined workspace base to not tamper with entrypoint executables
 		workspaceBase = pluginWorkspaceBase
 	}
-	workspaceVolume := fmt.Sprintf("%s_default:%s", c.prefix, workspaceBase)
+	workspaceVolume := c.volume() + ":" + workspaceBase
 
 	networks := []backend_types.Conn{
 		{

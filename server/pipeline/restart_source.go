@@ -116,6 +116,27 @@ func (s *restartSource) canRestart(workflows []ranWorkflow) bool {
 	return model.CanRestartFailed(s.pipeline.Status, states)
 }
 
+// refusal is why the failed workflows of the pipeline asked for cannot be
+// restarted, nil if they can.
+func (s *restartSource) refusal(asked *model.Pipeline) error {
+	if p := s.unplaced; p != nil {
+		return &ErrConflict{Msg: fmt.Sprintf("pipeline %d #%d runs and may be a restart of this one, but those between them were deleted: "+
+			"wait for it or cancel it, so that nothing runs twice", p.ID, p.Number)}
+	}
+	if !s.canRestart(s.counted()) {
+		if s.pipeline.ID != asked.ID {
+			return &ErrConflict{Msg: fmt.Sprintf("the failed workflows of this pipeline were restarted in pipeline %d #%d already, and none failed since: "+
+				"cancel that one if it hangs, then restart them again", s.pipeline.ID, s.pipeline.Number)}
+		}
+		return &ErrBadRequest{Msg: "pipeline has no failed workflows to restart, or was canceled and still stops"}
+	}
+	if !s.pipeline.Status.IsDone() && s.pipeline.Event == model.EventDeploy {
+		// the forge shows the state of the deployment, one for all workflows
+		return &ErrConflict{Msg: "a deployment can be restarted once it ended"}
+	}
+	return nil
+}
+
 // RestartRequest tells what a restart of the failed workflows of a pipeline
 // would do now, to tell one asked again from another.
 type RestartRequest struct {
@@ -191,11 +212,6 @@ func claimRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pi
 		if err != nil {
 			releaseAll()
 			return nil, nil, err
-		}
-		if p := source.unplaced; p != nil {
-			releaseAll()
-			return nil, nil, &ErrConflict{Msg: fmt.Sprintf("pipeline %d #%d runs and may be a restart of this one, but those between them were deleted: "+
-				"wait for it or cancel it, so that nothing runs twice", p.ID, p.Number)}
 		}
 		// read once all are claimed: no other restart is made of them from then on
 		again := false

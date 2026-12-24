@@ -32,10 +32,12 @@ func (s storage) WorkflowHandOut(workflowID int64, attempt int, agentID int64, n
 		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
 		}
-		// the platform kept with it: the agent may be gone when it ended
-		res, err := sess.Exec(`UPDATE workflows SET agent_id = ?, names_attempt = ?, platform = COALESCE((SELECT platform FROM agents WHERE id = ?), '')
+		// the platform and the backend kept with it: the agent may be gone when it
+		// ended
+		res, err := sess.Exec(`UPDATE workflows SET agent_id = ?, names_attempt = ?, platform = COALESCE((SELECT platform FROM agents WHERE id = ?), ''),
+backend = COALESCE((SELECT backend FROM agents WHERE id = ?), '')
 WHERE id = ? AND attempt = ? AND agent_id = 0 AND state IN (?, ?, ?)`,
-			agentID, namesAttempt, agentID, workflowID, attempt, model.StatusCreated, model.StatusPending, model.StatusRunning)
+			agentID, namesAttempt, agentID, agentID, workflowID, attempt, model.StatusCreated, model.StatusPending, model.StatusRunning)
 		if err != nil {
 			return lockErr(err)
 		}
@@ -151,10 +153,10 @@ func (s storage) attemptEnd(sess *xorm.Session, workflow *model.Workflow, reason
 	workflow.Attempt++
 	workflow.RequeueReason = reason
 	workflow.State = model.StatusPending
-	workflow.AgentID, workflow.NamesAttempt, workflow.Platform = 0, false, ""
+	workflow.AgentID, workflow.NamesAttempt, workflow.Platform, workflow.Backend = 0, false, "", ""
 	workflow.Error, workflow.Started, workflow.Finished, workflow.BuiltCommit = "", 0, 0, ""
 	if _, err := sess.ID(workflow.ID).
-		Cols("attempt", "requeue_reason", "state", "agent_id", "names_attempt", "platform", "error", "started", "finished", "built_commit").
+		Cols("attempt", "requeue_reason", "state", "agent_id", "names_attempt", "platform", "backend", "error", "started", "finished", "built_commit").
 		Update(workflow); err != nil {
 		return err
 	}

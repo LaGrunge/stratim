@@ -144,7 +144,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 		return fmt.Errorf("%s is not found, or is private: a private repository can not be checked out yet", c.Repo)
 	}
 	if err != nil {
-		return forgeError(c.Repo, err)
+		return &errUnavailable{forgeError(c.Repo, err)}
 	}
 	c.Remote = repo.Clone
 
@@ -177,7 +177,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 			continue
 		}
 		if err != nil {
-			return forgeError(c.Repo, err)
+			return &errUnavailable{forgeError(c.Repo, err)}
 		}
 		c.SHA, c.Branch, c.Rule = commit.SHA, next.branch, next.rule
 		return nil

@@ -820,3 +820,93 @@ func TestCTestPassedAndFailedOther(t *testing.T) {
 		assert.Equal(t, 2, res.Runs)
 	}
 }
+
+// What fails out of the tests of a program is not of the test that one before
+// it left when it crashed.
+func TestGTestOutsideAfterCrash(t *testing.T) {
+	const (
+		place = "/src/env.cpp:9: Failure"
+		ran   = "[==========] 1 test from 1 test suite ran. (3 ms total)"
+		total = "[----------] 1 test from Late (0 ms total)"
+	)
+	crashed := []string{"[==========] Running 1 test from 1 test suite.", "[----------] 1 test from Sig", "[ RUN      ] Sig.K"}
+	full := []string{
+		"[==========] Running 1 test from 1 test suite.", "[----------] Global test environment set-up.",
+		"[----------] 1 test from Late", "[ RUN      ] Late.One", "[       OK ] Late.One (0 ms)",
+	}
+	for name, tt := range map[string]struct {
+		log  []string
+		want string
+	}{
+		"environment": {slices.Concat(full, []string{total, "[----------] Global test environment tear-down", place, "down", ran}), gtestEnvironments[1]},
+		"suite": {slices.Concat(full, []string{
+			place, "down", total, "[----------] Global test environment tear-down", ran, "[  PASSED  ] 1 test.",
+			"[  FAILED  ] Late: SetUpTestSuite or TearDownTestSuite",
+		}), "Late.*"},
+		"brief":     {[]string{place, "down", ran, "[  PASSED  ] 1 test."}, gtestOutside},
+		"brief cut": {[]string{place, "down"}, gtestOutside},
+	} {
+		for _, left := range []string{"Segmentation fault (core dumped)", "+ ./late"} {
+			t.Run(name+" "+left[:1], func(t *testing.T) {
+				own := []string{"/src/sig.cpp:3: Failure", "own"}
+				for _, first := range [][]string{crashed, slices.Concat(crashed, own)} {
+					rep := cppReports(slices.Concat(first, []string{left}, tt.log)...)[GTest]
+					results := byName(rep)
+					assert.Equal(t, 2, rep.Count().Failed)
+					assert.Equal(t, Failed, results[tt.want].Status)
+					assert.Equal(t, "env.cpp:9: down", results[tt.want].Message)
+					assert.NotContains(t, results["Sig.K"].Message, "env.cpp")
+					if len(first) > len(crashed) {
+						assert.Contains(t, results["Sig.K"].Message, "did not end: sig.cpp:3: own")
+					}
+				}
+			})
+		}
+	}
+
+	// not told that it was left: what failed is told once
+	results := byName(cppReports(slices.Concat(crashed, []string{place, "down", ran})...)[GTest])
+	assert.Equal(t, "env.cpp:9: down", results[gtestOutside].Message)
+	assert.Equal(t, "did not end", results["Sig.K"].Message)
+
+	// the program after it is good
+	rep := cppReports(slices.Concat(crashed, []string{place, "own", "Segmentation fault", ran})...)[GTest]
+	assert.Equal(t, "Sig.K", onlyResult(t, rep).Name)
+}
+
+// Of programs that write at once a failure stays with the test that ends as
+// failed.
+func TestGTestOutsideAtOnce(t *testing.T) {
+	const running, ran = "[==========] Running 1 test from 1 test suite.", "[==========] 1 test from 1 test suite ran. (3 ms total)"
+	rep := cppReports(
+		running, "[ RUN      ] A.One",
+		running, "[----------] Global test environment set-up.",
+		"/src/a.cpp:3: Failure", "bad",
+		"[  FAILED  ] A.One (1 ms)",
+		ran, ran,
+	)[GTest]
+	res := onlyResult(t, rep)
+	assert.Equal(t, "A.One", res.Name)
+	assert.Equal(t, "a.cpp:3: bad", res.Message)
+
+	rep = cppReports(running, "[ RUN      ] A.One", running, "[ RUN      ] B.One", "[       OK ] B.One (1 ms)", "[ RUN      ] B.Two",
+		"/src/b.cpp:3: Failure", "bad", ran, "[       OK ] B.Two (1 ms)", "[       OK ] A.One (1 ms)", ran)[GTest]
+	assert.NotContains(t, byName(rep), gtestOutside)
+}
+
+// The failure of a test is not taken by another that ends while it runs, or
+// after it crashed.
+func TestGTestFailureStays(t *testing.T) {
+	const running, a, bad = "[==========] Running 1 test from 1 test suite.", "[ RUN      ] A.One", "/src/a.cpp:3: Failure"
+	for name, log := range map[string][]string{
+		"passed":  {running, a, bad, "bad", "[ RUN      ] B.One", "[       OK ] B.One (1 ms)", "[  FAILED  ] A.One (1 ms)"},
+		"crashed": {running, a, bad, "bad", "Segmentation fault", running, "[ RUN      ] B.One", "[  FAILED  ] B.One (1 ms)"},
+		"between": {running, "[ RUN      ] B.One", a, "[       OK ] B.One (1 ms)", bad, "bad", "Segmentation fault"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			results := byName(cppReports(log...)[GTest])
+			assert.Contains(t, results["A.One"].Message, "a.cpp:3: bad")
+			assert.Empty(t, results["B.One"].Message)
+		})
+	}
+}

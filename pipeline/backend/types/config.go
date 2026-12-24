@@ -26,6 +26,10 @@ type Config struct {
 	// by the compiler when there are any; zero bounds them only by their
 	// steps' own timeouts.
 	FinalizeTimeout time.Duration `json:"finalize_timeout,omitempty"`
+	// VolumeKept: the volume is one an earlier run of the workflow left, which
+	// this one goes on in. No attempt has one of its own, nor removes it for
+	// another attempt.
+	VolumeKept bool `json:"volume_kept,omitempty"`
 }
 
 // CliCommand is the context key to pass cli context to backends if needed.

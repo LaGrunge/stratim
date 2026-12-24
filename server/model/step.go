@@ -41,6 +41,9 @@ type Step struct {
 	// Finalizer is set for an on_finish step: a cancel leaves it to the
 	// agent, which runs it after the other steps were stopped.
 	Finalizer bool `json:"finalizer,omitempty" xorm:"NOT NULL DEFAULT false 'finalizer'"`
+	// N is the place of the step, from 0, among those of its kind and name in the
+	// config of its workflow, with those that did not run for their when.
+	N int `json:"-" xorm:"NOT NULL DEFAULT 0 'name_n'"`
 	// StallAfter is how many seconds the step may write nothing to its log
 	// before the server tells it stalled: 0 is the server's default, and
 	// StallNever is a detached step or service, never told stalled.
