@@ -464,7 +464,7 @@ type errCannotRestart struct{ cause error }
 func (e *errCannotRestart) Error() string { return e.cause.Error() }
 
 // createPartialRestartItems is createPipelineItems for a restart of the failed
-// workflows of a pipeline: it plans the restart (see restartOrder.plan), records
+// workflows of a pipeline: it plans the restart (see restartOrder.planOf), records
 // the reused workflows with the pipeline and persists the workflows that run
 // again. It returns them with the state of their dependencies that do not run
 // again, for the queue tasks. Its errors are those of createPipelineItems, and an
@@ -472,7 +472,7 @@ func (e *errCannotRestart) Error() string { return e.cause.Error() }
 func createPartialRestartItems(ctx context.Context, order *restartOrder, pipeline *model.Pipeline) (
 	_ *model.Pipeline, _ []*builder.Item, _ map[string]map[string]model.StatusValue, parseErr, err error,
 ) {
-	plan, parseErr, planErr := order.plan(ctx, pipeline)
+	plan, parseErr, planErr := order.planOf(ctx, pipeline)
 	switch {
 	case pipeline_errors.HasBlockingErrors(parseErr):
 		return pipeline, nil, nil, parseErr, nil

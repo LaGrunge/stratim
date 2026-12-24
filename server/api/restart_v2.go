@@ -61,6 +61,7 @@ type RestartRequest struct {
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
 //	@Failure		409	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			Idempotency-Key	header	string			false	"makes the request safe to send again, at most 200 bytes"
@@ -143,14 +144,8 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		switch {
 		case errors.Is(err, pipeline.ErrFiltered):
 			return 0, view.Errorf(view.Conflict, "the config of the pipeline selects none of its workflows any more")
-		case errors.Is(err, &pipeline.ErrBadRequest{}):
-			return 0, badRequest("%s", err)
-		case errors.Is(err, &pipeline.ErrConflict{}):
-			return 0, conflictError(err)
-		case errors.Is(err, &pipeline.ErrNotFound{}):
-			return 0, view.Errorf(view.NotFound, "%s", err)
 		case err != nil:
-			return 0, err
+			return 0, restartError(err)
 		}
 		return p.ID, nil
 	}

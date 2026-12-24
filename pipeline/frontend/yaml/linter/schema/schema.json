@@ -189,6 +189,11 @@
     }
   },
   "definitions": {
+    "on_restart": {
+      "description": "`run`: the step prepares what is not a file, such as a login or the data of a service. A restart of the failed workflow runs it again, though it passed, whenever a step after it runs. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#on_restart",
+      "type": "string",
+      "enum": ["run"]
+    },
     "duration": {
       "oneOf": [
         {
@@ -553,6 +558,9 @@
           "description": "Tell the step stalled with a step.stalled event when it writes nothing to its log for longer, in place of the server's default: a duration such as 90s or 1h30m, or minutes. A detached step never is.",
           "$ref": "#/definitions/duration"
         },
+        "on_restart": {
+          "$ref": "#/definitions/on_restart"
+        },
         "outputs": {
           "$ref": "#/definitions/step_outputs"
         },
@@ -631,6 +639,9 @@
         "stall_after": {
           "description": "Tell the step stalled with a step.stalled event when it writes nothing to its log for longer, in place of the server's default: a duration such as 90s or 1h30m, or minutes. A detached step never is.",
           "$ref": "#/definitions/duration"
+        },
+        "on_restart": {
+          "$ref": "#/definitions/on_restart"
         },
         "outputs": {
           "$ref": "#/definitions/step_outputs"

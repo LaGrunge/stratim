@@ -50,6 +50,8 @@ type fakeBackend struct {
 	// the server checks it, with the pipelines of the commit, oldest first.
 	waitCommit func(ctx context.Context, commit string, pipelines []view.PipelineView, until events.Until, timeout time.Duration) (*view.CommitWaitResult, error)
 	restarts   map[string]int64
+	plan       *view.RestartPlan
+	wishes     []string         // run of the last plan
 	canceled   map[int64]string // the reason of each canceled pipeline
 	repos      []view.RepoView
 	nextID     int64
@@ -405,6 +407,14 @@ func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ st
 	sum.ID, sum.Number, sum.Status = newID, 1300+newID-48300, "pending"
 	sum.URL = "https://ci.example/repos/3/pipeline/" + strconv.FormatInt(sum.Number, 10)
 	return sum, replayed, nil
+}
+
+func (b *fakeBackend) RestartPlan(_ context.Context, id int64, run []string) (*view.RestartPlan, error) {
+	if _, err := b.Pipeline(id); err != nil {
+		return nil, err
+	}
+	b.wishes = run
+	return b.plan, nil
 }
 
 func (b *fakeBackend) Cancel(_ context.Context, id int64, reason string) (*view.PipelineSummary, error) {

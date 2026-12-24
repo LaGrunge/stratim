@@ -99,10 +99,10 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	if err != nil {
 		return nil, err
 	}
-	draft, planned, err := order.try(ctx, made)
-	if err != nil {
+	if err := order.try(ctx, made); err != nil {
 		return nil, err
 	}
+	draft, planned := order.tried.draft, order.tried.items
 	plan := &RestartPlan{Asked: asked, From: source.pipeline, Reused: draft.ReusedWorkflows, Workflows: planned.workflows}
 	for _, w := range draft.Errors { // that some await a rerun of their own
 		plan.Warnings = append(plan.Warnings, w.Message)

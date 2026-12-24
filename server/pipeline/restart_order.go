@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -56,6 +57,16 @@ type restartOrder struct {
 	// variables are those the restart runs with, files its config: see prepare.
 	variables map[string]string
 	files     []*forge_types.FileMeta
+	// tried is what try planned.
+	tried *triedRestart
+}
+
+// triedRestart is a plan made before the pipeline of the restart is.
+type triedRestart struct {
+	draft *model.Pipeline
+	items *restartItems
+	// parseErr are the warnings of the config.
+	parseErr error
 }
 
 // restartForge is the forge to restart the pipeline with.
@@ -151,8 +162,18 @@ type restartItems struct {
 // a config the restart can't be planned for.
 func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *restartItems, parseErr, planErr error) {
 	old := o.source.workflows
+	// a draft that is out of time, or that nobody waits for, is given up
+	givenUp := func() error {
+		if pipeline.ID != 0 {
+			return nil
+		}
+		return ctx.Err()
+	}
 	parse := func(opts ...func(*builder.PipelineBuilder)) ([]*builder.Item, error) {
 		return parsePipeline(ctx, o.forge, o.store, pipeline, o.user, o.repo, o.files, o.envs, opts...)
+	}
+	if err := givenUp(); err != nil {
+		return nil, nil, err
 	}
 	items, parseErr := parse()
 	if pipeline_errors.HasBlockingErrors(parseErr) {
@@ -175,6 +196,9 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 	}
 	var plan *restartPlan
 	for settled := false; !settled; {
+		if err := givenUp(); err != nil {
+			return nil, parseErr, err
+		}
 		items, parseErr = parse(opts...)
 		if pipeline_errors.HasBlockingErrors(parseErr) {
 			return nil, parseErr, nil
@@ -214,17 +238,27 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 }
 
 // try plans the restart of failed workflows for a pipeline that is not stored, a
-// copy of the one to make, and refuses one that has nothing to run or whose config
-// cannot, with an *ErrConflict: so none is stored for it.
-func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) (*model.Pipeline, *restartItems, error) {
+// copy of the one to make with the number that one gets, and refuses one that has
+// nothing to run or whose config cannot, with an *ErrConflict: so none is stored for
+// it. An *ErrUnavailable is a try that may succeed another time.
+func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	if len(o.files) == 0 {
-		return nil, nil, &ErrConflict{Msg: "pipeline definition not found"}
+		return &ErrConflict{Msg: "pipeline definition not found"}
+	}
+	last, err := o.store.GetPipelineList(o.repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, nil)
+	if err != nil {
+		return &errReadRuns{err}
+	}
+	if len(last) == 0 {
+		return &ErrNotFound{Msg: "the pipeline was deleted"}
 	}
 	draft := *made
-	draft.Number = o.from().Number // what it runs is told by the pipelines before it
+	// its config may tell a pipeline by these, and the one before it
+	draft.Number, draft.Created = last[0].Number+1, time.Now().Unix()
 	planned, parseErr, err := o.plan(ctx, &draft)
 	if out, ok := errors.AsType[*errUnavailable](parseErr); ok {
-		return nil, nil, out
+		log.Error().Err(out).Str("repo", o.repo.FullName).Msg("cannot plan a restart")
+		return out.toRequest()
 	}
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		var wrong []string
@@ -233,16 +267,46 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) (*model.Pi
 				wrong = append(wrong, e.Message)
 			}
 		}
-		return nil, nil, &ErrConflict{Msg: "the config of the pipeline does not run now: " + strings.Join(wrong, "; ")}
+		return &ErrConflict{Msg: "the config of the pipeline does not run now: " + strings.Join(wrong, "; ")}
 	}
-	if storeErr := (*errReadRuns)(nil); errors.As(err, &storeErr) || errors.Is(err, &ErrBadRequest{}) {
-		return nil, nil, err
+	if storeErr := (*errReadRuns)(nil); errors.As(err, &storeErr) || errors.Is(err, &ErrBadRequest{}) ||
+		(err != nil && errors.Is(err, ctx.Err())) {
+		return err
 	}
 	if err != nil {
-		return nil, nil, &ErrConflict{Msg: err.Error()}
+		return &ErrConflict{Msg: err.Error()}
 	}
 	if len(planned.items) == 0 {
-		return nil, nil, &ErrConflict{Msg: errNothingToRun.Error()}
+		return &ErrConflict{Msg: errNothingToRun.Error()}
 	}
-	return &draft, planned, nil
+	o.tried = &triedRestart{draft: &draft, items: planned, parseErr: parseErr}
+	return nil
+}
+
+// planOf is the plan of the stored pipeline: the one tried, if the pipeline has the
+// number that was tried with, else a new one.
+func (o *restartOrder) planOf(ctx context.Context, pipeline *model.Pipeline) (_ *restartItems, parseErr, planErr error) {
+	tried := o.tried
+	if tried == nil || tried.draft.Number != pipeline.Number {
+		return o.plan(ctx, pipeline)
+	}
+	pipeline.ReusedWorkflows, pipeline.Errors = tried.draft.ReusedWorkflows, tried.draft.Errors
+	pipeline.Created = tried.draft.Created // as its steps are told
+	return tried.items, tried.parseErr, nil
+}
+
+const (
+	// When to ask again for what did not answer.
+	askAgainAfter = 10 * time.Second
+	// The most a request is told to wait.
+	maxAskAgainAfter = time.Hour
+)
+
+// toRequest is the error as a request is told it.
+func (e *errUnavailable) toRequest() *ErrUnavailable {
+	told := &ErrUnavailable{Msg: cmp.Or(e.told, e.Error()), RetryAfter: askAgainAfter, Err: e}
+	if limited, ok := errors.AsType[*forge_types.RateLimitError](e.cause); ok && !limited.Reset.IsZero() {
+		told.RetryAfter = min(max(time.Until(limited.Reset).Round(time.Second), askAgainAfter), maxAskAgainAfter)
+	}
+	return told
 }

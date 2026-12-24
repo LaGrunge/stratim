@@ -981,9 +981,44 @@ What the stream does not tell:
 
 ### Restarting safely
 
-`POST /api/v2/pipelines/{pipeline_id}/restart` answers 201 with the new pipeline, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. With an `Idempotency-Key` header of at most 200 bytes, a request sent again with the same key within an hour answers with the pipeline the first one made, with `Idempotent-Replayed: true`, instead of making another; a key used for another pipeline or `failed_only` answers 409. The keys are kept by the server process, per user and bot token. A pipeline whose config selects none of its workflows any more is not made: 409 `conflict`.
+`POST /api/v2/pipelines/{pipeline_id}/restart` answers 201 with the new pipeline, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. With an `Idempotency-Key` header of at most 200 bytes, a request sent again with the same key within an hour answers with the pipeline the first one made, with `Idempotent-Replayed: true`, instead of making another; a key used for another pipeline or `failed_only` answers 409. The keys are kept by the server process, per user and bot token. A pipeline whose config selects none of its workflows any more is not made: 409 `conflict`. With `failed_only` neither is one whose config does not run now or has none of the failed workflows; if the forge or a service such as that of the secrets does not answer, nothing is made either: 503 with `retry_after_s`, to be asked again.
 
 With `failed_only`, a pipeline whose failed workflows were restarted before [is restarted from the newest of these restarts](25-workflows.md#restarting-failed-workflows): the workflows that failed since run, the others are taken over. Its variables are those of the pipeline named in the request with those the request gives, not those of the restart it goes on from. When none failed since, the answer is 409 `conflict`, which names that restart by its id and number: cancel it if it hangs, then ask again. While another restart of the same workflows is being made the answer is 409 `conflict` with `retry_after_s`: ask again after it.
+
+### The plan of a restart
+
+`GET /api/v2/pipelines/{pipeline_id}/restart-plan` tells what a restart with `failed_only` [has to run, step by step](25-workflows.md#the-plan-of-a-restart), and makes nothing. It needs what the restart needs, and is refused as it is: with 400 `invalid_request` when nothing of the pipeline failed or it waits for an approval, and with 409 `conflict` when a newer restart has all that failed. `run`, given once per step, plans with these steps run though they passed; one that names no step of the workflows to run answers 400. A step named so needs `inputs` of its own, else its workflow runs from the start. A plan of a large configuration takes seconds, and the server makes them one after another: 429 `overloaded` when too many wait, 504 `timeout` when one takes too long, and 503 `unavailable` when the forge or a service does not answer, each to be asked again after `retry_after_s`.
+
+`next` tells in words what a restart does now: it reads the configuration the pipeline ran with, so lines added to it count from the next push on. `by_steps` is false while a restart runs the workflows from the start: then the plan tells what would be credited. Each of `workflows` has the first step to run in `from_step`, or in `whole_reason` why it runs from the start, told in words in `whole`; `reused` are the workflows taken over. Each of `steps` has a `ref`, which names it alone in `run`, an `action`, `run`, `credit` or `skip`, a `reason` and, in `why`, the reason in words. `step_id` and `pipeline_number` are the run it is about, with its log. `estimate_s` and `whole_s` are about how long the steps that run take, and all of them, absent while that is not known.
+
+| `reason`     | Action   | What it means                                                                         |
+| ------------ | -------- | ------------------------------------------------------------------------------------- |
+| `failed`     | `run`    | it failed or was stopped                                                              |
+| `not_run`    | `run`    | it did not run                                                                        |
+| `new`        | `run`    | it is new in the configuration                                                        |
+| `after`      | `run`    | it comes after the step `of`, which runs                                              |
+| `files_gone` | `run`    | files it left are an input of the step or workflow `of`, which runs, and are not kept |
+| `asked`      | `run`    | `run` or `on_restart: run`                                                            |
+| `beside`     | `run`    | a service or a detached step                                                          |
+| `finalizer`  | `run`    | it runs at the end of every run                                                       |
+| `clone`      | `run`    | every run starts with a checkout of its own                                           |
+| `whole`      | `run`    | its workflow runs from the start                                                      |
+| `passed`     | `credit` | it passed                                                                             |
+| `ignored`    | `credit` | it failed, and its failure is ignored                                                 |
+| `when`       | `skip`   | its `when` left it out                                                                |
+
+`whole_reason`, with the names it has in `whole_of`, is one of `new`, `run_gone` (the pipeline it ran in was deleted), `not_run`, `config_changed`, `variables_changed` (`whole_of` are these), `steps_changed` (the configuration has other steps for it in a restart), `after` (it depends on the workflow in `whole_of`, which runs again), `awaits_rerun` (it depends on one that ran again since), `undeclared` (the steps in `whole_of` have to run and name no `inputs`), `clone_failed` and `unknown`.
+
+`mind` lists what the plan cannot settle, each with a `code`, the `step` it is about and a `text`:
+
+| `code`          | What it means                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add_inputs`    | the step has to run and names no `inputs`: `add` has the lines for its configuration, with the outputs before it, of which it is to keep those it needs |
+| `checkout_only` | the service or detached step starts anew with the checkout alone, without what credited steps made for it                                               |
+| `files_gone`    | the step needs files of a workflow that is taken over, and they are not there: it will fail, restart the whole pipeline.                                |
+| `optional_gone` | the step starts without the files of an `optional` input, which are not kept any more                                                                   |
+
+More reasons and codes may come.
 
 ### Canceling
 

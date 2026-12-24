@@ -32,6 +32,7 @@ import (
 )
 
 func handlePipelineErr(c *gin.Context, err error) {
+	var away *pipeline.ErrUnavailable
 	switch {
 	case errors.Is(err, &pipeline.ErrNotFound{}):
 		c.String(http.StatusNotFound, "%s", err)
@@ -42,6 +43,9 @@ func handlePipelineErr(c *gin.Context, err error) {
 			c.Header("Retry-After", strconv.Itoa(int(conflict.RetryAfter/time.Second)))
 		}
 		c.String(http.StatusConflict, "%s", err)
+	case errors.As(err, &away):
+		c.Header("Retry-After", strconv.Itoa(int(away.RetryAfter/time.Second)))
+		c.String(http.StatusServiceUnavailable, "%s", err)
 	case errors.Is(err, pipeline.ErrFiltered):
 		// for debugging purpose we add a header
 		c.Writer.Header().Add("Pipeline-Filtered", "true")

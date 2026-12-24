@@ -66,6 +66,9 @@ type Backend interface {
 	// Restart restarts a pipeline, the same restart once within dedup:
 	// replayed tells it was restarted already, by an earlier call.
 	Restart(ctx context.Context, id int64, failedOnly bool, reason string, dedup time.Duration) (sum *view.PipelineSummary, replayed bool, err error)
+	// RestartPlan tells what a restart of the failed workflows of a pipeline has
+	// to run, with the steps named run too, and changes nothing.
+	RestartPlan(ctx context.Context, id int64, run []string) (*view.RestartPlan, error)
 	// Cancel cancels a pending, running or blocked pipeline; one that ended
 	// already is a conflict.
 	Cancel(ctx context.Context, id int64, reason string) (*view.PipelineSummary, error)
@@ -223,6 +226,23 @@ type Str string
 func (s *Str) UnmarshalJSON(data []byte) error {
 	v, err := scalar(data)
 	*s = Str(v)
+	return err
+}
+
+// Names are the names of some things: a string with commas between them, or an array.
+type Names []string
+
+func (n *Names) UnmarshalJSON(data []byte) error {
+	*n = nil
+	if len(data) > 0 && data[0] == '[' {
+		return json.Unmarshal(data, (*[]string)(n))
+	}
+	v, err := scalar(data)
+	for name := range strings.SplitSeq(v, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			*n = append(*n, name)
+		}
+	}
 	return err
 }
 

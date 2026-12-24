@@ -496,7 +496,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 	restarted := in.restarts[p.ID]
 	for _, w := range p.Workflows {
 		wv := WorkflowView{
-			ID: w.ID, PID: w.PID, Name: w.Name, Variant: variantOf(w.Environ), Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
+			ID: w.ID, PID: w.PID, Name: w.Name, Variant: VariantOf(w.Environ), Status: string(w.State), StartedAt: TimeAt(w.Started), FinishedAt: TimeAt(w.Finished),
 			Error: cut(w.Error), Waiting: in.waiting[w.ID], SupersededBy: restarted.In[w.ID], Steps: make([]StepView, 0, len(w.Children)),
 		}
 		if w.AgentID > 0 {
@@ -516,17 +516,16 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		if r == nil {
 			continue
 		}
-		sum.Reused = append(sum.Reused, ReusedView{
-			WorkflowID: r.WorkflowID, Name: r.Name, Variant: variantOf(r.Environ), PipelineNumber: r.PipelineNumber,
-			Status: string(r.State), AwaitsRerun: r.AwaitsRerun, SupersededBy: restarted.In[r.WorkflowID],
-		})
+		v := NewReusedView(r)
+		v.SupersededBy = restarted.In[r.WorkflowID]
+		sum.Reused = append(sum.Reused, v)
 	}
 	return sum
 }
 
-// variantOf names a workflow of a matrix among those of its name, by its
+// VariantOf names a workflow of a matrix among those of its name, by its
 // variables.
-func variantOf(environ map[string]string) string {
+func VariantOf(environ map[string]string) string {
 	pairs := make([]string, 0, len(environ))
 	for _, name := range slices.Sorted(maps.Keys(environ)) {
 		pairs = append(pairs, name+"="+environ[name])

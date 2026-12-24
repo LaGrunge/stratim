@@ -83,6 +83,15 @@ func TestSchema(t *testing.T) {
 			testFile: ".woodpecker/test-on-finish.yaml",
 		},
 		{
+			name:     "On restart",
+			testFile: ".woodpecker/test-on-restart.yaml",
+		},
+		{
+			name:     "On restart of a value there is not",
+			testFile: ".woodpecker/test-on-restart-invalid.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Outputs",
 			testFile: ".woodpecker/test-outputs.yaml",
 		},

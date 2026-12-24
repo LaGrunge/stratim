@@ -223,3 +223,34 @@ steps:
 		assert.NotEqual(t, "checkout-tools", s.Name, "a checkout without a path is not cloned")
 	}
 }
+
+// TestCheckoutRestartFailedResolvesOnce: a restart of a pipeline without revisions
+// finds them as it is planned, once: what is stored is what its steps get.
+func TestCheckoutRestartFailedResolvesOnce(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/a.yaml", Data: []byte(strings.Replace(checkoutWorkflow("a", ""), "ECHO_ENV:", "STEP_EXIT_CODE: '${CODE:-1}'\n      ECHO_ENV:", 1))},
+	})
+	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-1"})
+	env.Remotes.Set("o/tools", "main", map[string]string{"main": "tools-1"})
+	env.Remotes.Set("o/mariadb-engine", "main", map[string]string{"main": "engine-1"})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	once := env.Remotes.Calls()
+	failed := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusFailure, 30*time.Second)
+	failed.Checkout = nil
+	env.Remotes.Set("o/server", "main", map[string]string{"main": "server-2"})
+
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"CODE": "0"})
+	require.NoError(t, err)
+	assert.Equal(t, 2*once, env.Remotes.Calls(), "the forge is asked once more")
+	restarted = setup.WaitForPipelineStatus(t, env.Store, restarted.ID, model.StatusSuccess, 30*time.Second)
+	assert.Equal(t, "server-2", checkoutEnv(t, env, restarted, "a")["CI_CHECKOUT_SERVER_SHA"])
+	stored := make(map[string]string)
+	for _, c := range restarted.Checkout {
+		stored[c.Name] = c.SHA
+	}
+	assert.Equal(t, map[string]string{"SERVER": "server-2", "TOOLS": "tools-1", "ENGINE": "engine-1"}, stored)
+}

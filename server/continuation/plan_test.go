@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/inputs"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -381,7 +382,7 @@ steps:
 			assert.Equal(t, tt.from, w.From)
 			whole := ""
 			if w.Whole != nil {
-				whole = strings.TrimSpace(string(w.Whole.Code) + " " + list(w.Whole.Of))
+				whole = strings.TrimSpace(string(w.Whole.Code) + " " + inputs.List(w.Whole.Of))
 			}
 			assert.Equal(t, tt.whole, whole)
 			var mind []string
@@ -745,6 +746,13 @@ func TestAddedInputsAreTaken(t *testing.T) {
 				assert.Equal(t, tt.add, add)
 			}
 			assert.Contains(t, text, tt.text)
+			workflow, err := yaml.ParseString(config) // the linter proposes the same
+			require.NoError(t, err)
+			for _, note := range linter.RestartNotes(workflow) {
+				if lines, has := add[note.Step]; has {
+					assert.Equal(t, sorted(lines), sorted(note.Add), note.Step)
+				}
+			}
 			steps = pasted(t, config, w.Mind)
 			assert.Nil(t, Plan(steps, ranIn(steps, states), nil, Files{}).Whole)
 		})

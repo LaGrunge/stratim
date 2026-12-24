@@ -144,7 +144,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 		return fmt.Errorf("%s is not found, or is private: a private repository can not be checked out yet", c.Repo)
 	}
 	if err != nil {
-		return &errUnavailable{forgeError(c.Repo, err)}
+		return &errUnavailable{cause: &forgeAway{told: forgeError(c.Repo, err), cause: err}}
 	}
 	c.Remote = repo.Clone
 
@@ -177,7 +177,7 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 			continue
 		}
 		if err != nil {
-			return &errUnavailable{forgeError(c.Repo, err)}
+			return &errUnavailable{cause: &forgeAway{told: forgeError(c.Repo, err), cause: err}}
 		}
 		c.SHA, c.Branch, c.Rule = commit.SHA, next.branch, next.rule
 		return nil
@@ -203,6 +203,13 @@ func retryForge[T any](ctx context.Context, call func() (T, error)) (T, error) {
 	return call()
 }
 
+// forgeAway is told as forgeError tells it, and is the error of the forge.
+type forgeAway struct{ told, cause error }
+
+func (e *forgeAway) Error() string { return e.told.Error() }
+
+func (e *forgeAway) Unwrap() error { return e.cause }
+
 func forgeError(repo string, err error) error {
 	switch {
 	case errors.Is(err, forge_types.ErrRateLimited):
@@ -218,16 +225,16 @@ func forgeError(repo string, err error) error {
 }
 
 // readBaseline is the previous pipeline of the line, read once; none if
-// there is none, or it can not be read.
+// there is none, or it can not be read, or the number of this one is not known yet.
 func (r *checkoutResolver) readBaseline() *model.Pipeline {
-	if r.baselineRead || r.pipeline.ID == 0 {
+	if r.baselineRead || r.pipeline.Number == 0 {
 		return r.baseline
 	}
 	r.baselineRead = true
 	prev, err := r.store.PipelineCheckoutBaseline(r.pipeline)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			log.Error().Err(err).Int64("pipeline", r.pipeline.ID).Msg("could not read the checkout of the previous pipeline")
+			log.Error().Err(err).Int64("pipeline", r.pipeline.Number).Msg("could not read the checkout of the previous pipeline")
 		}
 		return nil
 	}

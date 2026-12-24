@@ -44,6 +44,9 @@ type Container struct {
 	// OnFinish makes a step a finalizer, run after all other steps whatever
 	// their outcome.
 	OnFinish bool `yaml:"on_finish,omitempty"`
+	// OnRestart tells that a restart of the failed workflow runs the step again
+	// though it passed.
+	OnRestart OnRestart `yaml:"on_restart,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs Outputs `yaml:"outputs,omitempty"`
 	// Inputs are outputs of other steps whose files it has before it starts. An

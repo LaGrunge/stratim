@@ -77,6 +77,19 @@ func (e ErrConflict) Is(target error) bool {
 	return ok
 }
 
+// ErrUnavailable is what a request needs and did not get, as the forge or a service
+// did not answer: nothing was made, and the same may succeed another time.
+type ErrUnavailable struct {
+	Msg string
+	// RetryAfter is when to ask again.
+	RetryAfter time.Duration
+	Err        error
+}
+
+func (e *ErrUnavailable) Error() string { return e.Msg }
+
+func (e *ErrUnavailable) Unwrap() error { return e.Err }
+
 var ErrFiltered = errors.New("ignoring hook: 'when' filters filtered out all steps")
 
 // These two are ErrFiltered, by errors.Is, and tell more: there is no config, or

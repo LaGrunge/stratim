@@ -1,0 +1,11 @@
+steps:
+  - name: login
+    image: docker
+    on_restart: run
+    commands:
+      - docker login
+  - name: publish
+    image: plugins/s3
+    on_restart: run
+    settings:
+      bucket: files

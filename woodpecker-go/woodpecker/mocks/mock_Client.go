@@ -5611,6 +5611,74 @@ func (_c *MockClient_RepoStates_Call) RunAndReturn(run func(opt woodpecker.RepoS
 	return _c
 }
 
+// RestartPlan provides a mock function for the type MockClient
+func (_mock *MockClient) RestartPlan(pipelineID int64, opt woodpecker.RestartPlanOptions) (*woodpecker.RestartPlan, error) {
+	ret := _mock.Called(pipelineID, opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RestartPlan")
+	}
+
+	var r0 *woodpecker.RestartPlan
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.RestartPlanOptions) (*woodpecker.RestartPlan, error)); ok {
+		return returnFunc(pipelineID, opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.RestartPlanOptions) *woodpecker.RestartPlan); ok {
+		r0 = returnFunc(pipelineID, opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.RestartPlan)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.RestartPlanOptions) error); ok {
+		r1 = returnFunc(pipelineID, opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_RestartPlan_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RestartPlan'
+type MockClient_RestartPlan_Call struct {
+	*mock.Call
+}
+
+// RestartPlan is a helper method to define mock.On call
+//   - pipelineID int64
+//   - opt woodpecker.RestartPlanOptions
+func (_e *MockClient_Expecter) RestartPlan(pipelineID any, opt any) *MockClient_RestartPlan_Call {
+	return &MockClient_RestartPlan_Call{Call: _e.mock.On("RestartPlan", pipelineID, opt)}
+}
+
+func (_c *MockClient_RestartPlan_Call) Run(run func(pipelineID int64, opt woodpecker.RestartPlanOptions)) *MockClient_RestartPlan_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 woodpecker.RestartPlanOptions
+		if args[1] != nil {
+			arg1 = args[1].(woodpecker.RestartPlanOptions)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RestartPlan_Call) Return(restartPlan *woodpecker.RestartPlan, err error) *MockClient_RestartPlan_Call {
+	_c.Call.Return(restartPlan, err)
+	return _c
+}
+
+func (_c *MockClient_RestartPlan_Call) RunAndReturn(run func(pipelineID int64, opt woodpecker.RestartPlanOptions) (*woodpecker.RestartPlan, error)) *MockClient_RestartPlan_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Secret provides a mock function for the type MockClient
 func (_mock *MockClient) Secret(repoID int64, secret string) (*woodpecker.Secret, error) {
 	ret := _mock.Called(repoID, secret)

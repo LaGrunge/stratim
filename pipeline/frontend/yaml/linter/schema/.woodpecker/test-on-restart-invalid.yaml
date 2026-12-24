@@ -1,0 +1,6 @@
+steps:
+  - name: smoke
+    image: alpine
+    on_restart: never
+    commands:
+      - ./smoke
