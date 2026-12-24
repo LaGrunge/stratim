@@ -57,6 +57,74 @@ func told(t *testing.T, w *httptest.ResponseRecorder) (got view.SettingsChanged)
 	return got
 }
 
+// TestSettingsOverrides: which repos of an organization set their own is told of those the
+// user sees, with as many reads however many there are.
+func TestSettingsOverrides(t *testing.T) {
+	env := newBotRouterEnv(t)
+	perms := make(orgPerms)
+	server.Config.Services.Membership = perms
+	org, elsewhere := &model.Org{Name: "acme"}, &model.Org{Name: "elsewhere"}
+	require.NoError(t, env.store.OrgCreate(org))
+	require.NoError(t, env.store.OrgCreate(elsewhere))
+	root, member := env.person(t, "root", true, nil), env.person(t, "member", false, nil)
+	perms["member"] = &model.OrgPerm{Member: true}
+	add := func(name string, of *model.Org, active bool, settings string) *model.Repo {
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: of.Name, Name: name, FullName: of.Name + "/" + name, OrgID: of.ID, UserID: 99, IsActive: true, ForgeVisibility: model.VisibilityPrivate, IsSCMPrivate: true}
+		require.NoError(t, env.store.CreateRepo(repo))
+		w := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/repos/%d/settings", repo.ID), `{"settings":`+settings+`}`, personalAuth(t, root))
+		require.Equal(t, http.StatusOK, w.Code, w.Body)
+		repo.IsActive = active
+		require.NoError(t, env.store.UpdateRepo(repo))
+		return repo
+	}
+	perm := func(repo *model.Repo, admin bool) {
+		require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: member.ID, RepoID: repo.ID, Pull: true, Push: admin, Admin: admin, Synced: time.Now().Unix()}))
+	}
+	perm(add("two", org, true, `{"timeout_minutes":7,"approval.required_for":"none","visibility":"public","trackers":{"ABC":{"off":true}}}`), true)
+	perm(add("one", org, true, `{"timeout_minutes":60,"approval.required_for":"all_events"}`), false)
+	perm(add("follows", org, true, `{}`), true)
+	add("hidden", org, true, `{"timeout_minutes":9}`)
+	add("off", org, false, `{"timeout_minutes":9}`)
+	add("another", elsewhere, true, `{"timeout_minutes":9}`)
+
+	path := fmt.Sprintf("/api/v2/orgs/%d/settings/overrides", org.ID)
+	lines := func(user *model.User) map[string][]string {
+		is := make(map[string][]string)
+		for key, of := range tell[view.SettingsOverrides](t, env, path, personalAuth(t, user)).Settings {
+			is[key] = []string{fmt.Sprint(len(of.Own), " of ", of.Repos)}
+			for _, own := range of.Own {
+				require.NotNil(t, own.Changed)
+				is[key] = append(is[key], fmt.Sprintf("%s %v %t by %s", own.Repo, own.Value, own.CanChange, own.Changed.By))
+			}
+		}
+		return is
+	}
+	is := lines(member)
+	assert.Equal(t, []string{"2 of 3", "acme/one 60 false by root", "acme/two 7 true by root"}, is["timeout_minutes"], "one set as it is inherited too")
+	assert.Equal(t, []string{"1 of 2", "acme/two none true by root"}, is["approval.required_for"], "of those they administer")
+	assert.Equal(t, []string{"0 of 3"}, is["accept.pull_requests"])
+	assert.NotContains(t, is, "visibility", "no organization sets it")
+	assert.NotContains(t, is, "trackers")
+	assert.Equal(t, "3 of 4", lines(root)["timeout_minutes"][0])
+
+	queries := datastore.CountQueries(t, env.store)
+	asked := func() int {
+		lines(root) // what is kept of the user is there then
+		queries.Take()
+		lines(root)
+		return len(queries.Take())
+	}
+	few := asked()
+	for i := range 6 {
+		add(fmt.Sprint("more", i), org, true, `{"timeout_minutes":8}`)
+	}
+	assert.Equal(t, few, asked())
+
+	stranger := env.person(t, "stranger", false, nil)
+	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, path, personalAuth(t, stranger)).Code)
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, path, http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}).Code)
+}
+
 // unsigned takes out who changed each setting.
 func unsigned(v view.SettingsView) {
 	for key, is := range v.Settings {

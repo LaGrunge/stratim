@@ -14,7 +14,19 @@
 
 import { describe, expect, it } from 'vitest';
 import type { HeadView, LevelSettings } from '../api/types';
-import { brokenCrons, cronsNote, holds, oldPath, ownIn, repoCount, reviewWord, setHere, summaryOf } from './settings';
+import {
+  brokenCrons,
+  cronsNote,
+  holds,
+  madeAnew,
+  oldPath,
+  ownIn,
+  PULLS_KEYS,
+  repoCount,
+  reviewWord,
+  setHere,
+  summaryOf,
+} from './settings';
 
 const of = (own?: string, inherited = 'required'): LevelSettings => ({
   id: 2,
@@ -35,13 +47,13 @@ describe('summaryOf', () => {
   });
   it('does not call different what is set as it is inherited', () => {
     expect(summaryOf('repo', of('required'))[0]).toBe('Nothing differs from what is inherited.');
-    expect(setHere(of('required'))?.text).toBe('1 set here');
+    expect(setHere(of('required'), PULLS_KEYS)?.text).toBe('1 set here');
   });
   it('tells that nothing is set', () => {
     expect(summaryOf('repo', of())[0]).toBe('Nothing is set here.');
     expect(summaryOf('org', of())[0]).toBe('Nothing is set here.');
-    expect(setHere(of())).toBeUndefined();
-    expect(setHere(undefined)).toBeUndefined();
+    expect(setHere(of(), PULLS_KEYS)).toBeUndefined();
+    expect(setHere(undefined, PULLS_KEYS)).toBeUndefined();
   });
   it('counts those it has no words for, of whatever section', () => {
     const s = of('not_required');
@@ -49,14 +61,16 @@ describe('summaryOf', () => {
     s.settings['accept.pull_requests'] = { value: false, from: 'repo', own: false, inherited: true, can_change: true };
     expect(summaryOf('repo', s)).toEqual([
       '3 settings differ from what is inherited:',
-      'review is not required, and 2 more.',
+      'review is not required, the timeout is 240 minutes, and 1 more.',
     ]);
     // only its own are of the section
-    expect(setHere(s)?.text).toBe('1 set here');
+    expect(setHere(s, PULLS_KEYS)?.text).toBe('1 set here');
     s.settings.map = { can_change: true, entries: { A: { value: 1, own: 1, can_change: true } } };
     expect(summaryOf('repo', s)[0]).toBe('4 settings differ from what is inherited:');
     delete s.settings.map;
     delete s.settings.review_before_merge;
+    delete s.settings.timeout_minutes;
+    s.settings.other = { value: 1, own: 1, inherited: 0, can_change: true };
     expect(summaryOf('repo', s)).toEqual(['2 settings differ from what is inherited.', '']);
   });
   it('tells of the trackers, each by its prefix', () => {
@@ -80,7 +94,7 @@ describe('summaryOf', () => {
       '3 settings differ from what is inherited:',
       'DOC has links, MDEV has its own address, TEST has no links.',
     ]);
-    expect(setHere(s)?.text).toBe('5 set here');
+    expect(setHere(s, PULLS_KEYS)?.text).toBe('5 set here');
   });
   it('tells of an organization for whom it holds', () => {
     expect(summaryOf('org', of('required')).join(' ')).toBe(
@@ -158,4 +172,19 @@ it('tells what a change brings back, and whether it holds', () => {
   // what is inherited is not what the level sets
   expect(holds(s, { map: { CD: { url } } })).toBe(false);
   expect(holds(s, { map: { AB: null } })).toBe(false);
+});
+
+describe('a list that is changed again after somebody else changed it', () => {
+  const s = (never: string[]) =>
+    ({ settings: { never: { value: never, can_change: true } } }) as unknown as LevelSettings;
+  it('gets what was added, and loses what was removed', () => {
+    expect(madeAnew({ never: ['bob'] }, s([]), s(['ann']))).toEqual({ never: ['ann', 'bob'] });
+    expect(madeAnew({ never: ['b'] }, s(['a', 'b']), s(['a', 'b', 'c']))).toEqual({ never: ['b', 'c'] });
+    expect(madeAnew({ never: ['a', 'b'] }, s(['a']), s(['a', 'b']))).toEqual({ never: ['a', 'b'] });
+  });
+  it('is changed as asked when nobody did, and other values are', () => {
+    expect(madeAnew({ never: ['a'] }, s(['a', 'b']), s(['a', 'b']))).toEqual({ never: ['a'] });
+    expect(madeAnew({ never: null }, s(['a']), s(['b']))).toEqual({ never: null });
+    expect(madeAnew({ minutes: 5 }, undefined, undefined)).toEqual({ minutes: 5 });
+  });
 });

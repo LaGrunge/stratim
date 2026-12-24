@@ -37,7 +37,7 @@ test('it tells why it waits and what set it, and runs once approved', async ({ p
   await expect(why(page)).toContainText('set by mariadb-columnstore-engine');
   await expect(why(page).getByRole('link', { name: 'Wait for approval: Forks' })).toHaveAttribute(
     'href',
-    /legacy\/repos\/2\/settings$/,
+    /\/settings\/access#approval\.required_for$/,
   );
   const sha = await why(page).locator('.wb code').innerText();
   expect(sha).toMatch(/^[0-9a-f]{7}$/);

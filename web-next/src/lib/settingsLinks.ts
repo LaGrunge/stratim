@@ -13,12 +13,13 @@
 // limitations under the License.
 
 // Where the settings are, as the router's Link and navigate take it. None of a
-// section leads to all of them.
+// section leads to all of them; a setting is brought into view.
 import { repoParams } from './model/pipelines';
 
-export const repoSettingsLink = (repo: string, section?: string) => ({
+export const repoSettingsLink = (repo: string, section?: string, setting?: string) => ({
   to: '/r/$owner/$repo/settings/{-$section}' as const,
   params: { ...repoParams(repo), section },
+  hash: setting,
 });
 
 export const orgSettingsLink = (org: string, section?: string) => ({

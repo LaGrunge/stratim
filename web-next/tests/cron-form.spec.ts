@@ -250,7 +250,10 @@ test('tells whether its last run is canceled, and where that is set', async ({ p
   await crons(page, 'cancels');
   await page.goto(NEW);
   await expect(page.getByTestId('cron-last')).toContainText('that one is canceled');
-  await expect(page.getByTestId('cron-last').getByRole('link')).toHaveAttribute('href', '/legacy/repos/2/settings');
+  await expect(page.getByTestId('cron-last').getByRole('link')).toHaveAttribute(
+    'href',
+    '/r/mariadb-corporation/mariadb-columnstore-engine/settings/builds#cancel_previous.events',
+  );
 });
 
 test('variables whose values are not told stay as they are', async ({ page }) => {

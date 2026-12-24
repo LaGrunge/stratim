@@ -17726,8 +17726,14 @@ func (_c *MockStore_Settings_Call) RunAndReturn(run func(of model.SettingsOf) ([
 }
 
 // SettingsLast provides a mock function for the type MockStore
-func (_mock *MockStore) SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error) {
-	ret := _mock.Called(of)
+func (_mock *MockStore) SettingsLast(level model.SettingsLevel, ids ...int64) ([]*model.SettingsEntry, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(level, ids)
+	} else {
+		tmpRet = _mock.Called(level)
+	}
+	ret := tmpRet
 
 	if len(ret) == 0 {
 		panic("no return value specified for SettingsLast")
@@ -17735,18 +17741,18 @@ func (_mock *MockStore) SettingsLast(of model.SettingsOf) ([]*model.SettingsEntr
 
 	var r0 []*model.SettingsEntry
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf) ([]*model.SettingsEntry, error)); ok {
-		return returnFunc(of)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsLevel, ...int64) ([]*model.SettingsEntry, error)); ok {
+		return returnFunc(level, ids...)
 	}
-	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf) []*model.SettingsEntry); ok {
-		r0 = returnFunc(of)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsLevel, ...int64) []*model.SettingsEntry); ok {
+		r0 = returnFunc(level, ids...)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.SettingsEntry)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf) error); ok {
-		r1 = returnFunc(of)
+	if returnFunc, ok := ret.Get(1).(func(model.SettingsLevel, ...int64) error); ok {
+		r1 = returnFunc(level, ids...)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -17759,19 +17765,28 @@ type MockStore_SettingsLast_Call struct {
 }
 
 // SettingsLast is a helper method to define mock.On call
-//   - of model.SettingsOf
-func (_e *MockStore_Expecter) SettingsLast(of any) *MockStore_SettingsLast_Call {
-	return &MockStore_SettingsLast_Call{Call: _e.mock.On("SettingsLast", of)}
+//   - level model.SettingsLevel
+//   - ids ...int64
+func (_e *MockStore_Expecter) SettingsLast(level any, ids ...any) *MockStore_SettingsLast_Call {
+	return &MockStore_SettingsLast_Call{Call: _e.mock.On("SettingsLast",
+		append([]any{level}, ids...)...)}
 }
 
-func (_c *MockStore_SettingsLast_Call) Run(run func(of model.SettingsOf)) *MockStore_SettingsLast_Call {
+func (_c *MockStore_SettingsLast_Call) Run(run func(level model.SettingsLevel, ids ...int64)) *MockStore_SettingsLast_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 model.SettingsOf
+		var arg0 model.SettingsLevel
 		if args[0] != nil {
-			arg0 = args[0].(model.SettingsOf)
+			arg0 = args[0].(model.SettingsLevel)
 		}
+		var arg1 []int64
+		var variadicArgs []int64
+		if len(args) > 1 {
+			variadicArgs = args[1].([]int64)
+		}
+		arg1 = variadicArgs
 		run(
 			arg0,
+			arg1...,
 		)
 	})
 	return _c
@@ -17782,7 +17797,7 @@ func (_c *MockStore_SettingsLast_Call) Return(settingsEntrys []*model.SettingsEn
 	return _c
 }
 
-func (_c *MockStore_SettingsLast_Call) RunAndReturn(run func(of model.SettingsOf) ([]*model.SettingsEntry, error)) *MockStore_SettingsLast_Call {
+func (_c *MockStore_SettingsLast_Call) RunAndReturn(run func(level model.SettingsLevel, ids ...int64) ([]*model.SettingsEntry, error)) *MockStore_SettingsLast_Call {
 	_c.Call.Return(run)
 	return _c
 }

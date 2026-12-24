@@ -724,6 +724,31 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 
 `key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
+### Which repositories set their own
+
+`GET /api/v2/orgs/{org_id}/settings/overrides` tells which repositories of an organization do not follow its settings, for its members:
+
+```json
+{
+  "settings": {
+    "timeout_minutes": {
+      "repos": 11,
+      "own": [
+        {
+          "repo_id": 7,
+          "repo": "acme/engine",
+          "value": 240,
+          "can_change": true,
+          "changed": { "at": "2026-12-24T09:30:00Z", "by": "anna" }
+        }
+      ]
+    }
+  }
+}
+```
+
+`repos` counts the active repositories of which you may see the setting, and `own` has those of them that set it themselves. A setting you see of none is absent, and so is a `map`. For a repository to follow again, change the setting there to `null`.
+
 ## Secrets and registries
 
 `GET /api/v2/repos/{repo_id}/secrets` lists the secrets that hold in a repository, its own and those of its organization and the server, for who may push to it. No value is told:

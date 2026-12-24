@@ -416,7 +416,7 @@ test('rights not known yet are asked for, and then the settings can be changed',
   await expect(pick(page, 'Not required')).toBeChecked({ timeout: 15_000 });
   await expect(page.getByText('Your rights here')).toHaveCount(0);
   await expect(summary(page)).toHaveText(
-    '2 settings differ from what is inherited: review is not required, and 1 more.',
+    '2 settings differ from what is inherited: review is not required, the timeout is 240 minutes.',
   );
 });
 
@@ -631,6 +631,10 @@ test('the focus goes back to the row its form was opened by', async ({ page }) =
   const edit = links(page).getByRole('button', { name: 'Edit MDEV' });
   await edit.press('Enter');
   await links(page).getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(edit).toBeFocused();
+  await edit.press('Enter');
+  await links(page).getByLabel('Address of a ticket').press('Escape');
+  await expect(links(page).getByLabel('Address of a ticket')).toHaveCount(0);
   await expect(edit).toBeFocused();
   await edit.press('Enter');
   await links(page).getByLabel('Address of a ticket').fill('https://t.example.com/{key}');

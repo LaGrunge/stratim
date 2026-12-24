@@ -45,6 +45,18 @@ export function focusRow(key: string | undefined): void {
 export const withModifier = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }) =>
   e.altKey || e.ctrlKey || e.metaKey;
 
+/** The step of an arrow over radio buttons. */
+export const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** Over radio buttons whose pick is saved at once: the arrows move the focus alone, up to an end. */
+export function overRadios(e: KeyboardEvent<HTMLElement>): void {
+  const step = STEP[e.key];
+  if (!step || withModifier(e)) return;
+  e.preventDefault();
+  const all = [...e.currentTarget.querySelectorAll('button')];
+  all[all.indexOf(e.target as HTMLButtonElement) + step]?.focus();
+}
+
 /** For what scrolls by itself: Up and Down are its own, not the list's. */
 export function ownArrows(e: KeyboardEvent<HTMLElement>): void {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.stopPropagation();

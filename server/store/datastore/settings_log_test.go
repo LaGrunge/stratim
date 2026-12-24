@@ -175,7 +175,7 @@ func TestSettingsLogAsked(t *testing.T) {
 	assert.Equal(t, []int64{log[0].ID}, ask(func(q *model.SettingsLogQuery) { q.Keys, q.By = []string{model.TimeoutMinutes.Key()}, "BOB" }))
 	assert.Empty(t, ask(func(q *model.SettingsLogQuery) { q.Keys = nil }), "of no key nothing")
 
-	last, err := l.SettingsLast(repo)
+	last, err := l.SettingsLast(repo.Level, repo.ID)
 	require.NoError(t, err)
 	by := make(map[string]string)
 	for _, e := range last {

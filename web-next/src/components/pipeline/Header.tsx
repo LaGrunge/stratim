@@ -44,10 +44,12 @@ import { useCopy } from '../../lib/clipboard';
 import { forgeName } from '../../lib/forge';
 import { runLink, startLink } from '../../lib/links';
 import { useLayout } from '../../lib/layout';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { Avatar } from '../avatar';
 import { Back } from '../Back';
 import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
+import { Gear } from '../settings/Gear';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
 import { RestartText } from './RestartText';
@@ -476,6 +478,7 @@ export const Header = memo(function Header({
 
 /** Where the pipeline is: its repository, its pull request, its number. */
 function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; repo: string; pr?: string }) {
+  const phone = useLayout() === 'phone';
   return (
     <div className="crumbs">
       <Sign icon="pipes" small />
@@ -497,6 +500,8 @@ function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; rep
       )}
       <span>/</span>
       <span>Pipeline #{p.number}</span>
+      {/* a phone has it under More */}
+      {!phone && <Gear repo={p.repo} />}
     </div>
   );
 }
@@ -692,6 +697,7 @@ type ForgeLinks = ReturnType<typeof forgeLinks>;
 /** `links`: those of the forge, where they have no menu of their own. */
 function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+  const phone = useLayout() === 'phone';
   const { copy, state } = useCopy();
   const word = (k: string, label: string) =>
     state(k) === 'copied' ? 'Copied' : state(k) === 'failed' ? 'Could not copy' : label;
@@ -727,6 +733,11 @@ function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
             </Link>
           )}
           <LinkItems links={links} onPick={() => setOpen(false)} />
+          {phone && (
+            <Link role="menuitem" className="pop-i" {...repoSettingsLink(p.repo)} onClick={() => setOpen(false)}>
+              <span className="pop-t">Repository settings</span>
+            </Link>
+          )}
           <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
             <span className="pop-t">{word('link', 'Copy link')}</span>
             {state('link') === 'copied' && <Icon name="check" size={14} />}

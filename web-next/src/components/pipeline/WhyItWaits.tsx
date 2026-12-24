@@ -19,11 +19,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { keys } from '../../lib/api/client';
 import type { Approval, PipelineSummary } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { useLayout } from '../../lib/layout';
 import { approvalSetting, mayDecide } from '../../lib/model/approval';
 import { repoParams } from '../../lib/model/pipelines';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 import { DecideButtons, type Deciding } from './Approval';
 import './WhyItWaits.css';
@@ -74,9 +74,9 @@ export default function WhyItWaits({ p, deciding }: { p: PipelineSummary; decidi
                 <Icon name="gear" size={14} />
                 <span>
                   {p.rights.admin ? (
-                    <a className="lnk" href={`${APP_BASE}legacy/repos/${p.repo_id}/settings`}>
+                    <Link className="lnk" {...repoSettingsLink(p.repo, 'access', 'approval.required_for')}>
                       {setting}
-                    </a>
+                    </Link>
                   ) : (
                     setting
                   )}

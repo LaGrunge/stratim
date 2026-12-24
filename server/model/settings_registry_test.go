@@ -16,6 +16,7 @@ package model
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"reflect"
@@ -27,6 +28,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+var updateSchema = flag.Bool("update-schema", false, "write the schema of the settings for the fixtures of the web UI")
+
+// TestSettingsSchemaOfFixtures: the web UI is tried with the settings there are.
+func TestSettingsSchemaOfFixtures(t *testing.T) {
+	const file = "../../web-next/fixtures/settings-schema.json"
+	server := &ServerSettings{MaxTimeoutMinutes: 480}
+	TimeoutMinutes.Set(&server.Defaults, 60)
+	ApprovalRequiredFor.Set(&server.Defaults, RequireApprovalForks)
+	is, err := json.MarshalIndent(NewSettingsSchema(server, true), "", "  ")
+	require.NoError(t, err)
+	if *updateSchema {
+		require.NoError(t, os.WriteFile(file, append(is, '\n'), 0o644))
+	}
+	was, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(is), string(was), "run the test with -update-schema, then prettier, and commit "+file)
+}
 
 // TestSettingsSchema: no setting is without words, a section or somebody who may
 // change it, and what the schema offers is what a patch takes: each option, and none

@@ -594,7 +594,7 @@ export function CronForm({
           </div>
           <div className="r">
             <NextRuns
-              repoId={repo.id}
+              repo={repo.full_name}
               p={times}
               zone={zone}
               own={own}

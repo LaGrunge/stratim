@@ -163,7 +163,7 @@ export function ManagedCron({ repo, list, cron }: { repo: RunRepo; list: CronLis
           </div>
           <div className="r">
             <NextRuns
-              repoId={repo.id}
+              repo={repo.full_name}
               p={times}
               zone={cron.timezone}
               own={own}

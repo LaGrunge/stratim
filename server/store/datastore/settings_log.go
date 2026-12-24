@@ -109,16 +109,19 @@ func (s storage) SettingsLog(of model.SettingsOf, q model.SettingsLogQuery) ([]*
 	return log, s.engine.Where(cond).Desc("id").Limit(q.Limit).Find(&log)
 }
 
-func (s storage) SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error) {
+func (s storage) SettingsLast(level model.SettingsLevel, ids ...int64) ([]*model.SettingsEntry, error) {
 	var log []*model.SettingsEntry
+	if len(ids) == 0 {
+		return log, nil
+	}
 	last := builder.Select("MAX(id)").From("settings_log").
-		Where(settingsJournal(of)).GroupBy("setting, name")
+		Where(settingsJournal(level, ids...)).GroupBy("of_id, setting, name")
 	return log, s.engine.Omit("was", "is_now").Where(builder.In("id", last)).Find(&log)
 }
 
-// settingsJournal is journalOf without the secrets, registries and crons.
-func settingsJournal(of model.SettingsOf) builder.Cond {
-	return journalOf(of).And(builder.In("setting", model.SettingKeys()))
+// settingsJournal is that of several, without the secrets, registries and crons.
+func settingsJournal(level model.SettingsLevel, ids ...int64) builder.Cond {
+	return builder.Eq{"level": level}.And(builder.In("of_id", ids), builder.In("setting", model.SettingKeys()))
 }
 
 func journalOf(of model.SettingsOf) builder.Cond {

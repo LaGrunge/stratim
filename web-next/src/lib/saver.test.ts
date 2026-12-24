@@ -15,7 +15,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from './api/client';
 import type { LevelSettings, SettingsPatch } from './api/types';
-import { Saver } from './saver';
+import { Saver, type SaverOf } from './saver';
 
 type Rule = 'required' | 'not_required';
 /** What the server has, and what the page read of it last. */
@@ -47,8 +47,9 @@ const read = vi.fn(() => {
   return Promise.resolve((page = settings()));
 });
 
-const saver = () =>
+const saver = (more: Partial<SaverOf> = {}) =>
   new Saver({
+    ...more,
     send: (patch) =>
       new Promise<void>((ok, no) => {
         // lost: it did not get there; cut: it did, and the answer was lost
@@ -272,4 +273,93 @@ it('tells who listens, until they do not', async () => {
   expect(heard).toHaveBeenCalledOnce();
   s.clear();
   expect(s.get()).toEqual({});
+});
+
+describe('when somebody else changes the same', () => {
+  const THEIRS = new HttpError(409, 'conflict', 'It was set to Required by bob meanwhile');
+  const theirs = async (n: number) => {
+    own = 'required';
+    page = settings();
+    await asked[n]!.answer(THEIRS);
+  };
+
+  it('and the change itself fails: theirs is not taken for an earlier one of the page', async () => {
+    const s = saver();
+    void s.save(to('not_required'), '1');
+    own = 'required';
+    await asked[0]!.answer(DOWN);
+    expect(s.get().failed).toMatchObject({ known: true, last: false });
+    expect(s.get().undo).toBeUndefined();
+    // tried again, the way back is to theirs
+    s.get().failed!.again!();
+    await asked[1]!.answer();
+    s.get().undo!();
+    expect(asked[2]!.patch).toEqual(to('required'));
+  });
+
+  it('the change that waits is not sent over theirs', async () => {
+    const s = saver();
+    void s.save(to('not_required'), '1');
+    void s.save(to(null), '2');
+    await theirs(0);
+    expect(asked).toHaveLength(1);
+    expect(s.get().failed).toMatchObject({ error: THEIRS, keys: ['review_before_merge'] });
+    expect(s.get().undo).toBeUndefined();
+    // the last one, when it is asked for
+    s.get().failed!.again!();
+    expect(asked[1]!.patch).toEqual(to(null));
+  });
+
+  it('after it was made: it is told no more, and not undone', async () => {
+    const s = saver();
+    void s.save(to('not_required'), '1');
+    await asked[0]!.answer();
+    s.check();
+    const { undo } = s.get();
+    expect(undo).toBeDefined();
+    own = 'required';
+    page = settings();
+    undo!();
+    expect(asked).toHaveLength(1);
+    expect(s.get()).toEqual({});
+  });
+
+  it('it is told no more once the page has theirs', async () => {
+    const s = saver();
+    void s.save(to('not_required'), '1');
+    await asked[0]!.answer();
+    own = undefined;
+    page = settings();
+    s.check();
+    expect(s.get()).toEqual({});
+  });
+});
+
+describe('what is asked about first', () => {
+  const asks = (patch: SettingsPatch) => (patch.review_before_merge === null ? 'review_before_merge' : undefined);
+
+  it('is sent only with a yes, an undo too', async () => {
+    const s = saver({ asks });
+    void s.save(to('not_required'), '1');
+    await asked[0]!.answer();
+    s.get().undo!();
+    expect(asked).toHaveLength(1);
+    s.get().asks!.no();
+    expect(s.get()).toMatchObject({ said: '1' });
+    expect(s.get().asks).toBeUndefined();
+    s.get().undo!();
+    s.get().asks!.yes();
+    expect(asked[1]!.patch).toEqual(to(null));
+    await asked[1]!.answer();
+    expect(s.get()).toEqual({});
+  });
+
+  it('is asked no more once another is picked', () => {
+    const s = saver({ asks });
+    void s.save(to(null), '1');
+    expect(s.get().asks).toBeDefined();
+    void s.save(to('required'), '2');
+    expect(s.get().asks).toBeUndefined();
+    expect(asked.map((a) => a.patch)).toEqual([to('required')]);
+  });
 });

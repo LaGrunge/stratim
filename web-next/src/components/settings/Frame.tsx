@@ -20,7 +20,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
-import type { SetsAt } from '../../lib/api/settings';
+import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import { APP_BASE } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
@@ -29,7 +29,9 @@ import {
   CRONS,
   oldPath,
   oldSections,
+  PULLS_KEYS,
   SECTIONS,
+  sectionsOf,
   setHere,
   summaryOf,
   TITLES,
@@ -123,16 +125,24 @@ function Frame({
   children?: ReactNode;
 }) {
   const agents = useOwnAgents(level === 'you' || (level === 'org' && !!settings?.can_change));
+  const schema = useQuery({ ...settingsQ.schema(), enabled: !!settings }).data;
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
   const phone = useLayout() === 'phone';
   const title = TITLES[level];
   if (!styled) return <Unstyled title={title} />;
-  const sections = SECTIONS[level];
+  const sections = sectionsOf(level, settings);
   // where the old UI lets nobody else in, they are not led
-  const old = settings?.can_change || !sections.length ? oldSections(level, agents) : [];
-  const mark = (key: string) => marks[key] ?? (key === sections[0]?.key ? setHere(settings) : undefined);
+  const old = settings?.can_change || !SECTIONS[level].length ? oldSections(level, agents) : [];
+  const mark = (key: string) =>
+    marks[key] ??
+    setHere(
+      settings,
+      key === sections[0]?.key
+        ? PULLS_KEYS
+        : schema?.settings?.flatMap((f) => (f.section === key && f.key ? f.key : [])),
+    );
   const list = (
     <nav className="sn" aria-label="Sections">
       <div className="lst">
@@ -167,9 +177,11 @@ function Frame({
       )}
     </nav>
   );
-  if (phone && section)
-    return (
-      <div className="stg ph-full" data-testid="settings">
+  // on a phone a section is a page of its own
+  const alone = phone && !!section;
+  return (
+    <div className="stg ph-full" data-testid="settings">
+      {alone ? (
         <p className="up">
           <Link {...link(level, name)}>
             <Icon name="chev-r" size={14} />
@@ -178,42 +190,43 @@ function Frame({
           <span>/</span>
           <span>{repoName(name)}</span>
         </p>
-        {children}
-      </div>
-    );
-  return (
-    <div className="stg ph-full" data-testid="settings">
-      <div className="crumbs">
-        <Sign icon="gear" small />
-        {level === 'repo' ? (
-          <>
-            <RepoTag repo={name} />
-            <Link to="/pipelines" search={{ repo: [name] }}>
-              {phone ? repoName(name) : name}
-            </Link>
-            <span>/</span>
-            <span>Settings</span>
-          </>
-        ) : (
-          <>
-            <Link to="/settings">Settings</Link>
-            <span>/</span>
-            <span>{name}</span>
-          </>
-        )}
-      </div>
-      <div className="head">
-        <h1>{title}</h1>
-      </div>
-      <p className="sum">
-        {summary && (
-          <>
-            <b>{summary[0]}</b> {summary[1]}
-          </>
-        )}
-      </p>
-      {/* a section that has them tells it itself, in its place */}
-      {error && retry && (!section || section === CRONS.key) && <Unread title={UNREAD} error={error} onRetry={retry} />}
+      ) : (
+        <>
+          <div className="crumbs">
+            <Sign icon="gear" small />
+            {level === 'repo' ? (
+              <>
+                <RepoTag repo={name} />
+                <Link to="/pipelines" search={{ repo: [name] }}>
+                  {phone ? repoName(name) : name}
+                </Link>
+                <span>/</span>
+                <span>Settings</span>
+              </>
+            ) : (
+              <>
+                <Link to="/settings">Settings</Link>
+                <span>/</span>
+                <span>{name}</span>
+              </>
+            )}
+          </div>
+          <div className="head">
+            <h1>{title}</h1>
+          </div>
+          <p className="sum">
+            {summary && (
+              <>
+                <b>{summary[0]}</b> {summary[1]}
+              </>
+            )}
+          </p>
+          {/* a section that has them tells it itself, in its place */}
+          {error && retry && (!section || section === CRONS.key) && (
+            <Unread title={UNREAD} error={error} onRetry={retry} />
+          )}
+        </>
+      )}
       {!sections.length ? (
         <div className="card olds">
           <p>Still in the old UI</p>
@@ -226,9 +239,10 @@ function Frame({
           ))}
         </div>
       ) : (
-        <div className="fr">
-          {list}
-          {!phone && <div>{children}</div>}
+        // the section stays as it is, with what is typed there, as the window gets narrow or wide
+        <div className={alone ? undefined : 'fr'}>
+          {!alone && list}
+          {(!phone || alone) && <div>{children}</div>}
         </div>
       )}
     </div>

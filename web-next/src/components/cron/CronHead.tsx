@@ -249,7 +249,7 @@ export function RepoProblem({ repoId, problem, off }: { repoId: number; problem:
         </span>
       </div>
       <div className="acts">
-        <a className="btn" href={`${APP_BASE}legacy/repos/${repoId}/settings`}>
+        <a className="btn" href={`${APP_BASE}legacy/repos/${repoId}/settings/actions`}>
           Its settings
         </a>
       </div>
