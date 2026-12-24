@@ -289,6 +289,7 @@ export interface EventCause {
   excerpt?: EventLine[];
   kind?: string;
   line?: number;
+  part?: string;
   title?: string;
   untrusted?: boolean;
 }
@@ -1629,6 +1630,7 @@ export interface StepExplanation {
   from?: number;
   kept_days?: number;
   line_count?: number;
+  part?: StepPart;
   step_id?: number;
   step_status?: string;
   untrusted?: boolean;
@@ -1648,6 +1650,8 @@ export interface StepInput {
   step_id?: number;
   took_ms?: number;
 }
+
+export type StepPart = 'commands' | 'after';
 
 export interface StepTestsSummary {
   disabled?: number;
@@ -2353,6 +2357,7 @@ export interface Paths {
         ignore_case?: boolean;
         context?: number;
         around?: string;
+        part?: string;
       };
       header: never;
       body: never;

@@ -649,6 +649,10 @@ func failedStepsOf(workflows []*model.Workflow, causes Causes, most int) (steps 
 			if len(steps) < most && summary.StepFailed(s) {
 				step := newStepView(w, s, causes)
 				step.Error = ""
+				if s.After != nil {
+					step.After = newAfterView(nil, w, s) // of a step that ended
+					step.After.Error, step.After.CommandsError = "", ""
+				}
 				steps = append(steps, step)
 			}
 		}

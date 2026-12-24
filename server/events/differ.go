@@ -27,10 +27,10 @@ const (
 	// DefaultMaxPipelines bounds the pipelines the differ remembers; beyond
 	// it the one seen longest ago is forgotten.
 	DefaultMaxPipelines = 10000
-	// A finished pipeline is remembered for finishedTTL after it was last
-	// seen, so that a late snapshot of it changes nothing.
+	// A finished pipeline none of whose workflows runs is remembered for finishedTTL
+	// after it was last seen, so that a late snapshot of it changes nothing.
 	finishedTTL = 10 * time.Minute
-	// An unfinished pipeline nothing is heard of is remembered for idleTTL.
+	// Any other pipeline nothing is heard of is remembered for idleTTL.
 	idleTTL = 24 * time.Hour
 	// The forgotten pipelines are swept every sweepInterval.
 	sweepInterval = time.Minute
@@ -45,10 +45,23 @@ type pipelineState struct {
 	lastSeen  time.Time
 }
 
+// runs tells whether a workflow of the pipeline still runs, as one does for a while after a
+// cancel.
+func (s *pipelineState) runs() bool {
+	for _, w := range s.workflows {
+		if w.state == model.StatusRunning {
+			return true
+		}
+	}
+	return false
+}
+
 // attemptState is how far an attempt of a workflow or a step is.
 type attemptState struct {
 	attempt int
 	state   model.StatusValue
+	// after tells that the after of the step began
+	after bool
 }
 
 // next is what is remembered of the attempt a snapshot shows: nothing yet of
@@ -169,6 +182,22 @@ func (d *Differ) Observe(repo *model.Repo, p *model.Pipeline, now time.Time) []E
 	return b.events
 }
 
+// Seed has the differ know a pipeline as it is now, with its workflows and their steps, if
+// it does not yet: what changes from here on is made into events.
+func (d *Differ) Seed(p *model.Pipeline, now time.Time) {
+	if _, known := d.pipelines[p.ID]; known || len(d.pipelines) >= d.maxPipelines {
+		return
+	}
+	state := &pipelineState{status: p.Status, workflows: make(map[int64]attemptState), steps: make(map[int64]attemptState), lastSeen: now}
+	for _, w := range p.Workflows {
+		state.workflows[w.ID] = attemptState{attempt: w.Attempt, state: w.State}
+		for _, s := range w.Children {
+			state.steps[s.ID] = attemptState{attempt: s.Attempt, state: s.State, after: s.After != nil}
+		}
+	}
+	d.pipelines[p.ID] = state
+}
+
 func (d *Differ) workflow(b *builder, prev *pipelineState, w *model.Workflow) {
 	before := prev.workflows[w.ID]
 	seen, ok := before.next(w.Attempt)
@@ -194,16 +223,25 @@ func (d *Differ) workflow(b *builder, prev *pipelineState, w *model.Workflow) {
 	for _, s := range steps {
 		seen, ok := prev.steps[s.ID].next(s.Attempt)
 		stepCurRank := rank(s.State)
-		if !ok || stepCurRank <= rank(seen.state) {
+		if !ok {
 			continue
 		}
-		seen.state = s.State
-		prev.steps[s.ID] = seen
-		switch {
-		case s.State == model.StatusRunning:
-			b.step(w, s, StepStarted, Debug)
-		case stepCurRank == rankDone:
-			b.stepEnded(w, s)
+		before := seen
+		if stepCurRank > rank(seen.state) {
+			seen.state = s.State
+			switch {
+			case s.State == model.StatusRunning:
+				b.step(w, s, StepStarted, Debug)
+			case stepCurRank == rankDone:
+				b.stepEnded(w, s)
+			}
+		}
+		if s.After != nil && !seen.after && seen.state == model.StatusRunning {
+			seen.after = true
+			b.stepAfter(w, s)
+		}
+		if seen != before {
+			prev.steps[s.ID] = seen
 		}
 	}
 
@@ -270,7 +308,7 @@ func (d *Differ) sweep(now time.Time) {
 	d.lastSweep = now
 	for id, state := range d.pipelines {
 		idle := now.Sub(state.lastSeen)
-		if idle > idleTTL || (state.status.IsDone() && idle > finishedTTL) {
+		if idle > idleTTL || (idle > finishedTTL && state.status.IsDone() && !state.runs()) {
 			delete(d.pipelines, id)
 		}
 	}
@@ -402,6 +440,12 @@ func (b *builder) withStep(e Event, w *model.Workflow, s *model.Step) Event {
 func (b *builder) step(w *model.Workflow, s *model.Step, t Type, severity Severity) {
 	e := b.withStep(b.base(t, severity, s.Started), w, s)
 	b.add(e, short(e.Workflow)+"/"+short(e.Step)+" ", "started")
+}
+
+// stepAfter tells that the commands of the step ended and its after began.
+func (b *builder) stepAfter(w *model.Workflow, s *model.Step) {
+	e := b.withStep(b.base(StepAfterBegan, Debug, s.After.CommandsFinished), w, s)
+	b.add(e, short(e.Workflow)+"/"+short(e.Step)+" ", "commands: "+string(s.After.CommandsState)+", its after runs")
 }
 
 // stepEnded makes the event of a step that ended: none for one skipped.

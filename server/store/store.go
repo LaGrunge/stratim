@@ -465,6 +465,9 @@ type Store interface {
 	// WorkflowsRunning lists, by ID, at most limit workflows running whose
 	// ID is above afterID: a page, the next one after its last.
 	WorkflowsRunning(afterID int64, limit int) ([]*model.Workflow, error)
+	// PipelinesRunning lists, by ID, at most limit pipelines with a workflow running, also
+	// if they were canceled, whose ID is above afterID: only their ID and status.
+	PipelinesRunning(afterID int64, limit int) ([]*model.Pipeline, error)
 
 	// BotToken
 	// BotTokenCreate stores a new bot token unless its owner has maxActive

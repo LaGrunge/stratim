@@ -3000,6 +3000,15 @@
             "name": "around",
             "in": "query",
             "type": "string"
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "type": "string",
+            "enum": [
+              "commands",
+              "after"
+            ]
           }
         ],
         "responses": {
@@ -4484,6 +4493,9 @@
         },
         "line": {
           "type": "integer"
+        },
+        "part": {
+          "type": "string"
         },
         "title": {
           "type": "string"
@@ -8583,6 +8595,13 @@
         "line_count": {
           "type": "integer"
         },
+        "part": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/StepPart"
+            }
+          ]
+        },
         "step_id": {
           "type": "integer"
         },
@@ -8634,6 +8653,13 @@
           "type": "integer"
         }
       }
+    },
+    "StepPart": {
+      "type": "string",
+      "enum": [
+        "commands",
+        "after"
+      ]
     },
     "StepTestsSummary": {
       "type": "object",

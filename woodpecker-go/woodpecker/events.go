@@ -49,6 +49,9 @@ const (
 	// StepExplained follows a step.failed with the cause of the failure,
 	// once the server found it in the step's log.
 	StepExplained PipelineEventType = "step.explained"
+	// StepAfterBegan is a running step whose commands ended, however they did, and whose
+	// after began.
+	StepAfterBegan PipelineEventType = "step.after"
 	// StepStalled is a running step that wrote nothing to its log for longer
 	// than its stall_after.
 	StepStalled PipelineEventType = "step.stalled"
@@ -65,7 +68,7 @@ const (
 var PipelineEventTypes = []PipelineEventType{
 	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
-	StepStarted, StepFinished, StepFailed, StepExplained,
+	StepStarted, StepAfterBegan, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,
 	PullUpdated,
 }
@@ -214,6 +217,8 @@ type StepFailureCause struct {
 	Line int `json:"line,omitempty"`
 	// Confidence is high, medium or low.
 	Confidence string `json:"confidence"`
+	// Part is the part of the step it is of, commands or after, if the step has an after.
+	Part string `json:"part,omitempty"`
 	// Excerpt are the lines of the log that show it, shortened to fit the
 	// event.
 	Excerpt []LogLine `json:"excerpt,omitempty"`

@@ -148,6 +148,7 @@ func TestAfter(t *testing.T) {
 				assert.Equal(t, 3, last.CurrStepState.ExitCode)
 			default:
 				assert.ErrorContains(t, last.CurrStepState.Error, test.says)
+				assert.NotZero(t, last.CurrStepState.ExitCode, "it failed")
 			}
 			assert.Contains(t, logs("test"), test.tells)
 

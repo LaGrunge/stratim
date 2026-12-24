@@ -611,3 +611,30 @@ func TestStepReportImageDigest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ended.ImageDigest, got.ImageDigest)
 }
+
+// PipelinesRunning lists the pipelines with a workflow running, by ID, a canceled one too.
+func TestPipelinesRunning(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	var ids []int64
+	for i, p := range []struct{ status, workflow model.StatusValue }{
+		{model.StatusRunning, model.StatusRunning}, {model.StatusKilled, model.StatusRunning}, {model.StatusSuccess, model.StatusSuccess}, {model.StatusRunning, model.StatusRunning},
+	} {
+		pipeline := &model.Pipeline{RepoID: 1, Number: int64(i + 1), Status: p.status}
+		require.NoError(t, store.CreatePipeline(pipeline))
+		ids = append(ids, pipeline.ID)
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{
+			{PipelineID: pipeline.ID, PID: 1, Name: "a", State: p.workflow}, {PipelineID: pipeline.ID, PID: 2, Name: "b", State: p.workflow},
+		}))
+	}
+	page, err := store.PipelinesRunning(0, 2)
+	require.NoError(t, err)
+	require.Len(t, page, 2)
+	assert.Equal(t, []int64{ids[0], ids[1]}, []int64{page[0].ID, page[1].ID})
+	assert.Equal(t, model.StatusKilled, page[1].Status)
+	page, err = store.PipelinesRunning(ids[1], 2)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, ids[3], page[0].ID)
+}

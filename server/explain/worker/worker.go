@@ -285,7 +285,9 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 	if !p.keep(parent, step.Attempt, cause) {
 		return resultNone
 	}
-	p.hub.Append(events.Explained(failed, EventCause(first), now))
+	told := EventCause(first)
+	told.Part = string(r.Part)
+	p.hub.Append(events.Explained(failed, told, now))
 	return resultExplained
 }
 

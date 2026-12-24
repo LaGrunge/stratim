@@ -263,7 +263,7 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 		}
 	}
 	if sum != nil {
-		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), restartLines(sum), waitingLines(sum.Workflows), inputLines(sum)) {
+		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), afterLines(sum, ""), restartLines(sum), waitingLines(sum.Workflows), inputLines(sum)) {
 			o.linef("%s", line)
 		}
 		writeTries(o, sum.Restart)
@@ -988,11 +988,12 @@ var logTool = &Tool{
 		{Name: "from", Type: "integer", Desc: "first line; negative: from the end"},
 		{Name: "to", Type: "integer", Desc: "last line"},
 		{Name: "lines", Type: "integer", Desc: "at most 500", Default: func(Defaults) string { return strconv.Itoa(LogLines) }},
-		{Name: "grep", Type: "string", Desc: "only lines containing this"},
-		{Name: "regex", Type: "string", Desc: "only lines matching this RE2"},
+		{Name: "grep", Type: "string", Desc: "text"},
+		{Name: "regex", Type: "string", Desc: "RE2"},
 		{Name: "ignore_case", Type: "boolean", Desc: "for grep/regex"},
 		{Name: "context", Type: "integer", Desc: "lines around a match, at most 20"},
 		{Name: "around", Type: "string", Desc: "cause or line:N"},
+		{Name: "part", Type: "string", Desc: "commands or after"},
 		{Name: "max_bytes", Type: "integer", Desc: "of text", Default: func(Defaults) string { return strconv.Itoa(LogBytes) }},
 	},
 	ReadOnly: true,
@@ -1011,6 +1012,7 @@ type logArgs struct {
 	IgnoreCase bool `json:"ignore_case"`
 	Context    Int  `json:"context"`
 	Around     Str  `json:"around"`
+	Part       Str  `json:"part"`
 	MaxBytes   Int  `json:"max_bytes"`
 }
 
@@ -1044,6 +1046,12 @@ func (a logArgs) window() (q explain.WindowQuery, plain bool, err error) {
 		if q.Regex, err = explain.CompileRegex(string(a.Regex), a.IgnoreCase); err != nil {
 			return q, false, view.InvalidError("regex: %v", err)
 		}
+	}
+	if q.Part, err = view.StepPartOf(string(a.Part)); err != nil {
+		return q, false, err
+	}
+	if q.Part != "" && a.File != "" {
+		return q, false, view.InvalidError("part: not with file")
 	}
 	filtered := q.Grep != "" || q.Regex != nil
 	if q.Context > 0 && !filtered {
@@ -1129,6 +1137,8 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 			o.linef("%s · no lines yet", head)
 		case q.Grep != "" || q.Regex != nil:
 			o.linef("%s · no line of %d matches", head, meta.LineCount)
+		case q.Part != "":
+			o.linef("%s · no lines of its %s; the log has %d", head, q.Part, meta.LineCount)
 		default:
 			o.linef("%s · no lines there; the log has %d", head, meta.LineCount)
 		}
@@ -1140,6 +1150,9 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 	first, last := w.Lines[0].N, w.Lines[len(w.Lines)-1].N
 	total := max(meta.LineCount, last)
 	head += fmt.Sprintf(" · lines %d-%d of %d", first, last, total)
+	if q.Part != "" {
+		head += fmt.Sprintf(" · its %s only", q.Part)
+	}
 	if w.Around > 0 && q.AroundCause {
 		head += fmt.Sprintf(" · around the first cause, line %d", w.Around)
 	}
@@ -1180,7 +1193,7 @@ var restartTool = &Tool{
 	Props: []Prop{
 		propPipeline,
 		{Name: "failed_only", Type: "boolean", Desc: "failed workflows and those depending on them", Default: func(Defaults) string { return "true" }},
-		{Name: "plan", Type: "boolean", Desc: "only tell what would run, and why"},
+		{Name: "plan", Type: "boolean", Desc: "only tell what would run"},
 		{Name: "plan_key", Type: "string", Desc: "do that plan or nothing"},
 		{Name: "run", Type: "string", Desc: "passed steps to run too: unit, pkg(ARCH=amd64)/unit"},
 		{Name: "from_start", Type: "boolean", Desc: "run failed workflows whole"},
@@ -1276,7 +1289,7 @@ func callCancel(ctx context.Context, env *Env, args json.RawMessage) (string, er
 	var o out
 	o.linef("canceled pipeline %d #%d", sum.ID, sum.Number)
 	o.linef("%s · %s", sum.Status, sum.URL)
-	for _, line := range slices.Concat(afterLines(sum), canceledLines(sum)) {
+	for _, line := range slices.Concat(afterLines(sum, ": cancel again to stop it"), canceledLines(sum)) {
 		o.linef("%s", line)
 	}
 	return o.text(), nil

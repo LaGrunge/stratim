@@ -135,7 +135,22 @@ func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason 
 		return nil, err
 	}
 	sum.WaitedForBy = before.WaitedForBy
+	if pl.Status == model.StatusKilled {
+		afterStopped(sum)
+	}
 	return sum, nil
+}
+
+// afterStopped tells no time until which the after of a step goes on: a second cancel
+// stops each.
+func afterStopped(sum *view.PipelineSummary) {
+	for _, w := range sum.Workflows {
+		for _, s := range w.Steps {
+			if s.After != nil {
+				s.After.Until = ""
+			}
+		}
+	}
 }
 
 // canceledOrConflict is nil when the pipeline, read after a cancel, is

@@ -275,13 +275,48 @@ func counts(p *view.PipelineView) string {
 // stepLine tells a step.
 func stepLine(s *view.StepView) string {
 	line := fmt.Sprintf("step %d %s/%s %s", s.ID, oneLine(s.Workflow), oneLine(s.Name), s.Status)
-	if s.ExitCode != nil {
+	after, afterOnly := afterText(s.After)
+	if afterOnly {
+		line += ": commands passed, " + after
+	} else if s.ExitCode != nil {
 		line += fmt.Sprintf(" exit %d", *s.ExitCode)
 	}
 	if s.DurationS != nil {
 		line += fmt.Sprintf(" (%s)", duration(time.Duration(*s.DurationS)*time.Second))
 	}
+	if after != "" && !afterOnly {
+		line += ", " + after
+	}
 	return line
+}
+
+// afterText tells how the after of a step ended, if it did not pass, and whether that alone
+// failed the step:
+//
+//	step 5 test/mtr failure: commands passed, after failed (exit 7) (2m3s)
+//	step 5 test/mtr failure exit 1 (2m3s), after failed too (exit 7)
+func afterText(a *view.AfterView) (text string, only bool) {
+	if a == nil {
+		return "", false
+	}
+	only = a.Commands == string(model.StatusSuccess)
+	switch a.Status {
+	case string(model.StatusFailure):
+		text = "after failed"
+		if !only {
+			text += " too"
+		}
+		if a.ExitCode != nil && *a.ExitCode != 0 {
+			text += fmt.Sprintf(" (exit %d)", *a.ExitCode)
+		}
+	case string(model.StatusTimeout):
+		text = "after ran too long"
+	case string(model.StatusKilled):
+		text = "after was stopped"
+	default:
+		return "", false
+	}
+	return text, only
 }
 
 // maxAgentWorkflows are the most workflows an answer tells the agents of.
@@ -518,25 +553,31 @@ func nameOf(name, variant string) string {
 	return oneLine(strings.TrimSpace(name + " " + variant))
 }
 
-// afterLines tell which steps of the workflows a cancel stopped go on with their after:
+// afterLines tell which steps of the workflows a cancel stopped go on with their after,
+// with the advice for them:
 //
 //	mtr of test goes on with its after until 14:32:10 UTC at most: cancel again to stop it
-func afterLines(sum *view.PipelineSummary) []string {
+//	mtr of test: its after is being stopped
+func afterLines(sum *view.PipelineSummary, advice string) []string {
 	var lines []string
 	more := 0
 	for i := range sum.Workflows {
 		w := &sum.Workflows[i]
 		for j := range w.Steps {
 			s := &w.Steps[j]
-			if !w.Stopping || s.After == nil || s.Status != string(model.StatusRunning) || s.After.Until == "" {
+			if !w.Stopping || s.After == nil || s.Status != string(model.StatusRunning) {
 				continue
 			}
 			if len(lines) == maxAgentWorkflows {
 				more++
 				continue
 			}
-			lines = append(lines, fmt.Sprintf("%s of %s goes on with its after until %s at most: cancel again to stop it",
-				oneLine(s.Name), nameOf(w.Name, w.Variant), at(s.After.Until).UTC().Format("15:04:05 UTC")))
+			if s.After.Until == "" { // canceled again
+				lines = append(lines, fmt.Sprintf("%s of %s: its after is being stopped", oneLine(s.Name), nameOf(w.Name, w.Variant)))
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s of %s goes on with its after until %s at most%s",
+				oneLine(s.Name), nameOf(w.Name, w.Variant), at(s.After.Until).UTC().Format("15:04:05 UTC"), advice))
 		}
 	}
 	if more > 0 {

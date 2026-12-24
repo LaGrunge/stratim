@@ -72,7 +72,7 @@ func (env *ServerEnv) eventsV2URL(t *testing.T) string {
 			c.Set("store", env.Store)
 			c.Set("user", env.Fixtures.Owner)
 		})
-		views := &view.Service{Hub: env.Events, Durations: env.Durations, Stalls: env.Stalls, AgentWaits: server.Config.Services.Scheduler, Host: "https://ci.example.test"}
+		views := &view.Service{Hub: env.Events, Durations: env.Durations, Stalls: env.Stalls, AgentWaits: server.Config.Services.Scheduler, Board: env.Board, Host: "https://ci.example.test"}
 		e.GET("/api/v2/events", session.MustUser(), api.EventStreamV2(env.Events))
 		e.GET("/api/v2/pipelines", session.MustUser(), api.PipelinesV2(views))
 		e.GET("/api/v2/pipelines/:pipeline_id", session.MustUser(), api.PipelineV2(views))

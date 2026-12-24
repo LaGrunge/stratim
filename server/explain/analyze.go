@@ -87,6 +87,8 @@ type Input struct {
 	// a log not read through here: a result may be at a line Lines do not
 	// have, and has no MessageLine.
 	TestsKept bool
+	// After tells that this is the after of the step, whose commands passed.
+	After bool
 	// Gone tells that there are no lines as the log was deleted.
 	Gone bool
 }
@@ -177,6 +179,9 @@ func Analyze(ctx context.Context, in *Input) ([]Cause, error) {
 	}
 	if len(causes) == 0 {
 		causes = append(causes, finish(generic(in)))
+	}
+	if in.After {
+		return ofAfter(causes), nil
 	}
 	return causes, nil
 }

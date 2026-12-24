@@ -308,7 +308,7 @@ func TestRunReportsAfter(t *testing.T) {
 	}{
 		"passed":            {commands: "success", after: "success"},
 		"failed":            {env: map[string]string{dummy.EnvKeyStepExitCode: "3"}, commands: "failure", after: "success", exit: 3},
-		"the after did not": {env: map[string]string{"AFTER_" + dummy.EnvKeyStepExitCode: "7"}, commands: "success", after: "failure", says: "after: exit code 7"},
+		"the after did not": {env: map[string]string{"AFTER_" + dummy.EnvKeyStepExitCode: "7"}, commands: "success", after: "failure", exit: 7, says: "after: exit code 7"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			workflow := sleepingWorkflow(0, 0)

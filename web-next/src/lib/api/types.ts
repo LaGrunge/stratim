@@ -330,6 +330,7 @@ export const EVENT_TYPES = [
   'workflow.requeued',
   'step.started',
   'step.finished',
+  'step.after',
   'step.failed',
   'step.explained',
   'step.stalled',

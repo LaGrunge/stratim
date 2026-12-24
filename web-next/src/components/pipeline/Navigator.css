@@ -257,6 +257,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .ppl .ts .aft {
+    flex: none;
+    font: 450 13px/20px var(--sans);
+    color: var(--ink3);
+  }
+  .ppl .ts .aft code {
+    font-family: var(--mono);
+  }
   .ppl .ts.bad {
     color: var(--ink);
   }

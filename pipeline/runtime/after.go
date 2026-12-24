@@ -15,6 +15,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,6 +112,11 @@ func (r *Runtime) runAfter(runnerCtx context.Context, step *backend_types.Step, 
 	default:
 		err = &pipeline_errors.AfterError{UUID: step.UUID, Text: is.Error}
 		whole.Error = err
+		// that of the commands tells they passed
+		whole.ExitCode = cmp.Or(is.ExitCode, 1)
+		if is.Status == statusTimeout {
+			whole.ExitCode = pipeline_errors.TimeoutExitCode
+		}
 	}
 	r.afterEnds.Store(step, is) // for the trace of the end
 	return &whole, err

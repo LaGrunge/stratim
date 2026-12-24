@@ -17,6 +17,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -173,6 +174,36 @@ func TestCancelV2Running(t *testing.T) {
 	require.Len(t, workflows[0].Children, 1)
 	assert.Equal(t, model.StatusKilled, workflows[0].Children[0].State)
 	assert.NotZero(t, workflows[0].Children[0].Finished)
+}
+
+// The answer to a cancel tells until when the after of a step goes on, that to a second,
+// which stops it, no more.
+func TestCancelV2After(t *testing.T) {
+	env := newEventsV2Env(t)
+	scheduler := scheduler_mocks.NewMockScheduler(t)
+	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, ids []string, _ bool) ([]string, error) { return ids, nil },
+	)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	previous := server.Config.Services.Scheduler
+	server.Config.Services.Scheduler = scheduler
+	t.Cleanup(func() { server.Config.Services.Scheduler = previous })
+	env.pushTo(t, env.mine)
+	p := env.running(t, env.mine, 1)
+	steps, err := env.store.StepList(p.ID)
+	require.NoError(t, err)
+	steps[0].AfterTimeout, steps[0].After = 600, &model.StepAfter{CommandsState: model.StatusSuccess, State: model.StatusRunning, Started: time.Now().Unix()}
+	require.NoError(t, env.store.StepUpdate(steps[0]))
+
+	for i, told := range []bool{true, false} {
+		status, body := env.call(t, http.MethodPost, cancelPath(p), userAuth(t, env.user), nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		var summary view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &summary))
+		after := summary.Workflows[0].Steps[0].After
+		assert.Equal(t, string(model.StatusRunning), after.Status)
+		assert.Equal(t, told, after.Until != "", "cancel %d", i+1)
+	}
 }
 
 func TestCancelV2Blocked(t *testing.T) {

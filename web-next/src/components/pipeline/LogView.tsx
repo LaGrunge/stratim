@@ -70,6 +70,7 @@ export function LogView({
   stepId,
   lineCount,
   causeLine,
+  afterLine,
   start,
   selection,
   ticks,
@@ -85,6 +86,8 @@ export function LogView({
   stepId: number;
   lineCount: number;
   causeLine?: number;
+  /** the first line of the after of the step */
+  afterLine?: number;
   start: number;
   selection?: LineRange;
   ticks: number[];
@@ -301,6 +304,7 @@ export function LogView({
         y={wrap ? undefined : at.y + (i - at.line) * ROW}
         line={textOf(n)}
         hit={n === causeLine}
+        after={n === afterLine}
         sel={inSel}
         edge={inSel ? (n === selection.from ? 1 : 0) | (n === selection.to ? 2 : 0) : 0}
         match={match}
@@ -411,6 +415,7 @@ const Row = memo(function Row({
   y,
   line,
   hit,
+  after,
   sel,
   edge,
   match,
@@ -421,6 +426,7 @@ const Row = memo(function Row({
   y?: number;
   line?: LogLine;
   hit: boolean;
+  after: boolean;
   sel: boolean;
   /** 1: the first line of the selection, 2: its last, 3: both */
   edge: number;
@@ -431,6 +437,7 @@ const Row = memo(function Row({
   const cls =
     'ln' +
     (hit ? ' hit' : '') +
+    (after ? ' aft' : '') +
     (sel ? ' sel' : '') +
     (edge & 1 ? ' sel-a' : '') +
     (edge & 2 ? ' sel-z' : '') +
@@ -450,6 +457,7 @@ const Row = memo(function Row({
       </span>
       <span className="tm">{line ? ts(line.t_s) : ''}</span>
       <span className="x">{line ? paint(line.text, match) : '·'}</span>
+      {after && !hit && <span className="badge">after:</span>}
       {hit && (
         <span className="badge">
           <Glyph kind="cause" size={12} />

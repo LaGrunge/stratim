@@ -662,6 +662,10 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* how its after ended is not cut */
+    .ppl .panel .ph .ti .s.parts {
+      white-space: normal;
+    }
     .ppl .panel .tabs {
       padding: 0 8px;
       gap: 0;

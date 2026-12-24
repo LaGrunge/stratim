@@ -181,7 +181,7 @@ type StepAfter struct {
 	// Until is when it ends at the latest, while it runs or, of a canceled
 	// pipeline, is about to.
 	Until time.Time `json:"until,omitzero"`
-	// LogFrom is the number of its first line in the log of the step.
+	// LogFrom is the number of its first line in the log of the step, from 1.
 	LogFrom            *int      `json:"log_from,omitempty"`
 	Commands           string    `json:"commands_status,omitempty"`
 	CommandsExitCode   *int      `json:"commands_exit_code,omitempty"`
