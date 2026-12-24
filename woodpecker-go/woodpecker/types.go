@@ -316,6 +316,8 @@ type (
 		CustomLabels map[string]string `json:"custom_labels"`
 		// Capabilities are what the agent told it is able to as it connected.
 		Capabilities []string `json:"capabilities"`
+		// Lacks tells of capabilities it does not have why.
+		Lacks map[string]string `json:"lacks,omitempty"`
 	}
 
 	// Task is the JSON data for a task.

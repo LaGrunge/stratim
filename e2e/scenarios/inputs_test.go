@@ -29,17 +29,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/docker"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/constant"
 )
 
 // inputFiles are a workflow that makes packages, and one whose step has them as an
@@ -295,17 +292,20 @@ func TestInputsWithoutAnAgent(t *testing.T) {
 }
 
 // TestInputsDocker is the whole way with containers: files of one, in those of
-// another workflow, of a plugin too, and a link that would lead them elsewhere. It
-// runs where STRATIM_E2E_DOCKER is set, on the daemon of the docker command.
+// another workflow, of a plugin too, and a link that would lead them elsewhere. A step
+// that names inputs sees nothing else than them and what was cloned. It runs where STRATIM_E2E_DOCKER is set, on the daemon of the docker command.
 func TestInputsDocker(t *testing.T) {
 	if os.Getenv("STRATIM_E2E_DOCKER") == "" {
 		t.Skip("STRATIM_E2E_DOCKER is not set")
 	}
 	const plugin = "stratim-e2e-plugin:inputs"
-	run := func(args ...string) {
+	run := func(args ...string) string {
 		out, err := exec.CommandContext(context.WithoutCancel(t.Context()), "docker", args...).CombinedOutput()
 		require.NoError(t, err, string(out))
+		return strings.TrimSpace(string(out))
 	}
+	volumes := func() string { return run("volume", "ls", "-q", "--filter", "label=wp_workspace") }
+	before := volumes()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(`FROM busybox
 RUN mkdir /data
@@ -325,18 +325,43 @@ steps:
       - head -c 30000000 /dev/urandom > build/big && echo made $(sha256sum < build/big)
     outputs: { packages: build }
 `)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
-skip_clone: true
+workspace: { base: /src, path: some/repo }
+clone:
+  - name: git
+    image: ` + constant.DefaultClonePlugin + `
+    commands:
+      - git init -q -b main . && git config user.name a && git config user.email a@example.com
+      - git init -q -b main /tmp/sub && cd /tmp/sub && git -c user.name=a -c user.email=a@example.com commit -q --allow-empty -m sub
+      - cd /src/some/repo && git -c protocol.file.allow=always submodule --quiet add /tmp/sub sub
+      - mkdir build && echo old > build/a.deb && git add . && git commit -q -m all
+services:
+  - name: db
+    image: busybox
+    commands: ['touch of-the-service; trap "exit 0" TERM; while true; do sleep 0.1; done']
 steps:
   - name: before
     image: busybox
-    commands: [mkdir build && echo old > build/a.deb && echo mine > build/mine]
+    commands: [echo mine > build/mine && echo changed > build/a.deb && echo shared > kept]
+    outputs: { kept: kept }
   - name: install
     image: busybox
     commands:
-      - echo step has $(cat build/a.deb) and $(cat build/mine)
+      - echo step has $(cat build/a.deb) of $(ls build) in $(pwd)
       - echo made $(sha256sum < build/big)
       - test $(find build/a.deb -mmin -10)
+      - echo lost > build/a.deb
     inputs: [ { workflow: pkg, step: build, output: packages } ]
+  - name: checkout-only
+    image: ` + constant.DefaultClonePlugin + `
+    commands: ['echo clean: $(git status --porcelain | wc -l) $(git submodule status | wc -l) $(cat build/a.deb) and $(ls)']
+    inputs: []
+  - name: same
+    image: busybox
+    commands: ['echo same: $(cat kept) $(ls)']
+    inputs: [ before/kept ]
+  - name: shared
+    image: busybox
+    commands: ['echo shared: $(cat build/a.deb) $(ls)']
   - name: publish
     image: ` + plugin + `
     settings: { target: none }
@@ -359,11 +384,8 @@ steps:
     commands: [echo collected nothing]
     inputs: [ { step: never, output: logs, path: none, optional: true } ]
 `)}, {Name: ".woodpecker/link.yaml", Data: []byte(`
-skip_clone: true
+clone: [ { name: git, image: busybox, commands: [ln -s /data for] } ]
 steps:
-  - name: before
-    image: busybox
-    commands: [ln -s /data for]
   - name: lost
     image: ` + plugin + `
     settings: { target: none }
@@ -371,12 +393,24 @@ steps:
 `)}}, setup.WithBackend(newDockerBackend(t)))
 
 	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusFailure, 3*time.Minute)
+	steps, err := env.Store.StepList(finished.ID)
+	require.NoError(t, err)
+	for _, step := range steps {
+		if step.State != model.StatusSuccess {
+			t.Log(step.Name, step.State, step.Error)
+		}
+	}
 	states := workflowStates(t, env, finished)
 	build := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "build"), "made ")
 	install := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "install"), "made ")
 	assert.Equal(t, map[string]model.StatusValue{"pkg": model.StatusSuccess, "test": model.StatusSuccess, "link": model.StatusFailure}, states, install)
-	assert.Contains(t, install, "step has a package and mine")
+	assert.Contains(t, install, "step has a package of a.deb big run in /src/some/repo")
 	assert.Equal(t, lineWith(build, "made "), lineWith(install, "made "))
+	for name, want := range map[string]string{
+		"checkout-only": "clean: 0 1 old and build sub", "same": "same: shared build kept sub", "shared": "shared: changed build kept of-the-service sub",
+	} {
+		assert.Contains(t, loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, name), want), want)
+	}
 	publish := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "publish"), "for/build/run")
 	assert.Contains(t, publish, "plugin has a package")
 	assert.Contains(t, publish, "-rwxr-x---")
@@ -389,6 +423,7 @@ steps:
 	assert.Contains(t, lost.Error, "for/build/a.deb of build/packages of workflow pkg: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume")
 	assert.NotContains(t, loggedOutputs(t, env, lost, "the step does not start"), "plugin has")
 	assert.Equal(t, model.InputFailed, settledInputs(t, env, lost)[0].State)
+	assert.Eventually(t, func() bool { return volumes() == before }, 20*time.Second, 200*time.Millisecond, "the folders are removed")
 }
 
 // lineWith is the first line with the text.
@@ -404,30 +439,5 @@ func lineWith(log, text string) string {
 // newDockerBackend is the backend of docker, set up by the environment.
 func newDockerBackend(t *testing.T) backend_types.Backend {
 	t.Helper()
-	backend := docker.New()
-	files, ok := backend.(snapshot.Backend)
-	require.True(t, ok)
-	places, ok := backend.(delivery.Backend)
-	require.True(t, ok)
-	return &dockerBackend{Backend: backend, files: files, placer: places}
-}
-
-type (
-	files  = snapshot.Backend
-	placer = delivery.Backend
-)
-
-// dockerBackend loads as if the agent was run without flags.
-type dockerBackend struct {
-	backend_types.Backend
-	files
-	placer
-}
-
-func (b *dockerBackend) Load(ctx context.Context) (info *backend_types.BackendInfo, err error) {
-	err = (&cli.Command{Flags: docker.Flags, Action: func(_ context.Context, c *cli.Command) error {
-		info, err = b.Backend.Load(context.WithValue(ctx, backend_types.CliCommand, c))
-		return err
-	}}).Run(ctx, []string{"agent"})
-	return info, err
+	return setup.DockerBackend(t)
 }

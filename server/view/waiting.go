@@ -15,6 +15,7 @@
 package view
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -68,12 +69,30 @@ func waitingOf(s store.Store, p *model.Pipeline, now time.Time) map[int64]*Waiti
 		fit := slices.DeleteFunc(slices.Clone(agents), func(a *model.Agent) bool { return !scheduler.LabelsFit(task, a) })
 		if len(fit) > 0 && !slices.ContainsFunc(fit, able) {
 			waiting[w.ID] = &Waiting{Reason: WaitingNoCapableAgent, Message: fmt.Sprintf(
-				"no agent with %s: of the %d connected with its labels none is able to: not on Kubernetes, nor if its settings or its disk forbid it to keep files",
-				strings.Join(w.Requires, ", "), len(fit),
+				"no agent with %s: of the %d connected with its labels none is able to: %s", strings.Join(w.Requires, ", "), len(fit), whyNot(w.Requires, fit),
 			)}
 		}
 	}
 	return waiting
+}
+
+// maxWhy is how many reasons of agents are told.
+const maxWhy = 3
+
+// whyNot gives why the agents lack what is required, each reason once.
+func whyNot(required []string, agents []*model.Agent) string {
+	var reasons []string
+	for _, a := range agents {
+		for _, lacks := range model.Lacks(required, a.Capabilities) {
+			reasons = append(reasons, cmp.Or(a.Lacks[lacks], "one does not tell why"))
+		}
+	}
+	slices.Sort(reasons)
+	reasons = slices.Compact(reasons)
+	if more := len(reasons) - maxWhy; more > 0 {
+		reasons = append(reasons[:maxWhy], fmt.Sprintf("%d more reasons", more))
+	}
+	return strings.Join(reasons, "; ")
 }
 
 // waitsForOthers tells that a workflow it depends on did not end.

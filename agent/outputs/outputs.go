@@ -276,7 +276,7 @@ func (w *Workflow) Keep(ctx context.Context, of *backend_types.Step, files snaps
 // Lost implements runtime.OutputKeeper.
 func (w *Workflow) Lost(of *backend_types.Step, err error) {
 	s := w.add(of, false)
-	w.allFailed(s, s.wanted, fmt.Errorf("the step could not be ended: %w", err))
+	w.allFailed(s, s.wanted, err)
 	w.send(s)
 }
 

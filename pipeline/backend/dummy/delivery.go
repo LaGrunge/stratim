@@ -32,6 +32,9 @@ import (
 // placedKey is that of the files put in the workspace of a step.
 type placedKey struct{ taskUUID, stepUUID string }
 
+// Folders implements delivery.Backend.
+func (e *dummy) Folders(context.Context) error { return nil }
+
 // StartStepWith implements delivery.Backend. The log of the step starts with a
 // line "input <path> <size> <mode> <sha256>" of each file.
 func (e *dummy) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File, placed func()) error {

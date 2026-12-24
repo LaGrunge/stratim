@@ -1,6 +1,6 @@
 # Workflows
 
-A pipeline has at least one workflow. A workflow is a set of steps that are executed in sequence using the same workspace which is a shared folder containing the repository and all the generated data from previous steps.
+A pipeline has at least one workflow. A workflow is a set of steps that are executed in sequence using the same workspace which is a shared folder containing the repository and all the generated data from previous steps; a step with [`inputs`](./71-outputs.md#a-folder-of-its-own) works in a folder of its own.
 
 In case there is a single configuration in `.woodpecker.yaml` Woodpecker will create a pipeline with a single workflow.
 

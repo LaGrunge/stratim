@@ -61,6 +61,10 @@ The following commands **are destructive** and **irreversible** it is highly rec
   docker volume rm $(docker volume ls --filter name=^wp_* --filter dangling=true  -q)
   ```
 
+### Volumes in use
+
+Do not run `docker volume prune -a`, nor `docker system prune -a --volumes`, on a machine whose agent is at work: between two steps nothing uses the volumes of a workflow. A plain `docker container prune` or `docker volume prune` does no harm.
+
 ### Image digests
 
 The agent tells the server by which digest the registry has the image a step ran in, and [API v2](../../../20-usage/95-events-api.md) tells it as `image_digest`. It reads it from the Docker daemon while the step runs; the registry is not asked. No digest is told of:

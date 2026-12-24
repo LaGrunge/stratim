@@ -48,7 +48,7 @@ func (s storage) AgentNames(ids ...int64) (map[int64]string, error) {
 
 func (s storage) AgentsConnected(since int64) ([]*model.Agent, error) {
 	var agents []*model.Agent
-	err := s.engine.Cols("id", "org_id", "capabilities", "platform", "backend", "custom_labels", "filters").Where("last_contact >= ? AND no_schedule = ?", since, false).Find(&agents)
+	err := s.engine.Cols("id", "org_id", "capabilities", "lacks", "platform", "backend", "custom_labels", "filters").Where("last_contact >= ? AND no_schedule = ?", since, false).Find(&agents)
 	return agents, err
 }
 
@@ -69,6 +69,12 @@ func (s storage) AgentCreate(agent *model.Agent) error {
 func (s storage) AgentUpdate(agent *model.Agent) error {
 	return retryWrite(func() error {
 		return wrapUpdate(s.engine.ID(agent.ID).AllCols().Update(agent))
+	})
+}
+
+func (s storage) AgentSeen(agent *model.Agent) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(agent.ID).Cols("last_contact", "last_work").Update(agent))
 	})
 }
 

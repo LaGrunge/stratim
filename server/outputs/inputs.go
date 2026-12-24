@@ -54,8 +54,6 @@ type Input struct {
 	// are put in, both relative to the base of the workspace. Without a Path they
 	// are where they were.
 	Path, Dir string
-	// InWorkspace tells that the files are where they are to be already.
-	InWorkspace bool
 	// Optional tells that the step starts all the same if there are no files.
 	Optional bool
 }
@@ -270,13 +268,6 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 		return nil, err
 	}
 	o := model.OutputOf(outputs, in.Output, from.Attempt)
-	if in.InWorkspace {
-		row.State = model.InputLocal
-		if o != nil {
-			row.OutputID = o.ID
-		}
-		return row, nil
-	}
 	if from.State == model.StatusSkipped || from.State == model.StatusCanceled {
 		row.Reason = "the step did not run"
 		return row, nil

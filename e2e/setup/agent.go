@@ -227,6 +227,14 @@ func (b *heldBackend) WaitStep(ctx context.Context, step *backend_types.Step, ta
 }
 
 // StartStepWith implements delivery.Backend.
+func (b *heldBackend) Folders(ctx context.Context) error {
+	backend, ok := b.Backend.(delivery.Backend)
+	if !ok {
+		return errors.New("the backend has no folders")
+	}
+	return backend.Folders(ctx)
+}
+
 func (b *heldBackend) StartStepWith(ctx context.Context, step *backend_types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	backend, ok := b.Backend.(delivery.Backend)
 	if !ok {

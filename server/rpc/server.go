@@ -254,6 +254,7 @@ func (s *WoodpeckerServer) RegisterAgent(c context.Context, req *proto.RegisterA
 		Backend:      agentInfo.GetBackend(),
 		Capacity:     int(agentInfo.GetCapacity()),
 		CustomLabels: agentInfo.GetCustomLabels(),
+		Lacks:        agentInfo.GetLacks(),
 	})
 	res.AgentId = agentID
 	return res, err

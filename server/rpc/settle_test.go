@@ -209,7 +209,7 @@ func TestSettleAndDoneRace(t *testing.T) {
 		mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) { return killedPipeline(), nil })
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil).Once()
+		mockStore.On("AgentSeen", mock.Anything).Return(nil).Once()
 		mockStore.On("WorkflowFinish", mock.Anything).Run(func(mock.Arguments) { settled = true }).Return(false, nil).Once()
 		// the agent does not hold it any more
 		mockQueue.On("Done", mock.Anything, "30", model.StatusKilled).Return(queue.ErrNotFound).Once()
@@ -278,7 +278,7 @@ func TestDoneAfterCancelKeepsPipelineKilled(t *testing.T) {
 	mockStore.EXPECT().GetPipeline(int64(20)).RunAndReturn(func(int64) (*model.Pipeline, error) { return killedPipeline(), nil })
 	mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
-	mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+	mockStore.On("AgentSeen", mock.Anything).Return(nil)
 	mockStore.On("WorkflowFinish", mock.MatchedBy(func(w *model.Workflow) bool {
 		return w.State == model.StatusKilled
 	})).Return(true, nil).Once()
@@ -368,7 +368,7 @@ func TestInitMarksStatusesThroughTheEnd(t *testing.T) {
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
 		mockStore.On("WorkflowStart", mock.Anything).Return(true, nil).Once()
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{defaultWorkflow(model.StatusRunning)}, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		statuses := &recordedStatuses{}
 		rpcInst := newTestRPC(t, mockStore, nil)
 		rpcInst.end.Statuses = statuses

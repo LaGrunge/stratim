@@ -34,15 +34,15 @@ type StepInput struct {
 	// Name is that of the output.
 	Name string `json:"name"`
 	// State is waiting while the files are still sent by the agent of the step
-	// that made them, pending until the agent of this one has them, local for
-	// files that are in the workspace already, delivered, failed: the step does
-	// not start then, or absent: it is optional, and the step starts without.
+	// that made them, pending until the agent of this one has them, delivered,
+	// failed: the step does not start then, or absent: it is optional, and the
+	// step starts without.
 	State string `json:"state"`
 	// Reason tells why it failed or is absent.
 	Reason string    `json:"reason,omitempty"`
 	From   InputFrom `json:"from"`
 	// Path is the directory the files are put in, relative to the base of the
-	// workspace; none for that itself, or local ones.
+	// workspace; none for that itself.
 	Path  string `json:"path,omitempty"`
 	Count int    `json:"file_count"`
 	Size  int64  `json:"size"`
@@ -100,9 +100,8 @@ func inputRank(in *model.StepInput) int {
 	return 2 //nolint:mnd
 }
 
-// summaryInputs are the inputs of the steps of a pipeline that are not in the
-// workspace of the step, those that failed first, then those not there yet. They
-// are read only if a workflow has any.
+// summaryInputs are the inputs of the steps of a pipeline, those that failed first,
+// then those not there yet. They are read only if a workflow has any.
 func summaryInputs(s store.Store, p *model.Pipeline) []StepInput {
 	some := false
 	for _, w := range p.Workflows {
@@ -116,12 +115,6 @@ func summaryInputs(s store.Store, p *model.Pipeline) []StepInput {
 		log.Warn().Err(err).Int64("pipeline", p.ID).Msg("view: cannot read the inputs of the steps")
 		return nil
 	}
-	told := make([]*model.StepInput, 0, len(rows))
-	for _, in := range rows {
-		if in.State != model.InputLocal {
-			told = append(told, in)
-		}
-	}
-	slices.SortStableFunc(told, func(a, b *model.StepInput) int { return inputRank(a) - inputRank(b) })
-	return InputsOf(told[:min(len(told), MaxSummaryInputs)])
+	slices.SortStableFunc(rows, func(a, b *model.StepInput) int { return inputRank(a) - inputRank(b) })
+	return InputsOf(rows[:min(len(rows), MaxSummaryInputs)])
 }

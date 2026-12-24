@@ -68,6 +68,10 @@ func (p placing) StartStep(ctx context.Context, step *types.Step, taskUUID strin
 	return p.Backend.StartStep(ctx, step, taskUUID)
 }
 
+func (b bringer) Tell(step *types.Step, text string) { b.told.add("tell " + step.Name + ": " + text) }
+
+func (placing) Folders(context.Context) error { return nil }
+
 func (p placing) StartStepWith(ctx context.Context, step *types.Step, taskUUID string, files []delivery.File, placed func()) error {
 	for _, f := range files {
 		p.told.add("place " + f.Path)
@@ -78,7 +82,7 @@ func (p placing) StartStepWith(ctx context.Context, step *types.Step, taskUUID s
 
 func withInput(workflow string) func(*types.Step) {
 	return func(step *types.Step) {
-		step.Inputs = []*types.Input{{Step: "build", Output: "packages", Workflow: workflow}}
+		step.Inputs, step.InputsDeclared = []*types.Input{{Step: "build", Output: "packages", Workflow: workflow}}, true
 	}
 }
 
@@ -98,13 +102,11 @@ func TestStepInputs(t *testing.T) {
 		fails   string
 	}{
 		"of another workflow": {step: cmdStep("a", withInput("pkg")), bring: bringer{files: oneFile}, want: []string{"bring a", "place a.deb", "start a"}},
-		"in the workspace":    {step: cmdStep("a", withInput("")), want: []string{"bring a", "start a"}},
+		"of the same one":     {step: cmdStep("a", withInput("")), bring: bringer{files: oneFile}, want: []string{"bring a", "place a.deb", "start a"}},
+		"only the checkout":   {step: cmdStep("a", func(s *types.Step) { s.InputsDeclared = true }), without: true, want: []string{"start a"}},
 		"no inputs":           {step: cmdStep("a"), want: []string{"start a"}},
 		"not got":             {step: cmdStep("a", withInput("pkg")), bring: bringer{err: errors.New("its files expired")}, want: []string{"bring a"}, fails: "its files expired"},
-		"nobody brings them":  {step: cmdStep("a", withInput("pkg")), without: true, fails: "the dummy backend cannot bring files to steps yet"},
-		"in the workspace, by an exec": {
-			step: cmdStep("a", withInput("")), without: true, want: []string{"start a"},
-		},
+		"nobody brings them":  {step: cmdStep("a", withInput("pkg")), without: true, fails: "nothing here brings their files"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -170,13 +172,13 @@ func TestIgnoredStepThatCannotStart(t *testing.T) {
 	}
 }
 
-// A backend that puts no files in workspaces does not start such a step.
+// A backend that has no folders does not start such a step.
 func TestStepInputsWithoutPlaces(t *testing.T) {
 	t.Parallel()
 	o := new(told)
 	err := New(oneStep(cmdStep("a", withInput("pkg"))), plainBackend{dummy.New(), o}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
 		WithInputs(bringer{told: o})).Run(t.Context())
-	assert.ErrorContains(t, err, "the dummy backend cannot bring files to steps yet")
+	assert.ErrorContains(t, err, "the dummy backend cannot give it a folder of its own yet")
 	assert.NotContains(t, o.what, "bring a")
 }
 

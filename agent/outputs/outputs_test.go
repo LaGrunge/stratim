@@ -688,8 +688,8 @@ func TestLost(t *testing.T) {
 	w = w.keeper.Workflow(Config{Workflow: &rpc.Workflow{ID: "7", Attempt: 2}, StepUUID: func(s *backend_types.Step) string { return s.UUID }, Line: w.line})
 	w.Lost(step, errors.New("no daemon\xff"))
 	w.End(t.Context(), &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{step}}}})
-	assert.Equal(t, map[string]string{"logs": "failed: the step could not be ended: no daemon?", "good": "skipped"}, f.told())
-	assert.Equal(t, "outputs: logs: not kept: the step could not be ended: no daemon?", f.log())
+	assert.Equal(t, map[string]string{"logs": "failed: no daemon?", "good": "skipped"}, f.told())
+	assert.Equal(t, "outputs: logs: not kept: no daemon?", f.log())
 }
 
 // TestTooLate: files that cannot be sent for long are let go of.

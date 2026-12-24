@@ -948,12 +948,14 @@ func (x *ReportHealthRequest) GetSending() bool {
 }
 
 type AgentInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Platform      string                 `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
-	Capacity      int32                  `protobuf:"varint,2,opt,name=capacity,proto3" json:"capacity,omitempty"`
-	Backend       string                 `protobuf:"bytes,3,opt,name=backend,proto3" json:"backend,omitempty"`
-	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
-	CustomLabels  map[string]string      `protobuf:"bytes,5,rep,name=customLabels,proto3" json:"customLabels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Platform     string                 `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
+	Capacity     int32                  `protobuf:"varint,2,opt,name=capacity,proto3" json:"capacity,omitempty"`
+	Backend      string                 `protobuf:"bytes,3,opt,name=backend,proto3" json:"backend,omitempty"`
+	Version      string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	CustomLabels map[string]string      `protobuf:"bytes,5,rep,name=customLabels,proto3" json:"customLabels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// lacks tells of capabilities the agent does not have why, for users.
+	Lacks         map[string]string `protobuf:"bytes,6,rep,name=lacks,proto3" json:"lacks,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1019,6 +1021,13 @@ func (x *AgentInfo) GetVersion() string {
 func (x *AgentInfo) GetCustomLabels() map[string]string {
 	if x != nil {
 		return x.CustomLabels
+	}
+	return nil
+}
+
+func (x *AgentInfo) GetLacks() map[string]string {
+	if x != nil {
+		return x.Lacks
 	}
 	return nil
 }
@@ -1438,14 +1447,19 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\x05Empty\"G\n" +
 	"\x13ReportHealthRequest\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x18\n" +
-	"\asending\x18\x02 \x01(\bR\asending\"\x80\x02\n" +
+	"\asending\x18\x02 \x01(\bR\asending\"\xed\x02\n" +
 	"\tAgentInfo\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1a\n" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity\x12\x18\n" +
 	"\abackend\x18\x03 \x01(\tR\abackend\x12\x18\n" +
 	"\aversion\x18\x04 \x01(\tR\aversion\x12F\n" +
-	"\fcustomLabels\x18\x05 \x03(\v2\".proto.AgentInfo.CustomLabelsEntryR\fcustomLabels\x1a?\n" +
+	"\fcustomLabels\x18\x05 \x03(\v2\".proto.AgentInfo.CustomLabelsEntryR\fcustomLabels\x121\n" +
+	"\x05lacks\x18\x06 \x03(\v2\x1b.proto.AgentInfo.LacksEntryR\x05lacks\x1a?\n" +
 	"\x11CustomLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a8\n" +
+	"\n" +
+	"LacksEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"<\n" +
 	"\x14RegisterAgentRequest\x12$\n" +
@@ -1495,7 +1509,7 @@ func file_woodpecker_proto_rawDescGZIP() []byte {
 	return file_woodpecker_proto_rawDescData
 }
 
-var file_woodpecker_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_woodpecker_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_woodpecker_proto_goTypes = []any{
 	(*StepState)(nil),             // 0: proto.StepState
 	(*WorkflowState)(nil),         // 1: proto.WorkflowState
@@ -1521,6 +1535,7 @@ var file_woodpecker_proto_goTypes = []any{
 	(*AuthResponse)(nil),          // 21: proto.AuthResponse
 	nil,                           // 22: proto.Filter.LabelsEntry
 	nil,                           // 23: proto.AgentInfo.CustomLabelsEntry
+	nil,                           // 24: proto.AgentInfo.LacksEntry
 }
 var file_woodpecker_proto_depIdxs = []int32{
 	22, // 0: proto.Filter.labels:type_name -> proto.Filter.LabelsEntry
@@ -1530,37 +1545,38 @@ var file_woodpecker_proto_depIdxs = []int32{
 	0,  // 4: proto.UpdateRequest.state:type_name -> proto.StepState
 	2,  // 5: proto.LogRequest.logEntries:type_name -> proto.LogEntry
 	23, // 6: proto.AgentInfo.customLabels:type_name -> proto.AgentInfo.CustomLabelsEntry
-	14, // 7: proto.RegisterAgentRequest.info:type_name -> proto.AgentInfo
-	4,  // 8: proto.NextResponse.workflow:type_name -> proto.Workflow
-	12, // 9: proto.Woodpecker.Version:input_type -> proto.Empty
-	5,  // 10: proto.Woodpecker.Next:input_type -> proto.NextRequest
-	6,  // 11: proto.Woodpecker.Init:input_type -> proto.InitRequest
-	7,  // 12: proto.Woodpecker.Wait:input_type -> proto.WaitRequest
-	8,  // 13: proto.Woodpecker.Done:input_type -> proto.DoneRequest
-	9,  // 14: proto.Woodpecker.Extend:input_type -> proto.ExtendRequest
-	10, // 15: proto.Woodpecker.Update:input_type -> proto.UpdateRequest
-	11, // 16: proto.Woodpecker.Log:input_type -> proto.LogRequest
-	15, // 17: proto.Woodpecker.RegisterAgent:input_type -> proto.RegisterAgentRequest
-	12, // 18: proto.Woodpecker.UnregisterAgent:input_type -> proto.Empty
-	13, // 19: proto.Woodpecker.ReportHealth:input_type -> proto.ReportHealthRequest
-	20, // 20: proto.WoodpeckerAuth.Auth:input_type -> proto.AuthRequest
-	16, // 21: proto.Woodpecker.Version:output_type -> proto.VersionResponse
-	17, // 22: proto.Woodpecker.Next:output_type -> proto.NextResponse
-	12, // 23: proto.Woodpecker.Init:output_type -> proto.Empty
-	19, // 24: proto.Woodpecker.Wait:output_type -> proto.WaitResponse
-	12, // 25: proto.Woodpecker.Done:output_type -> proto.Empty
-	12, // 26: proto.Woodpecker.Extend:output_type -> proto.Empty
-	12, // 27: proto.Woodpecker.Update:output_type -> proto.Empty
-	12, // 28: proto.Woodpecker.Log:output_type -> proto.Empty
-	18, // 29: proto.Woodpecker.RegisterAgent:output_type -> proto.RegisterAgentResponse
-	12, // 30: proto.Woodpecker.UnregisterAgent:output_type -> proto.Empty
-	12, // 31: proto.Woodpecker.ReportHealth:output_type -> proto.Empty
-	21, // 32: proto.WoodpeckerAuth.Auth:output_type -> proto.AuthResponse
-	21, // [21:33] is the sub-list for method output_type
-	9,  // [9:21] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	24, // 7: proto.AgentInfo.lacks:type_name -> proto.AgentInfo.LacksEntry
+	14, // 8: proto.RegisterAgentRequest.info:type_name -> proto.AgentInfo
+	4,  // 9: proto.NextResponse.workflow:type_name -> proto.Workflow
+	12, // 10: proto.Woodpecker.Version:input_type -> proto.Empty
+	5,  // 11: proto.Woodpecker.Next:input_type -> proto.NextRequest
+	6,  // 12: proto.Woodpecker.Init:input_type -> proto.InitRequest
+	7,  // 13: proto.Woodpecker.Wait:input_type -> proto.WaitRequest
+	8,  // 14: proto.Woodpecker.Done:input_type -> proto.DoneRequest
+	9,  // 15: proto.Woodpecker.Extend:input_type -> proto.ExtendRequest
+	10, // 16: proto.Woodpecker.Update:input_type -> proto.UpdateRequest
+	11, // 17: proto.Woodpecker.Log:input_type -> proto.LogRequest
+	15, // 18: proto.Woodpecker.RegisterAgent:input_type -> proto.RegisterAgentRequest
+	12, // 19: proto.Woodpecker.UnregisterAgent:input_type -> proto.Empty
+	13, // 20: proto.Woodpecker.ReportHealth:input_type -> proto.ReportHealthRequest
+	20, // 21: proto.WoodpeckerAuth.Auth:input_type -> proto.AuthRequest
+	16, // 22: proto.Woodpecker.Version:output_type -> proto.VersionResponse
+	17, // 23: proto.Woodpecker.Next:output_type -> proto.NextResponse
+	12, // 24: proto.Woodpecker.Init:output_type -> proto.Empty
+	19, // 25: proto.Woodpecker.Wait:output_type -> proto.WaitResponse
+	12, // 26: proto.Woodpecker.Done:output_type -> proto.Empty
+	12, // 27: proto.Woodpecker.Extend:output_type -> proto.Empty
+	12, // 28: proto.Woodpecker.Update:output_type -> proto.Empty
+	12, // 29: proto.Woodpecker.Log:output_type -> proto.Empty
+	18, // 30: proto.Woodpecker.RegisterAgent:output_type -> proto.RegisterAgentResponse
+	12, // 31: proto.Woodpecker.UnregisterAgent:output_type -> proto.Empty
+	12, // 32: proto.Woodpecker.ReportHealth:output_type -> proto.Empty
+	21, // 33: proto.WoodpeckerAuth.Auth:output_type -> proto.AuthResponse
+	22, // [22:34] is the sub-list for method output_type
+	10, // [10:22] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_woodpecker_proto_init() }
@@ -1575,7 +1591,7 @@ func file_woodpecker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_woodpecker_proto_rawDesc), len(file_woodpecker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

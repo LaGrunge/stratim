@@ -907,16 +907,15 @@ A file is always an attachment. The server sends it itself, ranges too, or answe
 
 ## Inputs of steps
 
-`GET /api/v2/steps/{step_id}/inputs` tells the [inputs](./71-outputs.md#inputs) of a step in the order of its configuration, from when its agent asked for them. `from` is the step that made the files, in the pipeline that ran it: an earlier one if a restart took its workflow over. `sha256` is that of the output. The summary of a pipeline has those of all its steps in `inputs`, 100 at most, without the `local` ones: those that failed first, then those not there yet.
+`GET /api/v2/steps/{step_id}/inputs` tells the [inputs](./71-outputs.md#inputs) of a step in the order of its configuration, from when its agent asked for them. `from` is the step that made the files, in the pipeline that ran it: an earlier one if a restart took its workflow over. `sha256` is that of the output. The summary of a pipeline has those of all its steps in `inputs`, 100 at most: those that failed first, then those not there yet.
 
-| State       | Meaning                                                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------ |
-| `waiting`   | the agent of the step that made the files still sends them, and the step waits                   |
-| `pending`   | the files are known, and the agent did not tell yet that the step has them                       |
-| `local`     | the files are in the workspace, where a step of the same workflow left them, and are not checked |
-| `delivered` | the step had the files as it started                                                             |
-| `failed`    | the files could not be had, `reason` tells why; the step does not start then                     |
-| `absent`    | there are no files, `reason` tells why; the input is `optional`, and the step starts without     |
+| State       | Meaning                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `waiting`   | the agent of the step that made the files still sends them, and the step waits               |
+| `pending`   | the files are known, and the agent did not tell yet that the step has them                   |
+| `delivered` | the step had the files as it started                                                         |
+| `failed`    | the files could not be had, `reason` tells why; the step does not start then                 |
+| `absent`    | there are no files, `reason` tells why; the input is `optional`, and the step starts without |
 
 `waiting` of a pending workflow in the summary tells why it does not start, if that is more than its turn: `reason` is `no_capable_agent` if agents with its labels are connected and none of them is able to do what it needs, and `message` tells it for people. There may be more reasons later. The host name of an agent is not looked at.
 

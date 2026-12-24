@@ -213,6 +213,11 @@ func (l *Linter) lintContainers(config *WorkflowConfig, area string) error {
 	}
 
 	for _, container := range containers {
+		if area == "clone" && container.Detached {
+			linterErr = multierr.Append(linterErr, newLinterError(
+				"A clone step cannot be detached: the steps start with what it cloned", config.File, fmt.Sprintf("clone.%s.detach", container.Name), false,
+			))
+		}
 		if err := l.lintImage(config, container, area); err != nil {
 			linterErr = multierr.Append(linterErr, err)
 		}

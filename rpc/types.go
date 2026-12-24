@@ -88,5 +88,7 @@ type (
 		Backend      string            `json:"backend"`
 		Capacity     int               `json:"capacity"`
 		CustomLabels map[string]string `json:"custom_labels"`
+		// Lacks tells of capabilities the agent does not have why, for users.
+		Lacks map[string]string `json:"lacks,omitempty"`
 	}
 )

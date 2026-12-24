@@ -42,6 +42,8 @@ type Agent struct {
 	// Capabilities are what the agent told it is able to as it connected, as
 	// inputs: a workflow that requires one is given to no agent without.
 	Capabilities []string `json:"capabilities" xorm:"JSON 'capabilities'"`
+	// Lacks tells of capabilities it does not have why.
+	Lacks map[string]string `json:"lacks,omitempty" xorm:"JSON 'lacks'"`
 	// OrgID is counted as unset if set to -1, this is done to ensure a new(Agent) still enforce the OrgID check by default
 	OrgID int64 `json:"org_id" xorm:"INDEX 'org_id'"`
 	// Server side enforced agent filters

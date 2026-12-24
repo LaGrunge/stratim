@@ -418,14 +418,12 @@ func builtCommitAtStart(item *builder.Item) string {
 }
 
 // requiredCapabilities are what an agent has to be able to that runs the
-// workflow: without, a step would run without its files.
+// workflow: without, a step would run without its files, or with those of others.
 func requiredCapabilities(item *builder.Item) []string {
 	for _, stage := range item.Config.Stages {
 		for _, step := range stage.Steps {
-			for _, in := range step.Inputs {
-				if !in.InWorkspace() {
-					return []string{rpc.CapabilityInputs}
-				}
+			if step.InputsDeclared {
+				return []string{rpc.CapabilityInputs}
 			}
 		}
 	}

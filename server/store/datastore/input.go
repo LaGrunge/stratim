@@ -126,7 +126,7 @@ func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 		}
 		for _, in := range found {
 			var err error
-			anew := in.State == model.InputLocal || in.State == model.InputWaiting || in.State == model.InputFailed || in.State == model.InputAbsent
+			anew := in.State == model.InputWaiting || in.State == model.InputFailed || in.State == model.InputAbsent
 			if anew || slices.Contains(ids, in.FromStepID) {
 				_, err = sess.ID(in.ID).Delete(new(model.StepInput))
 			} else {

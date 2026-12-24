@@ -348,6 +348,10 @@ func TestLintErrors(t *testing.T) {
 			want: "`outputs` is only allowed on steps",
 		},
 		{
+			from: "{ clone: { git: { image: woodpeckerci/plugin-git, detach: true } }, steps: { build: { image: golang } } }",
+			want: "A clone step cannot be detached: the steps start with what it cloned",
+		},
+		{
 			from: "steps: { build: { image: golang, detach: true, outputs: { logs: a/log } } }",
 			want: "A detached step cannot have `outputs`: it is stopped with the workflow",
 		},

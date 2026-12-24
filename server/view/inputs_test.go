@@ -52,8 +52,8 @@ func TestWaitingOf(t *testing.T) {
 	needs := func(state model.StatusValue, dependsOn ...string) *model.Workflow {
 		return &model.Workflow{ID: 2, Name: "test", State: state, DependsOn: dependsOn, Requires: []string{"inputs"}}
 	}
-	unable, able := &model.Agent{ID: 1}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
-	const why = "no agent with inputs: of the 1 connected with its labels none is able to: not on Kubernetes, nor if its settings or its disk forbid it to keep files"
+	unable, able := &model.Agent{ID: 1, Lacks: map[string]string{"inputs": "its disk is full"}}, &model.Agent{ID: 2, Capabilities: []string{"inputs"}}
+	const why = "no agent with inputs: of the 1 connected with its labels none is able to: its disk is full"
 	for name, c := range map[string]struct {
 		workflows []*model.Workflow
 		agents    []*model.Agent
@@ -110,7 +110,7 @@ func TestWaitingOfLabels(t *testing.T) {
 
 func TestSummaryInputs(t *testing.T) {
 	some := &model.Pipeline{Workflows: []*model.Workflow{{}, {Requires: []string{"inputs"}}}}
-	rows := &inputRows{inputs: []*model.StepInput{{Name: "local", State: model.InputLocal}}}
+	rows := &inputRows{}
 	for range MaxSummaryInputs + 1 {
 		rows.inputs = append(rows.inputs, &model.StepInput{
 			StepID: 5, Name: "p", State: model.InputDelivered, FromWorkflow: "pkg", FromStep: "build", FromPipeline: 7, FromPipelineID: 70, FromStepID: 3, FromAttempt: 1,
@@ -134,4 +134,18 @@ func TestSummaryInputs(t *testing.T) {
 	assert.Zero(t, rows.reads, "of a pipeline without any")
 	rows.err = errors.New("away")
 	assert.Empty(t, summaryInputs(rows, some))
+}
+
+// Each reason is told once, and not of more than a few.
+func TestWhyNot(t *testing.T) {
+	var agents []*model.Agent
+	for _, why := range []string{"b", "a", "b"} {
+		agents = append(agents, &model.Agent{Lacks: map[string]string{"inputs": why}})
+	}
+	assert.Equal(t, "a; b", whyNot([]string{"inputs"}, agents))
+	assert.Equal(t, "a; b; one does not tell why", whyNot([]string{"inputs"}, append(agents, &model.Agent{})))
+	for _, why := range []string{"c", "d", "e"} {
+		agents = append(agents, &model.Agent{Lacks: map[string]string{"inputs": why}})
+	}
+	assert.Equal(t, "a; b; c; 2 more reasons", whyNot([]string{"inputs"}, agents))
 }

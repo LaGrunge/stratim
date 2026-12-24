@@ -104,7 +104,7 @@ func asks(names ...string) Asks {
 }
 
 const (
-	// The packages of a build, brought to a test and in the workspace of another step.
+	// The packages of a build, in two steps, where they were and elsewhere.
 	brought = `
 steps:
   lint: {image: a, commands: [x], depends_on: []}

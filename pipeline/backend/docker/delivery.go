@@ -22,12 +22,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
@@ -67,58 +65,16 @@ func (e *docker) StartStepWith(ctx context.Context, step *backend_types.Step, ta
 	})
 }
 
-// workspaces are the volumes files were put in, by their names.
-type workspaces struct {
-	mu sync.Mutex
-	by map[string]*workspace
-}
-
-// workspace is one of them. Files are put in it for one step at a time.
-type workspace struct {
-	turn   chan struct{}
-	placed map[string]placement // by the path
-	last   time.Time
-}
-
-// placement is a file as it was put in a workspace.
+// placement is a file as it is put in a workspace.
 type placement struct {
 	delivery.File
 	uid  int
 	made time.Time
 }
 
-func (w *workspaces) of(volume string) *workspace {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.by == nil {
-		w.by = make(map[string]*workspace)
-	}
-	if w.by[volume] == nil {
-		w.by[volume] = &workspace{turn: make(chan struct{}, 1), placed: make(map[string]placement)}
-	}
-	return w.by[volume]
-}
-
-func (w *workspaces) forget(volume string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	delete(w.by, volume)
-}
-
-// now is a time no file in the workspace was put there at.
-func (w *workspace) now() time.Time {
-	now := time.Now().Truncate(time.Second)
-	if !now.After(w.last) {
-		now = w.last.Add(time.Second)
-	}
-	w.last = now
-	return now
-}
-
 // placer puts files in a workspace.
 type placer struct {
 	*docker
-	*workspace
 	step *backend_types.Step
 	// with is the container they are put in with: it has nothing but the volume of
 	// the workspace, at the base, and never starts.
@@ -140,8 +96,7 @@ func (e *docker) removeHelper(ctx context.Context, step *backend_types.Step) err
 	return nil
 }
 
-// place puts the files in the workspace, each at once and whole: other steps may be
-// at work there.
+// place puts the files in the folder of the step, where nobody else is.
 func (e *docker) place(ctx context.Context, step *backend_types.Step, files []delivery.File) error {
 	volume := ""
 	for _, v := range step.Volumes {
@@ -153,36 +108,16 @@ func (e *docker) place(ctx context.Context, step *backend_types.Step, files []de
 	if volume == "" {
 		return errors.New("the step has no volume for its workspace")
 	}
-	p := placer{
-		docker: e, workspace: e.workspaces.of(strings.TrimSuffix(volume, ":"+step.WorkspaceBase)), step: step,
-		with: helperName(step), base: strings.ReplaceAll(step.WorkspaceBase, `\`, "/"),
-	}
-	select {
-	case p.turn <- struct{}{}:
-		defer func() { <-p.turn }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-
+	p := placer{docker: e, step: step, with: helperName(step), base: strings.ReplaceAll(step.WorkspaceBase, `\`, "/")}
 	return p.put(ctx, volume, files)
 }
 
-// createContainer creates a container. Canceled meanwhile it waits for the daemon, which
-// goes on and would leave one behind that nobody removes.
+// createContainer creates a container, see unbroken.
 func (e *docker) createContainer(ctx context.Context, opts client.ContainerCreateOptions) error {
-	creating, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	defer cancel(nil)
-	defer context.AfterFunc(ctx, func() {
-		select {
-		case <-time.After(placeEnd):
-			cancel(context.Cause(ctx))
-		case <-creating.Done():
-		}
-	})()
-	if _, err := e.client.ContainerCreate(creating, opts); err != nil {
+	return unbroken(ctx, func(ctx context.Context) error {
+		_, err := e.client.ContainerCreate(ctx, opts)
 		return err
-	}
-	return ctx.Err()
+	})
 }
 
 // within tells that a path is in a directory.
@@ -255,20 +190,13 @@ func (p *placer) put(ctx context.Context, volume string, files []delivery.File) 
 	if err != nil {
 		return fmt.Errorf("the Docker daemon does not tell of the user of the step: %w", err)
 	}
-	all, err := p.placements(ctx, files, uid, known)
-	if err != nil {
-		return err
-	}
-	var missing []placement
-	now := p.now()
-	for i := range all {
-		if all[i].made.IsZero() {
-			all[i].made = now
-			missing = append(missing, all[i])
+	all := make([]placement, len(files))
+	made := time.Now().Truncate(time.Second)
+	for i, f := range files {
+		if !known {
+			f.Mode |= f.Mode>>3&0o050 | f.Mode>>6&0o005 //nolint:mnd // all may what the owner may
 		}
-	}
-	if len(missing) == 0 {
-		return nil
+		all[i] = placement{File: f, uid: uid, made: made}
 	}
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), placeEnd)
@@ -287,17 +215,10 @@ func (p *placer) put(ctx context.Context, volume string, files []delivery.File) 
 	}); err != nil {
 		return fmt.Errorf("the Docker daemon could not make the container to put them there with: %w", err)
 	}
-	if err := p.unpack(ctx, missing, uid); err != nil {
-		return p.explain(ctx, missing, err)
+	if err := p.unpack(ctx, all, uid); err != nil {
+		return p.explain(ctx, all, err)
 	}
-	if err := p.sees(ctx, missing); err != nil {
-		return err
-	}
-	for _, f := range missing {
-		f.Open = nil // it holds the file the content is in
-		p.placed[f.Path] = f
-	}
-	return nil
+	return p.sees(ctx, all)
 }
 
 // explain gives why the daemon could not unpack the files, with the one it is about if
@@ -368,44 +289,6 @@ func (p *placer) told(files []placement, text string) int {
 	return at
 }
 
-// placements are the files as they are to be, those with a time that are there, as
-// put there before.
-func (p *placer) placements(ctx context.Context, files []delivery.File, uid int, known bool) ([]placement, error) {
-	all := make([]placement, len(files))
-	var were []placement // they may be there still
-	for i, f := range files {
-		before, again := p.placed[f.Path]
-		if again = again && before.Sum == f.Sum && f.Sum != ""; again {
-			f.Mode |= before.Mode // who may run it still may
-		}
-		all[i] = placement{File: f, uid: uid}
-		switch {
-		case again && uid == 0:
-			all[i].uid = before.uid // root reads it anyway
-		case !known, again && before.uid != uid && before.uid != 0:
-			// steps of two users need it, or the one is not known
-			all[i].Mode |= f.Mode>>3&0o050 | f.Mode>>6&0o005 //nolint:mnd // what the owner may
-		}
-		if again && before.Mode == all[i].Mode && (before.uid == all[i].uid || forAll(before.Mode)) {
-			were = append(were, before)
-		}
-	}
-	there, err := p.kept(ctx, were)
-	if err != nil {
-		return nil, err
-	}
-	for i, f := range all {
-		if there[f.Path] {
-			before := p.placed[f.Path]
-			all[i].uid, all[i].made = before.uid, before.made
-		}
-	}
-	return all, nil
-}
-
-// forAll tells that all users may do with a file what its owner may, but write.
-func forAll(mode fs.FileMode) bool { return mode>>6&0o5&^mode == 0 }
-
 // user is the number of the user the step runs as, 0 if it is not known.
 func (p *placer) user(ctx context.Context) (uid int, known bool, err error) {
 	info, err := p.client.ContainerInspect(ctx, toContainerName(p.step), client.ContainerInspectOptions{})
@@ -468,27 +351,17 @@ func (p *placer) look(ctx context.Context, name string) (stat container.PathStat
 	return stat, false, err
 }
 
-// notThere tells that the daemon found nothing at a path: also if a file is where a
-// directory on the way would be. Of a look it gives no reason, see there.
-func notThere(err error) bool {
-	return errdefs.IsNotFound(err) || err != nil && strings.Contains(err.Error(), notDirectory)
-}
-
-// found tells whether the step finds a file at the place, and whether it is as it was put
-// there.
-func (p *placer) found(ctx context.Context, f placement) (there, same bool, err error) {
+// found tells whether the step finds a file at its place, as it was put there.
+func (p *placer) found(ctx context.Context, f placement) (bool, error) {
 	stat, there, err := p.look(ctx, path.Join(p.base, f.Path))
 	if err != nil {
-		return false, false, fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(f.Path), err)
+		return false, fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(f.Path), err)
 	}
-	return there, stat.Size == f.Size && stat.Mtime.Equal(f.made), nil
+	return there && stat.Size == f.Size && stat.Mtime.Equal(f.made), nil
 }
 
 // lostWhy is why a step would not find a file.
 const lostWhy = "it is not there for the step, as a directory on the way is a link out of the workspace, or a volume"
-
-// changedWhy is why a file is another one right after it was put there.
-const changedWhy = "another step is changing it"
 
 // sample is how many directories are looked at after the daemon put the files there:
 // it did so as the step sees them.
@@ -507,13 +380,9 @@ func (p *placer) sees(ctx context.Context, files []placement) error {
 		}
 		seen[dir] = true
 		group.Go(func() error {
-			there, same, err := p.found(ctx, f)
-			switch {
-			case err != nil:
-			case !there:
+			there, err := p.found(ctx, f)
+			if err == nil && !there {
 				lost[i] = f.Refused(lostWhy, delivery.OtherPath)
-			case !same:
-				lost[i] = f.Refused(changedWhy, "have the two run one after the other, or give the input a `path` of its own")
 			}
 			return err
 		})
@@ -633,7 +502,6 @@ const (
 	overDirectory = "cannot overwrite directory"
 	readOnly      = "read-only file system"
 	busy          = "device or resource busy"
-	notDirectory  = "not a directory"
 )
 
 // stagedFile is how the daemon tells of a file that it could not put in its place, or

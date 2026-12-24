@@ -104,6 +104,9 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(task *model.Task) error {
 		return s.skip(c, task)
 	})
+	if errors.Is(err, queue.ErrWorkerKicked) {
+		return nil, nil // it polls again at once
+	}
 	if err != nil || rpcWorkflow == nil {
 		return nil, err
 	}
@@ -710,11 +713,16 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 	agent.Capacity = int32(info.Capacity)
 	agent.Version = info.Version
 	agent.CustomLabels = info.CustomLabels
-	agent.Capabilities = capabilitiesOf(ctx)
+	had := agent.Capabilities
+	agent.Capabilities, agent.Lacks = capabilitiesOf(ctx), info.Lacks
 
 	err = s.store.AgentUpdate(agent)
 	if err != nil {
 		return -1, err
+	}
+	if len(model.Lacks(agent.Capabilities, had)) > 0 {
+		// its open polls came without what it is able to now: it polls again
+		s.scheduler.KickAgentWorkers(agent.ID)
 	}
 	if booted {
 		s.agentBooted(agent)
@@ -756,7 +764,7 @@ func (s *RPC) ReportHealth(ctx context.Context, status string, sending bool) err
 		agent.LastWork = agent.LastContact
 	}
 
-	return s.store.AgentUpdate(agent)
+	return s.store.AgentSeen(agent)
 }
 
 // completeChildrenIfParentCompleted ends, in memory, the steps of a done
@@ -915,7 +923,7 @@ func (s *RPC) updateAgentLastWork(agent *model.Agent) error {
 	}
 
 	agent.LastWork = time.Now().Unix()
-	if err := s.store.AgentUpdate(agent); err != nil {
+	if err := s.store.AgentSeen(agent); err != nil {
 		return err
 	}
 

@@ -25,9 +25,6 @@ const (
 	// InputPending: it is known where its files are, the agent did not tell that
 	// the step has them.
 	InputPending InputState = proto.InputPending
-	// InputLocal: its files are in the workspace, a step of the same workflow
-	// left them there.
-	InputLocal InputState = proto.InputLocal
 	// InputDelivered: the step has its files.
 	InputDelivered InputState = proto.InputDelivered
 	// InputFailed: the step does not have its files, and does not start; the

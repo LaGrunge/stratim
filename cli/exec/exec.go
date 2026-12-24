@@ -295,16 +295,18 @@ func runExec(ctx context.Context, c *cli.Command, yamls []*builder.YamlFile, rep
 
 // checkInputs refuses inputs whose files the server would bring: here there is
 // none that keeps outputs, and a step without its files would do something else.
+// Those of the same workflow are where they were left: all steps share the workspace.
 func checkInputs(items []*builder.Item) error {
 	for _, item := range items {
 		for _, stage := range item.Config.Stages {
 			for _, step := range stage.Steps {
 				for _, in := range step.Inputs {
-					if !in.InWorkspace() {
+					if in.Workflow != "" || in.Path != "" {
 						return fmt.Errorf("workflow '%s': step '%s' has the input '%s/%s', which only a server can bring: "+
 							"here a step has only the files of its own workflow, where they were left", item.Workflow.Name, step.Name, in.Step, in.Output)
 					}
 				}
+				step.Inputs, step.InputsDeclared = nil, false
 			}
 		}
 	}

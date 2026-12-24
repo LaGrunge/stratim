@@ -474,6 +474,57 @@ func (_c *MockStore_AgentNames_Call) RunAndReturn(run func(ids ...int64) (map[in
 	return _c
 }
 
+// AgentSeen provides a mock function for the type MockStore
+func (_mock *MockStore) AgentSeen(agent *model.Agent) error {
+	ret := _mock.Called(agent)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AgentSeen")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Agent) error); ok {
+		r0 = returnFunc(agent)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_AgentSeen_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AgentSeen'
+type MockStore_AgentSeen_Call struct {
+	*mock.Call
+}
+
+// AgentSeen is a helper method to define mock.On call
+//   - agent *model.Agent
+func (_e *MockStore_Expecter) AgentSeen(agent any) *MockStore_AgentSeen_Call {
+	return &MockStore_AgentSeen_Call{Call: _e.mock.On("AgentSeen", agent)}
+}
+
+func (_c *MockStore_AgentSeen_Call) Run(run func(agent *model.Agent)) *MockStore_AgentSeen_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Agent
+		if args[0] != nil {
+			arg0 = args[0].(*model.Agent)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_AgentSeen_Call) Return(err error) *MockStore_AgentSeen_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_AgentSeen_Call) RunAndReturn(run func(agent *model.Agent) error) *MockStore_AgentSeen_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // AgentUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) AgentUpdate(agent *model.Agent) error {
 	ret := _mock.Called(agent)

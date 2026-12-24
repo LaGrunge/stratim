@@ -54,9 +54,9 @@ type docker struct {
 	config config
 	images imageStore // see image_digest.go
 
-	attached   attachments   // see logs.go
-	workspaces workspaces    // see delivery.go
-	exitGrace  time.Duration // zero: defaultExitGrace
+	attached  attachments   // see logs.go
+	folders   folders       // see folder.go
+	exitGrace time.Duration // zero: defaultExitGrace
 }
 
 const (
@@ -163,10 +163,16 @@ func (e *docker) Load(ctx context.Context) (*backend_types.BackendInfo, error) {
 func (e *docker) SetupWorkflow(ctx context.Context, conf *backend_types.Config, taskUUID string) error {
 	log.Trace().Str("taskUUID", taskUUID).Msg("create workflow environment")
 
-	_, err := e.client.VolumeCreate(ctx, client.VolumeCreateOptions{
-		Name:   conf.Volume,
-		Driver: volumeDriver,
-	})
+	var err error
+	if inFolders(conf) {
+		err = e.giveFolders(ctx, conf)
+	} else {
+		_, err = e.client.VolumeCreate(ctx, client.VolumeCreateOptions{
+			Name:   conf.Volume,
+			Driver: volumeDriver,
+			Labels: map[string]string{labelWorkspace: conf.Volume},
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -233,6 +239,10 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 
 	// add default volumes to the host configuration
 	hostConfig.Binds = utils.DeduplicateStrings(append(hostConfig.Binds, e.config.volumes...))
+
+	if err := e.makeFolder(ctx, step); err != nil {
+		return err
+	}
 
 	err = e.createContainer(ctx, client.ContainerCreateOptions{
 		Config:     config,
@@ -420,7 +430,13 @@ func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, task
 	if _, err := e.client.ContainerRemove(ctx, toContainerName(step), removeOpts); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
 		return fmt.Errorf("could not remove container '%s': %w", step.Name, err)
 	}
-	return e.removeHelper(ctx, step)
+	if err := e.removeHelper(ctx, step); err != nil {
+		return err
+	}
+	if step.InputsDeclared {
+		e.removeOwnFolder(ctx, step)
+	}
+	return nil
 }
 
 // StopStep implements snapshot.Backend.
@@ -452,13 +468,12 @@ func (e *docker) StopStep(ctx context.Context, step *backend_types.Step, taskUUI
 
 func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config, taskUUID string) error {
 	log.Trace().Str("taskUUID", taskUUID).Msgf("delete workflow environment")
-	defer e.workspaces.forget(conf.Volume)
-
 	errWG := errgroup.Group{}
 
 	for _, stage := range conf.Stages {
 		for _, step := range stage.Steps {
 			errWG.Go(func() error {
+				defer e.folders.of.Delete(step.UUID)
 				return e.DestroyStep(ctx, step, taskUUID)
 			})
 		}
@@ -469,7 +484,13 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 	}
 
 	if conf.Volume != "" {
-		e.removeVolume(ctx, conf.Volume)
+		if inFolders(conf) {
+			if err := e.removeFolder(ctx, sharedFolder(conf)); err != nil {
+				log.Error().Err(err).Msgf("could not remove the folder '%s'", sharedFolder(conf))
+			}
+			_ = e.removeVolume(ctx, templateOf(conf)) // the folders left hold it
+		}
+		_ = e.removeVolume(ctx, conf.Volume)
 	}
 
 	if _, err := e.client.NetworkRemove(ctx, conf.Network, client.NetworkRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
@@ -478,15 +499,15 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 	return nil
 }
 
-// removeVolume removes the volume once no container uses it any more.
-func (e *docker) removeVolume(ctx context.Context, name string) {
+// removeVolume removes the volume once no container uses it any more. That it could not is
+// logged too.
+func (e *docker) removeVolume(ctx context.Context, name string) error {
 	_, err := backoff.Retry(ctx, func() (any, error) {
 		_, err := e.client.VolumeRemove(ctx, name, client.VolumeRemoveOptions{
 			Force: true,
 		})
-		if err == nil || !isErrVolumeInUse(err) {
-			// if it worked or if we have no "in use error" do not retry
-			return nil, nil
+		if err != nil && !isErrVolumeInUse(err) {
+			return nil, backoff.Permanent(err)
 		}
 		return nil, err
 	}, backoff.WithMaxTries(maxRetry), backoff.WithBackOff(&backoff.ExponentialBackOff{
@@ -496,6 +517,7 @@ func (e *docker) removeVolume(ctx context.Context, name string) {
 	if err != nil {
 		log.Error().Err(err).Msgf("could not remove volume '%s'", name)
 	}
+	return err
 }
 
 var removeOpts = client.ContainerRemoveOptions{
