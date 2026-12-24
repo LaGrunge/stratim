@@ -38,6 +38,8 @@ type Disk struct {
 
 	mu   sync.Mutex
 	used int64
+	// files are how much of that is of each.
+	files map[*os.File]int64
 	// stat tells of the disk, minFree is what is left free of it.
 	stat    func(dir string) (DiskStat, error)
 	minFree int64
@@ -121,22 +123,31 @@ func (d *Disk) create() (*os.File, func() error, error) {
 	return f, func() error { return os.Remove(f.Name()) }, nil
 }
 
-// take reserves n bytes, or tells why there is no room for them.
-func (d *Disk) take(n int64) error {
-	if err := d.left(n); err != nil {
-		return err
-	}
+// take reserves n bytes for a file, or tells why there is no room for them, or for as
+// many times that as copies are made of it.
+func (d *Disk) take(n int64, file *os.File, copies int64) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if err := d.leftLocked(n * copies); err != nil {
+		return err
+	}
 	if d.used+n > d.max {
 		return fmt.Errorf("the agent has room for %s of files not sent yet, and %s are taken", Bytes(d.max), Bytes(d.used))
 	}
 	d.used += n
+	if d.files == nil {
+		d.files = make(map[*os.File]int64)
+	}
+	d.files[file] += n * copies
 	return nil
 }
 
 // Refused is why no files are kept there, nil if they are.
 func (d *Disk) Refused() error { return d.refused }
+
+// roomCopies are how often what is in a Room is on the disk: once more in a workspace,
+// which is on the same one mostly.
+const roomCopies = 2
 
 // Room is a file of a Disk for files that come from elsewhere.
 type Room struct {
@@ -152,35 +163,52 @@ func (d *Disk) Room(n int64) (room *Room, later bool, err error) {
 	if d.refused != nil {
 		return nil, false, d.refused
 	}
-	if err := d.take(n); err != nil {
-		return nil, n <= d.max, err
-	}
 	f, remove, err := d.create()
 	if err != nil {
-		d.give(n)
 		return nil, false, err
+	}
+	if err := d.take(n, f, roomCopies); err != nil {
+		return nil, n <= d.max, errors.Join(err, f.Close(), remove())
 	}
 	return &Room{File: f, disk: d, size: n, remove: remove}, false, nil
 }
 
 // Close gives the room back.
 func (r *Room) Close() error {
-	defer r.disk.give(r.size)
+	defer r.disk.give(r.size, r.File, roomCopies)
 	return errors.Join(r.File.Close(), r.remove())
 }
 
-func (d *Disk) give(n int64) {
+func (d *Disk) give(n int64, file *os.File, copies int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.used -= n
+	if left := d.files[file] - n*copies; left > 0 {
+		d.files[file] = left
+	} else {
+		delete(d.files, file)
+	}
 }
 
-// left tells whether enough of the disk is free once n bytes are written. Where
-// that is not known it is.
+// left tells whether enough of the disk is free once n bytes are written, and all
+// that was reserved. Where that is not known it is.
 func (d *Disk) left(n int64) error {
-	stat, err := d.stat(d.dir)
-	if err == nil && stat.Free-n < d.minFree {
-		return fmt.Errorf("the disk of the agent has only %s left", Bytes(stat.Free))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.leftLocked(n)
+}
+
+func (d *Disk) leftLocked(n int64) error {
+	var coming int64
+	for file, size := range d.files {
+		coming += max(size-allocated(file), 0)
 	}
-	return nil
+	stat, err := d.stat(d.dir)
+	if err != nil || stat.Free-coming-n >= d.minFree {
+		return nil //nolint:nilerr // see above
+	}
+	if coming > 0 {
+		return fmt.Errorf("the disk of the agent has only %s left, and %s are to be written yet", Bytes(stat.Free), Bytes(coming))
+	}
+	return fmt.Errorf("the disk of the agent has only %s left", Bytes(stat.Free))
 }

@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -235,8 +236,8 @@ func TestDisk(t *testing.T) {
 	assert.Error(t, NewDisk(filepath.Join(t.TempDir(), "none"), 1).Check())
 	d := NewDisk(t.TempDir(), 1)
 	d.stat = func(string) (DiskStat, error) { return DiskStat{}, errors.ErrUnsupported }
-	assert.NoError(t, d.take(1), "free space that is not known is no reason")
-	assert.Error(t, d.take(1))
+	assert.NoError(t, d.take(1, nil, 1), "free space that is not known is no reason")
+	assert.Error(t, d.take(1, nil, 1))
 }
 
 func TestBytes(t *testing.T) {
@@ -453,6 +454,59 @@ func TestRoom(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, later)
 	assert.Zero(t, gone.Used())
+}
+
+// What others reserved counts as taken until it is written, and once then.
+func TestRoomCountsWhatIsToCome(t *testing.T) {
+	const free = 16 * mib
+	disk := NewDisk(t.TempDir(), 1<<40)
+	var written int64
+	disk.stat = func(string) (DiskStat, error) { return DiskStat{Free: minFree + free - written}, nil }
+	first, _, err := disk.Room(5 * mib)
+	require.NoError(t, err)
+	_, later, err := disk.Room(5 * mib)
+	require.ErrorContains(t, err, "10.0 MiB are to be written yet")
+	assert.True(t, later)
+
+	_, err = first.WriteAt(make([]byte, 5*mib), 0)
+	require.NoError(t, err)
+	require.NoError(t, first.Sync())
+	written = 5 * mib
+	second, _, err := disk.Room(3 * mib)
+	require.NoError(t, err)
+	require.NoError(t, second.Close())
+	require.NoError(t, first.Close())
+	written = 0
+	third, _, err := disk.Room(free / 2)
+	require.NoError(t, err)
+	require.NoError(t, third.Close())
+	assert.Empty(t, disk.files)
+}
+
+// Files are copied while room for others is taken and given back.
+func TestCopyBesideRooms(t *testing.T) {
+	disk := NewDisk(t.TempDir(), 1<<40)
+	disk.stat = func(string) (DiskStat, error) { return DiskStat{Free: 1 << 40}, nil }
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() {
+			for range 200 {
+				room, _, err := disk.Room(1)
+				if assert.NoError(t, err) {
+					assert.NoError(t, room.Close())
+				}
+			}
+		})
+		group.Go(func() {
+			for range 200 {
+				s, err := Copy(t.Context(), Request{Outputs: outputsOf("a=a"), Limits: wide, Disk: disk}, visits(text("a", "1")))
+				if assert.NoError(t, err) {
+					assert.NoError(t, s.Close())
+				}
+			}
+		})
+	}
+	group.Wait()
 }
 
 // The digest of an output is made of these lines: it is the same in the server and

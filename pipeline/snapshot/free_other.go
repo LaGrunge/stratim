@@ -16,7 +16,12 @@
 
 package snapshot
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // diskStat is not known here.
 func diskStat(string) (DiskStat, error) { return DiskStat{}, errors.ErrUnsupported }
+
+func allocated(*os.File) int64 { return 0 }
