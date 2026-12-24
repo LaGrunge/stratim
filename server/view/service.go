@@ -338,8 +338,8 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // six at most: the pipeline, its repo, the user's permission, its
 // workflows, their steps and the causes of the failed ones; two more for one
 // with a workflow that did not pass, one for one with a workflow not ended, one
-// for one with steps credited of a run before, one or two for one whose steps have
-// files of others as input, two for one that may name a ticket; of a restart of failed
+// for one with steps credited of a run before, one for one with workflows taken over,
+// one or two for one whose steps have files of others as input, two for one that may name a ticket; of a restart of failed
 // workflows four more, for the tries before it: these, their workflows, their steps and
 // the causes of those that failed; two or four for one that ended since its steps were
 // read; and, once in a while, the names of its agents and the pipeline before it, for
@@ -364,6 +364,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	in.restarts = restartsOf(a.Store(), p)
 	in.waiting = s.waitingOf(a, repo, p, in.now)
 	in.credited = creditedOf(a.Store(), p.Workflows)
+	in.gone = goneOf(a.Store(), p)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	mayPush := a.CanPush(repo)
 	if mayPush {

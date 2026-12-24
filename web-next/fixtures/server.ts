@@ -1123,7 +1123,11 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if ((m = /^\/api\/v2\/steps\/(\d+)\/outputs\/([^/]+)(?:\/(files|text)\/(.+))?$/.exec(path))) {
     const id = Number(m[1]);
-    const p = pipelines.get(Math.floor(id / 1000));
+    // of a step a restart did not run again they are made with the restart
+    const p =
+      [...pipelines.values()].find((p) =>
+        p.workflows.some((w) => w.restart?.credited?.some((c) => c.step_id === id)),
+      ) ?? pipelines.get(Math.floor(id / 1000));
     if (!p || outputsFail) return notFound(req, res);
     if (!m[4]) {
       const page = outputPage(p, id, m[2]!, u, Date.now());

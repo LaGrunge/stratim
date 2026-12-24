@@ -71,6 +71,8 @@ export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'wo
   ran_in?: number;
   /** of such a step: its pipeline was not deleted, so that there is a page of it */
   there?: boolean;
+  /** of such a step: its log is not kept any more */
+  log_gone?: boolean;
 };
 
 /** Why a workflow does not start, as of the answer. */

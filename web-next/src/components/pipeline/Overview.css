@@ -43,6 +43,7 @@
   }
   .ppl .sec h2 .c {
     font: 500 13px/20px var(--sans);
+    white-space: nowrap;
     color: var(--ink3);
   }
   .ppl .sec h2 .r {
@@ -173,6 +174,9 @@
   .ppl .wf .st i.pend {
     background: var(--ink3);
     opacity: 0.45;
+  }
+  .ppl .wf .st i.credit {
+    opacity: 0.4;
   }
   .ppl .wf .st i.run {
     background: var(--run);

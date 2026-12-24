@@ -36,6 +36,16 @@ export async function copyText(text: string): Promise<void> {
   if (!ok) throw new Error('copy refused');
 }
 
+/** Copies a text that is still to come: asked for within the press, as Safari wants it. */
+async function copyLater(text: Promise<string>): Promise<void> {
+  try {
+    const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+  } catch {
+    await copyText(await text);
+  }
+}
+
 /**
  * copy(key, text) copies and marks `key` copied for a moment (or failed);
  * `state(key)` tells which, for the button's label.
@@ -48,7 +58,8 @@ export function useCopy(ms = 1600) {
     async (key: string, text: string | (() => Promise<string> | string)) => {
       let ok = true;
       try {
-        await copyText(typeof text === 'string' ? text : await text());
+        const t = typeof text === 'string' ? text : text();
+        await (typeof t === 'string' ? copyText(t) : copyLater(t));
       } catch {
         ok = false;
       }

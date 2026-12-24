@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // What the button of a restart may do; what each would run is in Restart.tsx, loaded with
-// the first pipeline that failed.
+// the first pipeline that failed, and what a restart has besides in Restarted.tsx, with the first of those.
 import { createElement } from 'react';
 import { lazyPart } from '../lazyPart';
 
@@ -35,4 +35,17 @@ export const RestartChoice = lazyPart(
   async () => ({ default: (await loadRestart()).RestartChoice }),
   null,
   true,
+);
+
+const restarted = () => import('./Restarted');
+const UNREAD = 'What the runs before did could not be shown.';
+export const RestartOf = lazyPart(
+  UNREAD,
+  async () => ({ default: (await restarted()).RestartOf }),
+  createElement('div', { className: 'ro' }),
+);
+export const RanIn = lazyPart(
+  UNREAD,
+  async () => ({ default: (await restarted()).RanIn }),
+  createElement('p', { className: 'ri' }),
 );

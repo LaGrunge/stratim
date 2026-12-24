@@ -13,8 +13,12 @@
 // limitations under the License.
 
 // "Brief for an agent": a short Markdown account of a pipeline's failure, to
-// paste into a coding agent. Made from what the page already has: no request.
-import type { Cause, PipelineSummary, Step } from '../api/types';
+// paste into a coding agent. Made from what the page already has: no request but for this code (useBrief.ts).
+import type { Cause, PipelineSummary, RestartPlan, Step } from '../api/types';
+import { nameOf } from './actions';
+import { allCredited, beforeText } from './credited';
+import { about } from './about';
+import { count, credits, notAgain, startOf } from './restartPlan';
 import { countSteps, stepKind, type AttentionGroup } from './pipeline';
 
 /** Excerpt lines quoted at most. */
@@ -70,14 +74,18 @@ export function buildBrief(
   groups: readonly AttentionGroup[],
   causes: Map<number, Cause>,
   pageUrl: string,
+  /** of a restart from what failed, if the page has it */
+  plan?: RestartPlan,
 ): string {
   const c = countSteps(p);
+  const before = allCredited(p);
   const counts = [
     c.fail && `${c.fail} failed`,
     c.killed && `${c.killed} killed`,
     c.flaky && `${c.flaky} passed on retry`,
     c.run && `${c.run} running`,
     `${c.ok} passed`,
+    before.length > 0 && `${field(beforeText(before))}, not run again`,
   ]
     .filter(Boolean)
     .join(', ');
@@ -92,6 +100,12 @@ export function buildBrief(
     `- Commit: ${field(p.commit)}${p.author ? ` by ${field(p.author)}` : ''}${p.title ? `, ${field(p.title)}` : ''}`,
     `- Status: ${field(p.status)}; ${c.total} steps: ${counts}`,
   ];
+  const runs = p.restart?.tries.filter((t) => t.number !== p.number) ?? [];
+  if (p.restart)
+    out.push(
+      `- Restart of: ${runs.map((t) => `#${t.number} (pipeline id ${t.id}, ${field(t.status)})`).join(', ') || 'a pipeline that was deleted'}` +
+        (p.restart.from_steps?.length ? `; went on from ${p.restart.from_steps.map(field).join(', ')}` : ''),
+    );
   const lead = groups.find((g) => g.first);
   if (lead) {
     const s = lead.steps[0]!;
@@ -116,6 +130,7 @@ export function buildBrief(
     }
     if (others.length > MAX_OTHERS) out.push(`- and ${others.length - MAX_OTHERS} more`);
   }
+  if (plan) out.push(...planOfBrief(p.id, plan));
   out.push(
     '',
     '## Tools',
@@ -124,4 +139,32 @@ export function buildBrief(
     '',
   );
   return out.join('\n');
+}
+
+/** What a restart runs, by the plan; `id` is of the pipeline to restart. */
+export function planOfBrief(id: number, plan: RestartPlan): string[] {
+  if (!plan.workflows.length) return [];
+  const out = ['', '## What a restart runs', ''];
+  for (const w of plan.workflows.slice(0, MAX_OTHERS)) {
+    const s = startOf(w);
+    const at =
+      'from' in s
+        ? `from ${field(s.from)}`
+        : 'whole' in s
+          ? `from the start: ${field(s.whole)}`
+          : 'only its last steps';
+    const kept = credits(w).length;
+    out.push(
+      `- ${field(nameOf(w))} ${at}; ${count(w.run, 'step')}` +
+        (kept ? `, ${notAgain(kept, 'step')}` : '') +
+        (w.estimate_s === undefined ? '' : `, ${about(w.estimate_s)}`),
+    );
+  }
+  if (plan.workflows.length > MAX_OTHERS) out.push(`- and ${plan.workflows.length - MAX_OTHERS} more`);
+  if (plan.key)
+    out.push(
+      '',
+      `ci_restart {"pipeline": ${id}, "plan_key": ${JSON.stringify(plan.key)}} does this, or nothing if it changed.`,
+    );
+  return out;
 }

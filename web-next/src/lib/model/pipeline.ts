@@ -178,6 +178,8 @@ export function steps(p: PipelineSummary): Step[] {
 export function findStep(p: PipelineSummary, id: number | undefined): Step | undefined {
   if (id === undefined) return undefined;
   for (const w of p.workflows) for (const s of w.steps) if (s.id === id) return s;
+  // one that is not run again: its log and its files are to be read here too
+  for (const w of p.workflows) for (const s of creditedOf(w)) if (s.id === id) return s;
   return undefined;
 }
 

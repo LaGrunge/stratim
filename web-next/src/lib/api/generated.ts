@@ -1192,6 +1192,7 @@ export interface ReusedView {
   awaits_rerun?: boolean;
   name?: string;
   other_variables?: string[];
+  pipeline_deleted?: boolean;
   pipeline_number?: number;
   status?: string;
   superseded_by?: number;

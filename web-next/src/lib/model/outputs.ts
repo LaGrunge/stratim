@@ -17,6 +17,7 @@
 // addresses of the files. The rest comes with the lists: outputFiles.ts.
 import { API_ROOT } from '../base';
 import type { Output, OutputsPage, PipelineSummary, TakenOver } from '../api/types';
+import { creditedOf } from './credited';
 import { TERMINAL } from './kind';
 import { stepKind } from './pipeline';
 import { num } from './words';
@@ -57,7 +58,8 @@ export function outputsOf(page: OutputsPage, p: PipelineSummary): PipelineOutput
     else all.set(o.step_id, [o]);
   }
   const steps = new Map<number, StepOutputs>();
-  for (const s of p.workflows.flatMap((w) => w.steps)) {
+  // the files of a run that was deleted went with it
+  for (const s of p.workflows.flatMap((w) => [...creditedOf(w).filter((s) => s.there), ...w.steps])) {
     const own = all.get(s.id) ?? [];
     const kind = stepKind(s);
     const told = kind === 'skip' ? own.filter((o) => o.state === 'kept') : own;

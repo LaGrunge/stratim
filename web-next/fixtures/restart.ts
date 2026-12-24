@@ -16,7 +16,7 @@
 // POST /__fixture/restarts; and a plan for any other pipeline that failed.
 import type { PlanStep, PlanWorkflow, RestartPlan } from '../src/lib/api/types.ts';
 import type { PipelineSummary, Reused, Step, Workflow } from '../src/lib/api/types.ts';
-import { logs, logSpec, ME, MTR_CAUSE_TITLE, REPO, REPO_ID } from './data.ts';
+import { logs, logSpec, ME, REPO, REPO_ID } from './data.ts';
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const U = 'pr-ubuntu24.04-11.8';
@@ -283,7 +283,7 @@ function build(d: State, now: number): PipelineSummary {
         if (!name.startsWith('cmapi')) t += secs * 1000;
       }
       if (name === w.at && name === 'mtr')
-        s.cause = { kind: 'mtr', title: MTR_CAUSE_TITLE, line: 18_402, confidence: 'high', untrusted: true };
+        s.cause = { kind: 'mtr', title: MTR_CAUSE, line: 18_402, confidence: 'high', untrusted: true };
       logs.set(
         s.id,
         logSpec(
@@ -423,6 +423,7 @@ function restarted(now: number, of: PipelineSummary[], number: number, status: '
       { name: R, workflow_id: first.workflows[1]!.id, pipeline_number: first.number, status: 'success' },
       {
         name: D,
+        variant: of.length > 1 ? 'ARCH=arm64' : undefined,
         workflow_id: first.workflows[2]!.id,
         pipeline_number: first.number,
         status: 'success',
@@ -451,7 +452,9 @@ function restarted(now: number, of: PipelineSummary[], number: number, status: '
   last.workflows[0]!.superseded_by = number;
   return p;
 }
-const OTHER_CAUSE = 'mtr: columnstore/basic.mcol-4801 [ fail ] — lost connection to server';
+// as the server makes them
+const MTR_CAUSE = 'MTR: columnstore/bugfixes.mcol-5512 failed: Result content mismatch';
+const OTHER_CAUSE = 'MTR: columnstore/basic.mcol-4801 failed: At line 41: query failed: 2013: Lost connection';
 
 /** After the failed ones their restarts: 4671 runs, 4672 passed, 4674 is the third and failed for another cause. */
 export function failedPipelines(now: number): PipelineSummary[] {
@@ -461,7 +464,7 @@ export function failedPipelines(now: number): PipelineSummary[] {
   const [a, b, c] = [again(4670), again(4669), again(4668)];
   const second = restarted(now - 4_800_000, [c], 4673, 'failure');
   const mtr = second.workflows[0]!.steps.find((s) => s.name === 'mtr')!;
-  mtr.cause!.title = MTR_CAUSE_TITLE;
+  mtr.cause!.title = MTR_CAUSE;
   logs.get(mtr.id)!.lost = false;
   // ten workflows, of which one failed
   const ten = again(4675);

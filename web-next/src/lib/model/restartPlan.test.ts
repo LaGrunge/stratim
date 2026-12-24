@@ -15,14 +15,12 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanStep, PlanWorkflow, RestartPlan } from '../api/types';
 import {
-  about,
   asJsonnet,
   changes,
   passedSince,
   count,
   insteadOf,
   isLong,
-  nearly,
   notAgain,
   rowsOf,
   startOf,
@@ -31,6 +29,7 @@ import {
   withoutInputs,
 } from './restartPlan';
 import { planKey } from '../api/restartPlan';
+import { about, nearly } from './about';
 
 const step = (name: string, reason: string, more: Partial<PlanStep> = {}): PlanStep => ({
   ref: name,

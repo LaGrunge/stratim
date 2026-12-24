@@ -14671,6 +14671,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "pipeline_deleted": {
+                    "description": "PipelineDeleted: that pipeline was deleted, there is nothing to open.",
+                    "type": "boolean"
+                },
                 "pipeline_number": {
                     "description": "PipelineNumber is the number of the pipeline it ran in, or runs in.",
                     "type": "integer"

@@ -52,7 +52,7 @@ import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
 import { RestartText } from './RestartText';
 import { DecideButtons, type Deciding } from './Approval';
-import { CHOICES, loadRestart, PLAN_TO_COME, PlanLine, RestartChoice, type Choice } from './restartChoice';
+import { CHOICES, loadRestart, PLAN_TO_COME, PlanLine, RestartChoice, RestartOf, type Choice } from './restartChoice';
 import './Header.css';
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
@@ -442,6 +442,7 @@ export const Header = memo(function Header({
         {!phone && actions}
       </div>
       {!compact && <HeaderMeta p={p} kind={kind} now={now} warningsOpen={warningsOpen} onWarnings={onWarnings} />}
+      {!compact && p.restart && <RestartOf p={p} />}
       {!compact && <RestartText key={p.id} p={p} />}
       {!phone && denied}
       {!phone && line}

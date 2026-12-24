@@ -222,6 +222,12 @@
   .ppl .ts.was .nm {
     color: var(--ink3);
   }
+  .ppl .ts .in {
+    flex: none;
+    color: var(--ink3);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
   .ppl .tn .d {
     color: var(--ink2);
   }

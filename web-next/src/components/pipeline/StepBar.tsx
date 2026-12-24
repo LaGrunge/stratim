@@ -114,11 +114,13 @@ export const StepBar = memo(function StepBar({
                 <b>
                   {done} of {counts.total}
                 </b>{' '}
-                done{before.length > 0 && ' here'} · {Math.floor((done / Math.max(1, counts.total)) * 100)}% ·{' '}
-                {wfRunning} of {p.workflows.length} workflows running
+                done{before.length > 0 && ' here'} · {Math.floor((done / Math.max(1, counts.total)) * 100)}%
+                {p.workflows.length > 1 && ` · ${wfRunning} of ${p.workflows.length} workflows running`}
               </>
             ) : before.length ? (
-              `${ran} step${ran === 1 ? '' : 's'} ran here`
+              <span className="ran">
+                {ran} step{ran === 1 ? '' : 's'} ran here
+              </span>
             ) : (
               `${counts.total} steps in ${p.workflows.length} workflow${p.workflows.length === 1 ? '' : 's'}`
             )}

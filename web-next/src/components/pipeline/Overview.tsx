@@ -31,6 +31,7 @@ import {
   waitsWhy,
 } from '../../lib/model/pipeline';
 import { clock, spanSeconds } from '../../lib/model/words';
+import { nameOf } from '../../lib/model/actions';
 import { kindOf } from '../../lib/model/kind';
 import { repoParams } from '../../lib/model/pipelines';
 import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
@@ -43,7 +44,7 @@ import { CauseCard } from './CauseCard';
 import { PipelineErrors } from './PipelineErrors';
 import { RunDetails, Runs } from './RunDetails';
 import { runLink } from '../../lib/links';
-import { notPassed, takenOver } from '../../lib/model/credited';
+import { causeBefore, creditedOf, notPassed, takenOver } from '../../lib/model/credited';
 import './Overview.css';
 
 const WhyItWaits = lazyPart('Why it waits could not be shown.', () => import('./WhyItWaits'));
@@ -92,7 +93,7 @@ export function Overview({
           {p.workflows.length}
           {!!p.reused?.length && ` of ${p.workflows.length + p.reused.length}`}
         </span>
-        <span className="r">one bar per step · height is duration</span>
+        <span className="r">{p.steps_credited ? 'faded: ran before' : 'one bar per step · height is duration'}</span>
       </h2>
       <div className="rows">
         {p.workflows.map((w) => (
@@ -109,17 +110,8 @@ export function Overview({
         {(p.reused ?? []).filter(notPassed).map((r) => (
           <ReusedRow key={`${r.workflow_id}-${r.name}-${r.variant}`} r={r} repo={p.repo} />
         ))}
-        {takenOver(p).map(({ n, status, run }) => (
-          <Link key={status + run} className="row" {...runLink(p.repo, run)} data-testid="taken-over">
-            <Glyph kind="credit" size={16} />
-            <span className="t">
-              {n} workflow{n === 1 ? '' : 's'} {status === 'success' ? 'passed' : 'skipped'} in #{run}
-              <span className="i3"> · not run again</span>
-            </span>
-            <span className="chev">
-              <Icon name="chev-r" />
-            </span>
-          </Link>
+        {takenOver(p).map(({ key, ...t }) => (
+          <TakenOver key={key} {...t} repo={p.repo} />
         ))}
       </div>
     </section>
@@ -221,12 +213,17 @@ function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
           : r.awaits_rerun
             ? 'awaits another restart'
             : r.pipeline_number
-              ? `in #${r.pipeline_number}`
+              ? `in #${r.pipeline_number}${r.pipeline_deleted ? ', which was deleted' : ''}`
               : r.status}
       </span>
     </>
   );
-  if (!r.pipeline_number) return <div className="row">{inner}</div>;
+  if (!r.pipeline_number || r.pipeline_deleted)
+    return (
+      <div className="row" data-testid="reused-workflow">
+        {inner}
+      </div>
+    );
   return (
     <Link
       className="row"
@@ -235,6 +232,44 @@ function ReusedRow({ r, repo }: { r: Reused; repo: string }) {
       data-testid="reused-workflow"
     >
       {inner}
+    </Link>
+  );
+}
+
+/** The workflows that ended in a run before and are not run again: one row, a way to that run. */
+function TakenOver({ run, others, of, repo }: { run: number; others: string[]; of: Reused[]; repo: string }) {
+  const [first] = of as [Reused];
+  const gone = first.pipeline_deleted;
+  const inner = (
+    <>
+      <Glyph kind="credit" size={16} />
+      <span className="t">
+        {of.length === 1 ? nameOf(first) : `${of.length} workflows`} {first.status === 'success' ? 'passed' : 'skipped'}{' '}
+        in #{run}
+        <span className="i3">
+          {gone && ', which was deleted'}
+          {others.length > 0 && (
+            <span title={others.join(', ')}>
+              {' '}
+              with other variables: {others.slice(0, 2).join(', ')}
+              {others.length > 2 && ` +${others.length - 2}`}
+            </span>
+          )}
+          {others.length > 0 ? ', not checked again' : ' · not run again'}
+        </span>
+      </span>
+    </>
+  );
+  return gone ? (
+    <div className="row" data-testid="taken-over">
+      {inner}
+    </div>
+  ) : (
+    <Link className="row" {...runLink(repo, run)} data-testid="taken-over">
+      {inner}
+      <span className="chev">
+        <Icon name="chev-r" />
+      </span>
     </Link>
   );
 }
@@ -293,7 +328,8 @@ const WorkflowRow = memo(function WorkflowRow({
   useEffect(() => {
     if (sel) ref.current?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
-  const max = Math.max(60, ...w.steps.map((s) => s.duration_s ?? 0));
+  const bars = [...creditedOf(w), ...w.steps];
+  const max = Math.max(60, ...bars.map((s) => s.duration_s ?? 0));
   const target = stepToOpen(w);
   return (
     <button
@@ -313,8 +349,8 @@ const WorkflowRow = memo(function WorkflowRow({
       {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}
       {why && <span className={none ? 'wt none' : 'wt'}>{why}</span>}
       <span className="st" aria-hidden="true">
-        {(why ? [] : w.steps).map((s) => {
-          const k = stepKind(s);
+        {(why ? [] : bars).map((s) => {
+          const k = s.ran_in ? 'credit' : stepKind(s);
           const secs =
             s.duration_s ?? (k === 'run' && s.started_at ? spanSeconds(s.started_at, undefined, now) : undefined);
           const h =
@@ -343,19 +379,25 @@ function RunningNow({ p, onOpen, now }: { p: PipelineSummary; onOpen: (s: Step) 
         <span className="r">open a row to follow its log</span>
       </h2>
       <div className="rows">
-        {running.map((s) => (
-          <button key={s.id} className="row" onClick={() => onOpen(s)}>
-            <Glyph kind="run" size={16} />
-            <div className="t">
-              <div className="a">{s.name}</div>
-              <div className="s">{s.workflow}</div>
-            </div>
-            <span className="d">{clock(stepSeconds(s, now))}</span>
-            <span className="chev">
-              <Icon name="chev-r" />
-            </span>
-          </button>
-        ))}
+        {running.map((s) => {
+          const was = causeBefore(p, s);
+          return (
+            <button key={s.id} className="row" onClick={() => onOpen(s)}>
+              <Glyph kind="run" size={16} />
+              <div className="t">
+                <div className="a">{s.name}</div>
+                <div className="s">
+                  {s.workflow}
+                  {was && ` · last time failed: ${was.title}`}
+                </div>
+              </div>
+              <span className="d">{clock(stepSeconds(s, now))}</span>
+              <span className="chev">
+                <Icon name="chev-r" />
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

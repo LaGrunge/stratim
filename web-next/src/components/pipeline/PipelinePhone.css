@@ -456,8 +456,8 @@
 
     /* the counts are a text, over as many lines as they need */
     .ppl .sum {
-      margin-top: 12px;
-      padding: 12px 0;
+      margin-top: 8px;
+      padding: 8px 0;
     }
     .ppl .chips {
       gap: 0 12px;
@@ -471,6 +471,7 @@
     }
     .ppl .chip.before {
       height: 44px;
+      margin-block: -6px;
       text-decoration: underline;
       text-decoration-color: var(--line2);
       text-underline-offset: 4px;
@@ -481,7 +482,6 @@
     }
     /* under the first cause: side by side, with the numbers and the signs alone */
     .ppl .chips.en {
-      flex-wrap: nowrap;
       gap: 8px;
       margin: 0;
     }
@@ -490,6 +490,10 @@
       white-space: nowrap;
     }
     .ppl .chips.en :is(.w, .ic) {
+      display: none;
+    }
+    /* the counts tell it too */
+    .ppl .chips .r:has(.ran) {
       display: none;
     }
     .ppl .chips .r {
@@ -541,12 +545,18 @@
     .ppl .ex div {
       grid-template-columns: minmax(0, 1fr);
       padding: 0 10px;
-      white-space: pre-wrap;
+      /* the columns of a table have no room */
+      white-space: pre-line;
       overflow-wrap: anywhere;
     }
     .ppl .ex div > :last-child {
-      padding-left: 1.5ch;
-      text-indent: -1.5ch;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 1;
+      overflow: hidden;
+    }
+    .ppl .ex .hit > :last-child {
+      -webkit-line-clamp: 2;
     }
     .ppl .ex .n {
       display: none;

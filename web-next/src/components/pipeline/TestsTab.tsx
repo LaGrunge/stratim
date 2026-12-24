@@ -77,7 +77,8 @@ export function useStepTests(step: Step, kind: Kind, filter: TestFilter, now: nu
   const q = useQuery({
     queryKey: keys.tests(step.id, status),
     queryFn: ({ signal }) => readTests(step.id, { status, limit: TESTS_LISTED }, signal),
-    enabled: ended,
+    // of a run that was deleted there are none
+    enabled: ended && step.there !== false,
     refetchInterval: (query) =>
       testsState(query.state.data, step, Date.now(), () => true) === 'reading' ? READ_POLL_MS : false,
   });

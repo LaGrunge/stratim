@@ -15,15 +15,7 @@
 // The plan of a restart from what failed, in the words of the page.
 import type { PlanStep, PlanWorkflow, RestartPlan, Reused } from '../api/types';
 import { nameOf } from './actions';
-
-/** ~1h 8m, ~46m */
-export function about(s: number): string {
-  const m = Math.max(1, Math.round(s / 60));
-  return m >= 60 ? `~${Math.floor(m / 60)}h ${m % 60}m` : `~${m}m`;
-}
-
-/** ~7s, ~1h 7m: a step may take less than a minute */
-export const nearly = (s: number) => (s < 60 ? `~${Math.max(1, Math.round(s))}s` : about(s));
+import { about } from './about';
 
 export const count = (n: number, of: string) => `${n} ${of}${n === 1 ? '' : 's'}`;
 export const isAre = (n: number) => (n === 1 ? 'is' : 'are');

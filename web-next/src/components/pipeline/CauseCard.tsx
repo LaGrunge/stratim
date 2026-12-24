@@ -22,14 +22,16 @@ import type { Cause, CauseLine, Pipeline, PipelineSummary, Step } from '../../li
 import { type AttentionGroup } from '../../lib/model/pipeline';
 import { num } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
-import { buildBrief } from '../../lib/model/brief';
 import { aroundLines, aroundWindow } from '../../lib/model/around';
 import { useShortcuts } from '../../lib/hooks';
+import { useLayout } from '../../lib/layout';
+import { verdict } from '../../lib/model/credited';
 import { useCopy } from '../../lib/clipboard';
 import type { PipelineOutputs } from '../../lib/model/outputs';
 import { Glyph, Icon } from '../glyphs';
 import { CrashFiles } from './CrashFiles';
 import { paint } from '../../lib/paint';
+import { useBrief } from './useBrief';
 import './CauseCard.css';
 
 /**
@@ -65,6 +67,15 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
   return read?.key === key && read.lines.length ? read.lines : (excerpt ?? []);
 }
 
+/** So many lines a phone has room for, with one more for that of the cause, which may wrap. */
+const FEW = 5;
+/** The line of the cause and those around it. */
+function near(lines: CauseLine[], line?: number) {
+  const at = Math.max(0, lines.findIndex((l) => l.n === line) - 2);
+  const from = Math.min(at, Math.max(0, lines.length - FEW));
+  return lines.slice(from, from + FEW);
+}
+
 export function CauseCard({
   p,
   group,
@@ -89,13 +100,16 @@ export function CauseCard({
   now: number;
 }) {
   const { copy, state } = useCopy();
+  const phone = useLayout() === 'phone';
   const step = group?.steps[0];
   const cause = group?.cause;
   const around = useAround(step?.id, cause);
   useShortcuts({ l: () => step && onOpen(step, cause?.line) });
+  const { brief, soon } = useBrief(p, groups, causes, !!step);
   // nothing failed: nothing to say, the page goes on with what there is
   if (!group || !step) return null;
-  const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
+  const said = verdict(p, step, cause);
+  const lines = phone ? near(around, cause?.line) : around;
   const copied = state('brief');
   return (
     <section className="cause" data-testid="first-cause">
@@ -105,6 +119,11 @@ export function CauseCard({
         <span>{cause ? `${cause.kind} · confidence ${cause.confidence}` : 'looking for it in the log…'}</span>
         {cause?.line && <span className="r">line {num(cause.line)}</span>}
       </div>
+      {said && (
+        <p className="vd" data-testid="cause-before">
+          {said.text}
+        </p>
+      )}
       <h2 className="ch" title={cause?.title}>
         {cause ? cause.title : `${step.workflow} › ${step.name} failed, exit ${step.exit_code ?? '?'}`}
       </h2>
@@ -134,12 +153,13 @@ export function CauseCard({
             .
           </>
         )}
+        {said?.was && ` ${said.was}`}
       </p>
       {cause?.gone ? (
         <p data-testid="cause-gone">{cause.gone}</p>
       ) : (
         <div className={'ex' + (cause?.line ? ' win' : '')} data-testid="cause-lines">
-          {around.map((l) => (
+          {lines.map((l) => (
             <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
               <span className="n">{l.n}</span>
               <span className={l.n > (cause?.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
@@ -157,6 +177,7 @@ export function CauseCard({
         </button>
         <button
           className={'btn' + (copied === 'copied' ? ' done' : '')}
+          {...soon}
           onClick={() => void copy('brief', brief)}
           title="Copy a Markdown brief of this failure for a coding agent"
           data-testid="brief"
