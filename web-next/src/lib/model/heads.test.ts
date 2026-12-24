@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { HeadMissed, HeadView, RunCell } from '../api/types';
-import { clockOrDay, headCounts, inPlace, sinceGreen } from './headList';
+import { atOrDay, headCounts, inPlace, sinceGreen } from './headList';
 import { headWord, notStarted, standOf, streak, until } from './heads';
 import { MIN_BAR, stripBars } from './strip';
 import { isTrouble } from './kind';
@@ -231,9 +231,9 @@ it('inPlace keeps the rows where they were while one is open, new ones after the
   expect(rows(false)).toBe('canb');
 });
 
-it('clockOrDay names the day of a time that is not of the next hours', () => {
-  expect(clockOrDay('2026-12-02T07:00:00Z', NOW)).toMatch(/^\d\d:\d\d$/);
-  expect(clockOrDay('2026-12-06T12:00:00Z', NOW)).toMatch(/^Dec \d, \d\d:\d\d$/);
+it('atOrDay names the day of a time that is not within a day', () => {
+  expect(atOrDay('2026-12-02T11:00:00Z', NOW)).toMatch(/^at \d\d:\d\d$/);
+  expect(atOrDay('2026-12-06T12:00:00Z', NOW)).toBe('Dec 6');
 });
 
 describe('until', () => {

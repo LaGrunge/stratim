@@ -90,7 +90,7 @@ test('main is red: who repairs it, why, and the pushes that may have broken it',
   await expect(main.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true');
 
   const pushes = main.locator('.det .q');
-  await expect(main.locator('.det')).toContainText('Pushed after #4505, before #4517 4');
+  await expect(main.locator('.det')).toContainText('Pushed after #4505, up to #4517 4');
   await expect(pushes).toHaveCount(4);
   await expect(pushes.first()).toContainText('astrid-vale · PR #3309');
   await pushes.first().getByRole('link', { name: 'Faster LIKE' }).click();

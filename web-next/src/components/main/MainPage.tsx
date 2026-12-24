@@ -25,7 +25,7 @@ import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../
 import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockOrAgo, clockOrDay, headCounts } from '../../lib/model/headList';
+import { atOrDay, clockOrAgo, headCounts } from '../../lib/model/headList';
 import { clockTime, headWord, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
@@ -269,7 +269,7 @@ function HeadRow({
   const newest = h.runs.at(-1);
   const [kind, lamp] = LAMP[stand];
   const med = median(h);
-  const next = h.next_at && (old ? `at ${clockOrDay(h.next_at, now)}` : until(h.next_at, now));
+  const next = h.next_at && (old ? atOrDay(h.next_at, now) : until(h.next_at, now));
   return (
     <div
       role="listitem"

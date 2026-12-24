@@ -39,11 +39,11 @@ export function headCounts(items: readonly HeadView[], now: number): { text: str
     .map(([stand, word, trouble]) => ({ text: `${n.get(stand) ?? 0} ${word}`, trouble: !!trouble }));
 }
 
-/** When something is to be, by the clock: 02:00 of the next hours, Dec 29, 02:00 of later. */
-export function clockOrDay(iso: string, now: number): string {
-  if (Date.parse(iso) - now < 20 * 3600_000) return clockTime(iso);
-  return `${new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' })}, ${clockTime(iso)}`;
-}
+/** When something is to be: at 02:00 within a day, Dec 29 of later. */
+export const atOrDay = (iso: string, now: number) =>
+  Date.parse(iso) - now < 24 * 3600_000
+    ? `at ${clockTime(iso)}`
+    : new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' });
 
 /** The pushes after the last green run up to the first red one, in a few words. */
 export function sinceGreen(b: HeadBreak): string {

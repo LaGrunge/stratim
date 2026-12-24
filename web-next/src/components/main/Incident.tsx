@@ -161,7 +161,7 @@ function Details({ h, id, now, red }: { h: HeadView; id: string; now: number; re
       </section>
       <section>
         <h3>
-          Pushed {b.last_green && `after #${b.last_green.number}, `}before #{b.red_since.number}{' '}
+          Pushed {b.last_green && `after #${b.last_green.number}, `}up to #{b.red_since.number}{' '}
           {b.suspects_total > 0 && (
             <span className="c">
               {b.suspects_total > b.suspects.length ? `${b.suspects.length} of ${b.suspects_total}` : b.suspects_total}
