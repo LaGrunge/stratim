@@ -15,7 +15,7 @@
 /** What to say of a log that was deleted, by the server for its age or by somebody; nothing of another. */
 export function removedLog(log?: { line_count: number; deleted?: boolean; expired_at?: string; kept_days?: number }) {
   if (!log?.deleted || log.line_count > 0) return undefined;
-  if (!log.expired_at) return { short: 'deleted', full: 'The log was deleted.', why: 'Somebody deleted it.' };
+  if (!log.expired_at) return { short: 'deleted', full: 'Somebody deleted the log.', why: '' };
   const after = log.kept_days ? ` after ${log.kept_days} day${log.kept_days === 1 ? '' : 's'}` : '';
   return {
     short: `removed${after}`,

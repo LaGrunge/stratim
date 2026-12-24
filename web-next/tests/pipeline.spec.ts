@@ -350,7 +350,7 @@ const GONE = [
     says: 'The log was removed after 90 days, on 2026-12-24.',
     note: 'removed after 90 days',
   },
-  { of: { deleted: true }, says: 'The log was deleted.', note: 'deleted' },
+  { of: { deleted: true }, says: 'Somebody deleted the log.', note: 'deleted' },
   { of: {}, says: 'The step wrote no lines.', note: '0 lines' },
 ];
 for (const width of [360, 390, 1920]) {

@@ -23,7 +23,7 @@ it('removedLog tells who deleted a log, and nothing of one that is there or neve
   });
   expect(removedLog({ ...log, kept_days: 1 })?.short).toBe('removed after 1 day');
   expect(removedLog({ ...log, kept_days: undefined })?.full).toBe('The log was removed, on 2026-12-24.');
-  expect(removedLog({ line_count: 0, deleted: true })?.full).toBe('The log was deleted.');
+  expect(removedLog({ line_count: 0, deleted: true })?.full).toBe('Somebody deleted the log.');
   expect(removedLog({ line_count: 0 })).toBeUndefined();
   expect(removedLog({ ...log, line_count: 5 })).toBeUndefined();
   expect(removedLog(undefined)).toBeUndefined();
