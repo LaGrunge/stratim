@@ -18,7 +18,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
-import { HttpError, keys, pullsAt, q, restartPipeline } from '../../lib/api/client';
+import { HttpError, keys, pullsAt, q } from '../../lib/api/client';
+import { NotKnown, restartPipeline } from '../../lib/api/restart';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
@@ -97,7 +98,7 @@ export function ActionsPage() {
     if (p) void navigate(pullLink(p.repo, p.number));
   };
   const qc = useQueryClient();
-  const [acts, setActs] = useState<Record<string, RowAction>>({});
+  const [acts, setActs] = useState<Record<string, RowAction | undefined>>({});
   const restart = useCallback(
     async (p: PullView) => {
       const k = pullKey(p);
@@ -113,7 +114,12 @@ export function ActionsPage() {
         setActs((a) => ({ ...a, [k]: { t: 'done', number: s.number } }));
         void qc.invalidateQueries({ queryKey: keys.allPulls });
       } catch (e) {
-        setActs((a) => ({ ...a, [k]: { t: 'error', message: actionError('restart', p.repo, e) } }));
+        // of one without an answer the row tells by itself
+        const told: RowAction | undefined =
+          e instanceof NotKnown
+            ? undefined
+            : { t: 'error', message: actionError('restart', p.repo, e), head: p.head!.id };
+        setActs((a) => ({ ...a, [k]: told }));
       }
     },
     [qc, acts],

@@ -18,7 +18,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
-import { keys, q, restartPipeline } from '../../lib/api/client';
+import { keys, q } from '../../lib/api/client';
+import { NotKnown, restartPipeline, useLost } from '../../lib/api/restart';
 import type { Pipeline, PullDetail, Step } from '../../lib/api/types';
 import { useClock, useShortcuts } from '../../lib/hooks';
 import { useStyled } from '../../lib/layout';
@@ -80,6 +81,9 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const failed = latest && ['fail', 'killed'].includes(kindOf(latest.status));
+  // told until a newer pipeline of the head comes
+  const lost = useLost(failed ? latest?.id : undefined, true);
+  const told = error ?? lost?.text;
   const causes = latest?.failed_steps ?? [];
   const first = causes.find((s) => s.cause) ?? causes[0];
 
@@ -94,7 +98,7 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
       void qc.invalidateQueries({ queryKey: keys.pull(p.repo, p.number) });
       await navigate({ to: '/r/$owner/$repo/p/$number', params: { owner, repo, number: String(s.number) } });
     } catch (e) {
-      setError(actionError('restart', p.repo, e));
+      if (!(e instanceof NotKnown)) setError(actionError('restart', p.repo, e));
     } finally {
       setBusy(false);
     }
@@ -197,10 +201,10 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
           </>
         )}
       </div>
-      {error && (
+      {told && (
         <div className="err-note" role="alert">
           <Glyph kind="fail" size={12} />
-          {error}
+          {told}
         </div>
       )}
       <div className="pull-cols">

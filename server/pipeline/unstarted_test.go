@@ -607,8 +607,11 @@ func TestSweepLeavesWhatIsBeingCreated(t *testing.T) {
 			return err
 		},
 		"restart": func(ctx context.Context) error {
-			_, err := Restart(ctx, hooked, old, user, u.repo, nil)
-			return err
+			p, err := Restart(ctx, hooked, old, user, u.repo, nil)
+			require.NoError(t, err, "it is made, and ended")
+			assert.Equal(t, model.StatusError, p.Status)
+			require.Len(t, p.Errors, 1)
+			return p.Errors[0]
 		},
 	} {
 		swept = 0

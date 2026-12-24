@@ -26,3 +26,16 @@ export function reasonOf(error: unknown): string {
   if (!said) return status ? `The server answered ${status}.` : 'The reason is not known.';
   return said[0]!.toUpperCase() + said.slice(1) + (/[.!?…]$/.test(said) ? '' : '.');
 }
+
+/**
+ * Whether it is not known if a request with a key was done: no answer came, or one that is not
+ * of our server, as of a proxy, or the server says so itself (timeout). Its other failures tell that
+ * nothing was made. again: it was sent before, and what became of that is not known; then only
+ * a refusal of the request itself tells, as the others may come before the key is looked at.
+ */
+export function isUnknown(error: unknown, again = false): boolean {
+  const { status, code } = (error ?? {}) as { status?: number; code?: string };
+  if (!status) return true;
+  if (again) return status !== 400 && status !== 409;
+  return status >= 500 && (!code || code.startsWith('http_') || code === 'timeout');
+}

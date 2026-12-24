@@ -234,7 +234,7 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 	if err != nil {
 		return nil, err
 	}
-	return views.Pipeline(v2Access(c), id)
+	return madePipeline(c, views, id)
 }
 
 // createPipelineOnce makes a pipeline and tells its id. The request that has an

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -168,8 +169,24 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	if err != nil {
 		return nil, replayed, err
 	}
-	summary, err = views.Pipeline(v2Access(c), newID)
+	summary, err = madePipeline(c, views, newID)
 	return summary, replayed, err
+}
+
+// madePipeline tells of the pipeline a request made. One that cannot be read is made all
+// the same, so that is no failure of the request, which would be made anew.
+func madePipeline(c *gin.Context, views *view.Service, id int64) (*view.PipelineSummary, error) {
+	summary, err := views.Pipeline(v2Access(c), id)
+	if err == nil {
+		return summary, nil
+	}
+	if _, told := errors.AsType[*view.Error](err); told {
+		return nil, err
+	}
+	log.Error().Err(err).Int64("pipeline_id", id).Msg("cannot read the pipeline a request made")
+	e := view.Errorf(view.Timeout, "pipeline %d is made, and could not be read: send it again with the same Idempotency-Key", id)
+	e.PipelineID = id
+	return nil, e
 }
 
 // conflictError tells a restart that conflicts, and whether to ask again.

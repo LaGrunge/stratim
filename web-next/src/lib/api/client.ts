@@ -342,12 +342,6 @@ export async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefin
   }
 }
 
-export async function restartPipeline(qc: QueryClient, id: number, failedOnly: boolean): Promise<PipelineSummary> {
-  // the same key for the second try: the server restarts once if both reach it
-  const key = idempotencyKey();
-  return withCsrf(qc, (csrf) => api.restart(id, { failed_only: failedOnly }, csrf, key));
-}
-
 export async function cancelPipeline(qc: QueryClient, id: number): Promise<PipelineSummary> {
   return withCsrf(qc, (csrf) => api.cancel(id, csrf));
 }

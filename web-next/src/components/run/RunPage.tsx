@@ -46,7 +46,7 @@ import {
 } from '../../lib/model/run';
 import type { RunSearch } from '../../lib/model/runSearch';
 import { repoParams } from '../../lib/model/pipelines';
-import { reasonOf } from '../../lib/reason';
+import { isUnknown, reasonOf } from '../../lib/reason';
 import { Back } from '../Back';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
@@ -199,12 +199,6 @@ const lostFault = (lost: Lost, same: boolean): StartFault => ({
       }),
 });
 
-/** The server itself tells of a forge that is silent with these codes; any other 5xx may come after it was made. */
-const isUnknown = (e: unknown) =>
-  !(e instanceof HttpError) || (e.status >= 500 && !['unavailable', 'timeout'].includes(e.code));
-/** Refused before the key is looked at: of a start sent before with it this tells nothing. */
-const BEFORE_KEY = [401, 403, 404, 429];
-
 /** Why nothing started. */
 function startError(e: HttpError, repo: string): StartFault {
   const title = 'It did not start';
@@ -313,8 +307,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       if (here.current && router.latestLocation.pathname === own) await navigate(runLink(s.repo, s.number));
     } catch (e) {
       const refusal = e instanceof HttpError && e;
-      if (isUnknown(e) || (again && refusal && BEFORE_KEY.includes(refusal.status)))
-        setLost({ ...sent, why: reasonOf(e) });
+      if (isUnknown(e, again)) setLost({ ...sent, why: reasonOf(e) });
       else if (refusal) {
         // of another one sent before nothing more is known
         if (again) setLost(undefined);

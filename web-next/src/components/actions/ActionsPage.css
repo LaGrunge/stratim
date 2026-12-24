@@ -205,6 +205,11 @@
     white-space: nowrap;
     overflow: hidden;
   }
+  .act .pr .s.told {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .act .pr .s .repo-n {
     flex: none;
     max-width: 30%;

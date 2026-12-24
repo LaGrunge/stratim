@@ -23,11 +23,13 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -42,6 +44,7 @@ import (
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -404,6 +407,129 @@ func TestStartRunV2NotQueued(t *testing.T) {
 		ids[i] = p.ID
 	}
 	assert.Equal(t, ids[0], ids[1])
+}
+
+// unread is a store that cannot read the pipeline a request makes.
+type unread struct {
+	store.Store
+	made *model.Pipeline
+}
+
+func (s *unread) CreatePipeline(p *model.Pipeline, steps ...*model.Step) error {
+	s.made = p
+	return s.Store.CreatePipeline(p, steps...)
+}
+
+func (s *unread) GetPipeline(id int64) (*model.Pipeline, error) {
+	if s.made != nil && s.made.ID == id {
+		return nil, errors.New("database is locked")
+	}
+	return s.Store.GetPipeline(id)
+}
+
+// A pipeline that is made and cannot be read is no failure: the client is told to send
+// the request again, and gets it.
+func TestMadeAndNotRead(t *testing.T) {
+	env := newRunEnv(t)
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), RunRequest{})
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var p view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &p))
+
+	made := int64(1)
+	for name, path := range map[string]string{
+		"start": env.path("pipelines"), "restart": fmt.Sprintf("/api/v2/pipelines/%d/restart", p.ID),
+	} {
+		t.Run(name, func(t *testing.T) {
+			auth := userAuth(t, env.user)
+			auth.Set(IdempotencyKeyHeader, name)
+			env.wrap = func(s store.Store) store.Store { return &unread{Store: s} }
+			status, body := env.call(t, http.MethodPost, path, auth, struct{}{})
+			made++
+			require.Equal(t, http.StatusGatewayTimeout, status, string(body))
+			assert.Contains(t, string(body), "send it again with the same Idempotency-Key")
+			env.wrap = nil
+			status, body, header := env.callHeader(t, http.MethodPost, path, auth, struct{}{})
+			require.Equal(t, http.StatusCreated, status, string(body))
+			assert.Equal(t, "true", header.Get("Idempotent-Replayed"))
+			count, err := env.store.GetPipelineCount()
+			require.NoError(t, err)
+			assert.Equal(t, made, count)
+		})
+	}
+}
+
+// A restart whose config has a mistake makes a pipeline that ends with it: that is the
+// answer, over v1 and v2 and to an agent, and one key makes one of them.
+func TestRestartOfABrokenConfigOnce(t *testing.T) {
+	const broken = "steps: [{name: a, image: b, unknown: {from_secret: [}]"
+	newEnv := func(t *testing.T) (*runEnv, int64) {
+		env := newRunEnv(t)
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), RunRequest{})
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		env.configs = map[string]string{"build": broken}
+		return env, p.ID
+	}
+	newContext := func(t *testing.T, env *runEnv) (*gin.Context, *httptest.ResponseRecorder) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+		c.Set("store", env.store)
+		c.Set("user", env.user)
+		return c, w
+	}
+	// ended tells the newest pipeline, the only one made after the first
+	ended := func(t *testing.T, env *runEnv) *model.Pipeline {
+		t.Helper()
+		list, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+		require.NoError(t, err)
+		require.Len(t, list, 2)
+		assert.Equal(t, model.StatusError, list[0].Status)
+		assert.NotEmpty(t, list[0].Errors)
+		return list[0]
+	}
+
+	t.Run("v2", func(t *testing.T) {
+		env, first := newEnv(t)
+		auth := userAuth(t, env.user)
+		auth.Set(IdempotencyKeyHeader, "k")
+		for i := range 3 {
+			status, body, header := env.callHeader(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/restart", first), auth, RestartRequest{})
+			require.Equal(t, http.StatusCreated, status, string(body))
+			var p view.PipelineSummary
+			require.NoError(t, json.Unmarshal(body, &p))
+			assert.Equal(t, ended(t, env).ID, p.ID)
+			assert.EqualValues(t, model.StatusError, p.Status)
+			assert.Equal(t, i > 0, header.Get("Idempotent-Replayed") == "true")
+			env.anotherServer()
+		}
+	})
+
+	t.Run("v1", func(t *testing.T) {
+		env, first := newEnv(t)
+		pl, err := env.store.GetPipeline(first)
+		require.NoError(t, err)
+		c, w := newContext(t, env)
+		c.Set("repo", env.mine)
+		c.Set("pipeline", pl)
+		PostPipeline(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), fmt.Sprintf(`"id":%d,`, ended(t, env).ID))
+	})
+
+	t.Run("MCP", func(t *testing.T) {
+		env, first := newEnv(t)
+		for range 3 {
+			c, _ := newContext(t, env)
+			agent := &mcpBackend{c: c, deps: MCPDeps{Views: env.views, Keys: env.keys}, access: v2Access(c)}
+			p, _, err := agent.Restart(t.Context(), first, false, "", time.Minute)
+			require.NoError(t, err)
+			assert.Equal(t, ended(t, env).ID, p.ID)
+			env.anotherServer()
+		}
+	})
 }
 
 // What failed is restarted, fails again, and is restarted of the first pipeline once

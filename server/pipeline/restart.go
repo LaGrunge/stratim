@@ -33,7 +33,9 @@ import (
 )
 
 // Restart a pipeline by creating a new one out of the old and start it. One made
-// out of a pipeline that nobody approved waits for the approval in its turn.
+// out of a pipeline that nobody approved waits for the approval in its turn. One
+// that is stored and cannot start, as its config has a mistake, is given ended, with
+// what is wrong: it is made all the same.
 func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	return restart(ctx, store, lastPipeline, user, repo, envs, false)
 }
@@ -102,15 +104,14 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		defer restarting.done(newPipeline.ID)
 	}
 
-	// fail ends the new pipeline with the cause as its error; set up fails
-	// with msg unless msg is empty, then the ended pipeline is returned.
+	// fail ends the new pipeline with the cause as its error, and gives it: it is
+	// made, and a restart that failed would be asked for again. msg, if any, is logged.
 	fail := func(cause error, msg string) (*model.Pipeline, error) {
 		if fErr := failUnstartedPipeline(ctx, store, newPipeline, repo, cause); fErr != nil {
 			return nil, fmt.Errorf("cannot end pipeline %s#%d: %w", repo.FullName, newPipeline.Number, fErr)
 		}
 		if msg != "" {
 			log.Error().Err(cause).Msg(msg)
-			return nil, errors.New(msg)
 		}
 		return newPipeline, nil
 	}
@@ -150,13 +151,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 	newPipeline, pipelineItems, depStatus, parseErr, err := createItems()
 	if handleParseErrors(newPipeline, parseErr) {
-		_, fErr := fail(parseErr, "")
-		if fErr != nil {
-			log.Error().Err(fErr).Msgf("error setting error status of pipeline for %s#%d", repo.FullName, newPipeline.Number)
-		}
-		msg := fmt.Sprintf("failure to parse pipeline config for %s", repo.FullName)
-		log.Error().Err(parseErr).Msg(msg)
-		return nil, errors.New(msg)
+		return fail(parseErr, fmt.Sprintf("failure to parse pipeline config for %s", repo.FullName))
 	}
 	if cannot := (*errCannotRestart)(nil); errors.As(err, &cannot) {
 		return fail(cannot.cause, "")
