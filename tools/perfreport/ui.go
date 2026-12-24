@@ -111,7 +111,7 @@ func runUI(args []string) error {
 	prDir := fs.String("pr", "", "the runs of the pull request")
 	runs := fs.String("runs", "", "instead of -main and -pr: the directory of the runs, pr/ and <base>/ of each base it lists in bases")
 	out := fs.String("out", "", "the directory of the measures")
-	asMain := fs.Bool("as-main", false, "a measure over its budget fails only if its base's is within it (machines of varying speed, as CI agents)")
+	asMain := fs.Bool("as-main", false, "a measure over its budget fails only if its base's is within it, and not by a little noise (machines of varying speed, as CI agents)")
 	parse(fs, args)
 	if *runs != "" {
 		*prDir = filepath.Join(*runs, "pr")
