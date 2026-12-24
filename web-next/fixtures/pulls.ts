@@ -30,7 +30,7 @@ import type {
   Step,
   WorkflowCell,
 } from '../src/lib/api/types.ts';
-import { REPO } from './data.ts';
+import { REPO, ticketsOf } from './data.ts';
 import { STR_REPO } from './history.ts';
 import { withTurn } from './team.ts';
 
@@ -150,6 +150,7 @@ function pullView(all: readonly PipelineSummary[], f: ForgePull, view: View): Pu
   const head = onHead.at(-1);
   const bucket = bucketOf(head);
   return {
+    tickets: ticketsOf(f.title ?? newest?.title, f.source ?? newest?.source_branch),
     repo: f.repo,
     repo_id: newest?.repo_id ?? 2,
     number: f.number,
@@ -298,6 +299,7 @@ function crowdPull(i: number, now: number): PullView {
     repo_id: 2,
     number,
     title,
+    tickets: ticketsOf(title, source),
     author,
     draft: i % 9 === 0,
     source_branch: source,

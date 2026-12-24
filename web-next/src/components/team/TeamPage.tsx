@@ -291,7 +291,7 @@ function Body({
     setWhole(true);
   }, []);
   useLayoutEffect(() => {
-    if (whole) cut.current?.querySelectorAll<HTMLElement>('.ln')[MANY]?.focus();
+    if (whole) cut.current?.querySelectorAll<HTMLElement>('.ln .tt')[MANY]?.focus();
     cut.current = null;
   }, [whole]);
   const [inside, setInside] = useState(false);

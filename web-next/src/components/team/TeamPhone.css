@@ -43,6 +43,11 @@
     flex-wrap: wrap;
     row-gap: 2px;
   }
+  /* what a finger aims at is taller than the text */
+  .team :is(.ln, .lc) .tt {
+    margin-block: -12px;
+    border-block: 12px solid transparent;
+  }
   .team .dt footer {
     min-height: 44px;
   }
@@ -260,6 +265,9 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;
       margin-bottom: 12px;
+    }
+    .team .lc .a {
+      flex-wrap: wrap;
     }
     .team .lc .tt {
       white-space: normal;

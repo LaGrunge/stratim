@@ -25,6 +25,8 @@ export type StatsMode = 'whole' | 'month' | 'days' | 'week' | 'none' | 'empty' |
 
 const ALL = 84;
 const DAY_MS = 86_400_000;
+/** The weekends are where they are when today is a Wednesday, so that the numbers are the same each day. */
+const WEEKDAY_OF_TODAY = 3;
 const REPOS = [
   { id: REPO_ID, repo: REPO, branch: 'stable-23.10' },
   { id: STR_REPO_ID, repo: STR_REPO, branch: 'main' },
@@ -156,13 +158,13 @@ interface Run {
   workflows: { name: string; s: number; steps: Steps }[];
 }
 
-function makeRuns(today: number): Run[] {
+function makeRuns(): Run[] {
   const rnd = random(512);
   const near = (spread: number) => 1 + (rnd() + rnd() + rnd() - 1.5) * spread * 2;
   const runs: Run[] = [];
   const next: Record<number, number> = { [REPO_ID]: 3700, [STR_REPO_ID]: 20 };
   for (let day = 0; day < ALL; day++) {
-    const dow = new Date(today - (ALL - day) * DAY_MS).getUTCDay();
+    const dow = (((WEEKDAY_OF_TODAY - (ALL - day)) % 7) + 7) % 7;
     const weekend = dow === 0 || dow === 6;
     const lastWeek = day >= ALL - 7;
     const plan: [number, string][] = [];
@@ -277,12 +279,12 @@ class Names extends Map<string, Series> {
   }
 }
 
-let made: { today: number; runs: Run[] } | undefined;
+let made: Run[] | undefined;
 
 /** The runs of the last days, their day counted from the first of them, and how far they are counted. */
 function windowOf(days: number, mode: StatsMode, now: number) {
   const today = Math.floor(now / DAY_MS) * DAY_MS;
-  if (made?.today !== today) made = { today, runs: makeRuns(today) };
+  made ??= makeRuns();
   const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const back = { whole: ALL, month: 28, days: 3, week: 10, none: 0, empty: ALL, quiet: 10, error: 0 }[mode];
   // the day being counted has a part of its pipelines already
@@ -290,7 +292,7 @@ function windowOf(days: number, mode: StatsMode, now: number) {
   const runs =
     mode === 'empty' || mode === 'quiet' || mode === 'none'
       ? []
-      : made.runs.map((r) => ({ ...r, day: r.day - (ALL - days) })).filter((r) => r.day >= from);
+      : made.map((r) => ({ ...r, day: r.day - (ALL - days) })).filter((r) => r.day >= from);
   return {
     runs,
     back,
