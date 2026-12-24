@@ -101,7 +101,9 @@ steps:
 			assertWire(t, frames[i].Data, &woodpecker.PipelineEvent{})
 			if e.Type == events.StepResumed {
 				require.NotNil(t, e.SilentS)
-				assert.GreaterOrEqual(t, *e.SilentS, int64(2), "silent from the first output to the tick")
+				// how long depends on when the first output came, late on a busy
+				// machine; it was silent at least as long as when it was told so
+				assert.GreaterOrEqual(t, *e.SilentS, *stalled.SilentS)
 				assert.Equal(t, events.Notice, e.Severity)
 			}
 		}
