@@ -14,8 +14,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { HeadMissed, HeadView, RunCell } from '../api/types';
-import { headCounts, inPlace, sinceGreen } from './headList';
-import { headWord, standOf, streak, until } from './heads';
+import { clockOrDay, headCounts, inPlace, sinceGreen } from './headList';
+import { headWord, notStarted, standOf, streak, until } from './heads';
 import { MIN_BAR, stripBars } from './strip';
 import { isTrouble } from './kind';
 
@@ -96,7 +96,48 @@ describe('streak and headWord', () => {
     const h = head('red', failed.slice(0, 2), broken(false));
     expect(standOf(h, NOW)).toBe('once');
     expect(headWord(h, NOW)).toMatchObject({ text: 'Red once, #2', sub: 'not confirmed, may be a flake' });
-    expect(headWord(head('red', failed, broken(false)), NOW).text).toBe('Red since #2');
+    const unread = head('red', failed.slice(0, 2), { ...broken(false), break: null });
+    expect(standOf(unread, NOW)).toBe('once');
+    // it failed as a run before it
+    expect(standOf(head('red', failed.slice(0, 2), broken(true)), NOW)).toBe('red');
+  });
+
+  it('is red once several runs failed, each in another way too', () => {
+    const h = head('red', failed, broken(false));
+    expect(standOf(h, NOW)).toBe('red');
+    expect(headWord(h, NOW)).toMatchObject({ text: 'Red since #2', sub: '6h ago · 2 runs · not the same failure' });
+    const unread = head('red', failed, { ...broken(false), break: null });
+    expect(headWord(unread, NOW)).toMatchObject({ text: 'Red since #2', sub: '6h ago · 2 runs' });
+  });
+
+  it('a run canceled or declined before it started says nothing of the row', () => {
+    for (const status of ['canceled', 'declined', 'skipped', 'killed']) {
+      const green = head('green', [run(1, 'failure'), run(2, 'success'), run(3, 'success'), run(4, status)]);
+      expect(headWord(green, NOW).sub).toBe('2 runs in a row');
+      const once = head('red', [...failed.slice(0, 2), run(3, status)], broken(false));
+      expect(headWord(once, NOW).text).toBe('Red once, #2');
+      expect(notStarted(status)).toBe(status);
+    }
+    expect(['pending', 'blocked', 'created'].map(notStarted)).toEqual(['queued', 'queued', 'queued']);
+  });
+
+  it('tells a streak that fills the strip as longer, unless its first run is known', () => {
+    const all = (status: string) => Array.from({ length: 30 }, (_, i) => run(i + 1, status));
+    expect(headWord(head('green', all('success')), NOW).sub).toBe('30+ runs in a row');
+    expect(headWord(head('green', all('success').slice(1)), NOW).sub).toBe('29 runs in a row');
+    const since = (id: number) => ({ ...broken(true), red_since: { id, number: id, finished_at: ago(60) } });
+    expect(headWord(head('red', all('failure'), since(-5)), NOW).sub).toBe('1h ago · 30+ runs');
+    expect(headWord(head('red', all('failure'), since(1)), NOW).sub).toBe('1h ago · 30 runs');
+  });
+
+  it('a cron that did not start is told so, also when it is red', () => {
+    const missed: HeadMissed = { at: ago(1), code: 'forge', text: '' };
+    expect(standOf(head('red', failed, { ...broken(true), kind: 'cron', missed }), NOW)).toBe('missed');
+  });
+
+  it('the rail counts a red row while its next run runs', () => {
+    expect(isTrouble(head('running', [...failed, run(4, 'running')], broken(true)))).toBe(true);
+    expect(isTrouble(head('running', [run(1, 'success'), run(2, 'running')]))).toBe(false);
   });
 
   it('stays red while a newer run runs, is queued or waits', () => {
@@ -107,8 +148,11 @@ describe('streak and headWord', () => {
     expect(next('pending', { waiting_since: ago(11) }).sub).toBe('6h ago · 2 runs · #4 waits for an agent, 11 min');
   });
 
-  it('counts nights for a cron and names a running run', () => {
-    expect(headWord(head('green', [run(1, 'success')], { kind: 'cron' }), NOW).sub).toBe('1 night in a row');
+  it('counts nights for a cron of once a day, else runs, and names a running run', () => {
+    const cron = (schedule?: string) =>
+      headWord(head('green', [run(1, 'success')], { kind: 'cron', schedule }), NOW).sub;
+    for (const s of ['0 2 * * *', '0 30 2 * * *', '@daily', 'every day 02:00 UTC']) expect(cron(s)).toMatch(/^1 night/);
+    for (const s of ['0 * * * *', '*/5 2 * * *', '30 0 * * 6', '@weekly', undefined]) expect(cron(s)).toMatch(/^1 run/);
     expect(headWord(head('running', [run(1, 'success'), run(2, 'running')]), NOW).text).toBe('Running #2');
     const queued = head('running', [run(2, 'pending')], { waiting_since: ago(1) });
     expect(headWord(queued, NOW)).toMatchObject({ text: 'Queued #2', sub: '' });
@@ -164,18 +208,18 @@ describe('streak and headWord', () => {
       head('green', []),
       head('running', []),
       head('red', failed, broken(true)),
-      head('red', failed, broken(false)),
+      head('red', failed.slice(0, 2), broken(false)),
       head('none', [], { disabled: true }),
     ];
     expect(headCounts(heads, NOW).map((c) => c.text)).toEqual(['1 red', '1 red once', '2 green', '1 running', '1 off']);
     expect(headCounts([], NOW)).toEqual([{ text: '0 green', trouble: false }]);
   });
 
-  it('tells what was pushed since the last green run', () => {
+  it('tells what was pushed up to the first red run', () => {
     const b = broken(true).break!;
-    expect(sinceGreen(b)).toBe('1 push since the last green #1');
-    expect(sinceGreen({ ...b, suspects_total: 0 })).toBe('no push is known since the last green #1');
-    expect(sinceGreen({ ...b, suspects_total: 4 })).toBe('4 pushes since the last green #1');
+    expect(sinceGreen(b)).toBe('1 push may have broken it, after #1');
+    expect(sinceGreen({ ...b, suspects_total: 0 })).toBe('no push is known between #1 and #2');
+    expect(sinceGreen({ ...b, suspects_total: 4 })).toBe('4 pushes may have broken it, after #1');
     expect(sinceGreen({ ...b, red_since: { ...b.red_since, commit: 'a' } })).toBe('the same commit was green in #1');
     expect(sinceGreen({ ...b, last_green: null })).toBe('no green run is known');
   });
@@ -185,6 +229,11 @@ it('inPlace keeps the rows where they were while one is open, new ones after the
   const rows = (held: boolean) => inPlace(['c', 'a', 'n', 'b'], ['a', 'b', 'c'], (x) => x, held).join('');
   expect(rows(true)).toBe('abcn');
   expect(rows(false)).toBe('canb');
+});
+
+it('clockOrDay names the day of a time that is not of the next hours', () => {
+  expect(clockOrDay('2026-12-02T07:00:00Z', NOW)).toMatch(/^\d\d:\d\d$/);
+  expect(clockOrDay('2026-12-06T12:00:00Z', NOW)).toMatch(/^Dec \d, \d\d:\d\d$/);
 });
 
 describe('until', () => {

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // How a red branch or cron is broken, under its row on Main: who repairs it, and
-// on demand the failed steps and the pushes since the last green run.
+// on demand the failed steps and the pushes that may have broken it.
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { BreakSuspect, HeadView, Step } from '../../lib/api/types';
@@ -161,7 +161,7 @@ function Details({ h, id, now, red }: { h: HeadView; id: string; now: number; re
       </section>
       <section>
         <h3>
-          Pushed since the last green{' '}
+          Pushed {b.last_green && `after #${b.last_green.number}, `}before #{b.red_since.number}{' '}
           {b.suspects_total > 0 && (
             <span className="c">
               {b.suspects_total > b.suspects.length ? `${b.suspects.length} of ${b.suspects_total}` : b.suspects_total}

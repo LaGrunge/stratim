@@ -21,7 +21,7 @@ import type { HeadView } from '../../lib/api/types';
 import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
-import { headWord } from '../../lib/model/heads';
+import { headWord, notStarted } from '../../lib/model/heads';
 import { isTrouble, kindOf, sameTagged } from '../../lib/model/kind';
 import { splitTicket } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
@@ -82,7 +82,7 @@ function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, s
       <span className="last">
         {newest && (
           <>
-            #{newest.number} · {shortAge(newest.started_at, now) || 'queued'}
+            #{newest.number} · {shortAge(newest.started_at, now) || notStarted(newest.status)}
             {newest.started_at ? ' ago' : ''}
           </>
         )}

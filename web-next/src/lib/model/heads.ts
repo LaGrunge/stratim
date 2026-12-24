@@ -21,14 +21,14 @@ import { kindOf } from './kind';
 /** A run that waits for an agent is told so after this long. */
 export const LONG_WAIT_MS = 10 * 60_000;
 
-/** The runs that make a row red are told apart from one red run, which may be a flake (once). */
+/** One red run, which may be a flake (once), is told apart from a red row: of several runs, or one that failed as one before. */
 export type Stand = 'red' | 'once' | 'missed' | 'waits' | 'queued' | 'running' | 'green' | 'off' | 'none';
 
 /** How a row stands. It is red until a run is green, whatever runs now. */
 export function standOf(h: HeadView, now: number): Stand {
   if (h.disabled) return 'off';
   if (h.missed) return 'missed';
-  if (h.red_since || h.state === 'red') return h.break?.confirmed ? 'red' : 'once';
+  if (h.red_since || h.state === 'red') return !h.break?.confirmed && streak(h.runs) === 1 ? 'once' : 'red';
   if (waitsLong(h, now)) return 'waits';
   if (h.state === 'running') return kindOf(h.runs.at(-1)?.status ?? '') === 'pend' ? 'queued' : 'running';
   return h.state === 'green' ? 'green' : 'none';
@@ -46,21 +46,25 @@ export interface HeadWord {
 
 /** How many runs at the end of the strip share the newest finished run's colour. */
 export function streak(runs: readonly RunCell[]): number {
-  // killed runs set no state (as the server): they are passed over
-  const done = runs.filter((r) => !['run', 'pend', 'killed'].includes(kindOf(r.status)));
-  const last = done.at(-1);
-  if (!last) return 0;
-  const k = kindOf(last.status) === 'ok' ? 'ok' : 'bad';
-  let n = 0;
-  for (let i = done.length - 1; i >= 0; i--) {
-    const ki = kindOf(done[i]!.status) === 'ok' ? 'ok' : 'bad';
-    if (ki !== k) break;
-    n++;
-  }
-  return n;
+  // the others, as those killed or canceled, set no state (as the server): they are passed over
+  const done = runs.map((r) => kindOf(r.status)).filter((k) => k === 'ok' || k === 'fail');
+  return done.length - 1 - done.findLastIndex((k) => k !== done.at(-1));
 }
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** The runs a strip has at most. */
+const STRIP = 30;
+
+/** The streak in words: 3 runs, 1 night, 30+ runs when it may be longer than the strip. */
+function streakWord(h: HeadView): string {
+  const n = streak(h.runs);
+  const more = h.runs.length >= STRIP && n === streakable(h.runs) && !h.runs.some((r) => r.id === h.red_since?.id);
+  const unit = h.kind === 'cron' && DAILY.test(h.schedule ?? '') ? 'night' : 'run';
+  return n ? `${n}${more ? '+' : ''} ${unit}${n === 1 ? '' : 's'}` : '';
+}
+const streakable = (runs: readonly RunCell[]) => runs.filter((r) => ['ok', 'fail'].includes(kindOf(r.status))).length;
+
+/** Schedules of once a day: 0 2 * * *, with seconds before it or not, or by name. */
+const DAILY = /^(@daily|@midnight|every day .*|(\d+ )?\d+ \d+ \* \* \*)$/;
 
 /** Why a run did not start, short; the server's words tell what to do about it. */
 const MISSED: Record<MissedCode, string> = {
@@ -90,6 +94,9 @@ function missedWord(m: HeadMissed, now: number): HeadWord {
   };
 }
 
+/** Of a run that has not started: queued, or how it ended before it did: canceled. */
+export const notStarted = (status: string) => (kindOf(status) === 'pend' ? 'queued' : status);
+
 /** What the newest run waits for when no agent would help it: an approval, or a place under a limit or in a paused queue. */
 function heldFor(h: HeadView): string | undefined {
   const status = h.runs.at(-1)?.status;
@@ -98,14 +105,13 @@ function heldFor(h: HeadView): string | undefined {
 }
 
 export function headWord(h: HeadView, now: number): HeadWord {
-  const unit = h.kind === 'cron' ? 'night' : 'run';
   const newest = h.runs.at(-1);
-  const n = streak(h.runs);
+  const runs = streakWord(h);
   const stand = standOf(h, now);
   const held = heldFor(h);
   const waited = h.waiting_since ? Math.floor((now - Date.parse(h.waiting_since)) / 60_000) : 0;
   const since = waited < 60 ? `${waited} min` : `${Math.floor(waited / 60)}h ${waited % 60}m`;
-  const before = n ? `${h.red_since ? 'red' : 'green'} before it` : '';
+  const before = runs ? `${h.red_since ? 'red' : 'green'} before it` : '';
   switch (stand) {
     case 'off':
       return { text: 'Off', sub: 'disabled', tone: 'idle' };
@@ -113,7 +119,6 @@ export function headWord(h: HeadView, now: number): HeadWord {
       return missedWord(h.missed!, now);
     case 'red':
     case 'once': {
-      const runs = plural(n, unit);
       const age = shortAgo(h.red_since?.finished_at, now);
       // the newest run is not one of those that failed
       const next = waitsLong(h, now)
@@ -122,9 +127,10 @@ export function headWord(h: HeadView, now: number): HeadWord {
           ? `#${newest.number} ${kindOf(newest.status) !== 'pend' ? 'runs' : held ? `waits ${held}` : 'is queued'}`
           : '';
       return {
-        text: `Red ${stand === 'once' && n === 1 ? 'once,' : 'since'} #${h.red_since?.number ?? newest?.number}`,
+        text: `Red ${stand === 'once' ? 'once,' : 'since'} #${h.red_since?.number ?? newest?.number}`,
         sub: [
-          stand === 'red' ? [age, runs].filter(Boolean).join(' · ') : h.break ? 'not confirmed, may be a flake' : runs,
+          ...(stand === 'red' ? [age, runs, h.break?.confirmed === false && 'not the same failure'] : []),
+          stand === 'once' && 'not confirmed, may be a flake',
           next,
         ]
           .filter(Boolean)
@@ -142,11 +148,11 @@ export function headWord(h: HeadView, now: number): HeadWord {
     case 'running':
       return {
         text: held ? `Waiting ${held}` : `${stand === 'queued' ? 'Queued' : 'Running'} #${newest?.number ?? ''}`,
-        sub: n ? `${before} · ${plural(n, unit)}` : '',
+        sub: runs && `${before} · ${runs}`,
         tone: 'run',
       };
     case 'green':
-      return { text: 'Green', sub: plural(n, unit) + ' in a row', tone: 'ok' };
+      return { text: 'Green', sub: runs && runs + ' in a row', tone: 'ok' };
     default:
       return { text: 'No runs yet', sub: '', tone: 'idle' };
   }

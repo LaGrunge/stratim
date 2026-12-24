@@ -15,7 +15,7 @@
 // Main: the default branches and the crons with their last 30 runs. A row that is
 // broken tells who repairs it; its failed steps and the pushes that may have
 // broken it open under it.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { headsInterval, q } from '../../lib/api/client';
@@ -25,8 +25,8 @@ import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../
 import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockOrAgo, headCounts } from '../../lib/model/headList';
-import { clockTime, headWord, standOf, until, type Stand } from '../../lib/model/heads';
+import { clockOrAgo, clockOrDay, headCounts } from '../../lib/model/headList';
+import { clockTime, headWord, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
@@ -46,6 +46,10 @@ import './MainPage.css';
 
 /** The rows were read as they are now, or so short a time ago. */
 const FRESH_MS = 60_000;
+
+/** Rows older than this are told as old, when the server is still to answer after so long. */
+const OLD_MS = 120_000;
+const LATE_MS = 1000;
 
 /** The rows are asked for this often while a run is queued. */
 const QUEUED_MS = 10_000;
@@ -78,7 +82,8 @@ export function MainPage() {
   const readAt = headsQ.dataUpdatedAt;
   const hasData = headsQ.data !== undefined;
   // rows that could not be read again are told as of when they were read
-  const old = hasData && (headsQ.isError || headsQ.fetchStatus === 'paused');
+  const late = useLate(hasData && clockNow - readAt > OLD_MS);
+  const old = hasData && (headsQ.isError || headsQ.fetchStatus === 'paused' || late);
   const now = old ? readAt : clockNow;
 
   const { items, isOpen, toggle, kept } = useOpenRows(headsQ.data, repo.join(), Date.now() - readAt < FRESH_MS);
@@ -148,7 +153,11 @@ export function MainPage() {
               This is as of {clockTime(new Date(readAt).toISOString())},{' '}
               {shortAgo(new Date(readAt).toISOString(), clockNow)}.
             </b>{' '}
-            {headsQ.isError ? `${reasonOf(headsQ.error)} It is asked again every 30 s.` : 'This device is offline.'}
+            {headsQ.isError
+              ? `${reasonOf(headsQ.error)} It is asked again every 30 s.`
+              : headsQ.fetchStatus === 'paused'
+                ? 'This device is offline.'
+                : 'The server has not answered yet.'}
           </span>
           <button type="button" className="lnk" onClick={() => void headsQ.refetch()}>
             Ask now
@@ -191,6 +200,20 @@ export function MainPage() {
       </div>
     </div>
   );
+}
+
+/** True once it has been on for LATE_MS: an answer that comes at once says nothing before it. */
+function useLate(on: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setLate(true), LATE_MS);
+    return () => {
+      clearTimeout(t);
+      setLate(false);
+    };
+  }, [on]);
+  return on && late;
 }
 
 function Skeleton() {
@@ -246,7 +269,7 @@ function HeadRow({
   const newest = h.runs.at(-1);
   const [kind, lamp] = LAMP[stand];
   const med = median(h);
-  const next = h.next_at && (old ? `at ${clockTime(h.next_at)}` : until(h.next_at, now));
+  const next = h.next_at && (old ? `at ${clockOrDay(h.next_at, now)}` : until(h.next_at, now));
   return (
     <div
       role="listitem"
@@ -294,7 +317,7 @@ function HeadRow({
           <>
             #{newest.number} ·{' '}
             {!newest.started_at
-              ? 'queued'
+              ? notStarted(newest.status)
               : old
                 ? clockOrAgo(newest.started_at, now)
                 : shortAgo(newest.started_at, now)}
@@ -320,7 +343,7 @@ function HeadRow({
 /** What the newest run is of: its commit; of a run that did not start nothing is known. */
 function Commit({ h }: { h: HeadView }) {
   if (h.missed)
-    return h.runs.length ? (
+    return streak(h.runs) ? (
       <div className="cm">
         <span className="t">the last run that started was {h.red_since ? 'red' : 'green'}</span>
       </div>

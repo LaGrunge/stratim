@@ -355,6 +355,8 @@ test('Actions: the avatars are round, a long name of a cron keeps off its state'
 
 test.describe('Main', () => {
   test('a row per default branch and cron, the red one first with its cause', async ({ page }) => {
+    // a cron that is due this very minute is told as next now
+    await page.clock.setFixedTime(Date.now() - 2 * 60_000);
     await page.goto('/main');
     const rows = page.getByTestId('heads').locator('.hr');
     await expect(rows).toHaveCount(4);

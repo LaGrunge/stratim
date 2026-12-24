@@ -45,6 +45,19 @@ async function becomes(page: Page, mode: string) {
   await read;
 }
 
+/** Has the rows of the answer edited. */
+async function edit(page: Page, fn: (rows: HeadList['items']) => void) {
+  await page.route(/\/api\/v2\/heads/, async (route) => {
+    const headers = { ...route.request().headers() };
+    delete headers['if-none-match'];
+    const response = await route.fetch({ headers });
+    const json = (await response.json()) as HeadList;
+    fn(json.items);
+    await route.fulfill({ response, json });
+  });
+}
+const is = (h: HeadList['items'][number], id: string) => `head-${h.repo}/${h.kind}/${h.name}` === id;
+
 test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset?live=0');
 });
@@ -77,6 +90,7 @@ test('main is red: who repairs it, why, and the pushes that may have broken it',
   await expect(main.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true');
 
   const pushes = main.locator('.det .q');
+  await expect(main.locator('.det')).toContainText('Pushed after #4505, before #4517 4');
   await expect(pushes).toHaveCount(4);
   await expect(pushes.first()).toContainText('astrid-vale · PR #3309');
   await pushes.first().getByRole('link', { name: 'Faster LIKE' }).click();
@@ -91,7 +105,7 @@ test('a cron that is red is closed, and tells its first cause; the button opens 
   const cron = row(page, NIGHTLY);
   await expect(page.getByTestId('heads').locator('.hr').first()).toHaveAttribute('data-testid', NIGHTLY);
   await expect(cron).toContainText('3 nights');
-  await expect(cron.locator('.own')).toContainText('2 pushes since the last green #4480');
+  await expect(cron.locator('.own')).toContainText('2 pushes may have broken it, after #4480');
   await expect(cron.locator('.one')).toContainText('sanitizer');
   const button = details(page, NIGHTLY);
   await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -162,6 +176,98 @@ test('a queued run comes to wait for an agent without an event', async ({ page }
   await expect(row(page, MAIN)).toContainText('Waits for an agent');
 });
 
+test('a branch red in run after run is red, also when each fails in another way', async ({ page }) => {
+  await edit(page, (rows) => (rows.find((h) => is(h, MAIN))!.break!.confirmed = false));
+  await open(page, 'red');
+  await expect(page.locator('.mn-hd p')).toHaveText('1 red · 3 green · 1 off');
+  await expect(row(page, MAIN)).toContainText('6h ago · 3 runs · not the same failure');
+  await expect(row(page, MAIN)).toHaveClass(/\bred\b/);
+  await expect(details(page, MAIN)).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a run canceled before it started is told so, and says nothing of the branch', async ({ page }) => {
+  await edit(page, (rows) => {
+    const h = rows.find((x) => is(x, MAIN))!;
+    h.runs = [...h.runs.slice(1), { id: 1, number: 4523, status: 'canceled' }];
+  });
+  await open(page, 'green');
+  await expect(row(page, MAIN)).toContainText('18 runs in a row');
+  await expect(row(page, MAIN)).toContainText('#4523 · canceled');
+});
+
+test('a red cron that did not start, and one that is off with a break', async ({ page }) => {
+  await edit(page, (rows) => {
+    const red = rows.find((h) => is(h, NIGHTLY))!;
+    red.missed = { at: new Date().toISOString(), code: 'forge', text: 'the forge did not answer' };
+    rows.find((h) => is(h, OFF))!.break = red.break;
+  });
+  await open(page, 'cron');
+  await expect(row(page, NIGHTLY)).toContainText('Did not start');
+  await expect(row(page, NIGHTLY)).toContainText('the last run that started was red');
+  await expect(details(page, NIGHTLY)).toBeVisible();
+  await expect(details(page, OFF)).toHaveCount(0);
+});
+
+test('the rows are read every minute, every 10 s while a run is queued, and on coming back', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'green');
+  let reads = 0;
+  page.on('response', (r) => /\/api\/v2\/heads/.test(r.url()) && reads++);
+  await page.clock.runFor(55_000);
+  expect(reads).toBe(0);
+  await page.request.post('/__fixture/heads?mode=held');
+  await page.clock.runFor(10_000);
+  await expect(row(page, MAIN)).toContainText('Waiting to start');
+  expect(reads).toBe(1);
+  await page.clock.runFor(11_000);
+  await expect.poll(() => reads).toBe(2);
+  await page.request.post('/__fixture/heads?mode=green');
+  await page.clock.runFor(11_000);
+  await expect(row(page, MAIN)).toContainText('in a row');
+  expect(reads).toBe(3);
+  await page.clock.runFor(45_000);
+  expect(reads).toBe(3);
+
+  await page.request.post('/__fixture/heads?mode=once');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.runFor(100);
+  await expect(row(page, MAIN)).toContainText('Red once');
+});
+
+test('without a network the rows are told as of before', async ({ page, context }) => {
+  await page.clock.install();
+  await open(page, 'green');
+  await context.setOffline(true);
+  await page.clock.runFor(61_000);
+  await expect(page.locator('.mn .note')).toContainText('This device is offline.');
+  await context.setOffline(false);
+});
+
+test('rows of an earlier visit are told as old while the server does not answer', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'green');
+  await page.goto('/api/v2/whoami');
+  await page.clock.setSystemTime(Date.now() + 5 * 3600_000);
+  let answer = () => {};
+  const wait = new Promise<void>((done) => (answer = done));
+  await page.route(/\/api\/v2\/heads/, async (route) => {
+    await wait;
+    await route.continue();
+  });
+  await page.request.post('/__fixture/heads?mode=red');
+  await page.goto('/main');
+  await expect(row(page, MAIN)).toContainText('Green');
+  await expect(page.locator('.mn .note')).toHaveCount(0);
+  await page.clock.runFor(1500);
+  await expect(page.locator('.mn .note')).toContainText(/, 5h ago\. The server has not answered yet\./);
+  await expect(page.locator('.mn-hd p')).toContainText(/^as of .+: 4 green/);
+  // main is red since: it is open by itself, and first
+  answer();
+  await expect(details(page, MAIN)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.mn .note')).toHaveCount(0);
+});
+
 test('e opens the row of the cursor, else the first that is broken', async ({ page }) => {
   await open(page, 'cron');
   await page.keyboard.press('e');
@@ -201,6 +307,54 @@ for (const [width, height] of [
     await expect(row(page, MAIN)).toContainText('Green');
     expect(Math.abs((await top(page, NIGHTLY)) - at)).toBeLessThanOrEqual(1);
   });
+
+for (const width of [1280, 390])
+  test(`a row that is opened again stays where it is, at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await open(page, 'both');
+    await details(page, NIGHTLY).click();
+    await details(page, MAIN).click();
+    await expect(details(page, MAIN)).toHaveAttribute('aria-expanded', 'false');
+    const before = await top(page, MAIN);
+    await details(page, MAIN).click();
+    await expect(row(page, MAIN).locator('.det')).toBeVisible();
+    expect(await top(page, MAIN)).toBe(before);
+  });
+
+test('a branch that is open by itself stays where it is when another turns red', async ({ page }) => {
+  await open(page, 'red');
+  await expect(row(page, MAIN).locator('.det')).toBeVisible();
+  const before = await top(page, MAIN);
+  await edit(page, (rows) => {
+    const red = rows.find((h) => is(h, MAIN))!;
+    const i = rows.findIndex((h) => is(h, 'head-LaGrunge/stratim/branch/main'));
+    const [other] = rows.splice(i, 1);
+    rows.unshift({ ...red, repo: other!.repo, repo_id: other!.repo_id, name: other!.name });
+  });
+  await becomes(page, 'red');
+  await expect(page.locator('.mn-hd p')).toContainText('2 red');
+  expect(await top(page, MAIN)).toBe(before);
+});
+
+test('once the last row is closed the worst comes first again', async ({ page }) => {
+  await open(page, 'cron');
+  await details(page, NIGHTLY).click();
+  await details(page, NIGHTLY).click();
+  await becomes(page, 'both');
+  await expect(row(page, MAIN)).toContainText('Red since');
+  await expect(page.getByTestId('heads').locator('.hr').first()).toHaveAttribute('data-testid', MAIN);
+});
+
+test('what is read in a list that is scrolled stays, with no row open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await open(page, 'green');
+  const other = 'head-LaGrunge/stratim/branch/main';
+  await row(page, other).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const before = await top(page, other);
+  await becomes(page, 'once');
+  await expect(row(page, MAIN)).toContainText('Red once');
+  expect(Math.abs((await top(page, other)) - before)).toBeLessThanOrEqual(1);
+});
 
 test('what could not be read again is told as of when it was read', async ({ page }) => {
   await page.clock.install();

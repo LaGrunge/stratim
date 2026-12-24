@@ -39,12 +39,18 @@ export function headCounts(items: readonly HeadView[], now: number): { text: str
     .map(([stand, word, trouble]) => ({ text: `${n.get(stand) ?? 0} ${word}`, trouble: !!trouble }));
 }
 
-/** The pushes since the last green run, in a few words. */
+/** When something is to be, by the clock: 02:00 of the next hours, Dec 29, 02:00 of later. */
+export function clockOrDay(iso: string, now: number): string {
+  if (Date.parse(iso) - now < 20 * 3600_000) return clockTime(iso);
+  return `${new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' })}, ${clockTime(iso)}`;
+}
+
+/** The pushes after the last green run up to the first red one, in a few words. */
 export function sinceGreen(b: HeadBreak): string {
   if (!b.last_green) return 'no green run is known';
   if (b.last_green.commit === b.red_since.commit) return `the same commit was green in #${b.last_green.number}`;
-  if (!b.suspects_total) return `no push is known since the last green #${b.last_green.number}`;
-  return `${b.suspects_total} ${b.suspects_total === 1 ? 'push' : 'pushes'} since the last green #${b.last_green.number}`;
+  if (!b.suspects_total) return `no push is known between #${b.last_green.number} and #${b.red_since.number}`;
+  return `${b.suspects_total} ${b.suspects_total === 1 ? 'push' : 'pushes'} may have broken it, after #${b.last_green.number}`;
 }
 
 /** The rows in the order given; those that were there keep their places while held. */
