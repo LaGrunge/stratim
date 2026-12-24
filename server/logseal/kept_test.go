@@ -36,7 +36,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/chunked"
 	service_log_file "go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // ended has the pipeline and the step end now.
@@ -379,28 +378,22 @@ func TestScan(t *testing.T) {
 		return step
 	}
 	key := func(step *model.Step, attempt int) string { return payload{Step: step.ID, Attempt: attempt}.key() }
-	require.NoError(t, e.begin())
 	e.now = start.Add(time.Hour)
-	add(model.StatusSuccess, 1, start.Add(-time.Minute)) // ended before
+	add(model.StatusSuccess, 1, start.Add(-scanFor)) // too long ago, and not known to be left
 	killed := add(model.StatusKilled, 2, start.Add(time.Minute))
 	running := add(model.StatusRunning, 1, time.Unix(0, 0))
 	stays := add(model.StatusSuccess, 1, start.Add(time.Minute))
 	fresh := add(model.StatusSuccess, 1, e.now.Add(-time.Minute))
-	e.stay[key(stays, 1)] = true
+	e.left[key(stays, 1)] = true
 	assert.Equal(t, []string{key(killed, 1), key(killed, 2)}, scan())
-	p, err := e.progress()
-	require.NoError(t, err)
-	assert.Equal(t, start.Unix(), p.Since)
-	assert.Equal(t, killed.ID-1, p.After)
+	assert.Equal(t, killed.ID-1, e.after)
 
 	// sealed, it is done with, and so is all before the step that runs
 	for attempt := 1; attempt <= 2; attempt++ {
 		require.NoError(t, e.inner.LogDelete(t.Context(), &model.Step{ID: killed.ID, Attempt: attempt}))
 	}
 	assert.Empty(t, scan())
-	p, err = e.progress()
-	require.NoError(t, err)
-	assert.Equal(t, running.ID-1, p.After)
+	assert.Equal(t, running.ID-1, e.after)
 
 	e.now = e.now.Add(scanAfter)
 	assert.Equal(t, []string{key(fresh, 1)}, scan(), "again, as long as it is there")
@@ -430,14 +423,12 @@ func (e *env) key(attempt int) string { return payload{Step: e.step.ID, Attempt:
 func (e *env) restart() {
 	e.t.Helper()
 	e.Sealer = New(e.db, e.logs, e.blobs, Options{Enabled: true, Now: e.opts.Now})
-	require.NoError(e.t, e.begin())
 }
 
 // The agent is lost after a step of the workflow ended and was sealed. The server
 // ends the second attempt itself: its log is found.
 func TestScanFindsALaterAttempt(t *testing.T) {
 	e := newEnv(t, "file")
-	require.NoError(t, e.begin())
 	setPipeline := func(status model.StatusValue, finished int64) {
 		pipeline, err := e.db.GetPipeline(e.step.PipelineID)
 		require.NoError(t, err)
@@ -484,7 +475,6 @@ func TestScanGoesOn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, "file")
-			require.NoError(t, e.begin())
 			e.now = e.now.Add(time.Minute)
 			e.ended()
 			tc.broken(e)
@@ -504,16 +494,14 @@ func TestScanGoesOn(t *testing.T) {
 			if tc.outcome != "" {
 				assert.Equal(t, 1, e.count(tc.outcome), "told once")
 			}
-			p, err := e.progress()
-			require.NoError(t, err)
-			assert.Equal(t, first-1, p.After)
+			assert.Equal(t, first-1, e.after)
 			require.NoError(t, e.run(0))
+			assert.Equal(t, tc.err, e.Scan(t.Context()) != nil)
+			assert.Equal(t, first-1, e.after, "the first one holds it still")
 			e.now = e.now.Add(scanFor)
 			assert.Empty(t, e.scanned())
 			assert.Equal(t, 1, e.count(outcomeLeft))
-			p, err = e.progress()
-			require.NoError(t, err)
-			assert.Equal(t, e.step.ID, p.After, "it is let go")
+			assert.Equal(t, e.step.ID, e.after, "it is let go")
 		})
 	}
 }
@@ -534,7 +522,6 @@ func (e *env) take(key string) []byte {
 // once it is; one that stays for its own sake is tried again by the next server.
 func TestScanTriesAgain(t *testing.T) {
 	e := newEnv(t, "file")
-	require.NoError(t, e.begin())
 	e.now = e.now.Add(time.Minute)
 	e.ended()
 	e.add(0, 10)
@@ -567,79 +554,20 @@ func TestScanTriesAgain(t *testing.T) {
 	assert.Equal(t, []string{e.key(1)}, e.scanned())
 }
 
-// The setting is off for a start: nothing is forgotten, and the logs that waited
-// and those that ended meanwhile are sealed once it is on again.
-func TestOffAndOn(t *testing.T) {
-	for name, tc := range map[string]struct {
-		off    time.Duration
-		sealed []bool // queued before, ended before it was off, ended meanwhile
-	}{
-		"for an hour": {time.Hour, []bool{true, true, true}},
-		"for long":    {scanFor + time.Hour, []bool{true, false, false}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t, "file")
-			start := e.now
-			restart := func(enabled bool) {
-				e.Sealer = New(e.db, e.logs, e.blobs, Options{Enabled: enabled, Now: e.opts.Now})
-				require.NoError(t, e.begin())
-			}
-			run := func() {
-				t.Helper()
-				r := e.runner(24 * time.Hour)
-				require.NoError(t, e.Scan(t.Context()))
-				ctx, stop := context.WithCancelCause(t.Context())
-				done := make(chan struct{})
-				go func() { defer close(done); r.Run(ctx) }()
-				time.Sleep(300 * time.Millisecond)
-				if e.opts.Enabled {
-					assert.Eventually(t, func() bool {
-						left, err := e.db.JobsCount()
-						return err == nil && len(left) == 0
-					}, 30*time.Second, 20*time.Millisecond)
-				}
-				stop(nil)
-				<-done
-			}
-			var steps []*model.Step
-			ended := func() {
-				e.addStep()
-				e.ended()
-				e.add(0, 20)
-				steps = append(steps, e.step)
-			}
-			restart(true)
-			e.now = start.Add(time.Minute)
-			ended()
-			require.NoError(t, e.Ended(e.runner(0), e.step))
-			ended()
-
-			e.now = start.Add(2 * time.Minute)
-			restart(false)
-			run()
-			e.now = e.now.Add(time.Minute)
-			ended()
-			restart(false)
-			e.now = start.Add(tc.off)
-			restart(true)
-			p, err := e.progress()
-			require.NoError(t, err)
-			assert.Zero(t, p.Off)
-			assert.Equal(t, max(start.Unix(), e.now.Add(-scanFor).Unix()), p.Since)
-			run()
-			for i, step := range steps {
-				object, err := e.db.LogObjectFind(t.Context(), step.ID, 1, false)
-				require.NoError(t, err)
-				assert.Equal(t, tc.sealed[i], object != nil, "step %d", i)
-			}
-		})
-	}
-
+// While the setting is off nothing is sealed, neither by a job queued before.
+func TestOff(t *testing.T) {
 	e := newEnv(t, "file")
+	e.ended()
+	e.add(0, 10)
+	e.now = e.now.Add(time.Hour)
 	e.opts.Enabled = false
-	require.NoError(t, e.begin())
-	_, err := e.db.ServerConfigGet(progressKey)
-	require.ErrorIs(t, err, types.ErrRecordNotExist, "it never was on")
+	assert.Empty(t, e.scanned())
+	require.NoError(t, e.run(0))
+	assert.Nil(t, e.object())
+	e.opts.Enabled = true
+	assert.Equal(t, []string{e.key(1)}, e.scanned())
+	require.NoError(t, e.run(0))
+	assert.NotNil(t, e.object())
 }
 
 // An object of which it cannot be told whether it is needed is read and told once.
@@ -673,7 +601,6 @@ func TestUnknownToldOnce(t *testing.T) {
 // A log whose sealing was given up is sealed after a scan.
 func TestScanSeals(t *testing.T) {
 	e := newEnv(t, "file")
-	require.NoError(t, e.begin())
 	e.now = e.now.Add(time.Minute)
 	e.ended()
 	e.add(0, 50)

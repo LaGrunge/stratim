@@ -109,8 +109,6 @@ type Store interface {
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
 	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
-	ServerConfigGet(key string) (string, error)
-	ServerConfigSet(key, value string) error
 }
 
 // Logs are the logs, as chunked.Store has them.
@@ -156,15 +154,14 @@ type Sealer struct {
 	mu sync.Mutex
 	// mismatches counts the objects of a log that read back wrong, by job.
 	mismatches map[string]int
-	// stay are the logs that no other run of this server would seal: the scan does
-	// not queue them.
-	stay map[string]bool
+	// left are the logs known to be left in the log store, by job; true for those
+	// that no other run of this server would seal: the scan does not queue them.
+	left map[string]bool
 
 	// What follows is for the jobs of SweepKind, of which one runs at a time.
 
-	// letGo is the end of the pipelines up to which the scan told of the logs it let
-	// go.
-	letGo int64
+	// after is the ID of the last step up to which the scan passed all.
+	after int64
 	// unknowns are the objects the sweep told of, by ID, and when it looked last.
 	unknowns map[int64]time.Time
 }
@@ -181,7 +178,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 	}
 	return &Sealer{
 		store: store, logs: logs, blobs: blobs, opts: opts,
-		mismatches: make(map[string]int), stay: make(map[string]bool), unknowns: make(map[int64]time.Time),
+		mismatches: make(map[string]int), left: make(map[string]bool), unknowns: make(map[int64]time.Time),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
 			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial, left.",
@@ -212,7 +209,9 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 		}
 	}
 	s.queue = r
-	if err := s.registerSeal(r); err != nil {
+	if err := r.Handle(Kind, s.handle, jobs.KindOptions{
+		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: min(s.opts.Workers, max(r.Workers()-otherWorkers, 1)), Lease: sealLease,
+	}); err != nil {
 		return err
 	}
 	return r.Handle(SweepKind, func(ctx context.Context, job jobs.Job) error {
@@ -222,17 +221,6 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 		return s.Sweep(ctx)
 	},
 		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease})
-}
-
-// registerSeal has the runner seal logs. While that is turned off nobody runs its
-// jobs: they wait.
-func (s *Sealer) registerSeal(r *jobs.Runner) error {
-	if !s.opts.Enabled {
-		return nil
-	}
-	return r.Handle(Kind, s.handle, jobs.KindOptions{
-		Timeout: sealTimeout, MaxAttempts: sealAttempts, FirstRetry: sealFirstRetry, MaxRetry: sealMaxRetry, AtOnce: min(s.opts.Workers, max(r.Workers()-otherWorkers, 1)), Lease: sealLease,
-	})
 }
 
 // payload is a job's: the log it seals.
@@ -277,6 +265,9 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	var p payload
 	if err := job.Decode(&p); err != nil {
 		return err
+	}
+	if !s.opts.Enabled {
+		return nil // the log stays where it is
 	}
 	step, err := s.store.StepLoad(p.Pipeline, p.Step)
 	if errors.Is(err, types.ErrRecordNotExist) {
@@ -328,9 +319,11 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	}
 	switch outcome {
 	case outcomeUnreadable, outcomeMismatch, outcomePartial:
-		s.stay[p.key()] = true
+		s.left[p.key()] = true
+	case "", outcomeDropped:
+		delete(s.left, p.key())
 	default:
-		delete(s.stay, p.key())
+		s.left[p.key()] = false
 	}
 	return err
 }

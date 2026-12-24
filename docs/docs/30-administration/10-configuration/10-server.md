@@ -1439,11 +1439,9 @@ Move the logs of steps that ended from the [log store](#log_store) to the [blob 
 
 A log is deleted in the log store only after its object was read back and compared with it. If anything is wrong with a log, it stays in the log store. A log store of the kind `addon` keeps its logs as well, and so does the kind `file` on Windows. With the kind `file`, run one server only: each server reads the files of its own directory. If the file system has no locks (`flock`), as some network file systems, logs are not deleted there either.
 
-Turn this on only with a server that ran this version before: during an update an older server may still write to files that the new one deletes.
-
 If a move fails, it is tried again for about 12 hours. Every hour the server looks for logs that were left, of pipelines that ended in the last 7 days, and tries them again. After that a log stays in the log store, and the server logs a warning.
 
-Logs of steps that ended before you turned this on stay where they are. If you turn it off again, the logs moved are still read from the blob store. If you turn it on again, the logs that were still to be moved are moved, and those of steps that ended in the last 7 days while it was off.
+If you turn it off again, the logs moved are still read from the blob store.
 
 Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes_total`, `stratim_log_objects_deleted_total` and `stratim_log_objects_unknown`. The first one has these outcomes, of which one run may count two:
 

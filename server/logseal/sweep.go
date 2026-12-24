@@ -56,9 +56,6 @@ const (
 // Run has the sweep queued, now and every sweepEvery, and the scan, until ctx is
 // done.
 func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
-	if err := s.begin(); err != nil {
-		log.Error().Err(err).Msg("logseal: cannot tell since when logs are sealed")
-	}
 	ticker := time.NewTicker(sweepEvery)
 	defer ticker.Stop()
 	enqueue := func(key string) {
