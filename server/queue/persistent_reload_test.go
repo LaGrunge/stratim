@@ -19,15 +19,18 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 func newSQLiteStore(t *testing.T) store.Store {
@@ -181,6 +184,49 @@ func TestWithTaskStoreHoldsForMissingDependency(t *testing.T) {
 			require.NotNil(t, got)
 			assert.Equal(t, gate.ID, got.ID)
 			assert.Equal(t, end == model.StatusSuccess, got.ShouldRun())
+		})
+	}
+}
+
+// A dependency that could not be read when the system started is read again: what
+// waits for it does not do so for ever.
+func TestWithTaskStoreReadsDependencyAgain(t *testing.T) {
+	for name, tt := range map[string]struct {
+		workflow *model.Workflow
+		err      error
+		runs     bool
+	}{
+		"passed":  {&model.Workflow{ID: 1, State: model.StatusSuccess}, nil, true},
+		"failed":  {&model.Workflow{ID: 1, State: model.StatusFailure}, nil, false},
+		"deleted": {nil, types.ErrRecordNotExist, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				gate := &model.Task{ID: "2", Dependencies: []string{"1"}, DepStatus: make(map[string]model.StatusValue)}
+				s := store_mocks.NewMockStore(t)
+				s.EXPECT().TaskList().Return([]*model.Task{gate}, nil)
+				s.EXPECT().TaskSetQueued("2", mock.Anything).Return(nil)
+				s.EXPECT().WorkflowsRunning(mock.Anything, mock.Anything).Return(nil, nil)
+				s.EXPECT().ServerConfigGet(mock.Anything).Return("", types.ErrRecordNotExist)
+				// at the start, and the first time after
+				s.EXPECT().WorkflowLoad(int64(1)).Return(nil, errors.New("db down")).Times(2)
+				s.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusRunning}, nil).Once()
+				s.EXPECT().WorkflowLoad(int64(1)).Return(tt.workflow, tt.err).Once()
+				q, ok := WithTaskStore(ctx, NewMemoryQueue(ctx), s).(*persistentQueue)
+				require.True(t, ok)
+
+				time.Sleep(2*orphansCheckInterval + time.Second)
+				assert.Equal(t, 1, q.Info(ctx).Stats.WaitingOnDeps)
+				time.Sleep(orphansCheckInterval)
+				info := q.Info(ctx)
+				require.Len(t, info.Pending, 1)
+				assert.Equal(t, tt.runs, info.Pending[0].ShouldRun())
+				time.Sleep(2 * orphansCheckInterval) // not read any more
+
+				cancel(nil)
+				q.WaitBackground()
+			})
 		})
 	}
 }

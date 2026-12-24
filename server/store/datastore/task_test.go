@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -59,6 +61,28 @@ func TestTasksInsert(t *testing.T) {
 	list, err := store.TaskList()
 	assert.NoError(t, err)
 	assert.Len(t, list, 2, "all or none")
+}
+
+// Tasks whose commit fails are not told stored.
+func TestTasksInsertCommitFails(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Task))
+	defer closer()
+	if store.engine.Dialect().URI().DBType != schemas.SQLITE {
+		t.Skip("fails the commit by a deferred constraint of sqlite")
+	}
+	for _, sql := range []string{
+		"PRAGMA foreign_keys = ON",
+		"CREATE TABLE parent (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE child (id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)",
+		"CREATE TRIGGER orphan AFTER INSERT ON tasks BEGIN INSERT INTO child VALUES (1); END",
+	} {
+		_, err := store.engine.Exec(sql)
+		require.NoError(t, err)
+	}
+	assert.Error(t, store.TasksInsert([]*model.Task{{ID: "a"}}))
+	list, err := store.TaskList()
+	assert.NoError(t, err)
+	assert.Empty(t, list)
 }
 
 // TaskSetBoost writes the boost of the stored tasks only, and only a higher

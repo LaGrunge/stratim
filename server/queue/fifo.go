@@ -18,6 +18,7 @@ import (
 	"container/list"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -225,6 +226,13 @@ func (q *fifo) waitFor(id string) {
 		q.missing = make(map[string]struct{})
 	}
 	q.missing[id] = struct{}{}
+}
+
+// waitedFor are the IDs waitFor was told of whose end is not known yet.
+func (q *fifo) waitedFor() []string {
+	q.Lock()
+	defer q.Unlock()
+	return slices.Collect(maps.Keys(q.missing))
 }
 
 // putBack puts the task polled back to pending, at the head, as if its
