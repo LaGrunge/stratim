@@ -1,0 +1,21 @@
+# want: gtest
+---
+Test project /build
+    Start 1: expected
+1: [ RUN      ] Dup.One
+1: /src/expected.cpp:2: Failure
+1: as expected
+1: [  FAILED  ] Dup.One (0 ms)
+1/2 Test #1: expected .........   Passed    0.01 sec
+    Start 2: real
+2: [ RUN      ] Real.One
+2: /src/real.cpp:4: Failure
+2: broken
+2: [  FAILED  ] Real.One (0 ms)
+2/2 Test #2: real .............***Failed    0.01 sec
+
+50% tests passed, 1 tests failed out of 2
+
+The following tests FAILED:
+	  2 - real (Failed)
+Errors while running CTest

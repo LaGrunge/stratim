@@ -1,0 +1,58 @@
+
+Repeating all tests (iteration 1) . . .
+
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+/src/setup.cpp:2: Failure
+Failed
+no cluster
+
+[----------] 2 tests from Env
+[ RUN      ] Env.One
+/src/setup.cpp:3: Skipped
+
+[  SKIPPED ] Env.One (0 ms)
+[ RUN      ] Env.Two
+/src/setup.cpp:4: Skipped
+
+[  SKIPPED ] Env.Two (0 ms)
+[----------] 2 tests from Env (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 2 tests, listed below:
+[  SKIPPED ] Env.One
+[  SKIPPED ] Env.Two
+[  FAILED  ] 0 tests, listed below:
+
+ 0 FAILED TESTS
+
+Repeating all tests (iteration 2) . . .
+
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+/src/setup.cpp:2: Failure
+Failed
+no cluster
+
+[----------] 2 tests from Env
+[ RUN      ] Env.One
+/src/setup.cpp:3: Skipped
+
+[  SKIPPED ] Env.One (0 ms)
+[ RUN      ] Env.Two
+/src/setup.cpp:4: Skipped
+
+[  SKIPPED ] Env.Two (0 ms)
+[----------] 2 tests from Env (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 2 tests, listed below:
+[  SKIPPED ] Env.One
+[  SKIPPED ] Env.Two
+[  FAILED  ] 0 tests, listed below:
+
+ 0 FAILED TESTS

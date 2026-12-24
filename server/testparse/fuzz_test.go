@@ -32,6 +32,22 @@ func FuzzGoLines(f *testing.F) {
 		f.Add(string(data))
 	}
 	f.Add("FAIL\t\r 0s")
+	fuzzLimits(f)
+}
+
+func FuzzCppLines(f *testing.F) {
+	logs, err := filepath.Glob(filepath.Join("testdata", "cpp", "*.log"))
+	require.NoError(f, err)
+	for _, log := range logs {
+		data, err := os.ReadFile(log)
+		require.NoError(f, err)
+		f.Add(string(data))
+	}
+	f.Add("Test project \n  Start 1: \xff\n1/1 Test #1: \xff ....***Failed")
+	fuzzLimits(f)
+}
+
+func fuzzLimits(f *testing.F) {
 	f.Fuzz(func(t *testing.T, log string) {
 		for _, rep := range read(log) {
 			for _, r := range rep.Results {

@@ -1,0 +1,12 @@
+== gtest, unlisted: false
+21 passed runs 1, 0 ms: Good.One
+39 passed runs 1, 0 ms: Good.Two
+61 failed runs 1, 0 ms: Good.Bad
+	good.cpp:4: Failed, bad
+	at 57
+== ctest, unlisted: false
+27 passed runs 1, 0 ms: Good.One
+45 passed runs 1, 0 ms: Good.Two
+71 failed runs 1, 0 ms: Good.Bad
+	Failed: Good.Bad
+	at 61

@@ -108,8 +108,9 @@ func (s storage) StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, erro
 }
 
 // TestResultsFind gives at most limit results of the steps, of the
-// statuses if any is given, in the order of the steps and of their log.
-func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
+// statuses if any is given, in the order of the steps and of their log;
+// those that repeat others only if asked for.
+func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error) {
 	var rows []*model.TestResult
 	if len(stepIDs) == 0 {
 		return rows, nil
@@ -117,6 +118,9 @@ func (s storage) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, l
 	q := s.engine.In("step_id", stepIDs)
 	if len(statuses) > 0 {
 		q = q.In("status", statuses)
+	}
+	if !repeats {
+		q = q.And("repeats = ?", false)
 	}
 	err := q.Asc("step_id", "id").Limit(limit).Find(&rows)
 	return rows, err
