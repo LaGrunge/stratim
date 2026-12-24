@@ -129,7 +129,7 @@ describe('streak and headWord', () => {
       headWord(head('running', [run(1, 'success'), run(2, status)], h), NOW);
     expect(held('pending')).toMatchObject({
       text: 'Waiting to start',
-      sub: '#2 · green before it · 1 run',
+      sub: 'green before it · 1 run',
       tone: 'run',
     });
     expect(held('blocked').text).toBe('Waiting for approval');

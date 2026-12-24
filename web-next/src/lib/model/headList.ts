@@ -30,6 +30,7 @@ export function headCounts(items: readonly HeadView[], now: number): { text: str
     ['once', 'red once', true],
     ['green', 'green'],
     ['running', 'running'],
+    ['queued', 'waiting'],
     ['waits', n.get('waits') === 1 ? 'waits for an agent' : 'wait for an agent'],
     ['off', 'off'],
   ];

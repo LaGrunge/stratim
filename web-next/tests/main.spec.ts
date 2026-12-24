@@ -143,8 +143,8 @@ test('a run that waits for an agent, and a cron that is off', async ({ page }) =
 
 test('a run held by a limit waits to start, not for an agent', async ({ page }) => {
   await open(page, 'held');
-  await expect(page.locator('.mn-hd p')).toHaveText('3 green · 1 running · 1 off');
-  await expect(row(page, MAIN)).toContainText(/Waiting to start.*#4523 · green before it/);
+  await expect(page.locator('.mn-hd p')).toHaveText('3 green · 1 waiting · 1 off');
+  await expect(row(page, MAIN)).toContainText(/Waiting to start.*green before it/);
   await expect(row(page, MAIN)).not.toContainText('agent');
   await expect(row(page, MAIN).getByRole('img', { name: 'waits to start' })).toBeVisible();
   // the side of Actions tells of those that are to run

@@ -22,7 +22,7 @@ import { kindOf } from './kind';
 export const LONG_WAIT_MS = 10 * 60_000;
 
 /** The runs that make a row red are told apart from one red run, which may be a flake (once). */
-export type Stand = 'red' | 'once' | 'missed' | 'waits' | 'running' | 'green' | 'off' | 'none';
+export type Stand = 'red' | 'once' | 'missed' | 'waits' | 'queued' | 'running' | 'green' | 'off' | 'none';
 
 /** How a row stands. It is red until a run is green, whatever runs now. */
 export function standOf(h: HeadView, now: number): Stand {
@@ -30,7 +30,7 @@ export function standOf(h: HeadView, now: number): Stand {
   if (h.missed) return 'missed';
   if (h.red_since || h.state === 'red') return h.break?.confirmed ? 'red' : 'once';
   if (waitsLong(h, now)) return 'waits';
-  if (h.state === 'running') return 'running';
+  if (h.state === 'running') return kindOf(h.runs.at(-1)?.status ?? '') === 'pend' ? 'queued' : 'running';
   return h.state === 'green' ? 'green' : 'none';
 }
 
@@ -138,16 +138,13 @@ export function headWord(h: HeadView, now: number): HeadWord {
         sub: [`since ${clockTime(h.waiting_since)}, ${since}`, before].filter(Boolean).join(' · '),
         tone: 'warn',
       };
-    case 'running': {
-      const no = newest ? `#${newest.number}` : '';
+    case 'queued':
+    case 'running':
       return {
-        text: held
-          ? `Waiting ${held}`
-          : `${newest && kindOf(newest.status) === 'pend' ? 'Queued' : 'Running'} ${no}`.trim(),
-        sub: [held && no, before, n && plural(n, unit)].filter(Boolean).join(' · '),
+        text: held ? `Waiting ${held}` : `${stand === 'queued' ? 'Queued' : 'Running'} #${newest?.number ?? ''}`,
+        sub: n ? `${before} · ${plural(n, unit)}` : '',
         tone: 'run',
       };
-    }
     case 'green':
       return { text: 'Green', sub: plural(n, unit) + ' in a row', tone: 'ok' };
     default:
