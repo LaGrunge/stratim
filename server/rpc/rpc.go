@@ -800,7 +800,8 @@ func (s *RPC) releaseEnded(c context.Context, workflowID string, state model.Sta
 // its steps still running, as state tells, and the end of its pipeline if
 // it was its last workflow. Both writes are compare-and-set, so a Done sent
 // again after one that wrote everything changes nothing. The agent tries
-// again on the error of either.
+// again on the error of either. The status of the workflow is sent to its forge
+// too, which is told once of the same.
 func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipeline *model.Pipeline, workflow *model.Workflow, state rpc.WorkflowState) error {
 	if !workflow.State.IsDone() {
 		return nil
@@ -808,6 +809,7 @@ func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipelin
 	if err := s.storeSteps(s.completeChildrenIfParentCompleted(workflow, state)); err != nil {
 		return err
 	}
+	s.end.MarkStatuses(currentPipeline.Event, currentPipeline.ID, workflow.ID)
 	if currentPipeline.Status.IsDone() {
 		return s.publishEnd(c, repo, currentPipeline.ID)
 	}

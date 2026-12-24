@@ -186,6 +186,26 @@ func TestDoneSurvivesStoreError(t *testing.T) {
 	assert.Equal(t, 1, runs, "the workflow ran once")
 }
 
+// The handler of an agent's report that its workflow is done panics once the end
+// is written: the report made again does what is left, the status on the forge too.
+func TestDoneSurvivesAPanic(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker.yaml", Data: []byte(doneYAML)},
+	})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err, "create pipeline")
+	setup.WaitForStepRunning(t, env.Store, created.ID, "build")
+	env.PanicAfterWorkflowFinish()
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusSuccess, 30*time.Second)
+	workflows := setup.WaitForWorkflowsDone(t, env.Store, finished)
+	require.Len(t, workflows, 1)
+	env.Statuses.WaitForLast(t, workflows[0].ID, model.StatusSuccess, 10*time.Second)
+}
+
 // The database fails as the agent reports a step's end: the agent tries
 // again, and the end is told as it was. An end the store never took is not
 // told to have been a success.

@@ -543,6 +543,44 @@ func TestFlushesWaitForRoomTogether(t *testing.T) {
 	})
 }
 
+// Lines that the server fails on each time hold up the ends of the steps of other
+// workflows for no longer than lines it has no room for, however many there are.
+func TestFlushWaitsForFailingLinesForAWhile(t *testing.T) {
+	for name, between := range map[string]bool{"alone": false, "others stored in between": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				l := newLogTest(t, ctx, func(in *proto.LogRequest) error {
+					if in.GetLogEntries()[0].GetStepUuid() == "bad" {
+						return status.Error(codes.Internal, "internal error")
+					}
+					return nil
+				})
+				const batches = 20
+				for range batches {
+					l.write("bad")
+					time.Sleep(2 * maxLogFlushPeriod) // a batch each
+					if between {
+						l.write("fine")
+						time.Sleep(2 * maxLogFlushPeriod)
+					}
+				}
+				l.write("good")
+				assert.LessOrEqual(t, l.flush(ctx, "other", 1), maxLogRefusedWait+time.Second)
+
+				time.Sleep(batches * 5 * time.Minute)
+				assert.Len(t, l.server.log("good"), 1, "sent after all")
+				if between {
+					assert.Len(t, l.server.log("fine"), batches)
+				}
+				cancel(nil)
+				synctest.Wait()
+			})
+		})
+	}
+}
+
 // A workflow that waited for long enough does not cost another one its lines,
 // nor one append that fails its own.
 func TestSpentWaitLosesNoLines(t *testing.T) {

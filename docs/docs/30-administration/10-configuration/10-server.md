@@ -837,6 +837,8 @@ Besides the counts and gauges, the metrics hold histograms of how fast the serve
 
 Counters of the MCP tools go with them: `stratim_mcp_tool_calls_total{tool,result}`, the calls by result (`ok`, the code of the error, or `canceled` when the client went away; `tool` is `unknown` for a call refused before a tool ran); `stratim_mcp_wait_no_verdict_total`, the chains of waits of `ci_wait` still answered `WAIT` 10 minutes after their first call; and `stratim_mcp_missed_end_total`, the answers `WAIT` about a pipeline that had ended 100 ms or more before the wait read it, which should stay 0. The ends these and `stratim_mcp_verdict_lag_seconds` take, on the server's clock, are kept in memory, each server process its own, for an hour, of the newest 16384 ends: a pipeline that ended before a restart counts in neither.
 
+`stratim_rpc_panics_total{method}` counts the calls of agents that hit a bug of the server, which should stay 0: the server log has the stack, and the agent makes the call again for about a minute.
+
 `GET /api/v2/health/slo` tells how the server's objectives fared in the last hour (up to a minute more), from these histograms, and under `counters` how much the counters of agents grew in the same window; the counters do not make its status. Answers of `/api/v2` carry a `Server-Timing` header with the time the server took to start them.
 
 ---
