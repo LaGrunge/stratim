@@ -149,6 +149,7 @@ func TestDeleteStepLogs(t *testing.T) {
 
 		// the store must not be used to delete logs, the configured log store may not be the database
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", store_mocks.NewMockStore(t))
 		c.Set("step", step)
 
@@ -163,6 +164,7 @@ func TestDeleteStepLogs(t *testing.T) {
 		mockLogStore.On("LogDelete", mock.Anything, atAttempt(step)).Return(assert.AnError)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", store_mocks.NewMockStore(t))
 		c.Set("step", step)
 
@@ -176,6 +178,7 @@ func TestDeleteStepLogs(t *testing.T) {
 		setLogStore(t)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", store_mocks.NewMockStore(t))
 		c.Set("step", step)
 
@@ -211,6 +214,7 @@ func TestDeletePipeline(t *testing.T) {
 		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", mockStore)
 		c.Set("pipeline", fakePipeline)
 
@@ -229,6 +233,7 @@ func TestDeletePipeline(t *testing.T) {
 		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", mockStore)
 		c.Set("pipeline", fakePipeline)
 
@@ -245,6 +250,7 @@ func TestDeletePipeline(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", mockStore)
 		c.Set("pipeline", &fakePipeline)
 
@@ -778,6 +784,7 @@ func TestDeletePipelineLogs(t *testing.T) {
 		})
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
 		c.Set("store", mockStore)
 		c.Set("pipeline", pipeline)
 
