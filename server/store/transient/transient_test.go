@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"syscall"
 	"testing"
 
@@ -60,6 +61,17 @@ func TestIs(t *testing.T) {
 		{"lock wait timeout", &mysql.MySQLError{Number: 1205}, true},
 		{"sqlite locked", types.ErrDatabaseLocked, true},
 		{"sqlite locked text", errors.New("database is locked (5) (SQLITE_BUSY)"), true},
+		{"disk full", &os.PathError{Op: "write", Path: "a", Err: syscall.ENOSPC}, true},
+		{"mariadb disk full", &mysql.MySQLError{Number: 1021}, true},
+		{"mariadb binlog, disk full", &mysql.MySQLError{Number: 3, Message: `Error writing file 'binlog' (Errcode: 28 "No space left on device")`}, true},
+		{"mariadb file, quota", &mysql.MySQLError{Number: 1026, Message: `Error writing file 'a' (Errcode: 122 "Disk quota exceeded")`}, true},
+		{"mariadb file, broken disk", &mysql.MySQLError{Number: 3, Message: `Error writing file 'a' (Errcode: 5 "Input/output error")`}, false},
+		{"HTTP call without a descriptor", &url.Error{Op: "Get", URL: "https://forge", Err: syscall.EMFILE}, false},
+		{"no descriptor", &os.PathError{Op: "open", Path: "a", Err: syscall.EMFILE}, true},
+		{"mariadb table full", &mysql.MySQLError{Number: 1114}, true},
+		{"postgres disk full", &pq.Error{Code: "53100"}, true},
+		{"sqlite disk full", errors.New("database or disk is full"), true},
+		{"a file that is not there", &os.PathError{Op: "open", Path: "a", Err: syscall.ENOENT}, false},
 		{"duplicate entry", &mysql.MySQLError{Number: 1062}, false},
 		{"syntax", &mysql.MySQLError{Number: 1064}, false},
 		{"not found", types.ErrRecordNotExist, false},

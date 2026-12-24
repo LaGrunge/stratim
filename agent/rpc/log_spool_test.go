@@ -101,7 +101,7 @@ func newSpoolingClient(t *testing.T, server proto.WoodpeckerClient) *client {
 	return &client{
 		client:                 server,
 		logs:                   make(chan *proto.LogEntry, 10),
-		flushes:                make(chan chan struct{}),
+		flushes:                make(chan *logFlush),
 		connectionRetryTimeout: DefaultConnectionRetryTimeout,
 		spoolDir:               t.TempDir(),
 		spoolMaxBytes:          DefaultLogSpoolMaxBytes,
@@ -136,7 +136,7 @@ func TestLogsWaitForTheServer(t *testing.T) {
 		require.True(t, time.Now().Before(back), "the lines were written while the server was away")
 		assert.Empty(t, server.log("step"))
 
-		c.flushLogs(ctx) // as the step's end does
+		c.flushLogs(ctx, "w", 1) // as the step's end does
 		assert.False(t, time.Now().Before(back), "the flush waited for the server")
 		assert.Equal(t, lines(0, total-1), numbers(server.log("step")))
 
@@ -236,7 +236,7 @@ func TestSendSpooledMarksBatchNotTaken(t *testing.T) {
 
 		got := server.log("step")
 		assert.Equal(t, []int32{1, 2}, numbers(got))
-		assert.Equal(t, "[stratim] 2 log lines are missing here: "+lostNotTaken, string(got[0].GetData()))
+		assert.Equal(t, "[stratim] log lines are missing here: "+lostNotTaken, string(got[0].GetData()))
 		assert.Equal(t, "c", string(got[1].GetData()))
 
 		cancel(nil)
@@ -434,4 +434,260 @@ func TestCheckLogSpoolDir(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries, "the probe removed")
 	assert.Error(t, CheckLogSpoolDir(filepath.Join(dir, "missing")))
+}
+
+// noRoom is what a server answers that has no room for lines.
+func noRoom() error { return proto.LogNotStoredStatus(codes.Unavailable, "no room", true) }
+
+// logTest is a client whose server answers as says.
+type logTest struct {
+	*client
+	server *flakyLogServer
+	line   int
+	mu     sync.Mutex
+	answer func(in *proto.LogRequest) error
+}
+
+func newLogTest(t *testing.T, ctx context.Context, answer func(in *proto.LogRequest) error) *logTest {
+	t.Helper()
+	l := &logTest{answer: answer}
+	l.server = &flakyLogServer{fail: func(_ int, in *proto.LogRequest) error {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		marks := 0
+		for _, e := range in.GetLogEntries() {
+			if isMark(e) {
+				marks++
+			}
+		}
+		assert.True(t, marks == 0 || marks == len(in.GetLogEntries()), "what tells of lost lines has a request of its own")
+		if l.answer == nil {
+			return nil
+		}
+		return l.answer(in)
+	}}
+	l.client = newSpoolingClient(t, l.server)
+	go l.processLogs(ctx)
+	return l
+}
+
+func (l *logTest) says(answer func(in *proto.LogRequest) error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.answer = answer
+}
+
+// write has the step log a line, each with the next number of all.
+func (l *logTest) write(step string) {
+	l.EnqueueLog(&rpc.LogEntry{StepUUID: step, Line: l.line, Data: []byte("line")})
+	l.line++
+}
+
+// flush is how long the end of a step waits.
+func (l *logTest) flush(ctx context.Context, workflow string, attempt int) time.Duration {
+	start := time.Now()
+	l.flushLogs(ctx, workflow, attempt)
+	return time.Since(start)
+}
+
+func full(*proto.LogRequest) error { return noRoom() }
+
+func away(*proto.LogRequest) error { return status.Error(codes.Unavailable, "connection refused") }
+
+func broken(*proto.LogRequest) error {
+	return proto.LogNotStoredStatus(codes.Internal, "broken", false)
+}
+
+func isMark(e *proto.LogEntry) bool { return strings.HasPrefix(string(e.GetData()), "[stratim] ") }
+
+func marksOf(entries []*proto.LogEntry) []string {
+	var marks []string
+	for _, e := range entries {
+		if isMark(e) {
+			marks = append(marks, string(e.GetData()))
+		}
+	}
+	return marks
+}
+
+// While the server answers that it has no room, the ends of the steps of a
+// workflow wait two minutes in all. The lines are kept, and sent once there is.
+func TestFlushesWaitForRoomTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		l := newLogTest(t, ctx, full)
+		waited := time.Duration(0)
+		for i, step := range []string{"a", "b", "c", "a"} {
+			l.write(step)
+			waited += l.flush(ctx, "one", 1)
+			assert.InDelta(t, maxLogRefusedWait, waited, float64(time.Second), "the first one waited, step %d", i)
+			time.Sleep(time.Second)
+		}
+		l.write("d")
+		assert.InDelta(t, maxLogRefusedWait, l.flush(ctx, "two", 1), float64(time.Second), "another workflow waits as long")
+		l.write("d")
+		assert.InDelta(t, maxLogRefusedWait, l.flush(ctx, "two", 2), float64(time.Second), "and so does its next attempt")
+
+		l.says(nil)
+		time.Sleep(time.Minute)
+		assert.Equal(t, []int32{0, 3}, numbers(l.server.log("a")))
+		assert.Equal(t, []int32{4, 5}, numbers(l.server.log("d")))
+		assert.Empty(t, marksOf(l.server.log("a")))
+
+		l.says(full)
+		l.write("a")
+		assert.InDelta(t, maxLogRefusedWait, l.flush(ctx, "one", 1), float64(time.Second), "lines were stored since: it waits again")
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
+// A workflow that waited for long enough does not cost another one its lines,
+// nor one append that fails its own.
+func TestSpentWaitLosesNoLines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		l := newLogTest(t, ctx, full)
+		l.write("a")
+		l.flush(ctx, "A", 1)
+		go l.flush(ctx, "B", 1)
+		for range 6 {
+			l.write("b")
+			time.Sleep(time.Second)
+		}
+		l.write("a")
+		assert.Less(t, l.flush(ctx, "A", 1), time.Second)
+		l.says(nil)
+		time.Sleep(time.Minute)
+		assert.Equal(t, lines(1, 6), numbers(l.server.log("b")))
+		assert.Equal(t, []int32{0, 7}, numbers(l.server.log("a")))
+		assert.Empty(t, marksOf(append(l.server.log("a"), l.server.log("b")...)))
+
+		time.Sleep(time.Hour)
+		failed := false
+		l.says(func(*proto.LogRequest) error {
+			if !failed {
+				failed = true
+				return noRoom()
+			}
+			return nil
+		})
+		for range 3 {
+			l.write("a")
+		}
+		l.flush(ctx, "A", 1)
+		assert.Equal(t, []int32{0, 7, 8, 9, 10}, numbers(l.server.log("a")))
+		assert.Empty(t, marksOf(l.server.log("a")))
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
+// Only the time between two answers that lines are not stored is spent: not that
+// without a server between them.
+func TestServerAwayIsNotSpent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		start := time.Now()
+		l := newLogTest(t, ctx, func(in *proto.LogRequest) error {
+			switch since := time.Since(start); {
+			case since < 100*time.Millisecond:
+				return full(in)
+			case since < 3*time.Minute:
+				return away(in)
+			case since < 4*time.Minute:
+				return full(in)
+			}
+			return nil
+		})
+		l.write("a")
+		assert.Greater(t, l.flush(ctx, "A", 1), 4*time.Minute, "it waits until the line is stored")
+		assert.Equal(t, []int32{0}, numbers(l.server.log("a")))
+		assert.Empty(t, marksOf(l.server.log("a")))
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
+// What tells of lost lines is not lost itself, whatever it is given up for, but
+// if the log is over.
+func TestMarksAreKept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first, second func(*proto.LogRequest) error
+		why           string
+	}{
+		"away":              {away, away, lostNotTaken},
+		"full, then away":   {full, away, lostServerFull},
+		"broken, then away": {broken, away, lostNotStored},
+		"away, then broken": {away, broken, lostNotTaken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				l := newLogTest(t, ctx, tc.first)
+				l.write("a")
+				l.write("a")
+				time.Sleep(DefaultConnectionRetryTimeout + time.Minute)
+				l.says(tc.second)
+				l.write("b")
+				time.Sleep(3 * DefaultConnectionRetryTimeout)
+				l.says(nil)
+				l.write("a")
+				time.Sleep(time.Minute)
+				got := l.server.log("a")
+				assert.Equal(t, []int32{1, 3}, numbers(got))
+				assert.Equal(t, []string{"[stratim] log lines are missing here: " + tc.why}, marksOf(got))
+				assert.Equal(t, []int32{2}, numbers(l.server.log("b")))
+				cancel(nil)
+				synctest.Wait()
+			})
+		})
+	}
+}
+
+// A server that can never store lines, as of a broken disk, is asked a few times
+// for each batch, and nobody waits for it.
+func TestLinesNotStoredAreTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		l := newLogTest(t, ctx, broken)
+		for range 3 {
+			l.write("step")
+			assert.Less(t, l.flush(ctx, "w", 1), time.Second)
+		}
+		l.server.mu.Lock()
+		assert.LessOrEqual(t, l.server.calls, 18)
+		l.server.mu.Unlock()
+		l.says(nil)
+		l.write("step")
+		l.flush(ctx, "w", 1)
+		got := l.server.log("step")
+		assert.Equal(t, []int32{2, 3}, numbers(got))
+		assert.Equal(t, []string{"[stratim] log lines are missing here: " + lostNotStored}, marksOf(got))
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
+// How many lines are missing is told only if it is known.
+func TestLostCount(t *testing.T) {
+	s := newLogSpool(t.TempDir(), DefaultLogSpoolMaxBytes)
+	mark := func() string {
+		item, _ := s.take()
+		require.True(t, item.marks)
+		require.Len(t, item.entries, 1)
+		return string(item.entries[0].GetData())
+	}
+	known := lineRange{step: "a", last: 4, count: 3, why: lostSpoolFull}
+	s.lose([]lineRange{known}, lostNotTaken)
+	s.lose([]lineRange{known}, lostNotTaken)
+	assert.Equal(t, "[stratim] 6 log lines are missing here: "+lostSpoolFull, mark())
+	s.lostTried = false
+	s.lose([]lineRange{known, {step: "a", last: 9, count: 5}}, lostNotTaken)
+	assert.Equal(t, "[stratim] log lines are missing here: "+lostSpoolFull, mark())
 }
