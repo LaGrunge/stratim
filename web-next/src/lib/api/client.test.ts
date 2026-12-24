@@ -14,7 +14,8 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { api, cancelPipeline, fetchLogPage, keys, LOG_PAGE, postHeaders, restartPipeline } from './client';
+import { api, cancelPipeline, fetchLogPage, keys, LOG_PAGE, postHeaders } from './client';
+import { restartPipeline } from './restart';
 import { pipelineIdOf } from './resolve';
 import { qs } from './client';
 import type { LogWindow, Pipeline, PipelinePage } from './types';

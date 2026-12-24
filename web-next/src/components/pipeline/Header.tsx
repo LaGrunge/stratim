@@ -19,7 +19,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { cancelPipeline, keepAnswer, keys, restartPipeline } from '../../lib/api/client';
+import { cancelPipeline, keepAnswer, keys } from '../../lib/api/client';
+import { NotKnown, restartPipeline, useLost } from '../../lib/api/restart';
 import type { PipelineSummary } from '../../lib/api/types';
 import {
   actionError,
@@ -100,7 +101,10 @@ export const Header = memo(function Header({
   const [busy, setBusy] = useState<Action | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [confirming, setConfirming] = useState(false);
+  /** the note of a restart without an answer was put away */
+  const [quiet, setQuiet] = useState(false);
   const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
+  const lost = useLost(offer && p.id, offer === 'failed');
   // one that waits for an approval is declined
   const cancelable = canCancel(p.status) && p.status !== 'blocked';
   const links = forgeLinks(p);
@@ -113,12 +117,14 @@ export const Header = memo(function Header({
   useEffect(() => {
     setError(undefined);
     setConfirming(false);
+    setQuiet(false);
   }, [p.id]);
 
   const restart = async () => {
     if (!offer || busy) return;
     setBusy('restart');
     setError(undefined);
+    setQuiet(false);
     try {
       const s = await restartPipeline(qc, p.id, offer === 'failed');
       // the new pipeline's page opens from the cache: its summary is the answer
@@ -129,7 +135,7 @@ export const Header = memo(function Header({
         params: { ...repoParams(s.repo), number: String(s.number) },
       });
     } catch (e) {
-      setError(actionError('restart', p.repo, e));
+      if (!(e instanceof NotKnown)) setError(actionError('restart', p.repo, e));
     } finally {
       setBusy(undefined);
     }
@@ -230,7 +236,8 @@ export const Header = memo(function Header({
       <MoreMenu p={p} links={phone ? links : []} />
     </>
   );
-  const told = error ?? deciding.error;
+  const note = quiet ? undefined : lost?.text;
+  const told = error ?? note ?? deciding.error;
   const refused = told && (
     <div className="act-note" role="alert" data-testid="action-error">
       <Glyph kind="fail" size={12} />
@@ -238,7 +245,7 @@ export const Header = memo(function Header({
       <button
         className="btn sm icon quiet"
         aria-label="Dismiss"
-        onClick={() => (error ? setError(undefined) : deciding.dismiss())}
+        onClick={() => (error ? setError(undefined) : note ? setQuiet(true) : deciding.dismiss())}
       >
         <Icon name="x" size={14} />
       </button>

@@ -17,6 +17,7 @@
 // attempt, its author, and how long it has waited.
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
+import { useLost, type Lost } from '../../lib/api/restart';
 import type { PullView } from '../../lib/api/types';
 import { human, STATUS_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
@@ -39,7 +40,10 @@ export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.n
 const titleId = (p: PullView) => 'title-' + pullKey(p);
 
 /** What a restart of a row did. */
-export type RowAction = { t: 'busy' } | { t: 'done'; number: number } | { t: 'error'; message: string };
+export type RowAction =
+  | { t: 'busy' }
+  | { t: 'done'; number: number }
+  | { t: 'error'; message: string; /** the pipeline that was not restarted */ head: number };
 
 const BUCKET_GLYPH: Record<string, Parameters<typeof Glyph>[0]['kind']> = {
   fix_ci: 'fail',
@@ -55,7 +59,7 @@ export const PullRow = memo(function PullRow({
   me,
   now,
   selected,
-  action,
+  action: acted,
   onRestart,
 }: {
   p: PullView;
@@ -68,6 +72,13 @@ export const PullRow = memo(function PullRow({
   onRestart: (p: PullView) => void;
 }) {
   const tone: MoveTone = BUCKET_META[p.bucket as Bucket]?.tone ?? 'idle';
+  // of a newer head it tells nothing
+  const action = acted?.t === 'error' && acted.head !== p.head?.id ? undefined : acted;
+  const m = nextMove(p);
+  // by r the row that offers its cause is restarted too
+  const kept = useLost(['restart', 'cause'].includes(m.t) ? p.head?.id : undefined, m.t !== 'restart' || m.failedOnly);
+  const lost = m.t === 'restart' || kept?.again ? kept : undefined;
+  const told = action?.t === 'error' ? action.message : !action && lost?.text;
   return (
     <div
       role="listitem"
@@ -77,7 +88,7 @@ export const PullRow = memo(function PullRow({
       aria-current={selected ? 'true' : undefined}
       onClick={openRow}
     >
-      <Move p={p} tone={tone} action={action} onRestart={onRestart} />
+      <Move p={p} tone={tone} action={action} lost={lost} onRestart={onRestart} />
       <Glyph
         kind={BUCKET_GLYPH[p.bucket] ?? 'unknown'}
         size={16}
@@ -91,7 +102,13 @@ export const PullRow = memo(function PullRow({
           <PullTitle p={p} to={pullLink(p.repo, p.number)} id={titleId(p)} />
           {p.draft && <span className="draft">draft</span>}
         </div>
-        <Sub p={p} names={names} me={me} />
+        {told ? (
+          <div className="s told" role="alert">
+            {told}
+          </div>
+        ) : (
+          <Sub p={p} names={names} me={me} />
+        )}
       </div>
       <span className="cks">
         <span className="ck" aria-label="Checks of the head">
@@ -223,11 +240,13 @@ function Move({
   p,
   tone,
   action,
+  lost,
   onRestart,
 }: {
   p: PullView;
   tone: MoveTone;
   action: RowAction | undefined;
+  lost: Lost | undefined;
   onRestart: (p: PullView) => void;
 }) {
   const m = nextMove(p);
@@ -245,11 +264,13 @@ function Move({
         Restarted: #{action.number}
       </Link>
     );
-  if (action?.t === 'error')
+  if (action?.t === 'error') return <span className="who err">Not restarted</span>;
+  if (lost)
     return (
-      <span className="who err" role="alert" title={action.message}>
-        Not restarted
-      </span>
+      <button type="button" {...move} onClick={() => onRestart(p)} data-testid="restart-again">
+        <Icon name="restart" size={14} />
+        {lost.again ? 'Press again' : m.t === 'restart' && !m.failedOnly ? 'Restart all' : 'Restart failed'}
+      </button>
     );
   switch (m.t) {
     case 'cause':
