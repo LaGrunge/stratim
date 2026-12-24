@@ -12,89 +12,156 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The default branches and the crons (Main v0 and the strips on Actions):
-// what each says in a word, and the bars of its last runs.
-import type { HeadView, RunCell } from '../api/types';
-import { kindOf, type Kind } from './kind';
+// The default branches and the crons (Main and the strips on Actions): what
+// each says in a word.
+import type { HeadMissed, HeadView, MissedCode, RunCell } from '../api/types';
+import { clockTime, shortAgo } from '../time';
+import { kindOf } from './kind';
 
-export interface StripBar {
-  run: RunCell;
-  kind: Kind;
-  /** 0..1 of the strip's height */
-  h: number;
+/** A run that waits for an agent is told so after this long. */
+export const LONG_WAIT_MS = 10 * 60_000;
+
+/** One red run, which may be a flake (once), is told apart from a red row: of several runs, or one that failed as one before. */
+export type Stand = 'red' | 'once' | 'missed' | 'waits' | 'queued' | 'running' | 'green' | 'off' | 'none';
+
+/** How a row stands. It is red until a run is green, whatever runs now. */
+export function standOf(h: HeadView, now: number): Stand {
+  if (h.disabled) return 'off';
+  if (h.missed) return 'missed';
+  if (h.red_since || h.state === 'red') return !h.break?.confirmed && streak(h.runs) === 1 ? 'once' : 'red';
+  if (waitsLong(h, now)) return 'waits';
+  if (h.state === 'running') return kindOf(h.runs.at(-1)?.status ?? '') === 'pend' ? 'queued' : 'running';
+  return h.state === 'green' ? 'green' : 'none';
 }
 
-/** Lowest bar, so that a short run still shows its colour. */
-export const MIN_BAR = 0.3;
-
-/**
- * The bars of a strip: height is the run's duration against the longest of
- * the strip (MIN_BAR at least); a run without a duration (running, queued)
- * stands at full height.
- */
-export function stripBars(runs: readonly RunCell[], last?: number): StripBar[] {
-  const shown = last !== undefined ? runs.slice(-last) : runs;
-  const max = Math.max(0, ...shown.map((r) => r.duration_s ?? 0));
-  return shown.map((run) => {
-    const kind = kindOf(run.status);
-    const d = run.duration_s;
-    const h = d === undefined || max === 0 ? 1 : MIN_BAR + (1 - MIN_BAR) * (d / max);
-    return { run, kind, h };
-  });
-}
+const waitsLong = (h: HeadView, now: number) => !!h.waiting_since && now - Date.parse(h.waiting_since) > LONG_WAIT_MS;
 
 export interface HeadWord {
   /** the main word: Running #184, Green, Red since #4510 */
   text: string;
   /** under it: runs of the streak, or what the runs said */
   sub: string;
-  tone: 'ok' | 'fail' | 'run' | 'idle';
+  tone: 'ok' | 'fail' | 'run' | 'warn' | 'idle';
 }
+
+/** The runs that set a state (as on the server): not those that run, wait, or were killed or canceled. */
+const ended = (runs: readonly RunCell[]) => runs.map((r) => kindOf(r.status)).filter((k) => k === 'ok' || k === 'fail');
 
 /** How many runs at the end of the strip share the newest finished run's colour. */
 export function streak(runs: readonly RunCell[]): number {
-  // killed runs set no state (as the server): they are passed over
-  const done = runs.filter((r) => !['run', 'pend', 'killed'].includes(kindOf(r.status)));
-  const last = done.at(-1);
-  if (!last) return 0;
-  const k = kindOf(last.status) === 'ok' ? 'ok' : 'bad';
-  let n = 0;
-  for (let i = done.length - 1; i >= 0; i--) {
-    const ki = kindOf(done[i]!.status) === 'ok' ? 'ok' : 'bad';
-    if (ki !== k) break;
-    n++;
-  }
-  return n;
+  const done = ended(runs);
+  return done.length - 1 - done.findLastIndex((k) => k !== done.at(-1));
 }
 
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** The runs a strip has at most. */
+const STRIP = 30;
 
-export function headWord(h: HeadView): HeadWord {
-  const unit = h.kind === 'cron' ? 'night' : 'run';
+/** The streak in words: 3 runs, 1 night, 30+ runs when it may be longer than the strip. */
+function streakWord({ runs, kind, schedule, red_since }: HeadView): string {
+  const n = streak(runs);
+  const more = runs.length >= STRIP && n === ended(runs).length && !runs.some((r) => r.id === red_since?.id);
+  const unit = kind === 'cron' && DAILY.test(schedule ?? '') ? 'night' : 'run';
+  return n ? `${n}${more ? '+' : ''} ${unit}${n === 1 ? '' : 's'}` : '';
+}
+
+/** Schedules of once a day: 0 2 * * *, with seconds before it or not, or by name. */
+const DAILY = /^(@daily|@midnight|every day .*|(\d+ )?\d+ \d+ \* \* \*)$/;
+
+/** Why a run did not start, short; the server's words tell what to do about it. */
+const MISSED: Record<MissedCode, string> = {
+  forge: 'the forge did not answer',
+  token: 'the forge refused the token',
+  branch: 'the forge has no such branch',
+  repo: 'the forge has no such repository',
+  owner: 'its user is gone',
+  store: 'the database failed',
+  no_config: 'the branch has no config',
+  filtered: 'no workflow runs on it',
+  schedule: 'its schedule has no next time',
+  stopped: 'the server was stopped',
+  late: 'the server has not tried yet',
+};
+
+/** Of the last hours by the clock, which stays true as time passes: at 02:00; of before, how long ago. */
+const at = (iso: string, now: number) => (lately(iso, now) ? `at ${clockTime(iso)}` : shortAgo(iso, now));
+export const lately = (iso: string, now: number) => now - Date.parse(iso) < 20 * 3600_000;
+
+function missedWord(m: HeadMissed, now: number): HeadWord {
+  const then = m.retry_at ? `next try at ${clockTime(m.retry_at)}` : m.code === 'late' ? '' : 'not tried again';
+  return {
+    text: 'Did not start ' + at(m.at, now),
+    sub: dots(MISSED[m.code], then),
+    tone: 'fail',
+  };
+}
+
+/** Of a run that has not started: queued, or how it ended before it did: canceled. */
+export const notStarted = (status: string) => (kindOf(status) === 'pend' ? 'queued' : status);
+
+/** What the newest run waits for when no agent would help it: an approval, or a place under a limit or in a paused queue. */
+function heldFor(h: HeadView): string | undefined {
+  const status = h.runs.at(-1)?.status;
+  if (status === 'blocked') return 'for approval';
+  return status === 'pending' && !h.waiting_since ? 'to start' : undefined;
+}
+
+export function headWord(h: HeadView, now: number): HeadWord {
   const newest = h.runs.at(-1);
-  const n = streak(h.runs);
-  if (h.disabled) return { text: 'Off', sub: '', tone: 'idle' };
-  switch (h.state) {
-    case 'running':
-      return {
-        text: newest ? `Running #${newest.number}` : 'Running',
-        sub: n
-          ? `${kindOf(h.runs.filter((r) => kindOf(r.status) !== 'run').at(-1)?.status ?? '') === 'ok' ? 'green' : 'red'} before it · ${plural(n, unit)}`
-          : '',
-        tone: 'run',
-      };
+  const runs = streakWord(h);
+  const stand = standOf(h, now);
+  const held = heldFor(h);
+  const waited = h.waiting_since ? Math.floor((now - Date.parse(h.waiting_since)) / 60_000) : 0;
+  const since = waited < 60 ? `${waited} min` : hours(waited);
+  const before = runs ? `${h.red_since ? 'red' : 'green'} before it` : '';
+  switch (stand) {
+    case 'off':
+      return { text: 'Off', sub: 'disabled', tone: 'idle' };
+    case 'missed':
+      return missedWord(h.missed!, now);
     case 'red':
+    case 'once': {
+      const age = shortAgo(h.red_since?.finished_at, now);
+      // the newest run is not one of those that failed
+      const next = waitsLong(h, now)
+        ? `#${newest?.number} waits for an agent, ${since}`
+        : h.state === 'running' && newest
+          ? `#${newest.number} ${kindOf(newest.status) !== 'pend' ? 'runs' : held ? `waits ${held}` : 'is queued'}`
+          : '';
       return {
-        text: h.red_since ? `Red since #${h.red_since.number}` : 'Red',
-        sub: plural(n, unit) + (h.last_green ? ` · last green #${h.last_green.number}` : ''),
+        text: `Red ${stand === 'once' ? 'once,' : 'since'} #${h.red_since?.number ?? newest?.number}`,
+        sub: dots(
+          ...(stand === 'red' ? [age, runs, h.break?.confirmed === false && 'not the same failure'] : []),
+          stand === 'once' && 'not confirmed, may be a flake',
+          next,
+        ),
         tone: 'fail',
       };
+    }
+    case 'waits':
+      return {
+        text: 'Waits for an agent',
+        sub: dots(`since ${clockTime(h.waiting_since)}, ${since}`, before),
+        tone: 'warn',
+      };
+    case 'queued':
+    case 'running':
+      return {
+        text: held ? `Waiting ${held}` : `${stand === 'queued' ? 'Queued' : 'Running'} #${newest?.number ?? ''}`,
+        sub: runs && `${before} · ${runs}`,
+        tone: 'run',
+      };
     case 'green':
-      return { text: 'Green', sub: plural(n, unit), tone: 'ok' };
+      return { text: 'Green', sub: runs && runs + ' in a row', tone: 'ok' };
     default:
       return { text: 'No runs yet', sub: '', tone: 'idle' };
   }
 }
+
+/** 8h 50m */
+const hours = (m: number) => `${Math.floor(m / 60)}h ${m % 60}m`;
+
+/** Those there are, with dots between them. */
+const dots = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
 
 /** "in 8h 50m" until a time; "now" once it is past. */
 export function until(iso: string | undefined, now: number): string {
@@ -102,24 +169,6 @@ export function until(iso: string | undefined, now: number): string {
   const m = Math.round((Date.parse(iso) - now) / 60_000);
   if (m <= 0) return 'now';
   if (m < 60) return `in ${m}m`;
-  if (m < 24 * 60) return `in ${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 24 * 60) return 'in ' + hours(m);
   return `in ${Math.floor(m / 1440)}d`;
-}
-
-/** 03:00, the local time of a moment. */
-export function clockTime(iso: string | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** Counts of the page's head line: red, running, green. */
-export function headCounts(items: readonly HeadView[]): { red: number; running: number; green: number } {
-  const c = { red: 0, running: 0, green: 0 };
-  for (const h of items) {
-    if (h.state === 'red') c.red++;
-    else if (h.state === 'running') c.running++;
-    else if (h.state === 'green') c.green++;
-  }
-  return c;
 }

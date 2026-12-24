@@ -30,8 +30,22 @@
   .mn .hr .sb {
     width: calc((100% - 87px) / 30);
   }
-  .mn .mn-r {
-    padding-top: 0;
+  /* the finger's area is larger than the word */
+  .mn .own .xp {
+    width: 44px;
+    height: 44px;
+  }
+  .mn :is(.sha, .facts a, .det .lnk, .cmp) {
+    position: relative;
+  }
+  .mn :is(.sha, .facts a, .det .lnk, .cmp)::after {
+    content: '';
+    position: absolute;
+    inset: -12px -8px;
+  }
+  .mn .det ul + .lnk {
+    display: inline-block;
+    margin-block: 12px;
   }
 
   @media (700px <= width < 1000px) {
@@ -41,12 +55,24 @@
     .mn .hr .nw {
       grid-area: 1 / 4;
     }
-    .mn .hr .strip {
+    .mn .hr .bars {
       grid-area: 2 / 2 / auto / 5;
     }
-    .mn .hr .cz {
-      grid-area: 3 / 2 / auto / 5;
-      min-width: 0;
+    .mn .own {
+      flex-wrap: wrap;
+      gap: 4px 14px;
+    }
+    .mn .own :is(.one, .cmp) {
+      order: 1;
+    }
+    .mn .own .one {
+      flex: 1 0 100%;
+    }
+    .mn .own .cmp {
+      margin: 6px 0 8px;
+    }
+    .mn .own .xp {
+      margin-left: auto;
     }
   }
 
@@ -90,35 +116,56 @@
       }
     }
     /* taller than its bars: all of it is what a finger aims at */
-    .mn .hr .strip {
+    .mn .hr .bars {
       grid-column: 1 / -1;
+      gap: 4px;
+    }
+    .mn .hr .strip {
       min-height: 48px;
     }
-    .mn .hr .cz {
+    .mn .cm {
+      justify-content: flex-start;
+    }
+    /* who, and the button; the rest under them */
+    .mn .own {
       grid-column: 1 / -1;
-      min-width: 0;
+      flex-wrap: wrap;
+      gap: 2px 14px;
+    }
+    .mn .own .who {
+      flex: 1;
+    }
+    .mn .own :is(.facts, .cmp, .one) {
+      order: 1;
+    }
+    .mn .own .facts {
+      flex: 1 0 100%;
+    }
+    .mn .own .cmp {
+      margin: 8px 0;
+    }
+    .mn .own .one {
+      flex: 1 0 100%;
       flex-wrap: wrap;
       gap: 0 8px;
+    }
+    .mn .own .path {
+      max-width: calc(100% - 21px);
+    }
+    .mn .own .why {
+      flex: 1 0 100%;
+    }
+    .mn :is(.why, .q .tt) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
       white-space: normal;
     }
-    .mn .hr .cz .path {
-      flex: 0 1 auto;
-      max-width: calc(100% - 80px);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .mn .hr .cz .why {
-      flex: 1 0 100%;
-      --lines: 3;
-    }
-    .mn .hr .cz .lg {
-      margin-left: 0;
-    }
-    .mn .mn-r .ns {
-      flex-wrap: wrap;
-      gap: 4px 10px;
-      padding: 8px 14px;
+    .mn .det {
+      grid-template-columns: minmax(0, 1fr);
+      margin: 4px -14px -14px;
+      padding: 2px 14px 14px;
     }
     .mn .sk .hr {
       min-height: 150px;

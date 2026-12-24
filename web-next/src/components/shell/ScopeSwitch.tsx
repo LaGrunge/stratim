@@ -15,55 +15,38 @@
 // The repositories in scope: what a list shows when its URL names none. The
 // user's own (GET /api/v2/repos, read when the switcher opens) until the
 // viewer picks some; any other repository can be added by name.
-import { useState } from 'react';
-import { useNavigate, useRouter } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
-import { usePopover } from '../../lib/hooks';
-import { setScope as chooseScope } from '../../lib/prefs';
+import { useAfterPaint, usePopover } from '../../lib/hooks';
 import { useScope } from '../../lib/scope';
-import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/kind';
 
+/** What it opens has code of its own: read once the page is painted; when that failed, when it is opened. */
+let List: typeof import('./ScopeList').default | undefined;
+const readList = () => import('./ScopeList').then((m) => void (List = m.default));
+
 export function ScopeSwitch() {
-  const router = useRouter();
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
-  const { repos: scope, auto, mine } = useScope({ auto: open, list: open });
-  const navigate = useNavigate();
-  // a choice here is of what every screen shows: a repository the address
-  // names would hide it
-  const setScope = (repos: readonly string[] | null) => {
-    chooseScope(repos);
-    if ('repo' in router.state.location.search)
-      void navigate({ to: '.', search: ({ repo: _, ...rest }: { repo?: unknown }) => rest, replace: true });
-  };
-  const [text, setText] = useState('');
-  const inScope = new Set(scope);
-  // a list asks for MAX_REPOS at most: one more is refused, and the switcher says why
-  const full = !auto && scope.length >= MAX_REPOS;
-  const [refused, setRefused] = useState(false);
-  const toggle = (r: string) => {
-    if (inScope.has(r)) {
-      setRefused(false);
-      setScope(scope.filter((x) => x !== r));
-    } else if (full) setRefused(true);
-    else setScope([...scope, r]);
-  };
-  const add = () => {
-    const v = text.trim();
-    if (!REPO_RE.test(v)) return;
-    if (full && !inScope.has(v)) {
-      setRefused(true);
-      return;
-    }
-    setScope([...scope, v]);
-    setText('');
-  };
-  // the user's repositories in the API's order, after the chosen ones it does not list
-  const known = new Set(mine?.map((r) => r.full_name));
-  const options = [...scope.filter((r) => !known.has(r)), ...(mine ?? []).map((r) => r.full_name)];
-  const cut = (mine?.length ?? 0) > MAX_REPOS;
-  const label = auto ? 'My repositories' : scope.map(repoTag).join(' + ');
+  const scope = useScope({ auto: open, list: open });
+  const [failed, setFailed] = useState(false);
+  const [, setRead] = useState(!!List);
+  const painted = useAfterPaint();
+  useEffect(() => {
+    if (painted && !List) readList().catch(() => {}); // told when it is opened
+  }, [painted]);
+  useEffect(() => {
+    if (!open || List) return;
+    let on = true;
+    readList().then(
+      () => on && setRead(true),
+      () => on && setFailed(true),
+    );
+    return () => {
+      on = false;
+      setFailed(false);
+    };
+  }, [open]);
   return (
     <div className="pop-anchor" ref={ref}>
       <button
@@ -75,69 +58,20 @@ export function ScopeSwitch() {
         onClick={() => setOpen(!open)}
       >
         <Icon name="repo" />
-        <span className="lbl t">{label}</span>
+        <span className="lbl t">{scope.auto ? 'My repositories' : scope.repos.map(repoTag).join(' + ')}</span>
         <i className="lbl">
           <Icon name="chev-d" size={12} />
         </i>
       </button>
       {open && (
         <Pop className="up" onClose={() => setOpen(false)} role="dialog" name="Repositories in scope">
-          <div className="pop-h">Repositories in scope</div>
-          <button
-            type="button"
-            role="menuitemradio"
-            aria-checked={auto}
-            className={'pop-i' + (auto ? ' on' : '')}
-            onClick={() => {
-              setRefused(false);
-              setScope(null);
-            }}
-          >
-            <span className="pop-t">My repositories, {cut ? `the ${MAX_REPOS} newest` : 'the newest first'}</span>
-            {auto && <Icon name="check" size={14} />}
-          </button>
-          {options.map((r) => {
-            const on = !auto && inScope.has(r);
-            return (
-              <button
-                key={r}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={on}
-                className={'pop-i' + (on ? ' on' : '')}
-                title={r}
-                onClick={() => (auto ? setScope([r]) : toggle(r))}
-              >
-                <span className="tag">{repoTag(r)}</span>
-                <span className="pop-t">{r}</span>
-                {on && <Icon name="check" size={14} />}
-              </button>
-            );
-          })}
-          {mine === undefined && auto && <div className="pop-h">Reading your repositories…</div>}
-          {full && refused && (
+          {List ? (
+            <List {...scope} />
+          ) : (
             <div className="pop-h" role="status">
-              {MAX_REPOS} repositories at most: take one out to add another.
+              {failed ? 'The list could not be loaded. Close it and open it again.' : 'Reading your repositories…'}
             </div>
           )}
-          <form
-            className="pop-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              add();
-            }}
-          >
-            <input
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="owner/name"
-              aria-label="Add a repository"
-              spellCheck={false}
-            />
-            <button type="submit" className="btn sm mv" disabled={!REPO_RE.test(text.trim())}>
-              Add
-            </button>
-          </form>
         </Pop>
       )}
     </div>

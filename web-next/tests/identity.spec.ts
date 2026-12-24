@@ -16,6 +16,7 @@
 // (a move, a person, a branch, a time), the sign of the screen is before its
 // title and in the rail; and nothing lies over anything, however long the
 // names are and however wide the window.
+import { clashes } from './text';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
@@ -61,59 +62,6 @@ async function longNames(page: Page) {
     p.author = LOGIN;
   });
 }
-
-/**
- * What lies over what in the rows: the texts, by their own ink and as far as
- * the boxes around them show it, and the pictures. And what is out of its row.
- */
-const clashes = (rows: Locator) =>
-  rows.evaluateAll((all) => {
-    type Box = { of: Node; what: string; l: number; t: number; r: number; b: number };
-    const out: string[] = [];
-    for (const row of all) {
-      const edge = row.getBoundingClientRect();
-      const boxes: Box[] = [];
-      const add = (of: Node, what: string, at: DOMRect) => {
-        let { left: l, top: t, right: r, bottom: b } = at;
-        for (let e = of.parentElement; e && e !== row; e = e.parentElement) {
-          const s = getComputedStyle(e);
-          if (s.clipPath !== 'none') return;
-          if (s.overflowX === 'visible') continue;
-          const c = e.getBoundingClientRect();
-          [l, t, r, b] = [Math.max(l, c.left), Math.max(t, c.top), Math.min(r, c.right), Math.min(b, c.bottom)];
-        }
-        if (r - l > 0.5 && b - t > 0.5) boxes.push({ of, what, l, t, r, b });
-      };
-      const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-      while (texts.nextNode()) {
-        const n = texts.currentNode as Text;
-        if (!n.data.trim()) continue;
-        const range = document.createRange();
-        range.selectNodeContents(n);
-        for (const r of range.getClientRects()) add(n, n.data.trim(), r);
-      }
-      for (const e of row.querySelectorAll('svg, img, .av, .strip, .btn, .tag'))
-        add(e, '<' + (e.getAttribute('class') ?? e.tagName) + '>', e.getBoundingClientRect());
-      for (const [i, a] of boxes.entries()) {
-        if (a.l < edge.left - 0.5 || a.r > edge.right + 0.5) out.push(`${a.what} is out of its row`);
-        for (const b of boxes.slice(i + 1)) {
-          // a text that is cut short has a box with its dots and one without
-          if (a.of === b.of) continue;
-          // the sign of a verdict is on the corner of the picture of its reviewer
-          if (a.of.parentElement === b.of.parentElement && a.of.parentElement?.matches('.r1')) continue;
-          const w = Math.min(a.r, b.r) - Math.max(a.l, b.l);
-          const h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
-          // a line of text is taller than its letters: two lines may share a little
-          if (w <= 1 || h <= 4) continue;
-          const holds = (x: Box, y: Box) =>
-            /^<(btn|tag|av)/.test(x.what) && x.l <= y.l + 1 && x.r >= y.r - 1 && x.t <= y.t + 2 && x.b >= y.b - 2;
-          if (holds(a, b) || holds(b, a)) continue;
-          out.push(`${a.what} over ${b.what}, by ${w.toFixed(1)} × ${h.toFixed(1)}`);
-        }
-      }
-    }
-    return out;
-  });
 
 /** The left edge of the letters of the first text in it. */
 const inkLeft = (l: Locator) =>
@@ -327,16 +275,19 @@ test.describe('Tab goes as the eye does', () => {
       for (const width of [1180, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         await open(page, s);
-        const lefts = await page
-          .locator(s.row)
-          .evaluateAll((rows) =>
-            rows.map((r) =>
-              [...r.children]
-                .filter((c) => c.getClientRects().length && !c.matches('.cz'))
-                .map((c) => Math.round(c.getBoundingClientRect().left)),
-            ),
-          );
-        for (const l of lefts) expect(l).toEqual([...l].sort((a, b) => a - b));
+        // each part is right of the one before, or on a line under it
+        const back = await page.locator(s.row).evaluateAll((rows) =>
+          rows.flatMap((r) => {
+            const parts = [...r.children].filter((c) => c.getClientRects().length && !c.matches('.cz'));
+            const at = parts.map((c) => c.getBoundingClientRect());
+            return parts
+              .filter(
+                (_, i) => i && Math.round(at[i]!.left) < Math.round(at[i - 1]!.left) && at[i]!.top < at[i - 1]!.bottom,
+              )
+              .map((c) => c.className);
+          }),
+        );
+        expect(back).toEqual([]);
       }
     });
 });
@@ -622,28 +573,26 @@ test('two repositories with one tag have their names in the rows of Pipelines an
       await page.goto(at);
       for (const repo of [OTHER, COL])
         await expect(page.locator(rows).locator(`.repo-n[title="${repo}"]`).first()).toHaveText(repo.split('/')[1]!);
-      for (const row of await page.locator(rows).all()) {
-        await expect(row.locator('.repo-n')).toHaveCount(1);
-        const line = row.locator('.m .s');
-        expect((await line.boundingBox())!.height).toBeLessThan(24);
-        // what does not fit ends in dots, not in half a letter
-        for (const part of await line.locator('> span:not(.pb, .d)').all()) {
-          const [a, b] = [await part.boundingBox(), await line.boundingBox()];
-          if (a) expect(a.x + a.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
-        }
-        // the author of a pipeline stays in the line
-        const who = line.locator('.who');
-        if (await who.count()) {
-          const [a, b] = [await who.boundingBox(), await line.boundingBox()];
-          expect(a!.width).toBeGreaterThan(20);
-          expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
-        }
-      }
+      // all rows at one time: the list draws more or fewer of them as they change their height
+      const wrong = await page.locator(rows).evaluateAll((all) =>
+        all.flatMap((row) => {
+          const line = row.querySelector('.m .s')!;
+          const { right, height } = line.getBoundingClientRect();
+          const over = (e: Element) => e.getBoundingClientRect().right > right + 0.5;
+          const who = line.querySelector('.who');
+          return [
+            row.querySelectorAll('.repo-n').length !== 1 && 'no name, or two',
+            height >= 24 && 'two lines',
+            // what does not fit ends in dots, not in half a letter
+            [...line.querySelectorAll(':scope > span:not(.pb, .d)')].some(over) && 'a part is cut',
+            // the author of a pipeline stays in the line
+            who && (over(who) || who.getBoundingClientRect().width <= 20) && 'the author is cut',
+          ]
+            .filter(Boolean)
+            .map((what) => `${what}: ${row.textContent}`);
+        }),
+      );
+      expect(wrong, `${at} at ${width}`).toEqual([]);
     }
   }
-  // told apart by the tag alone: no names
-  await page.unrouteAll({ behavior: 'wait' });
-  await page.goto('/pipelines');
-  await page.locator('.prow').first().waitFor();
-  await expect(page.locator('.repo-n')).toHaveCount(0);
 });

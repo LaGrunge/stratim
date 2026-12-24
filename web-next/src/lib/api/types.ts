@@ -356,19 +356,59 @@ export type PipelineRef = Req<G.PipelineRef, 'id' | 'number'>;
 /** G.RunCell: a run in a head's strip. */
 export type RunCell = Req<Omit<G.RunCell, 'status'>, 'id' | 'number'> & { status: Status };
 
+/** G.BreakRun: a run a break is told by. */
+export type BreakRun = Req<G.BreakRun, 'id' | 'number' | 'commit'>;
+/** G.BreakSuspect: a push that may have broken a branch; its title is text of who wrote it. */
+export type BreakSuspect = Req<G.BreakSuspect, 'pipeline_id' | 'number' | 'commit'>;
+/** G.HeadBreak: how a default branch or a cron is broken. */
+export type HeadBreak = Req<
+  Omit<G.HeadBreak, 'red_since' | 'last_green' | 'suspects'>,
+  'owner' | 'confirmed' | 'suspects_total'
+> & { red_since: BreakRun; last_green: BreakRun | null; suspects: BreakSuspect[] };
+/** G.HeadMissed: the last run of a cron, which could not start. */
+export type HeadMissed = Req<Omit<G.HeadMissed, 'code'>, 'at' | 'text'> & { code: MissedCode };
+export type MissedCode =
+  | 'forge'
+  | 'token'
+  | 'branch'
+  | 'repo'
+  | 'owner'
+  | 'store'
+  | 'no_config'
+  | 'filtered'
+  | 'schedule'
+  | 'stopped'
+  | 'late';
+
 /** G.HeadView: a default branch or a cron with its last runs. */
 export type HeadView = Req<
-  Omit<G.HeadView, 'runs' | 'failed_steps' | 'red_since' | 'last_green' | 'kind' | 'state'>,
-  'repo' | 'repo_id' | 'name' | 'branch'
+  Omit<
+    G.HeadView,
+    'runs' | 'failed_steps' | 'red_since' | 'last_green' | 'kind' | 'state' | 'break' | 'commit' | 'missed'
+  >,
+  'repo' | 'repo_id' | 'name' | 'branch' | 'failed_steps_total'
 > & {
-  kind: 'branch' | 'cron' | (string & {});
-  state: 'green' | 'red' | 'running' | 'none' | (string & {});
-  red_since?: PipelineRef | null;
-  last_green?: PipelineRef | null;
+  kind: 'branch' | 'cron';
+  state: 'green' | 'red' | 'running' | 'none';
+  red_since: PipelineRef | null;
+  last_green: PipelineRef | null;
   /** last 30, oldest first */
   runs: RunCell[];
-  failed_steps?: Step[];
+  failed_steps: Step[];
+  /** null for a moment after the first red run */
+  break: HeadBreak | null;
+  /** of the newest run */
+  commit: Req<G.HeadCommit, 'sha'> | null;
+  missed?: HeadMissed;
 };
+
+/** G.RepoState: whether a repository is green; its pull requests are counted once they are known. */
+export type RepoState = Req<
+  Omit<G.RepoState, 'state' | 'main'>,
+  'repo' | 'repo_id' | 'main_running' | 'crons_red' | 'crons_missed'
+> & { state: 'green' | 'red' | 'none'; main: 'green' | 'red' | 'none' };
+/** G.RepoStateList: GET /api/v2/repos/state */
+export type RepoStateList = Omit<G.RepoStateList, 'items'> & { items: RepoState[] };
 
 /** G.HeadList: GET /api/v2/heads */
 export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id'> & { items: HeadView[] };

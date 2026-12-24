@@ -21,8 +21,8 @@ import type { HeadView } from '../../lib/api/types';
 import { useKeep } from '../../lib/routeData';
 import { useAfterPaint } from '../../lib/hooks';
 import { Avatar } from '../avatar';
-import { headWord } from '../../lib/model/heads';
-import { kindOf, sameTagged } from '../../lib/model/kind';
+import { headWord, notStarted } from '../../lib/model/heads';
+import { isTrouble, kindOf, sameTagged } from '../../lib/model/kind';
 import { splitTicket } from '../../lib/model/words';
 import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
@@ -37,6 +37,7 @@ const LATEST = 12;
 export function Side({ repo, now }: { repo: string[]; now: number }) {
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  // one that is off is told of on Main alone
   const heads = headsQ.data?.items.filter((h) => !h.disabled) ?? [];
   const names = sameTagged(heads.map((h) => h.repo));
   return (
@@ -62,10 +63,10 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
 }
 
 function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, string>; now: number }) {
-  const w = headWord(h);
+  const w = headWord(h, now);
   const newest = h.runs.at(-1);
   return (
-    <div className={'br' + (h.state === 'red' ? ' red' : '')}>
+    <div className={'br' + (isTrouble(h) ? ' red' : '')}>
       <span className="nm">
         <RepoTag repo={h.repo} />
         <span className="n" title={h.name}>
@@ -74,14 +75,14 @@ function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, s
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>
-        {h.state === 'red' ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub}` : w.text}
+        {isTrouble(h) ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub.replace(' in a row', '')}` : w.text}
       </span>
       <RepoName repo={h.repo} names={names} />
       <Strip runs={h.runs} repo={h.repo} last={12} height={22} bar={8} />
       <span className="last">
         {newest && (
           <>
-            #{newest.number} · {shortAge(newest.started_at, now) || 'queued'}
+            #{newest.number} · {shortAge(newest.started_at, now) || notStarted(newest.status)}
             {newest.started_at ? ' ago' : ''}
           </>
         )}

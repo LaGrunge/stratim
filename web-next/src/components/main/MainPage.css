@@ -29,14 +29,11 @@
     font-weight: 650;
   }
   .mn .mn-cols {
-    grid-template-columns: minmax(0, 1fr) clamp(320px, 24vw, 460px);
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
   }
-  /* a row needs its width before the crons to come stand beside it */
-  @media (max-width: 1799px) {
-    .mn .mn-cols {
-      grid-template-columns: minmax(0, 1fr);
-      align-content: start;
-    }
+  .mn .note {
+    margin: 10px 0 0;
   }
   .mn .mn-empty {
     padding: 18px 20px;
@@ -45,22 +42,19 @@
     background: var(--s1);
     color: var(--ink2);
   }
-  .mn .mn-empty b {
-    color: var(--ink);
-  }
   .mn .hr {
     display: grid;
     grid-template-columns: 22px 260px 170px minmax(360px, 1fr) 130px;
     column-gap: 16px;
     row-gap: 8px;
-    align-items: center;
-    padding: 12px 18px;
-    min-height: 76px;
+    align-items: start;
+    padding: 14px 18px;
+    min-height: 96px;
     border-top: 1px solid var(--line);
   }
   @media (max-width: 1360px) {
     .mn .hr {
-      grid-template-columns: 22px minmax(180px, 1fr) 170px minmax(240px, 1.2fr) 130px;
+      grid-template-columns: 22px minmax(180px, 1fr) 170px minmax(240px, 1.4fr) 130px;
     }
   }
   .mn .hr:first-child {
@@ -77,13 +71,9 @@
     min-width: 0;
   }
   /* a long name takes another line: what tells crons apart is often its end */
-  .mn .hr .nm b,
-  .mn .mn-r .ns .nm {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
   .mn .hr .nm b {
     display: block;
+    overflow-wrap: anywhere;
     font: 650 16px/22px var(--sans);
   }
   /* what has no room beside the name of a repository goes under it */
@@ -99,7 +89,14 @@
     margin-top: 3px;
   }
   /* thirty runs fill the column, the newest on the right */
+  .mn .hr .bars {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+  }
   .mn .hr .strip {
+    display: flex;
     justify-content: flex-end;
   }
   .mn .hr .sb {
@@ -128,6 +125,9 @@
   .mn .hr .st.t-run a {
     color: var(--run-ink);
   }
+  .mn .hr .st.t-warn {
+    color: var(--gold-ink);
+  }
   .mn .hr .st.t-idle {
     color: var(--ink3);
   }
@@ -139,59 +139,189 @@
     color: var(--ink2);
     white-space: nowrap;
   }
-  .mn .hr .cz {
+
+  /* the commit of the newest run, under it */
+  .mn .cm {
+    display: flex;
+    justify-content: flex-end;
+    gap: 9px;
+    font-size: 13.5px;
+    line-height: 20px;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .mn .cm .t {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mn .cm .by {
+    color: var(--ink3);
+  }
+  .mn .sha {
+    font: 450 13px/20px var(--mono);
+    color: var(--ink2);
+  }
+  .mn :is(a.sha, .facts a) {
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
+  .mn :is(a.sha, .facts a):hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
+  /* one that is off is told last, and quietly */
+  .mn .s-off :is(.nm b, .s, .cm) {
+    color: var(--ink3);
+  }
+  .mn .s-off .strip {
+    opacity: 0.38;
+  }
+  .mn .old :is(.strip, .g) {
+    opacity: 0.55;
+  }
+
+  /* who repairs it */
+  .mn .own {
     grid-column: 2 / -1;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 14px;
+    min-height: 32px;
     font-size: 13.5px;
+    line-height: 20px;
     color: var(--ink2);
-    white-space: nowrap;
-    overflow: hidden;
   }
-  .mn .hr .cz .cl {
-    color: var(--gold-ink);
-    font-weight: 600;
-    flex: none;
-  }
-  .mn .hr .cz .path {
-    color: var(--ink);
-    flex: none;
-    font-size: 13px;
-  }
-  .mn .hr .cz .why {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
-  .mn .hr .cz .lg {
-    margin-left: auto;
-    flex: none;
-  }
-  .mn .mn-r {
-    padding-top: 18px;
-  }
-  .mn .mn-r .ns {
+  .mn .own .who {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 6px 16px;
-    min-height: 46px;
-    border-top: 1px solid var(--line);
+    gap: 8px;
+    flex: none;
   }
-  .mn .mn-r .ns:first-child {
-    border-top: 0;
+  .mn :is(.who b, .facts a) {
+    font-weight: 600;
+    color: var(--ink);
   }
-  .mn .mn-r .ns .ic {
+  .mn .own .facts {
+    flex: none;
+  }
+  .mn .own .one {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .mn .path {
+    font-size: 13.5px;
+    color: var(--ink);
+  }
+  .mn .own .path {
+    max-width: 50%;
+  }
+  .mn :is(.path, .why, .q .tt, .q .by) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mn .why b {
+    margin-right: 6px;
+    font-weight: 600;
+    color: var(--gold-ink);
+  }
+  .mn .own .xp {
+    width: 32px;
+    height: 32px;
+    color: var(--ink2);
+  }
+  .mn .own :is(.cmp, .xp:not(.cmp + *)) {
+    margin-left: auto;
+  }
+  .mn .xp[aria-expanded='true'] .ic {
+    transform: rotate(180deg);
+  }
+
+  /* the ground tells that it is red; what is read under it is on the card */
+  .mn .det {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 0 36px;
+    margin: 4px -18px -14px;
+    padding: 4px 18px 14px 56px;
+    background: var(--s1);
+    font-size: 13.5px;
+    line-height: 20px;
+    color: var(--ink2);
+  }
+  .mn .det h3 {
+    margin: 10px 0 4px;
+    font: 600 13.5px/20px var(--sans);
+    color: var(--ink);
+  }
+  .mn .det h3 .c {
+    margin-left: 4px;
+    font-weight: 400;
     color: var(--ink3);
   }
-  .mn .mn-r .ns .nm {
-    font-weight: 600;
+  .mn .det li {
+    position: relative;
+    display: grid;
+    gap: 0 10px;
+    padding: 7px 0;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .mn .mn-r .ns .w {
-    margin-left: auto;
-    flex: none;
-    color: var(--ink2);
-    font-size: 13.5px;
+  /* a line leads where its title does */
+  .mn .det li :is(.path, .tt)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .mn .det li:hover :is(.path, .tt) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .mn .det .f {
+    grid-template-columns: 14px minmax(0, 1fr);
+  }
+  .mn .f .g {
+    margin-top: 4px;
+  }
+  .mn .f .why {
+    grid-column: 2;
+  }
+  .mn .det .q {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+  .mn .q .av {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  .mn .q .tt {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .mn .q .by {
+    grid-column: 2;
+  }
+  .mn .q .sha {
+    grid-area: 1 / 3;
+    position: relative;
+    z-index: 1;
+    justify-self: end;
+  }
+  .mn .q .n {
+    grid-area: 2 / 3;
+    font-size: 13px;
+    text-align: right;
+    color: var(--ink3);
+  }
+  .mn .det .lnk {
+    margin-right: 16px;
+  }
+  .mn .det ul + .lnk {
+    margin-top: 8px;
   }
 }

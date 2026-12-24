@@ -14,6 +14,7 @@
 
 import { useLayoutEffect, useRef, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useLayout } from '../lib/layout';
+import { focusAgain } from '../lib/focus';
 import { useBackCloses } from '../lib/sheets';
 import { Icon } from './glyphs';
 
@@ -31,10 +32,14 @@ export function Sheet({
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const from = document.activeElement;
     dialog.showModal();
     // the field it is opened for; the browser takes the first button, Close
     dialog.querySelector<HTMLElement>('[data-first]')?.focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      focusAgain(from);
+    };
   }, []);
   useBackCloses(onClose);
   return (

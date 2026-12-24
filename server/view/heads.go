@@ -267,10 +267,8 @@ func (s *Service) agentWaits(rows []HeadView) {
 		if v.WaitingSince == "" {
 			continue
 		}
-		switch since, ok := waits[newest(v)]; {
-		case !ok:
-			v.WaitingSince = ""
-		case !since.IsZero(): // it waited for something else first
+		v.WaitingSince = ""
+		if since, ok := waits[newest(v)]; ok {
 			v.WaitingSince = TimeAt(since.Unix())
 		}
 	}
@@ -476,8 +474,8 @@ func readHeads(st store.Store, repo *model.Repo, read treeReader) ([]headRow, in
 	return out, upTo, nil
 }
 
-// asDisabled takes from the row of a cron that is off what tells of now: whoever
-// does not know of Disabled is not to take it for red, green or running.
+// asDisabled takes from the row of a cron that is off what tells of now: it is
+// neither red, green nor running.
 func (v *HeadView) asDisabled() {
 	v.State, v.WaitingSince, v.RedSince, v.LastGreen = HeadNone, "", nil, nil
 	v.FailedSteps, v.FailedStepsTotal = []StepView{}, 0
@@ -572,7 +570,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 			v.State = HeadRunning
 		}
 		if p.Status == model.StatusPending {
-			v.WaitingSince = TimeAt(max(p.Created, p.Reviewed)) // it may have waited for an approval first
+			v.WaitingSince = TimeAt(p.Created) // whether for an agent, and since when, agentWaits tells
 		}
 	}
 	// the newest run that ended green or red tells the state; killed,
