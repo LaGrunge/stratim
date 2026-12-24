@@ -15,6 +15,7 @@
 package line
 
 import (
+	"math/rand/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -103,3 +104,58 @@ func TestNewerOfPullRequests(t *testing.T) {
 	require.NotNil(t, p)
 	assert.EqualValues(t, 7, p.Number)
 }
+
+// Outdated tells of all at once what Newer tells of each, of whatever pipelines.
+func TestOutdatedAsNewer(t *testing.T) {
+	pick := func(r *rand.Rand, of ...string) string { return of[r.IntN(len(of))] }
+	taken := 0
+	for seed := range uint64(3000) {
+		r := rand.New(rand.NewPCG(seed, 1))
+		repo := &model.Repo{Branch: "main", CancelPreviousDefaultBranch: r.IntN(2) == 0}
+		events := []model.WebhookEvent{model.EventPush, model.EventCron, model.EventManual, model.EventPull, model.EventPullClosed, model.EventTag, model.EventDeploy}
+		for _, event := range events {
+			if r.IntN(4) != 0 {
+				repo.CancelPreviousPipelineEvents = append(repo.CancelPreviousPipelineEvents, event)
+			}
+		}
+		var active activeList
+		for number := int64(12); number > 0; number-- {
+			p := &model.Pipeline{
+				ID: 100 + number, Number: number, Event: events[r.IntN(1+r.IntN(len(events)))], Status: model.StatusBlocked,
+				Branch: pick(r, "main", "dev"), Cron: pick(r, "a", "b"), SelectedWorkflow: pick(r, "", "x.yaml"),
+				Ref: pick(r, "refs/pull/1/head", "refs/pull/2/head", "refs/heads/main"), ForgeURL: pick(r, "", "/1", "/2"), Refspec: pick(r, "", "a:b", "c:b"),
+			}
+			if r.IntN(3) == 0 {
+				p.Event = model.EventPull
+			}
+			if r.IntN(4) == 0 {
+				p.Status = model.StatusRunning
+			}
+			if r.IntN(6) == 0 {
+				p.CancelInfo = new(model.CancelInfo)
+			}
+			if number > 1 && r.IntN(3) == 0 {
+				p.FirstNumber = 1 + r.Int64N(number-1)
+			}
+			active = append(active, p)
+		}
+		outdated := Outdated(repo, active)
+		for _, p := range active {
+			if p.Status != model.StatusBlocked {
+				assert.False(t, outdated[p.ID])
+				continue
+			}
+			newer, err := Newer(active, repo, p)
+			require.NoError(t, err)
+			require.Equal(t, newer != nil, outdated[p.ID], "seed %d, #%d", seed, p.Number)
+			if newer != nil {
+				taken++
+			}
+		}
+	}
+	assert.Greater(t, taken, 3000)
+}
+
+type activeList []*model.Pipeline
+
+func (a activeList) GetActivePipelineList(*model.Repo) ([]*model.Pipeline, error) { return a, nil }

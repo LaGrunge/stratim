@@ -422,6 +422,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				session.MustUser(), api.CancelPipelineV2(views))
 
 			// an approval is a person's: not with a bot token
+			// approvals are given by people, and listed for them
+			v2.GET("/approvals", middleware.Gzip, session.MustUser(), api.ApprovalsV2(views))
 			v2.POST("/pipelines/:pipeline_id/approve", session.MustUser(), api.ApprovePipelineV2(views))
 			v2.POST("/pipelines/:pipeline_id/decline", session.MustUser(), api.DeclinePipelineV2(views))
 

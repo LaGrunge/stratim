@@ -24,7 +24,7 @@ import (
 )
 
 // Cancels tells whether the pipeline cancels those of its line made
-// before it: see Same.
+// before it: see Replaces.
 func Cancels(repo *model.Repo, pipeline *model.Pipeline) bool {
 	if !slices.Contains(repo.CancelPreviousPipelineEvents, pipeline.Event) {
 		return false
@@ -64,10 +64,15 @@ func Same(a, b *model.Pipeline) bool {
 // that is no restart.
 func first(p *model.Pipeline) int64 { return cmp.Or(p.FirstNumber, p.Number) }
 
+// Replaces tells whether p takes the place of the other: it is of its line and made
+// after it. The restart of an older pipeline of a pull request is of an older commit,
+// and takes no place, whatever its own number.
+func Replaces(p, other *model.Pipeline) bool {
+	return p.Number > other.Number && Same(p, other) && (!p.OfPull() || first(p) >= first(other))
+}
+
 // Newer is the newest pipeline that takes the place of one that waits for an
 // approval, nil for none: it would have canceled this one, had it not waited too.
-// The restart of an older pipeline of a pull request is of an older commit, and takes
-// no place, whatever its own number.
 func Newer(store interface {
 	GetActivePipelineList(repo *model.Repo) ([]*model.Pipeline, error)
 }, repo *model.Repo, blocked *model.Pipeline,
@@ -80,10 +85,73 @@ func Newer(store interface {
 		return nil, err
 	}
 	for _, p := range active {
-		older := blocked.OfPull() && first(p) < first(blocked)
-		if p.Number > blocked.Number && p.CancelInfo == nil && Same(blocked, p) && !older {
+		if p.CancelInfo == nil && Replaces(p, blocked) {
 			return p, nil
 		}
 	}
 	return nil, nil //nolint:nilnil // as above
+}
+
+// key is of the line of a pipeline: those with the same key are of the same line, and
+// those of another line have another. Not for one of a pull request whose number is not
+// known, which only Same tells.
+func key(p *model.Pipeline) (key [3]string, known bool) {
+	key[0] = string(p.Event)
+	switch p.Event {
+	case model.EventPush:
+		key[1] = p.Branch
+	case model.EventCron:
+		key[1], key[2] = p.Branch, p.Cron
+	case model.EventManual:
+		key[1], key[2] = p.Branch, builder.SanitizePath(p.SelectedWorkflow)
+	case model.EventPull, model.EventPullClosed, model.EventPullMetadata:
+		key[1] = model.PullRequestOf(p.Event, p.Ref)
+		return key, key[1] != ""
+	default:
+		key[1] = p.Refspec
+	}
+	return key, true
+}
+
+// Outdated are the ids of those that wait for an approval whose place another took, as
+// Newer tells of each. Those active are all of the repo, the newest first.
+func Outdated(repo *model.Repo, active []*model.Pipeline) map[int64]bool {
+	type taken struct {
+		any   bool  // by one of no pull request, that takes the place of all before it
+		first int64 // of those of a pull request, the newest by the first of its chain
+	}
+	outdated := make(map[int64]bool)
+	lines := make(map[[3]string]*taken)
+	var unknown, before []*model.Pipeline // of those seen, that cancel others
+	for _, p := range active {
+		key, known := key(p)
+		of := lines[key]
+		if of == nil {
+			of = new(taken)
+			if known {
+				lines[key] = of
+			}
+		}
+		if p.Status == model.StatusBlocked && Cancels(repo, p) {
+			others := unknown
+			if !known {
+				others = before
+			}
+			outdated[p.ID] = of.any || of.first >= first(p) ||
+				slices.ContainsFunc(others, func(newer *model.Pipeline) bool { return Replaces(newer, p) })
+		}
+		if p.CancelInfo != nil {
+			continue
+		}
+		before = append(before, p)
+		switch {
+		case !known:
+			unknown = append(unknown, p)
+		case p.OfPull():
+			of.first = max(of.first, first(p))
+		default:
+			of.any = true
+		}
+	}
+	return outdated
 }

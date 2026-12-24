@@ -43,6 +43,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -713,13 +714,20 @@ func TestApproveV2NewerCanceled(t *testing.T) {
 	env.scheduler.AssertNumberOfCalls(t, "StartPipeline", 1)
 }
 
+// bert may push to the repo, and does not own it.
+func (env *approvals) bert(t *testing.T) *model.User {
+	t.Helper()
+	bert := &model.User{Login: "bert", ForgeID: env.user.ForgeID, ForgeRemoteID: "77", Hash: "bert"}
+	require.NoError(t, env.store.CreateUser(bert))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: bert.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	return bert
+}
+
 // Whoever approves, the forge is asked as the owner of the repo, as for any pipeline
 // of it, and all who look are told.
 func TestApproveV2AsTheOwner(t *testing.T) {
 	env := newApprovals(t)
-	bert := &model.User{Login: "bert", ForgeID: env.user.ForgeID, ForgeRemoteID: "77", Hash: "bert"}
-	require.NoError(t, env.store.CreateUser(bert))
-	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: bert.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	bert := env.bert(t)
 	p, q := env.held(t, 1, heldConfig), env.held(t, 2, heldConfig)
 	env.mine.CancelPreviousPipelineEvents = nil
 	require.NoError(t, env.store.UpdateRepo(env.mine))
@@ -739,6 +747,32 @@ func TestApproveV2AsTheOwner(t *testing.T) {
 	status, body = env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/decline", q.ID), userAuth(t, bert), nil)
 	require.Equal(t, http.StatusOK, status, string(body))
 	env.scheduler.AssertCalled(t, "PublishPipelineEvent", mock.Anything, mock.Anything, of(q, model.StatusDeclined))
+}
+
+// Approved by another than the owner, it ends the older one that runs, as any newer one
+// does, and the forge is asked as the owner there too.
+func TestApproveV2EndsTheOlder(t *testing.T) {
+	env := newApprovals(t)
+	bert := env.bert(t)
+	older := env.held(t, 1, heldConfig)
+	status, body := env.decide(t, older, "approve")
+	require.Equal(t, http.StatusOK, status, body)
+	newer := env.held(t, 2, heldConfig)
+	status, answer := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/approve", newer.ID), userAuth(t, bert), nil)
+	require.Equal(t, http.StatusOK, status, string(answer))
+
+	stored, err := env.store.GetPipeline(older.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.CancelInfo)
+	assert.EqualValues(t, 2, stored.CancelInfo.SupersededBy)
+	assert.Empty(t, stored.CancelInfo.CanceledByUser)
+	for _, call := range env.forge.Calls {
+		for _, arg := range call.Arguments {
+			if u, ok := arg.(*model.User); ok {
+				assert.Equal(t, env.user.ID, u.ID, call.Method)
+			}
+		}
+	}
 }
 
 // A push that waits is of no pull request: its commit is shown, no head is asked
@@ -761,11 +795,264 @@ func TestApproveV2Push(t *testing.T) {
 	assert.Equal(t, "/commit/"+heldCommit, env.summary(t, p).Approval.ChangesURL)
 	assert.Empty(t, crons())
 
-	env.forge.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, "main").Return(&model.Commit{SHA: heldCommit}, nil)
-	status, body := env.decide(t, p, "approve")
-	require.Equal(t, http.StatusOK, status, body)
+	owner := mock.MatchedBy(func(u *model.User) bool { return u.ID == env.user.ID })
+	env.forge.EXPECT().BranchHead(mock.Anything, owner, mock.Anything, "main").Return(&model.Commit{SHA: heldCommit}, nil)
+	status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/approve", p.ID), userAuth(t, env.bert(t)), nil)
+	require.Equal(t, http.StatusOK, status, string(body))
 	assert.Zero(t, env.forge.asked)
 	if assert.Len(t, crons(), 1) {
 		assert.Equal(t, "woodpecker/nightly", crons()[0].Name)
 	}
+}
+
+// The pipelines to approve of all the repos the user may push to, that waiting
+// longest first, read at once.
+func TestApprovalsV2(t *testing.T) {
+	env := newApprovals(t)
+	queries := datastore.CountQueries(t, env.store)
+	list := func(query string) (l view.ApprovalList) {
+		status, body := env.call(t, http.MethodGet, "/api/v2/approvals"+query, userAuth(t, env.user), nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		require.NoError(t, json.Unmarshal(body, &l), string(body))
+		return l
+	}
+	numbers := func(l view.ApprovalList) (of []string) {
+		for _, p := range l.Items {
+			of = append(of, fmt.Sprintf("%s#%d", p.Repo, p.Number))
+		}
+		return of
+	}
+	assert.Equal(t, view.ApprovalList{Items: []view.PipelineView{}, Asking: []string{}, EventID: list("").EventID}, list(""))
+
+	older := env.held(t, 1, heldConfig)
+	newer := env.held(t, 2, heldConfig)
+	told := list("")
+	assert.Equal(t, []string{"me/mine#2"}, numbers(told), "the newer took the place of the older")
+	assert.Equal(t, 1, told.Total)
+	assert.Equal(t, "forks", told.Items[0].Approval.RequiredFor)
+	assert.NotEmpty(t, told.Items[0].CreatedAt)
+	env.mine.CancelPreviousPipelineEvents = nil
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	assert.Equal(t, []string{"me/mine#1", "me/mine#2"}, numbers(list("")))
+
+	// one repo more costs no read more
+	hold := func(repo *model.Repo, number int64) {
+		require.NoError(t, env.store.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Number: number, Event: model.EventPush, Status: model.StatusBlocked, Approval: older.Approval}))
+	}
+	queries.Take()
+	list("")
+	one := len(queries.Take())
+	for i := range 5 {
+		repo := &model.Repo{
+			UserID: env.user.ID, ForgeID: env.mine.ForgeID, OrgID: env.mine.OrgID, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint("more", i)),
+			Owner: "me", Name: fmt.Sprint("more", i), FullName: fmt.Sprint("me/more", i), IsActive: true, Visibility: model.VisibilityPrivate,
+		}
+		require.NoError(t, env.store.CreateRepo(repo))
+		env.pushTo(t, repo)
+		hold(repo, 1)
+	}
+	queries.Take()
+	assert.Len(t, list("").Items, 7)
+	assert.Len(t, queries.Take(), one)
+	assert.Equal(t, []string{"me/more0#1"}, numbers(list("?repo=me/more0")))
+
+	// nothing of a repo they may only read, nor of one they may not see
+	env.perm(t, env.open, true)
+	hold(env.open, 7)
+	hold(env.theirs, 7)
+	assert.Len(t, list("").Items, 7)
+	open := list("?repo=" + env.open.FullName)
+	assert.Empty(t, open.Items)
+	assert.Empty(t, open.Asking)
+	status, body := env.call(t, http.MethodGet, "/api/v2/approvals?repo="+env.theirs.FullName, userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusNotFound, status, string(body))
+
+	// of one decided nothing is left
+	for _, p := range []*model.Pipeline{older, newer} {
+		status, body := env.decide(t, p, "decline")
+		require.Equal(t, http.StatusOK, status, body)
+	}
+	assert.Empty(t, list("?repo=me/mine").Items)
+
+	bot := env.createBot(t, BotTokenRequest{Name: "bot", Scopes: []model.BotScope{model.BotScopeRestart}})
+	status, _ = env.call(t, http.MethodGet, "/api/v2/approvals", botAuth(bot.Token), nil)
+	assert.Equal(t, http.StatusForbidden, status)
+	status, _ = env.call(t, http.MethodGet, "/api/v2/approvals", nil, nil)
+	assert.Equal(t, http.StatusUnauthorized, status)
+}
+
+// Where the server does not know now whether the user may push, it says so, asks the
+// forge, and knows then.
+func TestApprovalsV2Asking(t *testing.T) {
+	env := newApprovals(t)
+	list := func() (l view.ApprovalList) {
+		status, body := env.call(t, http.MethodGet, "/api/v2/approvals?repo=me/mine", userAuth(t, env.user), nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		require.NoError(t, json.Unmarshal(body, &l), string(body))
+		return l
+	}
+	old := time.Now().Add(-2 * perm.SyncInterval).Unix()
+	require.NoError(t, env.store.PermPrune(env.user.ID, nil, 1<<40))
+	require.NoError(t, env.store.UpdateUserCols(&model.User{ID: env.user.ID}, "perms_synced"))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: old}))
+	repo := *env.mine
+	repo.Perm = &model.Perm{Pull: true, Push: true}
+	env.forge.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&repo, nil)
+
+	env.held(t, 1, heldConfig)
+	told := list()
+	assert.Empty(t, told.Items)
+	assert.Equal(t, []string{"me/mine"}, told.Asking)
+	env.renewals.Wait()
+	told = list()
+	assert.Len(t, told.Items, 1)
+	assert.Empty(t, told.Asking)
+}
+
+// told are the pipelines the user is to approve, and how many reads they took.
+func (env *approvals) told(t *testing.T, queries *datastore.QueryCounter) (l view.ApprovalList, reads int) {
+	t.Helper()
+	queries.Take()
+	status, body := env.call(t, http.MethodGet, "/api/v2/approvals", userAuth(t, env.user), nil)
+	require.Equal(t, http.StatusOK, status, string(body))
+	require.NoError(t, json.Unmarshal(body, &l), string(body))
+	return l, len(queries.Take())
+}
+
+// headIs has the server know the newest commit of the pull request, since at.
+func (env *approvals) headIs(t *testing.T, commit string, at int64) {
+	t.Helper()
+	_, _, err := env.store.PullApply(env.mine, 7, 0, func(pull *model.Pull) bool {
+		pull.State, pull.HeadSHA, pull.ForgeUpdatedAt = model.PullOpen, commit, at
+		return true
+	}, nil)
+	require.NoError(t, err)
+}
+
+// laterMade is a store whose pipeline with the number was made so many seconds later.
+type laterMade struct {
+	store.Store
+	number, by int64
+}
+
+func (s laterMade) PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error) {
+	active, err := s.Store.PipelinesActive(repoIDs...)
+	for _, p := range active {
+		if p.Number == s.number {
+			p.Created += s.by
+		}
+	}
+	return active, err
+}
+
+// Only what can be approved is listed: once there is a newer commit no pipeline of an
+// older one is, also when that of the newer was declined, or it made none.
+func TestApprovalsV2OfTheHeadOnly(t *testing.T) {
+	commits := []string{"aaaaaaaa4e5f60718293a4b5c6d7e8f901234567", "bbbbbbbb4e5f60718293a4b5c6d7e8f901234567", heldCommit}
+	env := newApprovals(t)
+	queries := datastore.CountQueries(t, env.store)
+	var made []*model.Pipeline
+	for i, commit := range commits {
+		p := env.held(t, int64(i+1), heldConfig)
+		p.Commit = commit
+		require.NoError(t, env.store.UpdatePipeline(p))
+		made = append(made, p)
+	}
+	env.headIs(t, commits[2], made[2].Created+1)
+	list, _ := env.told(t, queries)
+	require.Len(t, list.Items, 1)
+	assert.EqualValues(t, 3, list.Items[0].Number)
+
+	status, body := env.decide(t, made[2], "decline")
+	require.Equal(t, http.StatusOK, status, body)
+	list, _ = env.told(t, queries)
+	assert.Empty(t, list.Items, "the older ones are of older commits")
+	assert.Zero(t, list.Total)
+
+	// a restart of an older commit is as old as that, whenever it was made
+	restarted := env.held(t, 4, heldConfig)
+	restarted.Commit, restarted.FirstNumber = commits[0], 1
+	require.NoError(t, env.store.UpdatePipeline(restarted))
+	env.wrap = func(s store.Store) store.Store { return laterMade{s, 4, 100} }
+	restarted.Created += 100
+	list, _ = env.told(t, queries)
+	assert.Empty(t, list.Items)
+
+	// the newest of its pull request, until a commit comes that makes no pipeline
+	env.headIs(t, commits[0], restarted.Created+1)
+	list, _ = env.told(t, queries)
+	require.Len(t, list.Items, 1)
+	assert.EqualValues(t, 4, list.Items[0].Number)
+	env.headIs(t, "cccccccc4e5f60718293a4b5c6d7e8f901234567", restarted.Created+2)
+	list, _ = env.told(t, queries)
+	assert.Empty(t, list.Items)
+	assert.Zero(t, list.Total)
+
+	// nor is the user's right to approve them asked for
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: 1}))
+	list, _ = env.told(t, queries)
+	assert.Empty(t, list.Asking)
+}
+
+// However many repos the user has, all that waits is listed, by as many reads.
+func TestApprovalsV2OfManyRepos(t *testing.T) {
+	const repos = 1000
+	env := newApprovals(t)
+	queries := datastore.CountQueries(t, env.store)
+	oldest := env.held(t, 1, heldConfig)
+	list, one := env.told(t, queries)
+	require.Len(t, list.Items, 1)
+	for i := range repos {
+		name := fmt.Sprint("many", i)
+		repo := &model.Repo{
+			UserID: env.user.ID, ForgeID: env.mine.ForgeID, OrgID: env.mine.OrgID, ForgeRemoteID: model.ForgeRemoteID(name),
+			Owner: "me", Name: name, FullName: "me/" + name, IsActive: true, Visibility: model.VisibilityPrivate,
+		}
+		require.NoError(t, env.store.CreateRepo(repo))
+		env.pushTo(t, repo)
+		p := *oldest
+		p.ID, p.RepoID, p.Created, p.Ref = 0, repo.ID, 0, fmt.Sprintf("refs/pull/%d/head", i+1)
+		require.NoError(t, env.store.CreatePipeline(&p))
+	}
+	list, many := env.told(t, queries)
+	assert.Equal(t, repos+1, list.Total)
+	assert.Len(t, list.Items, 100)
+	assert.Equal(t, "me/mine", list.Items[0].Repo, "the longest first, of the repo whose last pipeline is the oldest")
+	other := list
+	other.EventID++
+	assert.Equal(t, list.ETag(), other.ETag(), "an event of something else changes nothing of it")
+	other.Total++
+	assert.NotEqual(t, list.ETag(), other.ETag())
+	assert.LessOrEqual(t, many-one, 4, "the rights and the pull requests of some hundred repos are one read")
+}
+
+// Of the repos of others that have pipelines that wait nothing is told, not that there
+// are any, and nothing of one that is not active.
+func TestApprovalsV2OfTheirReposOnly(t *testing.T) {
+	env := newApprovals(t)
+	queries := datastore.CountQueries(t, env.store)
+	p := env.held(t, 1, heldConfig)
+	for _, repo := range []*model.Repo{env.theirs, env.open} {
+		held := *p
+		held.ID, held.RepoID = 0, repo.ID
+		require.NoError(t, env.store.CreatePipeline(&held))
+	}
+	only := func(numbers int) {
+		t.Helper()
+		list, _ := env.told(t, queries)
+		assert.Len(t, list.Items, numbers)
+		assert.Empty(t, list.Asking)
+	}
+	only(1)
+	// a right that is to be asked for again, and was none to read
+	require.NoError(t, env.store.PermPrune(env.user.ID, nil, 1<<40))
+	require.NoError(t, env.store.UpdateUserCols(&model.User{ID: env.user.ID}, "perms_synced"))
+	env.pushTo(t, env.mine)
+	old := time.Now().Add(-2 * perm.SyncInterval).Unix()
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.theirs.ID, Synced: old}))
+	only(1)
+
+	env.mine.IsActive = false
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	only(0)
 }

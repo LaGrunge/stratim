@@ -15,18 +15,20 @@
 // Actions v0, the home page (mockup F2/actions): the user's open pull
 // requests by what CI asks of them, with the main branches and crons and the
 // latest pipelines beside them. The rows tell of CI only.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, pullsAt, q } from '../../lib/api/client';
 import { NotKnown, restartPipeline } from '../../lib/api/restart';
-import type { PullList, PullView } from '../../lib/api/types';
+import type { ApprovalList, PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
 import { causeLink } from '../../lib/causeLink';
 import { pullLink, runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
+import { unfoldTo, useUnfolded } from '../../lib/unfold';
+import { folded } from '../../lib/model/fold';
 import { sameTagged } from '../../lib/model/kind';
 import { groupByBucket } from '../../lib/model/pulls';
 import { myMoves } from '../../lib/model/moves';
@@ -40,7 +42,8 @@ import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
 import { nextMove } from '../../lib/model/pulls';
 import { apiPath } from '../../lib/base';
-import { Unread } from '../Unread';
+import { HELD_UNREAD, Unread } from '../Unread';
+import { HeldRow, heldKey } from './HeldRow';
 import { Side } from './Side';
 import narrow from './ActionsPhone.css?url';
 import './ActionsPage.css';
@@ -67,6 +70,8 @@ export function ActionsPage() {
   // no login, no pull requests to ask for: an empty author would be every author's
   const pullsQ = useQuery({ ...q.pulls({ repo, author: me }), enabled: me !== '' });
   useKeep(q.pulls({ repo, author: me }).queryKey, pullsQ.data, pullsQ.dataUpdatedAt);
+  const heldQ = useQuery(q.approvals(repo));
+  useKeep(q.approvals(repo).queryKey, heldQ.data, heldQ.dataUpdatedAt);
   const styled = useStyled(narrow);
   const live = useLive();
   const now = useClock(30_000);
@@ -77,14 +82,25 @@ export function ActionsPage() {
     if (eventId !== undefined) live.start(eventId);
   }, [live, eventId]);
 
-  const items = useMemo(() => pullsQ.data?.items ?? [], [pullsQ.data]);
+  const [unfolded, unfold] = useUnfolded('actions');
+  const waits = heldQ.data;
+  const held = useMemo(() => {
+    return folded(waits?.items ?? [], unfolded);
+  }, [waits, unfolded]);
+  // a pull request whose run the user is to approve is there already
+  const items = useMemo(() => {
+    const ids = new Set(waits?.items.map((p) => p.id));
+    return (pullsQ.data?.items ?? []).filter((p) => !(p.bucket === 'approve' && p.head && ids.has(p.head.id)));
+  }, [pullsQ.data, waits]);
   const groups = useMemo(() => groupByBucket(items), [items]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-  const names = useMemo(() => sameTagged(items.map((p) => p.repo)), [items]);
-  const flatKeys = useMemo(() => flat.map(pullKey), [flat]);
-  const { at, shortcuts } = useListCursor(flatKeys, [me, ...repo].join(), (i) =>
+  const names = useMemo(() => sameTagged([...held, ...items].map((p) => p.repo)), [held, items]);
+  const flatKeys = useMemo(() => [...held.map(heldKey), ...flat.map(pullKey)], [held, flat]);
+  const { at: cursor, shortcuts } = useListCursor(flatKeys, [me, ...repo].join(), (i) =>
     document.querySelector(`[data-pull="${flatKeys[i]}"]`)?.scrollIntoView({ block: 'nearest' }),
   );
+
+  const at = cursor - held.length;
 
   const hasData = pullsQ.data !== undefined;
   useLayoutEffect(() => {
@@ -94,6 +110,8 @@ export function ActionsPage() {
   }, [hasData]);
 
   const open = () => {
+    const h = held[cursor];
+    if (h) return void navigate(runLink(h.repo, h.number));
     const p = flat[at];
     if (p) void navigate(pullLink(p.repo, p.number));
   };
@@ -144,14 +162,15 @@ export function ActionsPage() {
     },
   });
 
-  const moves = myMoves(items);
-  const waiting = items.length - moves;
+  const moves = myMoves(items) + (waits?.total ?? 0);
+  const waiting = items.length - myMoves(items);
 
   return (
     <div className="act">
       <div className="phd act-hd">
         <ScreenTitle icon="actions">Actions</ScreenTitle>
-        {hasData && (
+        {/* no number while a part of it is not known */}
+        {hasData && waits && (moves > 0 || !waits.asking.length) && (
           <p aria-live="polite">
             {moves > 0 ? (
               <b>
@@ -181,6 +200,12 @@ export function ActionsPage() {
       </div>
       <div className="cols2 act-cols">
         <div className="act-l" data-testid="actions-list">
+          {styled && waits && (
+            <Held list={waits} shown={held} onUnfold={unfold} names={names} me={me} now={now} cursor={cursor} />
+          )}
+          {styled && !waits && heldQ.error && !signedOut(heldQ.error) && (
+            <Unread title={HELD_UNREAD} error={heldQ.error} onRetry={() => void heldQ.refetch()} />
+          )}
           {!styled || (!me && who.isPending) ? (
             <Skeleton />
           ) : !me && who.error && !signedOut(who.error) ? (
@@ -198,13 +223,19 @@ export function ActionsPage() {
           ) : !hasData ? (
             <Skeleton />
           ) : !items.length ? (
-            <div className="act-empty" data-testid="actions-empty">
-              <Glyph kind="ok" size={16} />
-              <span>
-                <b>Nothing is waiting on you.</b> You have no open pull requests
-                {repo.length ? ' in the repositories in scope' : ''}.
-              </span>
-            </div>
+            waits ? (
+              held.length || waits.asking.length ? null : (
+                <div className="act-empty" data-testid="actions-empty">
+                  <Glyph kind="ok" size={16} />
+                  <span>
+                    <b>Nothing is waiting on you.</b> You have no open pull requests
+                    {repo.length ? ' in the repositories in scope' : ''}.
+                  </span>
+                </div>
+              )
+            ) : heldQ.isError ? null : (
+              <Skeleton />
+            )
           ) : (
             groups.map((g) => (
               <section key={g.bucket} className={'bk-sec mv-' + g.meta.tone} data-bucket={g.bucket}>
@@ -237,6 +268,60 @@ export function ActionsPage() {
       </div>
       {pullsQ.data && <Footer list={pullsQ.data} now={now} at={pullsAt(pullsQ)} />}
     </div>
+  );
+}
+
+function Held({
+  list: { items, total, asking },
+  shown,
+  onUnfold,
+  names,
+  me,
+  now,
+  cursor,
+}: {
+  list: ApprovalList;
+  shown: readonly ApprovalList['items'][number][];
+  onUnfold: () => void;
+  names: ReadonlyMap<string, string>;
+  me: string;
+  now: number;
+  cursor: number;
+}) {
+  const rows = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      {items.length > 0 && (
+        <section className="bk-sec mv-acc" data-bucket="held">
+          <div className="bk">
+            <i className="dotk" aria-hidden="true" />
+            <h2>To approve</h2>
+            <span className="n">{total}</span>
+            <span className="hint">waiting for you, longest first</span>
+          </div>
+          <div className="list" role="list" ref={rows}>
+            {shown.map((p, i) => (
+              <HeldRow key={p.id} p={p} names={names} me={me} now={now} selected={cursor === i} />
+            ))}
+          </div>
+          {shown.length < items.length ? (
+            <button
+              className="btn sm act-more"
+              onClick={() => unfoldTo(onUnfold, () => rows.current?.children[shown.length])}
+            >
+              Show {items.length - shown.length} more
+            </button>
+          ) : total > items.length ? (
+            <p className="act-err">{total - items.length} more, shown as these are decided</p>
+          ) : null}
+        </section>
+      )}
+      {asking.length > 0 && (
+        <p className="act-err" role="status" data-testid="approvals-asking">
+          Pipelines wait for approval in {asking.join(', ')}: asking whether you may push there…
+        </p>
+      )}
+    </>
   );
 }
 
@@ -293,7 +378,6 @@ function Skeleton() {
 const FOOT_LABEL: Record<string, string> = {
   fix_ci: 'fix CI',
   rerun_ci: 'rerun CI',
-  approve: 'to approve',
   running: 'running',
   green: 'green',
 };
@@ -301,15 +385,18 @@ const FOOT_LABEL: Record<string, string> = {
 const TONE: Record<string, string> = {
   fix_ci: 'var(--fail)',
   rerun_ci: 'var(--gold)',
-  approve: 'var(--accent)',
   running: 'var(--run)',
   green: 'var(--ok)',
 };
 
-/** The open pull requests in scope, everybody's, by bucket: the server's count. */
+/**
+ * The open pull requests in scope, everybody's, by the state of their CI: the server's
+ * count. Those that wait for an approval are in the total alone: "to approve" on this
+ * page is what the user may approve.
+ */
 function Footer({ list, now, at }: { list: PullList; now: number; at: number }) {
   const c = list.counts;
-  const parts = (['fix_ci', 'rerun_ci', 'approve', 'running', 'green'] as const).filter((b) => c[b] > 0);
+  const parts = (['fix_ci', 'rerun_ci', 'running', 'green'] as const).filter((b) => c[b] > 0);
   const secs = Math.max(0, Math.round((now - at) / 1000));
   return (
     <div className="act-foot" data-testid="actions-foot">
@@ -324,15 +411,7 @@ function Footer({ list, now, at }: { list: PullList; now: number; at: number }) 
       {parts.map((b) => (
         <span key={b} className={'k ' + b}>
           <i style={{ background: TONE[b] }} />
-          {b === 'approve' ? (
-            <Link to="/pulls" search={{ state: 'approve' }} data-testid="to-approve">
-              <b>{c[b]}</b> {FOOT_LABEL[b]}
-            </Link>
-          ) : (
-            <>
-              <b>{c[b]}</b> {FOOT_LABEL[b]}
-            </>
-          )}
+          <b>{c[b]}</b> {FOOT_LABEL[b]}
         </span>
       ))}
       <span className="r">

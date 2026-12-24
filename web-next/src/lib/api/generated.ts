@@ -6,6 +6,13 @@ export interface AgentView {
   name?: string;
 }
 
+export interface ApprovalList {
+  asking?: string[];
+  event_id?: number;
+  items?: PipelineView[];
+  total?: number;
+}
+
 export interface ApprovalView {
   at?: string;
   by?: string;
@@ -1618,6 +1625,15 @@ export interface CauseLine {
 
 /** The operations of API v2, by path (under /api) and method. */
 export interface Paths {
+  '/v2/approvals': {
+    get: {
+      path: never;
+      query: { repo?: string };
+      header: never;
+      body: never;
+      response: ApprovalList;
+    };
+  };
   '/v2/bot-tokens': {
     get: {
       path: never;

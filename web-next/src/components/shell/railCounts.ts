@@ -28,7 +28,7 @@ export interface RailCounts {
 }
 
 /**
- * The counts on the rail: the user's moves (Actions), the open pull requests
+ * The counts on the rail: the user's moves and what they are to approve (Actions), the open pull requests
  * of everybody (Pull requests) and the heads that are red or did not start (Main). The same queries as
  * those pages, so a page that shows them pays nothing more; elsewhere they are
  * read after the first paint. Pull requests and Team have the list of everybody, which
@@ -50,9 +50,12 @@ export function useRailCounts(): RailCounts {
   });
   const all = useQuery({ ...q.pulls({ repo }), enabled: false });
   const heads = useQuery({ ...q.heads(repo), enabled: ready, retry: false });
+  const approvals = useQuery({ ...q.approvals(repo), enabled: ready, retry: false });
   const newest = pullsAt(all) > pullsAt(mine) ? all.data : (mine.data ?? all.data);
   return {
-    moves: newest && me ? myMoves(newest.items.filter((p) => p.author === me)) : 0,
+    // none while a part of it is not known
+    moves:
+      newest && me && approvals.data ? myMoves(newest.items.filter((p) => p.author === me)) + approvals.data.total : 0,
     open: newest?.counts.total ?? 0,
     red: heads.data ? heads.data.items.filter(isTrouble).length : 0,
   };

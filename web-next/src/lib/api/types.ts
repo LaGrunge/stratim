@@ -464,5 +464,8 @@ export type RepoState = Req<
 /** G.RepoStateList: GET /api/v2/repos/state */
 export type RepoStateList = Omit<G.RepoStateList, 'items'> & { items: RepoState[] };
 
+/** G.ApprovalList: GET /api/v2/approvals */
+export type ApprovalList = Req<Omit<G.ApprovalList, 'items'>, 'event_id' | 'total' | 'asking'> & { items: Pipeline[] };
+
 /** G.HeadList: GET /api/v2/heads */
 export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id'> & { items: HeadView[] };

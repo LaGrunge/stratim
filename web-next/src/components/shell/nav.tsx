@@ -40,7 +40,7 @@ export const IN_BAR = 4;
 
 /** What is counted of a screen; word: for who does not see the colour. */
 export const COUNTED: Record<string, { of: keyof RailCounts; word: string; tone: string; title: string }> = {
-  '/': { of: 'moves', word: 'yours', tone: ' mine', title: 'Moves that are yours: fix CI, rerun CI' },
+  '/': { of: 'moves', word: 'yours', tone: ' mine', title: 'Moves that are yours: fix CI, rerun CI, approve' },
   '/pulls': { of: 'open', word: 'open', tone: '', title: "Open pull requests, everybody's" },
   '/main': { of: 'red', word: 'red', tone: ' alert', title: 'Default branches and crons that are red' },
 };

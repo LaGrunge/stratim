@@ -11566,6 +11566,139 @@ func (_c *MockStore_PipelineStart_Call) RunAndReturn(run func(pipeline *model.Pi
 	return _c
 }
 
+// PipelinesActive provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error) {
+	var tmpRet mock.Arguments
+	if len(repoIDs) > 0 {
+		tmpRet = _mock.Called(repoIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesActive")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repoIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) []*model.Pipeline); ok {
+		r0 = returnFunc(repoIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(repoIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesActive_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesActive'
+type MockStore_PipelinesActive_Call struct {
+	*mock.Call
+}
+
+// PipelinesActive is a helper method to define mock.On call
+//   - repoIDs ...int64
+func (_e *MockStore_Expecter) PipelinesActive(repoIDs ...any) *MockStore_PipelinesActive_Call {
+	return &MockStore_PipelinesActive_Call{Call: _e.mock.On("PipelinesActive",
+		append([]any{}, repoIDs...)...)}
+}
+
+func (_c *MockStore_PipelinesActive_Call) Run(run func(repoIDs ...int64)) *MockStore_PipelinesActive_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesActive_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PipelinesActive_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesActive_Call) RunAndReturn(run func(repoIDs ...int64) ([]*model.Pipeline, error)) *MockStore_PipelinesActive_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelinesCreated provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesCreated(numbers map[int64][]int64) (map[model.InRepo]int64, error) {
+	ret := _mock.Called(numbers)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesCreated")
+	}
+
+	var r0 map[model.InRepo]int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) (map[model.InRepo]int64, error)); ok {
+		return returnFunc(numbers)
+	}
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) map[model.InRepo]int64); ok {
+		r0 = returnFunc(numbers)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[model.InRepo]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(map[int64][]int64) error); ok {
+		r1 = returnFunc(numbers)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesCreated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesCreated'
+type MockStore_PipelinesCreated_Call struct {
+	*mock.Call
+}
+
+// PipelinesCreated is a helper method to define mock.On call
+//   - numbers map[int64][]int64
+func (_e *MockStore_Expecter) PipelinesCreated(numbers any) *MockStore_PipelinesCreated_Call {
+	return &MockStore_PipelinesCreated_Call{Call: _e.mock.On("PipelinesCreated", numbers)}
+}
+
+func (_c *MockStore_PipelinesCreated_Call) Run(run func(numbers map[int64][]int64)) *MockStore_PipelinesCreated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 map[int64][]int64
+		if args[0] != nil {
+			arg0 = args[0].(map[int64][]int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesCreated_Call) Return(inRepoToInt64 map[model.InRepo]int64, err error) *MockStore_PipelinesCreated_Call {
+	_c.Call.Return(inRepoToInt64, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesCreated_Call) RunAndReturn(run func(numbers map[int64][]int64) (map[model.InRepo]int64, error)) *MockStore_PipelinesCreated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelinesKept provides a mock function for the type MockStore
 func (_mock *MockStore) PipelinesKept(ids ...int64) (map[int64]bool, error) {
 	var tmpRet mock.Arguments
@@ -12448,6 +12581,68 @@ func (_c *MockStore_PullFind_Call) Return(pull *model.Pull, err error) *MockStor
 }
 
 func (_c *MockStore_PullFind_Call) RunAndReturn(run func(repoID int64, number int64) (*model.Pull, error)) *MockStore_PullFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullHeads provides a mock function for the type MockStore
+func (_mock *MockStore) PullHeads(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error) {
+	ret := _mock.Called(numbers)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullHeads")
+	}
+
+	var r0 map[model.InRepo]*model.Pull
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) (map[model.InRepo]*model.Pull, error)); ok {
+		return returnFunc(numbers)
+	}
+	if returnFunc, ok := ret.Get(0).(func(map[int64][]int64) map[model.InRepo]*model.Pull); ok {
+		r0 = returnFunc(numbers)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[model.InRepo]*model.Pull)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(map[int64][]int64) error); ok {
+		r1 = returnFunc(numbers)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PullHeads_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullHeads'
+type MockStore_PullHeads_Call struct {
+	*mock.Call
+}
+
+// PullHeads is a helper method to define mock.On call
+//   - numbers map[int64][]int64
+func (_e *MockStore_Expecter) PullHeads(numbers any) *MockStore_PullHeads_Call {
+	return &MockStore_PullHeads_Call{Call: _e.mock.On("PullHeads", numbers)}
+}
+
+func (_c *MockStore_PullHeads_Call) Run(run func(numbers map[int64][]int64)) *MockStore_PullHeads_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 map[int64][]int64
+		if args[0] != nil {
+			arg0 = args[0].(map[int64][]int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullHeads_Call) Return(inRepoToPull map[model.InRepo]*model.Pull, err error) *MockStore_PullHeads_Call {
+	_c.Call.Return(inRepoToPull, err)
+	return _c
+}
+
+func (_c *MockStore_PullHeads_Call) RunAndReturn(run func(numbers map[int64][]int64) (map[model.InRepo]*model.Pull, error)) *MockStore_PullHeads_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16034,6 +16229,61 @@ func (_c *MockStore_RepoSettings_Call) Return(int64ToSettingsInForce map[int64]m
 }
 
 func (_c *MockStore_RepoSettings_Call) RunAndReturn(run func(repoIDs ...int64) (map[int64]model.SettingsInForce, error)) *MockStore_RepoSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReposHeld provides a mock function for the type MockStore
+func (_mock *MockStore) ReposHeld() ([]int64, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReposHeld")
+	}
+
+	var r0 []int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]int64, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []int64); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_ReposHeld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReposHeld'
+type MockStore_ReposHeld_Call struct {
+	*mock.Call
+}
+
+// ReposHeld is a helper method to define mock.On call
+func (_e *MockStore_Expecter) ReposHeld() *MockStore_ReposHeld_Call {
+	return &MockStore_ReposHeld_Call{Call: _e.mock.On("ReposHeld")}
+}
+
+func (_c *MockStore_ReposHeld_Call) Run(run func()) *MockStore_ReposHeld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_ReposHeld_Call) Return(int64s []int64, err error) *MockStore_ReposHeld_Call {
+	_c.Call.Return(int64s, err)
+	return _c
+}
+
+func (_c *MockStore_ReposHeld_Call) RunAndReturn(run func() ([]int64, error)) *MockStore_ReposHeld_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -649,3 +649,73 @@ func TestPipelineKeepsManyErrors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, got.Errors, pipeline_errors.MaxKept)
 }
+
+func TestPipelinesActive(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Pipeline), new(model.Repo), new(model.Step))
+	defer closer()
+	states := []model.StatusValue{model.StatusBlocked, model.StatusSuccess, model.StatusRunning, model.StatusPending, model.StatusDeclined}
+	for repo := range int64(3) {
+		for i, status := range states {
+			_, err := store.engine.Insert(&model.Pipeline{RepoID: repo + 1, Number: int64(i + 1), Status: status})
+			require.NoError(t, err)
+		}
+	}
+	found, err := store.PipelinesActive(3, 1)
+	require.NoError(t, err)
+	var told [][2]int64
+	for _, p := range found {
+		told = append(told, [2]int64{p.RepoID, p.Number})
+	}
+	assert.Equal(t, [][2]int64{{1, 4}, {1, 3}, {1, 1}, {3, 4}, {3, 3}, {3, 1}}, told)
+	found, err = store.PipelinesActive()
+	require.NoError(t, err)
+	assert.Empty(t, found)
+}
+
+func TestPipelinesHeldOfRepos(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Pull))
+	defer closer()
+	held, err := store.ReposHeld()
+	require.NoError(t, err)
+	assert.Empty(t, held)
+
+	const repos = 450 // more than are asked of at once
+	numbers := make(map[int64][]int64)
+	for i := range int64(repos) {
+		name := fmt.Sprint("repo", i)
+		repo := &model.Repo{Owner: "o", Name: name, FullName: "o/" + name, ForgeRemoteID: model.ForgeRemoteID(name)}
+		require.NoError(t, store.CreateRepo(repo))
+		status := model.StatusBlocked
+		if i%2 == 1 {
+			status = model.StatusRunning
+		}
+		for range 2 {
+			require.NoError(t, store.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Status: status}))
+		}
+		_, err := store.engine.Insert(&model.Pull{RepoID: repo.ID, Number: 7, State: model.PullOpen, HeadSHA: name, ForgeUpdatedAt: i + 1})
+		require.NoError(t, err)
+		numbers[repo.ID] = []int64{2, 7, 9}
+	}
+	held, err = store.ReposHeld()
+	require.NoError(t, err)
+	assert.Len(t, held, repos/2)
+	assert.IsIncreasing(t, held)
+
+	heads, err := store.PullHeads(numbers)
+	require.NoError(t, err)
+	assert.Len(t, heads, repos)
+	for _, id := range held {
+		repo, err := store.GetRepo(id)
+		require.NoError(t, err)
+		require.NotNil(t, heads[model.InRepo{RepoID: id, Number: 7}])
+		assert.Equal(t, repo.Name, heads[model.InRepo{RepoID: id, Number: 7}].HeadSHA)
+	}
+	created, err := store.PipelinesCreated(numbers)
+	require.NoError(t, err)
+	assert.Len(t, created, repos)
+	assert.NotZero(t, created[model.InRepo{RepoID: held[0], Number: 2}])
+
+	heads, err = store.PullHeads(nil)
+	require.NoError(t, err)
+	assert.Empty(t, heads)
+}

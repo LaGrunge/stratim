@@ -16,6 +16,8 @@ import type { ReactNode } from 'react';
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router';
 import { reasonOf } from '../lib/reason';
 
+export const HELD_UNREAD = 'What waits for your approval could not be read.';
+
 /** In place of what could not be read: what, why, and a way to try again. */
 export function Unread({
   title,

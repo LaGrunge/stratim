@@ -15,7 +15,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Pipeline } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
-import { listCounts, listRows, noneText, moveSelection, scopeFilter, uniqueItems, type ListRow } from './pipelineList';
+import {
+  listCounts,
+  listRows,
+  noneText,
+  moveSelection,
+  scopeFilter,
+  toApprove,
+  uniqueItems,
+  type ListRow,
+} from './pipelineList';
 import { listQuery, MAX_REPOS, matchesQuery, REPO_RE, repoParams, validateListSearch } from './pipelines';
 
 // local times, so that the days do not depend on the time zone of the run (day 0 is 30 November)
@@ -172,7 +181,13 @@ describe('the branch of the list', () => {
 describe('sections', () => {
   const shape = (rows: ListRow[]) =>
     rows.map((r) =>
-      r.t === 'head' ? `[${r.label}${r.first ? '' : ' (same card)'}]` : r.t === 'pipe' ? r.p.number : r.state,
+      r.t === 'head'
+        ? `[${r.label}${r.first ? '' : ' (same card)'}]`
+        : r.t === 'pipe'
+          ? r.p.number
+          : r.t === 'fold'
+            ? `+${r.more}`
+            : r.state,
     );
 
   it('puts Running and Queued in the first card, then a card a day, newest first', () => {
@@ -222,6 +237,7 @@ describe('sections', () => {
       52,
       'end',
     ]);
+    expect(all.find((r) => r.key === 'h-held')).toMatchObject({ count: undefined }); // of the rows read only
     expect(all.flatMap((r) => (r.t === 'pipe' ? [[r.p.number, r.section, r.inLine, r.last]] : []))).toEqual([
       [50, 'running', undefined, false],
       [53, 'held', undefined, false],
@@ -234,7 +250,59 @@ describe('sections', () => {
       52,
       'end',
     ]);
-    expect(listCounts([held, queued, run], NOW)).toMatchObject({ running: 1, held: 1, queued: 1, finishedToday: 0 });
+    expect(listCounts([held, queued, run], NOW)).toMatchObject({ running: 1, queued: 1, finishedToday: 0 });
+  });
+
+  it('has those the user is to approve first, however far down the list they are', () => {
+    const run = pipe({ status: 'running', number: 50 });
+    const held = pipe({ status: 'blocked', number: 53, author: 'anna' });
+    const old = pipe({ status: 'blocked', number: 3, author: 'bert', created_at: at(-9, 1) });
+    const others = pipe({ status: 'blocked', number: 54 });
+    const told = { items: [old, { ...held }], total: 2, asking: [], event_id: 1 };
+    const query = { repo: ['o/none'] };
+    const mine = toApprove(told, query, undefined, [others, held, run]);
+    const rows = listRows([others, held, run], NOW, { hasMore: true, loading: false }, mine);
+    expect(shape(rows)).toEqual([
+      '[To approve]',
+      3,
+      53,
+      '[Running (same card)]',
+      50,
+      '[Waiting for approval (same card)]',
+      54,
+      'more',
+    ]);
+    expect(rows[0]).toMatchObject({ count: 2 });
+    expect(shape(listRows([], NOW, { hasMore: false, loading: false }, mine))).toEqual(['[To approve]', 3, 53, 'end']);
+
+    // of many the first ten, unless asked for all: a few more than ten are all shown
+    const many = (n: number) => {
+      const items = [...Array(n).keys()].map((i) => pipe({ status: 'blocked', number: 100 + i }));
+      return { items, total: n };
+    };
+    const show = (n: number, unfolded = false) =>
+      shape(listRows([run], NOW, { hasMore: false, loading: false, unfolded }, many(n)));
+    expect(show(13).slice(9)).toEqual([108, 109, '+3', '[Running (same card)]', 50, 'end']);
+    expect(show(13, true)).toHaveLength(17);
+    expect(show(12)).toHaveLength(16);
+
+    const of = (q: object, keep?: (p: Pipeline) => boolean, loaded: Pipeline[] = []) => {
+      const { items, total } = toApprove({ ...told, total: 120 }, { ...query, ...q }, keep, loaded);
+      return [total, ...items.map((p) => p.number)];
+    };
+    expect(of({})).toEqual([120, 3, 53]); // more than were told
+    expect(of({ author: 'bert' })).toEqual([1, 3]);
+    expect(of({ status: ['failure'] })).toEqual([0]);
+    expect(of({ status: ['blocked'] })).toEqual([120, 3, 53]);
+    expect(of({}, (p) => p.number > 50)).toEqual([1, 53]);
+    expect(of({}, undefined, [{ ...held, status: 'running' }])).toEqual([1, 3]); // approved meanwhile
+    const more = { ...told, total: 120 };
+    expect(toApprove(more, query, undefined, []).note).toBe('the 2 that wait longest of 120');
+    expect(toApprove(more, { ...query, author: 'bert' }, undefined, []).note).toBe(
+      'among the 2 that wait longest of 120',
+    );
+    expect(toApprove(told, query, undefined, []).note).toBeUndefined();
+    expect(toApprove(undefined, query, undefined, [held])).toEqual({ items: [], total: 0 });
   });
 
   it('says why it is empty, and when it has all', () => {
@@ -265,7 +333,7 @@ describe('sections', () => {
       NOW,
       'me',
     );
-    expect(c).toEqual({ running: 1, held: 0, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
+    expect(c).toEqual({ running: 1, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
   });
 });
 

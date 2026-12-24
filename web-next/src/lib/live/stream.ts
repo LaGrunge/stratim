@@ -106,7 +106,14 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
   const rereadAll = () => {
     pending = [];
     held.clear();
-    for (const queryKey of [keys.allPipelines, keys.allLists, keys.allPulls, keys.allPull, keys.allHeads])
+    for (const queryKey of [
+      keys.allPipelines,
+      keys.allLists,
+      keys.allPulls,
+      keys.allPull,
+      keys.allHeads,
+      keys.allApprovals,
+    ])
       void qc.invalidateQueries({ queryKey });
   };
 

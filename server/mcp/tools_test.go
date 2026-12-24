@@ -732,6 +732,8 @@ func TestStatusOfApproval(t *testing.T) {
 	text = h.ok("ci_status", map[string]any{"pipeline": p.ID})
 	assert.Contains(t, text, "\ndeclined by anna")
 	assert.NotContains(t, text, "waits for approval")
+	p.Approval.By = ""
+	assert.NotContains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "declined by", "whoever did is not known")
 	p.Status = "success"
 	assert.NotContains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "anna")
 }

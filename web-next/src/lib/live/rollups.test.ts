@@ -164,6 +164,46 @@ it('leaves the lists to pullsLive.ts, also with none on the screen; reads them w
   away();
 });
 
+it('tells the lists of pull requests of an approval, and reads those to approve again when they may be others', async () => {
+  const qc = new QueryClient();
+  const apply = vi.fn();
+  const live = createRollupLive(
+    qc,
+    0,
+    (fn) => fn(),
+    () => Promise.resolve({ apply }),
+  );
+  const { repo } = ev('pipeline.finished', 7);
+  const whole = { items: [{ id: 7, repo, pull_request: '12' }], total: 1, asking: [] };
+  const readAgain = (told: PipelineEvent, list: object) => {
+    qc.setQueryData(keys.approvals([]), list);
+    live.apply([told]);
+    return qc.getQueryState(keys.approvals([]))!.isInvalidated;
+  };
+  const pushed = (pull: number, of = repo) => ({ ...ev('pr.updated', 0), pull, repo: of });
+
+  expect(readAgain(ev('pipeline.blocked', 8), whole)).toBe(true);
+  expect(readAgain(ev('pipeline.approved', 7), whole)).toBe(true);
+  expect(readAgain(ev('pipeline.finished', 7), whole)).toBe(true);
+  expect(readAgain(pushed(12), whole)).toBe(true);
+  await vi.waitFor(() => expect(apply).toHaveBeenLastCalledWith([pushed(12)]));
+
+  // of others, that change nothing of it
+  expect(readAgain(ev('pipeline.finished', 8), whole)).toBe(false);
+  expect(readAgain(pushed(13), whole)).toBe(false);
+  expect(readAgain(pushed(12, 'o/another'), whole)).toBe(false);
+  expect(readAgain(ev('step.failed', 7), whole)).toBe(false);
+
+  // unless there are more than it has
+  for (const list of [
+    { ...whole, total: 2 },
+    { ...whole, asking: ['o/r'] },
+  ]) {
+    expect(readAgain(ev('pipeline.finished', 8), list)).toBe(true);
+    expect(readAgain(pushed(13), list)).toBe(true);
+  }
+});
+
 it('reads the details of a pull request that changed, and no heads', () => {
   const qc = new QueryClient();
   for (const n of [1, 2]) qc.setQueryData(keys.pull('o/r', n), detail('o/r', n));

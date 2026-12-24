@@ -267,8 +267,8 @@ func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 
 	restarted := restartedFrom(pipeline, activeBuilds)
 	for _, active := range activeBuilds {
-		if active.Number >= pipeline.Number {
-			// itself, or one made after it, as while it waited for an approval
+		// not itself, nor one made after it, as while it waited for an approval
+		if !line.Replaces(pipeline, active) {
 			continue
 		}
 		// canceled already: canceling it again would stop its finalizers
@@ -282,9 +282,7 @@ func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 			continue
 		}
 
-		if line.Same(pipeline, active) {
-			previous = append(previous, active)
-		}
+		previous = append(previous, active)
 	}
 	return previous, nil
 }

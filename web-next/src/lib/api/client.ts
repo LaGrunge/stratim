@@ -25,6 +25,7 @@ import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
   ExplainResult,
+  ApprovalList,
   HeadList,
   RepoStateList,
   LogMeta,
@@ -282,6 +283,8 @@ export const api = {
   people: (query: { repo?: string[] }, signal?: AbortSignal) =>
     get<PeopleList>('api/v2/people' + qs({ ...query }), signal),
   /** The default branches and the crons of the repositories, with their last runs. */
+  approvals: (query: { repo?: string[] }, signal?: AbortSignal) =>
+    get<ApprovalList>('api/v2/approvals' + qs({ ...query }), signal),
   heads: (query: { repo?: string[] }, signal?: AbortSignal) => get<HeadList>('api/v2/heads' + qs({ ...query }), signal),
   /** What the pipelines of the repositories took, by whole days up to yesterday. */
   stats: (query: ReportQuery, signal?: AbortSignal) => get<StatsReport>('api/v2/stats' + qs({ ...query }), signal),
@@ -383,6 +386,8 @@ export const keys = {
   allPull: ['pull'] as const,
   pull: (repo: string, number: number) => ['pull', repo, number] as const,
   people: (repo: readonly string[]) => ['people', repo] as const,
+  allApprovals: ['approvals'] as const,
+  approvals: (repo: readonly string[]) => ['approvals', repo] as const,
   allHeads: ['heads'] as const,
   heads: (repo: readonly string[]) => ['heads', repo] as const,
   stats: (query: ReportQuery) => ['stats', query] as const,
@@ -544,6 +549,14 @@ export const q = {
       queryFn: ({ signal }) => api.people({ repo: [...repo] }, signal),
       staleTime: 10 * 60_000,
       refetchInterval: ({ state }) => (state.data?.errors?.length ? PULLS_MS : false),
+    }),
+  approvals: (repo: readonly string[]) =>
+    queryOptions({
+      queryKey: keys.approvals(repo),
+      queryFn: ({ signal }) => api.approvals({ repo: [...repo] }, signal),
+      staleTime: 60_000,
+      // the forge is asked for the rights not known, which no event tells
+      refetchInterval: ({ state }) => (state.data?.asking.length ? FORGE_DOWN_MS : HEADS_MS),
     }),
   heads: (repo: readonly string[]) =>
     queryOptions({

@@ -20,7 +20,7 @@
 // pullsLive.ts, which reads only the rows the events are of.
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { api, keys } from '../api/client';
-import type { PipelineEvent, PullDetail } from '../api/types';
+import type { ApprovalList, PipelineEvent, PullDetail } from '../api/types';
 
 /** Events that move a pull request between buckets or a head's strip. */
 const MOVING = new Set([
@@ -35,6 +35,27 @@ const MOVING = new Set([
   'pr.updated',
 ]);
 
+/** Whether the answer kept is behind the server, or none: an event may be of what it has not. */
+const behind = ({ data, isInvalidated, status, fetchStatus }: Query['state']) =>
+  !data || isInvalidated || status === 'error' || fetchStatus === 'fetching';
+
+/**
+ * Whether an event may change which pipelines wait for the user's approval: a new one
+ * does, an end or a commit only by one of the list, or while that does not have them all.
+ */
+function changesHeld(ev: PipelineEvent, { state }: Query): boolean {
+  const push = ev.type === 'pr.updated';
+  if (!push && ev.type !== 'pipeline.finished')
+    return ev.type === 'pipeline.blocked' || ev.type === 'pipeline.approved';
+  if (behind(state)) return true;
+  const { items, total, asking } = state.data as ApprovalList;
+  return (
+    total > items.length ||
+    asking.length > 0 ||
+    items.some((p) => (push ? p.repo === ev.repo && Number(p.pull_request) === ev.pull : p.id === ev.pipeline_id))
+  );
+}
+
 export interface RollupLive {
   apply(evs: readonly PipelineEvent[]): void;
 }
@@ -47,7 +68,7 @@ function concerns(ev: PipelineEvent, { queryKey, state }: Query): boolean {
   if (ev.repo !== (d?.pull.repo ?? queryKey[1])) return false;
   if (!d || ev.type === 'pr.updated' || ev.type === 'pipeline.created' || ev.type === 'pipeline.blocked') return true;
   // behind the server: a run they do not know may be theirs
-  if (state.isInvalidated || state.status === 'error' || state.fetchStatus === 'fetching') return true;
+  if (behind(state)) return true;
   return d.commits.some((c) => c.attempts.some((a) => a.pipeline.id === ev.pipeline_id));
 }
 
@@ -98,6 +119,10 @@ export function createRollupLive(
           predicate: (query) => told.some((ev) => concerns(ev, query)),
         });
         if (told.some((ev) => ev.type !== 'pr.updated')) void qc.invalidateQueries({ queryKey: keys.allHeads });
+        void qc.invalidateQueries({
+          queryKey: keys.allApprovals,
+          predicate: (query) => told.some((ev) => changesHeld(ev, query)),
+        });
       }, waitMs);
     },
   };
