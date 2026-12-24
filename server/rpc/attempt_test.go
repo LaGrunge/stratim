@@ -408,16 +408,16 @@ func TestAttemptsLostEndTheWorkflow(t *testing.T) {
 		assert.NoError(t, err)
 		stopped <- canceled
 	}()
-	require.Eventually(t, func() bool { return r.stored(t).State.IsDone() }, 10*time.Second, 20*time.Millisecond)
+	// the workflow ends first, then its steps, and the pipeline last
+	require.Eventually(t, func() bool {
+		p, err := r.store.GetPipeline(r.pipeline.ID)
+		return err == nil && p.Status == model.StatusFailure
+	}, 10*time.Second, 20*time.Millisecond)
 	got := r.stored(t)
 	assert.Equal(t, model.StatusFailure, got.State)
 	assert.Equal(t, "the agent was lost 3 times", got.Error)
 	assert.Equal(t, model.StatusKilled, got.Children[0].State)
 	assert.Equal(t, model.StatusCanceled, got.Children[1].State)
-	require.Eventually(t, func() bool {
-		p, err := r.store.GetPipeline(r.pipeline.ID)
-		return err == nil && p.Status == model.StatusFailure
-	}, 5*time.Second, 20*time.Millisecond)
 	assert.Nil(t, r.next(0, true, 300*time.Millisecond), "not run again")
 	select {
 	case canceled := <-stopped:
