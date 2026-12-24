@@ -23,12 +23,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rs/zerolog/log"
-
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
-	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
-	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -468,80 +464,36 @@ type errCannotRestart struct{ cause error }
 func (e *errCannotRestart) Error() string { return e.cause.Error() }
 
 // createPartialRestartItems is createPipelineItems for a restart of the failed
-// workflows of a pipeline whose effective workflows are old: it plans the
-// restart on the parsed config (see planPartialRestart), records the reused
-// workflows with the pipeline and persists the workflows that run again. It
-// returns them with the state of their dependencies that do not run again,
-// for the queue tasks. Its errors are those of createPipelineItems, and an
+// workflows of a pipeline: it plans the restart (see restartOrder.plan), records
+// the reused workflows with the pipeline and persists the workflows that run
+// again. It returns them with the state of their dependencies that do not run
+// again, for the queue tasks. Its errors are those of createPipelineItems, and an
 // *errCannotRestart when there is nothing to run.
-func createPartialRestartItems(ctx context.Context, forge forge.Forge, store store.Store,
-	pipeline *model.Pipeline, user *model.User, repo *model.Repo,
-	yamls []*forge_types.FileMeta, envs map[string]string, old []ranWorkflow,
-) (_ *model.Pipeline, _ []*builder.Item, _ map[string]map[string]model.StatusValue, parseErr, err error) {
-	items, depStatus, parseErr, planErr := planPartialRestart(ctx, forge, store, pipeline, user, repo, yamls, envs, old)
+func createPartialRestartItems(ctx context.Context, order *restartOrder, pipeline *model.Pipeline) (
+	_ *model.Pipeline, _ []*builder.Item, _ map[string]map[string]model.StatusValue, parseErr, err error,
+) {
+	plan, parseErr, planErr := order.plan(ctx, pipeline)
 	switch {
 	case pipeline_errors.HasBlockingErrors(parseErr):
 		return pipeline, nil, nil, parseErr, nil
 	case planErr != nil:
 		return pipeline, nil, nil, parseErr, &errCannotRestart{cause: planErr}
-	case len(items) == 0:
-		return pipeline, nil, nil, parseErr, &errCannotRestart{cause: errors.New("none of the failed workflows is part of the pipeline config anymore")}
+	case len(plan.items) == 0:
+		return pipeline, nil, nil, parseErr, &errCannotRestart{cause: errNothingToRun}
 	}
 
 	// record what was taken over, for the API and for a restart of this one
-	if err := store.UpdatePipeline(pipeline); err != nil {
+	if err := order.store.UpdatePipeline(pipeline); err != nil {
 		return pipeline, nil, nil, parseErr, fmt.Errorf("save the reused workflows: %w", err)
 	}
-	saved, err := persistPipelineItems(store, pipeline, repo, items, false)
+	saved, err := persistPipelineItems(order.store, pipeline, order.repo, plan.items, false)
 	if err != nil {
 		return pipeline, nil, nil, parseErr, err
 	}
-	return saved, items, depStatus, parseErr, nil
+	return saved, plan.items, plan.depStatus, parseErr, nil
 }
 
-// planPartialRestart parses the config of a restart of the failed workflows
-// of a pipeline whose effective workflows are old, and plans it: it returns
-// the items that run again and the state of their dependencies that do not
-// (see pipelineTasks), and records the reused workflows on the pipeline.
-//
-// The config is parsed twice: once to plan, and again with the reused
-// workflows known to the pipeline, so it sees CI_PIPELINE_REUSED_WORKFLOWS.
-// The second parse decides what runs. Like parsePipeline, it returns the
-// diagnostics of the config as parseErr; planErr is a config the restart
-// can't be planned for.
-func planPartialRestart(ctx context.Context, forge forge.Forge, store store.Store,
-	pipeline *model.Pipeline, user *model.User, repo *model.Repo,
-	yamls []*forge_types.FileMeta, envs map[string]string, old []ranWorkflow,
-) (items []*builder.Item, depStatus map[string]map[string]model.StatusValue, parseErr, planErr error) {
-	items, parseErr = parsePipeline(ctx, forge, store, pipeline, user, repo, yamls, envs)
-	if pipeline_errors.HasBlockingErrors(parseErr) {
-		return nil, nil, parseErr, nil
-	}
-	first, err := planRestart(old, items)
-	if err != nil {
-		return nil, nil, parseErr, err
-	}
-	pipeline.ReusedWorkflows = first.reused
-
-	items, parseErr = parsePipeline(ctx, forge, store, pipeline, user, repo, yamls, envs)
-	if pipeline_errors.HasBlockingErrors(parseErr) {
-		return nil, nil, parseErr, nil
-	}
-	plan, err := planRestart(old, items)
-	if err != nil {
-		return nil, nil, parseErr, err
-	}
-	if !slices.EqualFunc(plan.reused, first.reused, sameReusedWorkflow) {
-		// only if the workflows of the config depend on the variable itself
-		log.Warn().Str("repo", repo.FullName).Int64("pipeline", pipeline.Number).
-			Msg("the workflows of the config depend on CI_PIPELINE_REUSED_WORKFLOWS, which may not match the workflows that run")
-	}
-	pipeline.ReusedWorkflows = plan.reused
-	if w := plan.awaitingWarning(); w != nil {
-		pipeline.Errors = append(pipeline.Errors, w)
-	}
-	return plan.filter(items), plan.depStatus, parseErr, nil
-}
+var errNothingToRun = errors.New("none of the failed workflows is part of the pipeline config anymore")
 
 func sameReusedWorkflow(a, b *model.ReusedWorkflow) bool {
 	return a.Name == b.Name && a.AxisID == b.AxisID && maps.Equal(a.Environ, b.Environ) &&

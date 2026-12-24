@@ -32,10 +32,8 @@ import (
 )
 
 const (
-	// How long after the end of a step its files are waited for by one that has
-	// them as input.
-	inputWait = 10 * time.Minute
-	// How long one call of Inputs waits of that, and how often it looks.
+	// How long one call of Inputs waits for files on their way, and how often it
+	// looks.
 	inputHold  = 20 * time.Second
 	inputLooks = time.Second
 	// The files of a page: with a link each they are one message.
@@ -152,23 +150,21 @@ func (s *Service) outputOf(in *model.StepInput) (*model.StepOutput, error) {
 	return o, err
 }
 
-// lack tells why there are no files of an output that is told of; "" if there
-// are.
+// lack tells why there are no files of an output that was told of, "" if there are.
 func (s *Service) lack(o *model.StepOutput) string {
-	switch {
-	case o == nil:
+	if o == nil {
 		return "the pipeline that made it was deleted"
-	case o.State == model.OutputEmpty:
-		return "the step left no files for it"
-	case o.State == model.OutputSkipped:
-		return "it is not kept after the outcome the step had"
-	case o.State != model.OutputKept:
-		return "its files could not be kept: " + o.Reason
-	case o.Expires <= s.now().Unix():
-		return fmt.Sprintf("its files expired on %s: restart the whole pipeline to make them again",
-			time.Unix(o.Expires, 0).UTC().Format("2006-01-02 15:04 UTC"))
 	}
-	return ""
+	return s.lackSince(o, o.Updated)
+}
+
+// lackSince is lack of an output whose step ended then, 0 for not yet.
+func (s *Service) lackSince(o *model.StepOutput, ended int64) string {
+	why := o.Lack(ended, s.now().Unix())
+	if why != "" && o != nil && o.State == model.OutputKept {
+		why += ": restart the whole pipeline to make them again"
+	}
+	return why
 }
 
 // looker looks for the inputs of a step, reading once what several are of and
@@ -245,6 +241,10 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 		return row, nil
 	}
 	from, err := l.steps.Find(workflow, number, in.Step)
+	if gone, ok := errors.AsType[*ran.DeletedError](err); ok {
+		row.FromPipeline, row.Reason = gone.PipelineNumber, gone.Error()
+		return row, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -259,12 +259,7 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 	if err != nil {
 		return nil, err
 	}
-	var o *model.StepOutput
-	for _, made := range outputs {
-		if made.Name == in.Output && made.Attempt == from.Attempt {
-			o = made
-		}
-	}
+	o := model.OutputOf(outputs, in.Output, from.Attempt)
 	if in.InWorkspace {
 		row.State = model.InputLocal
 		if o != nil {
@@ -272,25 +267,19 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 		}
 		return row, nil
 	}
-	switch {
-	case from.State == model.StatusSkipped || from.State == model.StatusCanceled:
+	if from.State == model.StatusSkipped || from.State == model.StatusCanceled {
 		row.Reason = "the step did not run"
 		return row, nil
-	case o == nil:
-		row.Reason = "the server was not told of it"
-		return row, nil
-	case o.State == model.OutputPending:
-		ended := max(from.Finished, workflow.Finished)
-		if ended == 0 || now.Before(time.Unix(ended, 0).Add(inputWait)) {
-			row.State = model.InputWaiting
-			return row, nil
-		}
-		row.OutputID = o.ID
-		row.Reason = fmt.Sprintf("the agent of the step did not send its files within %d minutes", int(inputWait.Minutes()))
+	}
+	ended := max(from.Finished, workflow.Finished)
+	if o.OnItsWay(ended, now.Unix()) {
+		row.State = model.InputWaiting
 		return row, nil
 	}
-	row.OutputID = o.ID
-	if row.Reason = l.lack(o); row.Reason != "" {
+	if o != nil {
+		row.OutputID = o.ID
+	}
+	if row.Reason = l.lackSince(o, ended); row.Reason != "" {
 		return row, nil
 	}
 	row.State = model.InputPending

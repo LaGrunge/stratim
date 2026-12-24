@@ -1,0 +1,36 @@
++ b/sig
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Sig
+[ RUN      ] Sig.K
+sig.cpp:3: Failure
+Expected equality of these values:
+  1
+  2
+
+Segmentation fault
++ b/env
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Late
+[ RUN      ] Late.One
+[       OK ] Late.One (0 ms)
+env.cpp:3: Failure
+Failed
+still open
+
+[----------] 1 test from Late (0 ms total)
+
+[----------] Global test environment tear-down
+env.cpp:2: Failure
+Failed
+env down
+
+[==========] 1 test from 1 test suite ran. (2 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 0 tests, listed below:
+
+ 0 FAILED TESTS
+[  FAILED  ] Late: SetUpTestSuite or TearDownTestSuite
+
+ 1 FAILED TEST SUITE
