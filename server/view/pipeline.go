@@ -25,6 +25,7 @@ import (
 	"unicode/utf8"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server/links"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
@@ -500,7 +501,7 @@ func newStepView(w *model.Workflow, s *model.Step, causes Causes) StepView {
 func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID int64) *PipelineSummary {
 	sum := &PipelineSummary{
 		PipelineView: newPipelineView(repo, p, in),
-		EventID:      eventID, PickedWorkflow: p.SelectedWorkflow,
+		EventID:      eventID, PickedWorkflow: builder.SanitizePath(p.SelectedWorkflow),
 		Workflows: make([]WorkflowView, 0, len(p.Workflows)),
 	}
 	if len(p.AdditionalVariables) > 0 {

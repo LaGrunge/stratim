@@ -12657,7 +12657,7 @@ const docTemplate = `{
                     }
                 },
                 "workflow": {
-                    "description": "Workflow, if given, is the only one that runs, with those it depends on.",
+                    "description": "Workflow, if given, is the only one that runs, with those it depends on:\nits name, or its file.",
                     "type": "string"
                 }
             }

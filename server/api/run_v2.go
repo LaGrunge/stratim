@@ -27,6 +27,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -53,7 +54,8 @@ const (
 type RunRequest struct {
 	// Branch is the default one of the repo if not given. Its newest commit runs.
 	Branch string `json:"branch"`
-	// Workflow, if given, is the only one that runs, with those it depends on.
+	// Workflow, if given, is the only one that runs, with those it depends on:
+	// its name, or its file.
 	Workflow string `json:"workflow"`
 	// Variables are the values of parameters, and any others the steps get. An
 	// empty value of a parameter is its default.
@@ -298,7 +300,7 @@ func (r *manualRun) at(c *gin.Context, req *RunRequest) (*model.Pipeline, error)
 		return nil, forgeV2Error(err)
 	}
 	return createTmpPipeline(model.EventManual, head, session.User(c), &model.PipelineOptions{
-		Message: req.Message, Branch: req.Branch, Variables: req.Variables, Workflow: req.Workflow,
+		Message: req.Message, Branch: req.Branch, Variables: req.Variables, Workflow: builder.SanitizePath(req.Workflow),
 	}), nil
 }
 

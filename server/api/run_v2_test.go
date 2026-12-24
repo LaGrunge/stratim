@@ -167,6 +167,9 @@ func TestPreviewRunV2(t *testing.T) {
 	assert.Equal(t, []view.RunParam{san}, p.Params, "those of the workflow picked")
 	assert.Equal(t, []view.RunWorkflow{{Name: "build", State: view.RunStateRuns, Count: 2}, notFull, onCron}, p.Workflows)
 
+	byFile := env.preview(t, RunRequest{Workflow: ".woodpecker/build.yaml"})
+	assert.Equal(t, p, byFile, "told by its file")
+
 	p = env.preview(t, RunRequest{Workflow: "full"})
 	assert.False(t, p.Starts, "it is picked, but left out")
 	assert.Empty(t, p.Errors, "why is told by the workflow")
@@ -264,7 +267,7 @@ func TestPreviewRunV2Cancels(t *testing.T) {
 	env.mine.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventManual}
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	for i, p := range []*model.Pipeline{
-		{Branch: "main"}, {Branch: "next"}, {Branch: "main", SelectedWorkflow: "build"},
+		{Branch: "main"}, {Branch: "next"}, {Branch: "main", SelectedWorkflow: ".woodpecker/build.yaml"},
 	} {
 		p.RepoID, p.Number, p.Event, p.Status = env.mine.ID, int64(i+1), model.EventManual, model.StatusRunning
 		require.NoError(t, env.store.CreatePipeline(p))
