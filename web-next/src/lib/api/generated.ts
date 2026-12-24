@@ -707,6 +707,7 @@ export interface PipelineSummary {
   superseded_by?: number;
   superseded_by_id?: number;
   target_branch?: string;
+  tickets?: Ticket[];
   title?: string;
   trigger?: string;
   url?: string;
@@ -744,6 +745,7 @@ export interface PipelineView {
   superseded_by?: number;
   superseded_by_id?: number;
   target_branch?: string;
+  tickets?: Ticket[];
   title?: string;
   trigger?: string;
   url?: string;
@@ -837,6 +839,7 @@ export interface PullView {
   synced_at?: string;
   target_branch?: string;
   threads_open?: number;
+  tickets?: Ticket[];
   title?: string;
   unanswered?: PullUnanswered[];
   unreviewed?: boolean;
@@ -947,10 +950,12 @@ export interface SettingValue {
 
 export interface SettingsPatch {
   review_before_merge?: string | null;
+  trackers?: Record<string, Tracker> | null;
 }
 
 export interface SettingsValues {
   review_before_merge?: SettingValue;
+  trackers?: Record<string, TrackerSetting>;
 }
 
 export interface SettingsView {
@@ -1200,6 +1205,25 @@ export interface TestsPage {
   results?: TestResultSummary[];
   steps?: StepTestsSummary[];
   total?: TestCounts;
+}
+
+export interface Ticket {
+  key?: string;
+  url?: string;
+}
+
+export interface Tracker {
+  off?: boolean;
+  url?: string;
+}
+
+export interface TrackerSetting {
+  from?: string;
+  from_id?: number;
+  from_name?: string;
+  inherited?: Tracker;
+  own?: Tracker;
+  value?: Tracker;
 }
 
 export interface WaitResult {

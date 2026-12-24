@@ -629,6 +629,62 @@ body {
   .lnk:hover {
     text-decoration-color: currentColor;
   }
+  /* the tickets before a title */
+  .tks {
+    flex: none;
+    display: inline-flex;
+    gap: 8px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .tks a {
+    color: var(--ink2);
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
+  .tks a:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+  /*
+   * In a row the title keeps its place: it goes under the tickets where it
+   * would be less than this, and one of them is told where two are too many.
+   */
+  .a:has(> .tks) {
+    container-type: inline-size;
+    flex-wrap: wrap;
+  }
+  .tks + .tt {
+    flex: 1 1 200px;
+    min-width: 0;
+    max-width: max-content;
+  }
+  .tks .slim {
+    display: none;
+  }
+  /* what follows the title does not go under it alone */
+  @container (width < 600px) {
+    .tks + .tt {
+      order: 1;
+    }
+  }
+  @container (width < 340px) {
+    .tks .wide {
+      display: none;
+    }
+    .tks .slim {
+      display: inline;
+    }
+  }
+  h1 .tks {
+    flex-wrap: wrap;
+    margin-right: 8px;
+  }
+  /* so many that the title would have no place beside them */
+  .head h1:has(.tks > :nth-child(4)) {
+    white-space: normal;
+  }
   .card {
     background: var(--s1);
     border: 1px solid var(--line);

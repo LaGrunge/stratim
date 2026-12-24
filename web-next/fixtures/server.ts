@@ -24,8 +24,7 @@
 // moves on), NO_CAUSE=1 (summaries without the G2 step causes).
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
-// POST /__fixture/deny?on=1 makes restart and cancel answer 403 (no push
-// access) until a reset; POST /__fixture/cut breaks the event streams off;
+// POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/pulls?crowd=190 opens as many more
 // pull requests (200 in all) until a reset; POST /__fixture/merge?number=
 // merges one, with its event, and POST /__fixture/touch?number= sends the
@@ -60,6 +59,7 @@ import {
   type LogSpec,
   MTR_CAUSE_TITLE,
   SHAPES,
+  ticketsOf,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
@@ -87,8 +87,6 @@ const pipelines = new Map<number, PipelineSummary>();
 const LIVE_ID = 9119;
 /** The CSRF token whoami tells, as the server does for a session cookie. */
 const CSRF = 'fixture-csrf-token';
-/** Restart and cancel answer 403, as for a user without push access. */
-let deny = false;
 /** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
 /** The outputs cannot be read: POST /__fixture/outputs?fail=1. */
@@ -105,7 +103,6 @@ function init() {
   logs.clear();
   pipelines.clear();
   restarts.clear();
-  deny = false;
   setCrowd(0);
   reopenPulls();
   setTeam(new URLSearchParams());
@@ -399,7 +396,8 @@ function stepById(id: number): Step | undefined {
   return undefined;
 }
 
-function summary(p: PipelineSummary): PipelineSummary {
+function summary(of: PipelineSummary): PipelineSummary {
+  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch) };
   if (!NO_CAUSE) return p;
   return {
     ...p,
@@ -677,14 +675,10 @@ function create(u: URL): PipelineSummary {
 // ---------- restart and cancel ----------
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** A POST the server would take: the CSRF token of the session, and push access. */
-function refused(req: IncomingMessage, res: ServerResponse, what: string): boolean {
+/** A POST the server would not take: without the CSRF token of the session. */
+function refused(req: IncomingMessage, res: ServerResponse): boolean {
   if (req.headers['x-csrf-token'] !== CSRF) {
     send(req, res, 403, { error: { code: 'forbidden', message: 'invalid or missing CSRF token' } });
-    return true;
-  }
-  if (deny) {
-    send(req, res, 403, { error: { code: 'forbidden', message: `${what} needs push access to the repo` } });
     return true;
   }
   return false;
@@ -762,7 +756,7 @@ function restartOf(src: PipelineSummary, failedOnly: boolean): PipelineSummary {
 }
 
 async function restart(req: IncomingMessage, res: ServerResponse, src: PipelineSummary) {
-  if (refused(req, res, 'restarting')) return;
+  if (refused(req, res)) return;
   const b = await body(req);
   const key = req.headers['idempotency-key'] as string | undefined;
   const again = key ? pipelines.get(restarts.get(key) ?? 0) : undefined;
@@ -776,7 +770,7 @@ async function restart(req: IncomingMessage, res: ServerResponse, src: PipelineS
 
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
 function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
-  if (refused(req, res, 'canceling')) return;
+  if (refused(req, res)) return;
   if (!['pending', 'running', 'blocked'].includes(p.status))
     return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has already finished' } });
   if (p.id === LIVE_ID) clearInterval(liveTimer);
@@ -1052,11 +1046,6 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/cut' && req.method === 'POST') {
     for (const c of clients.keys()) c.destroy();
-    res.writeHead(204).end();
-    return;
-  }
-  if (u.pathname === '/__fixture/deny' && req.method === 'POST') {
-    deny = u.searchParams.get('on') !== '0';
     res.writeHead(204).end();
     return;
   }

@@ -84,6 +84,8 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test.describe('a row begins with what the screen is about', () => {
   test('Actions: the move, then the state and the title', async ({ page }) => {
     await open(page, SCREENS[0]);
@@ -117,7 +119,7 @@ test.describe('a row begins with what the screen is about', () => {
     expect(state.x).toBeGreaterThan(name.x);
     // the names of the columns are over them
     const cols = page.locator('.pulls .cols');
-    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.tt', Branch: '.br', Checks: '.ck' };
+    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.m .a', Branch: '.br', Checks: '.ck' };
     for (const [head, cell] of Object.entries(over))
       expect((await box(cols.getByText(head, { exact: true }))).x, head).toBeCloseTo(
         (await box(row.locator(cell).first())).x,
@@ -586,7 +588,7 @@ test('two repositories with one tag have their names in the rows of Pipelines an
     }
   }
   // told apart by the tag alone: no names
-  await page.unrouteAll();
+  await page.unrouteAll({ behavior: 'wait' });
   await page.goto('/pipelines');
   await page.locator('.prow').first().waitFor();
   await expect(page.locator('.repo-n')).toHaveCount(0);

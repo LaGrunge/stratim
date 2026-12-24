@@ -35,13 +35,15 @@ func is(value, from string) *woodpecker.SettingsView {
 func TestShowsWhatItDoesNotKnow(t *testing.T) {
 	v := new(woodpecker.SettingsView)
 	require.NoError(t, json.Unmarshal([]byte(`{"settings":{"review_before_merge":{"value":"not_required","from":"org","from_name":"acme"},
-		"limit":{"value":3,"from":"repo","from_name":"acme/a"},"names":{"a":{"x":1}}}}`), v))
+		"limit":{"value":3,"from":"repo","from_name":"acme/a"},"names":{"a":{"x":1}},
+		"trackers":{"ABC":{"value":{"url":"https://a.b/{key}"},"from":"org","from_name":"acme"}}}}`), v))
 	var w bytes.Buffer
 	require.NoError(t, show(&w, v))
-	assert.Equal(t, `SETTING              VALUE          FROM
-limit                3              repo acme/a
-names                {"a":{"x":1}}  
-review_before_merge  not_required   org acme
+	assert.Equal(t, `SETTING              VALUE                        FROM
+limit                3                            repo acme/a
+names a              {"x":1}                      
+review_before_merge  not_required                 org acme
+trackers ABC         {"url":"https://a.b/{key}"}  org acme
 `, w.String())
 }
 

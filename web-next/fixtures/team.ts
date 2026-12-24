@@ -18,7 +18,7 @@
 // /__fixture/team?mode= has /pulls and /people answer with one until a reset.
 // Runs under plain Node: erasable TypeScript only.
 import type { PeopleList, Pipeline, PullList, PullReviewer, PullView } from '../src/lib/api/types.ts';
-import { REPO } from './data.ts';
+import { REPO, ticketsOf } from './data.ts';
 import { ME, REPOS, STR_REPO } from './history.ts';
 
 type Turn = Pick<PullView, 'group' | 'mover_role' | 'movers' | 'waiting_since' | 'orphan' | 'reviews' | 'unanswered'>;
@@ -573,6 +573,7 @@ function view(p: Made, now: number, picture: (login: string) => string | undefin
     repo_id: REPOS[p.repo]!,
     number: p.n,
     title: p.title,
+    tickets: ticketsOf(p.title),
     author: p.author,
     author_avatar: picture(p.author),
     author_bot: p.bot,

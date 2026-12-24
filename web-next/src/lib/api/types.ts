@@ -77,8 +77,12 @@ type PipelineRequired = 'id' | 'repo_id' | 'repo' | 'number' | 'trigger' | 'comm
 type PipelineCounts = 'steps_total' | 'steps_ok' | 'steps_failed';
 
 /** G.PipelineView: a pipeline in a list. */
-export type Pipeline = Req<Omit<G.PipelineView, 'failed_steps' | 'status' | PipelineCounts>, PipelineRequired> & {
+export type Pipeline = Req<
+  Omit<G.PipelineView, 'failed_steps' | 'status' | 'tickets' | PipelineCounts>,
+  PipelineRequired
+> & {
   status: Status;
+  tickets?: Ticket[];
   steps_total: number;
   steps_ok: number;
   steps_failed: number;
@@ -282,12 +286,16 @@ export type PullCheck = Req<Omit<G.WorkflowChip, 'status'>, 'name'> & { status: 
 /** G.PullReviewer: who was asked for a review or gave one; state is their verdict, none before it. */
 export type PullReviewer = Req<G.PullReviewer, 'login' | 'team' | 'requested'>;
 
+/** G.Ticket: http or https is checked by the server. */
+export type Ticket = Required<G.Ticket>;
+
 /** G.PullView: an open pull request with the pipeline of its head commit. */
 export type PullView = Req<
-  Omit<G.PullView, 'bucket' | 'head' | 'workflows' | 'reviewers'>,
+  Omit<G.PullView, 'bucket' | 'head' | 'workflows' | 'reviewers' | 'tickets'>,
   'repo' | 'repo_id' | 'number' | 'title' | 'draft' | 'head_sha' | 'attempt'
 > & {
   bucket: Bucket | (string & {});
+  tickets?: Ticket[];
   /** the worst verdict first; none told while reviews_read_at is not */
   reviewers?: PullReviewer[];
   /** the newest pipeline of the PR on its head commit; none when the head has no run */
