@@ -13,24 +13,11 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { clock, human, num, removedLog, splitTicket, statusWord } from './words';
+import { clock, human, num, splitTicket, statusWord } from './words';
 
 it('statusWord names a status it does not know as the server does', () => {
   expect(statusWord('frozen', 'unknown')).toBe('frozen');
   expect(statusWord('failure', 'fail')).toBe('Failed');
-});
-
-it('removedLog tells of a log the server deleted by its age, of no other', () => {
-  const log = { line_count: 0, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 };
-  expect(removedLog(log)).toEqual({
-    short: 'removed after 90 days',
-    full: 'The log was removed after 90 days, on 2026-12-24.',
-  });
-  expect(removedLog({ ...log, kept_days: 1 })?.short).toBe('removed after 1 day');
-  expect(removedLog({ ...log, kept_days: undefined })?.full).toBe('The log was removed, on 2026-12-24.');
-  expect(removedLog({ line_count: 0 })).toBeUndefined();
-  expect(removedLog({ ...log, line_count: 5 })).toBeUndefined();
-  expect(removedLog(undefined)).toBeUndefined();
 });
 
 it('splitTicket takes the key off a title that tells more', () => {

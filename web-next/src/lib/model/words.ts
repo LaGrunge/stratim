@@ -68,13 +68,6 @@ export function human(seconds: number | undefined): string {
   return `${sec}s`;
 }
 
-/** What to say of a log that the server deleted by its age, nothing of another. */
-export function removedLog(log: { line_count: number; expired_at?: string; kept_days?: number } | undefined) {
-  if (!log?.expired_at || log.line_count > 0) return undefined;
-  const after = log.kept_days ? ` after ${log.kept_days} day${log.kept_days === 1 ? '' : 's'}` : '';
-  return { short: `removed${after}`, full: `The log was removed${after}, on ${log.expired_at.slice(0, 10)}.` };
-}
-
 /** 18402 → "18 402": thin-space groups, as the mockups write line numbers. */
 export function num(n: number): string {
   // not toLocaleString: its first call loads ICU data, 30 ms on a slow CPU
