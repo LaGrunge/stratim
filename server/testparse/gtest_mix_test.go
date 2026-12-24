@@ -17,6 +17,7 @@ package testparse
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,7 +86,7 @@ type mixCount struct{ lost, wrong, silent, failed int }
 func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 	const logs = 240
 	r := rand.New(rand.NewPCG(seed, 2)) //nolint:gosec // a fixed seed
-	for l := range logs {
+	for range logs {
 		var programs [][][]string
 		var failed []string
 		for i := range brief + full {
@@ -118,7 +119,7 @@ func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 // Of programs that write at once no failed test is lost, and a message whose
 // test the log does not tell is of none. Only two programs that print no start
 // of their tests can hide that they are two.
-func TestGTestMixed(t *testing.T) {
+func TestGTestMessagesOfMixed(t *testing.T) {
 	const seeds, hidden = 4, 100
 	for _, crashes := range []bool{false, true} {
 		for _, m := range []struct{ brief, full int }{{0, 1}, {1, 0}, {0, 2}, {2, 0}, {1, 1}, {2, 2}, {0, 4}} {
@@ -143,5 +144,23 @@ func TestGTestMixed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// However often a test fails, it is told by its first failure.
+func TestGTestFirstOfMany(t *testing.T) {
+	log := []string{"[==========] Running 1 test from 1 test suite.", gtestRun + "A.One"}
+	for i := range 5 * cppMaxTold {
+		log = append(log, fmt.Sprintf("/src/a.cpp:%d: Failure", i+1), "bad")
+	}
+	for _, tt := range []struct {
+		log  []string
+		want string
+	}{
+		{append(slices.Clone(log), gtestFailed+"A.One (1 ms)"), "a.cpp:1: bad"},
+		{append(slices.Clone(log[2:]), gtestFailed+"A.One (1 ms)"), "a.cpp:1: bad"},
+		{log, "did not end: a.cpp:1: bad"},
+	} {
+		assert.Equal(t, tt.want, byName(cppReports(tt.log...)[GTest])["A.One"].Message)
 	}
 }

@@ -17,7 +17,6 @@ package testparse
 import (
 	"bytes"
 	"cmp"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -48,8 +47,9 @@ type cppNote struct {
 	line int
 	// skip tells it is why a test was skipped, not why it failed
 	skip bool
-	// only is the test that ran if no other did
-	only *testRunning
+	// only is the test that ran if no other did, suite the one it is noted of
+	only  *testRunning
+	suite string
 }
 
 // gtestCase is a test of GoogleTest in a program: a ctest test, or none.
@@ -190,8 +190,7 @@ type cppOutput struct {
 	// end: the result of a test may follow
 	outside int
 	// ran are the tests of the program that ended last, at the line ranAt,
-	// failures the results
-	// that failed since the totals before
+	// failures the results that failed since the totals before
 	ran, failures int64
 	ranAt         int
 	// open are the programs that run their tests, more than one if they write
@@ -357,7 +356,7 @@ func (o *cppOutput) note(note cppNote) {
 	switch {
 	case !note.skip:
 		if len(o.told) == cppMaxTold {
-			o.told = slices.Delete(o.told, 0, 1)
+			o.told = o.told[:cppMaxTold-1] // the first ones are what tests are told by
 		}
 		note.only = o.alone()
 		o.told, o.message = append(o.told, &note), &note
@@ -376,6 +375,7 @@ func (o *cppOutput) note(note cppNote) {
 	if o.notes == nil {
 		o.notes = make(map[string]*cppNote)
 	}
+	note.suite = o.suite
 	o.notes[o.suite], o.message = &note, &note
 }
 
@@ -406,7 +406,7 @@ func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote,
 			o.take(slices.Clone(o.told)) // each has one of them
 			o.owed = 0
 		}
-		maps.DeleteFunc(o.notes, func(_ string, n *cppNote) bool { return n == of[0] })
+		o.unnote(of[0])
 		return nil, true
 	}
 	o.take(of)
@@ -448,9 +448,17 @@ func (o *cppOutput) alone() *testRunning {
 
 // take takes the failures off those told.
 func (o *cppOutput) take(of []*cppNote) {
-	taken := func(n *cppNote) bool { return slices.Contains(of, n) }
-	o.told = slices.DeleteFunc(o.told, taken)
-	maps.DeleteFunc(o.notes, func(_ string, n *cppNote) bool { return taken(n) })
+	o.told = slices.DeleteFunc(o.told, func(n *cppNote) bool { return slices.Contains(of, n) })
+	for _, n := range of {
+		o.unnote(n)
+	}
+}
+
+// unnote takes the failure off that of its suite.
+func (o *cppOutput) unnote(n *cppNote) {
+	if o.notes[n.suite] == n {
+		delete(o.notes, n.suite)
+	}
 }
 
 // leftAt is the line all tests that run were left at, 0 if one may run still.
@@ -765,9 +773,9 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	p.keepGTest(o, res)
 	if status == Failed {
 		o.failures++
-	}
-	if status == Failed && res.MessageLine != 0 && len(o.spent) > 0 && len(o.doubted) < cppMaxNames {
-		o.doubted = append(o.doubted, doubtedResult{gtestCase{o.part, res.Name}, res.MessageLine})
+		if res.MessageLine != 0 && len(o.spent) > 0 && len(o.doubted) < cppMaxNames {
+			o.doubted = append(o.doubted, doubtedResult{gtestCase{o.part, res.Name}, res.MessageLine})
+		}
 	}
 	return true
 }
@@ -855,11 +863,7 @@ func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
 	}
 	var of []*cppNote
 	for _, n := range o.told {
-		suite := false
-		for _, note := range o.notes {
-			suite = suite || note == n
-		}
-		if n.line > from && !suite {
+		if n.line > from && o.notes[n.suite] != n {
 			of = append(of, n)
 		}
 	}
