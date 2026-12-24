@@ -677,6 +677,11 @@ func TestGTestBriefAfterCrash(t *testing.T) {
 	// what a test that ends printed is none, though its program ends after
 	rep := cppReports(append([]string{"[ RUN      ] A.One", bare, "[       OK ] A.One (1 ms)"}, end...)...)[GTest]
 	assert.Equal(t, "A.One", onlyResult(t, rep).Name)
+	p := newCppTests()
+	for i, l := range []string{"[ RUN      ] A.One", bare, "[       OK ] A.One (1 ms)"} {
+		p.Line(i+1, []byte(l))
+	}
+	assert.Zero(t, p.held, "room again")
 }
 
 // Why ctest passed a program with a test that failed is not known: the test
