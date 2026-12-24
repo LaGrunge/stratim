@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -765,7 +766,7 @@ func CheckPath(p string) error {
 func Digest(files []model.OutputFile) string {
 	h := sha256.New()
 	for _, f := range files {
-		fmt.Fprintf(h, "%s %d %o %s\n", f.SHA256, f.Size, f.Mode, f.Path)
+		_, _ = io.WriteString(h, snapshot.DigestLine(f.SHA256, f.Size, fs.FileMode(f.Mode), f.Path)) //nolint:gosec // permission bits
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

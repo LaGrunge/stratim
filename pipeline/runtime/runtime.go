@@ -60,6 +60,9 @@ type Runtime struct {
 	// imageDigests are the digests it told, by the UUID of the step.
 	imageDigests sync.Map
 
+	// inputs brings the files of the inputs of steps. Nil if none are brought.
+	inputs InputBringer
+
 	uploadWait sync.WaitGroup
 
 	taskUUID    string
@@ -77,7 +80,7 @@ type Runtime struct {
 	finalizers map[*backend_types.Step]struct{}
 	// finalCtx is the context the finalizers run in, set when they start.
 	finalCtx atomic.Pointer[context.Context]
-	// keeping is the time the outputs of finalizers took.
+	// keeping is the time the outputs of finalizers took, and their inputs.
 	keeping keepingTime
 	// finalDeadline is when the finalizers' time is up, in unix nanoseconds:
 	// zero for none, set when they start. It is later by the time of keeping,

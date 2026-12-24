@@ -25,6 +25,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
@@ -142,6 +143,37 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 	return nil
 }
 
+// start has the backend start a step, with the files of its inputs. The time these
+// take is not the step's, as that to pull its image.
+func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
+	plain := func() error { return r.engine.StartStep(ctx, step, r.taskUUID) }
+	if len(step.Inputs) == 0 {
+		return plain()
+	}
+	backend, able := r.engine.(delivery.Backend)
+	able = able && r.inputs != nil
+	if !able && slices.ContainsFunc(step.Inputs, func(in *backend_types.Input) bool { return !in.InWorkspace() }) {
+		return fmt.Errorf("the step has inputs, and the %s backend cannot bring files to steps yet", r.engine.Name())
+	}
+	if r.inputs == nil {
+		return plain()
+	}
+	brought := func() {}
+	if r.isFinalizer(step) {
+		r.keeping.begin()
+		brought = sync.OnceFunc(r.keeping.end)
+		defer brought()
+	}
+	return r.inputs.Bring(ctx, step, func(files []delivery.File, placed func()) error {
+		brought()
+		if len(files) == 0 {
+			placed()
+			return plain()
+		}
+		return backend.StartStepWith(ctx, step, r.taskUUID, files, placed)
+	})
+}
+
 // startStep starts the step container and spawns a goroutine to stream its logs.
 // It returns:
 //   - waitForLogs: must be called before WaitStep — it blocks until the log stream
@@ -159,7 +191,7 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 // ignores the context of TailStep would keep open; release frees it.
 func (r *Runtime) startStep(step *backend_types.Step) (stepCtx context.Context, release, waitForLogs func(), startTime int64, err error) {
 	ctx := r.backendCtx(step)
-	if err := r.engine.StartStep(ctx, step, r.taskUUID); err != nil {
+	if err := r.start(ctx, step); err != nil {
 		return nil, nil, nil, 0, err
 	}
 	startTime = time.Now().Unix()
@@ -421,6 +453,18 @@ func (r *Runtime) timedOut(step *backend_types.Step, stepCtx context.Context) bo
 	return !r.stepStopped(step) && errors.Is(stepCtx.Err(), context.DeadlineExceeded)
 }
 
+// notStarted traces a step that could not start. Its error is the stage's, unless the
+// failure of the step is to be ignored.
+func (r *Runtime) notStarted(step *backend_types.Step, err error) error {
+	if r.cancelFallout(step, err) {
+		return r.traceStep(nil, r.cancelErr(err, step), step)
+	}
+	if err = r.traceStep(nil, err, step); metadata.Failure(step.Failure) == metadata.FailureIgnore {
+		return nil
+	}
+	return err
+}
+
 // runBlockingStep starts the step and blocks until it fully completes.
 // The error is traced and returned to runStage, which feeds it into the
 // stage error group.
@@ -432,11 +476,7 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 		if startTime != 0 && r.keepsOutputs(step) {
 			r.outputs.Lost(step, err)
 		}
-		// The step never ran — trace the start failure and surface it.
-		if r.cancelFallout(step, err) {
-			err = r.cancelErr(err, step)
-		}
-		return r.traceStep(nil, err, step)
+		return r.notStarted(step, err)
 	}
 
 	processState, err := r.completeStep(runnerCtx, stepCtx, step, waitForLogs, startTime)
@@ -473,10 +513,7 @@ func (r *Runtime) runDetachedStep(runnerCtx context.Context, step *backend_types
 	if err != nil {
 		// Setup failed before the container was running — treat it like a
 		// blocking failure so the pipeline is aware.
-		if r.cancelFallout(step, err) {
-			err = r.cancelErr(err, step)
-		}
-		return r.traceStep(nil, err, step)
+		return r.notStarted(step, err)
 	}
 
 	// Container is up and logging is streaming — hand off to background.

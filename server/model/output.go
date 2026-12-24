@@ -172,7 +172,7 @@ func OutputOf(outputs []*StepOutput, name string, attempt int) *StepOutput {
 
 // OutputWait is how long after the end of its step the files of an output are
 // waited for.
-const OutputWait = 10 * time.Minute
+const OutputWait = proto.InputWait
 
 // OnItsWay tells whether its agent may still send the files of the output at now;
 // ended is when its step did, or its workflow if that was later, 0 for not yet.
