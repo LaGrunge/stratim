@@ -1,0 +1,63 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gtest",
+      "title": "gtest: Dup.One failed at t.cc:5",
+      "line": 7,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 7,
+          "text": "/src/t.cc:5: Failure"
+        },
+        {
+          "n": 8,
+          "text": "bad"
+        },
+        {
+          "n": 9,
+          "text": "[  FAILED  ] Dup.One (0 ms)"
+        }
+      ]
+    },
+    {
+      "kind": "crash",
+      "title": "crash: Segmentation fault (core dumped)",
+      "line": 6,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 5,
+          "text": "own"
+        },
+        {
+          "n": 6,
+          "text": "Segmentation fault (core dumped)"
+        },
+        {
+          "n": 7,
+          "text": "/src/t.cc:5: Failure"
+        },
+        {
+          "n": 8,
+          "text": "bad"
+        },
+        {
+          "n": 9,
+          "text": "[  FAILED  ] Dup.One (0 ms)"
+        },
+        {
+          "n": 10,
+          "text": "[==========] 1 test from 1 test suite ran. (0 ms total)"
+        }
+      ]
+    }
+  ],
+  "line_count": 10,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

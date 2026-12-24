@@ -17,6 +17,7 @@ package testparse
 import (
 	"bytes"
 	"cmp"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -103,6 +104,12 @@ type testRunning struct {
 	note  *cppNote
 	lent  bool
 	crash cppNote
+	// left is the line that tells its program may have ended without its result:
+	// of a crash, or of the next command of the step
+	left int
+	// outside is a failure told while it ran and given to the suite of another
+	// program: it was of this one if it ends as failed with none of its own
+	outside *cppNote
 	// held are the results told while it ran: it printed them if it ends
 	held []heldResult
 }
@@ -165,6 +172,8 @@ type cppOutput struct {
 	messageLines int
 	// fresh is the last failure told while a test runs, of which no result came
 	fresh *cppNote
+	// between tells that no test of the program that wrote last runs
+	between bool
 	// open are the programs that run their tests, more than one if they write
 	// at once, the last since the line openAt
 	open, openAt int
@@ -246,11 +255,13 @@ func (p *cppTests) gtestLine(o *cppOutput, n int, text []byte) {
 		return
 	}
 	if o.program == "" && o.stray == "" && bytes.HasPrefix(trimmed, []byte("+ ")) {
+		o.left(n)
 		o.ended = true // the next command of the step
 		return
 	}
 	if len(o.running) > 0 {
 		if r := o.running[len(o.running)-1]; r.crash.line == 0 && isCrash(trimmed) {
+			o.left(n)
 			r.crash = cppNote{text: string(trimmed[:min(len(trimmed), cppLineBytes)]), line: n}
 		}
 	}
@@ -305,12 +316,24 @@ func (c *cppNote) message() string {
 	return clip(strings.TrimSuffix(c.text, ":"))
 }
 
+// left tells that the program of the test that runs may have ended at the line
+// n: the failures before it are of that test.
+func (o *cppOutput) left(n int) {
+	if len(o.running) > 0 {
+		o.running[len(o.running)-1].left, o.fresh = n, nil
+	}
+}
+
 // note keeps a failure for the test that runs, or for the suite: the first
-// one, before any skip.
+// one, before any skip. A test that a program left when it crashed does not
+// run for the next one.
 func (o *cppOutput) note(note cppNote) {
 	o.message, o.messageLines = nil, 0
+	var r *testRunning
 	if len(o.running) > 0 {
-		r := o.running[len(o.running)-1]
+		r = o.running[len(o.running)-1]
+	}
+	if r != nil && (!o.between || r.line > o.openAt) {
 		if !note.skip {
 			o.fresh, o.message = &note, &note
 		}
@@ -334,6 +357,9 @@ func (o *cppOutput) note(note cppNote) {
 	}
 	*old = note
 	o.message = old
+	if r != nil && !note.skip && r.outside == nil {
+		r.outside = old
+	}
 }
 
 // cppCrashMarks are what runtimes, sanitizers and shells print of a crash.
@@ -371,6 +397,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			p.crashed(o, 0)
 		}
 		o.running = append(o.running, newRunning(rest, n))
+		o.between = false
 		return true
 	case gtestOK:
 		return p.gtestResult(o, n, Passed, rest, start)
@@ -388,6 +415,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		return false
 	}
 	o.used, o.message = true, nil
+	o.between = o.between || mark == gtestSuite || mark == gtestAll
 	switch mark {
 	case gtestDisabled:
 		if isGTestName(rest) {
@@ -426,7 +454,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			o.nextProgram()
 		}
 		p.keepHeld(o)
-		o.fresh = nil
+		p.unclaimed(o, o.open <= 1)
 		o.totalsDue++
 		o.open = max(o.open-1, 0)
 		o.over = o.open == 0
@@ -545,12 +573,17 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		r := o.running[i]
 		res.Name = r.name
 		o.running = slices.Delete(o.running, i, i+1)
-		o.fresh = nil
+		o.fresh, o.between = nil, true
 		p.release(&r.held) // it printed them
-		if note = r.note; note == nil && len(o.running) > 0 {
+		if note = r.note; note == nil && r.outside != nil && status == Failed {
+			note = r.outside
+			maps.DeleteFunc(o.notes, func(_ string, of *cppNote) bool { return of == note })
+		}
+		if note == nil && status != Passed && len(o.running) > 0 {
 			// of programs that write at once: told after the start of another
-			last := o.running[len(o.running)-1]
-			note, last.note = last.note, nil
+			if last := o.running[len(o.running)-1]; last.left == 0 {
+				note, last.note = last.note, nil
+			}
 		}
 	default:
 		if !start {
@@ -660,6 +693,22 @@ func (p *cppTests) outsideFailed(o *cppOutput) {
 		delete(o.notes, part)
 		p.keepGTest(o, &Result{Name: cmp.Or(part, gtestOutside), Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
 	}
+}
+
+// unclaimed keeps the last failure as one out of the tests, if no result took
+// it and it is not of the test that runs: that one's program was left before
+// it, or alone tells that the program that ended is the only one that ran.
+func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
+	note := o.fresh
+	if o.fresh = nil; note == nil || len(o.running) == 0 {
+		return
+	}
+	r := o.running[len(o.running)-1]
+	if r.left == 0 && !alone {
+		return
+	}
+	r.lent = r.lent || (r.left != 0 && r.note == note)
+	p.keepGTest(o, &Result{Name: gtestOutside, Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
 }
 
 // outsidePassed keeps that what failed out of a test before, a suite or an

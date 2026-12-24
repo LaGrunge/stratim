@@ -403,6 +403,7 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 // crashedAll keeps the tests of the output that run as failed.
 func (p *cppTests) crashedAll(o *cppOutput) {
 	between := o.open > 0 && len(o.running) == 0
+	p.unclaimed(o, false)
 	for len(o.running) > 0 {
 		p.crashed(o, 0)
 	}
