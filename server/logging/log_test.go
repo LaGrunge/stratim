@@ -17,6 +17,7 @@ package logging
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,6 +100,25 @@ func TestCloseOpenStreamSucceeds(t *testing.T) {
 
 	// Closing again finds the stream already retired.
 	assert.ErrorIs(t, logger.Close(t.Context(), stepID), ErrNotFound)
+}
+
+// The end of a workflow told twice closes the logs of its steps twice, maybe at once.
+func TestCloseAtOnce(t *testing.T) {
+	logger := New()
+	for step := range int64(2000) {
+		require.NoError(t, logger.Open(t.Context(), step))
+		var closed atomic.Int32
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if logger.Close(t.Context(), step) == nil {
+					closed.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		assert.EqualValues(t, 1, closed.Load())
+	}
 }
 
 func TestTailUnopenedStreamReturnsErrNotFound(t *testing.T) {

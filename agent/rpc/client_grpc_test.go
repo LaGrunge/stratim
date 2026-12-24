@@ -75,6 +75,14 @@ func TestClassifyRPCErrUnauthenticatedIsRetryable(t *testing.T) {
 	assert.False(t, errors.Is(classified, backoff.ErrPermanent))
 }
 
+// Lines that the server cannot store are not sent again.
+func TestClassifyRPCErrInternal(t *testing.T) {
+	t.Parallel()
+
+	assert.NotErrorIs(t, classifyRPCErr(t.Context(), status.Error(codes.Internal, "internal error")), backoff.ErrPermanent)
+	assert.ErrorIs(t, classifyRPCErr(t.Context(), proto.LogNotStoredStatus(codes.Internal, "no", false)), backoff.ErrPermanent)
+}
+
 // An attempt that is over is told apart, and the call not tried again.
 func TestClassifyRPCErrAttemptOver(t *testing.T) {
 	t.Parallel()
@@ -225,6 +233,95 @@ func TestRetryRPCSlowAttemptsShareTheTimeout(t *testing.T) {
 
 		require.ErrorIs(t, err, backoff.ErrMaxElapsedTime)
 		assert.Less(t, time.Since(started), DefaultConnectionRetryTimeout+2*time.Minute)
+	})
+}
+
+// internalClient answers that something in the server failed, the first times.
+type internalClient struct {
+	proto.WoodpeckerClient
+	failures, calls int
+}
+
+func (c *internalClient) answer() (*proto.Empty, error) {
+	if c.calls++; c.calls <= c.failures {
+		return nil, status.Error(codes.Internal, "internal error")
+	}
+	return new(proto.Empty), nil
+}
+
+func (c *internalClient) Done(context.Context, *proto.DoneRequest, ...grpc.CallOption) (*proto.Empty, error) {
+	return c.answer()
+}
+
+func (c *internalClient) Update(context.Context, *proto.UpdateRequest, ...grpc.CallOption) (*proto.Empty, error) {
+	return c.answer()
+}
+
+func (c *internalClient) Log(context.Context, *proto.LogRequest, ...grpc.CallOption) (*proto.Empty, error) {
+	return c.answer()
+}
+
+func (c *internalClient) Wait(context.Context, *proto.WaitRequest, ...grpc.CallOption) (*proto.WaitResponse, error) {
+	_, err := c.answer()
+	return new(proto.WaitResponse), err
+}
+
+// A call that something in the server failed is made again after a pause, so that
+// what it reports is not lost, but not for ever.
+func TestInternalErrorsAreTriedAgain(t *testing.T) {
+	for name, call := range map[string]func(ctx context.Context, c *client) error{
+		"done":   func(ctx context.Context, c *client) error { return c.Done(ctx, "1", 1, rpc.WorkflowState{}) },
+		"update": func(ctx context.Context, c *client) error { return c.Update(ctx, "1", 1, rpc.StepState{}) },
+		"log": func(ctx context.Context, c *client) error {
+			return c.sendLogs(ctx, newLogSpool(t.TempDir(), 0), []*proto.LogEntry{{Line: 1}})
+		},
+		"wait": func(ctx context.Context, c *client) error {
+			_, err := c.Wait(ctx, "1", 1)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				server := &internalClient{failures: 3}
+				// no limit for a server that is away
+				c := &client{client: server, conn: newTestConn(t)}
+				defer c.conn.Close()
+				require.NoError(t, call(t.Context(), c))
+				assert.Equal(t, 4, server.calls)
+
+				*server = internalClient{failures: 1 << 30}
+				started := time.Now()
+				err := call(t.Context(), c)
+				assert.Equal(t, codes.Internal, status.Code(err), "%v", err)
+				assert.Equal(t, maxInternalTries, server.calls)
+				assert.Greater(t, time.Since(started), 15*time.Second)
+				assert.Less(t, time.Since(started), 3*time.Minute)
+			})
+		})
+	}
+}
+
+// heldClient holds each Wait for a while, and then something in the server fails, the
+// first times.
+type heldClient struct {
+	internalClient
+}
+
+func (c *heldClient) Wait(ctx context.Context, in *proto.WaitRequest, opts ...grpc.CallOption) (*proto.WaitResponse, error) {
+	time.Sleep(heldCall)
+	return c.internalClient.Wait(ctx, in, opts...)
+}
+
+// A Wait lasts as long as its workflow: failures of the server that are far between
+// do not add up to an end of it.
+func TestInternalErrorsOfALongPollDoNotAddUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &heldClient{internalClient{failures: 3 * maxInternalTries}}
+		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
+		defer c.conn.Close()
+		_, err := c.Wait(t.Context(), "1", 1)
+		require.NoError(t, err)
+		assert.Equal(t, 3*maxInternalTries+1, server.calls)
 	})
 }
 

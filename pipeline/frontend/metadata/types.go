@@ -56,6 +56,7 @@ type (
 		DeployTask  string   `json:"task,omitempty"`
 		Commit      Commit   `json:"commit"`
 		Parent      int64    `json:"parent,omitempty"`
+		First       int64    `json:"first,omitempty"` // number of the first run of a chain of restarts, 0 if it is this one
 		RerunCount  int64    `json:"rerun_count,omitempty"`
 		Cron        string   `json:"cron,omitempty"`
 		Release     Release  `json:"release"`

@@ -58,8 +58,8 @@ const (
 	maxLogFlushWait = 30 * time.Second
 
 	// The ends of the steps of a workflow wait maxLogRefusedWait in all for lines
-	// that the server, though it answers, cannot store, as when its disk is full:
-	// the build goes on then, and the lines are sent once there is room.
+	// that the server, though it answers, cannot store, as when its disk is full, or
+	// fails on: the build goes on then, and the lines are sent once there is room.
 	maxLogRefusedWait = 2 * time.Minute
 	// The waits between the tries to send lines.
 	minLogRetryWait = 10 * time.Millisecond
@@ -82,6 +82,25 @@ const (
 type lostServerError struct{ error }
 
 func (e lostServerError) Unwrap() error { return e.error }
+
+// maxInternalTries is how often a call is made that something in the server failed:
+// what an agent reports is not lost for one failure, nor is a call that always fails
+// made for ever. The waits between them are about a minute in all.
+const maxInternalTries = 20
+
+// internalTries counts the answers codes.Internal to a call.
+type internalTries int
+
+// limit gives err as one that ends the tries once there were enough.
+func (t *internalTries) limit(err error) error {
+	if status.Code(err) != codes.Internal {
+		return err
+	}
+	if *t++; *t >= maxInternalTries {
+		return backoff.Permanent(err)
+	}
+	return err
+}
 
 type client struct {
 	client proto.WoodpeckerClient
@@ -209,7 +228,12 @@ func logRetry(op string, err error, next time.Duration) {
 //   - returning backoff.Permanent(err) for unrecoverable gRPC codes
 //   - returning the raw error for retryable codes (Aborted/DataLoss/...)
 func retryRPC[T any](ctx context.Context, c *client, opName string, op backoff.Operation[T]) (T, error) {
-	res, err := backoff.Retry(ctx, op, c.retryOpts(opName)...)
+	var internal internalTries
+	attempt := func() (T, error) {
+		res, err := op()
+		return res, internal.limit(err)
+	}
+	res, err := backoff.Retry(ctx, attempt, c.retryOpts(opName)...)
 	return retryResult(opName, res, err)
 }
 
@@ -219,11 +243,17 @@ func retryRPC[T any](ctx context.Context, c *client, opName string, op backoff.O
 // when the call lost it, anew each time the server held it again.
 func retryLongPoll[T any](ctx context.Context, c *client, opName string, op backoff.Operation[T]) (T, error) {
 	first := true
+	var internal internalTries
 	attempt := func() (T, error) {
 		started := time.Now()
 		res, err := op()
-		lost := first || time.Since(started) >= heldCall
+		held := time.Since(started) >= heldCall
+		lost := first || held
 		first = false
+		if held {
+			internal = 0
+		}
+		err = internal.limit(err)
 		if err != nil && lost && !errors.Is(err, backoff.ErrPermanent) && ctx.Err() == nil {
 			err = backoff.Permanent(lostServerError{err})
 		}
@@ -284,6 +314,11 @@ func classifyRPCErr(ctx context.Context, err error) error {
 			return backoff.Permanent(ctx.Err())
 		}
 		return backoff.Permanent(err)
+	case codes.Internal:
+		if notStored, _ := proto.IsLogNotStored(err); notStored {
+			return backoff.Permanent(err) // nor would it be the next time
+		}
+		return err // see internalTries
 	case codes.Aborted,
 		codes.DataLoss,
 		codes.DeadlineExceeded,
@@ -659,13 +694,14 @@ func (c *client) sendLogs(ctx context.Context, spool *logSpool, entries []*proto
 	waits := backoff.NewExponentialBackOff()
 	waits.InitialInterval, waits.MaxInterval = minLogRetryWait, maxLogRetryWait
 	start := time.Now()
+	var internal internalTries
 	for {
 		// the server times the lines from it, on the agent's clock
 		req.Sent = time.Now().UnixMilli()
 		_, err := c.client.Log(ctx, req)
-		err = classifyRPCErr(ctx, err)
+		err = internal.limit(classifyRPCErr(ctx, err))
 		notStored, _ := proto.IsLogNotStored(err)
-		tired := spool.answered(time.Now(), err == nil, notStored)
+		tired := spool.answered(time.Now(), err == nil, notStored || status.Code(err) == codes.Internal)
 		if err == nil || ctx.Err() != nil || errors.Is(err, backoff.ErrPermanent) {
 			return err
 		}

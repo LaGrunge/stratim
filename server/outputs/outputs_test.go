@@ -500,6 +500,34 @@ func TestRoomOfWhatIsPromised(t *testing.T) {
 	assert.EqualValues(t, 50, env.room.pending)
 }
 
+// brokenFree panics when asked for the room it has left.
+type brokenFree struct{ blob.Store }
+
+func (brokenFree) Free() (int64, error) { panic("free") } //nolint:forbidigo
+
+// A panic of a store on the way leaves the room as it was, and nothing locked.
+func TestRoomAfterAPanic(t *testing.T) {
+	opts := testOptions
+	opts.MaxTotal = 10
+	env := newTestEnv(t, directory(t), opts)
+	for range 3 { // more than fits in all
+		assert.Panics(t, func() {
+			_ = env.reserve(t.Context(), 8, func() error { panic("create") }) //nolint:forbidigo
+		})
+	}
+	assert.Zero(t, env.room.used)
+	assert.Zero(t, env.room.pending)
+	assert.Zero(t, env.room.creating)
+	env.send(env.step(1, "logs"), "12345678")
+
+	env.Service.blobs = brokenFree{env.Service.blobs}
+	for range 2 {
+		assert.Panics(t, func() { _ = env.reserve(t.Context(), 1, func() error { return nil }) })
+		assert.Panics(t, func() { _ = env.hasRoom(0) })
+	}
+	assert.EqualValues(t, 8, env.room.used)
+}
+
 // Of many calls at once only as many are let in as there is room for.
 func TestRoomAtOnce(t *testing.T) {
 	opts := testOptions

@@ -33,6 +33,8 @@ type FaultyStore struct {
 	finishFail int
 	// finishFailed counts the writes of a workflow's end failed so far.
 	finishFailed int
+	// finishBreaks has the next one panic once it is written.
+	finishBreaks bool
 
 	cancelLost  error
 	stepEndErr  error
@@ -93,6 +95,12 @@ func (f *FaultyStore) failWorkflowFinish(n int, err error) {
 	f.finishFail, f.finishErr = n, err
 }
 
+func (f *FaultyStore) breakAfterWorkflowFinish() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finishBreaks = true
+}
+
 func (f *FaultyStore) workflowFinishFailed() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -108,6 +116,12 @@ func (f *FaultyStore) WorkflowFinish(workflow *model.Workflow) (bool, error) {
 		f.mu.Unlock()
 		return false, err
 	}
+	breaks := f.finishBreaks
+	f.finishBreaks = false
 	f.mu.Unlock()
-	return f.Store.WorkflowFinish(workflow)
+	won, err := f.Store.WorkflowFinish(workflow)
+	if breaks {
+		panic("after the end of a workflow was written") //nolint:forbidigo
+	}
+	return won, err
 }

@@ -60,8 +60,13 @@ type Step struct {
 	// which the compiler sets too for agents from before RunOn.
 	RunOn []string `json:"run_on,omitempty"`
 	// N is the place of the step, from 0, among those of its kind and name in the
-	// config, with those its when leaves out. For the server alone.
+	// config, with those its when leaves out. For the server alone: the stored config of a
+	// workflow does not have it.
 	N int `json:"-"`
+	// Checkout tells that it clones a checkout of the config, before the workflow's
+	// own repository, as a step of the type clone does: the plan of a restart runs
+	// both every time.
+	Checkout bool `json:"checkout,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
 	// Inputs are outputs of other steps whose files it has before it starts.

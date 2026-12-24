@@ -15,6 +15,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -82,11 +83,6 @@ func (o *restartOrder) from() *model.Pipeline {
 // prepare reads what the restart runs with, and gives the pipeline it makes, not
 // stored yet. It refuses what cannot be restarted.
 func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
-	for _, name := range o.wishes.Credit {
-		if slices.Contains(o.wishes.Run, name) {
-			return nil, &ErrBadRequest{Msg: fmt.Sprintf("credit: %s is to run as well", name)}
-		}
-	}
 	if o.source != nil {
 		if err := o.source.refusal(o.asked); err != nil {
 			return nil, err
@@ -113,6 +109,7 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	o.variables = withRestartVariables(o.asked.AdditionalVariables, o.envs)
 	made := createNewOutOfOld(from)
 	made.Parent = from.Number
+	made.FirstNumber = cmp.Or(from.FirstNumber, from.Number)
 	made.RerunCount++
 	made.PartialRestart = o.source != nil
 	made.ReusedWorkflows = nil

@@ -17,16 +17,13 @@ package pipeline
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
-	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/continuation"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -34,18 +31,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
-// keepsWorkspace are the backends whose workspace is a volume that can be kept;
-// dummy, that of tests, needs none.
-var keepsWorkspace = []string{"docker", "dummy"}
-
-// StepWishes are the steps of failed workflows a request credits, though they may
-// have left something outside of what is kept, and those it runs, though they
-// passed. Each is named by its ref (continuation.Refs), or for all it fits as
-// workflow/step or by its name alone.
-type StepWishes struct {
-	Credit []string
-	Run    []string
-}
+// StepWishes are the steps of failed workflows a request runs, though they passed.
+// Each is named by its ref (continuation.Refs), or for all it fits as workflow/step
+// or by its name alone.
+type StepWishes []string
 
 // RestartPlan is what a restart of the failed workflows of a pipeline does.
 type RestartPlan struct {
@@ -79,8 +68,6 @@ type PlannedWorkflow struct {
 	before map[compiler.StepRef]ran.Run // how its steps ran
 	row    *model.Workflow              // where; nil if it is not known
 	wanted map[continuation.Output]string
-	// volume is the one its run before left.
-	volume string
 	// compiled are its steps as the config that runs has them, those not to run
 	// too.
 	compiled map[compiler.StepRef]struct{}
@@ -252,54 +239,23 @@ func wantedBy(items []*builder.Item) map[string]map[continuation.Output]string {
 // bySteps plans what of a workflow runs; wanted are the outputs others wait for.
 // Those it was planned with stay, so that no plan runs less than the one before.
 func (p *stepsPlanner) bySteps(w *PlannedWorkflow, wanted map[continuation.Output]string) error {
-	files := continuation.Files{Lack: make(map[continuation.Output]string), Wanted: make(map[continuation.Output]string)}
-	maps.Copy(files.Wanted, wanted)
-	maps.Copy(files.Wanted, w.wanted)
-	w.wanted = files.Wanted
-	needed := maps.Clone(files.Wanted)
-	for _, s := range w.steps {
-		for _, in := range s.Inputs {
-			needed[in] = s.Name
-		}
+	w.wanted = maps.Clone(w.wanted)
+	if w.wanted == nil {
+		w.wanted = make(map[continuation.Output]string)
 	}
-	for o := range needed {
-		why, err := p.lack(w, o)
-		if err != nil {
-			return err
-		}
-		files.Lack[o] = why
+	maps.Copy(w.wanted, wanted)
+	files, err := continuation.FilesOf(p.ran, w.row, w.Ran.PipelineNumber, w.steps, w.wanted)
+	if err != nil {
+		return err
 	}
 	w.Workflow = continuation.Plan(w.steps, w.before, p.order.wishes.of(w), files)
 	return nil
 }
 
-// lack tells why the files of an output of the workflow are not there, as it ran;
-// "" if they are, or if the step did not run.
-func (p *stepsPlanner) lack(w *PlannedWorkflow, o continuation.Output) (string, error) {
-	why, _, err := p.lackOf(w.row, w.Ran.PipelineNumber, o)
-	return why, err
-}
-
-// lackOf is lack of a workflow in row, which is of the pipeline with the number, and
-// tells whether the step ran there.
-func (p *stepsPlanner) lackOf(row *model.Workflow, number int64, o continuation.Output) (why string, existed bool, _ error) {
-	step, err := p.ran.Find(row, number, o.Step)
-	if gone, ok := errors.AsType[*ran.DeletedError](err); ok {
-		return gone.Error(), true, nil
-	}
-	if err != nil || step == nil || step.State == model.StatusSkipped || step.State == model.StatusCanceled {
-		return "", false, err
-	}
-	outputs, err := p.order.store.OutputsOfStep(step.ID)
-	if err != nil {
-		return "", true, err
-	}
-	return model.OutputOf(outputs, o.Name, step.Attempt).Lack(max(step.Finished, row.Finished), time.Now().Unix()), true, nil
-}
-
 // noteGone notes the steps to run whose input is of a workflow that is taken over,
-// and is not there: such a step fails before it starts. Of a workflow that still
-// runs elsewhere nothing is known yet.
+// and is not there: such a step fails before it starts, or starts without an optional
+// one. That may also be of a step credited here. Of a workflow that still runs
+// elsewhere nothing is known yet.
 func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflow, reused []*model.ReusedWorkflow) error {
 	taken := make(map[string]*model.ReusedWorkflow, len(reused))
 	var ids []int64
@@ -317,21 +273,33 @@ func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflo
 		for _, stage := range item.Config.Stages {
 			for _, step := range stage.Steps {
 				for _, in := range step.Inputs {
-					from := taken[workflowKey(in.Workflow, in.Environ)]
-					if in.Workflow == "" || in.Optional || from == nil {
+					key := workflowKey(in.Workflow, in.Environ)
+					from := taken[key]
+					o := continuation.Output{Step: in.Step, Name: in.Output}
+					if in.Workflow == "" || from == nil && !in.Optional {
 						continue
 					}
-					why, err := p.lackOfTaken(from, rows[from.WorkflowID], continuation.Output{Step: in.Step, Name: in.Output})
+					if from == nil {
+						if err := p.noteCredited(planned[i], step.Name, o, p.planned[key]); err != nil {
+							return &errReadRuns{err}
+						}
+						continue
+					}
+					lack, err := p.lackOfTaken(from, rows[from.WorkflowID], o)
 					if err != nil {
 						return &errReadRuns{err}
 					}
-					if why == "" {
+					if lack.Why == "" || in.Optional && !lack.Had {
 						continue
 					}
+					does, code := "needs", continuation.NoteFilesGone
+					if in.Optional {
+						does, code = "starts without its optional input", continuation.NoteOptionalGone
+					}
 					planned[i].Mind = append(planned[i].Mind, continuation.Note{
-						Code: continuation.NoteFilesGone, Step: step.Name,
-						Text: fmt.Sprintf("step %s needs %s of %s/%s, which is taken over: %s: restart the whole pipeline to make it again",
-							step.Name, in.Output, in.Workflow, in.Step, why),
+						Code: code, Step: step.Name,
+						Text: fmt.Sprintf("step %s %s %s of %s/%s, which is taken over: %s: restart the whole pipeline to make it again",
+							step.Name, does, in.Output, in.Workflow, in.Step, lack.Why),
 					})
 				}
 			}
@@ -340,21 +308,41 @@ func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflo
 	return nil
 }
 
-// lackOfTaken is lack of a workflow that is taken over; row is nil if it is gone.
-func (p *stepsPlanner) lackOfTaken(from *model.ReusedWorkflow, row *model.Workflow, o continuation.Output) (string, error) {
+// noteCredited notes that a step starts without its optional input o, of a step that
+// from credits, as it goes on from a later one. Were it not optional, that would run
+// again.
+func (p *stepsPlanner) noteCredited(w *PlannedWorkflow, step string, o continuation.Output, from *PlannedWorkflow) error {
+	if from == nil || !from.Credits(o.Step) {
+		return nil
+	}
+	lack, err := p.ran.Lack(from.row, from.Ran.PipelineNumber, o.Step, o.Name)
+	if err != nil || lack.Why == "" || !lack.Had {
+		return err
+	}
+	w.Mind = append(w.Mind, continuation.Note{
+		Code: continuation.NoteOptionalGone, Step: step,
+		Text: fmt.Sprintf("step %s starts without its optional input %s of %s/%s, which is credited: %s: run that step too to make it again",
+			step, o.Name, from.Name, o.Step, lack.Why),
+	})
+	return nil
+}
+
+// lackOfTaken tells of the files of an output of a workflow taken over; row is nil
+// if it is gone.
+func (p *stepsPlanner) lackOfTaken(from *model.ReusedWorkflow, row *model.Workflow, o continuation.Output) (ran.Lack, error) {
 	switch {
 	case from.WorkflowID == 0:
-		return "the workflow did not run", nil
+		return ran.Lack{Why: "the workflow did not run"}, nil
 	case row == nil:
-		return (&ran.DeletedError{PipelineNumber: from.PipelineNumber}).Error(), nil
+		return ran.Lack{Why: (&ran.DeletedError{PipelineNumber: from.PipelineNumber}).Error(), Had: true}, nil
 	case row.Running():
-		return "", nil
+		return ran.Lack{}, nil
 	}
-	why, existed, err := p.lackOf(row, from.PipelineNumber, o)
-	if err == nil && !existed {
-		return "the step did not run", nil
+	lack, err := p.ran.Lack(row, from.PipelineNumber, o.Step, o.Name)
+	if err == nil && !lack.Ran {
+		lack.Why = "the step did not run"
 	}
-	return why, err
+	return lack, err
 }
 
 // cannotGoOn tells why the workflow, planned to go on from a step, has to run from
@@ -377,7 +365,7 @@ func (w *PlannedWorkflow) cannotGoOn(item *builder.Item, runs map[string]struct{
 func runsAfter(item *builder.Item, runs map[string]struct{}) *continuation.Whole {
 	for _, name := range item.DependsOn.Names() {
 		if _, ok := runs[name]; ok {
-			return &continuation.Whole{Code: continuation.WholeAfter, Of: name}
+			return &continuation.Whole{Code: continuation.WholeAfter, Of: []string{name}}
 		}
 	}
 	return nil
@@ -387,7 +375,7 @@ func newPlannedWorkflow(item *builder.Item) *PlannedWorkflow {
 	w := &PlannedWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, whole: item, steps: continuation.StepsOf(item)}
 	w.Refs = continuation.Refs(w.Name, w.Environ, w.steps)
 	for _, s := range w.steps {
-		w.Daemons = append(w.Daemons, s.Daemon)
+		w.Daemons = append(w.Daemons, s.Role == continuation.RoleDaemon)
 	}
 	return w
 }
@@ -411,7 +399,6 @@ func (p *stepsPlanner) workflow(w *PlannedWorkflow, before ranWorkflow, row *mod
 		return err
 	}
 	w.row = row
-	w.volume = row.Volume()
 	if row.AgentID == 0 && len(row.ReusedSteps) == 0 {
 		return whole(continuation.Whole{Code: continuation.WholeNotRun})
 	}
@@ -427,9 +414,6 @@ func (p *stepsPlanner) workflow(w *PlannedWorkflow, before ranWorkflow, row *mod
 	}
 	if differs != nil {
 		return whole(*differs)
-	}
-	if !slices.Contains(keepsWorkspace, row.Backend) {
-		return whole(continuation.Whole{Code: continuation.WholeNotKept})
 	}
 	return p.bySteps(w, wanted)
 }
@@ -454,7 +438,7 @@ func (p *stepsPlanner) differs(pipelineID int64) (*continuation.Whole, error) {
 		why = &continuation.Whole{Code: continuation.WholeConfig}
 	default:
 		if names := otherVariables(ranIn.AdditionalVariables, p.order.variables); len(names) > 0 {
-			why = &continuation.Whole{Code: continuation.WholeVariables, Of: strings.Join(names, ", ")}
+			why = &continuation.Whole{Code: continuation.WholeVariables, Of: names}
 		}
 	}
 	p.ranWith[pipelineID] = why
@@ -462,16 +446,16 @@ func (p *stepsPlanner) differs(pipelineID int64) (*continuation.Whole, error) {
 }
 
 // goesOn is how a workflow goes on, see builder.PipelineBuilder.
-func (p *stepsPlanner) goesOn(workflow *builder.Workflow) *builder.GoesOn {
+func (p *stepsPlanner) goesOn(workflow *builder.Workflow) func(compiler.StepRef) bool {
 	w := p.planned[workflowKey(workflow.Name, workflow.Environ)]
 	if w == nil || w.Whole != nil {
 		return nil
 	}
 	w.compiled = make(map[compiler.StepRef]struct{}, len(w.steps))
-	return &builder.GoesOn{Volume: w.volume, Runs: func(ref compiler.StepRef) bool {
+	return func(ref compiler.StepRef) bool {
 		w.compiled[ref] = struct{}{}
 		return w.Runs(ref)
-	}}
+	}
 }
 
 // told is the plan of a workflow, with the stages of the item to run.
@@ -482,6 +466,7 @@ func (p *stepsPlanner) told(item *builder.Item) *PlannedWorkflow {
 		now := newPlannedWorkflow(item)
 		now.Ran, now.before = w.Ran, w.before
 		now.Workflow = continuation.RunWhole(now.steps, now.before, *w.Whole)
+		now.Mind = w.Mind
 		w = now
 	}
 	w.WholeStages, w.Stages = stagesOf(w.whole), stagesOf(item)
@@ -499,71 +484,46 @@ func stagesOf(item *builder.Item) map[compiler.StepRef]int {
 	return stages
 }
 
-// of are the wishes for the steps of the workflow.
-func (s StepWishes) of(w *PlannedWorkflow) continuation.Says {
-	refs := make(map[compiler.StepRef]string, len(w.steps))
-	for i := range w.steps {
-		refs[w.steps[i].StepRef] = w.Refs[i]
+// of tells which steps of the workflow are asked for.
+func (s StepWishes) of(w *PlannedWorkflow) continuation.Asks {
+	asked := make(map[compiler.StepRef]bool)
+	for i, step := range w.steps {
+		asked[step.StepRef] = slices.ContainsFunc(s, func(name string) bool { return w.names(i, step.StepRef, name) })
 	}
-	return func(ref compiler.StepRef) (yaml_types.OnRestart, continuation.By) {
-		// what names it closer is told before what does not
-		for _, name := range []string{refs[ref], w.Name + "/" + ref.Name, ref.Name} {
-			switch {
-			case slices.Contains(s.Run, name):
-				return yaml_types.OnRestartRun, continuation.ByRequest
-			case slices.Contains(s.Credit, name):
-				return yaml_types.OnRestartReuse, continuation.ByRequest
-			}
-		}
-		return "", ""
-	}
+	return func(ref compiler.StepRef) bool { return asked[ref] }
 }
 
-// check refuses what names no step of the workflows, or none that can be so, and
-// notes where a credit has no effect.
+// names tells whether the name in a request is that of the step at i.
+func (w *PlannedWorkflow) names(i int, step compiler.StepRef, name string) bool {
+	return name == w.Refs[i] || name == step.Name || name == w.Name+"/"+step.Name
+}
+
+// check refuses what names no step of the workflows, or one that always runs.
 func (s StepWishes) check(workflows []*PlannedWorkflow) error {
-	named := func(param, name string) (steps []*continuation.Decision, _ error) {
-		var always *continuation.Decision
+	for _, name := range s {
+		found := false
+		always := ""
 		for _, w := range workflows {
-			for i := range w.Steps {
-				d := &w.Steps[i]
+			for i, d := range w.Steps {
 				switch {
-				case w.Refs[i] != name && d.Name != name && w.Name+"/"+d.Name != name:
+				case !w.names(i, d.StepRef, name):
+				case w.steps[i].Role == continuation.RoleStep:
+					found = true
 				case d.Kind != compiler.StepKindStep:
-					always = d
+					always = string(d.Kind)
+				case w.steps[i].Role == continuation.RoleClone:
+					always = "checkout"
 				default:
-					steps = append(steps, d)
-					if param == "credit" && w.Whole != nil {
-						w.Mind = append(w.Mind, continuation.Note{
-							Code: continuation.NoteCreditIgnored, Step: d.Name,
-							Text: "step " + d.Name + " cannot be credited: the workflow runs from the start",
-						})
-					}
+					always = "detached step"
 				}
 			}
 		}
 		switch {
-		case len(steps) > 0:
-			return steps, nil
-		case always != nil && always.Kind == compiler.StepKindClone:
-			return nil, &ErrBadRequest{Msg: fmt.Sprintf("%s: %s is a clone: it runs with the first step alone", param, name)}
-		case always != nil:
-			return nil, &ErrBadRequest{Msg: fmt.Sprintf("%s: %s is a %s: it always runs", param, name, always.Kind)}
-		}
-		return nil, &ErrBadRequest{Msg: fmt.Sprintf("%s: no step %s in the workflows to run", param, name)}
-	}
-	for _, name := range s.Credit {
-		steps, err := named("credit", name)
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(steps, func(d *continuation.Decision) bool { return d.Ran != nil && d.Ran.Creditable() }) {
-			return &ErrBadRequest{Msg: fmt.Sprintf("credit: %s did not pass: only a step that passed can be credited", name)}
-		}
-	}
-	for _, name := range s.Run {
-		if _, err := named("run", name); err != nil {
-			return err
+		case found:
+		case always != "":
+			return &ErrBadRequest{Msg: fmt.Sprintf("run: %s is a %s: it always runs", name, always)}
+		default:
+			return &ErrBadRequest{Msg: fmt.Sprintf("run: no step %s in the workflows to run", name)}
 		}
 	}
 	return nil

@@ -150,35 +150,53 @@ func (s *Service) reserve(ctx context.Context, size int64, create func() error) 
 	if err := s.countFirst(ctx); err != nil {
 		return err
 	}
-	r := &s.room
-	r.mu.Lock()
-	reason, err := s.lacks(size)
-	if err == nil {
-		r.used += size
-		r.pending += size
-		r.creating += size
-		r.during += size
-	}
-	r.mu.Unlock()
-	if err != nil {
+	if reason, err := s.promise(size); err != nil {
 		return s.refuse(reason, err)
 	}
-	err = create()
+	created := false
+	// also if create panics, or no room would be left some time
+	defer func() { s.room.promised(size, created) }()
+	if err := create(); err != nil {
+		return err
+	}
+	created = true
+	return nil
+}
+
+// promise has size bytes more counted if there is room for them, until promised
+// is called; or it tells what there is none in.
+func (s *Service) promise(size int64) (string, error) {
+	r := &s.room
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if reason, err := s.lacks(size); err != nil {
+		return reason, err
+	}
+	r.used += size
+	r.pending += size
+	r.creating += size
+	r.during += size
+	return "", nil
+}
+
+// promised ends a promise: without the rows of what it is for it is not counted.
+func (r *room) promised(size int64, created bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.creating -= size
-	if err != nil {
+	if !created {
 		r.used -= size
 		r.pending -= size
 	}
-	return err
 }
 
 // hasRoom tells whether there is room for size bytes more.
 func (s *Service) hasRoom(size int64) error {
-	s.room.mu.Lock()
-	reason, err := s.lacks(size)
-	s.room.mu.Unlock()
+	reason, err := func() (string, error) {
+		s.room.mu.Lock()
+		defer s.room.mu.Unlock()
+		return s.lacks(size)
+	}()
 	if err != nil {
 		return s.refuse(reason, err)
 	}

@@ -24,8 +24,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// maxInputs are the most inputs of a step.
-const maxInputs = 50
+// MaxInputs are the most inputs of a step.
+const MaxInputs = 50
 
 // Input is an output of another step whose files a step has before it starts.
 // In a config it is <step>/<output>, neither with a slash and the step without
@@ -51,8 +51,8 @@ func (in *Inputs) UnmarshalYAML(value *yaml.Node) error {
 	if value.Kind != yaml.SequenceNode {
 		return fmt.Errorf("line %d: inputs is a list of <step>/<output>", value.Line)
 	}
-	if n := len(value.Content); n > maxInputs {
-		return fmt.Errorf("line %d: a step has %d inputs, more than %d", value.Line, n, maxInputs)
+	if n := len(value.Content); n > MaxInputs {
+		return fmt.Errorf("line %d: a step has %d inputs, more than %d", value.Line, n, MaxInputs)
 	}
 	inputs := make(Inputs, 0, len(value.Content))
 	for _, node := range value.Content {

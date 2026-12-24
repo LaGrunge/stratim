@@ -85,6 +85,7 @@ func TestCheckoutStage(t *testing.T) {
 
 	server, tools := conf.Stages[0].Steps[0], conf.Stages[0].Steps[1]
 	assert.Equal(t, backend_types.StepTypeCommands, server.Type)
+	assert.True(t, server.Checkout)
 	assert.Equal(t, "git-plugin", server.Image)
 	assert.Equal(t, "server", server.Environment["CHECKOUT_PATH"])
 	assert.Equal(t, "server/storage/columnstore/columnstore", server.Environment["CHECKOUT_WORKSPACE_PATH"])

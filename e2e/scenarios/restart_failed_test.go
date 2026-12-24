@@ -506,6 +506,7 @@ func TestRestartFailedWorkflowsReusedEnv(t *testing.T) {
 	}, workflowStates(t, env, second), "build and lint passed in #1 and are not rerun")
 	assert.Equal(t, model.StatusSuccess, stepState(t, env, second, "report"),
 		"the step sees build and lint as taken over from #1")
+	assert.Equal(t, []int64{0, 1, 1}, []int64{original.FirstNumber, first.FirstNumber, second.FirstNumber})
 }
 
 // restartFailedMatrixEnvYAML checks, in the variant that is rerun, that the

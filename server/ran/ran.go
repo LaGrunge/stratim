@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -31,6 +32,7 @@ import (
 type Store interface {
 	StepListFromWorkflowFind(workflow *model.Workflow) ([]*model.Step, error)
 	StepGet(stepID int64) (*model.Step, error)
+	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
 }
 
 // Step is a step as it ran, in the pipeline with its PipelineID and that Number.
@@ -120,4 +122,31 @@ func rank(r Run) int {
 		return 1
 	}
 	return 0
+}
+
+// Lack is what became of the files of an output.
+type Lack struct {
+	// Why there are none, "" if there are, or if the step did not run.
+	Why string
+	// Ran tells that the step did, Had that there may have been files once.
+	Ran, Had bool
+}
+
+// Lack tells of the files of an output of a step of the workflow, which is of the
+// pipeline with the number. The step is found as Find does.
+func (s *Steps) Lack(w *model.Workflow, number int64, name, output string) (Lack, error) {
+	step, err := s.Find(w, number, name)
+	if gone, ok := errors.AsType[*DeletedError](err); ok {
+		return Lack{Why: gone.Error(), Ran: true, Had: true}, nil
+	}
+	if err != nil || step == nil || step.State == model.StatusSkipped || step.State == model.StatusCanceled {
+		return Lack{}, err
+	}
+	outputs, err := s.store.OutputsOfStep(step.ID)
+	if err != nil {
+		return Lack{}, err
+	}
+	o := model.OutputOf(outputs, output, step.Attempt)
+	why := o.Lack(max(step.Finished, w.Finished), time.Now().Unix())
+	return Lack{Why: why, Ran: true, Had: o != nil && o.State == model.OutputKept}, nil
 }
