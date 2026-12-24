@@ -229,14 +229,15 @@ func claimRestartSource(_store store.Store, repo *model.Repo, pipeline *model.Pi
 	}
 }
 
-// inProgress are the pipelines whose failed workflows are being restarted, and
-// the restarts being made: of two restarts at once, the second is refused, not
-// made twice.
+// inProgress are the pipelines something is being done with.
 type inProgress struct {
 	mu  sync.Mutex
 	ids map[int64]struct{}
 }
 
+// restarting are the pipelines whose failed workflows are being restarted, and
+// the restarts being made: of two restarts at once, the second is refused, not
+// made twice.
 var restarting = inProgress{ids: make(map[int64]struct{})}
 
 func (p *inProgress) start(id int64) bool {
@@ -247,6 +248,13 @@ func (p *inProgress) start(id int64) bool {
 	}
 	p.ids[id] = struct{}{}
 	return true
+}
+
+func (p *inProgress) has(id int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.ids[id]
+	return ok
 }
 
 func (p *inProgress) done(id int64) {

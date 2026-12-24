@@ -318,6 +318,11 @@ func (e WorkflowEnd) endBy(c context.Context, logger zerolog.Logger, workflow *m
 	if err != nil || !won {
 		return err
 	}
+	return e.follow(c, logger, workflow)
+}
+
+// follow is Ended of a workflow whose pipeline is not read yet.
+func (e WorkflowEnd) follow(c context.Context, logger zerolog.Logger, workflow *model.Workflow) error {
 	pipeline, err := e.Store.GetPipeline(workflow.PipelineID)
 	if err != nil {
 		return err

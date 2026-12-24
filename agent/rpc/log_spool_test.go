@@ -581,6 +581,40 @@ func TestFlushWaitsForFailingLinesForAWhile(t *testing.T) {
 	}
 }
 
+// The steps of a workflow wait for lines that the server fails on for two minutes in
+// all, though it stores others in between.
+func TestFlushesWaitForFailingLinesTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		l := newLogTest(t, ctx, func(in *proto.LogRequest) error {
+			if in.GetLogEntries()[0].GetStepUuid() == "bad" {
+				return status.Error(codes.Internal, "internal error")
+			}
+			return nil
+		})
+		write := func() {
+			for range 5 {
+				l.write("bad")
+				time.Sleep(2 * maxLogFlushPeriod) // a batch each
+				l.write("fine")
+				time.Sleep(2 * maxLogFlushPeriod)
+			}
+		}
+		write()
+		waited := l.flush(ctx, "one", 1)
+		assert.Greater(t, waited, time.Minute)
+		time.Sleep(time.Hour)
+		assert.Len(t, l.server.log("fine"), 5)
+		write()
+		waited += l.flush(ctx, "one", 1)
+		assert.LessOrEqual(t, waited, maxLogRefusedWait+time.Second)
+		assert.Greater(t, l.flush(ctx, "two", 1), time.Minute, "another workflow waits as long")
+		cancel(nil)
+		synctest.Wait()
+	})
+}
+
 // A workflow that waited for long enough does not cost another one its lines,
 // nor one append that fails its own.
 func TestSpentWaitLosesNoLines(t *testing.T) {

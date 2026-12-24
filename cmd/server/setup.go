@@ -156,7 +156,8 @@ func startBotTokenAuditPurge(ctx context.Context, bg *background, c *cli.Command
 
 // startCanceledWorkflowsSweep kills, now and every minute, the workflows a
 // cancel left that nothing ends any more once their time is up (a restart
-// loses the queue's running tasks), their ends followed by end.
+// loses the queue's running tasks), and ends the pipelines that did not reach the
+// queue, their ends followed by end.
 func startCanceledWorkflowsSweep(ctx context.Context, bg *background, end pipeline.WorkflowEnd) {
 	bg.Go(func() { pipeline.RunCanceledWorkflowsSweep(ctx, end, pipeline.SweepInterval) })
 }

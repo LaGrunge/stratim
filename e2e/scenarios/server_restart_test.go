@@ -17,6 +17,8 @@
 package scenarios
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -133,4 +135,46 @@ func TestServerRestartThenCancel(t *testing.T) {
 	step := setup.WaitForStep(t, env.Store, finished, "long-running")
 	assert.Equal(t, model.StatusKilled, step.State)
 	assert.Less(t, time.Since(canceledAt), 30*time.Second, "stopped long before the step ran out")
+}
+
+// The server stopped before all of a pipeline was in the queue: once it is back the
+// pipeline ends with an error that tells to restart it, its commit statuses too, and
+// what depends on the workflow that is missing does not run.
+func TestServerRestartEndsWhatIsNotQueued(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		lost []string
+	}{
+		{"all", []string{"build", "test"}},
+		{"what the other depends on", []string{"build"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+				{Name: ".woodpecker/build.yaml", Data: restartBuildYAML},
+				{Name: ".woodpecker/test.yaml", Data: restartTestYAML},
+			})
+			created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+			require.NoError(t, err, "create pipeline")
+			env.StopServer()
+			workflows, err := env.Store.WorkflowGetTree(created)
+			require.NoError(t, err)
+			for _, w := range workflows {
+				if slices.Contains(tt.lost, w.Name) {
+					require.NoError(t, env.Store.TaskDelete(fmt.Sprint(w.ID)))
+				}
+			}
+			env.StartServerAgain(t)
+			agent := setup.StartAgent(t, env.GRPCAddr)
+			setup.WaitForAgentRegistered(t, env.Store, agent)
+
+			finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusError, 30*time.Second)
+			require.Len(t, finished.Errors, 1)
+			assert.Equal(t, pipeline.ErrNotStarted.Error(), finished.Errors[0].Message)
+			for _, w := range setup.WaitForWorkflowsDone(t, env.Store, finished) {
+				assert.Equal(t, model.StatusError, w.State, w.Name)
+				assert.Zero(t, w.Started, w.Name)
+				env.Statuses.WaitForLast(t, w.ID, w.State, 10*time.Second)
+			}
+		})
+	}
 }

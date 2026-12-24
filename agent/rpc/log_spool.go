@@ -128,7 +128,10 @@ type logSpool struct {
 	// spent is how long each run waited for lines the server could not store, since
 	// it stored some last. refusedAt is when it told so, zero if its last answer
 	// was another.
-	spent     map[string]time.Duration
+	spent map[string]time.Duration
+	// failing is how much of it was for lines the server failed on: others stored
+	// since do not tell that it takes those. One for each run that met such.
+	failing   map[string]time.Duration
 	refusedAt time.Time
 	// flushed wakes a sender that pauses: somebody waits.
 	flushed chan struct{}
@@ -146,6 +149,7 @@ func newLogSpool(baseDir string, diskLimit int64) *logSpool {
 		ready:     make(chan struct{}, 1),
 		flushed:   make(chan struct{}, 1),
 		spent:     make(map[string]time.Duration),
+		failing:   make(map[string]time.Duration),
 	}
 }
 
@@ -206,8 +210,9 @@ func (s *logSpool) lose(ranges []lineRange, why string) {
 
 // answered takes the server's answer to a batch, now. If it could not store the
 // lines, those who wait for them do so only for as long as their run may: tired
-// is when the next one is let go, 0 if nobody waits.
-func (s *logSpool) answered(now time.Time, stored, notStored bool) (tired time.Duration) {
+// is when the next one is let go, 0 if nobody waits. Failed tells that it failed on
+// them, not that it has no room.
+func (s *logSpool) answered(now time.Time, stored, notStored, failed bool) (tired time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.refusedAt
@@ -232,12 +237,15 @@ func (s *logSpool) answered(now time.Time, stored, notStored bool) (tired time.D
 	}
 	for run, d := range waited {
 		s.spent[run] += d
+		if failed {
+			s.failing[run] += d
+		}
 	}
 	s.items = slices.DeleteFunc(s.items, func(item *spoolItem) bool {
 		if item.flush == nil {
 			return false
 		}
-		left := maxLogRefusedWait - max(s.spent[item.flush.run], item.flush.refused)
+		left := maxLogRefusedWait - max(s.spent[item.flush.run], s.failing[item.flush.run], item.flush.refused)
 		if left <= 0 {
 			close(item.flush.over)
 			return true

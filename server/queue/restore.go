@@ -203,7 +203,38 @@ func (q *persistentQueue) adopt(ctx context.Context, holder *fifo, workflow *mod
 	log.Warn().Str("task_id", id).Int64("agent_id", agentID).Msg("adopted an orphaned workflow")
 }
 
-// watchOrphans adopts the orphaned workflows every orphansCheckInterval,
+// settleMissing tells the queue of the tasks it does not have and others wait for,
+// see holdForMissing, that ended: they had when the system started, if the store could
+// not be read then, or nobody told of it since.
+func (q *persistentQueue) settleMissing(ctx context.Context) {
+	holder, ok := q.Queue.(*fifo)
+	if !ok {
+		return
+	}
+	for _, id := range holder.waitedFor() {
+		logger := log.With().Str("task_id", id).Logger()
+		workflowID, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			logger.Error().Err(err).Msg("waited for a task that is no workflow")
+			continue
+		}
+		workflow, err := q.store.WorkflowLoad(workflowID)
+		switch {
+		case errors.Is(err, types.ErrRecordNotExist):
+			workflow = &model.Workflow{State: model.StatusKilled} // deleted
+		case err != nil:
+			logger.Error().Err(err).Msg("cannot load a workflow that others wait for, tried again")
+			continue
+		case !workflow.State.IsDone():
+			continue
+		}
+		if err := q.Queue.Done(ctx, id, workflow.State); err != nil && !errors.Is(err, ErrNotFound) {
+			logger.Error().Err(err).Msg("cannot release what waits for a workflow that ended")
+		}
+	}
+}
+
+// watchOrphans settles the tasks waited for in vain and adopts the orphaned workflows every orphansCheckInterval,
 // until ctx ends. The stored tasks are listed before the workflows running:
 // a workflow ends before its task is removed, so one running then has its
 // task listed, unless it is an orphan.
@@ -214,6 +245,7 @@ func (q *persistentQueue) watchOrphans(ctx context.Context) {
 			return
 		case <-time.After(orphansCheckInterval):
 		}
+		q.settleMissing(ctx)
 		tasks, err := q.store.TaskList()
 		if err != nil {
 			log.Error().Err(err).Msg("cannot list the stored tasks to look for orphaned workflows")

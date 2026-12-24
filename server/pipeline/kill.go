@@ -103,6 +103,26 @@ func endWorkflow(store store.Store, workflow *model.Workflow, state model.Status
 		*workflow = *current
 	}
 
+	endSteps(store, workflow, now)
+	return true, nil
+}
+
+// endUnstarted ends a workflow that never ran, with an error of reason, as
+// KillWorkflow does; not one that an agent started, or that ended, since it was read.
+func endUnstarted(store store.Store, workflow *model.Workflow, reason string) (bool, error) {
+	ended := *workflow
+	ended.State, ended.Error, ended.Finished = model.StatusError, reason, time.Now().Unix()
+	won, err := store.WorkflowEndUnstarted(&ended)
+	if err != nil || !won {
+		return false, err
+	}
+	*workflow = ended
+	endSteps(store, workflow, ended.Finished)
+	return true, nil
+}
+
+// endSteps ends the steps of a workflow killed at now that did not end.
+func endSteps(store store.Store, workflow *model.Workflow, now int64) {
 	for _, step := range workflow.Children {
 		if !step.Running() {
 			continue
@@ -117,5 +137,4 @@ func endWorkflow(store store.Store, workflow *model.Workflow, state model.Status
 			log.Error().Err(err).Int64("step_id", step.ID).Msg("cannot end a step of a killed workflow")
 		}
 	}
-	return true, nil
 }

@@ -157,6 +157,8 @@ func TestRestartCounts(t *testing.T) {
 		{model.Pipeline{Status: model.StatusError}, true},
 		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{IsWarning: true}}}, true},
 		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{Message: "no config"}}}, false},
+		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{Message: "lost"}}, Workflows: []*model.Workflow{{State: model.StatusError}}}, false},
+		{model.Pipeline{Status: model.StatusError, Errors: []*errors.PipelineError{{Message: "lost"}}, Workflows: []*model.Workflow{{State: model.StatusError}, {State: model.StatusSuccess, Started: 1}}}, true},
 		{model.Pipeline{Status: model.StatusKilled, CancelInfo: &model.CancelInfo{SupersededBy: 4}}, false},
 		{model.Pipeline{Status: model.StatusKilled, CancelInfo: &model.CancelInfo{CanceledByStep: "lint"}}, true},
 	} {

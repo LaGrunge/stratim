@@ -387,7 +387,7 @@ func (r *cronRig) ended() {
 	workflows, err := r.env.Store.WorkflowGetTree(runs[0])
 	require.NoError(r, err)
 	for _, w := range workflows {
-		assert.Equal(r, model.StatusSkipped, w.State)
+		assert.Equal(r, model.StatusError, w.State, "a restart of the failed ones runs it")
 		for _, step := range w.Children {
 			assert.Equal(r, model.StatusCanceled, step.State)
 		}
@@ -432,7 +432,7 @@ func (r *cronRig) owe() {
 }
 
 // A pipeline that waits in the queue is left alone. One queued in part goes on
-// with what runs, the rest is killed.
+// with what runs, the rest ends with an error.
 func TestCronQueued(t *testing.T) {
 	r := startCron(t, "0 3 * * *", "when: {event: cron}")
 	step := "\nskip_clone: true\nwhen: {event: cron}\nsteps: [{name: s, image: dummy, commands: [echo s]}]\n"
@@ -463,7 +463,7 @@ func TestCronQueued(t *testing.T) {
 	r.owe()
 	r.round(12 * time.Minute)
 	r.started(0)
-	assert.Equal(t, []model.StatusValue{model.StatusRunning, model.StatusKilled}, states())
+	assert.Equal(t, []model.StatusValue{model.StatusRunning, model.StatusError}, states())
 }
 
 // A pipeline made before the run was due is not its, though it has its time.

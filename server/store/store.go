@@ -212,6 +212,8 @@ type Store interface {
 	// TaskGet gives a stored task: types.ErrRecordNotExist if it is not.
 	TaskGet(id string) (*model.Task, error)
 	TaskInsert(*model.Task) error
+	// TasksInsert stores all of the tasks, or none.
+	TasksInsert([]*model.Task) error
 	TaskDelete(string) error
 	// TaskSetBoost sets the boost of the stored tasks of ids, those with a
 	// lower one; ones not stored are left out.
@@ -352,6 +354,9 @@ type Store interface {
 	// WorkflowSkip writes a workflow that never ran ended (state, finished)
 	// if it still is pending.
 	WorkflowSkip(*model.Workflow) (bool, error)
+	// WorkflowEndUnstarted writes the end of a workflow that never ran (state,
+	// finished, error) if it still is pending.
+	WorkflowEndUnstarted(*model.Workflow) (bool, error)
 	// StepFinish writes a step's end (state, finished) if it still is in
 	// one of the states from.
 	StepFinish(step *model.Step, from ...model.StatusValue) (bool, error)
@@ -361,6 +366,12 @@ type Store interface {
 	// PipelineStart writes a pipeline's start (status, started) if it still
 	// is pending.
 	PipelineStart(*model.Pipeline) (bool, error)
+	// PipelineErrorsUpdate writes the errors of a pipeline if it still is pending or
+	// running.
+	PipelineErrorsUpdate(*model.Pipeline) (bool, error)
+	// PipelineEndUnstarted writes the end of a pipeline that never ran (status,
+	// started, finished, errors) if it still is created or pending.
+	PipelineEndUnstarted(*model.Pipeline) (bool, error)
 	// PipelineFinish writes a pipeline's end (status, finished, and the
 	// workflows it took over if any) if it still is pending or running.
 	PipelineFinish(*model.Pipeline) (bool, error)
@@ -388,6 +399,12 @@ type Store interface {
 	// seconds, their finished): their ends not written, as the store failed
 	// when their last workflow ended.
 	PipelinesLeftUnended(endedBefore int64, limit int) ([]*model.Pipeline, error)
+	// PipelinesLeftUnstarted lists the IDs, in order, of the pipelines that did not
+	// end and are not, or not whole, in the queue: still created, or pending
+	// without a workflow, or with a workflow pending that has no task. Some are only
+	// being created, or a workflow of them is just ending. One waiting for an
+	// approval is none of them.
+	PipelinesLeftUnstarted() ([]int64, error)
 	// WorkflowsRunning lists, by ID, at most limit workflows running whose
 	// ID is above afterID: a page, the next one after its last.
 	WorkflowsRunning(afterID int64, limit int) ([]*model.Workflow, error)

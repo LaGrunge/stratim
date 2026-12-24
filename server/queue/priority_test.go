@@ -469,8 +469,8 @@ func TestPersistentPushStampsQueued(t *testing.T) {
 	s := store_mocks.NewMockStore(t)
 	pq := &persistentQueue{Queue: q, store: s}
 	task := &model.Task{ID: "a"}
-	s.EXPECT().TaskInsert(task).RunAndReturn(func(stored *model.Task) error {
-		assert.NotZero(t, stored.Queued, "stamped before it is stored")
+	s.EXPECT().TasksInsert([]*model.Task{task}).RunAndReturn(func(stored []*model.Task) error {
+		assert.NotZero(t, stored[0].Queued, "stamped before it is stored")
 		return nil
 	}).Once()
 	require.NoError(t, pq.PushAtOnce(ctx, []*model.Task{task}))

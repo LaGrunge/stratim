@@ -53,12 +53,8 @@ const (
 	retryGrace = 15 * time.Minute
 )
 
-var (
-	// The run is not owed any more, or another makes it.
-	errTaken = errors.New("the run of the cron was taken over, or is not wanted any more")
-	// What a pipeline ends with that was stored and not started.
-	errStopped = errors.New("the server could not start this pipeline: restart it")
-)
+// The run is not owed any more, or another makes it.
+var errTaken = errors.New("the run of the cron was taken over, or is not wanted any more")
 
 // missedError is why a cron cannot start.
 type missedError struct {
@@ -227,7 +223,7 @@ func (r *round) settle(ctx context.Context, cron *model.Cron, p *model.Pipeline,
 	if !ok {
 		return errors.New("no workflow end to end a pipeline with")
 	}
-	if err := pipeline.EndUnstarted(ctx, end, p.ID, failed, errStopped); err != nil {
+	if err := pipeline.EndUnstarted(ctx, end, p.ID, failed, pipeline.ErrNotStarted); err != nil {
 		return err
 	}
 	return r.started(cron)
