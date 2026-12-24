@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
@@ -188,10 +189,22 @@ func (s *WoodpeckerServer) Log(c context.Context, req *proto.LogRequest) (*proto
 	return new(proto.Empty), err
 }
 
+// sendAgain is how much sense it makes to send lines again that failed so: more if
+// that may help soon, some if they could not be stored, none if they are refused.
+func sendAgain(err error) int {
+	if transient.Is(err) {
+		return 2 //nolint:mnd // the most of three
+	}
+	if _, notStored := errors.AsType[logNotStoredError](err); notStored {
+		return 1
+	}
+	return 0
+}
+
 // writeLogBatch writes the entries of req, received then, with write, step
-// by step (and attempt), in order: all of them, returning the first error. The agent sends
-// the whole batch again on an error: the lines written already are dropped
-// then.
+// by step (and attempt), in order: all of them, returning the first error of those
+// that sendAgain tells most of. The agent sends the whole batch again on such an
+// error: the lines written already are dropped then.
 //
 // When an entry was taken is told on the agent's clock; it is moved to the
 // server's by the time from it to the request sent, on the same clock, so
@@ -206,7 +219,7 @@ func writeLogBatch(req *proto.LogRequest, received time.Time, write func(stepUUI
 		if len(entries) == 0 {
 			return
 		}
-		if err := write(stepUUID, entries); err != nil && firstErr == nil {
+		if err := write(stepUUID, entries); err != nil && (firstErr == nil || sendAgain(err) > sendAgain(firstErr)) {
 			firstErr = err
 		}
 	}
