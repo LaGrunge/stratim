@@ -29,10 +29,10 @@ const top = (page: Page, id: string) => row(page, id).evaluate((e) => Math.round
 
 async function open(page: Page, mode: string) {
   await page.request.post('/__fixture/heads?mode=' + mode);
-  await page.goto('/main');
-  // what the page before kept is of another mode
+  // what the page before kept, as late as it was left, is of another mode
+  await page.goto('/api/v2/whoami');
   await page.evaluate(() => sessionStorage.clear());
-  await page.reload();
+  await page.goto('/main');
   await expect(page.getByTestId('heads').locator('.hr').first()).toBeVisible();
 }
 
@@ -265,7 +265,8 @@ for (const width of [1920, 1600, 1280, 1181, 1000, 999, 768, 700, 390, 360, 320]
             const r = e.getBoundingClientRect();
             return e.matches('button.xp') && phone && Math.min(r.width, r.height) < 44;
           });
-          const cut = [...document.querySelectorAll('.st *, .facts, .who')].filter(
+          // a link's area for a finger is wider than its word
+          const cut = [...document.querySelectorAll('.st > :not(a), .facts, .who')].filter(
             (e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth,
           );
           return {

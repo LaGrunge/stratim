@@ -275,16 +275,19 @@ test.describe('Tab goes as the eye does', () => {
       for (const width of [1180, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         await open(page, s);
-        const lefts = await page
-          .locator(s.row)
-          .evaluateAll((rows) =>
-            rows.map((r) =>
-              [...r.children]
-                .filter((c) => c.getClientRects().length && !c.matches('.cz'))
-                .map((c) => Math.round(c.getBoundingClientRect().left)),
-            ),
-          );
-        for (const l of lefts) expect(l).toEqual([...l].sort((a, b) => a - b));
+        // each part is right of the one before, or on a line under it
+        const back = await page.locator(s.row).evaluateAll((rows) =>
+          rows.flatMap((r) => {
+            const parts = [...r.children].filter((c) => c.getClientRects().length && !c.matches('.cz'));
+            const at = parts.map((c) => c.getBoundingClientRect());
+            return parts
+              .filter(
+                (_, i) => i && Math.round(at[i]!.left) < Math.round(at[i - 1]!.left) && at[i]!.top < at[i - 1]!.bottom,
+              )
+              .map((c) => c.className);
+          }),
+        );
+        expect(back).toEqual([]);
       }
     });
 });

@@ -18,11 +18,11 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
-import { usePopover } from '../../lib/hooks';
+import { useAfterPaint, usePopover } from '../../lib/hooks';
 import { useScope } from '../../lib/scope';
 import { repoTag } from '../../lib/model/kind';
 
-/** What it opens has code of its own: read when the switcher is pointed at, or opened. */
+/** What it opens has code of its own: read once the page is painted; when that failed, when it is opened. */
 let List: typeof import('./ScopeList').default | undefined;
 const readList = () => import('./ScopeList').then((m) => void (List = m.default));
 
@@ -31,6 +31,10 @@ export function ScopeSwitch() {
   const scope = useScope({ auto: open, list: open });
   const [failed, setFailed] = useState(false);
   const [, setRead] = useState(!!List);
+  const painted = useAfterPaint();
+  useEffect(() => {
+    if (painted && !List) readList().catch(() => {}); // told when it is opened
+  }, [painted]);
   useEffect(() => {
     if (!open || List) return;
     let on = true;
@@ -43,7 +47,6 @@ export function ScopeSwitch() {
       setFailed(false);
     };
   }, [open]);
-  const ahead = () => void readList().catch(() => {}); // told once it is opened
   return (
     <div className="pop-anchor" ref={ref}>
       <button
@@ -52,8 +55,6 @@ export function ScopeSwitch() {
         title="Repositories in scope"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onPointerEnter={ahead}
-        onFocus={ahead}
         onClick={() => setOpen(!open)}
       >
         <Icon name="repo" />

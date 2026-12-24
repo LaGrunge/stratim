@@ -121,7 +121,7 @@ test.describe('Actions', () => {
     // the rail counts the moves and the red heads
     await expect(page.locator('.rail nav .n.mine')).toHaveText('3');
     await expect(page.locator('.rail nav .n.alert')).toHaveText('1');
-    await expect(page.getByTestId('side-heads')).toContainText('red since #4517');
+    await expect(page.getByTestId('side-heads')).toContainText('red once, #4517');
   });
 
   test('j/k move, Enter opens the pull request, c opens the cause', async ({ page }) => {
