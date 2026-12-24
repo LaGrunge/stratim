@@ -841,13 +841,28 @@ type LogObjectStore interface {
 	// LogObjectSeal tells that a pending object is written: the log is read
 	// from it from now on, and the one it was read from before is dead. It gives
 	// false, and the object is dead, if the log was deleted meanwhile, or the one
-	// before has later lines.
-	LogObjectSeal(ctx context.Context, object *model.LogObject) (bool, error)
+	// before has as late lines, or as many. It does too if the one before is
+	// another than from, 0 for none, the ID of the one there was when the log began
+	// to be read: what that one has may not be what was read.
+	LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error)
 	// LogObjectFind gives the sealed object of a log, nil if it has none; its
 	// Catalog only if asked for.
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	// LogObjectsDelete marks those of a log dead, also those pending.
 	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
+	// LogObjectDrop marks dead one that is pending: it was not written.
+	LogObjectDrop(ctx context.Context, id int64) error
+	// LogObjectsPending gives at most limit that are pending since before then, in
+	// unix seconds, with an ID after that, by ID.
+	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	// LogObjectsDead gives at most limit dead ones with an ID after that, by ID:
+	// what it takes to delete the objects.
+	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
+	// LogObjectForget deletes the row of a dead one.
+	LogObjectForget(ctx context.Context, id int64) error
+	// LogSteps gives at most limit steps, by ID, with an ID after that, and only
+	// what it takes to tell whether their logs are to be sealed.
+	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
 }
 
 // OutputStore keeps the outputs of steps, the sets of their files and the

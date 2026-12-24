@@ -25,6 +25,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
@@ -48,6 +49,8 @@ var Config = struct {
 		LogStore   log.Service
 		// Blobs keep the files of the server.
 		Blobs blob.Store
+		// LogSeal seals the logs of the steps that ended.
+		LogSeal *logseal.Sealer
 		// Outputs keeps the files steps leave.
 		Outputs  *outputs.Service
 		Statuses *forgestatus.Sender

@@ -1430,6 +1430,55 @@ If [`WOODPECKER_LOG_STORE`](#log_store) is:
 
 ---
 
+### LOG_SEAL
+
+- Name: `STRATIM_LOG_SEAL`
+- Default: `false`
+
+Move the logs of steps that ended from the [log store](#log_store) to the [blob store](#blob_store), each as one compressed object. They are read as before, but only while the blob store can be reached. You have to configure the blob store: set [`WOODPECKER_BLOB_STORE`](#blob_store) or [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path), or the server does not start.
+
+A log is deleted in the log store only after its object was read back and compared with it. If anything is wrong with a log, it stays in the log store. A log store of the kind `addon` keeps its logs as well, and so does the kind `file` on Windows. With the kind `file`, run one server only: each server reads the files of its own directory. If the file system has no locks (`flock`), as some network file systems, logs are not deleted there either.
+
+If a move fails, it is tried again for about 12 hours. Every hour the server looks for logs that were left, of pipelines that ended in the last 7 days, and tries them again. After that a log stays in the log store, and the server logs a warning.
+
+If you turn it off again, the logs moved are still read from the blob store.
+
+Prometheus gets the metrics `stratim_log_seals_total`, `stratim_log_sealed_bytes_total`, `stratim_log_objects_deleted_total` and `stratim_log_objects_unknown`. The first one has these outcomes, of which one run may count two:
+
+- `sealed`: the log was moved
+- `dropped`: the log was deleted meanwhile
+- `retry`, `timeout`: the run failed or took longer than 15 minutes, and is tried again
+- `given_up`: the last try failed. The hourly search tries the log again
+- `later`: the log got more lines meanwhile. It is moved with them later
+- `gap`: lines are missing that the agent may still send. The log is moved once it cannot, 5 minutes after the end of the pipeline
+- `left`: the log could not be moved for 7 days. It stays in the log store
+- `partial`: the first lines are missing. The log stays in the log store
+- `unreadable`: the log cannot be read. It stays in the log store
+- `mismatch`: the object did not read back as the log, three times. The log stays in the log store
+- `unerased`: the log was moved, but cannot be deleted safely in the log store. It stays there as well
+
+`stratim_log_objects_unknown` is how many objects in the blob store are not used, but may have lines that the log lacks. This can only be so after you restored a database from a backup. The server logs an error with the name of each, once per start, and keeps it. Compare the object, which is compressed with zstd, with the log that the server shows. If the log has all you need, delete the object. The server forgets it within a day.
+
+---
+
+### LOG_SEAL_WORKERS
+
+- Name: `STRATIM_LOG_SEAL_WORKERS`
+- Default: `0`
+
+How many logs are moved at once. `0` is half of the processors, at least one. It is never more than 3, so that other background jobs of the server have room.
+
+---
+
+### LOG_SEAL_SWEEP
+
+- Name: `STRATIM_LOG_SEAL_SWEEP`
+- Default: `true`
+
+Delete the logs in the blob store that are not used any more, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. Set it to `false` before you start the server with a database restored from a backup: the database may not know the latest logs in the blob store. The names of the objects tell whose logs they are: `logs/<step ID>.<attempt>.<random>`.
+
+---
+
 ### BLOB_STORE
 
 - Name: `WOODPECKER_BLOB_STORE`
@@ -1440,7 +1489,7 @@ Where to keep the files of the server. Possible values:
 - `file`: in a directory, see [`WOODPECKER_BLOB_STORE_FILE_PATH`](#blob_store_file_path)
 - `s3`: in a bucket of AWS S3 or a service compatible with it, see [`WOODPECKER_BLOB_STORE_S3_BUCKET`](#blob_store_s3_bucket)
 
-The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are not kept here, see [`WOODPECKER_LOG_STORE`](#log_store).
+The server tries the store out when it starts: it writes, reads, lists and deletes a small object. That takes 10 seconds at most. If a store you configured is wrong, the server does not start. If it is only away or full, or if you configured none and the default directory cannot be used, the server logs an error and starts. The logs of steps are kept here only with [`STRATIM_LOG_SEAL`](#log_seal), see also [`WOODPECKER_LOG_STORE`](#log_store).
 
 Prometheus gets the metrics `woodpecker_blob_operations_total`, `woodpecker_blob_operation_duration_seconds` and `woodpecker_blob_bytes_total`.
 

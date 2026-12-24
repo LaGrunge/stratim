@@ -27,9 +27,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
 
-const logStreamDelayAllowed = 5 * time.Minute
+const logStreamDelayAllowed = service_log.LateFor
 
 // leased is what an agent's call about a workflow is checked against.
 type leased struct {

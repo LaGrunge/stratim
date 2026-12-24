@@ -68,12 +68,12 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 	})
 }
 
-func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (sealed bool, _ error) {
+func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (sealed bool, _ error) {
 	object.Attempt = max(object.Attempt, 1)
 	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
 		sealed = false
 		var rows []*model.LogObject
-		if err := sess.Cols("id", "state", "last_line").Where("step_id = ? AND attempt = ? AND state <> ?",
+		if err := sess.Cols("id", "state", "last_line", "line_count").Where("step_id = ? AND attempt = ? AND state <> ?",
 			object.StepID, object.Attempt, model.LogObjectDead).Asc("id").Find(&rows); err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 			return nil
 		}
 		before := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.State == model.LogObjectSealed })
-		if step == nil || step.LogDeleted || before >= 0 && rows[before].LastLine > object.LastLine {
+		if step == nil || step.LogDeleted || before < 0 && from != 0 || before >= 0 && (rows[before].ID != from || !more(object, rows[before])) {
 			return logObjectsDie(sess, "id = ?", object.ID)
 		}
 		if before >= 0 {
@@ -101,6 +101,13 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject) (se
 		return err
 	})
 	return sealed && err == nil, err
+}
+
+// more tells that the object has lines the one before does not, and, as far as
+// their number tells, all that it has: what is not in the object that is sealed
+// is lost once the log is erased where it was.
+func more(object, before *model.LogObject) bool {
+	return object.LastLine > before.LastLine && object.LineCount > before.LineCount
 }
 
 func (s storage) LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error) {
@@ -119,6 +126,44 @@ func (s storage) LogObjectFind(ctx context.Context, stepID int64, attempt int, c
 func (s storage) LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error {
 	return s.logObjectsTx(ctx, stepID, func(sess *xorm.Session, _ *model.Step) error {
 		return logObjectsDie(sess, "step_id = ? AND attempt = ?", stepID, max(attempt, 1))
+	})
+}
+
+func (s storage) LogObjectDrop(ctx context.Context, id int64) error {
+	return retryWriteCtx(ctx, func() error {
+		_, err := s.engine.Context(ctx).Exec("UPDATE log_objects SET state = ? WHERE id = ? AND state = ?",
+			model.LogObjectDead, id, model.LogObjectPending)
+		return err
+	})
+}
+
+func (s storage) LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
+	var rows []*model.LogObject
+	err := s.engine.Context(ctx).Omit("catalog").
+		Where("state = ? AND created < ? AND id > ?", model.LogObjectPending, before, after).Asc("id").Limit(limit).Find(&rows)
+	return rows, err
+}
+
+func (s storage) LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error) {
+	var steps []*model.LogStep
+	err := s.engine.Context(ctx).SQL(`SELECT s.id, s.pipeline_id, s.state, s.attempt, s.finished, s.log_deleted,
+	p.status AS pipeline_status, p.finished AS pipeline_finished
+FROM steps s INNER JOIN pipelines p ON p.id = s.pipeline_id
+WHERE s.id > ? ORDER BY s.id LIMIT ?`, after, limit).Find(&steps)
+	return steps, err
+}
+
+func (s storage) LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error) {
+	var rows []*model.LogObject
+	err := s.engine.Context(ctx).Cols("id", "blob_key", "store_id", "created").
+		Where("state = ? AND id > ?", model.LogObjectDead, after).Asc("id").Limit(limit).Find(&rows)
+	return rows, err
+}
+
+func (s storage) LogObjectForget(ctx context.Context, id int64) error {
+	return retryWriteCtx(ctx, func() error {
+		_, err := s.engine.Context(ctx).Where("id = ? AND state = ?", id, model.LogObjectDead).Delete(new(model.LogObject))
+		return err
 	})
 }
 
