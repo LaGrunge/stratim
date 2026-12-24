@@ -142,18 +142,19 @@ func PatchAgent(c *gin.Context) {
 	// Update allowed fields
 	agent.Name = in.Name
 	// the server applies the filters when an agent asks for work, so an agent
-	// waiting in a poll has to be kicked to pick up the new ones
+	// waiting in a poll has to be kicked to pick up the new ones: it asks again
+	// at once, so only when they are stored
 	filtersChanged := !maps.Equal(agent.Filters, in.Filters)
 	agent.Filters = in.Filters
 	agent.NoSchedule = in.NoSchedule
-	if agent.NoSchedule || filtersChanged {
-		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
-	}
 
 	err = _store.AgentUpdate(agent)
 	if err != nil {
 		c.AbortWithStatus(http.StatusConflict)
 		return
+	}
+	if agent.NoSchedule || filtersChanged {
+		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
 	}
 
 	c.JSON(http.StatusOK, agent)
@@ -227,13 +228,12 @@ func DeleteAgent(c *gin.Context) {
 		}
 	}
 
-	// kick workers to remove the agent from the queue
-	server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
-
 	if err = _store.AgentDelete(agent); err != nil {
 		c.String(http.StatusInternalServerError, "Error deleting user. %s", err)
 		return
 	}
+	// remove the agent from the queue, once it cannot ask again
+	server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
 	c.Status(http.StatusNoContent)
 }
 
@@ -351,17 +351,18 @@ func PatchOrgAgent(c *gin.Context) {
 	// Update allowed fields
 	agent.Name = in.Name
 	// the server applies the filters when an agent asks for work, so an agent
-	// waiting in a poll has to be kicked to pick up the new ones
+	// waiting in a poll has to be kicked to pick up the new ones: it asks again
+	// at once, so only when they are stored
 	filtersChanged := !maps.Equal(agent.Filters, in.Filters)
 	agent.Filters = in.Filters
 	agent.NoSchedule = in.NoSchedule
-	if agent.NoSchedule || filtersChanged {
-		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
-	}
 
 	if err := _store.AgentUpdate(agent); err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
+	}
+	if agent.NoSchedule || filtersChanged {
+		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
 	}
 
 	c.JSON(http.StatusOK, agent)
@@ -407,13 +408,12 @@ func DeleteOrgAgent(c *gin.Context) {
 		}
 	}
 
-	// Kick workers to remove the agent from the queue
-	server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
-
 	if err := _store.AgentDelete(agent); err != nil {
 		c.String(http.StatusInternalServerError, "Error deleting agent. %s", err)
 		return
 	}
+	// remove the agent from the queue, once it cannot ask again
+	server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
 
 	c.Status(http.StatusNoContent)
 }

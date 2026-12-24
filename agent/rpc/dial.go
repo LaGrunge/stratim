@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,10 +72,14 @@ type AgentConn struct {
 	AgentID         int64
 }
 
-// AddCapability tells the server from now on that the agent is able to more. It is
-// called before the calls of the agent.
+// AddCapability tells the server from now on that the agent is able to more. For the
+// server to give it work for that, it registers after.
 func (c *AgentConn) AddCapability(capability string) {
-	c.AuthInterceptor.capabilities = append(c.AuthInterceptor.capabilities, capability)
+	c.AuthInterceptor.mu.Lock()
+	defer c.AuthInterceptor.mu.Unlock()
+	if !slices.Contains(c.AuthInterceptor.capabilities, capability) {
+		c.AuthInterceptor.capabilities = append(c.AuthInterceptor.capabilities, capability)
+	}
 }
 
 // Close closes both connections. Safe to call even if one or both are nil.

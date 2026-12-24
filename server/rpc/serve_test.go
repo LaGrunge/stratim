@@ -48,7 +48,7 @@ func TestServeReleasesPollingAgentsOnShutdown(t *testing.T) {
 	sched := mocks.NewMockScheduler(t)
 	sched.On("SetCanceledExpiredHandler", mock.Anything).Maybe()
 	sched.On("SetAttemptEndedHandler", mock.Anything).Maybe()
-	sched.On("Poll", mock.Anything, int64(1), mock.Anything, mock.Anything).
+	sched.On("Poll", mock.Anything, int64(1), mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			close(polling)
 			ctx, ok := args.Get(0).(context.Context)

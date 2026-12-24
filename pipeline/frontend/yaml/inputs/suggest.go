@@ -47,6 +47,8 @@ type Step struct {
 	// comes after. Of a finalizer Direct are other finalizers, and Before is not told.
 	Direct, Before []int
 	Outputs        []string
+	// NoOutputs tells that its config says it leaves nothing for others.
+	NoOutputs bool
 	// OnSuccess and OnFailure tell when it runs.
 	OnSuccess, OnFailure bool
 }
@@ -92,7 +94,7 @@ func Suggest(steps []Step, i int) Suggestion {
 		}
 	}
 	for _, j := range after {
-		if from := &steps[j]; from.Kind == KindStep && len(from.Outputs) == 0 {
+		if from := &steps[j]; from.Kind == KindStep && len(from.Outputs) == 0 && !from.NoOutputs {
 			without = append(without, from.Name)
 		}
 		add(j, func(from *Step, output string) {

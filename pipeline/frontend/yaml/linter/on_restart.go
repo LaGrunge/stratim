@@ -19,7 +19,6 @@ import (
 	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/inputs"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
@@ -81,6 +80,7 @@ func RestartNotes(workflow *types.Workflow) []RestartNote {
 	dag := hasDependencies(steps)
 	missed := missedSteps(steps, before)
 	of := inputSteps(steps, before)
+	unseen := unseenBy(steps, before) // the linter warns of these
 	for i, c := range steps {
 		if c.Detached {
 			continue
@@ -100,7 +100,7 @@ func RestartNotes(workflow *types.Workflow) []RestartNote {
 		}
 		var without []string
 		for _, j := range directlyBefore(steps, i, dag) {
-			if !steps[j].Detached && len(steps[j].Outputs) == 0 && steps[j].OnRestart != types.OnRestartRun {
+			if !steps[j].Detached && steps[j].Outputs == nil && unseen[j] == nil && steps[j].OnRestart != types.OnRestartRun {
 				without = append(without, steps[j].Name)
 			}
 		}
@@ -121,6 +121,7 @@ func inputSteps(steps []*types.Container, before [][]int) []inputs.Step {
 	for i, c := range steps {
 		of[i] = inputs.Step{Name: c.Name, Kind: inputs.KindStep}
 		of[i].OnSuccess, of[i].OnFailure = runsOn(c)
+		of[i].NoOutputs = c.Outputs.None()
 		for _, o := range c.Outputs {
 			of[i].Outputs = append(of[i].Outputs, o.Name)
 		}
@@ -153,14 +154,6 @@ func runsOn(c *types.Container) (success, failure bool) {
 		failure = failure || len(when.Status) == 0 && c.OnFinish || slices.Contains(when.Status, pipeline.StatusFailure)
 	}
 	return success, failure
-}
-
-func dependsOn(c *types.Container, name string) bool {
-	return slices.ContainsFunc(c.DependsOn, func(d constraint.Dependency) bool { return d.Name == name })
-}
-
-func hasDependencies(steps []*types.Container) bool {
-	return slices.ContainsFunc(steps, func(c *types.Container) bool { return !c.OnFinish && !c.DependsOn.IsZero() })
 }
 
 // missedSteps are the steps that run in some restart while another is credited: they miss what they need if they name no
@@ -197,59 +190,4 @@ func missedSteps(steps []*types.Container, before [][]int) []bool {
 		}
 	}
 	return missed
-}
-
-// directlyBefore are the steps the one at i depends on or, without dependencies,
-// the one before it. A detached step may be one it depends on.
-func directlyBefore(steps []*types.Container, i int, dag bool) (before []int) {
-	if !dag {
-		for j := i - 1; j >= 0; j-- {
-			if !steps[j].Detached && !steps[j].OnFinish {
-				return []int{j}
-			}
-		}
-		return nil
-	}
-	for j, c := range steps {
-		if j == i || c.OnFinish {
-			continue
-		}
-		if dependsOn(steps[i], c.Name) || slices.ContainsFunc(steps[i].Inputs, func(in *types.Input) bool { return in.Workflow == "" && in.Step == c.Name }) {
-			before = append(before, j)
-		}
-	}
-	return before
-}
-
-// stepsBefore are, for each step, all that end before it starts; of a finalizer the
-// finalizers it comes after too.
-func stepsBefore(steps []*types.Container) [][]int {
-	dag := hasDependencies(steps)
-	before := make([][]int, len(steps))
-	for i, c := range steps {
-		seen := make(map[int]bool)
-		if c.OnFinish {
-			for j, other := range steps {
-				if !other.Detached && (!other.OnFinish || j < i) {
-					seen[j] = true
-				}
-			}
-		} else {
-			next := directlyBefore(steps, i, dag)
-			for len(next) > 0 {
-				j := next[0]
-				next = next[1:]
-				if !seen[j] && j != i {
-					seen[j] = true
-					next = append(next, directlyBefore(steps, j, dag)...)
-				}
-			}
-		}
-		for j := range steps { // through a detached step too, but not that itself
-			if seen[j] && !steps[j].Detached {
-				before[i] = append(before[i], j)
-			}
-		}
-	}
-	return before
 }

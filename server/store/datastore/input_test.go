@@ -125,16 +125,22 @@ func TestInputsOfTheNextAttempt(t *testing.T) {
 	step := workflow.Children[1]
 	own := inputAt(step, 3, "own", model.InputPending)
 	own.FromStepID = workflow.Children[0].ID
+	delivered := inputAt(step, 0, "delivered", model.InputPending)
+	delivered.Reason = "its output left out a link"
 	_, err := s.InputsKeep(t.Context(), step.ID, 1, []*model.StepInput{
-		inputAt(step, 0, "delivered", model.InputPending), inputAt(step, 1, "failed", model.InputFailed), inputAt(step, 2, "local", model.InputLocal), own, inputAt(step, 4, "waiting", model.InputWaiting), inputAt(step, 5, "absent", model.InputAbsent),
+		delivered, inputAt(step, 1, "failed", model.InputFailed), own, inputAt(step, 4, "waiting", model.InputWaiting), inputAt(step, 5, "absent", model.InputAbsent),
 	})
 	require.NoError(t, err)
 	require.NoError(t, s.InputsSettle(t.Context(), step.ID, 1, []*model.InputResult{{Position: 0, State: model.InputDelivered, TookMS: 9}}, 5))
+	rows, err := s.InputsOfStep(step.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "its output left out a link", rows[0].Reason, "it stays though the files are there")
 	_, err = s.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]model.InputState{"delivered": model.InputPending}, inputStates(t, s, step.ID))
-	rows, err := s.InputsOfStep(step.ID)
+	rows, err = s.InputsOfStep(step.ID)
 	require.NoError(t, err)
+	assert.Equal(t, "its output left out a link", rows[0].Reason)
 	assert.EqualValues(t, 10, rows[0].OutputID)
 	assert.Zero(t, rows[0].TookMS)
 }

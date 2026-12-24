@@ -45,6 +45,7 @@ func TestLintRestartNotes(t *testing.T) {
 		writeFile(t, filepath.Join(dir, name), "steps:"+steps)
 	}
 	writeFile(t, filepath.Join(dir, "c.yaml"), "steps: [{name: only, image: a, commands: [x]}]\n")
+	writeFile(t, filepath.Join(dir, "d.yaml"), "steps: [{name: smoke, image: a, commands: [x], inputs: []}, {name: test, image: a, commands: [x], inputs: []}]\n")
 
 	assert.Equal(t, "note: a.yaml, b.yaml: a restart runs the whole workflow from the start if one of these steps has to run, "+
 		"as they name no `inputs`: log: all; --restart-notes tells what to add\n", lintOutput(t, dir))
@@ -52,7 +53,8 @@ func TestLintRestartNotes(t *testing.T) {
 	details := lintOutput(t, "--restart-notes", dir)
 	assert.Contains(t, details, "note: a.yaml, b.yaml: step log: all names no `inputs`: ")
 	assert.Contains(t, details, "\n        inputs: []\n")
-	assert.Contains(t, details, "note: a.yaml, b.yaml: step test comes after smoke without `outputs`: ")
+	assert.Contains(t, details, "note: d.yaml: step test comes after smoke without `outputs`: ")
+	assert.NotContains(t, details, "b.yaml: step test comes after smoke", "the linter warns of smoke")
 }
 
 // A config whose steps name their inputs has no notes, though it has steps without

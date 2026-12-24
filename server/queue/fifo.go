@@ -283,7 +283,7 @@ func (q *fifo) requeue(taskEntry *entry, next *model.Task) {
 }
 
 // Poll retrieves and removes a task head of this queue.
-func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter func(*model.Task) (bool, int)) (*model.Task, error) {
+func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter func(*model.Task) (bool, int), stillTakes ...func() bool) (*model.Task, error) {
 	q.Lock()
 	ctx, stop := context.WithCancelCause(c)
 
@@ -295,6 +295,14 @@ func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter 
 	}
 	q.workers[w] = struct{}{}
 	q.Unlock()
+
+	// what changed before it was there to be kicked: it would wait by the old filter
+	// beside a task it takes now
+	for _, takes := range stillTakes {
+		if !takes() {
+			stop(ErrWorkerKicked)
+		}
+	}
 
 	for {
 		select {
@@ -308,8 +316,16 @@ func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter 
 				q.putBack(t)
 			default:
 			}
-			return nil, ctx.Err()
+			return nil, context.Cause(ctx)
 		case t := <-w.channel:
+			stop(nil)
+			for _, takes := range stillTakes {
+				// one not to run no agent has
+				if t.ShouldRun() && !takes() {
+					q.putBack(t)
+					return nil, ErrWorkerKicked
+				}
+			}
 			return t, nil
 		}
 	}

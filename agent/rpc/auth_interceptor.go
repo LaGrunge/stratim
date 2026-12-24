@@ -16,6 +16,7 @@ package rpc
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -92,11 +93,11 @@ func (interceptor *AuthInterceptor) Stream() grpc.StreamClientInterceptor {
 
 func (interceptor *AuthInterceptor) attachToken(ctx context.Context) (context.Context, string) {
 	interceptor.mu.RLock()
-	accessToken := interceptor.accessToken
+	accessToken, capabilities := interceptor.accessToken, slices.Clone(interceptor.capabilities)
 	interceptor.mu.RUnlock()
 
 	ctx = metadata.AppendToOutgoingContext(ctx, "token", accessToken)
-	for _, capability := range interceptor.capabilities {
+	for _, capability := range capabilities {
 		ctx = metadata.AppendToOutgoingContext(ctx, rpc.CapabilitiesHeader, capability)
 	}
 	return ctx, accessToken

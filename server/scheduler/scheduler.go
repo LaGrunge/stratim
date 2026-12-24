@@ -43,7 +43,9 @@ type Scheduler interface {
 	// caller can finalize them), and returns the runnable workflow.
 	// TODO: markSkipped is a callback helper that is only needed as we use the rpc.Done to mark skipped workflows as done
 	// this is a hack for another refactor later.
-	Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)
+	// stillTakes tells, once the agent waits and once a task is picked for it, whether
+	// the agent is as it was when it asked, see queue.Queue.Poll.
+	Poll(c context.Context, agentID int64, agentFilter rpc.Filter, stillTakes func() bool, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)
 	Extend(c context.Context, holder queue.Holder, workflowID string) error
 	// ExtendFinalizing is Extend from an agent telling when the finalizers'
 	// time of the workflow ends (see queue.Queue.ExtendFinalizing).

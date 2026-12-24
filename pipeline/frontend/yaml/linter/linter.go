@@ -107,6 +107,9 @@ func (l *Linter) lintFile(config *WorkflowConfig) error {
 	if err := l.lintContainers(config, "services"); err != nil {
 		linterErr = multierr.Append(linterErr, err)
 	}
+	if err := lintUnseen(config); err != nil {
+		linterErr = multierr.Append(linterErr, err)
+	}
 	if err := l.lintServiceNames(config); err != nil {
 		linterErr = multierr.Append(linterErr, err)
 	}
@@ -213,6 +216,11 @@ func (l *Linter) lintContainers(config *WorkflowConfig, area string) error {
 	}
 
 	for _, container := range containers {
+		if area == "clone" && container.Detached {
+			linterErr = multierr.Append(linterErr, newLinterError(
+				"A clone step cannot be detached: the steps start with what it cloned", config.File, fmt.Sprintf("clone.%s.detach", container.Name), false,
+			))
+		}
 		if err := l.lintImage(config, container, area); err != nil {
 			linterErr = multierr.Append(linterErr, err)
 		}
@@ -283,7 +291,7 @@ func (l *Linter) lintOnFinish(config *WorkflowConfig, c *types.Container, area s
 // lintOutputs checks the outputs: of steps that end before the workspace is
 // removed only.
 func lintOutputs(config *WorkflowConfig, c *types.Container, area string) error {
-	if len(c.Outputs) == 0 {
+	if c.Outputs == nil {
 		return nil
 	}
 	field := fmt.Sprintf("%s.%s.outputs", area, c.Name)

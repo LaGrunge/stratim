@@ -104,7 +104,7 @@ func asks(names ...string) Asks {
 }
 
 const (
-	// The packages of a build, brought to a test and in the workspace of another step.
+	// The packages of a build, in two steps, where they were and elsewhere.
 	brought = `
 steps:
   lint: {image: a, commands: [x], depends_on: []}
@@ -173,6 +173,19 @@ func TestPlan(t *testing.T) {
 			states: map[string]string{"test": "failure"}, from: "build",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "p"}: "its files expired", {Step: "pack", Name: "q"}: "its files expired"}},
 			want:  []string{"build run files_gone pack", "pack run files_gone test", "test run failed"},
+		},
+		"by a path of its own": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], outputs: {packages: out}}, {name: test, image: i, commands: [x], inputs: [{step: build, output: packages, path: in}]}]",
+			states: map[string]string{"test": "failure"}, from: "build",
+			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
+			want:  []string{"build run files_gone test", "test run failed"},
+		},
+		"an optional one has no step run again": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], outputs: {packages: out}}, {name: test, image: i, commands: [x], inputs: [{step: build, output: packages, path: in, optional: true}]}]",
+			states: map[string]string{"test": "failure"}, from: "test",
+			files: Files{Gone: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
+			want:  []string{"build credit passed", "test run failed"},
+			mind:  []string{"optional_gone test"},
 		},
 		"those of another output are not needed": {
 			config: brought, states: map[string]string{"test": "failure"}, from: "test",
@@ -692,6 +705,15 @@ func TestAddedInputsAreTaken(t *testing.T) {
 `,
 			add:  map[string]string{"test": "inputs: []"},
 			text: "; it comes after smoke, which has no `outputs`; further back there are the outputs build/p",
+		},
+		"after one that leaves nothing": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {p: a}}
+  - {name: lint, image: i, commands: [x], outputs: {}}
+  - {name: test, image: i, commands: [x]}
+`,
+			add:  map[string]string{"test": "inputs: []"},
+			text: "add `inputs: []`; further back there are the outputs build/p",
 		},
 		"further back too": {
 			config: `

@@ -102,7 +102,9 @@ func (env *inputsEnv) contentOf(position int, path string, offset int64) string 
 
 func TestInputsDelivered(t *testing.T) {
 	env := newInputsEnv(t, directory(t))
-	env.publish(keptOf("packages", [2]string{"build/a.deb", "a package"}), "a package")
+	packages := keptOf("packages", [2]string{"build/a.deb", "a package"})
+	packages.Reason = "symbolic links are not followed: 1, as build/b"
+	env.publish(packages, "a package")
 	env.publish(keptOf("logs", [2]string{"src/a/b.log", "log"}), "log")
 	to := env.input("packages")
 	to.Path = "pkg/all"
@@ -118,6 +120,7 @@ func TestInputsDelivered(t *testing.T) {
 		dirs = append(dirs, in.Path)
 	}
 	assert.Equal(t, []string{"src/a", "", "pkg/all", ""}, dirs, "where the files were, or as it says")
+	assert.Equal(t, []string{packages.Reason, ""}, []string{inputs[0].Reason, inputs[1].Reason}, "what the output left out")
 	o := env.output(env.from, "packages")
 	first := inputs[0]
 	assert.Equal(t, []any{o.ID, o.Digest, 1, int64(9), env.from.ID, 1, env.from.PipelineID, "pkg", "build"},
@@ -151,7 +154,7 @@ func TestInputsDelivered(t *testing.T) {
 	assert.Equal(t, model.InputDelivered, inputs[0].State)
 	assert.Equal(t, model.InputFailed, inputs[1].State)
 	assert.Equal(t, "no room", inputs[1].Reason)
-	assert.ErrorIs(t, env.InputsDone(t.Context(), env.to, []*model.InputResult{{State: model.InputLocal}}), ErrInvalid)
+	assert.ErrorIs(t, env.InputsDone(t.Context(), env.to, []*model.InputResult{{State: model.InputWaiting}}), ErrInvalid)
 }
 
 func TestInputFilesPages(t *testing.T) {
@@ -257,19 +260,28 @@ func (l listing) FileSetFiles(set, after int64, limit int) ([]*model.StoredFile,
 	return l.OutputStore.FileSetFiles(set, after, limit)
 }
 
-func TestInputsOfTheWorkspace(t *testing.T) {
+// An input of the same workflow is brought as any other: the step has a folder of its
+// own.
+func TestInputsOfTheSameWorkflow(t *testing.T) {
 	env := newInputsEnv(t, directory(t))
-	env.from.Pipeline = env.to.Pipeline
-	env.from.Inputs = func() ([]*Input, error) {
-		return []*Input{{Step: "build", Output: "packages", Dir: "src/a", InWorkspace: true}}, nil
+	step := env.from
+	step.Inputs = func() ([]*Input, error) {
+		return []*Input{{Step: "build", Output: "packages", Dir: "src/a"}}, nil
 	}
-	inputs, _, err := env.Inputs(t.Context(), env.from)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	_, waitsFor, err := env.Inputs(ctx, step)
+	if err == nil {
+		assert.Equal(t, "build/packages of workflow pkg", waitsFor, "its files are on their way")
+	}
+	env.publish(keptOf("packages", [2]string{"a.deb", "a package"}), "a package")
+	inputs, _, err := env.Inputs(t.Context(), step)
 	require.NoError(t, err)
 	require.Len(t, inputs, 1)
-	assert.Equal(t, model.InputLocal, inputs[0].State, "though its files are on their way still")
+	assert.Equal(t, model.InputPending, inputs[0].State)
 	assert.Equal(t, "pkg", inputs[0].FromWorkflow)
-	_, _, err = env.InputFiles(t.Context(), env.from, 0, 0)
-	assert.ErrorIs(t, err, ErrInvalid)
+	assert.Equal(t, "src/a", inputs[0].Path, "where they were")
+	assert.Equal(t, 1, inputs[0].Files)
 }
 
 // A restart took the workflow over: its files are those of the pipeline that
@@ -474,6 +486,14 @@ func TestInputsOfAStepThatDidNotRun(t *testing.T) {
 		_, err := env.store.StepReport(&step, model.StatusRunning)
 		require.NoError(t, err)
 		assert.Equal(t, "the step did not run", env.ask()[0].Reason, state)
+
+		// an optional one without a path tells it too
+		env = newInputsEnv(t, directory(t))
+		_, err = env.store.StepReport(&step, model.StatusRunning)
+		require.NoError(t, err)
+		env.declared[0].Path, env.declared[0].Optional = "", true
+		in := env.ask()[0]
+		assert.Equal(t, []any{model.InputAbsent, "the step did not run"}, []any{in.State, in.Reason}, state)
 	}
 }
 

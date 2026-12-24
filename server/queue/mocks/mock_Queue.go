@@ -569,8 +569,14 @@ func (_c *MockQueue_Pause_Call) RunAndReturn(run func()) *MockQueue_Pause_Call {
 }
 
 // Poll provides a mock function for the type MockQueue
-func (_mock *MockQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error) {
-	ret := _mock.Called(c, agentID, namesAttempt, f)
+func (_mock *MockQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int), stillTakes ...func() bool) (*model.Task, error) {
+	var tmpRet mock.Arguments
+	if len(stillTakes) > 0 {
+		tmpRet = _mock.Called(c, agentID, namesAttempt, f, stillTakes)
+	} else {
+		tmpRet = _mock.Called(c, agentID, namesAttempt, f)
+	}
+	ret := tmpRet
 
 	if len(ret) == 0 {
 		panic("no return value specified for Poll")
@@ -578,18 +584,18 @@ func (_mock *MockQueue) Poll(c context.Context, agentID int64, namesAttempt bool
 
 	var r0 *model.Task
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) (*model.Task, error)); ok {
-		return returnFunc(c, agentID, namesAttempt, f)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int), ...func() bool) (*model.Task, error)); ok {
+		return returnFunc(c, agentID, namesAttempt, f, stillTakes...)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) *model.Task); ok {
-		r0 = returnFunc(c, agentID, namesAttempt, f)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, bool, func(*model.Task) (bool, int), ...func() bool) *model.Task); ok {
+		r0 = returnFunc(c, agentID, namesAttempt, f, stillTakes...)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*model.Task)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, bool, func(*model.Task) (bool, int)) error); ok {
-		r1 = returnFunc(c, agentID, namesAttempt, f)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, bool, func(*model.Task) (bool, int), ...func() bool) error); ok {
+		r1 = returnFunc(c, agentID, namesAttempt, f, stillTakes...)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -606,11 +612,13 @@ type MockQueue_Poll_Call struct {
 //   - agentID int64
 //   - namesAttempt bool
 //   - f func(*model.Task) (bool, int)
-func (_e *MockQueue_Expecter) Poll(c any, agentID any, namesAttempt any, f any) *MockQueue_Poll_Call {
-	return &MockQueue_Poll_Call{Call: _e.mock.On("Poll", c, agentID, namesAttempt, f)}
+//   - stillTakes ...func() bool
+func (_e *MockQueue_Expecter) Poll(c any, agentID any, namesAttempt any, f any, stillTakes ...any) *MockQueue_Poll_Call {
+	return &MockQueue_Poll_Call{Call: _e.mock.On("Poll",
+		append([]any{c, agentID, namesAttempt, f}, stillTakes...)...)}
 }
 
-func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int))) *MockQueue_Poll_Call {
+func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int), stillTakes ...func() bool)) *MockQueue_Poll_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -628,11 +636,18 @@ func (_c *MockQueue_Poll_Call) Run(run func(c context.Context, agentID int64, na
 		if args[3] != nil {
 			arg3 = args[3].(func(*model.Task) (bool, int))
 		}
+		var arg4 []func() bool
+		var variadicArgs []func() bool
+		if len(args) > 4 {
+			variadicArgs = args[4].([]func() bool)
+		}
+		arg4 = variadicArgs
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4...,
 		)
 	})
 	return _c
@@ -643,7 +658,7 @@ func (_c *MockQueue_Poll_Call) Return(task *model.Task, err error) *MockQueue_Po
 	return _c
 }
 
-func (_c *MockQueue_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error)) *MockQueue_Poll_Call {
+func (_c *MockQueue_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int), stillTakes ...func() bool) (*model.Task, error)) *MockQueue_Poll_Call {
 	_c.Call.Return(run)
 	return _c
 }

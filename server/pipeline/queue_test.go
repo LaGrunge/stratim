@@ -130,8 +130,8 @@ func TestQueuePipelineFinalizeTimeout(t *testing.T) {
 // The task of a workflow with files to be brought is for agents able to alone.
 func TestQueuePipelineRequires(t *testing.T) {
 	for config, want := range map[string][]string{
-		`{"pipeline": [{"steps": [{"inputs": [{"step": "build", "output": "p", "workflow": "pkg"}]}]}]}`: {rpc.CapabilityInputs},
-		`{"pipeline": [{"steps": [{"inputs": [{"step": "build", "output": "p"}]}]}]}`:                    nil,
+		`{"pipeline": [{"steps": [{"inputs_declared": true}]}]}`: {rpc.CapabilityInputs},
+		`{"pipeline": [{"steps": [{"name": "build"}]}]}`:         nil,
 	} {
 		item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "test"}}
 		require.NoError(t, json.Unmarshal([]byte(config), &item.Config))

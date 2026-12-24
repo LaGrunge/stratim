@@ -324,9 +324,8 @@ type PipelineSummary struct {
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
-	// Inputs are the outputs of other steps its steps have as input, those in
-	// their workspace anyway not: at most MaxSummaryInputs. The step tells all of
-	// its own.
+	// Inputs are the outputs of other steps its steps have as input, at most
+	// MaxSummaryInputs. The step tells all of its own.
 	Inputs []StepInput `json:"inputs,omitempty"`
 } //	@name	PipelineSummary
 

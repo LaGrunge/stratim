@@ -58,7 +58,7 @@ type inputServer struct {
 	proto.UnimplementedStratimOutputsServer
 	t *testing.T
 
-	// inputs are the files of each, by path; one that is nil is in the workspace.
+	// inputs are the files of each, by path.
 	inputs []map[string]string
 	// change changes what the server tells of an input.
 	change func(*proto.StepInput)
@@ -124,9 +124,6 @@ func (f *inputServer) Inputs(_ context.Context, req *proto.InputsRequest) (*prot
 	resp := &proto.InputsResponse{MaxGets: 2}
 	for i, files := range f.inputs {
 		in := &proto.StepInput{Input: int32(i), Name: fmt.Sprintf("build/%d", i), State: proto.InputPending, Dir: "src", Pipeline: 3}
-		if files == nil {
-			in.State = proto.InputLocal
-		}
 		digest := sha256.New()
 		for _, name := range pathsOf(files) {
 			in.Files++
@@ -314,7 +311,6 @@ func TestBring(t *testing.T) {
 	byBoth(t, func(t *testing.T, links bool) {
 		f := &inputServer{t: t, links: links, perPage: 2, inputs: []map[string]string{
 			{"pkg/a.deb": big, "pkg/again.deb": big, "pkg/run.sh": "#!", "empty": "", "z": "zz"},
-			nil,
 			{"pkg/run.sh": "#!", "other": "zz"},
 		}}
 		f.waits = func(n int) string { return map[int]string{1: "0 of pkg/build", 2: "0 of pkg/build"}[n] }
@@ -323,29 +319,14 @@ func TestBring(t *testing.T) {
 		assert.Equal(t, map[string]string{
 			"src/pkg/a.deb": big, "src/pkg/again.deb": big, "src/pkg/run.sh": "#!", "src/empty": "", "src/z": "zz", "src/other": "zz",
 		}, got)
-		assert.Equal(t, []string{"0 delivered", "2 delivered"}, f.told())
+		assert.Equal(t, []string{"0 delivered", "1 delivered"}, f.told())
 		assert.Equal(t, 3, f.calls["get"]+f.calls["link"], "a content once, and none for nothing")
 		assert.Equal(t, 4, f.calls["files"])
 		log := f.log()
 		assert.Equal(t, 1, strings.Count(log, "waiting for 0 of pkg/build, which is still being sent, until 10 min after the end of its step at most"))
 		assert.Contains(t, log, "inputs: build/0: getting 5 files, 585.9 KiB, for 10 min at most")
 		assert.Contains(t, log, "inputs: build/0: 5 files, 585.9 KiB of pipeline #3 (got in ")
-		assert.Contains(t, log, "inputs: build/1: in the workspace")
 	})
-}
-
-// The step does not wait for the server if it has all in its workspace.
-func TestBringOfTheWorkspace(t *testing.T) {
-	t.Parallel()
-	f := &inputServer{t: t, inputs: []map[string]string{nil}, waits: func(int) string { return "build/0" }}
-	ctx, cancel := context.WithCancel(t.Context()) //nolint:forbidigo // of the test
-	got, err := f.bring(ctx, nil, func(w *Workflow) { time.AfterFunc(200*time.Millisecond, func() { w.cancel(nil) }) })
-	cancel()
-	require.NoError(t, err)
-	assert.NotNil(t, got)
-	assert.Empty(t, got)
-	assert.Empty(t, f.log())
-	assert.Positive(t, f.calls["inputs"], "the server tells of it")
 }
 
 // A step starts without the files of an input that is absent, and its log tells so.
@@ -370,6 +351,29 @@ func TestBringWithoutTheAbsent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 	assert.Zero(t, f.calls["files"])
+}
+
+// What the output left out is told again where its files are missed, and is no failure.
+func TestBringTellsWhatWasLeftOut(t *testing.T) {
+	t.Parallel()
+	f := &inputServer{t: t, inputs: []map[string]string{{"a": "x"}}, change: func(in *proto.StepInput) { in.Reason = "symbolic links are not followed: 2, as lib/a.so" }}
+	got, err := f.bring(t.Context(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"src/a": "x"}, got)
+	assert.Regexp(t, `inputs: build/0: 1 file, .* of pipeline #3 \(got in .*\); not in the output: symbolic links are not followed: 2, as lib/a.so`, f.log())
+	assert.Equal(t, []string{"0 delivered"}, f.told())
+}
+
+// The log of a step tells of its folder.
+func TestTell(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	w := New(t.Context(), nil, "dummy", snapshot.NewDisk(t.TempDir(), 1)).Workflow(Config{
+		Workflow: new(rpc.Workflow), Line: func(step *backend_types.Step, line string) { lines = append(lines, step.Name+" "+line) }, Flush: func(context.Context) {},
+	})
+	w.Tell(&backend_types.Step{Name: "a"}, "it is slow")
+	assert.Equal(t, []string{"a folder of the step: it is slow"}, lines)
+	assert.True(t, w.wrote, "the lines are flushed at the end")
 }
 
 // A step whose files are not there, or not the ones that were kept, does not start;

@@ -30,7 +30,26 @@ import (
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 )
+
+// Here all steps share the workspace: neither a folder nor files are asked of the backend.
+func TestCheckInputs(t *testing.T) {
+	of := func(inputs ...*backend_types.Input) (*backend_types.Step, []*builder.Item) {
+		step := &backend_types.Step{Name: "test", InputsDeclared: true, Inputs: inputs}
+		return step, []*builder.Item{{Workflow: &builder.Workflow{Name: "w"}, Config: &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{step}}}}}}
+	}
+	for _, inputs := range [][]*backend_types.Input{nil, {{Step: "build", Output: "p"}}} {
+		step, items := of(inputs...)
+		require.NoError(t, checkInputs(items))
+		assert.Nil(t, step.Inputs)
+		assert.False(t, step.InputsDeclared)
+	}
+	for _, in := range []*backend_types.Input{{Workflow: "pkg", Step: "build", Output: "p"}, {Step: "build", Output: "p", Path: "in"}} {
+		_, items := of(in)
+		assert.ErrorContains(t, checkInputs(items), "which only a server can bring")
+	}
+}
 
 func TestExecDummy(t *testing.T) {
 	repoDir := t.TempDir()

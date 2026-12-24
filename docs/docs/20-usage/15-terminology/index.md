@@ -23,7 +23,7 @@
 - **Woodpecker**: An open-source tool that executes [pipelines][Pipeline] on your code.
 - **Woodpecker CI**: The project name around Woodpecker.
 - **[Workflow][Workflow]**: A sequence of steps and services that are executed as part of a [pipeline][Pipeline]. Workflows are represented by YAML files. Each workflow has its own isolated [workspace][Workspace], and often additional resources like a shared network (docker).
-- **[Workspace][workspace]**: A folder shared between all steps of a [workflow][Workflow] containing the repository and all the generated data from previous steps.
+- **[Workspace][workspace]**: A folder shared between all steps of a [workflow][Workflow] containing the repository and all the generated data from previous steps. A step that names [`inputs`](../71-outputs.md#a-folder-of-its-own) has a folder of its own instead, with the repository and the files of its inputs.
 - **YAML File**: A file format used to define and configure [workflows][Workflow].
 
 ## Woodpecker architecture

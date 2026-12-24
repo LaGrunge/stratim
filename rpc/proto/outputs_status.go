@@ -45,8 +45,6 @@ const InputWait = 10 * time.Minute
 const (
 	// InputPending is to be delivered.
 	InputPending = "pending"
-	// InputLocal is in the workspace already: nothing is to be done.
-	InputLocal = "local"
 	// InputDelivered is there: an agent tells so in an InputsDone.
 	InputDelivered = "delivered"
 	// InputFailed cannot be had: the step is not to start.

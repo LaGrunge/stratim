@@ -143,20 +143,30 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 	return nil
 }
 
+// ownFolder is what the log of a step that names inputs begins with: who misses a file of
+// another step finds why.
+const ownFolder = "what was cloned and the files of its inputs; files other steps left are not in it"
+
 // start has the backend start a step, with the files of its inputs. The time these
 // take is not the step's, as that to pull its image.
 func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
+	ctx = r.telling(ctx, step)
 	plain := func() error { return r.engine.StartStep(ctx, step, r.taskUUID) }
-	if len(step.Inputs) == 0 {
+	if !step.InputsDeclared {
 		return plain()
 	}
 	backend, able := r.engine.(delivery.Backend)
-	able = able && r.inputs != nil
-	if !able && slices.ContainsFunc(step.Inputs, func(in *backend_types.Input) bool { return !in.InWorkspace() }) {
-		return fmt.Errorf("the step has inputs, and the %s backend cannot bring files to steps yet", r.engine.Name())
+	if !able {
+		return fmt.Errorf("the step names inputs, and the %s backend cannot give it a folder of its own yet", r.engine.Name())
+	}
+	if r.inputs != nil {
+		r.inputs.Tell(step, ownFolder)
+	}
+	if len(step.Inputs) == 0 {
+		return plain()
 	}
 	if r.inputs == nil {
-		return plain()
+		return errors.New("the step has inputs, and nothing here brings their files")
 	}
 	brought := func() {}
 	if r.isFinalizer(step) {
@@ -172,6 +182,14 @@ func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
 		}
 		return backend.StartStepWith(ctx, step, r.taskUUID, files, placed)
 	})
+}
+
+// telling has what the backend tells of the folder of the step in its log.
+func (r *Runtime) telling(ctx context.Context, step *backend_types.Step) context.Context {
+	if r.inputs == nil {
+		return ctx
+	}
+	return delivery.WithTell(ctx, func(text string) { r.inputs.Tell(step, text) })
 }
 
 // startStep starts the step container and spawns a goroutine to stream its logs.
@@ -278,7 +296,7 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 	if r.files == nil {
 		return
 	}
-	if err := r.engine.DestroyStep(runnerCtx, step, r.taskUUID); err != nil {
+	if err := r.engine.DestroyStep(r.telling(runnerCtx, step), step, r.taskUUID); err != nil {
 		// the end of the step is told; the workflow's removes what is left
 		logger := r.makeLogger()
 		logger.Error().Err(err).Str("step", step.Name).Msg("could not destroy a step whose outputs were kept")
@@ -372,7 +390,7 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 	if r.files != nil && r.keepsOutputs(step) {
 		end = r.files.StopStep
 	}
-	if err := end(runnerCtx, step, r.taskUUID); err != nil {
+	if err := end(r.telling(runnerCtx, step), step, r.taskUUID); err != nil {
 		return nil, err
 	}
 	if !ended {
@@ -499,8 +517,16 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 
 	stepCtx, release, waitForLogs, startTime, err := r.startStep(step)
 	if err != nil {
-		if startTime != 0 && r.keepsOutputs(step) {
-			r.outputs.Lost(step, err)
+		if r.keepsOutputs(step) {
+			// at once: others may wait for them
+			switch {
+			case startTime != 0:
+				r.outputs.Lost(step, fmt.Errorf("the step could not be ended: %w", err))
+			case r.cancelFallout(step, err):
+				r.outputs.Lost(step, errors.New("the step did not start: it was canceled"))
+			default:
+				r.outputs.Lost(step, fmt.Errorf("the step did not start: %w", err))
+			}
 		}
 		return r.notStarted(step, err)
 	}
@@ -509,7 +535,7 @@ func (r *Runtime) runBlockingStep(runnerCtx context.Context, step *backend_types
 	release()
 	logger.Debug().Str("step", step.Name).Msg("complete")
 	if processState == nil && err != nil && r.keepsOutputs(step) {
-		r.outputs.Lost(step, err)
+		r.outputs.Lost(step, fmt.Errorf("the step could not be ended: %w", err))
 	}
 
 	if r.cancelFallout(step, err) {

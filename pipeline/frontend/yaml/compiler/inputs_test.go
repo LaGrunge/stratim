@@ -109,11 +109,6 @@ steps:
 		{Step: "build", Output: "p", Path: ".", Dir: "src/a"},
 		{Step: "s", Output: "o", Workflow: "other", Dir: "src/a"},
 	}, inputs)
-	var here []bool
-	for _, in := range inputs {
-		here = append(here, in.InWorkspace())
-	}
-	assert.Equal(t, []bool{true, false, false, false}, here)
 
 	assert.True(t, stepByName(t, config, "test").InputsDeclared)
 	assert.False(t, stepByName(t, config, "build").InputsDeclared)

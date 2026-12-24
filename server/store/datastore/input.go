@@ -101,6 +101,9 @@ func (s storage) InputsSettle(ctx context.Context, stepID int64, attempt int, re
 			case had[i].State != model.InputPending:
 				continue // told of already
 			}
+			if r.State == model.InputDelivered {
+				r.Reason = had[i].Reason // what its output left out
+			}
 			if _, err := sess.ID(had[i].ID).Cols("state", "reason", "took_ms", "updated").
 				Update(&model.StepInput{State: r.State, Reason: r.Reason, TookMS: r.TookMS, Updated: now}); err != nil {
 				return err
@@ -126,11 +129,11 @@ func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 		}
 		for _, in := range found {
 			var err error
-			anew := in.State == model.InputLocal || in.State == model.InputWaiting || in.State == model.InputFailed || in.State == model.InputAbsent
+			anew := in.State == model.InputWaiting || in.State == model.InputFailed || in.State == model.InputAbsent
 			if anew || slices.Contains(ids, in.FromStepID) {
 				_, err = sess.ID(in.ID).Delete(new(model.StepInput))
 			} else {
-				_, err = sess.ID(in.ID).Cols("state", "reason", "took_ms").Update(&model.StepInput{State: model.InputPending})
+				_, err = sess.ID(in.ID).Cols("state", "took_ms").Update(&model.StepInput{State: model.InputPending})
 			}
 			if err != nil {
 				return err

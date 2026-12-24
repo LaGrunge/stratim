@@ -73,7 +73,7 @@ func TestServerReportHealth(t *testing.T) {
 		store := store_mocks.NewMockStore(t)
 		agent := &model.Agent{ID: 7, OwnerID: model.IDNotSet, OrgID: model.IDNotSet}
 		store.On("AgentFind", int64(7)).Return(agent, nil)
-		store.On("AgentUpdate", mock.MatchedBy(func(a *model.Agent) bool {
+		store.On("AgentSeen", mock.MatchedBy(func(a *model.Agent) bool {
 			return a.ID == 7 && a.LastContact > 0
 		})).Return(nil)
 
@@ -88,7 +88,7 @@ func TestServerReportHealth(t *testing.T) {
 			store := store_mocks.NewMockStore(t)
 			agent := &model.Agent{ID: 7, OwnerID: model.IDNotSet, OrgID: model.IDNotSet, LastWork: 5}
 			store.On("AgentFind", int64(7)).Return(agent, nil)
-			store.On("AgentUpdate", mock.Anything).Return(nil)
+			store.On("AgentSeen", mock.Anything).Return(nil)
 			_, err := newTestServer(t, store).ReportHealth(ctxWithAgentID(7), &proto.ReportHealthRequest{Status: "I am alive!", Sending: sending})
 			require.NoError(t, err)
 			assert.Equal(t, sending, agent.LastWork > 5)
@@ -162,7 +162,7 @@ func TestExtendFinalizeLeft(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
 	// when the agent last worked, stored beside the answer
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil).Maybe()
-	mockStore.On("AgentUpdate", mock.Anything).Return(nil).Maybe()
+	mockStore.On("AgentSeen", mock.Anything).Return(nil).Maybe()
 	mockQueue := queue_mocks.NewMockQueue(t)
 	var got time.Time
 	mockQueue.On("ExtendFinalizing", mock.Anything, queue.Holder{AgentID: 1, Attempt: 2}, "30", mock.Anything).Run(func(args mock.Arguments) {
@@ -186,7 +186,7 @@ func TestExtendWithoutFinalizeLeft(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
 	// when the agent last worked, stored beside the answer
 	mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil).Maybe()
-	mockStore.On("AgentUpdate", mock.Anything).Return(nil).Maybe()
+	mockStore.On("AgentSeen", mock.Anything).Return(nil).Maybe()
 	mockQueue := queue_mocks.NewMockQueue(t)
 	mockQueue.On("Extend", mock.Anything, queue.Holder{AgentID: 1}, "30").Return(nil).Once()
 	srv := &WoodpeckerServer{peer: newTestRPC(t, mockStore, mockQueue)}

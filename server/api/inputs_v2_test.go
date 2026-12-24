@@ -32,7 +32,7 @@ func TestStepInputsV2(t *testing.T) {
 	for _, step := range []*model.Step{env.mine, env.theirs} {
 		_, err := env.store.InputsKeep(t.Context(), step.ID, step.Attempt, []*model.StepInput{
 			{PipelineID: step.PipelineID, StepID: step.ID, Name: "packages", State: model.InputFailed, Reason: "expired", FromWorkflow: "pkg", FromStep: "build", Created: 1},
-			{PipelineID: step.PipelineID, StepID: step.ID, Position: 1, Name: "logs", State: model.InputLocal, FromWorkflow: "test", FromStep: "unit", Created: 1},
+			{PipelineID: step.PipelineID, StepID: step.ID, Position: 1, Name: "logs", State: model.InputDelivered, FromWorkflow: "test", FromStep: "unit", Created: 1},
 		})
 		require.NoError(t, err)
 	}

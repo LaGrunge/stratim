@@ -114,6 +114,37 @@ func TestRegisterAgent(t *testing.T) {
 	})
 }
 
+// An agent that registers again with more it is able to polls again: its open polls came
+// without it.
+func TestRegisterAgentAbleToMore(t *testing.T) {
+	for name, c := range map[string]struct {
+		had, has []string
+		polls    bool
+	}{
+		"more": {nil, []string{"inputs"}, true},
+		"same": {[]string{"inputs"}, []string{"inputs"}, false},
+		"less": {[]string{"inputs"}, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, sched := store_mocks.NewMockStore(t), scheduler_mocks.NewMockScheduler(t)
+			store.On("AgentFind", int64(7)).Return(&model.Agent{ID: 7, Name: "a", Capabilities: c.had}, nil)
+			store.On("AgentUpdate", mock.MatchedBy(func(agent *model.Agent) bool {
+				return assert.ObjectsAreEqual(c.has, agent.Capabilities) && agent.Lacks["other"] == "no disk"
+			})).Once().Return(nil)
+			if c.polls {
+				sched.On("KickAgentWorkers", int64(7)).Once()
+			}
+			var sent []string
+			for _, capability := range c.has {
+				sent = append(sent, rpc.CapabilitiesHeader, capability)
+			}
+			ctx := context.WithValue(metadata.NewIncomingContext(t.Context(), metadata.Pairs(append(sent, "hostname", "a")...)), agentIDKey, int64(7))
+			_, err := (&RPC{store: store, scheduler: sched}).RegisterAgent(ctx, rpc.AgentInfo{Lacks: map[string]string{"other": "no disk"}})
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestRPCNext(t *testing.T) {
 	t.Run("When the agent sends no labels it should poll with the server labels", func(t *testing.T) {
 		agent := defaultAgent()
@@ -123,7 +154,7 @@ func TestRPCNext(t *testing.T) {
 		store := store_mocks.NewMockStore(t)
 		store.On("AgentFind", agent.ID).Once().Return(agent, nil)
 		sched := scheduler_mocks.NewMockScheduler(t)
-		sched.On("Poll", mock.Anything, agent.ID, rpc.Filter{Labels: serverLabels}, mock.Anything).Once().Return(nil, nil)
+		sched.On("Poll", mock.Anything, agent.ID, rpc.Filter{Labels: serverLabels}, mock.Anything, mock.Anything).Once().Return(nil, nil)
 		grpc := RPC{
 			store:     store,
 			scheduler: sched,
@@ -228,7 +259,7 @@ func TestUpdateAgentLastWork(t *testing.T) {
 		rpc := RPC{
 			store: store,
 		}
-		store.On("AgentUpdate", mock.Anything).Once().Return(nil)
+		store.On("AgentSeen", mock.Anything).Once().Return(nil)
 
 		err := rpc.updateAgentLastWork(&agent)
 		assert.NoError(t, err)
@@ -245,7 +276,7 @@ func TestUpdateAgentLastWork(t *testing.T) {
 		rpc := RPC{
 			store: store,
 		}
-		store.On("AgentUpdate", mock.Anything).Once().Return(nil)
+		store.On("AgentSeen", mock.Anything).Once().Return(nil)
 
 		err := rpc.updateAgentLastWork(&agent)
 		assert.NoError(t, err)

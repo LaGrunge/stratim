@@ -18,11 +18,13 @@
 package attempts
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +47,9 @@ const (
 	lease = 5 * time.Second
 	// The variable agentAddrEnv has the test binary run as an agent of the server there.
 	agentAddrEnv = "STRATIM_E2E_ATTEMPTS_AGENT"
+	// The variable machineEnv gives that agent the label machine, and the backend of
+	// docker.
+	machineEnv = "STRATIM_E2E_ATTEMPTS_MACHINE"
 )
 
 func TestMain(m *testing.M) {
@@ -64,16 +69,20 @@ func TestAgentProcess(t *testing.T) {
 	if addr == "" {
 		t.Skip("run by the other tests")
 	}
-	setup.StartAgent(t, addr, setup.WithHostname("lost"))
+	opts := []setup.AgentOption{setup.WithHostname("lost")}
+	if machine := os.Getenv(machineEnv); machine != "" {
+		opts = append(opts, setup.WithCustomLabels(map[string]string{"machine": machine}), setup.WithBackend(setup.DockerBackend(t)))
+	}
+	setup.StartAgent(t, addr, opts...)
 	_, _ = io.Copy(io.Discard, os.Stdin) // no longer than who started it
 }
 
 // startAgentProcess starts an agent that can be killed, and returns what
 // kills it.
-func startAgentProcess(t *testing.T, addr string) (kill func()) {
+func startAgentProcess(t *testing.T, addr string, env ...string) (kill func()) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAgentProcess$") //nolint:gosec // this binary
-	cmd.Env = append(os.Environ(), agentAddrEnv+"="+addr)
+	cmd.Env = append(append(os.Environ(), agentAddrEnv+"="+addr), env...)
 	_, err := cmd.StdinPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
@@ -274,6 +283,123 @@ steps:
 	require.Len(t, inputs, 1)
 	assert.Equal(t, model.InputDelivered, inputs[0].State)
 	assert.Equal(t, p.Number, inputs[0].FromPipeline)
+}
+
+// An agent is killed while two steps with inputs run in containers: what is left of them
+// is removed as the workflow runs again on the machine, and another agent of the same
+// daemon keeps what it has.
+func TestAgentKilledWithInputsDocker(t *testing.T) {
+	if os.Getenv("STRATIM_E2E_DOCKER") == "" {
+		t.Skip("STRATIM_E2E_DOCKER is not set")
+	}
+	docker := func(ctx context.Context, args ...string) []string {
+		out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return strings.Fields(string(out))
+	}
+	// the names of the steps are of this test alone, as others may run beside it
+	run := strconv.FormatInt(time.Now().UnixNano(), 36)
+	names := map[string]string{"a1": "a1-" + run, "a2": "a2-" + run, "b1": "b1-" + run, "b2": "b2-" + run}
+	containers := func(name string, more ...string) []string {
+		return docker(t.Context(), append([]string{"ps", "-aq", "--no-trunc", "--filter", "label=wp_step=" + names[name]}, more...)...)
+	}
+	running := func(names ...string) (ids []string) {
+		for _, name := range names {
+			ids = append(ids, containers(name, "--filter", "status=running")...)
+		}
+		return ids
+	}
+	// the workspaces of the workflows, by the label of all volumes of one
+	workspaces := make(map[string]bool)
+	volumes := func(ctx context.Context) (all []string) {
+		for of := range workspaces {
+			all = append(all, docker(ctx, "volume", "ls", "-q", "--filter", "label=wp_workspace="+of)...)
+		}
+		return all
+	}
+	seen := func(ids ...string) {
+		for _, id := range ids {
+			for _, volume := range docker(t.Context(), "inspect", "-f", "{{range .Mounts}}{{.Name}} {{end}}", id) {
+				for _, of := range docker(t.Context(), "volume", "inspect", "-f", `{{index .Labels "wp_workspace"}}`, volume) {
+					workspaces[of] = true
+				}
+			}
+		}
+	}
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context())
+		for name := range names {
+			if ids := docker(ctx, "ps", "-aq", "--filter", "label=wp_step="+names[name]); len(ids) > 0 {
+				docker(ctx, append([]string{"rm", "-f"}, ids...)...)
+			}
+		}
+		for of := range workspaces {
+			if ids := docker(ctx, "ps", "-aq", "--filter", "label=wp_workspace="+of); len(ids) > 0 {
+				docker(ctx, append([]string{"rm", "-f"}, ids...)...)
+			}
+		}
+		if left := volumes(ctx); len(left) > 0 {
+			docker(ctx, append([]string{"volume", "rm", "-f"}, left...)...)
+		}
+	})
+
+	const twoSteps = `
+labels: { machine: %[1]s }
+skip_clone: true
+steps:
+  - { name: before, image: busybox, commands: [touch shared] }
+  - name: %[1]s1-%[3]s
+    image: busybox
+    commands: &commands [cat build/a.deb, 'test ! -e shared', 'echo x >mine', sleep %[2]d, ls]
+    inputs: &inputs [ { workflow: pkg, step: build, output: packages } ]
+    depends_on: [before]
+  - { name: %[1]s2-%[3]s, image: busybox, commands: *commands, inputs: *inputs, depends_on: [before] }
+`
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+labels: { machine: b }
+skip_clone: true
+steps:
+  - name: build
+    image: busybox
+    commands: [mkdir build, echo a package >build/a.deb]
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/a.yaml", Data: fmt.Appendf(nil, twoSteps, "a", 20, run)}, {Name: ".woodpecker/b.yaml", Data: fmt.Appendf(nil, twoSteps, "b", 60, run)}})
+	startAgentProcess(t, env.GRPCAddr, machineEnv+"=b")
+	kill := startAgentProcess(t, env.GRPCAddr, machineEnv+"=a")
+	p, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	// a container runs only once its files are in place
+	for _, name := range []string{"a1", "a2", "b1", "b2"} {
+		require.Eventually(t, func() bool { return len(running(name)) == 1 }, time.Minute, 200*time.Millisecond, name)
+	}
+	left, others := running("a1", "a2"), running("b1", "b2")
+	seen(append(left, others...)...)
+	volumesLeft := volumes(t.Context())
+	require.NotEmpty(t, volumesLeft)
+	kill()
+	time.Sleep(time.Second)
+	t.Logf("left by the agent: %d containers that run, %d volumes of both agents", len(left), len(volumesLeft))
+	assert.ElementsMatch(t, left, running("a1", "a2"), "they run on")
+	assert.ElementsMatch(t, volumesLeft, volumes(t.Context()))
+
+	startAgentProcess(t, env.GRPCAddr, machineEnv+"=a")
+	for _, name := range []string{"a1", "a2"} {
+		require.Eventually(t, func() bool {
+			now := containers(name)
+			return len(now) == 1 && !slices.Contains(left, now[0]) && len(running(name)) == 1
+		}, time.Minute, 200*time.Millisecond, "the attempt before is removed, the next one runs")
+	}
+	seen(running("a1", "a2")...)
+	assert.ElementsMatch(t, others, running("b1", "b2"), "the other agent's run on")
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, p.ID, model.StatusSuccess, 3*time.Minute)
+	for name, attempt := range map[string]int{"a1": 2, "a2": 2, "b1": 1, "b2": 1} {
+		assert.Equal(t, attempt, max(setup.WaitForStep(t, env.Store, finished, names[name]).Attempt, 1), name)
+	}
+	assert.Eventually(t, func() bool { return len(volumes(t.Context())) == 0 }, 30*time.Second, 200*time.Millisecond, "nothing is left")
+	for name := range names {
+		assert.Empty(t, containers(name))
+	}
 }
 
 // A workflow loses its third agent too: it fails, its pipeline with it, and

@@ -18,6 +18,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -186,7 +188,7 @@ func TestStepOutputsOfCanceled(t *testing.T) {
 }
 
 // TestStepOutputsLost: of a step that ran and could not be ended it is told
-// that its files are lost, of one that did not start nothing.
+// that its files are lost, and of one that did not start too: others may wait for them.
 func TestStepOutputsLost(t *testing.T) {
 	t.Parallel()
 	o := new(told)
@@ -198,9 +200,9 @@ func TestStepOutputsLost(t *testing.T) {
 		step *types.Step
 		want []string
 	}{
-		"stop":  {cmdStep("a", withOutput), []string{"stop a", "lost a: the daemon is gone"}},
-		"start": {cmdStep("b", withOutput, failsToStart), nil},
-		"tail":  {cmdStep("c", withOutput, failsToTail), []string{"lost c: expected fail to read"}},
+		"stop":  {cmdStep("a", withOutput), []string{"stop a", "lost a: the step could not be ended: the daemon is gone"}},
+		"start": {cmdStep("b", withOutput, failsToStart), []string{"lost b: the step did not start: "}},
+		"tail":  {cmdStep("c", withOutput, failsToTail), []string{"lost c: the step could not be ended: expected fail to read"}},
 	} {
 		o.what = nil
 		r := New(&types.Config{Stages: []*types.Stage{{Steps: []*types.Step{tt.step}}}},
@@ -212,6 +214,24 @@ func TestStepOutputsLost(t *testing.T) {
 			assert.Contains(t, o.what[i], want, name)
 		}
 	}
+}
+
+// A finalizer may have the files of a step that did not start as an optional input: it is
+// told there are none before the finalizer asks.
+func TestOutputsBeforeFinalizer(t *testing.T) {
+	t.Parallel()
+	o := new(told)
+	build := cmdStep("build", withOutput, func(step *types.Step) { step.Environment[dummy.EnvKeyStepStartFail] = "true" })
+	r := New(&types.Config{Stages: []*types.Stage{
+		{Steps: []*types.Step{build}},
+		{Finalizer: true, Steps: []*types.Step{cmdStep("logs", withInput(""), func(step *types.Step) { step.OnFailure = true })}},
+	}}, placing{dummy.New(), o}, WithTracer(newTestTracer(t)), WithLogger(newTestLogger(t)),
+		WithOutputs(slowKeeper{told: o}), WithInputs(bringer{told: o}))
+	assert.Error(t, r.Run(t.Context()))
+	require.NotEmpty(t, o.what)
+	at := slices.IndexFunc(o.what, func(what string) bool { return strings.HasPrefix(what, "lost build: the step did not start") })
+	assert.GreaterOrEqual(t, at, 0, o.what)
+	assert.Less(t, at, slices.Index(o.what, "bring logs"), o.what)
 }
 
 // plainBackend gives no files.

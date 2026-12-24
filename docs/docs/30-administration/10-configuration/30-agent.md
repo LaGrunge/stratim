@@ -337,7 +337,7 @@ Directory the files of steps with [outputs](../../20-usage/71-outputs.md) are co
 - On a tmpfs the files take the memory of the agent.
 - The files have no name there: `du` does not show them, `df` does. They are gone with the agent.
 
-The log of the agent tells at start which directory it is, how much is free and how much of that the files may take, and warns of the first two. An agent that cannot write to a directory set here stops. If none is set and the temporary one cannot be written to, it runs on, and the outputs of its steps are `failed`, and it is given no workflow with inputs of others. An agent whose backend does not read files does not look.
+The log of the agent tells at start which directory it is, how much is free and how much of that the files may take, and warns of the first two. An agent that cannot write to a directory set here stops. If none is set and the temporary one cannot be written to, it runs on, and the outputs of its steps are `failed`, and it is given no workflow with a step that names inputs. An agent whose backend does not read files does not look.
 
 If the blob store of the server gives links ([`BLOB_STORE_S3_LINKS`](./10-server.md#blob_store_s3_links)), the agent writes the files to it itself, and reads those of inputs: it has to reach [`BLOB_STORE_S3_LINKS_ENDPOINT`](./10-server.md#blob_store_s3_links_endpoint) and to trust its certificate. If it does not, the outputs are `failed` with the error, at once for a certificate, else after ten minutes, and the log of the agent warns of the first try.
 
@@ -348,7 +348,7 @@ If the blob store of the server gives links ([`BLOB_STORE_S3_LINKS`](./10-server
 - Name: `STRATIM_OUTPUTS_MAX_DISK_MIB`
 - Default: `20480`, a quarter of the disk at most
 
-How many MiB of files not sent yet the agent keeps on disk, for all its workflows, at most `1048576`. An output there is no room for is not kept, and the log of its step says so. The same goes for one that would leave less than 2 GiB of the disk free. Files of inputs take of the same room: a step waits five minutes for it, and fails if its inputs are larger than all of it. `0` keeps no files, and the agent is given no workflow with inputs of others. A number set here is taken as it is, whatever the size of the disk.
+How many MiB of files not sent yet the agent keeps on disk, for all its workflows, at most `1048576`. An output there is no room for is not kept, and the log of its step says so. The same goes for one that would leave less than 2 GiB of the disk free. Files of inputs take of the same room: a step waits five minutes for it, and fails if its inputs are larger than all of it. `0` keeps no files, and the agent is given no workflow with a step that names inputs. A number set here is taken as it is, whatever the size of the disk.
 
 ---
 

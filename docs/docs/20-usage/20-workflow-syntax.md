@@ -75,7 +75,7 @@ The associated commit is checked out with git to a workspace which is mounted to
 ### File changes are incremental
 
 - Woodpecker clones the source code in the beginning of the workflow
-- Changes to files are persisted through steps as the same volume is mounted to all steps
+- Changes to files are persisted through steps, as they share one volume. A step that names [`inputs`](./71-outputs.md#a-folder-of-its-own) does not: it has a folder of its own, and what it writes others get only as its `outputs`
 
 ```yaml title=".woodpecker.yaml"
 steps:
@@ -678,7 +678,9 @@ steps:
         optional: true
 ```
 
-The files are there before the step starts. With `optional` it starts without them if there are none. `inputs: []` tells that the step needs only what was cloned. See [inputs](./71-outputs.md#inputs).
+The files are there before the step starts. With `optional` it starts without them if there are none.
+
+A step with `inputs` works in a [folder of its own](./71-outputs.md#a-folder-of-its-own), with what was cloned and these files. What other steps left in the workspace is not in it, and what it writes is for others only as its [`outputs`](#outputs). `inputs: []` is for a step that needs only what was cloned. See [inputs](./71-outputs.md#inputs).
 
 ### `directory`
 
@@ -701,7 +703,7 @@ For more details check the [services docs](./60-services.md).
 
 ## `workspace`
 
-The workspace defines the shared volume and working directory shared by all workflow steps.
+The workspace defines the shared volume and working directory shared by all workflow steps, but for those with [`inputs`](#inputs), which have a folder of their own at the same place.
 The default workspace base is `/woodpecker` and the path is extended with the repository URL (`src/{url-without-schema}`).
 So an example would be `/woodpecker/src/github.com/octocat/hello-world`.
 
@@ -724,7 +726,7 @@ The workspace can be customized using the workspace block in the YAML file:
 Plugins will always have the workspace base at `/woodpecker`
 :::
 
-The base attribute defines a shared base volume available to all steps. This ensures your source code, dependencies and compiled binaries are persisted and shared between steps.
+The base attribute defines the directory the workspace is mounted at in all steps. They share it, so your source code, dependencies and compiled binaries are persisted between them. Only a step that names [`inputs`](./71-outputs.md#a-folder-of-its-own) has a folder of its own there, with what was cloned and the files of its inputs.
 
 ```diff
  workspace:

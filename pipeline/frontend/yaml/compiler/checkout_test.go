@@ -80,6 +80,7 @@ func TestCheckoutStage(t *testing.T) {
 	// the checkouts with a path, side by side, then the own clone, then the steps
 	require.Len(t, conf.Stages, 3)
 	assert.Equal(t, []string{"checkout-server", "checkout-tools"}, stepNames(conf.Stages[0]))
+	assert.True(t, conf.Stages[0].Steps[1].Checkout)
 	assert.Equal(t, []string{"clone"}, stepNames(conf.Stages[1]))
 	assert.Equal(t, []string{"build"}, stepNames(conf.Stages[2]))
 

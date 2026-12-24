@@ -69,8 +69,15 @@ type Output struct {
 	Keep Keep `yaml:"keep,omitempty"`
 }
 
-// Outputs are the outputs of a step, in the order of the config.
+// Outputs are the outputs of a step, in the order of the config; empty but not nil if it
+// names none, `outputs: {}`: it leaves nothing for others.
 type Outputs []*Output
+
+// None tells that the config says there are none, not that it does not tell.
+func (o Outputs) None() bool { return o != nil && len(o) == 0 }
+
+// IsZero tells what is left out as it is written.
+func (o Outputs) IsZero() bool { return o == nil }
 
 // UnmarshalYAML implements the Unmarshaler interface.
 func (o *Outputs) UnmarshalYAML(value *yaml.Node) error {

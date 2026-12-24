@@ -78,7 +78,7 @@ type input struct {
 
 // toGet tells whether it has files to get.
 func (in *input) toGet() bool {
-	return in.GetState() != proto.InputLocal && in.GetState() != proto.InputAbsent
+	return in.GetState() != proto.InputAbsent
 }
 
 type inputFile struct {
@@ -187,17 +187,7 @@ func (w *watch) turn(ctx context.Context, turns chan struct{}) (func(), error) {
 // until all are there and checked.
 func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func([]delivery.File, func()) error) error {
 	s := w.step(of)
-	if !slices.ContainsFunc(of.Inputs, func(in *backend_types.Input) bool { return !in.InWorkspace() }) {
-		// nothing to wait for: the server is asked so that it tells of them
-		w.sending.Go(func() {
-			if _, err := w.askInputs(w.ctx, s, false); err != nil {
-				log.Debug().Err(err).Str("workflow_id", w.id).Str("step", of.Name).Msg("inputs: the server does not tell of them")
-			}
-		})
-		return start(nil, func() {})
-	}
-
-	inputs, err := w.askInputs(ctx, s, true)
+	inputs, err := w.askInputs(ctx, s)
 	if err != nil {
 		return w.notBrought(ctx, s, nil, err)
 	}
@@ -234,12 +224,14 @@ func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func
 func (w *Workflow) brought(s *step, inputs []*input, got, took time.Duration) {
 	for _, in := range inputs {
 		switch in.GetState() {
-		case proto.InputLocal:
-			w.linef(s, "%s: in the workspace", in.GetName())
 		case proto.InputAbsent:
 			w.linef(s, "%s: not there, and optional: %s", in.GetName(), in.GetReason())
 		default:
-			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took))
+			left := in.GetReason()
+			if left != "" {
+				left = "; not in the output: " + left
+			}
+			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)%s", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took), left)
 		}
 	}
 }
@@ -271,6 +263,14 @@ func failures(inputs []*input) error {
 		return nil
 	}
 	return errors.New(strings.Join(failed, "; "))
+}
+
+// Tell implements runtime.InputBringer.
+func (w *Workflow) Tell(of *backend_types.Step, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.line(of, "folder of the step: "+text)
+	w.wrote = true
 }
 
 func (w *Workflow) linef(s *step, format string, args ...any) {
@@ -311,7 +311,7 @@ func (w *Workflow) tellInputs(s *step, inputs []*input, err error, took time.Dur
 
 // askInputs asks the server where the inputs of a step are from, and waits for
 // those still sent.
-func (w *Workflow) askInputs(ctx context.Context, s *step, log bool) ([]*input, error) {
+func (w *Workflow) askInputs(ctx context.Context, s *step) ([]*input, error) {
 	ctx, errOf, cancel := within(ctx, askFor, "the server did not tell where the files are")
 	defer cancel()
 	waited := ""
@@ -333,7 +333,7 @@ func (w *Workflow) askInputs(ctx context.Context, s *step, log bool) ([]*input, 
 			w.keeper.setGets(int(resp.GetMaxGets()))
 			return inputs, nil
 		}
-		if waited != resp.GetWaitsFor() && log {
+		if waited != resp.GetWaitsFor() {
 			waited = resp.GetWaitsFor()
 			w.linef(s, "waiting for %s, which is still being sent, until %s after the end of its step at most", waited, limitText(proto.InputWait))
 		}

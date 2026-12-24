@@ -358,21 +358,22 @@ func TestWorkflowBuiltCommitAtStart(t *testing.T) {
 	}
 }
 
-// Only a workflow with files to be brought requires that of its agent.
+// Only a workflow with a step that names inputs, be it none, requires folders of its
+// agent.
 func TestRequiredCapabilities(t *testing.T) {
 	item := func(inputs ...*backend_types.Input) *builder.Item {
 		return &builder.Item{
 			Workflow: &builder.Workflow{PID: 1, Name: "test"},
-			Config:   &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{{Name: "a"}, {Name: "b", Inputs: inputs}}}}},
+			Config:   &backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{{Name: "a"}, {Name: "b", Inputs: inputs, InputsDeclared: inputs != nil}}}}},
 		}
 	}
 	here := &backend_types.Input{Step: "a", Output: "p"}
 	workflows := workflowsFromPipelineBuilder(&model.Pipeline{ID: 1}, []*builder.Item{
-		item(), item(here), item(here, &backend_types.Input{Step: "a", Output: "p", Workflow: "pkg"}), item(&backend_types.Input{Step: "a", Output: "p", Path: "."}),
+		item(), item([]*backend_types.Input{}...), item(here),
 	})
 	var got [][]string
 	for _, w := range workflows {
 		got = append(got, w.Requires)
 	}
-	assert.Equal(t, [][]string{nil, nil, {"inputs"}, {"inputs"}}, got)
+	assert.Equal(t, [][]string{nil, {"inputs"}, {"inputs"}}, got)
 }

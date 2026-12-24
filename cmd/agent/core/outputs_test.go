@@ -21,6 +21,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,7 +29,9 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 )
 
 // TestOutputsDisk: an agent starts without a directory for outputs, unless it is
@@ -85,11 +88,60 @@ func TestOutputsDisk(t *testing.T) {
 	}
 }
 
-// Only an agent that can put files in workspaces, and has where to keep them until
+// noFolders is a backend that found that it cannot make folders.
+type noFolders struct{ backend_types.Backend }
+
+func (noFolders) Folders(context.Context) error { return errors.New("no overlays") }
+
+func (noFolders) StartStepWith(context.Context, *backend_types.Step, string, []delivery.File, func()) error {
+	return nil
+}
+
+// Only an agent that can give steps folders, and has where to keep them until
 // all are there, is given a workflow with inputs.
 func TestBringsInputs(t *testing.T) {
 	disk := snapshot.NewDisk(t.TempDir(), 1<<20)
-	assert.True(t, bringsInputs(dummy.New(), disk))
-	assert.False(t, bringsInputs(dummy.New(), snapshot.NoDisk(errors.New("none kept"))))
-	assert.False(t, bringsInputs(struct{ backend_types.Backend }{dummy.New()}, disk))
+	assert.NoError(t, bringsInputs(t.Context(), dummy.New(), disk))
+	assert.ErrorContains(t, bringsInputs(t.Context(), dummy.New(), snapshot.NoDisk(errors.New("none kept"))), "none kept")
+	assert.ErrorContains(t, bringsInputs(t.Context(), struct{ backend_types.Backend }{dummy.New()}, disk), "its backend, dummy, cannot give")
+	assert.ErrorContains(t, bringsInputs(t.Context(), noFolders{dummy.New()}, disk), "no overlays")
+}
+
+// One bad moment of the daemon does not decide it: it is tried until it is known, and the
+// server is told each time.
+func TestInputsTrial(t *testing.T) {
+	unable := &delivery.UnableError{Why: "it has no overlays", Err: errors.New("mount /secret/path")}
+	for name, c := range map[string]struct {
+		tries []error
+		told  []string
+		able  bool
+	}{
+		"able":              {[]error{nil}, []string{""}, true},
+		"never":             {[]error{unable}, []string{"it has no overlays"}, false},
+		"after a while":     {[]error{errors.New("slow"), errors.New("slow"), nil}, []string{notKnownYet, notKnownYet, ""}, true},
+		"never, a while on": {[]error{errors.New("slow"), unable}, []string{notKnownYet, "it has no overlays"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var told []string
+			able, tried := false, 0
+			trial := inputsTrial{
+				try:  func() error { tried++; return c.tries[tried-1] },
+				able: func() { able = true },
+				register: func(lacks map[string]string) error {
+					assert.Equal(t, able, lacks == nil, "what it is able to is known before it registers")
+					told = append(told, lacks[rpc.CapabilityInputs])
+					return nil
+				},
+				pause: time.Millisecond,
+			}
+			again, err := trial.once()
+			require.NoError(t, err)
+			assert.Equal(t, len(c.tries) > 1, again)
+			if again {
+				trial.goOn(t.Context())
+			}
+			assert.Equal(t, c.told, told)
+			assert.Equal(t, c.able, able)
+		})
+	}
 }

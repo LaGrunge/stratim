@@ -26,8 +26,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 )
 
-// Backend is a backend that can put files in the workspace of a step.
+// Backend is a backend that can give a step that names inputs a folder of its own for
+// its workspace, with what was cloned and those files.
 type Backend interface {
+	// Folders tells why no step can have such a folder here, nil if they can. It may
+	// try it, which takes a while. Only an UnableError is for good.
+	Folders(ctx context.Context) error
 	// StartStepWith is StartStep with the files put in the workspace before the
 	// step starts, in place of those that are there. If it cannot put them all the
 	// step does not start, and the error is a PlaceError. It calls placed between the
@@ -61,6 +65,38 @@ func (f File) Refused(why, do string) error {
 		of = " of " + f.From
 	}
 	return fmt.Errorf("%s%s: %s; %s", snapshot.Text(f.Path), of, why, do)
+}
+
+// UnableError is that of a backend that will not be able to.
+type UnableError struct {
+	// Why is for the users of the server: it tells nothing of the machine.
+	Why string
+	// Err is for the log of the agent, nil if there is no more to tell.
+	Err error
+}
+
+func (e *UnableError) Error() string {
+	if e.Err == nil {
+		return e.Why
+	}
+	return e.Why + ": " + e.Err.Error()
+}
+
+func (e *UnableError) Unwrap() error { return e.Err }
+
+type tellKey struct{}
+
+// WithTell has what a backend tells of the folder of a step passed to tell, for the log
+// of the step.
+func WithTell(ctx context.Context, tell func(text string)) context.Context {
+	return context.WithValue(ctx, tellKey{}, tell)
+}
+
+// Tell tells something of the folder of a step.
+func Tell(ctx context.Context, text string) {
+	if tell, ok := ctx.Value(tellKey{}).(func(string)); ok {
+		tell(text)
+	}
 }
 
 // PlaceError tells why files could not be put in a workspace.

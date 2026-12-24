@@ -1374,7 +1374,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		for range 5 {
 			select {
 			case err := <-pollResults:
-				if errors.Is(err, context.Canceled) {
+				if errors.Is(err, ErrWorkerKicked) {
 					kickedCount++
 				}
 			case <-time.After(time.Second):
@@ -1433,7 +1433,7 @@ func TestFifoWorkerManagement(t *testing.T) {
 		for range 3 {
 			select {
 			case result := <-pollResults:
-				if errors.Is(result.err, context.Canceled) {
+				if errors.Is(result.err, ErrWorkerKicked) {
 					if result.agentID == 1 {
 						kickedAgent1++
 					} else {

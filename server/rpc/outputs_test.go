@@ -85,8 +85,9 @@ func newOutputsEnv(t *testing.T, kept bool, change ...func(*outputs.Options)) *o
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().SetCanceledExpiredHandler(mock.Anything).Maybe()
 	sched.EXPECT().SetAttemptEndedHandler(mock.Anything).Maybe()
-	sched.EXPECT().Poll(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(_ context.Context, _ int64, filter rpc.Filter, _ func(*model.Task) error) (*rpc.Workflow, error) {
+	sched.EXPECT().KickAgentWorkers(mock.Anything).Maybe()
+	sched.EXPECT().Poll(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, _ int64, filter rpc.Filter, _ func() bool, _ func(*model.Task) error) (*rpc.Workflow, error) {
 			env.polled = filter
 			return env.config, nil
 		}).Maybe()

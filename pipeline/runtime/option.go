@@ -48,7 +48,8 @@ type OutputKeeper interface {
 	// changes nothing for the step. files is nil with a backend that has none
 	// to give.
 	Keep(ctx context.Context, step *backend_types.Step, files snapshot.Backend, succeeded bool)
-	// Lost is told of a step that ran and whose files cannot be taken.
+	// Lost is told of a step whose files cannot be taken, and why: it did not start, or
+	// could not be ended.
 	Lost(step *backend_types.Step, err error)
 }
 
@@ -61,10 +62,12 @@ func WithOutputs(outputs OutputKeeper) Option {
 
 // InputBringer brings the files of the inputs of steps.
 type InputBringer interface {
-	// Bring calls start once it has all files of the inputs of the step that are
-	// not in its workspace, checked; start calls placed once they are in it. It gives the error of start. If it cannot get
-	// them it gives an error that tells the user why, without a start.
+	// Bring calls start once it has all files of the inputs of the step, checked; start
+	// calls placed once they are in its workspace. It gives the error of start. If it
+	// cannot get them it gives an error that tells the user why, without a start.
 	Bring(ctx context.Context, step *backend_types.Step, start func(files []delivery.File, placed func()) error) error
+	// Tell writes in the log of a step what is to be told of its folder.
+	Tell(step *backend_types.Step, text string)
 }
 
 // WithInputs sets who brings the inputs of steps. Without, a step with files to be

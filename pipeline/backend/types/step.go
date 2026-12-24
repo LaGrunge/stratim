@@ -72,6 +72,9 @@ type Step struct {
 	OnRestart string `json:"-"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
+	// NoOutputs tells that its config says it leaves nothing for others. For the server
+	// alone.
+	NoOutputs bool `json:"-"`
 	// Inputs are outputs of other steps whose files it has before it starts.
 	Inputs []*Input `json:"inputs,omitempty"`
 	// InputsDeclared tells that its config names inputs, be it none: besides them

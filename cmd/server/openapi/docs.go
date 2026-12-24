@@ -8442,6 +8442,13 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "lacks": {
+                    "description": "Lacks tells of capabilities it does not have why.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "last_contact": {
                     "type": "integer"
                 },
@@ -11513,7 +11520,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "inputs": {
-                    "description": "Inputs are the outputs of other steps its steps have as input, those in\ntheir workspace anyway not: at most MaxSummaryInputs. The step tells all of\nits own.",
+                    "description": "Inputs are the outputs of other steps its steps have as input, at most\nMaxSummaryInputs. The step tells all of its own.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/StepInput"
@@ -14237,11 +14244,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "path": {
-                    "description": "Path is the directory the files are put in, relative to the base of the\nworkspace; none for that itself, or local ones.",
+                    "description": "Path is the directory the files are put in, relative to the base of the\nworkspace; none for that itself.",
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells why it failed or is absent.",
+                    "description": "Reason tells why it failed or is absent, else what its output left out, as\nsymbolic links.",
                     "type": "string"
                 },
                 "sha256": {
@@ -14252,7 +14259,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "state": {
-                    "description": "State is waiting while the files are still sent by the agent of the step\nthat made them, pending until the agent of this one has them, local for\nfiles that are in the workspace already, delivered, failed: the step does\nnot start then, or absent: it is optional, and the step starts without.",
+                    "description": "State is waiting while the files are still sent by the agent of the step\nthat made them, pending until the agent of this one has them, delivered,\nfailed: the step does not start then, or absent: it is optional, and the\nstep starts without.",
                     "type": "string"
                 },
                 "step_id": {

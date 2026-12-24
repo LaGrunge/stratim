@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
+	agent_rpc "go.woodpecker-ci.org/woodpecker/v3/agent/rpc"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	pipeline_runtime "go.woodpecker-ci.org/woodpecker/v3/pipeline/runtime"
@@ -115,8 +116,36 @@ func GetShutdownContext() (context.Context, context.CancelFunc) {
 
 // TODO: refactor this big function into subfunctions in it's own subpackage
 
-// Run executes a workflow using a backend, tracks its state and reports the state back to the server.
-func (r *Runner) Run(runnerCtx context.Context) error {
+// Take runs workflows one after another until ctx is done, or only one if single:
+// polls that brought none do not count. An error ends it too if single, any other
+// only if the server is lost for good: that one it returns. It waits for pause
+// after the others, not to hammer the server.
+func (r *Runner) Take(ctx context.Context, single bool, pause time.Duration) error {
+	for ctx.Err() == nil {
+		log.Debug().Msg("polling new workflow")
+		ran, err := r.Run(ctx)
+		switch {
+		case errors.Is(err, agent_rpc.ErrConnectionLost):
+			return err
+		case err != nil && single:
+			log.Error().Err(err).Msg("runner done with error")
+			return nil
+		case err != nil:
+			log.Error().Err(err).Msg("runner error, retrying...")
+			select {
+			case <-ctx.Done():
+			case <-time.After(pause):
+			}
+		case ran && single:
+			return nil
+		}
+	}
+	return nil
+}
+
+// Run executes a workflow using a backend, tracks its state and reports the state back
+// to the server. It returns whether there was one: a poll can end without.
+func (r *Runner) Run(runnerCtx context.Context) (ran bool, _ error) {
 	log.Debug().Msg("request next execution")
 
 	// Preserve metadata AND cancellation from runnerCtx.
@@ -125,11 +154,8 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 
 	// Fetch next workflow from the queue
 	workflow, err := r.client.Next(runnerCtx, r.filter)
-	if err != nil {
-		return err
-	}
-	if workflow == nil {
-		return nil
+	if err != nil || workflow == nil {
+		return false, err
 	}
 
 	// Compute workflow timeout
@@ -317,7 +343,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		if kept != nil {
 			kept.Abandon(err)
 		}
-		return err
+		return true, err
 	}
 
 	// Enrich workflow env with agent info
@@ -338,7 +364,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	stopRun(nil)
 	if isOver.Load() {
 		logger.Info().Msg("stopped an attempt of the workflow that is over")
-		return nil
+		return true, nil
 	}
 
 	state.Finished = time.Now().Unix()
@@ -380,7 +406,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		logger.Debug().Msg("signaling workflow stopped done")
 	}
 
-	return nil
+	return true, nil
 }
 
 // flushLogs sends the lines of the logs so far, as long as ctx lasts, for the

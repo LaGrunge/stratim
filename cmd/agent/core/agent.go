@@ -203,9 +203,6 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		return err
 	}
 	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine.Name(), outputsDisk)
-	if bringsInputs(backendEngine, outputsDisk) {
-		agentConn.AddCapability(rpc.CapabilityInputs)
-	}
 
 	customLabels := make(map[string]string)
 	if err := stringSliceAddToMap(c.StringSlice("labels"), customLabels); err != nil {
@@ -215,15 +212,28 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		log.Debug().Msgf("custom labels detected: %#v", customLabels)
 	}
 
-	agentConfig.AgentID, err = client.RegisterAgent(grpcCtx, rpc.AgentInfo{ //nolint:contextcheck
+	register := registers(grpcCtx, client, &agentConfig.AgentID, rpc.AgentInfo{ //nolint:contextcheck
 		Version:      version.String(),
 		Backend:      backendEngine.Name(),
 		Platform:     engInfo.Platform,
 		Capacity:     maxWorkflows,
 		CustomLabels: customLabels,
 	})
+	folders := inputsTrial{
+		try:      func() error { return bringsInputs(agentCtx, backendEngine, outputsDisk) },
+		able:     func() { agentConn.AddCapability(rpc.CapabilityInputs) },
+		register: register,
+		pause:    folderTryPause,
+	}
+	again, err := folders.once()
 	if err != nil {
 		return err
+	}
+	if again {
+		serviceWaitingGroup.Go(func() error {
+			folders.goOn(agentCtx)
+			return nil
+		})
 	}
 
 	var runners sync.WaitGroup
@@ -292,43 +302,13 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine).WithOutputs(keeper)
 			log.Debug().Msgf("created new runner %d", i)
 
-			for {
-				if agentCtx.Err() != nil {
-					return
-				}
-
-				log.Debug().Msg("polling new workflow")
-				if err := runner.Run(agentCtx); err != nil {
-					if errors.Is(err, agent_rpc.ErrConnectionLost) {
-						log.Error().Err(err).Msg("connection to server lost, shutting down agent")
-						ctxCancel(err)
-						return
-					}
-					if singleWorkflow {
-						log.Error().Err(err).Msg("runner done with error")
-						ctxCancel(nil)
-						return
-					}
-					log.Error().Err(err).Msg("runner error, retrying...")
-					// Check if context is canceled
-					if agentCtx.Err() != nil {
-						return
-					}
-					// Wait a bit before retrying to avoid hammering the server
-					select {
-					case <-agentCtx.Done():
-						return
-					case <-time.After(time.Second * 5):
-						// Continue to next iteration
-					}
-				}
-
-				if singleWorkflow {
-					keeper.Wait() // nothing else is sent once the agent ended
-					log.Info().Msg("shutdown single workflow runner")
-					ctxCancel(nil)
-					return
-				}
+			if err := runner.Take(agentCtx, singleWorkflow, runnerPause); err != nil {
+				log.Error().Err(err).Msg("connection to server lost, shutting down agent")
+				ctxCancel(err)
+			} else if singleWorkflow && agentCtx.Err() == nil {
+				keeper.Wait() // nothing else is sent once the agent ended
+				log.Info().Msg("shutdown single workflow runner")
+				ctxCancel(nil)
 			}
 		})
 	}
@@ -351,6 +331,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	<-wound
 	return err
 }
+
+// runnerPause is how long a runner waits after an error.
+const runnerPause = 5 * time.Second
 
 // windUpTime is how long an agent that stops stays registered for its server
 // to be told all: less than the ten seconds many give a container to stop.
@@ -400,11 +383,82 @@ func flushLogs(client rpc.Peer) {
 	}
 }
 
-// bringsInputs tells whether the agent is able to have the files of others in the
-// workspace of a step before it starts: they wait on the disk until all are there.
-func bringsInputs(engine types.Backend, disk *snapshot.Disk) bool {
-	_, able := engine.(delivery.Backend)
-	return able && disk.Refused() == nil
+// inputsTrial finds out whether the agent is able to run steps that name inputs, and
+// registers it with that. One bad moment of the daemon does not decide it.
+type inputsTrial struct {
+	try func() error
+	// able has the server told of it with every call from then on.
+	able func()
+	// register does so with the agent, with why it is not able to.
+	register func(lacks map[string]string) error
+	// pause is how long to wait before the second try, then longer each time.
+	pause time.Duration
+}
+
+const (
+	folderTryPause    = 10 * time.Second
+	folderTryPauseMax = 5 * time.Minute
+	notKnownYet       = "its Docker daemon did not answer yet whether it can make folders for steps: that is tried again"
+)
+
+// registers gives what registers the agent, for as long as ctx, and notes its ID.
+func registers(ctx context.Context, client rpc.Peer, noted *int64, info rpc.AgentInfo) func(lacks map[string]string) error {
+	return func(lacks map[string]string) error {
+		info.Lacks = lacks
+		id, err := client.RegisterAgent(ctx, info)
+		if err == nil && *noted != id { // the first time only: others read it
+			*noted = id
+		}
+		return err
+	}
+}
+
+// once tries and registers; again tells whether the answer may be another later.
+func (t inputsTrial) once() (again bool, err error) {
+	err = t.try()
+	if err == nil {
+		t.able()
+		return false, t.register(nil)
+	}
+	why := notKnownYet
+	unable, final := errors.AsType[*delivery.UnableError](err)
+	if final {
+		why = unable.Why
+	}
+	log.Warn().Err(err).Bool("tried_again", !final).Msg("no workflow with a step that names inputs runs here")
+	return !final, t.register(map[string]string{rpc.CapabilityInputs: why})
+}
+
+// goOn tries until it is known, and the server told.
+func (t inputsTrial) goOn(ctx context.Context) {
+	for pause := t.pause; ; pause = min(2*pause, folderTryPauseMax) { //nolint:mnd // each time twice as long
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pause):
+		}
+		again, err := t.once()
+		if err != nil {
+			log.Error().Err(err).Msg("the server was not told whether steps that name inputs run here")
+		} else if !again {
+			log.Info().Msg("it is known now whether steps that name inputs run here, and the server was told")
+			return
+		}
+	}
+}
+
+// bringsInputs tells why the agent is not able to give a step that names inputs a
+// folder of its own with their files, which wait on the disk until all are there; nil
+// if it is.
+func bringsInputs(ctx context.Context, engine types.Backend, disk *snapshot.Disk) error {
+	backend, able := engine.(delivery.Backend)
+	if !able {
+		return &delivery.UnableError{Why: "its backend, " + engine.Name() + ", cannot give steps folders of their own yet"}
+	}
+	if err := disk.Refused(); err != nil {
+		return &delivery.UnableError{Why: "it keeps no files on its disk, as it is set to or cannot write there", Err: err}
+	}
+	return backend.Folders(ctx)
 }
 
 // newOutputsDisk makes what the files of steps wait on to be sent. That it

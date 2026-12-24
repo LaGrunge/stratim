@@ -287,6 +287,9 @@ type Store interface {
 	AgentFindByToken(string) (*model.Agent, error)
 	AgentList(p *model.ListOptionsWithAll) ([]*model.Agent, error)
 	AgentUpdate(*model.Agent) error
+	// AgentSeen writes when the agent was last there and last at work, and nothing else
+	// of it: what it is able to may change meanwhile.
+	AgentSeen(*model.Agent) error
 	// AgentsConnected are the agents, with what tells which workflows they may
 	// get, that were there since then and take workflows.
 	AgentsConnected(since int64) ([]*model.Agent, error)

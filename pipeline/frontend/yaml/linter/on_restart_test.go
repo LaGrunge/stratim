@@ -65,6 +65,13 @@ func TestRestartNotes(t *testing.T) {
 		"after a step without outputs": {
 			config: "steps: {smoke: {image: a}, test: {image: a, inputs: []}}", want: []string{"steps.test"}, says: "comes after smoke without `outputs`",
 		},
+		"after one the linter warns of": {
+			config: "steps: {sign: {image: a, inputs: []}, check: {image: a, inputs: []}, publish: {image: a}}", want: []string{"steps.publish"},
+		},
+		"after one that leaves nothing": {config: "steps: {lint: {image: a, inputs: [], outputs: {}}, test: {image: a, inputs: []}}"},
+		"after one that leaves nothing, without inputs": {
+			config: "steps: {lint: {image: a, outputs: {}}, test: {image: a}}", want: []string{"steps.test"}, says: "if the checkout is all it needs, add `inputs: []`\n",
+		},
 		"after one that prepares": {config: "steps: {login: {image: a, on_restart: run, inputs: []}, test: {image: a, inputs: []}}"},
 		"the first, if it prepares": {
 			config: "steps: {login: {image: a, on_restart: run}, build: {image: a, inputs: [], outputs: {p: a}}, test: {image: a, inputs: [build/p]}}", want: []string{"steps.login"}, says: "add `inputs: []`",

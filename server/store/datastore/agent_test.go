@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -119,6 +120,26 @@ func TestAgentUpdate(t *testing.T) {
 	agent.Version = "next-abcdef"
 	err = store.AgentUpdate(agent)
 	assert.NoError(t, err)
+}
+
+// That an agent was seen leaves alone what it told meanwhile.
+func TestAgentSeen(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Agent))
+	defer closer()
+
+	agent := &model.Agent{Name: "test", Token: "secret-token", Lacks: map[string]string{"inputs": "not known yet"}}
+	require.NoError(t, store.AgentCreate(agent))
+	old := *agent
+	agent.Lacks, agent.Capabilities = nil, []string{"inputs"}
+	require.NoError(t, store.AgentUpdate(agent))
+	old.LastContact, old.LastWork = 5, 6
+	require.NoError(t, store.AgentSeen(&old))
+
+	agent, err := store.AgentFind(agent.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"inputs"}, agent.Capabilities)
+	assert.Empty(t, agent.Lacks)
+	assert.Equal(t, []int64{5, 6}, []int64{agent.LastContact, agent.LastWork})
 }
 
 func TestAgentListForOrg(t *testing.T) {

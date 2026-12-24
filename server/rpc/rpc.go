@@ -101,14 +101,29 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 
 	log.Trace().Msgf("Agent %s[%d] tries to pull task with labels: %v", agent.Name, agent.ID, agentFilter.Labels)
 
-	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(task *model.Task) error {
+	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func() bool { return s.unchanged(agent) }, func(task *model.Task) error {
 		return s.skip(c, task)
 	})
+	if errors.Is(err, queue.ErrWorkerKicked) {
+		return nil, nil // it polls again at once
+	}
 	if err != nil || rpcWorkflow == nil {
 		return nil, err
 	}
 	s.declareOutputs(c, rpcWorkflow)
 	return rpcWorkflow, nil
+}
+
+// unchanged tells whether the agent is still there and takes the same tasks as when it was
+// read: it may have been changed after that, before its poll was in the queue to be ended.
+func (s *RPC) unchanged(agent *model.Agent) bool {
+	now, err := s.store.AgentFind(agent.ID)
+	if err != nil {
+		log.Warn().Err(err).Int64("agent_id", agent.ID).Msg("the agent gets no task: it cannot be read")
+		return false
+	}
+	return !now.NoSchedule && now.OrgID == agent.OrgID && maps.Equal(now.Filters, agent.Filters) &&
+		slices.Equal(now.Capabilities, agent.Capabilities)
 }
 
 // Wait blocks until the workflow with the given ID is completed or got canceled.
@@ -710,11 +725,16 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 	agent.Capacity = int32(info.Capacity)
 	agent.Version = info.Version
 	agent.CustomLabels = info.CustomLabels
-	agent.Capabilities = capabilitiesOf(ctx)
+	had := agent.Capabilities
+	agent.Capabilities, agent.Lacks = capabilitiesOf(ctx), info.Lacks
 
 	err = s.store.AgentUpdate(agent)
 	if err != nil {
 		return -1, err
+	}
+	if len(model.Lacks(agent.Capabilities, had)) > 0 {
+		// its open polls came without what it is able to now: it polls again
+		s.scheduler.KickAgentWorkers(agent.ID)
 	}
 	if booted {
 		s.agentBooted(agent)
@@ -756,7 +776,7 @@ func (s *RPC) ReportHealth(ctx context.Context, status string, sending bool) err
 		agent.LastWork = agent.LastContact
 	}
 
-	return s.store.AgentUpdate(agent)
+	return s.store.AgentSeen(agent)
 }
 
 // completeChildrenIfParentCompleted ends, in memory, the steps of a done
@@ -915,7 +935,7 @@ func (s *RPC) updateAgentLastWork(agent *model.Agent) error {
 	}
 
 	agent.LastWork = time.Now().Unix()
-	if err := s.store.AgentUpdate(agent); err != nil {
+	if err := s.store.AgentSeen(agent); err != nil {
 		return err
 	}
 

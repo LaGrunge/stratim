@@ -527,8 +527,8 @@ func TestRPCInit(t *testing.T) {
 		mockStore.On("WorkflowStart", mock.Anything).Return(true, nil).Once()
 		// pubsub deferred -> WorkflowGetTree
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
-		// updateAgentLastWork -> AgentUpdate
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		// updateAgentLastWork -> AgentSeen
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
@@ -551,7 +551,7 @@ func TestRPCInit(t *testing.T) {
 		mockStore.On("GetRepo", int64(10)).Return(repo, nil)
 		mockStore.On("WorkflowStart", mock.Anything).Return(true, nil).Once()
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
@@ -583,7 +583,7 @@ func TestRPCInit(t *testing.T) {
 		})).Return(false, nil).Once()
 		mockStore.On("WorkflowStart", mock.Anything).Return(false, nil).Once()
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{workflow}, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
 
@@ -720,7 +720,7 @@ func TestRPCDoneQueueStatus(t *testing.T) {
 			mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil)
 			mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{{ID: 30, State: model.StatusSuccess}}, nil)
 			mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
-			mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+			mockStore.On("AgentSeen", mock.Anything).Return(nil)
 			// an unexpected call to the mocked queue fails the test
 			if tt.want == "" {
 				mockQueue.On("Error", mock.Anything, "30", mock.MatchedBy(func(err error) bool {
@@ -762,7 +762,7 @@ func TestRPCDone(t *testing.T) {
 		mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil)
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{{ID: 30, State: model.StatusSuccess}}, nil)
 		mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockQueue.On("Done", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, mockQueue)
@@ -795,7 +795,7 @@ func TestRPCDone(t *testing.T) {
 		mockStore.On("WorkflowFinish", mock.Anything).Return(true, nil)
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{failedWorkflow, storedWorkflow}, nil)
 		mockStore.On("PipelineFinish", mock.Anything).Return(true, nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockQueue.On("Done", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, mockQueue)
@@ -995,7 +995,7 @@ func TestRPCLog(t *testing.T) {
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1038,7 +1038,7 @@ func TestRPCLog(t *testing.T) {
 				mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
 				mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
 				mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-				mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+				mockStore.On("AgentSeen", mock.Anything).Return(nil)
 				mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(tc.err)
 
 				rpcInst := newTestRPC(t, mockStore, nil)
@@ -1083,7 +1083,7 @@ func TestRPCLog(t *testing.T) {
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1115,7 +1115,7 @@ func TestRPCLog(t *testing.T) {
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1144,7 +1144,7 @@ func TestRPCLog(t *testing.T) {
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 		mockLogStore.On("LogAppend", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
@@ -1290,7 +1290,7 @@ func TestRPCLog(t *testing.T) {
 		mockStore.On("AgentFind", int64(1)).Return(agent, nil)
 		mockStore.On("GetPipeline", int64(20)).Return(pipeline, nil)
 		mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
-		mockStore.On("AgentUpdate", mock.Anything).Return(nil)
+		mockStore.On("AgentSeen", mock.Anything).Return(nil)
 
 		rpcInst := newTestRPC(t, mockStore, nil)
 		ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
