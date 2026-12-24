@@ -864,10 +864,10 @@ func TestGTestOutsideAfterCrash(t *testing.T) {
 		}
 	}
 
-	// not told that it was left: the failure may be of either
+	// not told that it was left: what failed is told once
 	results := byName(cppReports(slices.Concat(crashed, []string{place, "down", ran})...)[GTest])
 	assert.Equal(t, "env.cpp:9: down", results[gtestOutside].Message)
-	assert.Equal(t, "did not end: env.cpp:9: down", results["Sig.K"].Message)
+	assert.Equal(t, "did not end", results["Sig.K"].Message)
 
 	// the program after it is good
 	rep := cppReports(slices.Concat(crashed, []string{place, "own", "Segmentation fault", ran})...)[GTest]

@@ -79,14 +79,13 @@ func mixed(r *rand.Rand, programs [][][]string) []string {
 }
 
 // mixCount is what became of the tests that failed: lost, told with the
-// message of another, with none, and how many there were; more are the
-// results that failed of no such test.
-type mixCount struct{ lost, wrong, silent, failed, more int }
+// message of another, with none, and how many there were.
+type mixCount struct{ lost, wrong, silent, failed int }
 
-func readMix(brief, full int, crashes bool) (c mixCount) {
+func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 	const logs = 240
-	r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a fixed seed
-	for range logs {
+	r := rand.New(rand.NewPCG(seed, 2)) //nolint:gosec // a fixed seed
+	for l := range logs {
 		var programs [][][]string
 		var failed []string
 		for i := range brief + full {
@@ -103,7 +102,6 @@ func readMix(brief, full int, crashes bool) (c mixCount) {
 		for _, name := range failed {
 			c.failed++
 			res := results[name]
-			delete(results, name)
 			switch {
 			case res.Status != Failed:
 				c.lost++
@@ -113,20 +111,37 @@ func readMix(brief, full int, crashes bool) (c mixCount) {
 				c.wrong++
 			}
 		}
-		for _, res := range results {
-			if res.Status == Failed {
-				c.more++
-			}
-		}
 	}
 	return c
 }
 
-func TestMixTable(t *testing.T) {
+// Of programs that write at once no failed test is lost, and a message whose
+// test the log does not tell is of none. Only two programs that print no start
+// of their tests can hide that they are two.
+func TestGTestMixed(t *testing.T) {
+	const seeds, hidden = 4, 100
 	for _, crashes := range []bool{false, true} {
-		for _, m := range [][2]int{{0, 1}, {1, 0}, {0, 2}, {2, 0}, {1, 1}, {2, 2}, {0, 4}} {
-			t.Logf("brief %d full %d crash %v: %+v", m[0], m[1], crashes, readMix(m[0], m[1], crashes))
+		for _, m := range []struct{ brief, full int }{{0, 1}, {1, 0}, {0, 2}, {2, 0}, {1, 1}, {2, 2}, {0, 4}} {
+			t.Run(fmt.Sprintf("brief %d full %d crashes %v", m.brief, m.full, crashes), func(t *testing.T) {
+				var all mixCount
+				for seed := range uint64(seeds) {
+					c := readMix(m.brief, m.full, crashes, seed)
+					all.lost += c.lost
+					all.wrong += c.wrong
+					all.silent += c.silent
+					all.failed += c.failed
+				}
+				t.Logf("%+v", all)
+				assert.Positive(t, all.failed)
+				assert.Zero(t, all.lost)
+				if m.brief < 2 {
+					assert.Zero(t, all.wrong)
+				}
+				assert.LessOrEqual(t, all.wrong, all.failed/hidden)
+				if m.brief+m.full == 1 && !crashes {
+					assert.Zero(t, all.silent)
+				}
+			})
 		}
 	}
-	assert.True(t, true)
 }

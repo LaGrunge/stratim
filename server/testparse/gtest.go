@@ -48,6 +48,8 @@ type cppNote struct {
 	line int
 	// skip tells it is why a test was skipped, not why it failed
 	skip bool
+	// only is the test that ran if no other did
+	only *testRunning
 }
 
 // gtestCase is a test of GoogleTest in a program: a ctest test, or none.
@@ -138,6 +140,12 @@ type heldResult struct {
 	part string
 }
 
+// doubtedResult is a result with the line of the message it got.
+type doubtedResult struct {
+	gtestCase
+	line int
+}
+
 // cppOutput is the output of a program, or of what a log has of no program
 // it names.
 type cppOutput struct {
@@ -175,6 +183,17 @@ type cppOutput struct {
 	told, spent []*cppNote
 	owed        int
 	mixed       bool
+	// doubted are the results whose message is of another test if programs turn
+	// out to write at once
+	doubted []doubtedResult
+	// outside are the failures no result took until their program seemed to
+	// end: the result of a test may follow
+	outside int
+	// ran are the tests of the program that ended last, at the line ranAt,
+	// failures the results
+	// that failed since the totals before
+	ran, failures int64
+	ranAt         int
 	// open are the programs that run their tests, more than one if they write
 	// at once, the last since the line openAt
 	open, openAt int
@@ -320,6 +339,7 @@ func (c *cppNote) message() string {
 // left tells that the program of the test that runs may have ended at the line
 // n: the failures after it are not of that test.
 func (o *cppOutput) left(n int) {
+	o.spent, o.doubted, o.failures = nil, nil, 0
 	if len(o.running) > 0 {
 		o.running[len(o.running)-1].left = n
 	}
@@ -339,6 +359,7 @@ func (o *cppOutput) note(note cppNote) {
 		if len(o.told) == cppMaxTold {
 			o.told = slices.Delete(o.told, 0, 1)
 		}
+		note.only = o.alone()
 		o.told, o.message = append(o.told, &note), &note
 	case r != nil:
 		if r.skip == nil {
@@ -358,30 +379,71 @@ func (o *cppOutput) note(note cppNote) {
 	o.notes[o.suite], o.message = &note, &note
 }
 
-// claim gives the failure of a result that failed: the first of those told
-// after the line from, before the line to if that is not 0. If the others may
-// be of tests that shared its time, it gives one only if there is no other:
-// none is better than that of another. told tells there was any.
-func (o *cppOutput) claim(from, to int, shared bool) (note *cppNote, told bool) {
-	var of []*cppNote
+// claim gives the failure of a result that failed, of the test r if the log
+// told its start: the first of those told after the line from. If others may be
+// of tests that shared its time, it gives one only if no other was running, or
+// if there is just one: none is better than that of another. told tells there
+// was any.
+func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote, told bool) {
+	var of, own []*cppNote
 	for _, n := range o.told {
-		if n.line > from && (to == 0 || n.line < to) {
+		switch {
+		case n.line <= from:
+		case o.mixed || r == nil || n.only == nil:
 			of = append(of, n)
+		case n.only == r:
+			of, own = append(of, n), append(own, n)
 		}
 	}
 	switch {
 	case len(of) == 0:
 		return nil, false
-	case shared && len(of) > 1:
+	case !shared || len(of) == 1:
+	case len(own) > 0:
+		of = own
+	default:
 		if o.owed++; o.owed >= len(o.told) {
-			o.told, o.owed = nil, 0 // each has one of them
+			o.take(slices.Clone(o.told)) // each has one of them
+			o.owed = 0
 		}
+		maps.DeleteFunc(o.notes, func(_ string, n *cppNote) bool { return n == of[0] })
 		return nil, true
 	}
 	o.take(of)
 	o.spent = append(o.spent, of[1:]...)
 	o.spent = o.spent[max(0, len(o.spent)-cppMaxTold):]
 	return of[0], true
+}
+
+// claimCrashed gives the failure of a test that ended without its result: the
+// first one told before it was left, of which it is sure.
+func (o *cppOutput) claimCrashed(r *testRunning) *cppNote {
+	var of []*cppNote
+	for _, n := range o.told {
+		if n.line > r.line && (r.left == 0 || n.line < r.left) && (!r.shared || (n.only == r && !o.mixed)) {
+			of = append(of, n)
+		}
+	}
+	if len(of) == 0 {
+		return nil
+	}
+	o.take(of)
+	return of[0]
+}
+
+// alone is the test that runs if it is the only one, nil if not.
+func (o *cppOutput) alone() *testRunning {
+	var only *testRunning
+	for _, r := range o.running {
+		switch {
+		case r.left != 0:
+		case only != nil:
+			return nil
+		default:
+			only = r
+		}
+	}
+	return only
 }
 
 // take takes the failures off those told.
@@ -410,8 +472,10 @@ func (o *cppOutput) overlap(r *testRunning) {
 		if other == r || other.left != 0 {
 			continue
 		}
-		if r != nil && (o.mixed || other.line > o.openAt || other.line > r.line) {
-			o.mixed, r.shared = true, true
+		if r == nil {
+			o.mixed = true
+		} else if o.mixed || other.line > o.openAt || other.line > r.line {
+			r.shared = true
 		}
 		other.shared = true
 	}
@@ -476,14 +540,25 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 	case gtestPassed:
 		p.keepHeld(o)
 		// it follows the end of the tests, which a line may have lost
+		count, _, _ := strings.Cut(rest, " ")
+		passed := count64(count)
+		if o.totalsDue > 1 || (o.totalsDue == 1 && o.failures > o.ran-passed) {
+			p.writeAtOnce(o)
+		}
+		o.failures = 0
+		if o.open == 0 && len(o.running) == 0 {
+			told := len(o.told)
+			o.told = slices.DeleteFunc(o.told, func(n *cppNote) bool { return n.line < o.ranAt })
+			o.outside += told - len(o.told)
+			o.owed = 0
+		}
 		if o.totalsDue > 0 {
 			o.totalsDue--
 		} else {
 			o.open = max(o.open-1, 0)
 			o.over = o.open == 0
 		}
-		count, _, _ := strings.Cut(rest, " ")
-		p.inner.claimed += count64(count)
+		p.inner.claimed += passed
 	case gtestSuite:
 		_, suite, ok := strings.Cut(rest, " from ")
 		switch {
@@ -507,6 +582,8 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		}
 		p.keepHeld(o)
 		alone := o.open <= 1
+		count, _, _ := strings.Cut(rest, " ")
+		o.ran, o.ranAt = count64(count), n
 		o.totalsDue++
 		o.open = max(o.open-1, 0)
 		o.over = o.open == 0
@@ -516,9 +593,6 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		}
 		p.unclaimed(o, alone)
 		p.outsidePassed(o, n, gtestOutside, "")
-		if o.open == 0 && len(o.running) == 0 {
-			o.told, o.spent, o.owed, o.mixed = nil, nil, 0, false
-		}
 	}
 	return true
 }
@@ -632,7 +706,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		o.running = slices.Delete(o.running, i, i+1)
 		p.release(&r.held) // it printed them
 		if note = r.skip; status == Failed {
-			note, _ = o.claim(r.line, 0, r.shared)
+			note, _ = o.claim(r, r.line, r.shared)
 		}
 	default:
 		if !start {
@@ -654,9 +728,14 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		}
 		if status == Failed {
 			var told bool
-			if note, told = o.claim(o.leftAt(), 0, o.mixed || (len(o.running) > 0 && o.leftAt() == 0)); !told && len(o.spent) > 0 {
-				// another took its failure
-				o.spent, o.mixed, told = o.spent[1:], true, true
+			if note, told = o.claim(nil, o.leftAt(), o.mixed || (len(o.running) > 0 && o.leftAt() == 0)); !told && len(o.spent)+o.outside > 0 {
+				told = true // another took its failure
+				if len(o.spent) > 0 {
+					o.spent = o.spent[1:]
+				} else {
+					o.outside--
+				}
+				p.writeAtOnce(o)
 			}
 			if o.overlap(nil); len(o.running) > 0 {
 				held = !told
@@ -684,7 +763,25 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	}
 	o.used = true
 	p.keepGTest(o, res)
+	if status == Failed {
+		o.failures++
+	}
+	if status == Failed && res.MessageLine != 0 && len(o.spent) > 0 && len(o.doubted) < cppMaxNames {
+		o.doubted = append(o.doubted, doubtedResult{gtestCase{o.part, res.Name}, res.MessageLine})
+	}
 	return true
+}
+
+// writeAtOnce takes the messages back that may be of another test, as the log
+// told that programs write at once.
+func (p *cppTests) writeAtOnce(o *cppOutput) {
+	o.mixed = true
+	for _, d := range o.doubted {
+		if t := p.inner.runs[d.gtestCase]; t != nil && t.MessageLine == d.line {
+			t.Message, t.MessageLine = "", 0
+		}
+	}
+	o.doubted = nil
 }
 
 // cutDuration cuts the time off a result: "A.One (12 ms)".
@@ -743,6 +840,7 @@ func (p *cppTests) outsideFailed(o *cppOutput) {
 			continue
 		}
 		o.take([]*cppNote{note})
+		o.outside++
 		p.keepGTest(o, &Result{Name: cmp.Or(part, gtestOutside), Status: Failed, Runs: 1, Line: note.line, Message: note.message()})
 	}
 }
@@ -769,6 +867,10 @@ func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
 		return
 	}
 	o.take(of)
+	o.outside++
+	for _, r := range o.running {
+		r.shared = r.shared || r.left == 0
+	}
 	p.keepGTest(o, &Result{Name: gtestOutside, Status: Failed, Runs: 1, Line: of[0].line, Message: of[0].message()})
 }
 
@@ -813,6 +915,7 @@ func (p *cppTests) suiteFailed(o *cppOutput, n int, suite string) {
 	}
 	if note != nil {
 		o.take([]*cppNote{note})
+		o.outside++
 	}
 	delete(o.notes, suite)
 	p.keepGTest(o, res)
@@ -826,7 +929,7 @@ func (p *cppTests) crashed(o *cppOutput, i int) {
 	res := &Result{Name: r.name, Status: Failed, Runs: 1, Line: r.line}
 	o.overlap(r)
 	note := r.crash
-	if of, _ := o.claim(r.line, r.left, r.shared); of != nil {
+	if of := o.claimCrashed(r); of != nil {
 		note = *of
 	}
 	if note.line == 0 && !r.shared && o.lastLine > r.line {
