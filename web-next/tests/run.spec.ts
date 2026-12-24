@@ -313,7 +313,7 @@ test('a name half typed is not in the address, whatever its value', async ({ pag
   expect(await seen()).not.toContain('PLAIN');
   await value.focus();
   await expect(page).toHaveURL(/v\.PLAIN=hush$/);
-  expect(await seen()).not.toMatch(/NPM|v\.P=|PLAI=/);
+  expect(await seen()).not.toMatch(/NPM|v\.P[A-Z]{0,3}=/);
 });
 
 test('starts with the defaults while the files are still read', async ({ page }) => {
