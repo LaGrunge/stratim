@@ -103,31 +103,33 @@ type testRunning struct {
 	note  *cppNote
 	lent  bool
 	crash cppNote
+	// held are the results told while it ran: it printed them if it ends
+	held []heldResult
 }
 
 func newRunning(name string, line int) *testRunning {
-	return &testRunning{name: runningName(name), length: len(name), line: line}
-}
-
-func runningName(name string) string {
+	r := &testRunning{name: strings.Clone(name), length: len(name), line: line}
 	if len(name) > MaxName {
-		return goName(name)
+		r.name = goName(name)
 	}
-	return strings.Clone(name)
+	return r
 }
 
 // starts tells whether the text starts with the whole name.
 func (r *testRunning) starts(text string) bool {
-	return len(text) >= r.length && (len(text) == r.length || text[r.length] == ' ' || text[r.length] == ',') &&
-		(strings.HasPrefix(text, r.name) || r.length > MaxName) && runningName(text[:r.length]) == r.name
+	if len(text) < r.length || (len(text) > r.length && text[r.length] != ' ' && text[r.length] != ',') {
+		return false
+	}
+	if r.length > MaxName {
+		return goName(text[:r.length]) == r.name
+	}
+	return strings.HasPrefix(text, r.name)
 }
 
 // heldResult is a result that may be text a test printed.
 type heldResult struct {
 	*Result
 	part string
-	// by is the test that ran then: it printed it if it ends
-	by *testRunning
 }
 
 // cppOutput is the output of a program, or of what a log has of no program
@@ -461,11 +463,11 @@ func (p *cppTests) hold(o *cppOutput, res *Result) {
 		o.notHeld = true
 		return
 	}
-	h := heldResult{Result: res, part: o.part}
+	held := &o.held
 	if len(o.running) > 0 {
-		h.by = o.running[len(o.running)-1]
+		held = &o.running[len(o.running)-1].held
 	}
-	o.held = append(o.held, h)
+	*held = append(*held, heldResult{Result: res, part: o.part})
 	p.held++
 	p.heldBytes += len(res.Name)
 }
@@ -485,34 +487,25 @@ func (p *cppTests) keepAll(o *cppOutput, held []heldResult) {
 	o.part = part
 }
 
-// heldBy takes the results held while the test ran.
-func (p *cppTests) heldBy(o *cppOutput, r *testRunning) []heldResult {
-	if len(o.held) == 0 {
-		return nil
+// dropHeld makes room of the results held of the output, and gives them.
+func (p *cppTests) dropHeld(o *cppOutput) []heldResult {
+	held := p.release(&o.held)
+	for _, r := range o.running {
+		held = append(held, p.release(&r.held)...)
 	}
-	var by, others []heldResult
-	for _, h := range o.held {
-		if h.by != r {
-			others = append(others, h)
-			continue
-		}
-		by = append(by, h)
+	o.notHeld = false
+	return held
+}
+
+// release takes the results of held, and makes room of them.
+func (p *cppTests) release(held *[]heldResult) []heldResult {
+	was := *held
+	for _, h := range was {
 		p.held--
 		p.heldBytes -= len(h.Name)
 	}
-	o.held = others
-	return by
-}
-
-// dropHeld makes room of the results held of the output, and gives them.
-func (p *cppTests) dropHeld(o *cppOutput) []heldResult {
-	held := o.held
-	for _, res := range held {
-		p.held--
-		p.heldBytes -= len(res.Name)
-	}
-	o.held, o.notHeld = nil, false
-	return held
+	*held = nil
+	return was
 }
 
 // isGTestName tells a name of a test as GoogleTest makes them, "Suite.Test",
@@ -553,7 +546,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		res.Name = r.name
 		o.running = slices.Delete(o.running, i, i+1)
 		o.fresh = nil
-		p.heldBy(o, r) // it printed them
+		p.release(&r.held) // it printed them
 		if note = r.note; note == nil && len(o.running) > 0 {
 			// of programs that write at once: told after the start of another
 			last := o.running[len(o.running)-1]
@@ -732,7 +725,7 @@ func (p *cppTests) crashed(o *cppOutput, i int) {
 	}
 	p.keepGTest(o, res)
 	p.inner.truncated = p.inner.truncated || o.notHeld
-	p.keepAll(o, p.heldBy(o, r))
+	p.keepAll(o, p.release(&r.held))
 }
 
 func (p *cppTests) keepGTest(o *cppOutput, res *Result) {
