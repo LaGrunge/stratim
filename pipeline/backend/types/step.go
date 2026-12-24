@@ -66,6 +66,9 @@ type Step struct {
 	Outputs []*Output `json:"outputs,omitempty"`
 	// Inputs are outputs of other steps whose files it has before it starts.
 	Inputs []*Input `json:"inputs,omitempty"`
+	// InputsDeclared tells that its config names inputs, be it none: besides them
+	// it needs only what was cloned.
+	InputsDeclared bool `json:"inputs_declared,omitempty"`
 }
 
 // Input is an output of another step of the pipeline.

@@ -687,9 +687,8 @@
       }
     },
     "step_inputs": {
-      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
+      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. An empty list tells that it needs only what was cloned. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
       "type": "array",
-      "minItems": 1,
       "maxItems": 50,
       "items": {
         "oneOf": [

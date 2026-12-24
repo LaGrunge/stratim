@@ -100,6 +100,14 @@ steps:
 	}
 	assert.Equal(t, []bool{true, false, false, false}, here)
 
+	assert.True(t, stepByName(t, config, "test").InputsDeclared)
+	assert.False(t, stepByName(t, config, "build").InputsDeclared)
+
+	config, err = compileString(t, `{ skip_clone: true, steps: [{ name: checkout-only, image: a, commands: [x], inputs: [] }] }`)
+	require.NoError(t, err)
+	assert.True(t, stepByName(t, config, "checkout-only").InputsDeclared, "it says that it needs no files of others")
+	assert.Empty(t, stepByName(t, config, "checkout-only").Inputs)
+
 	_, err = compileString(t, `{ skip_clone: true, workspace: { base: /w, path: a }, steps: [{ name: build, image: a, commands: [x], inputs: [{ workflow: w, step: a, output: b, path: /etc }] }] }`)
 	assert.ErrorContains(t, err, `path "/etc" is not in the workspace`)
 }

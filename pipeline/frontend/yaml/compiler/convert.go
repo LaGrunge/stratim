@@ -230,6 +230,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		WorkflowLabels: workflow.Labels,
 		Outputs:        outputs,
 		Inputs:         inputs,
+		InputsDeclared: container.Inputs != nil,
 	}, nil
 }
 

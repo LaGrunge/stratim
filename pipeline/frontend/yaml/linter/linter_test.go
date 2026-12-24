@@ -364,6 +364,10 @@ func TestLintErrors(t *testing.T) {
 			want: "`inputs` is only allowed on steps",
 		},
 		{
+			from: "{steps: { build: { image: golang } }, services: [ { name: database, image: mysql, inputs: [] } ] }",
+			want: "`inputs` is only allowed on steps",
+		},
+		{
 			from: "steps: { build: { image: golang, outputs: { p: a/p } }, serve: { image: golang, detach: true, inputs: [ build/p ] } }",
 			want: "A detached step cannot have `inputs`",
 		},
