@@ -69,7 +69,7 @@ const (
 
 // Tools are the tools of the server.
 func Tools() []*Tool {
-	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, flakesTool, pullsTool, mainTool, cronsTool, settingsTool, logTool, restartTool, cancelTool, cronSetTool, settingsSetTool, reposTool, healthTool}
+	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, configTool, testsTool, flakesTool, pullsTool, mainTool, cronsTool, settingsTool, logTool, restartTool, cancelTool, cronSetTool, settingsSetTool, reposTool, healthTool}
 }
 
 func repoDefault(d Defaults) string   { return d.Repo }
@@ -84,9 +84,9 @@ var (
 var statusTool = &Tool{
 	Name:  "ci_status",
 	Title: "CI status",
-	Description: "Status of the newest pipeline of a PR, branch or commit (or a pipeline id): failed steps and " +
-		"the first cause of the failure. Call first; with no arguments, the checkout's HEAD. When HEAD has no " +
-		"pipeline yet, the first line says NOT the pipeline of HEAD and tells the newest of its branch instead.",
+	Description: "Status of the newest pipeline of a PR, branch or commit (or of an id): failed steps, first cause. " +
+		"Call first; by default the checkout's HEAD. If HEAD has none yet, the first line says NOT the " +
+		"pipeline of HEAD, and the newest of its branch follows.",
 	Props: []Prop{
 		{Name: "repo", Type: "string", Desc: "owner/name", Default: repoDefault},
 		{Name: "pr", Type: "string", Desc: "pull request number"},
@@ -248,8 +248,10 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 	if len(p.Tickets) > 0 {
 		o.linef("%s", ticketsText(p.Tickets))
 	}
-	if line := approvalLine(p); line != "" {
-		o.linef("%s", line)
+	for _, line := range []string{approvalLine(p), canceledLine(p.Canceled)} {
+		if line != "" {
+			o.linef("%s", line)
+		}
 	}
 	if p.SupersededBy != 0 {
 		o.linef("superseded: all that did not pass here was restarted, go on with pipeline %d #%d", p.SupersededByID, p.SupersededBy)
@@ -274,7 +276,7 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 		o.dataLine("", 0, p.Error)
 	}
 	if p.Warnings > 0 {
-		o.linef("config warnings: %d, listed on the pipeline's page", p.Warnings)
+		o.linef("config warnings: %d, listed on the pipeline's page; their lines: ci_config pipeline=%d", p.Warnings, p.ID)
 	}
 	if line := pathScopeLine(p); line != "" {
 		o.linef("%s", line)
@@ -502,15 +504,15 @@ var waitTool = &Tool{
 	Title: "Wait for CI",
 	Description: "Wait until a pipeline finished (or failed, stalled, a step ended), then tell it as ci_status does. " +
 		"Use after a push instead of polling, with commit=<full sha of HEAD> (git rev-parse HEAD): it waits for " +
-		"every pipeline of that commit (push and PR, one made while it waits too), from before they appear. " +
-		"The first line is the verdict: END <status> every pipeline ended, the worst status of theirs; " +
+		"every pipeline of the commit (push and PR), from before they appear. " +
+		"First line, the verdict: END <status> all ended, the worst status; " +
 		"MET <until> the condition is met; NEVER <until> it can no longer be, or no pipeline came " +
 		verdict.Duration(view.NoPipelineAfter) + " after the first call for the commit (CI skipped, or its webhook lost); " +
 		"all final. WAIT means not yet: call " + verdict.WaitTool + " again, until the first line is no longer WAIT. " +
-		"The lines after it name the pipelines: id, #number, event, status.",
+		"The next lines name the pipelines.",
 	Props: []Prop{
 		{Name: "pipeline", Type: "integer", Desc: "pipeline id; or commit"},
-		{Name: "commit", Type: "string", Desc: "the full sha (git rev-parse HEAD): every pipeline of it, waited for to appear"},
+		{Name: "commit", Type: "string", Desc: "full sha: every pipeline of it"},
 		{Name: "repo", Type: "string", Desc: "owner/name, with commit", Default: repoDefault},
 		{Name: "until", Type: "string", Desc: "finished|failed|stalled|step:<name>", Default: func(Defaults) string { return "finished" }},
 		{Name: "timeout_s", Type: "integer", Desc: "at most 1500; clients mostly cut a call at about 60", Default: func(Defaults) string { return strconv.Itoa(int(WaitDefault / time.Second)) }},

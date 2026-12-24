@@ -76,6 +76,9 @@ func Cancel(ctx context.Context, _forge forge.Forge, store store.Store, end Work
 	}
 	killed.Finished = time.Now().Unix()
 	killed.CancelInfo = cancelInfo
+	if cancelInfo != nil {
+		killed.CanceledByToken = cancelInfo.CanceledByToken
+	}
 	won, err := store.PipelineCancel(&killed)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot cancel pipeline %d", pipeline.ID)

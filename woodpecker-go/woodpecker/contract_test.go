@@ -53,6 +53,7 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"PipelineView":     reflect.TypeFor[PipelineView](),
 		"ApprovalView":     reflect.TypeFor[ApprovalView](),
 		"StepView":         reflect.TypeFor[StepView](),
+		"CanceledView":     reflect.TypeFor[CanceledView](),
 		"StepCause":        reflect.TypeFor[StepCause](),
 		"StepInput":        reflect.TypeFor[StepInput](),
 		"InputFrom":        reflect.TypeFor[InputFrom](),
@@ -113,6 +114,11 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"RunParam":         reflect.TypeFor[RunParam](),
 		"RunParamDefault":  reflect.TypeFor[RunParamDefault](),
 		"ErrorBody":        reflect.TypeFor[apiError]().Field(0).Type,
+
+		"PipelineConfig":         reflect.TypeFor[PipelineConfig](),
+		"PipelineConfigFile":     reflect.TypeFor[ConfigFile](),
+		"PipelineConfigPlace":    reflect.TypeFor[ConfigPlace](),
+		"PipelineConfigCompared": reflect.TypeFor[ConfigCompared](),
 
 		"RestartPlan":         reflect.TypeFor[RestartPlan](),
 		"RestartPlanWorkflow": reflect.TypeFor[RestartPlanWorkflow](),

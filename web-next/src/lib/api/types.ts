@@ -94,7 +94,7 @@ type PipelineCounts = 'steps_total' | 'steps_ok' | 'steps_failed';
 
 /** G.PipelineView: a pipeline in a list. */
 export type Pipeline = Req<
-  Omit<G.PipelineView, 'approval' | 'failed_steps' | 'restart' | 'status' | 'tickets' | PipelineCounts>,
+  Omit<G.PipelineView, 'approval' | 'canceled' | 'failed_steps' | 'restart' | 'status' | 'tickets' | PipelineCounts>,
   PipelineRequired
 > & {
   status: Status;
@@ -104,7 +104,23 @@ export type Pipeline = Req<
   steps_failed: number;
   failed_steps?: Step[];
   approval?: Approval;
+  canceled?: Canceled;
 };
+
+/** G.CanceledView: who canceled a pipeline: somebody, a step of it, or a newer pipeline; more may come. */
+export type Canceled = Omit<G.CanceledView, 'by'> & { by: 'user' | 'step' | 'newer' | (string & {}) };
+
+/** G.PipelineConfig: GET /api/v2/pipelines/{pipeline_id}/config */
+export type PipelineConfig = Omit<
+  Req<G.PipelineConfig, 'pipeline_id' | 'repo_id' | 'number' | 'repo'>,
+  'files' | 'places' | 'restart_of'
+> & {
+  files: ConfigFile[];
+  places?: ConfigPlace[];
+  restart_of?: Req<G.PipelineConfigCompared, 'number' | 'same'>;
+};
+export type ConfigFile = Required<G.PipelineConfigFile>;
+export type ConfigPlace = Required<G.PipelineConfigPlace>;
 
 /** G.ApprovalView: why a pipeline waited for an approval, or waits, and who decided it. */
 export type Approval = Req<G.ApprovalView, 'required_for' | 'level' | 'reason'>;

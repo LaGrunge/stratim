@@ -1359,6 +1359,51 @@
         }
       }
     },
+    "/v2/pipelines/{pipeline_id}/config": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PipelineConfig"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/pipelines/{pipeline_id}/decline": {
       "post": {
         "produces": [
@@ -1418,6 +1463,60 @@
         }
       }
     },
+    "/v2/pipelines/{pipeline_id}/metadata": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "type": "file"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/pipelines/{pipeline_id}/outputs": {
       "get": {
         "produces": [
@@ -1456,6 +1555,53 @@
             }
           },
           "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}/prioritize": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/Prioritized"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -3099,6 +3245,55 @@
         }
       }
     },
+    "/v2/steps/{step_id}/log/download": {
+      "get": {
+        "produces": [
+          "text/plain"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "type": "string"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/steps/{step_id}/log/meta": {
       "get": {
         "produces": [
@@ -4043,6 +4238,31 @@
       "type": "object",
       "properties": {
         "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "CanceledView": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string",
+          "enum": [
+            "user",
+            "step",
+            "newer"
+          ]
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "step": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        },
+        "user": {
           "type": "string"
         }
       }
@@ -6173,6 +6393,90 @@
         }
       }
     },
+    "PipelineConfig": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PipelineConfigFile"
+          }
+        },
+        "number": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PipelineConfigPlace"
+          }
+        },
+        "repo": {
+          "type": "string"
+        },
+        "repo_id": {
+          "type": "integer"
+        },
+        "restart_of": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PipelineConfigCompared"
+            }
+          ]
+        }
+      }
+    },
+    "PipelineConfigCompared": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "number": {
+          "type": "integer"
+        },
+        "same": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PipelineConfigFile": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "PipelineConfigPlace": {
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "PipelineErrorView": {
       "type": "object",
       "properties": {
@@ -6271,6 +6575,13 @@
         },
         "branch": {
           "type": "string"
+        },
+        "canceled": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CanceledView"
+            }
+          ]
         },
         "checkout": {
           "type": "array",
@@ -6470,6 +6781,13 @@
         "branch": {
           "type": "string"
         },
+        "canceled": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CanceledView"
+            }
+          ]
+        },
         "checkout": {
           "type": "array",
           "items": {
@@ -6577,6 +6895,14 @@
           "type": "string"
         },
         "warnings": {
+          "type": "integer"
+        }
+      }
+    },
+    "Prioritized": {
+      "type": "object",
+      "properties": {
+        "moved": {
           "type": "integer"
         }
       }

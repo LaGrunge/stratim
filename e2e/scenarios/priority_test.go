@@ -136,12 +136,15 @@ func TestQueueMoveToTop(t *testing.T) {
 	second := createOnBranch(t, env, "low")
 	moved := createOnBranch(t, env, "low")
 
-	require.NoError(t, pipeline.Prioritize(t.Context(), env.Store, moved))
+	n, err := pipeline.Prioritize(t.Context(), env.Store, moved)
+	require.NoError(t, err)
+	assert.Positive(t, n)
 
 	assert.Equal(t, []int64{moved.ID, high.ID, first.ID, second.ID}, startOrder(t, env, first, high, second, moved))
 
 	// nothing of it is pending any more
 	finished, err := env.Store.GetPipeline(moved.ID)
 	require.NoError(t, err)
-	assert.Error(t, pipeline.Prioritize(t.Context(), env.Store, finished))
+	_, err = pipeline.Prioritize(t.Context(), env.Store, finished)
+	assert.ErrorIs(t, err, pipeline.ErrNothingPending)
 }

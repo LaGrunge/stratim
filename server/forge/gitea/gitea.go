@@ -326,7 +326,7 @@ func (c *Gitea) Status(ctx context.Context, user *model.User, repo *model.Repo, 
 		gitea.CreateStatusOption{
 			State:       getStatus(workflow.State),
 			TargetURL:   common.GetPipelineStatusURL(repo, pipeline, workflow),
-			Description: common.StatusDescription(workflow, forge.CapabilitiesOf(c).StatusDescriptionMax),
+			Description: common.StatusDescription(pipeline, workflow, forge.CapabilitiesOf(c).StatusDescriptionMax),
 			Context:     common.GetPipelineStatusContext(repo, pipeline, workflow),
 		},
 	)

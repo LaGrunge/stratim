@@ -452,3 +452,22 @@ func TestDeletedStepLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeDownloadFilename(t *testing.T) {
+	for _, tt := range []struct{ name, in, want string }{
+		{"as it is", "engine-7-build-unit tests.log", "engine-7-build-unit tests.log"},
+		{"separators", `a/b\c:d.log`, "a-b-c-d.log"},
+		{"no path", "../../etc/passwd", "..-..-etc-passwd"},
+		{"control characters", "a\r\nb\x00\u0085.log", "a--b--.log"},
+		{"characters that are not seen", "gpj.\u202elog\u200b\u2028", "gpj.-log--"},
+		{"bytes that are no text", "a\xffb.log", "a-b.log"},
+		{"letters of others", "тесты.log", "тесты.log"},
+		{"too long", strings.Repeat("ё", 150) + ".log", strings.Repeat("ё", 98) + ".log"},
+		{"too long without an extension", strings.Repeat("a", 250), strings.Repeat("a", 200)},
+		{"a dot at the end", "a. .", "a"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, sanitizeDownloadFilename(tt.in))
+		})
+	}
+}

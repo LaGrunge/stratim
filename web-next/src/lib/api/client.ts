@@ -319,6 +319,8 @@ export const keys = {
   /** The id of a repository's pipeline by number. */
   pipelineId: (repo: string, number: number) => ['pipelineId', repo, number] as const,
   pipeline: (id: number) => ['pipeline', id] as const,
+  /** of a pipeline whose summary changes: apart from its key, which the live layer writes */
+  config: (id: number) => ['config', id] as const,
   whoami: ['whoami'] as const,
   repos: ['repos'] as const,
   repoStates: (repo: readonly string[]) => ['repoStates', repo] as const,

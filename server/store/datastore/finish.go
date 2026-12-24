@@ -163,7 +163,7 @@ func (s storage) RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, e
 
 func (s storage) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
 	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusPending, model.StatusRunning, model.StatusBlocked},
-		"status", "finished", "cancel_info")
+		"status", "finished", "cancel_info", "canceled_by_token")
 }
 
 func (s storage) PipelineApprove(pipeline *model.Pipeline, workflows []*model.Workflow) (bool, error) {

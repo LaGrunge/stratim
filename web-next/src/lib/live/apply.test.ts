@@ -75,7 +75,11 @@ describe('applyEvents', () => {
     const { summary: killed, stale } = applyEvents(before, [
       event(101, 'pipeline.finished', { status: 'killed', ts: 'T' }),
     ]);
-    expect(stale).toBe(false);
+    expect(stale).toBe(true); // by whom, only a new read tells
+    expect(
+      applyEvents({ ...before, canceled: { by: 'user' } }, [event(101, 'pipeline.finished', { status: 'killed' })])
+        .stale,
+    ).toBe(false);
     expect(killed.workflows[0]).toMatchObject({ status: 'running', stopping: true, stopping_since: 'T' });
     expect(killed.workflows[1]).toBe(before.workflows[1]);
     const { summary: ended } = applyEvents(killed, [

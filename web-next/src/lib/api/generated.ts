@@ -129,6 +129,14 @@ export interface CancelRequest {
   reason?: string;
 }
 
+export interface CanceledView {
+  by?: 'user' | 'step' | 'newer';
+  pipeline?: number;
+  step?: string;
+  token?: string;
+  user?: string;
+}
+
 export interface CheckoutView {
   branch?: string;
   moved?: boolean;
@@ -840,6 +848,35 @@ export interface PersonView {
   login?: string;
 }
 
+export interface PipelineConfig {
+  files?: PipelineConfigFile[];
+  number?: number;
+  pipeline_id?: number;
+  places?: PipelineConfigPlace[];
+  repo?: string;
+  repo_id?: number;
+  restart_of?: PipelineConfigCompared;
+}
+
+export interface PipelineConfigCompared {
+  changed?: string[];
+  number?: number;
+  same?: boolean;
+}
+
+export interface PipelineConfigFile {
+  data?: string;
+  lines?: number;
+  name?: string;
+}
+
+export interface PipelineConfigPlace {
+  field?: string;
+  file?: string;
+  line?: number;
+  name?: string;
+}
+
 export interface PipelineErrorView {
   docs?: string;
   field?: string;
@@ -874,6 +911,7 @@ export interface PipelineSummary {
   author?: string;
   author_avatar?: string;
   branch?: string;
+  canceled?: CanceledView;
   checkout?: CheckoutView[];
   commit?: string;
   commit_url?: string;
@@ -926,6 +964,7 @@ export interface PipelineView {
   author?: string;
   author_avatar?: string;
   branch?: string;
+  canceled?: CanceledView;
   checkout?: CheckoutView[];
   commit?: string;
   commit_url?: string;
@@ -958,6 +997,10 @@ export interface PipelineView {
   trigger?: string;
   url?: string;
   warnings?: number;
+}
+
+export interface Prioritized {
+  moved?: number;
 }
 
 export interface PullAttempt {
@@ -2125,6 +2168,15 @@ export interface Paths {
       response: PipelineSummary;
     };
   };
+  '/v2/pipelines/{pipeline_id}/config': {
+    get: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: PipelineConfig;
+    };
+  };
   '/v2/pipelines/{pipeline_id}/decline': {
     post: {
       path: { pipeline_id: number };
@@ -2134,6 +2186,15 @@ export interface Paths {
       response: PipelineSummary;
     };
   };
+  '/v2/pipelines/{pipeline_id}/metadata': {
+    get: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: unknown;
+    };
+  };
   '/v2/pipelines/{pipeline_id}/outputs': {
     get: {
       path: { pipeline_id: number };
@@ -2141,6 +2202,15 @@ export interface Paths {
       header: never;
       body: never;
       response: OutputsPage;
+    };
+  };
+  '/v2/pipelines/{pipeline_id}/prioritize': {
+    post: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: Prioritized;
     };
   };
   '/v2/pipelines/{pipeline_id}/restart': {
@@ -2388,6 +2458,15 @@ export interface Paths {
       header: never;
       body: never;
       response: LogWindow;
+    };
+  };
+  '/v2/steps/{step_id}/log/download': {
+    get: {
+      path: { step_id: number };
+      query: { attempt?: number };
+      header: never;
+      body: never;
+      response: string;
     };
   };
   '/v2/steps/{step_id}/log/meta': {

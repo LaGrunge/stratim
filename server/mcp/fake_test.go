@@ -60,6 +60,7 @@ type fakeBackend struct {
 	how        RestartHow
 	canceled   map[int64]string // the reason of each canceled pipeline
 	repos      []view.RepoView
+	configs    map[int64]*view.PipelineConfig
 	nextID     int64
 	canWrite   bool
 	report     *sli.Report
@@ -256,6 +257,13 @@ func (b *fakeBackend) Pipelines(q view.PipelineQuery) (*view.PipelinePage, error
 		page.Items = append(page.Items, p)
 	}
 	return page, nil
+}
+
+func (b *fakeBackend) Config(id int64) (*view.PipelineConfig, error) {
+	if config := b.configs[id]; config != nil {
+		return config, nil
+	}
+	return nil, view.ErrNotFound
 }
 
 func (b *fakeBackend) Pipeline(id int64) (*view.PipelineSummary, error) {

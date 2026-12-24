@@ -25,25 +25,26 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// errNothingPending is returned when a pipeline has no workflow left in the
+// ErrNothingPending is returned when a pipeline has no workflow left in the
 // queue to move.
-var errNothingPending = &ErrBadRequest{Msg: "the pipeline has no pending workflows"}
+var ErrNothingPending = &ErrBadRequest{Msg: "the pipeline has no pending workflows"}
 
 // Prioritize moves the pending workflows of the pipeline to the top of the
 // queue, server-wide: they are handed to agents before any other pending,
 // whatever their repository and priority, until another pipeline is moved.
 // The queue only moves what it still holds pending: a workflow an agent
-// took, or one canceled, meanwhile stays as it is. A server admin's action.
-func Prioritize(ctx context.Context, store store.Store, pipeline *model.Pipeline) error {
+// took, or one canceled, meanwhile stays as it is. It gives how many it moved. A server
+// admin's action.
+func Prioritize(ctx context.Context, store store.Store, pipeline *model.Pipeline) (int, error) {
 	if pipeline.Status != model.StatusPending && pipeline.Status != model.StatusRunning {
-		return errNothingPending
+		return 0, ErrNothingPending
 	}
 	workflows, err := store.WorkflowGetTree(pipeline)
 	if errors.Is(err, types.ErrRecordNotExist) {
-		return &ErrNotFound{Msg: err.Error()}
+		return 0, &ErrNotFound{Msg: err.Error()}
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var pending []string
 	for _, workflow := range workflows {
@@ -52,14 +53,14 @@ func Prioritize(ctx context.Context, store store.Store, pipeline *model.Pipeline
 		}
 	}
 	if len(pending) == 0 {
-		return errNothingPending
+		return 0, ErrNothingPending
 	}
 	moved, err := server.Config.Services.Scheduler.PrioritizeWorkflows(ctx, pending)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if len(moved) == 0 {
-		return errNothingPending
+		return 0, ErrNothingPending
 	}
-	return nil
+	return len(moved), nil
 }

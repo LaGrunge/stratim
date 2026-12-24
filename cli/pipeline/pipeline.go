@@ -35,6 +35,7 @@ var Command = &cli.Command{
 	Usage: "manage pipelines",
 	Commands: []*cli.Command{
 		pipelineApproveCmd,
+		pipelineConfigCmd,
 		pipelineCreateCmd,
 		pipelineDeclineCmd,
 		deploy.Command,
@@ -42,6 +43,7 @@ var Command = &cli.Command{
 		pipelineLastCmd,
 		buildPipelineListCmd(),
 		log.Command,
+		pipelinePrioritizeCmd,
 		pipelinePsCmd,
 		pipelinePurgeCmd,
 		pipelineQueueCmd,

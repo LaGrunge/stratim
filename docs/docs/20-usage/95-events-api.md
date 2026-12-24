@@ -1053,6 +1053,8 @@ Only the lines of the window are read, also of a window from the end and of a la
 
 `line_count` are its lines, `last_line_t_s` the time of its last line in seconds since the step started, and `bytes` the bytes it takes in the log store, which its text takes at most. The file store tells them from the end of the log's file without reading the rest, the database from the index of the lines and the sizes of their data; with the addon log store the log is read.
 
+`GET /api/v2/steps/{step_id}/log/download` gives the whole log as a file, `{repo}-{number}-{workflow}-{step}.log`: plain text, each line as a terminal shows it in the end, without escape sequences. `attempt` asks for that of an earlier attempt of the step. It is streamed; of a step that still runs it is what there is by now. When it cannot be read to the end the connection is closed before the body ended, or the last line starts with `--- log truncated`: take neither for the whole log. The answer for a log that was deleted is 404 and tells so.
+
 A log keeps the first entry of each line number, in both log stores: a batch the agent sends again, or the output of a workflow run again from line 0 after its agent lost it, does not replace what the log has. The database refuses a batch with a line it has as a whole; the file store adds the lines of a batch after the last one the file has and drops the others, so the file stays in the order of its lines.
 
 These routes need a login, as the stream does, and answer for a step of a repository the user can read, by the permission as the rest of the API checks it: synced from the forge once the stored one is an hour old. Any other step is not found, 404. A malformed parameter answers 400.
@@ -1304,3 +1306,39 @@ A restart of a pipeline that nobody approved, as it was declined or canceled whi
 ### Canceling
 
 `POST /api/v2/pipelines/{pipeline_id}/cancel` cancels a pending, running or blocked pipeline and answers 200 with it, as `GET /api/v2/pipelines/{pipeline_id}` tells of it. It needs push access to the repository, as a restart does; a [bot token](96-bot-tokens.md) needs the `restart` scope. The body is optional: `{"reason": "…"}`, at most 200 bytes, recorded in the calls of a bot token. A pipeline that finished already answers 409 `conflict`, so a cancel sent again answers 409 once the first one took: sending it again is safe, and it needs no `Idempotency-Key`. `waited_for_by` of the answer are the restarts that waited for a workflow of it and do not pass now. Workflows the agents still run may end a little later, after their finalizers; a cancel of a canceled pipeline whose finalizers still run stops those too.
+
+`canceled` of a pipeline tells who canceled it, `by`:
+
+| `by`    | Who                                                                                       | Also told                                                        |
+| ------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `user`  | somebody                                                                                  | `user`, their login, and `token`, the name of the bot token used |
+| `step`  | a step that failed and has [`failure: cancel`](20-workflow-syntax.md#failure)             | `step`, its name                                                 |
+| `newer` | a newer pipeline that [takes its place](75-project-settings.md#cancel-previous-pipelines) | `pipeline`, its number                                           |
+
+It is absent of a pipeline that nobody canceled. The status on the forge says the same, without the name of the token.
+
+### Put first in the queue
+
+`POST /api/v2/pipelines/{pipeline_id}/prioritize` hands the workflows of a pipeline that wait to agents before all others of the server, and answers with how many they are: `{ "moved": 3 }`. When nothing of the pipeline waits in the queue it is 409 `conflict`. It is for admins of the server in the web UI: everybody else, and a personal or a [bot token](96-bot-tokens.md), gets 403 `forbidden`. On the command line an admin has `woodpecker-cli pipeline prioritize <repo> <number>`.
+
+## The config of a pipeline
+
+`GET /api/v2/pipelines/{pipeline_id}/config` gives the files of the config as they were read when the pipeline was made, before jsonnet, variables and [secrets](./40-secrets.md), of which they have the names only:
+
+```json
+{
+  "pipeline_id": 48213,
+  "repo_id": 7,
+  "number": 4712,
+  "repo": "acme/engine",
+  "files": [{ "name": ".woodpecker/build.yaml", "data": "steps:\n  …", "lines": 120 }],
+  "places": [{ "file": "build", "field": "steps.test.image", "name": ".woodpecker/build.yaml", "line": 14 }],
+  "restart_of": { "number": 4668, "same": false, "changed": [".woodpecker/build.yaml"] }
+}
+```
+
+`files` are sorted by name. `places` are the lines that the `errors` of the pipeline are at, by their `file` and `field`: those of a config in jsonnet, and of a field that is in no file, are not told. `restart_of` tells of a restart whether it ran with the same config as the pipeline it restarts, and the files that differ, came or went; it is absent once that pipeline was deleted. Who may read the repository may read it: any other pipeline is not found, 404. `woodpecker-cli pipeline config <repo> <number> [file]` prints it.
+
+## The metadata of a pipeline
+
+`GET /api/v2/pipelines/{pipeline_id}/metadata` is a file with what the steps of the pipeline are told of it, to [run its workflows locally](73-local-execution.md#pass-metadata) with `woodpecker-cli exec --metadata-file`. It needs push access to the repository: 403 `forbidden` without it, 404 for who may not read the repository. Bot tokens are not accepted.

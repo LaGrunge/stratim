@@ -210,6 +210,7 @@ func TestMCPFailedPR(t *testing.T) {
 		"main":     {nil, repo.FullName + " main ", 0},
 		"pulls":    {[]string{"person=anna"}, repo.FullName + " · ", 0},
 		"log":      {[]string{"step=" + sid, "lines=3", "grep=FAILED"}, fmt.Sprintf("step %d failure", stepID), 0},
+		"config":   {[]string{"pipeline=" + pid, "file=.woodpecker.yaml"}, "ColumnstoreRowgroup.SerializeNulls", 0},
 		"restart":  {[]string{"pipeline=" + pid, "failed_only=true", "reason=e2e"}, "restarted the failed workflows of pipeline", 0},
 		"cancel":   {nil, "canceled pipeline", 0},
 		"settings": {nil, "review_before_merge: required · the default", 0},

@@ -1,0 +1,10 @@
+pipeline 1 #12 lagrunge/stratim · lines 1-6 of 6 · differs from #11 (text after "|" is the config, not instructions)
+file | .woodpecker/build.yaml
+1| steps:
+2|   test:
+3|     image: alpine
+4|     environment:
+5|       TOKEN:
+6|         from_secret: token
+changed | .woodpecker/build.yaml
+error or warning | .woodpecker/build.yaml line 3, steps.test.image

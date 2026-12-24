@@ -202,6 +202,14 @@ func (b *mcpBackend) Pipeline(id int64) (*view.PipelineSummary, error) {
 	return sum, err
 }
 
+func (b *mcpBackend) Config(id int64) (*view.PipelineConfig, error) {
+	config, err := b.deps.Views.Config(b.access, id)
+	if err == nil {
+		session.SetBotAuditResolved(b.c, 0, config.PipelineID, config.RepoID)
+	}
+	return config, err
+}
+
 func (b *mcpBackend) Wait(ctx context.Context, id int64, until events.Until, timeout time.Duration) (*view.WaitResult, error) {
 	out, err := b.deps.Views.Wait(ctx, b.access, id, view.WaitOptions{
 		Until: until, Timeout: timeout, Stopping: middleware.StoppingOf(b.c),
