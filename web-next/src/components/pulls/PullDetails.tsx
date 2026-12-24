@@ -21,7 +21,7 @@ import { q } from '../../lib/api/client';
 import type { PullDetail, WorkflowCell } from '../../lib/api/types';
 import { forgeName } from '../../lib/forge';
 import { causeLink } from '../../lib/causeLink';
-import { pullLink, runLink } from '../../lib/links';
+import { pullLink, runLink, startLink } from '../../lib/links';
 import { clock, KIND_WORD } from '../../lib/model/words';
 import { kindOf, type Kind } from '../../lib/model/kind';
 import { MAX_LISTED_CHECKS, type PullItem } from '../../lib/model/pullList';
@@ -65,6 +65,16 @@ export function PullDetails({ it, now }: { it: PullItem; now: number }) {
         {cause && (
           <Link {...cause} className="btn sm" data-testid="open-cause">
             {line.t === 'error' ? 'Open error' : 'Open first cause'} <kbd>c</kbd>
+          </Link>
+        )}
+        {p.source_branch && (
+          <Link
+            {...startLink(p.repo, { branch: p.source_branch })}
+            className="btn sm"
+            title={`Start a pipeline by hand on ${p.source_branch}`}
+            data-testid="run-branch"
+          >
+            Run…
           </Link>
         )}
         <Link {...pullLink(p.repo, p.number)} className="btn sm" data-testid="open-pull">

@@ -22,7 +22,7 @@ import { APP_BASE } from '../../lib/base';
 import { human, STATUS_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { causeLink } from '../../lib/causeLink';
-import { pullLink, runLink } from '../../lib/links';
+import { pullLink, runLink, startLink } from '../../lib/links';
 import { BUCKET_META, type MoveTone } from '../../lib/model/moves';
 import { headLine, nextMove } from '../../lib/model/pulls';
 import { isReady, readyWhy } from '../../lib/model/ready';
@@ -279,12 +279,10 @@ function Move({
         </button>
       );
     case 'run':
-      // no API starts a run yet: the old UI's manual run, on the pull request's branch
       return (
-        <a {...move} href={`${APP_BASE}legacy/repos/${p.repo_id}/manual`} title="Start a run in the old UI">
+        <Link {...move} {...startLink(p.repo, { branch: p.source_branch })} data-testid="run-ci">
           {m.label}
-          <Icon name="ext" size={13} />
-        </a>
+        </Link>
       );
     case 'approve':
       return (

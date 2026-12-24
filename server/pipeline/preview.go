@@ -148,7 +148,7 @@ func previewErrors(outlines []*builder.Outline, selected string, outlineErr, bui
 		for _, e := range pipeline_errors.GetPipelineErrors(o.Err) {
 			unread = append(unread, &pipeline_errors.PipelineError{
 				Type: e.Type, Message: e.Message, IsWarning: e.IsWarning,
-				Data: &pipeline_errors.LinterErrorData{File: o.Name},
+				Data: &pipeline_errors.LinterErrorData{File: o.File},
 			})
 		}
 	}

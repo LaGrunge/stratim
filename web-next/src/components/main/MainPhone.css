@@ -16,6 +16,15 @@
 
 /* Main in a narrow window: the strip has a line of its own, the width of its row. */
 @layer phone {
+  /* a finger's place round the word */
+  .mn .go {
+    position: relative;
+  }
+  .mn .go::after {
+    content: '';
+    position: absolute;
+    inset: -13px -10px;
+  }
   .mn .hr .st a {
     position: relative;
   }

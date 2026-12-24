@@ -33,6 +33,7 @@
 // POST /__fixture/team?mode=&changed=1&history=1 has other people and pull requests (TeamMode in team.ts), and
 // sends the events of what changed;
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
+// POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
@@ -66,6 +67,7 @@ import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
+import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
@@ -108,6 +110,7 @@ function init() {
   setTeam(new URLSearchParams());
   statsMode = 'whole';
   setHeads('whole');
+  setRun('whole');
   outputsFail = false;
   flakesMode = 'whole';
   flakesNow = Date.now();
@@ -129,6 +132,7 @@ function init() {
       field: 'steps.build',
     },
   ];
+  givenVariables(pipelines.values());
   created = 0;
   startLive(now);
 }
@@ -796,6 +800,35 @@ function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
 }
 
+/** The branches of a repository, what a start by hand would run, and the start. */
+async function run(req: IncomingMessage, res: ServerResponse, repoId: string, what: string) {
+  const repo = repoOf(repoId);
+  if (!repo) return notFound(req, res);
+  const error = (status: number, code: string, message: string) => send(req, res, status, { error: { code, message } });
+  const defaultBranch = DEFAULT_BRANCHES[repo] ?? 'stable-23.10';
+  if (what !== 'branches' && refused(req, res)) return;
+  const asked = await body(req);
+  const mode = runMode();
+  if (mode === 'denied') return error(403, 'forbidden', 'starting a pipeline needs push access to the repo');
+  if (mode === 'slow') await new Promise((done) => setTimeout(done, 5000));
+  if (mode === 'down') return error(504, 'timeout', 'the forge did not answer');
+  if (what === 'branches') return send(req, res, 200, branchList(defaultBranch));
+  const p = runPreview(repo, defaultBranch, asked);
+  if (!p) return error(400, 'invalid_request', `branch: there is no ${String(asked.branch)}`);
+  if (what === 'pipelines/preview') return send(req, res, 200, p);
+  const key = req.headers['idempotency-key'] as string | undefined;
+  const again = key ? pipelines.get(restarts.get(key) ?? 0) : undefined;
+  if (again) return send(req, res, 201, { ...summary(again), event_id: nextId - 1 }, { 'Idempotent-Replayed': 'true' });
+  if (mode === 'nostart' || !p.starts) return error(409, 'conflict', `no workflow of ${p.branch} would run`);
+  const made = create(new URL('http://fixture/?repo=' + repo));
+  made.trigger = 'manual';
+  made.branch = p.branch;
+  made.title = asked.message ? String(asked.message) : made.title;
+  made.variables = asked.variables as Record<string, string> | undefined;
+  if (key) restarts.set(key, made.id);
+  return send(req, res, 201, { ...summary(made), event_id: nextId - 1 });
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
@@ -804,6 +837,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (!p) return notFound(req, res);
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
+  if ((m = /^\/api\/v2\/repos\/(\d+)\/(branches|pipelines|pipelines\/preview)$/.exec(path)))
+    return run(req, res, m[1]!, m[2]!);
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(req, res);
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
@@ -1084,6 +1119,11 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/heads' && req.method === 'POST') {
     setHeads((u.searchParams.get('mode') ?? 'whole') as HeadsMode);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/run' && req.method === 'POST') {
+    setRun((u.searchParams.get('mode') ?? 'whole') as RunMode);
     res.writeHead(204).end();
     return;
   }

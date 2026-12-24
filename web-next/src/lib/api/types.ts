@@ -99,6 +99,10 @@ export type PipelineSummary = Pipeline & {
   errors_total?: number;
   reused?: Reused[];
   waited_for_by?: Required<G.WaiterView>[];
+  picked_workflow?: string;
+  /** all who may read it are told the names, those who may push the values */
+  variable_names?: string[];
+  variables?: Record<string, string>;
 };
 
 /** G.ReusedView: a workflow a restart took over from the pipeline it runs or ran in. */
@@ -223,6 +227,28 @@ export type Repo = Req<G.RepoView, 'id' | 'full_name' | 'owner' | 'name' | 'defa
 export interface RepoList {
   items: Repo[];
 }
+
+/** G.BranchList: GET /api/v2/repos/{id}/branches */
+export type BranchList = Req<G.BranchList, 'items'>;
+
+/** G.RunRequest: what a pipeline is started with by hand. */
+export type RunRequest = G.RunRequest;
+
+/** G.RunLeftOut: why a workflow would not run. */
+export type RunLeftOut = Req<G.RunLeftOut, 'kind'>;
+
+export type RunWorkflow = Req<Omit<G.RunWorkflow, 'why'>, 'name' | 'state'> & { why?: RunLeftOut };
+
+export type RunParam = Req<Omit<G.RunParam, 'defaults'>, 'name' | 'default' | 'workflows'> & {
+  defaults?: Required<G.RunParamDefault>[];
+};
+
+/** G.RunPreview: POST /api/v2/repos/{id}/pipelines/preview, what a start now would run. */
+export type RunPreview = Req<Omit<G.RunPreview, 'workflows' | 'params' | 'errors'>, 'branch' | 'commit' | 'starts'> & {
+  workflows: RunWorkflow[];
+  params: RunParam[];
+  errors?: PipelineErrorView[];
+};
 
 /** G.Error */
 export interface ApiError {

@@ -30,6 +30,8 @@ import (
 // not.
 type Outline struct {
 	Name string
+	// File is where it is written.
+	File string
 	// Err is why its file cannot be read; nothing else is told then.
 	Err error
 	// Unmet is why it does not run on what started the pipeline: by its own
@@ -60,9 +62,9 @@ func (b *PipelineBuilder) Outline() ([]*Outline, error) {
 	b.Yamls = SortYamlFilesByName(expanded)
 	outlines := make([]*Outline, 0, len(b.Yamls))
 	for _, y := range b.Yamls {
-		o := &Outline{Name: SanitizePath(y.Name)}
+		o := &Outline{Name: SanitizePath(y.Name), File: y.Name}
 		if err := b.outline(o, newWorkflowSource(y)); err != nil {
-			o = &Outline{Name: o.Name, Err: err}
+			o = &Outline{Name: o.Name, File: o.File, Err: err}
 		}
 		outlines = append(outlines, o)
 	}

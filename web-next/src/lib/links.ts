@@ -25,3 +25,10 @@ export const runLink = (repo: string, number: number, step?: number, line?: numb
   params: { ...repoParams(repo), number: String(number) },
   search: { step, L: line ? String(line) : undefined },
 });
+
+/** The form that starts a pipeline by hand; from: the number of one to repeat. */
+export const startLink = (repo: string, search: { branch?: string; from?: number } = {}) => ({
+  to: '/r/$owner/$repo/run' as const,
+  params: repoParams(repo),
+  search,
+});

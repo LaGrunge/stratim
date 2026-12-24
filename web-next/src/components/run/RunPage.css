@@ -1,0 +1,394 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The form that starts a pipeline: its fields on the left, what will start on the right. */
+@layer components {
+  .rnp {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -24px;
+    padding: 0 24px;
+    scroll-padding-bottom: 80px;
+    scrollbar-width: thin;
+  }
+  .rnp > .card {
+    max-width: 1120px;
+    margin: 20px 0 24px;
+  }
+  .rnp .wait {
+    height: 420px;
+  }
+  .rnp .lostrun {
+    margin-top: 12px;
+    color: var(--ink2);
+  }
+  /* its bar stays in view */
+  .rnp .frm {
+    overflow: visible;
+  }
+  .rnp .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+  }
+  .rnp .l {
+    min-width: 0;
+  }
+  .rnp .f {
+    padding: 18px 20px;
+  }
+  .rnp .f + .f {
+    border-top: 1px solid var(--line);
+  }
+  .rnp h2 {
+    font: 600 15px/22px var(--sans);
+    margin-bottom: 8px;
+  }
+  .rnp .opt {
+    margin-left: 6px;
+    color: var(--ink3);
+    font: 450 13.5px/20px var(--sans);
+  }
+  .rnp :is(.hp, .bad) {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .rnp .hp {
+    color: var(--ink2);
+  }
+  .rnp .bad:not(.in) {
+    color: var(--fail-ink);
+  }
+  .rnp p:empty {
+    display: none;
+  }
+
+  /* a field: a button, a list of the browser in a frame, or an input */
+  .rnp .in {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    background: var(--inset);
+    color: var(--ink);
+    font: 450 14px/20px var(--mono);
+    text-align: left;
+  }
+  .rnp .in.say {
+    font-family: var(--sans);
+  }
+  .rnp .in > .ic {
+    margin-left: auto;
+    flex: none;
+    color: var(--ink3);
+    pointer-events: none;
+  }
+  .rnp .in > .v {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rnp .in > i {
+    flex: none;
+    color: var(--ink3);
+    font: 450 13.5px/20px var(--sans);
+  }
+  .rnp .in::placeholder {
+    color: var(--ink3);
+    opacity: 1;
+  }
+  .rnp .in.set {
+    border-color: var(--ink3);
+  }
+  .rnp .in.bad {
+    margin-top: 0;
+    border-color: var(--fail);
+  }
+  .rnp .in:has(select) {
+    position: relative;
+    padding: 0 12px 0 0;
+  }
+  .rnp .in select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0 32px 0 12px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    appearance: none;
+    cursor: pointer;
+  }
+  .rnp .in option {
+    background: var(--s1);
+    color: var(--ink);
+  }
+
+  /* the branches */
+  .rnp .pop.br:not(.sheet) {
+    right: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  .rnp .brs {
+    max-height: 320px;
+    margin-top: 6px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .rnp .br .pop-t {
+    font: 450 14px/20px var(--mono);
+    color: var(--ink);
+  }
+  .rnp .br .pop-i > i {
+    color: var(--ink3);
+    font: 450 13px/18px var(--sans);
+  }
+  .rnp .br mark {
+    background: none;
+    color: var(--run-ink);
+    font-weight: 600;
+  }
+  .rnp .br :is(p, .none) {
+    padding: 8px 10px 4px;
+    color: var(--ink2);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .rnp .br .none {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+
+  /* the parameters */
+  .rnp .par {
+    display: grid;
+    gap: 12px;
+  }
+  .rnp .par .p {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 220px) minmax(0, 1fr);
+    gap: 4px 14px;
+    align-items: center;
+  }
+  .rnp .par label {
+    font: 600 13.5px/20px var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .rnp .par .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-left: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    vertical-align: 1px;
+  }
+  .rnp .par .d {
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+  }
+  .rnp .par .d .t {
+    display: block;
+  }
+  .rnp .par .d small {
+    display: block;
+    color: var(--ink3);
+    font-size: 13px;
+  }
+  .rnp .unk {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fail) var(--fail-tint), transparent);
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .rnp .unk span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .rnp .free {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr) 36px;
+    gap: 0 14px;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .rnp .free p {
+    grid-column: 1 / -1;
+  }
+  .rnp .more {
+    margin-top: 14px;
+  }
+
+  /* what will start */
+  .rnp .ans {
+    min-width: 0;
+    padding: 18px 20px;
+    border-left: 1px solid var(--line);
+    border-radius: 0 11px 0 0;
+    background: var(--inset);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+    outline: none;
+  }
+  .rnp .ans h2 {
+    color: var(--ink);
+  }
+  .rnp .wfs li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    align-items: baseline;
+    padding: 5px 0;
+  }
+  .rnp .wfs b,
+  .rnp .lo b {
+    color: var(--ink);
+    font: 600 13.5px/20px var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .rnp .wfs span {
+    max-width: 190px;
+    color: var(--ink3);
+    font-size: 13px;
+    text-align: right;
+  }
+  .rnp :is(.lo, .cnl) {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .rnp .lo h3 {
+    color: var(--ink2);
+    font: 600 13.5px/20px var(--sans);
+  }
+  .rnp .lo p {
+    padding: 4px 0;
+  }
+  .rnp .lo b {
+    font-weight: 450;
+  }
+  .rnp .lo span {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .rnp .ans code {
+    color: var(--ink);
+    font: 450 13px/19px var(--mono);
+  }
+  .rnp .er {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--fail) var(--fail-tint), transparent);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .rnp .er > b {
+    display: block;
+    color: var(--fail-ink);
+  }
+  .rnp .er .e {
+    margin-top: 8px;
+  }
+  .rnp .er code {
+    display: block;
+    white-space: pre-wrap;
+  }
+  .rnp .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .rnp .sk {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .rnp .sk i {
+    display: block;
+    height: 12px;
+    border-radius: 6px;
+  }
+
+  .rnp .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rnp .bar:not(.own-bar) {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 14px 20px;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 11px 11px;
+    background: var(--s1);
+  }
+  .rnp .says {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 18px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .rnp .says b {
+    margin-right: 6px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* over the colours of each theme */
+  .rnp .btn.pri[aria-disabled='true'][aria-disabled] {
+    border-color: var(--line2);
+    background: transparent;
+    color: var(--ink3);
+    cursor: default;
+  }
+  .rnp .no {
+    padding: 26px 20px;
+    color: var(--ink2);
+    font-size: 14.5px;
+    line-height: 22px;
+  }
+  .rnp .no p {
+    max-width: 640px;
+  }
+  .rnp .no b {
+    color: var(--ink);
+  }
+}

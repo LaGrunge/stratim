@@ -67,7 +67,7 @@ export class HttpError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(apiPath(path), {
     signal,
     headers: { Accept: 'application/json' },
@@ -124,7 +124,7 @@ export function postHeaders(csrf: string | undefined, idempotencyKey?: string): 
   return h;
 }
 
-async function post<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
+export async function post<T>(path: string, body: unknown, headers: Record<string, string>): Promise<T> {
   const res = await fetch(apiPath(path), {
     method: 'POST',
     headers,
@@ -316,7 +316,7 @@ export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
  * token with (the session was renewed since whoami was read): whoami is then
  * read again, and the POST sent once more if that gives another token.
  */
-async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
+export async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
   const csrf = await csrfOf(qc);
   try {
     return await send(csrf);
