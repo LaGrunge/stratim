@@ -227,6 +227,12 @@
   .ppl .tn.wfn {
     padding-left: 10px;
   }
+  @media (width < 700px) {
+    /* a workflow that waits has none: its name takes that place */
+    .ppl .tn.wfn .d:empty {
+      display: none;
+    }
+  }
   .ppl .ts {
     gap: 10px;
     height: 30px;

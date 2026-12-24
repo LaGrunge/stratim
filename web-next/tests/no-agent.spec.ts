@@ -35,13 +35,22 @@ for (const width of [360, 390]) {
     const rows = page.locator('[data-testid^="workflow-"]', { hasText: 'no agent' });
     await expect(rows).toHaveCount(3);
     for (const row of await rows.all()) {
-      const box = (await row.boundingBox())!;
-      const end = (await row.locator('.chev').boundingBox())!;
-      const tag = (await row.getByText('no agent').boundingBox())!;
-      expect(end.x + end.width, 'the arrow is in the row').toBeLessThanOrEqual(box.x + box.width);
-      expect(end.x, 'beside the tag').toBeGreaterThanOrEqual(tag.x + tag.width);
-      expect(Math.abs(end.y + end.height / 2 - (tag.y + tag.height / 2)), 'on its line').toBeLessThan(12);
-      expect((await row.locator('.nm').boundingBox())!.width).toBeGreaterThan(90);
+      // at once: the page is live, and what is above may grow between two looks
+      const { end, right, tag, name, apart } = await row.evaluate((e) => {
+        const of = (at: string) => e.querySelector(at)!.getBoundingClientRect();
+        const [chev, tag] = [of('.chev'), of('.tag')];
+        return {
+          right: e.getBoundingClientRect().right,
+          end: [chev.left, chev.right] as const,
+          tag: tag.right,
+          name: of('.nm').width,
+          apart: Math.abs(chev.top + chev.height / 2 - (tag.top + tag.height / 2)),
+        };
+      });
+      expect(end[1], 'the arrow is in the row').toBeLessThanOrEqual(right);
+      expect(end[0], 'beside the tag').toBeGreaterThanOrEqual(tag);
+      expect(apart, 'on its line').toBeLessThan(12);
+      expect(name).toBeGreaterThan(90);
     }
     await rows.first().scrollIntoViewIfNeeded();
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/no-agent-${width}.png` });
