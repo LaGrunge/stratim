@@ -129,15 +129,15 @@ func TestPreviewDuringAnOutage(t *testing.T) {
 	t.Run("out of time in any service", func(t *testing.T) {
 		for _, service := range []string{"config", "secrets", "registries", "forge"} {
 			p, preview := previewed(t)
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancelCause(t.Context())
 			p.asked = func(asked string) {
 				if asked == service {
-					cancel()
+					cancel(nil)
 				}
 			}
 			_, err := preview(ctx)
 			assert.Equal(t, context.Canceled, err, service)
-			cancel()
+			cancel(nil)
 		}
 	})
 }
