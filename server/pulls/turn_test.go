@@ -236,7 +236,7 @@ func TestCronEnded(t *testing.T) {
 
 	run(model.EventCron, model.StatusFailure)
 	cron.Enabled = false
-	require.NoError(t, fx.store.CronUpdate(fx.repo, cron))
+	require.NoError(t, fx.store.CronUpdate(fx.repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
 	run(model.EventManual, model.StatusFailure)
 	assert.Equal(t, 1, broken(), "of neither")
 	fx.CronsChanged(fx.repo.ID)

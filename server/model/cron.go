@@ -20,8 +20,6 @@ import (
 	"reflect"
 	"strings"
 	"time"
-
-	"github.com/gdgvda/cron"
 )
 
 type Cron struct {
@@ -43,6 +41,8 @@ type Cron struct {
 	// the server keeps it in line with; only its being enabled is changed
 	// otherwise.
 	Managed bool `json:"managed" xorm:"managed NOT NULL DEFAULT FALSE"`
+	// File is the one of the config a managed cron is written in.
+	File string `json:"-" xorm:"TEXT 'file'"`
 
 	// DueAt is when the run the cron still owes was due, 0 when it owes none. It
 	// is tried again at RetryAt, or by who finds that passed when a try never
@@ -56,7 +56,7 @@ type Cron struct {
 	MissedAt     int64      `json:"-" xorm:"missed_at NOT NULL DEFAULT 0"`
 	MissedReason CronMissed `json:"-" xorm:"VARCHAR(32) missed_reason NOT NULL DEFAULT ''"`
 
-	// Rescheduled has CronUpdate and CronSetEnabled save NextExec, and the cron
+	// Rescheduled has CronUpdate save NextExec, and the cron
 	// owe no run any more. It is not stored.
 	Rescheduled bool `json:"-" xorm:"-"`
 	// Renamed has CronUpdate save that the cron owes no run any more: its
@@ -92,17 +92,15 @@ func (c *Cron) Validate() error {
 		return fmt.Errorf("schedule is required")
 	}
 
-	parser, err := cron.NewDefaultParser(cron.StandardOptions)
-	if err != nil {
-		return fmt.Errorf("can't create parser: %w", err)
+	if err := checkVariables(c.Variables); err != nil {
+		return fmt.Errorf("variables: %w", err)
 	}
 
-	_, err = parser.Parse(c.Schedule)
-	if err != nil {
+	if _, err := parseSchedule(c.Schedule); err != nil {
 		return fmt.Errorf("can't parse schedule: %w", err)
 	}
 
-	_, err = time.LoadLocation(c.Timezone)
+	_, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return fmt.Errorf("can't parse timezone: %w", err)
 	}
@@ -117,19 +115,41 @@ func NextAfter(schedule, timezone string, now time.Time) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	parser, err := cron.NewDefaultParser(cron.StandardOptions)
+	return nextIn(schedule, zone, now)
+}
+
+// neverAfter is how many years a schedule may give no run before it is taken to
+// give none ever: February 29 comes within them.
+const neverAfter = 5
+
+// nextIn is when a schedule runs next after now by the clocks of the zone. The
+// library is asked in the offset that holds alone, as it loses runs where the clocks
+// change at midnight or by less than an hour: a run it gives from the next change of
+// them on is looked for again in the offset that holds then. So a time the clocks
+// skip has no run, and one they show twice has two.
+func nextIn(schedule string, zone *time.Location, now time.Time) (time.Time, error) {
+	parsed, err := parseSchedule(schedule)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("can't create parser: %w", err)
+		return time.Time{}, err
 	}
-	parsed, err := parser.Parse(schedule)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("cron parse schedule: %w", err)
+	if strings.HasPrefix(schedule, everyPrefix) { // it looks at no clock
+		return parsed.Next(now.In(zone)), nil
 	}
-	next := parsed.Next(now.In(zone))
-	if next.IsZero() {
-		return time.Time{}, fmt.Errorf("cron schedule yields no future execution time")
+	after, holds := now, now.In(zone)
+	for limit := now.AddDate(neverAfter, 0, 0); !holds.After(limit); {
+		_, offset := holds.Zone()
+		_, change := holds.ZoneBounds()
+		next := parsed.Next(after.In(time.FixedZone("", offset)))
+		if next.IsZero() {
+			break
+		}
+		if change.IsZero() || next.Before(change) {
+			return next.In(zone), nil
+		}
+		// one at the change itself counts
+		after, holds = change.Add(-time.Second), change
 	}
-	return next, nil
+	return time.Time{}, &ScheduleError{Message: "it never comes: no date is as it says"}
 }
 
 // ErrManagedCron: a cron of the config changes there, not here.
@@ -153,17 +173,22 @@ func (c *Cron) CheckPatch(patch *CronPatch) error {
 type CronPlan struct {
 	Create []*Cron
 	// Update: the config's columns of these crons (schedule, timezone,
-	// workflow, branch, variables), and next_exec of those Rescheduled.
+	// workflow, file, branch, variables), and next_exec of those Rescheduled.
 	Update      []*Cron
 	Rescheduled map[int64]bool
 	Delete      []int64
 }
 
+// CronPatch is what is changed of a cron, or given of a new one: what is left
+// out stays. An empty branch is the default one, an empty workflow all, an
+// empty timezone UTC. Variables are changed by name: a value is set, null removes the
+// variable, and one that is not named stays.
 type CronPatch struct {
-	Name      *string           `json:"name"`
-	Schedule  *string           `json:"schedule"`
-	Timezone  *string           `json:"timezone"`
-	Branch    *string           `json:"branch"`
-	Enabled   *bool             `json:"enabled"`
-	Variables map[string]string `json:"variables"`
+	Name      *string            `json:"name"`
+	Schedule  *string            `json:"schedule"`
+	Timezone  *string            `json:"timezone"`
+	Branch    *string            `json:"branch"`
+	Enabled   *bool              `json:"enabled"`
+	Variables map[string]*string `json:"variables"`
+	Workflow  *string            `json:"workflow"`
 } //	@name	CronPatch

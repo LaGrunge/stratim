@@ -27,6 +27,23 @@ To configure cron jobs you need at least push access to the repository. A workfl
 
    Examples: `@every 5m`, `@daily`, `30 * * * *` ...
 
+A cron without a branch runs on the default one, whichever that is at the time.
+
+## One workflow
+
+A cron runs every workflow whose `when` lets it. One with a workflow set runs that one and those it depends on, whatever their `when` says about the event, ref, branch, cron, changed paths or `evaluate`, as a [cron of the config](#crons-in-the-config) does. Empty, it runs all again.
+
+```bash
+woodpecker-cli repo cron add --name nightly --schedule '0 3 * * *' --timezone Europe/Berlin --workflow test owner/name
+woodpecker-cli repo cron update --id 3 --workflow '' --branch '' owner/name
+```
+
+`update` changes what is given and leaves the rest; an empty `--branch` is the default one again. `--variable key=value` sets a variable and `--remove-variable key` removes it, and the others stay.
+
+## Before saving one
+
+`woodpecker-cli repo cron preview` takes the same flags, and `--id` for a change of a cron there is. It tells the next runs, whether a run cancels the last one that still goes on, the runs the timezone skips or has twice as its clocks change, what the cron would start on the newest commit now, why the other workflows are left out, and what is wrong with it: whether that keeps the cron from being saved, or only from starting. It works that out as the start of a cron does, and stores nothing. `POST /api/v2/repos/{repo_id}/crons/preview` tells [the same](./95-events-api.md#crons), and so does `ci_crons` of the [MCP server](./97-mcp.md) for a cron there is.
+
 ## When a cron cannot start
 
 A run that cannot start when it is due, as the forge does not answer, is tried again after 1, 2, 4 and 8 minutes, then every 15 minutes. That goes on for two hours, or until the next run of the cron is due, whichever comes first. A server that was down when runs of a cron were due starts one of them once it is back, however many they were. However often it is tried, a run has one pipeline.
@@ -91,4 +108,4 @@ Such a cron is named `<workflow>/<name>` (`test/nightly`), and both are letters,
 
 Crons are read once the config parses: a config that does not parse changes none. Nor does one whose crons cannot all be read, cannot run (`0 0 30 2 *`) or declare one name twice: the pipeline shows a warning saying why. A push that runs no workflow leaves no pipeline to show it on, and the warning goes to the server's log. Cron jobs created in the settings are left alone. A name given to one in the settings cannot contain `/`; one named so before keeps its name, but to keep it apart from the config's, rename it.
 
-To move a cron job from the settings into the config: declare it in its workflow, push to the default branch, check that it shows "from the config", then delete the old one in the settings. Until then both run. A cron of the settings runs every workflow whose `when` it matches, a cron of the config one workflow and those it depends on: if it ran several, declare it in a workflow that depends on all of them.
+To move a cron job from the settings into the config: declare it in its workflow, push to the default branch, check that it shows "from the config", then delete the old one in the settings. Until then both run. A cron of the settings without a workflow set runs every workflow whose `when` it matches, a cron of the config one workflow and those it depends on: if it ran several, declare it in a workflow that depends on all of them.

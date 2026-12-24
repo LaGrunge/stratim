@@ -32,6 +32,7 @@ package jsonnet
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -80,15 +81,19 @@ var workflowName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 type File struct {
 	Name string
 	Data []byte
-	// fromJsonnet: a workflow a jsonnet config evaluated to; only Expand
-	// sets it.
-	fromJsonnet bool
+	// config is the jsonnet config that evaluated to this workflow, "" of any
+	// other file; only Expand sets it.
+	config string
 }
 
 // FromJsonnet reports whether f is a workflow a jsonnet config evaluated
 // to: its backslashes are as the config wrote them, to be substituted
 // string by string and verbatim (metadata.SubstituteValues).
-func (f *File) FromJsonnet() bool { return f.fromJsonnet }
+func (f *File) FromJsonnet() bool { return f.config != "" }
+
+// Source is the path of the file as it is written in the repository: that of
+// its jsonnet config, or its own.
+func (f *File) Source() string { return cmp.Or(f.config, f.Name) }
 
 // IsConfig reports whether name is a config written in jsonnet.
 func IsConfig(name string) bool { return strings.HasSuffix(name, Ext) }
@@ -200,7 +205,7 @@ func split(config string, data []byte) ([]*File, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &File{Name: path.Join(path.Dir(config), name+".yaml"), Data: data, fromJsonnet: true}, nil
+		return &File{Name: path.Join(path.Dir(config), name+".yaml"), Data: data, config: config}, nil
 	}
 
 	if areSteps(fields["steps"]) {

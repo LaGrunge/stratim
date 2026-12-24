@@ -200,7 +200,7 @@ func (s *Server) handle(ctx context.Context, call *Call, req request) response {
 		tool := s.tool(call, params.Name)
 		if tool == nil {
 			s.refused(call)
-			return errorResponse(req.ID, codeInvalidParams, "unknown tool "+params.Name+": see tools/list")
+			return errorResponse(req.ID, codeInvalidParams, s.notOffered(call, params.Name))
 		}
 		return result(req.ID, s.callTool(ctx, call, tool, params))
 	default:
@@ -378,7 +378,25 @@ func (s *Server) offers(call *Call, t *Tool) bool {
 	if t.ReadOnly {
 		return true
 	}
-	return !call.ReadOnly && call.Backend.CanRestart()
+	if call.ReadOnly {
+		return false
+	}
+	if t.Refused != nil {
+		return t.Refused(call.Backend) == nil
+	}
+	return call.Backend.CanRestart()
+}
+
+// notOffered tells why a call offers no tool of the name.
+func (s *Server) notOffered(call *Call, name string) string {
+	for _, t := range s.Tools {
+		if t.Name == name && t.Refused != nil && !call.ReadOnly {
+			if err := t.Refused(call.Backend); err != nil {
+				return name + " is not offered: " + err.Error()
+			}
+		}
+	}
+	return "unknown tool " + name + ": see tools/list"
 }
 
 // listed are the tools a call offers, as tools/list tells them.

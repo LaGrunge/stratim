@@ -42,6 +42,7 @@ func TestUnmet(t *testing.T) {
 		{"another ref", "{ref: refs/tags/*}", &Unmet{Kind: UnmetOther}},
 		{"evaluate", `{evaluate: 'TIER == "full"'}`, &Unmet{Kind: UnmetEvaluate, Want: []string{`TIER == "full"`}}},
 		{"the closest", `[{event: cron}, {evaluate: 'TIER == "full"'}, {branch: other}]`, &Unmet{Kind: UnmetEvaluate, Want: []string{`TIER == "full"`}}},
+		{"the cron counts for crons only", `{event: [manual, cron], cron: nightly, evaluate: 'TIER == "full"'}`, &Unmet{Kind: UnmetEvaluate, Want: []string{`TIER == "full"`}}},
 		{"an event before a branch", "{event: cron, branch: other}", &Unmet{Kind: UnmetEvent, Want: []string{"cron"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

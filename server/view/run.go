@@ -79,14 +79,14 @@ type RunWorkflow struct {
 
 // RunLeftOut is why a workflow does not run.
 type RunLeftOut struct {
-	// Kind is event (it runs on others), branch (on others), evaluate (its
+	// Kind is event (it runs on others), branch or cron (on others), evaluate (its
 	// expression is false), needs (it needs a workflow that does not run) or
 	// other; more may come.
 	Kind string `json:"kind"`
-	// Want are the events or branches it runs on, the expressions one of which
+	// Want are the events, branches or crons it runs on, the expressions one of which
 	// has to be true, or the workflows it needs.
 	Want []string `json:"want,omitempty"`
-	// Except are the branches it does not run on.
+	// Except are the branches or crons it does not run on.
 	Except []string `json:"except,omitempty"`
 } //	@name	RunLeftOut
 

@@ -16,17 +16,27 @@ package cron
 
 import (
 	"github.com/urfave/cli/v3"
+
+	"go.woodpecker-ci.org/woodpecker/v3/cli/common"
 )
 
 // Command exports the cron command set.
-var Command = &cli.Command{
-	Name:  "cron",
-	Usage: "manage cron jobs",
-	Commands: []*cli.Command{
-		cronCreateCmd,
-		cronDeleteCmd,
-		cronListCmd,
-		cronShowCmd,
-		cronUpdateCmd,
-	},
+var Command = newCommand()
+
+func newCommand() *cli.Command {
+	id := &cli.Int64Flag{Name: "id", Usage: "cron id", Required: true}
+	format := common.FormatFlag(tmplCron, true)
+	return &cli.Command{
+		Name:  "cron",
+		Usage: "manage cron jobs",
+		Commands: []*cli.Command{
+			command("add", "add a cron job", cronCreate, append(settingFlags(true), format)...),
+			command("rm", "remove a cron job", cronDelete, id),
+			command("ls", "list cron jobs", cronList, format),
+			command("preview", "tell when a cron job, or a change of the one of --id, would run and what it would start", cronPreview,
+				append(settingFlags(false), &cli.Int64Flag{Name: "id", Usage: "id of the cron to change; without it a new one is told of"})...),
+			command("show", "show cron job information", cronShow, id, format),
+			command("update", "change what is given of a cron job", cronUpdate, append(settingFlags(false), id, format)...),
+		},
+	}
 }

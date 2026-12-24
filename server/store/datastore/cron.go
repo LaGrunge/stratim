@@ -67,10 +67,34 @@ func rescheduled(cron *model.Cron) []string {
 
 var cronOwed = []string{"due_at", "retry_at", "retry_until", "tries"}
 
-func (s storage) CronUpdate(_ *model.Repo, cron *model.Cron) error {
+func (s storage) CronUpdate(repo *model.Repo, id int64, change func(*model.Cron) error) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(cron.ID).Cols(cronSettings(cron)...).Update(cron))
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return txErr(err)
+		}
+		// locks the row before it is read, on every database
+		if _, err := sess.Exec("UPDATE crons SET name = name WHERE id = ? AND repo_id = ?", id, repo.ID); err != nil {
+			return txErr(err)
+		}
+		cron := new(model.Cron)
+		if err := wrapGet(sess.ID(id).Where("repo_id = ?", repo.ID).Get(cron)); err != nil {
+			return txErr(err)
+		}
+		if err := change(cron); err != nil {
+			return err
+		}
+		// a new name may be that of another cron, as on an insert
+		if _, err := sess.ID(id).Cols(cronSettings(cron)...).Update(cron); err != nil {
+			return txErr(err)
+		}
+		return txErr(sess.Commit())
 	})
+}
+
+func (s storage) CronNameTaken(repo *model.Repo, name string, except int64) (bool, error) {
+	return s.engine.Where(builder.Eq{"repo_id": repo.ID, "name": name}.And(builder.Neq{"id": except})).Exist(new(model.Cron))
 }
 
 func (s storage) CronDelete(repo *model.Repo, id int64) error {
@@ -139,30 +163,6 @@ func (s storage) CronRunMade(cron *model.Cron) (*model.Pipeline, error) {
 	return nil, types.ErrRecordNotExist
 }
 
-func (s storage) CronSetEnabled(repo *model.Repo, cron *model.Cron) error {
-	// enabled, the next run was worked out from the schedule read: only
-	// while the config has not changed it since
-	cond := builder.Eq{"id": cron.ID, "repo_id": repo.ID, "managed": true}
-	cols := []string{"enabled", "creator_id"}
-	if cron.Enabled {
-		cond["schedule"], cond["timezone"] = cron.Schedule, cron.Timezone
-	}
-	cols = append(cols, rescheduled(cron)...)
-	return retryWrite(func() error {
-		n, err := s.engine.Where(cond).Cols(cols...).Update(cron)
-		if err != nil {
-			return wrapUpdate(n, err)
-		}
-		if n == 0 {
-			// changed or gone, or a value as it was: tell them apart
-			if exist, err := s.engine.Where(cond).Exist(new(model.Cron)); err != nil || !exist {
-				return wrapGet(exist, err)
-			}
-		}
-		return nil
-	})
-}
-
 func (s storage) CronApplyConfig(repo *model.Repo, pipelineID int64, plan func([]*model.Cron) (*model.CronPlan, error)) (bool, error) {
 	applied := false
 	err := retryWrite(func() error {
@@ -199,7 +199,7 @@ func (s storage) CronApplyConfig(repo *model.Repo, pipelineID int64, plan func([
 			}
 		}
 		for _, c := range p.Update {
-			cols := []string{"name", "schedule", "timezone", "workflow", "branch", "variables"}
+			cols := []string{"name", "schedule", "timezone", "workflow", "file", "branch", "variables"}
 			if p.Rescheduled[c.ID] {
 				c.Rescheduled = true
 				cols = append(cols, rescheduled(c)...)
@@ -223,7 +223,7 @@ func (s storage) CronApplyConfig(repo *model.Repo, pipelineID int64, plan func([
 	return applied, err
 }
 
-// txErr marks the errors after which CronApplyConfig is tried again from
+// txErr marks the errors after which a change of crons is tried again from
 // the start, keeping their text: a lock SQLite gave up waiting for, or a
 // cron another apply inserted first. A MariaDB deadlock retryWrite knows by
 // itself.

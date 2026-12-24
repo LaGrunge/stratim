@@ -177,6 +177,12 @@ func TestMCPFailedPR(t *testing.T) {
 	rw := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
 	assert.Contains(t, rw.toolNames(), "ci_restart")
 
+	// crons are changed by people, and read by all
+	assert.Contains(t, rw.toolNames(), "ci_cron_set")
+	assert.NotContains(t, s.toolNames(), "ci_cron_set")
+	made := rw.tool("ci_cron_set", map[string]any{"cron": "nightly", "schedule": "0 3 * * *", "timezone": "Europe/Berlin"})
+	assert.Contains(t, made, "made: nightly · 0 3 * * * Europe/Berlin")
+
 	// every tool the server lists answers woodpecker-cli ci, by name=value
 	// pairs typed by the server's own schemas, with a bot token that may
 	// restart and cancel
@@ -209,6 +215,7 @@ func TestMCPFailedPR(t *testing.T) {
 		"settings": {nil, "review_before_merge: required · the default", 0},
 		"repos":    {[]string{"limit=5"}, repo.FullName, 0},
 		"health":   {nil, "objectives in the last", 0},
+		"crons":    {nil, "nightly · 0 3 * * * Europe/Berlin", 0},
 	}
 	restarted := ""
 	called := make([]string, 0, len(tools))

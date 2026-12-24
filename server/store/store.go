@@ -244,12 +244,13 @@ type Store interface {
 	CronCreate(*model.Cron) error
 	CronFind(*model.Repo, int64) (*model.Cron, error)
 	CronList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Cron, error)
-	CronUpdate(*model.Repo, *model.Cron) error
-	// CronSetEnabled saves whether a managed cron is enabled, who changed
-	// it and, enabled, its next run, nothing the config owns. It returns
-	// types.ErrRecordNotExist if the cron is gone or, enabled, its schedule
-	// or timezone are not those its next run was worked out from.
-	CronSetEnabled(*model.Repo, *model.Cron) error
+	// CronUpdate saves what change makes of the settings of the cron as it is
+	// now: no other change comes in between. An error of change is returned, and
+	// nothing saved. It may be called again, as the write is tried again.
+	CronUpdate(repo *model.Repo, id int64, change func(*model.Cron) error) error
+	// CronNameTaken tells whether a cron of the repo other than except has the
+	// name, as the database tells names apart: some take Nightly for nightly.
+	CronNameTaken(repo *model.Repo, name string, except int64) (bool, error)
 	CronDelete(*model.Repo, int64) error
 	// CronListNextExecute lists crons whose next run is due at now, limit at
 	// most, the longest due first; CronListRetry those that owe a run to be

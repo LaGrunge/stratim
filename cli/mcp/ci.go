@@ -242,6 +242,12 @@ func toolArgs(t *ToolInfo, pairs []string, raw string) (map[string]any, error) {
 				return nil, fmt.Errorf("%s: want true or false, not %q", n, v)
 			}
 			args[n] = bv
+		case "object":
+			o := make(map[string]any)
+			if err := json.Unmarshal([]byte(v), &o); err != nil {
+				return nil, fmt.Errorf("%s: want a JSON object, not %q", n, v)
+			}
+			args[n] = o
 		default:
 			args[n] = v
 		}

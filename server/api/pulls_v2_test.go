@@ -829,7 +829,7 @@ func TestHeadsV2Waiting(t *testing.T) {
 	}
 	assert.NotEmpty(t, cron().WaitingSince)
 	nightly.Enabled = false
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
 	assert.True(t, cron().Disabled)
 	assert.Empty(t, cron().WaitingSince, "one that is off")
 }

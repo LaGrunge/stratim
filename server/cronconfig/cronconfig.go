@@ -73,6 +73,7 @@ func Desired(files []*jsonnet.File, now time.Time) ([]*model.Cron, error) {
 				Timezone:  c.Timezone,
 				Variables: c.Variables,
 				Workflow:  workflow,
+				File:      f.Source(),
 				Managed:   true,
 				Enabled:   true,
 			}
@@ -111,7 +112,7 @@ func check(cron *model.Cron, name string, now time.Time) error {
 	if err := cron.Validate(); err != nil {
 		return err
 	}
-	next, err := model.NextAfter(cron.Schedule, cron.Timezone, now)
+	next, err := model.FirstRun(cron.Schedule, cron.Timezone, now)
 	if err != nil {
 		return err
 	}
@@ -184,10 +185,11 @@ func Plan(repo *model.Repo, existing, desired []*model.Cron, now time.Time) (*mo
 			changes = append(changes, Change{c.Name, Created})
 		case !e.Managed:
 			changes = append(changes, Change{d.Name, Skipped})
-		case e.Name != d.Name || e.Schedule != d.Schedule || e.Timezone != d.Timezone || e.Workflow != d.Workflow || e.Branch != "" || !maps.Equal(e.Variables, d.Variables):
+		case e.Name != d.Name || e.Schedule != d.Schedule || e.Timezone != d.Timezone || e.Workflow != d.Workflow || e.File != d.File || e.Branch != "" || !maps.Equal(e.Variables, d.Variables):
 			c := *e
 			rescheduled := e.Schedule != d.Schedule || e.Timezone != d.Timezone
 			c.Name, c.Schedule, c.Timezone, c.Workflow, c.Branch, c.Variables = d.Name, d.Schedule, d.Timezone, d.Workflow, "", d.Variables
+			c.File = d.File
 			if rescheduled {
 				c.NextExec = d.NextExec
 				p.Rescheduled[c.ID] = true

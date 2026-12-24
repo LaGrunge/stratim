@@ -299,3 +299,40 @@ func (refreshing) Refresh(_ context.Context, user *model.User) (bool, error) {
 	user.AccessToken, user.Expiry = "new", time.Now().Add(time.Hour).Unix()
 	return true, nil
 }
+
+// A forge that does not answer is waited for only so long, and what is stored
+// stays; one who hangs up does not end the question.
+func TestLoadPermAsksForSoLong(t *testing.T) {
+	previous := permAskTime
+	permAskTime = 20 * time.Millisecond
+	t.Cleanup(func() { permAskTime = previous })
+	s, repos := renewalEnv(t, 2, func(ctx context.Context, _ *model.User, name string) (*model.Repo, error) {
+		if name == "answers" {
+			return &model.Repo{Perm: &model.Perm{Pull: true, Push: true}}, ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return &model.Repo{Perm: &model.Perm{Pull: true, Push: true, Admin: true}}, nil
+		}
+	})
+	user := &model.User{Login: "a", AccessToken: "t"}
+	require.NoError(t, s.CreateUser(user))
+	stored := &model.Perm{UserID: user.ID, RepoID: repos[0].ID, Pull: true, Push: true, Synced: longAgo()}
+	require.NoError(t, s.PermUpsert(stored))
+	perm, err := LoadPerm(t.Context(), s, RepoForge(repos[0]), user, repos[0], time.Now())
+	require.NoError(t, err)
+	assert.False(t, perm.Admin, "waited for too long")
+	kept, err := s.PermFind(user, repos[0])
+	require.NoError(t, err)
+	assert.True(t, kept.Push)
+	assert.Equal(t, stored.Synced, kept.Synced)
+
+	gone, hangUp := context.WithCancelCause(t.Context())
+	hangUp(errors.New("hung up"))
+	repos[1].Name = "answers"
+	perm, err = Principal{User: user}.Perm(gone, s, RepoForge(repos[1]), repos[1], time.Now())
+	require.NoError(t, err)
+	assert.True(t, perm.Push)
+}

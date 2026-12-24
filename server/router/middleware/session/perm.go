@@ -105,6 +105,9 @@ func LoadPerm(ctx context.Context, s store.Store, getForge func() (forge.Forge, 
 	return stored, nil
 }
 
+// permAskTime is how long the forge has to tell what a user may do.
+var permAskTime = 10 * time.Second
+
 // askPerm asks the forge what the user may do on the repo: nil when it tells they
 // have no access. An error is no answer.
 func askPerm(ctx context.Context, s store.Store, getForge func() (forge.Forge, error), user *model.User, repo *model.Repo) (*model.Perm, error) {
@@ -112,6 +115,8 @@ func askPerm(ctx context.Context, s store.Store, getForge func() (forge.Forge, e
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, permAskTime)
+	defer cancel()
 	// the user may be away for long, and a bot token, or a renewal, ask with theirs
 	forge.Refresh(ctx, _forge, s, user)
 	is, err := _forge.Repo(ctx, user, repo.ForgeRemoteID, repo.Owner, repo.Name)

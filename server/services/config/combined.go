@@ -38,3 +38,13 @@ func (c *combined) Fetch(ctx context.Context, forge forge.Forge, user *model.Use
 
 	return files, err
 }
+
+// Extended tells whether an extension gives the config, or changes that of the
+// forge: it may answer each pipeline with another.
+func Extended(s Service) bool {
+	switch s.(type) {
+	case *httpService, *combined:
+		return true
+	}
+	return false
+}

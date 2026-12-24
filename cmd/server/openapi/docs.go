@@ -2584,7 +2584,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/Cron"
+                            "$ref": "#/definitions/CronPatch"
                         }
                     }
                 ],
@@ -2670,6 +2670,12 @@ const docTemplate = `{
                         "name": "cron",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "makes the request safe to send again, at most 200 bytes",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -5703,7 +5709,7 @@ const docTemplate = `{
         },
         "/v2/mcp": {
             "post": {
-                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5754,7 +5760,7 @@ const docTemplate = `{
         },
         "/v2/mcp/readonly": {
             "post": {
-                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
+                "description": "The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.\n/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart\nscope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read\nis taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take\nwhen not told. The text of the tools may change in any version: it is read\nby models, not parsed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7178,6 +7184,414 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/crons": {
+            "get": {
+                "description": "The crons of a repo as they are set up, by name. How their runs went is told by /v2/heads. Needs push\naccess to the repo; a bot token that only reads is told the names of the variables, not their values.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository cron jobs"
+                ],
+                "summary": "Crons of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CronList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Makes a cron, turned on unless told otherwise. It needs a name and a schedule. Needs push access to the\nrepo, not with a bot token. What it would start is told by /v2/repos/{repo_id}/crons/preview.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository cron jobs"
+                ],
+                "summary": "Make a cron",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the cron",
+                        "name": "cron",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CronRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/CronView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/crons/preview": {
+            "post": {
+                "description": "Tells what a new cron, or a change of one, would do: its next runs, the workflows a run would start now\nand why the others would not, the parameters they take, the names of crons the config asks for, and what is\nwrong with it. Nothing is stored. Needs push access to the repo. A bot token that only reads is told of the\nvariables it gives itself, not of those the cron has: variables_hidden tells of it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository cron jobs"
+                ],
+                "summary": "Preview a cron",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the cron",
+                        "name": "cron",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CronPreviewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CronPreview"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "504": {
+                        "description": "Gateway Timeout",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/crons/{cron_id}": {
+            "delete": {
+                "description": "Deletes a cron; the pipelines it started stay. One of the config is deleted there: 409. Needs push access\nto the repo, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository cron jobs"
+                ],
+                "summary": "Delete a cron",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the cron",
+                        "name": "cron_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Changes what is given of a cron, and leaves the rest. An empty branch has it run on the default one again,\nan empty workflow on all. Of the variables those named are set, or removed by null, and the others stay.\nA cron of the config can only be turned on and off: 409. Needs push access to\nthe repo, not with a bot token.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository cron jobs"
+                ],
+                "summary": "Change a cron",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the cron",
+                        "name": "cron_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "what to change",
+                        "name": "cron",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CronRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CronView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -9151,6 +9565,48 @@ const docTemplate = `{
                 }
             }
         },
+        "CronList": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "description": "CanChange: who asks may make, change and delete them.",
+                    "type": "boolean"
+                },
+                "default_branch": {
+                    "description": "DefaultBranch is the one crons without a branch run on.",
+                    "type": "string"
+                },
+                "items": {
+                    "description": "Items are sorted by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CronView"
+                    }
+                },
+                "repo": {
+                    "type": "string"
+                }
+            }
+        },
+        "CronNameUse": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name is as it is written: it may be a pattern, as nightly-*.",
+                    "type": "string"
+                },
+                "steps": {
+                    "description": "Steps are those of the workflow that ask for it; none if the workflow does.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
         "CronPatch": {
             "type": "object",
             "properties": {
@@ -9174,6 +9630,236 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "CronPreview": {
+            "type": "object",
+            "properties": {
+                "cancels_last": {
+                    "description": "CancelsLast: a run cancels the last one of the cron on the same branch if\nthat still goes on. Else both go on.",
+                    "type": "boolean"
+                },
+                "names": {
+                    "description": "Names are the names of crons the config of the branch asks for.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CronNameUse"
+                    }
+                },
+                "next": {
+                    "description": "Next are its next runs; none of one that is off.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "problems": {
+                    "description": "Problems are what is wrong with it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CronProblem"
+                    }
+                },
+                "repeated": {
+                    "description": "Repeated are those that come twice, as the clocks are set back over them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "run": {
+                    "description": "Run is what it would start now; absent when that was not asked for, or when\na problem keeps it from being told.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RunPreview"
+                        }
+                    ]
+                },
+                "skipped": {
+                    "description": "Skipped are the runs of the next year that do not come, as the clocks of the\ntimezone skip their time: by those clocks, as \"2027-03-28 02:30\".",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "variables_hidden": {
+                    "description": "VariablesHidden: the cron has variables whose values who asks is not told.\nRun is worked out without them: the cron may start others.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "CronPreviewRequest": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the default one of the repo when it is empty.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "ID is the cron that would be changed, 0 for a new one.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "description": "Schedule is a cron expression, or @daily, @every 5m and the like.",
+                    "type": "string"
+                },
+                "schedule_only": {
+                    "description": "ScheduleOnly tells the next runs alone, and asks the forge nothing.",
+                    "type": "boolean"
+                },
+                "timezone": {
+                    "description": "Timezone is read as UTC when it is empty.",
+                    "type": "string"
+                },
+                "variables": {
+                    "description": "Variables are changed by name: a value is set, null removes the variable, and\none that is not named stays.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "x-nullable-values": true
+                },
+                "workflow": {
+                    "description": "Workflow, by its name or file, is the only one that runs, with those it\ndepends on, whatever their when says of what starts them. Empty, all run\nwhose when lets the cron.",
+                    "type": "string"
+                }
+            }
+        },
+        "CronProblem": {
+            "type": "object",
+            "properties": {
+                "blocks": {
+                    "description": "Blocks: the cron cannot be saved so. Else it can, and does not start.",
+                    "type": "boolean"
+                },
+                "field": {
+                    "description": "Field is one of the request, or repo when it is about none of them.",
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "part": {
+                    "description": "Part is the one of a schedule that is wrong, if one is: minute, hour,\nday_of_month, month or day_of_week.",
+                    "type": "string"
+                }
+            }
+        },
+        "CronRequest": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the default one of the repo when it is empty.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "description": "Schedule is a cron expression, or @daily, @every 5m and the like.",
+                    "type": "string"
+                },
+                "timezone": {
+                    "description": "Timezone is read as UTC when it is empty.",
+                    "type": "string"
+                },
+                "variables": {
+                    "description": "Variables are changed by name: a value is set, null removes the variable, and\none that is not named stays.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "x-nullable-values": true
+                },
+                "workflow": {
+                    "description": "Workflow, by its name or file, is the only one that runs, with those it\ndepends on, whatever their when says of what starts them. Empty, all run\nwhose when lets the cron.",
+                    "type": "string"
+                }
+            }
+        },
+        "CronView": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is \"\" for the default one, whichever that is.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "file": {
+                    "description": "File is the one of the config it is written in, by its path; \"\" of one that\nis managed here. An extension may name files the repo does not have.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "Key is its name there, under crons.",
+                    "type": "string"
+                },
+                "managed": {
+                    "description": "Managed: it comes from the config of the default branch. It can only be\nturned on and off here.",
+                    "type": "boolean"
+                },
+                "missed": {
+                    "description": "Missed is the last run that could not start, until one does.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/HeadMissed"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "next_at": {
+                    "description": "NextAt is when it runs next; none of one that is off, or of a repo that is.",
+                    "type": "string"
+                },
+                "problems": {
+                    "description": "Problems keep it from running, though it is set up as it should.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CronProblem"
+                    }
+                },
+                "schedule": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                },
+                "variable_names": {
+                    "description": "VariableNames are the names of the variables it gives, sorted.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "variables": {
+                    "description": "Variables are their values, for who may run it.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "workflow": {
+                    "description": "Workflow is the one it runs, with those that one needs, whatever their\nwhen says of what starts them; \"\" for all whose when lets it.",
+                    "type": "string"
                 }
             }
         },
@@ -13251,18 +13937,18 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "except": {
-                    "description": "Except are the branches it does not run on.",
+                    "description": "Except are the branches or crons it does not run on.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
                 "kind": {
-                    "description": "Kind is event (it runs on others), branch (on others), evaluate (its\nexpression is false), needs (it needs a workflow that does not run) or\nother; more may come.",
+                    "description": "Kind is event (it runs on others), branch or cron (on others), evaluate (its\nexpression is false), needs (it needs a workflow that does not run) or\nother; more may come.",
                     "type": "string"
                 },
                 "want": {
-                    "description": "Want are the events or branches it runs on, the expressions one of which\nhas to be true, or the workflows it needs.",
+                    "description": "Want are the events, branches or crons it runs on, the expressions one of which\nhas to be true, or the workflows it needs.",
                     "type": "array",
                     "items": {
                         "type": "string"

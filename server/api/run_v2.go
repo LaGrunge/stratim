@@ -40,9 +40,7 @@ import (
 )
 
 const (
-	// A start by hand has a body of maxRunBody at most.
-	maxRunBody = 256 << 10
-	// Its message has at most runMessageMaxLen bytes.
+	// The message of a start by hand has at most runMessageMaxLen bytes.
 	runMessageMaxLen = 1000
 	// The branches of a repo are read branchesPerPage at a time, branchPages
 	// pages at most.
@@ -144,16 +142,23 @@ func previewRunV2(c *gin.Context, previews *pipeline.Previewer) (*view.RunPrevie
 	if err != nil {
 		return nil, err
 	}
-	got, err := previews.Preview(ctx, configBuildTurn, run.forge, store.FromContext(c), run.owner, run.repo, pl)
+	preview, _, err := previewOf(ctx, store.FromContext(c), previews, run.forge, run.owner, run.repo, pl)
+	return preview, err
+}
+
+// previewOf is what the pipeline, not stored, would run, and the names of crons
+// its config asks for.
+func previewOf(ctx context.Context, _store store.Store, previews *pipeline.Previewer, _forge forge.Forge, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*view.RunPreview, []view.CronNameUse, error) {
+	got, err := previews.Preview(ctx, configBuildTurn, _forge, _store, owner, repo, pl)
 	if err != nil {
-		return nil, outageError(err, "the preview")
+		return nil, nil, outageError(err, "the preview")
 	}
 	preview := view.NewRunPreview(pl.SelectedWorkflow, got.Items, got.Outlines, got.Errors)
 	preview.Branch, preview.Commit, preview.CommitURL, preview.NoConfig = pl.Branch, pl.Commit, pl.ForgeURL, got.NoConfig
 	for _, p := range got.Cancels {
 		preview.Cancels = append(preview.Cancels, p.Number)
 	}
-	return preview, nil
+	return preview, view.CronNames(got.Outlines), nil
 }
 
 // StartRunV2
@@ -210,24 +215,11 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 		if err != nil {
 			return 0, err
 		}
-		var stored int64
-		_, err = pipeline.Create(c, store.FromContext(c), run.repo, tmp, pipeline.OnStored(func(p *model.Pipeline) { stored = p.ID }))
-		switch {
-		case errors.Is(err, pipeline.ErrFiltered):
+		id, err := createPipelineOnce(c, run.repo, tmp)
+		if errors.Is(err, pipeline.ErrFiltered) {
 			return 0, view.Errorf(view.Conflict, "no workflow of %s would run", tmp.Branch)
-		case err != nil && stored == 0:
-			return 0, err
-		case err != nil:
-			// it is there, and tells what is wrong: the request sent again makes no second one
-			end, ok := pipeline.WorkflowEndFromContext(c)
-			if !ok {
-				return 0, errors.Join(err, errors.New("no workflow end to end a pipeline with"))
-			}
-			if endErr := pipeline.EndUnstarted(c, end, stored, true, err); endErr != nil {
-				return 0, errors.Join(err, endErr)
-			}
 		}
-		return stored, nil
+		return id, err
 	}
 	var id int64
 	if key == "" {
@@ -243,6 +235,28 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 		return nil, err
 	}
 	return views.Pipeline(v2Access(c), id)
+}
+
+// createPipelineOnce makes a pipeline and tells its id. One that is stored and could not
+// be started is made too: it is ended, and tells what is wrong, so that the request
+// sent again makes no second one.
+func createPipelineOnce(c *gin.Context, repo *model.Repo, tmp *model.Pipeline) (int64, error) {
+	var stored int64
+	_, err := pipeline.Create(c, store.FromContext(c), repo, tmp, pipeline.OnStored(func(p *model.Pipeline) { stored = p.ID }))
+	if errors.Is(err, pipeline.ErrFiltered) {
+		return 0, err
+	}
+	if err == nil || stored == 0 {
+		return stored, err
+	}
+	end, ok := pipeline.WorkflowEndFromContext(c)
+	if !ok {
+		return 0, errors.Join(err, errors.New("no workflow end to end a pipeline with"))
+	}
+	if endErr := pipeline.EndUnstarted(c, end, stored, true, err); endErr != nil {
+		return 0, errors.Join(err, endErr)
+	}
+	return stored, nil
 }
 
 // manualRun is a request about a pipeline started by hand: of a repo the user
@@ -290,7 +304,7 @@ func runOf(c *gin.Context) (*manualRun, error) {
 // request reads what to start.
 func (r *manualRun) request(c *gin.Context) (*RunRequest, error) {
 	var req RunRequest
-	if err := strictBody(c, maxRunBody, &req); err != nil {
+	if err := strictBody(c, &req); err != nil {
 		return nil, err
 	}
 	if req.Branch == "" {
@@ -369,7 +383,7 @@ func (r *manualRun) fingerprint(req *RunRequest) string {
 }
 
 // forgeAnswerTime is how long a request waits for all the forge is asked for it.
-const forgeAnswerTime = 30 * time.Second
+var forgeAnswerTime = 30 * time.Second
 
 // forgeContext is the context of what the forge is asked for a request: it ends
 // with the request, and after forgeAnswerTime.
@@ -382,9 +396,15 @@ func forgeContext(c *gin.Context) (context.Context, context.CancelFunc) {
 // forgeError tells that the forge did not answer: the same request may succeed
 // later.
 func (r *manualRun) forgeError(ctx context.Context, err error) error {
-	log.Warn().Err(err).Str("repo", r.repo.FullName).Msg("could not read from the forge what a start by hand needs")
+	return forgeOutage(ctx, r.repo, err, "a start by hand")
+}
+
+// forgeOutage tells that the forge did not answer about the repo what is needed for
+// something.
+func forgeOutage(ctx context.Context, repo *model.Repo, err error, needs string) error {
+	log.Warn().Err(err).Str("repo", repo.FullName).Msgf("could not read from the forge what %s needs", needs)
 	if out := ctx.Err(); out != nil {
 		return outageError(out, "asking the forge")
 	}
-	return outageError(pipeline.ForgeUnavailable(r.repo, err), "asking the forge")
+	return outageError(pipeline.ForgeUnavailable(repo, err), "asking the forge")
 }

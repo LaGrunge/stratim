@@ -31,7 +31,7 @@ import (
 
 const ciTools = `{"jsonrpc":"2.0","id":1,"result":{"tools":[` +
 	`{"name":"ci_status","description":"Status.","inputSchema":{"type":"object","properties":{"pr":{"type":"string","description":"pull request number"},"pipeline":{"type":"integer","description":"pipeline id"}}}},` +
-	`{"name":"ci_restart","description":"Restart.","inputSchema":{"type":"object","properties":{"pipeline":{"type":"integer","description":"pipeline id"},"failed_only":{"type":"boolean","description":"only failed"}},"required":["pipeline"]}},` +
+	`{"name":"ci_restart","description":"Restart.","inputSchema":{"type":"object","properties":{"pipeline":{"type":"integer","description":"pipeline id"},"failed_only":{"type":"boolean","description":"only failed"},"variables":{"type":"object","description":"values"}},"required":["pipeline"]}},` +
 	`{"name":"ci_wait","description":"Wait.","inputSchema":{"type":"object","properties":{"commit":{"type":"string","description":"sha"}}}}]}}`
 
 // ciServer is an MCP server that lists ciTools and answers each call with
@@ -81,6 +81,7 @@ func TestCIList(t *testing.T) {
 		"restart — Restart.\n"+
 		"    failed_only=<boolean> only failed\n"+
 		"    pipeline=<integer, required> pipeline id\n"+
+		"    variables=<object> values\n"+
 		"wait — Wait.\n"+
 		"    commit=<string> sha\n", out.String())
 }
@@ -88,11 +89,11 @@ func TestCIList(t *testing.T) {
 func TestCICall(t *testing.T) {
 	b, calls := ciServer(t, "restarted pipeline 5 as pipeline 6 #2")
 	var out bytes.Buffer
-	require.NoError(t, CI(t.Context(), b, Call{Args: []string{"restart", "pipeline=#5", "failed_only=false"}, JSON: `{"reason":"flaky"}`}, &out, io.Discard))
+	require.NoError(t, CI(t.Context(), b, Call{Args: []string{"restart", "pipeline=#5", "failed_only=false", `variables={"A":"1"}`}, JSON: `{"reason":"flaky"}`}, &out, io.Discard))
 	assert.Equal(t, "restarted pipeline 5 as pipeline 6 #2\n", out.String())
 	require.Len(t, *calls, 1)
 	assert.Equal(t, map[string]any{"name": "ci_restart", "arguments": map[string]any{
-		"pipeline": float64(5), "failed_only": false, "reason": "flaky",
+		"pipeline": float64(5), "failed_only": false, "reason": "flaky", "variables": map[string]any{"A": "1"},
 	}}, (*calls)[0])
 }
 
@@ -169,6 +170,7 @@ func TestCIRefused(t *testing.T) {
 		"ci_status takes no step; it takes: pipeline, pr":                      {"status", "step=1"},
 		"pipeline: want an integer, not \"x\"":                                 {"status", "pipeline=x"},
 		"failed_only: want true or false, not \"no\"":                          {"restart", "failed_only=no"},
+		"variables: want a JSON object, not \"[1]\"":                           {"restart", "variables=[1]"},
 		"pr: want name=value":                                                  {"status", "pr"},
 		"pr: no value; leave the argument out instead":                         {"status", "pr="},
 	} {

@@ -74,9 +74,11 @@ type schema struct {
 	Properties           map[string]schema `json:"properties,omitempty"`
 	Required             []string          `json:"required,omitempty"`
 	Enum                 []any             `json:"enum,omitempty"`
-	// Nullable: its value may be null; NullableItems: those of the list may.
-	Nullable      bool `json:"x-nullable,omitempty"`
-	NullableItems bool `json:"x-nullable-items,omitempty"`
+	// Nullable: its value may be null; NullableItems: those of the list may;
+	// NullableValues: those of the map may.
+	Nullable       bool `json:"x-nullable,omitempty"`
+	NullableItems  bool `json:"x-nullable-items,omitempty"`
+	NullableValues bool `json:"x-nullable-values,omitempty"`
 }
 
 // shapeOf is the shape of a schema that may be none.
@@ -250,7 +252,7 @@ func schemaBreaks(name string, was, is schema) []string {
 			out = append(out, schemaBreaks(name+"."+field, was.Properties[field], f)...)
 		}
 	}
-	if is.Nullable && !was.Nullable || is.NullableItems && !was.NullableItems {
+	if is.Nullable && !was.Nullable || is.NullableItems && !was.NullableItems || is.NullableValues && !was.NullableValues {
 		out = append(out, name+": may be null now")
 	}
 	if was.Items != nil && is.Items != nil {

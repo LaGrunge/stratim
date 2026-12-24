@@ -64,6 +64,15 @@ type missedError struct {
 
 func missed(reason model.CronMissed, err error) error { return &missedError{reason, err} }
 
+// MissedReason is why the cron cannot start, of an error of CreatePipeline.
+func MissedReason(err error) (model.CronMissed, bool) {
+	m, ok := errors.AsType[*missedError](err)
+	if !ok {
+		return "", false
+	}
+	return m.reason, true
+}
+
 func (e *missedError) Error() string { return e.err.Error() }
 func (e *missedError) Unwrap() error { return e.err }
 

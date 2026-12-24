@@ -18,8 +18,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +37,7 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -78,7 +83,7 @@ func cronForgeManager(t *testing.T) *forge_mocks.MockForge {
 	t.Helper()
 	mgr := manager_mocks.NewMockManager(t)
 	forge := forge_mocks.NewMockForge(t)
-	mgr.On("ForgeFromRepo", mock.Anything).Return(forge, nil)
+	mgr.On("ForgeFromRepo", mock.Anything).Return(forge, nil).Maybe() // only a branch is looked for
 	server.Config.Services.Manager = mgr
 	return forge
 }
@@ -380,7 +385,7 @@ func TestRunCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withParam("cron", "abc")(tc)
 
-		RunCron(tc.Ctx)
+		RunCron(NewIdempotencyKeys())(tc.Ctx)
 
 		assert.Equal(t, http.StatusBadRequest, tc.Recorder.Code)
 	})
@@ -390,7 +395,7 @@ func TestRunCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withParam("cron", "9999")(tc)
 
-		RunCron(tc.Ctx)
+		RunCron(NewIdempotencyKeys())(tc.Ctx)
 
 		assert.Equal(t, http.StatusNotFound, tc.Recorder.Code)
 	})
@@ -408,11 +413,57 @@ func TestRunCron(t *testing.T) {
 		withRepo(repo, &model.Perm{})(tc)
 		withParam("cron", strItoa(cron.ID))(tc)
 
-		RunCron(tc.Ctx)
+		RunCron(NewIdempotencyKeys())(tc.Ctx)
 
 		assert.Equal(t, http.StatusInternalServerError, tc.Recorder.Code)
 		assert.Contains(t, tc.Recorder.Body.String(), `Error creating pipeline for cron "run-fail". `)
 	})
+}
+
+// The run asked for again with the key of the first makes no second pipeline, also when
+// the first could not be started.
+func TestRunCronOnce(t *testing.T) {
+	for _, startErr := range []error{nil, errors.New("the queue is closed")} {
+		env := newRunEnv(t)
+		env.startErr = startErr
+		env.scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+		env.configs = map[string]string{"nightly": runCron}
+		cron := seedCron(t, env.store, env.mine.ID, "nightly")
+		other := seedCron(t, env.store, env.mine.ID, "other")
+		keys := NewIdempotencyKeys()
+		run := func(id int64, key string) *httptest.ResponseRecorder {
+			t.Helper()
+			tc := newTestContext(t, env.store)
+			withUser(env.user)(tc)
+			withRepo(env.mine, &model.Perm{Push: true})(tc)
+			withParam("cron", strItoa(id))(tc)
+			withRequest(http.MethodPost, nil)(tc)
+			tc.Ctx.Request.Header.Set(IdempotencyKeyHeader, key)
+			tc.Ctx.Set(pipeline.WorkflowEndKey, pipeline.WorkflowEnd{Store: env.store, Publisher: env.scheduler})
+			RunCron(keys)(tc.Ctx)
+			return tc.Recorder
+		}
+		made := func(rec *httptest.ResponseRecorder) (p model.Pipeline) {
+			t.Helper()
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &p))
+			return p
+		}
+		first := run(cron.ID, "k1")
+		p := made(first)
+		assert.Empty(t, first.Header().Get("Idempotent-Replayed"))
+		assert.Equal(t, model.EventCron, p.Event)
+		assert.Equal(t, startErr != nil, p.Status.IsDone(), p.Status)
+		again := run(cron.ID, "k1")
+		assert.Equal(t, p.ID, made(again).ID)
+		assert.Equal(t, "true", again.Header().Get("Idempotent-Replayed"))
+		assert.Equal(t, 1, env.started)
+
+		assert.NotEqual(t, p.ID, made(run(cron.ID, "k2")).ID)
+		assert.NotEqual(t, made(run(cron.ID, "")).ID, made(run(cron.ID, "")).ID)
+		assert.Equal(t, http.StatusConflict, run(other.ID, "k1").Code, "the key is of another cron")
+		assert.Equal(t, http.StatusBadRequest, run(cron.ID, strings.Repeat("k", idempotencyKeyMaxLen+1)).Code)
+	}
 }
 
 func TestPatchCron(t *testing.T) {
@@ -494,7 +545,7 @@ func TestPatchCron(t *testing.T) {
 			return got
 		}
 
-		got := patch(&model.CronPatch{Schedule: &was.Schedule, Enabled: &was.Enabled, Variables: map[string]string{"A": "1"}})
+		got := patch(&model.CronPatch{Schedule: &was.Schedule, Enabled: &was.Enabled, Variables: map[string]*string{"A": new("1")}})
 		assert.EqualValues(t, []int64{5000, 4000}, []int64{got.NextExec, got.DueAt})
 		assert.Equal(t, map[string]string{"A": "1"}, got.Variables)
 
@@ -575,7 +626,7 @@ func TestManagedCron(t *testing.T) {
 		{Schedule: &schedule},
 		{Timezone: &timezone},
 		{Branch: &branch},
-		{Variables: map[string]string{"A": "1"}},
+		{Variables: map[string]*string{"A": new("1")}},
 		{Enabled: &disabled, Schedule: &schedule},
 	} {
 		tc = patch(in)
@@ -583,7 +634,10 @@ func TestManagedCron(t *testing.T) {
 	}
 
 	// a patch of nothing saves nothing: not the next run it read
-	require.NoError(t, s.CronSetEnabled(repo, &model.Cron{ID: cron.ID, Enabled: true, Schedule: "@daily", Timezone: "UTC", NextExec: 42, Rescheduled: true}))
+	require.NoError(t, s.CronUpdate(repo, cron.ID, func(c *model.Cron) error {
+		c.Enabled, c.NextExec, c.Rescheduled = true, 42, true
+		return nil
+	}))
 	tc = patch(&model.CronPatch{})
 	require.Equal(t, http.StatusOK, tc.Recorder.Code)
 	saved, err := s.CronFind(repo, cron.ID)
@@ -632,7 +686,7 @@ func TestCronNameWithSlash(t *testing.T) {
 
 	// one named so before the rule can still be disabled, and keep its name
 	cron.Name = "old/name"
-	require.NoError(t, s.CronUpdate(repo, cron))
+	require.NoError(t, s.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
 	disabled := false
 	tc = newTestContext(t, s)
 	withUser(user)(tc)

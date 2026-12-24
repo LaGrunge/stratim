@@ -28,25 +28,20 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/config"
 	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
-	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 )
 
 // A config read is kept for a while and only so many of them; one that failed is
 // not.
 func TestPreviewerKeepsConfigs(t *testing.T) {
 	configs := config_service_mocks.NewMockService(t)
-	manager := manager_mocks.NewMockManager(t)
-	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs)
-	previous := server.Config.Services.Manager
-	server.Config.Services.Manager = manager
-	t.Cleanup(func() { server.Config.Services.Manager = previous })
 
 	now := time.Unix(1000, 0)
 	p := newPreviewer(func() time.Time { return now })
 	repo := &model.Repo{ID: 1, FullName: "a/b"}
 	read := func(commit string) error {
-		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, nil, nil, repo, &model.Pipeline{Commit: commit})
+		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, configs, nil, nil, repo, &model.Pipeline{Commit: commit})
 		return err
 	}
 	fetch := func(err error) {
@@ -79,6 +74,32 @@ func TestPreviewerKeepsConfigs(t *testing.T) {
 	assert.Len(t, p.configs, previewKept)
 	_, ok = p.kept(previewKey{repoID: 1, commit: "c"})
 	assert.False(t, ok, "the oldest made room")
+}
+
+// An extension is told of the pipeline, and may answer each with another config;
+// the forge gives a commit the same one.
+func TestPreviewerAsksExtension(t *testing.T) {
+	repo := &model.Repo{ID: 1}
+	run := func() *model.Pipeline {
+		return &model.Pipeline{Event: model.EventCron, Cron: "nightly", Commit: "c", Number: 1, Timestamp: 1, AdditionalVariables: map[string]string{"A": "1", "B": "2"}}
+	}
+	forged := config_service_mocks.NewMockService(t)
+	extended := config.NewCombined(forged)
+	again := run()
+	again.Number, again.Timestamp = 2, 2
+	assert.Equal(t, keyOf(extended, repo, run()), keyOf(extended, repo, again), "asked again, later")
+
+	for name, change := range map[string]func(*model.Pipeline){
+		"event":     func(p *model.Pipeline) { p.Event = model.EventManual },
+		"cron":      func(p *model.Pipeline) { p.Cron = "weekly" },
+		"workflow":  func(p *model.Pipeline) { p.SelectedWorkflow = "build" },
+		"variables": func(p *model.Pipeline) { p.AdditionalVariables["A"] = "2" },
+	} {
+		other := run()
+		change(other)
+		assert.NotEqual(t, keyOf(extended, repo, run()), keyOf(extended, repo, other), name)
+		assert.Equal(t, keyOf(forged, repo, run()), keyOf(forged, repo, other), name)
+	}
 }
 
 // previewed is a repo with a config that checks out another one, and its services.

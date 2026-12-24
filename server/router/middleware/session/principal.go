@@ -58,12 +58,13 @@ func (p Principal) EffectivePerm(repo *model.Repo, stored *model.Perm) *model.Pe
 }
 
 // Perm is what the principal may do on a repo, from the stored permission
-// of its user synced from the forge as LoadPerm does.
+// of its user synced from the forge as LoadPerm does. The forge is asked to the end
+// though who sent the request is gone: the next one need not ask again.
 func (p Principal) Perm(ctx context.Context, s store.Store, getForge func() (forge.Forge, error), repo *model.Repo, now time.Time) (*model.Perm, error) {
 	if !p.AllowsRepo(repo.ID) {
 		return new(model.Perm), nil
 	}
-	stored, err := LoadPerm(ctx, s, getForge, p.User, repo, now)
+	stored, err := LoadPerm(context.WithoutCancel(ctx), s, getForge, p.User, repo, now)
 	if err != nil {
 		return nil, err
 	}

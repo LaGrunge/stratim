@@ -16,21 +16,19 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server"
 	cron_scheduler "go.woodpecker-ci.org/woodpecker/v3/server/cron"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // GetCron
@@ -69,38 +67,78 @@ func GetCron(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_id			path	int		true	"the repository id"
 //	@Param		cron			path	string	true	"the cron job id"
-func RunCron(c *gin.Context) {
-	repo := session.Repo(c)
+//	@Param		Idempotency-Key	header	string	false	"makes the request safe to send again, at most 200 bytes"
+func RunCron(keys IdempotencyKeys) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		repo := session.Repo(c)
+		_store := store.FromContext(c)
+		id, err := strconv.ParseInt(c.Param("cron"), 10, 64)
+		if err != nil {
+			c.String(http.StatusBadRequest, "Error parsing cron id. %s", err)
+			return
+		}
+		key := c.GetHeader(IdempotencyKeyHeader)
+		if len(key) > idempotencyKeyMaxLen {
+			c.String(http.StatusBadRequest, "Idempotency-Key: want at most %d bytes", idempotencyKeyMaxLen)
+			return
+		}
+		cron, err := _store.CronFind(repo, id)
+		if err != nil {
+			handleDBError(c, err)
+			return
+		}
+
+		var made int64
+		if key == "" {
+			made, err = startCron(c, cron)
+		} else {
+			var replayed bool
+			made, replayed, err = keys.Do(c.Request.Context(), principalOf(session.PrincipalOf(c)), key, fmt.Sprintf("cron/%d", cron.ID),
+				func() (int64, error) { return startCron(c, cron) })
+			if replayed {
+				c.Header("Idempotent-Replayed", "true")
+			}
+		}
+		if _, refused := errors.AsType[*view.Error](err); refused {
+			writeCronError(c, err)
+			return
+		}
+		if failed, ok := errors.AsType[cronStartError](err); ok {
+			c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", cron.Name, failed)
+			return
+		}
+		if err != nil {
+			handlePipelineErr(c, err)
+			return
+		}
+		pl, err := _store.GetPipeline(made)
+		if err != nil {
+			handleDBError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, pl)
+	}
+}
+
+// cronStartError is why the pipeline of a cron could not be made.
+type cronStartError struct{ error }
+
+// startCron makes the pipeline of a cron and tells its id.
+func startCron(c *gin.Context, cron *model.Cron) (int64, error) {
 	_store := store.FromContext(c)
-	id, err := strconv.ParseInt(c.Param("cron"), 10, 64)
-	if err != nil {
-		c.String(http.StatusBadRequest, "Error parsing cron id. %s", err)
-		return
-	}
-
-	cron, err := _store.CronFind(repo, id)
-	if err != nil {
-		handleDBError(c, err)
-		return
-	}
-
 	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
 	if err != nil {
-		c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", cron.Name, err)
-		return
+		return 0, cronStartError{err}
 	}
-
-	pl, err := pipeline.Create(c, _store, repo, newPipeline)
+	id, err := createPipelineOnce(c, repo, newPipeline)
 	if err != nil {
-		handlePipelineErr(c, err)
-		return
+		return 0, err
 	}
-
 	// it is the run the cron owed, unless the scheduler made that meanwhile
 	if err := cron_scheduler.Ran(_store, cron); err != nil {
 		log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
 	}
-	c.JSON(http.StatusOK, pl)
+	return id, nil
 }
 
 // PostCron
@@ -110,83 +148,39 @@ func RunCron(c *gin.Context) {
 //	@Produce	json
 //	@Success	200	{object}	Cron
 //	@Tags		Repository cron jobs
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int		true	"the repository id"
-//	@Param		cronJob			body	Cron	true	"the new cron job"
+//	@Param		Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param		repo_id			path	int			true	"the repository id"
+//	@Param		cronJob			body	CronPatch	true	"the new cron job"
 func PostCron(c *gin.Context) {
-	repo := session.Repo(c)
-	user := session.User(c)
-	_store := store.FromContext(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from repo")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
-	// Enabled is preset so a body without it creates an enabled cron.
-	in := &model.Cron{Enabled: true}
+	in := new(model.CronPatch)
 	if err := c.Bind(in); err != nil {
 		c.String(http.StatusBadRequest, "Error parsing request. %s", err)
 		return
 	}
-	cron := &model.Cron{
-		RepoID:    repo.ID,
-		Name:      strings.TrimSpace(in.Name),
-		CreatorID: user.ID,
-		Schedule:  strings.TrimSpace(in.Schedule),
-		Timezone:  strings.TrimSpace(in.Timezone),
-		Branch:    strings.TrimSpace(in.Branch),
-		Variables: in.Variables,
-		Enabled:   in.Enabled,
-	}
-	if cron.Timezone == "" {
-		cron.Timezone = "UTC"
-	}
-	if err := model.CheckSettingsName(cron.Name); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting cron. %s", err)
-		return
-	}
-	if err := cron.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting cron. validate failed: %s", err)
-		return
-	}
-
-	nextExec, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, time.Now())
+	cron, err := createCron(c, session.Repo(c), in)
 	if err != nil {
-		c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
+		writeCronError(c, err)
 		return
 	}
-	cron.NextExec = nextExec.Unix()
-
-	if in.Branch != "" {
-		// check if branch exists on forge
-		_, err := _forge.BranchHead(c, user, repo, cron.Branch)
-		if err != nil {
-			c.String(http.StatusBadRequest, "Error inserting cron. branch not resolved: %s", err)
-			return
-		}
-	}
-
-	if err := _store.CronCreate(cron); err != nil {
-		if errors.Is(err, types.ErrInsertDuplicateDetected) {
-			c.String(http.StatusConflict, "cron with this exists for this repo already")
-		} else {
-			c.String(http.StatusInternalServerError, "Error inserting cron %q. %s", in.Name, err)
-		}
-		return
-	}
-	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
 }
 
-// cronsChanged has the rows of the crons of the repo read again at once, and how
-// they are broken judged again soon.
-func cronsChanged(repo *model.Repo) {
-	server.Config.Services.Board.HeadsChanged(repo.ID)
-	if reader := server.Config.Services.Pulls; reader != nil {
-		reader.CronsChanged(repo.ID)
+// writeCronError answers a change of a cron that was refused, or failed.
+func writeCronError(c *gin.Context, err error) {
+	status := http.StatusInternalServerError
+	if told, ok := errors.AsType[*view.Error](err); ok {
+		switch told.Kind {
+		case view.Invalid:
+			status = http.StatusUnprocessableEntity
+		case view.Conflict:
+			status = http.StatusConflict
+		case view.NotFound:
+			status = http.StatusNotFound
+		case view.Timeout, view.Overloaded:
+			status = http.StatusGatewayTimeout
+		}
 	}
+	c.String(status, "%s", err)
 }
 
 // PatchCron
@@ -201,126 +195,21 @@ func cronsChanged(repo *model.Repo) {
 //	@Param		cron			path	string		true	"the cron job id"
 //	@Param		cronJob			body	CronPatch	true	"the cron job data"
 func PatchCron(c *gin.Context) {
-	repo := session.Repo(c)
-	user := session.User(c)
-	_store := store.FromContext(c)
-	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
-		log.Error().Err(err).Msg("Cannot get forge from repo")
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
-	}
-
 	id, err := strconv.ParseInt(c.Param("cron"), 10, 64)
 	if err != nil {
 		c.String(http.StatusBadRequest, "Error parsing cron id. %s", err)
 		return
 	}
-
 	in := new(model.CronPatch)
-	err = c.Bind(in)
-	if err != nil {
+	if err := c.Bind(in); err != nil {
 		c.String(http.StatusBadRequest, "Error parsing request. %s", err)
 		return
 	}
-
-	cron, err := _store.CronFind(repo, id)
+	cron, err := changeCron(c, session.Repo(c), id, in)
 	if err != nil {
-		handleDBError(c, err)
+		writeCronError(c, err)
 		return
 	}
-	if err := cron.CheckPatch(in); err != nil {
-		c.String(http.StatusConflict, "Cron %s: %s", cron.Name, err)
-		return
-	}
-	if in.Branch != nil {
-		if branch := strings.TrimSpace(*in.Branch); branch != "" {
-			// check if branch exists on forge
-			_, err := _forge.BranchHead(c, user, repo, branch)
-			if err != nil {
-				c.String(http.StatusBadRequest, "Error inserting cron. branch not resolved: %s", err)
-				return
-			}
-			cron.Branch = branch
-		}
-	}
-	if in.Timezone != nil {
-		if tz := strings.TrimSpace(*in.Timezone); tz != "" {
-			nextExec, err := cron_scheduler.CalcNewNext(cron.Schedule, tz, time.Now())
-			if err != nil {
-				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
-				return
-			}
-			if tz != cron.Timezone {
-				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
-			}
-			cron.Timezone = tz
-		}
-	}
-	if in.Schedule != nil {
-		if schedule := strings.TrimSpace(*in.Schedule); schedule != "" {
-			nextExec, err := cron_scheduler.CalcNewNext(schedule, cron.Timezone, time.Now())
-			if err != nil {
-				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
-				return
-			}
-			if schedule != cron.Schedule {
-				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
-			}
-			cron.Schedule = schedule
-		}
-	}
-	if in.Name != nil {
-		if name := strings.TrimSpace(*in.Name); name != "" && name != cron.Name {
-			if err := model.CheckSettingsName(name); err != nil {
-				c.String(http.StatusUnprocessableEntity, "Error updating cron. %s", err)
-				return
-			}
-			cron.Name, cron.Renamed = name, true
-		}
-	}
-	if in.Enabled != nil {
-		switched := cron.Enabled != *in.Enabled
-		cron.Enabled = *in.Enabled
-		// if we re-enable a cron we have to calc NextExec because it was not while disabled
-		if cron.Enabled && switched {
-			nextExec, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, time.Now())
-			if err != nil {
-				c.String(http.StatusInternalServerError, "Cron schedule could not parsed: %s", err)
-				return
-			}
-			cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
-		}
-	}
-	if in.Variables != nil {
-		cron.Variables = in.Variables
-	}
-	cron.CreatorID = user.ID
-
-	if err := cron.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting cron. validate failed: %s", err)
-		return
-	}
-	if cron.Managed && in.Enabled == nil {
-		// nothing of its own to save
-		c.JSON(http.StatusOK, cron)
-		return
-	}
-	save := _store.CronUpdate
-	if cron.Managed {
-		// the config owns the rest, and may have changed it since CronFind:
-		// CronSetEnabled refuses a next run of a schedule no longer there
-		save = _store.CronSetEnabled
-	}
-	if err := save(repo, cron); err != nil {
-		if errors.Is(err, types.ErrRecordNotExist) {
-			c.String(http.StatusConflict, "Cron %s was changed or removed in the config meanwhile: try again", cron.Name)
-			return
-		}
-		c.String(http.StatusInternalServerError, "Error updating cron %q. %s", in.Name, err)
-		return
-	}
-	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
 }
 
@@ -356,27 +245,15 @@ func GetCronList(c *gin.Context) {
 //	@Param		repo_id			path	int		true	"the repository id"
 //	@Param		cron			path	string	true	"the cron job id"
 func DeleteCron(c *gin.Context) {
-	repo := session.Repo(c)
 	id, err := strconv.ParseInt(c.Param("cron"), 10, 64)
 	if err != nil {
 		c.String(http.StatusBadRequest, "Error parsing cron id. %s", err)
 		return
 	}
-	_store := store.FromContext(c)
-	cron, err := _store.CronFind(repo, id)
-	if err != nil {
-		handleDBError(c, err)
+	if err := deleteCron(c, session.Repo(c), id); err != nil {
+		writeCronError(c, err)
 		return
 	}
-	if cron.Managed {
-		c.String(http.StatusConflict, "Cron %s: %s", cron.Name, model.ErrManagedCron)
-		return
-	}
-	if err := _store.CronDelete(repo, id); err != nil {
-		handleDBError(c, err)
-		return
-	}
-	cronsChanged(repo)
 	c.Status(http.StatusNoContent)
 }
 
