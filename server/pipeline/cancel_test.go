@@ -326,6 +326,39 @@ func TestCancelPreviousPipelinesSkipsCanceled(t *testing.T) {
 	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
 }
 
+// A run of a cron cancels those before it of the same cron on the same branch,
+// not another cron's.
+func TestCancelPreviousPipelinesOfACron(t *testing.T) {
+	newer := &model.Pipeline{ID: 2, Event: model.EventCron, Cron: "nightly", Branch: "main"}
+	for _, tt := range []struct {
+		name   string
+		active model.Pipeline
+		want   bool
+	}{
+		{"the same", model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main"}, true},
+		{"another cron", model.Pipeline{Event: model.EventCron, Cron: "hourly", Branch: "main"}, false},
+		{"another branch", model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "next"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &model.Repo{ID: 1, CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventCron}}
+			tt.active.ID, tt.active.Status = 1, model.StatusRunning
+			s := store_mocks.NewMockStore(t)
+			s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{&tt.active}, nil).Once()
+			canceled := false
+			if tt.want {
+				// the first thing a cancel does; it goes no further here
+				s.EXPECT().WorkflowGetTree(mock.Anything).RunAndReturn(func(*model.Pipeline) ([]*model.Workflow, error) {
+					canceled = true
+					return nil, assert.AnError
+				}).Once()
+			}
+			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+			assert.Equal(t, tt.want, canceled)
+		})
+	}
+}
+
 // A cancel without the server's end of workflows refuses: it could not
 // end the workflows no agent holds.
 func TestCancelWithoutWorkflowEnd(t *testing.T) {

@@ -59,6 +59,12 @@ func TestNew(t *testing.T) {
 	assert.True(t, f.SkipVerify)
 }
 
+func TestLinks(t *testing.T) {
+	c, repo := &client{}, &model.Repo{ForgeURL: "https://github.example.test/o/r/"}
+	assert.Equal(t, "https://github.example.test/o/r/commit/a", c.CommitURL(repo, "a"))
+	assert.Equal(t, "https://github.example.test/o/r/compare/a...b", c.CompareURL(repo, "a", "b"))
+}
+
 func TestGithub(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -891,6 +897,14 @@ func TestBranchHead(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
 				_, _ = w.Write([]byte(`{"message":"secondary rate limit"}`))
+			case "/repos/MariaDB/server/branches/refused":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"message":"Bad credentials"}`))
+			case "/repos/MariaDB/server/branches/forbidden":
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"You have exceeded a secondary rate limit"}`))
 			case "/repos/MariaDB/server/branches/bare":
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)
@@ -912,6 +926,13 @@ func TestBranchHead(t *testing.T) {
 
 	_, err = c.BranchHead(ctx, u, r, "nope")
 	assert.ErrorIs(t, err, forge_types.ErrBranchNotFound, "a checkout takes the next branch of its rule")
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused)
+
+	_, err = c.BranchHead(ctx, u, r, "refused")
+	assert.ErrorIs(t, err, forge_types.ErrTokenRefused)
+	_, err = c.BranchHead(ctx, u, r, "forbidden")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, forge_types.ErrTokenRefused, "it may be a limit")
 
 	_, err = c.BranchHead(ctx, u, r, "limited")
 	assert.ErrorIs(t, err, forge_types.ErrRateLimited)

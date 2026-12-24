@@ -16,10 +16,12 @@ package pipeline
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
@@ -509,4 +511,24 @@ func TestUpdateStepToStatusSkipped(t *testing.T) {
 		assert.Equal(t, model.StatusKilled, step.State)
 		assert.Equal(t, int64(100), step.Finished)
 	})
+}
+
+func TestCalcStepStatusImageDigest(t *testing.T) {
+	t.Parallel()
+	digest := "sha256:" + strings.Repeat("a", 64)
+	for name, c := range map[string]struct {
+		state rpc.StepState
+		want  string
+	}{
+		"ended":            {rpc.StepState{Exited: true, Finished: 9, ImageDigest: digest}, digest},
+		"canceled":         {rpc.StepState{Canceled: true, ImageDigest: digest}, digest},
+		"an older agent":   {rpc.StepState{Exited: true, Finished: 9}, ""},
+		"not a digest":     {rpc.StepState{Exited: true, Finished: 9, ImageDigest: "alpine:3.20"}, ""},
+		"a digest cut off": {rpc.StepState{Exited: true, Finished: 9, ImageDigest: digest[:40]}, ""},
+	} {
+		got, _, err := CalcStepStatus(model.Step{State: model.StatusRunning, Started: 1}, c.state)
+		require.NoError(t, err, name)
+		assert.True(t, got.State.IsDone(), name)
+		assert.Equal(t, c.want, got.ImageDigest, name)
+	}
 }

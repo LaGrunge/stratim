@@ -2524,6 +2524,55 @@
         }
       }
     },
+    "BreakRun": {
+      "type": "object",
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "commit_url": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        }
+      }
+    },
+    "BreakSuspect": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "commit_url": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "pull_request": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    },
     "Bucket": {
       "type": "string",
       "enum": [
@@ -3413,6 +3462,60 @@
         }
       }
     },
+    "HeadBreak": {
+      "type": "object",
+      "properties": {
+        "compare_url": {
+          "type": "string"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "last_green": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BreakRun"
+            }
+          ]
+        },
+        "owner": {
+          "type": "string"
+        },
+        "red_since": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BreakRun"
+            }
+          ]
+        },
+        "suspects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BreakSuspect"
+          }
+        },
+        "suspects_total": {
+          "type": "integer"
+        }
+      }
+    },
+    "HeadCommit": {
+      "type": "object",
+      "properties": {
+        "author": {
+          "type": "string"
+        },
+        "sha": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
     "HeadList": {
       "type": "object",
       "properties": {
@@ -3427,11 +3530,42 @@
         }
       }
     },
+    "HeadMissed": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "retry_at": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
     "HeadView": {
       "type": "object",
       "properties": {
         "branch": {
           "type": "string"
+        },
+        "break": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadBreak"
+            }
+          ]
+        },
+        "commit": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadCommit"
+            }
+          ]
         },
         "failed_steps": {
           "type": "array",
@@ -3439,11 +3573,21 @@
             "$ref": "#/definitions/StepView"
           }
         },
+        "failed_steps_total": {
+          "type": "integer"
+        },
         "kind": {
           "type": "string"
         },
         "last_green": {
           "$ref": "#/definitions/PipelineRef"
+        },
+        "missed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HeadMissed"
+            }
+          ]
         },
         "name": {
           "type": "string"
@@ -5597,6 +5741,9 @@
         },
         "ignored": {
           "type": "boolean"
+        },
+        "image_digest": {
+          "type": "string"
         },
         "name": {
           "type": "string"

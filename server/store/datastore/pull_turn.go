@@ -52,35 +52,11 @@ func (s storage) PullOrphans() (map[model.PullOrphan]int64, error) {
 	return counts, err
 }
 
-// PullMainJudge tells how the default branch of the repo is broken by its last
-// runs, nil when it is not, and keeps that for the writes of its pull requests.
-// The runs are read before the transaction: of two at once the last wins.
-func (s storage) PullMainJudge(repo *model.Repo) (*model.MainBreak, error) {
-	is, err := s.mainBreak(repo)
-	if err != nil {
-		return nil, err
-	}
-	sess := s.engine.NewSession()
-	defer sess.Close()
-	if was, err := keptBreak(sess, repo.ID); err != nil || is.Equal(was) {
-		return is, err
-	}
-	return is, retryWrite(func() error {
-		return s.ofRepo(repo.ID, repo.ForgeRemoteID, func(sess *xorm.Session) error {
-			if _, err := sess.Where("repo_id = ?", repo.ID).Delete(new(model.MainBreak)); err != nil || is == nil {
-				return lockErr(err)
-			}
-			_, err := sess.Insert(is)
-			return wrapInsert(0, err)
-		})
-	})
-}
-
 // keptBreak is how the default branch of the repo was last told to be broken,
 // nil when it was not. The repo may have another default branch since.
 func keptBreak(sess *xorm.Session, repoID int64) (*model.MainBreak, error) {
 	b := new(model.MainBreak)
-	if broken, err := sess.Where("repo_id = ?", repoID).Get(b); err != nil || !broken {
+	if broken, err := sess.Where("repo_id = ? AND kind = ?", repoID, model.MainBreakBranch).Get(b); err != nil || !broken {
 		return nil, err
 	}
 	return b, nil
@@ -101,44 +77,6 @@ func mainOwner(sess *xorm.Session, repo *model.Repo, row *model.Pull) (string, e
 		return "", err
 	}
 	return b.OwnerFor(row, failed[row.HeadPipelineID]), nil
-}
-
-func (s storage) mainBreak(repo *model.Repo) (*model.MainBreak, error) {
-	runs, err := s.mainRuns(repo, model.MainBreakRuns, ranStatuses...)
-	if err != nil {
-		return nil, err
-	}
-	red := model.RedRuns(runs)
-	if len(red) < 2 { //nolint:mnd // one may be a flake
-		return nil, nil
-	}
-	ids := make([]int64, len(red))
-	for i, r := range red {
-		ids[i] = r.ID
-	}
-	failed, err := s.PullFailedSteps(ids...)
-	if err != nil {
-		return nil, err
-	}
-	b := model.NewMainBreak(runs, failed)
-	if b == nil || len(red) < model.MainBreakRuns {
-		return b, nil
-	}
-	if runs, err = s.mainRuns(repo, model.MainGreenRuns, ranStatuses...); err != nil {
-		return nil, err
-	}
-	if red = model.RedRuns(runs); len(red) < len(runs) {
-		b.GreenAt = runs[len(red)].Created
-	} else if len(runs) == model.MainGreenRuns {
-		b.GreenAt = runs[len(runs)-1].Created
-	}
-	return b, nil
-}
-
-// mainRuns are the last runs of the default branch of the repo that ended so,
-// the newest first, limit at most.
-func (s storage) mainRuns(repo *model.Repo, limit int, statuses ...model.StatusValue) ([]*model.Pipeline, error) {
-	return s.mainPushes(repo, limit, anyID+" DESC", builder.In("status", statuses), "id", "repo_id", "branch", "status", "created", "sender", "author", "parent")
 }
 
 // mainPushes are the last pipelines of pushes to the default branch of the repo
@@ -223,7 +161,7 @@ func failedSteps(sess *xorm.Session, pipelineIDs ...int64) (model.FailedSteps, e
 				counts = append(slices.Clone(counts), step.PipelineID)
 			}
 			for _, id := range counts {
-				failed.Add(&model.FailedStep{PipelineID: id, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
+				failed.Add(&model.FailedStep{PipelineID: id, WorkflowID: w.ID, Workflow: w.Name, Environ: w.Environ, Step: step.Name})
 			}
 		}
 	}

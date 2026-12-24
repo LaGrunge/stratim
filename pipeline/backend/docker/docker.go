@@ -52,6 +52,7 @@ type docker struct {
 	client client.APIClient
 	info   system.Info
 	config config
+	images imageStore // see image_digest.go
 
 	attached  attachments   // see logs.go
 	exitGrace time.Duration // zero: defaultExitGrace
@@ -146,6 +147,7 @@ func (e *docker) Load(ctx context.Context) (*backend_types.BackendInfo, error) {
 	}
 
 	e.info = info.Info
+	e.images = e.imageStore(ctx)
 
 	e.config, err = configFromCli(c)
 	if err != nil {

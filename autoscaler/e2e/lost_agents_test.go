@@ -332,6 +332,7 @@ func TestOnlyOneAgentIsAbleTo(t *testing.T) {
 	h.reconcile(t)
 	able := h.addConnectedAgent(t, "pool-e2e-agent-able", dockerAMD64)
 	able.Capabilities = []string{"inputs"}
+	able.LastWork = time.Now().Unix() // else it goes, idle, once it may take none
 	h.woodpecker.put(able)
 	h.woodpecker.queue.Pending = inputsTasks(4)
 	for range 3 {

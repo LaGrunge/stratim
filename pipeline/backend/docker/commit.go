@@ -45,13 +45,7 @@ func (e *docker) builtCommit(ctx context.Context, step *backend_types.Step) stri
 	commit := common.HeadCommit(func(name string) (string, bool) {
 		content, err := e.readFile(readCtx, toContainerName(step), path.Join(workspace, ".git", name))
 		if err != nil {
-			// a clone may leave no repository there, and a cancel may stop
-			// the read; anything else is the daemon's
-			level := zerolog.WarnLevel
-			if errdefs.IsNotFound(err) || ctx.Err() != nil {
-				level = zerolog.DebugLevel
-			}
-			log.WithLevel(level).Err(err).Str("stepUUID", step.UUID).Msgf("cannot read %s of the clone", name)
+			log.WithLevel(readFailure(ctx, err)).Err(err).Str("stepUUID", step.UUID).Msgf("cannot read %s of the clone", name)
 		}
 		return content, err == nil
 	})
@@ -59,6 +53,16 @@ func (e *docker) builtCommit(ctx context.Context, step *backend_types.Step) stri
 		return backend_types.BuiltCommitUnknown
 	}
 	return commit
+}
+
+// readFailure is the level to log a failed read of a container at: what is not
+// there, as a clone may leave no repository, and a cancel that stops the read
+// are told quietly; anything else is the daemon's.
+func readFailure(ctx context.Context, err error) zerolog.Level {
+	if errdefs.IsNotFound(err) || ctx.Err() != nil {
+		return zerolog.DebugLevel
+	}
+	return zerolog.WarnLevel
 }
 
 // readFile reads the start of a regular file of a container.

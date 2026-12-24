@@ -138,6 +138,57 @@ func TestNewHeadViewStates(t *testing.T) {
 	}
 }
 
+// TestHeadLink: the links are of what is told, not kept with the rows.
+func TestHeadLink(t *testing.T) {
+	row := HeadView{
+		Commit: &HeadCommit{SHA: "c4"},
+		Break: newHeadBreak(&model.MainBreak{
+			Red: &model.BreakRun{Number: 4, Commit: "c4"}, Green: &model.BreakRun{Number: 1, Commit: "c1"},
+			Suspects: []*model.Suspect{{Commit: "c4"}, {Commit: "c3"}}, SuspectsTotal: 2,
+		}),
+	}
+	links := repoLinks{
+		commitURL:  func(r *model.Repo, sha string) string { return r.ForgeURL + "/commit/" + sha },
+		compareURL: func(r *model.Repo, from, to string) string { return r.ForgeURL + "/compare/" + from + "..." + to },
+	}
+	repo := &model.Repo{ForgeURL: "f"}
+	v := row
+	v.link(repo, &links)
+	assert.Equal(t, []string{"f/commit/c4", "f/compare/c1...c4", "f/commit/c4", "f/commit/c1", "f/commit/c3"},
+		[]string{v.Commit.URL, v.Break.CompareURL, v.Break.RedSince.CommitURL, v.Break.LastGreen.CommitURL, v.Break.Suspects[1].CommitURL})
+	assert.Empty(t, row.Commit.URL)
+	assert.Equal(t, newHeadBreak(&model.MainBreak{
+		Red: &model.BreakRun{Number: 4, Commit: "c4"}, Green: &model.BreakRun{Number: 1, Commit: "c1"},
+		Suspects: []*model.Suspect{{Commit: "c4"}, {Commit: "c3"}}, SuspectsTotal: 2,
+	}), row.Break)
+
+	v = row
+	v.link(repo, &repoLinks{})
+	assert.Equal(t, row, v, "a forge without pages")
+
+	same := HeadView{Break: newHeadBreak(&model.MainBreak{Red: &model.BreakRun{Commit: "c1"}, Green: &model.BreakRun{Commit: "c1"}})}
+	same.link(repo, &links)
+	assert.Empty(t, same.Break.CompareURL, "of one commit")
+	never := HeadView{Break: newHeadBreak(&model.MainBreak{Red: &model.BreakRun{Commit: "c1"}})}
+	never.link(repo, &links)
+	assert.Nil(t, never.Break.LastGreen)
+	assert.Empty(t, never.Break.CompareURL)
+}
+
+// TestHeadFailedSteps: a row tells of no more than MaxHeadFailedSteps, and how
+// many there are.
+func TestHeadFailedSteps(t *testing.T) {
+	w := &model.Workflow{Name: "test"}
+	for range MaxHeadFailedSteps + 3 {
+		w.Children = append(w.Children, &model.Step{State: model.StatusFailure})
+	}
+	w.Children = append(w.Children, &model.Step{State: model.StatusSuccess})
+	v := newHeadView(HeadView{}, []*model.Pipeline{{ID: 1, Status: model.StatusFailure, Commit: "c", Author: "anna", Message: "Fix\n\nit", Workflows: []*model.Workflow{w}}}, nil)
+	assert.Len(t, v.FailedSteps, MaxHeadFailedSteps)
+	assert.Equal(t, MaxHeadFailedSteps+3, v.FailedStepsTotal)
+	assert.Equal(t, &HeadCommit{SHA: "c", Author: "anna", Title: "Fix"}, v.Commit)
+}
+
 func TestDropSuperseded(t *testing.T) {
 	runs := []*model.Pipeline{
 		{ID: 4},

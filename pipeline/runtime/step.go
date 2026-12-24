@@ -277,6 +277,31 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 	}
 }
 
+// imageDigestGrace is how long the read of the digest of an image may go on once
+// its step is to stop.
+const imageDigestGrace = 200 * time.Millisecond
+
+// readImageDigest reads the digest of the image of a step that started, for
+// traceStep to tell. The function it returns waits for the end of the read.
+func (r *Runtime) readImageDigest(runnerCtx, stepCtx context.Context, step *backend_types.Step) func() {
+	if r.images == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithCancelCause(runnerCtx)
+	stop := context.AfterFunc(stepCtx, func() {
+		time.AfterFunc(imageDigestGrace, func() { cancel(context.Cause(stepCtx)) })
+	})
+	var read sync.WaitGroup
+	read.Go(func() {
+		r.imageDigests.Store(step.UUID, r.images.ImageDigest(ctx, step, r.taskUUID))
+	})
+	return func() {
+		read.Wait()
+		stop()
+		cancel(nil)
+	}
+}
+
 // completeStep drains the log stream, waits for the process to exit, destroys
 // the container, and maps exit conditions (OOM kill, non-zero exit code, context
 // cancellation) to typed errors. A step with outputs is only stopped: see
@@ -285,11 +310,16 @@ func (r *Runtime) keepOutputs(runnerCtx context.Context, step *backend_types.Ste
 // The runnerCtx is intentionally used for DestroyStep so that container cleanup can
 // still reach the backend even after the workflow context (r.ctx) is canceled.
 func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend_types.Step, waitForLogs func(), startTime int64) (*backend_types.State, error) {
+	// Beside the step, so that it takes no time of it, and not at its end: the
+	// end of the workflow removes the container of a detached step.
+	waitForImage := r.readImageDigest(runnerCtx, stepCtx, step)
+
 	// Drain the log stream before waiting on the process exit.
 	waitForLogs()
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
 	finished := time.Now().Unix()
+	waitForImage()
 	ended := exited(waitState, err)
 	// the step ran past its timeout, unless the wait found it ended by
 	// itself: it is stopped below, as a canceled step is, and fails
@@ -527,6 +557,9 @@ func (r *Runtime) traceStep(processState *backend_types.State, err error, step *
 	case processState != nil:
 		s.CurrStepState = *processState
 		// processState == nil && err == nil: step just started, leave s.CurrStepState zero-valued.
+	}
+	if digest, ok := r.imageDigests.Load(step.UUID); ok {
+		s.CurrStepState.ImageDigest, _ = digest.(string)
 	}
 
 	if traceErr := r.tracer.Trace(s); traceErr != nil {

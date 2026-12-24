@@ -55,6 +55,7 @@ const (
 var (
 	_ forge.Describer = (*client)(nil)
 	_ forge.Linker    = (*client)(nil)
+	_ forge.Comparer  = (*client)(nil)
 )
 
 // Opts defines configuration options.
@@ -115,6 +116,11 @@ func (c *client) URL() string {
 // CommitURL is the page of a commit of the repo on GitHub.
 func (c *client) CommitURL(repo *model.Repo, sha string) string {
 	return strings.TrimSuffix(repo.ForgeURL, "/") + "/commit/" + sha
+}
+
+// CompareURL is the page of the commits after from up to to on GitHub.
+func (c *client) CompareURL(repo *model.Repo, from, to string) string {
+	return strings.TrimSuffix(repo.ForgeURL, "/") + "/compare/" + from + "..." + to
 }
 
 // Capabilities tells what GitHub can do beyond a forge.
@@ -772,6 +778,10 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 		// of GitHub's: the status and the headers tell
 		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
+		}
+		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusUnauthorized {
+			// a 403 may be a limit of the calls too
+			return nil, common.TokenRefused(resp.StatusCode, err)
 		}
 		return nil, rateLimited(resp, err)
 	}

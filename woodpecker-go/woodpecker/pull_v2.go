@@ -198,12 +198,71 @@ type HeadView struct {
 	Branch   string `json:"branch"`
 	Schedule string `json:"schedule,omitempty"`
 	NextAt   string `json:"next_at,omitempty"`
+	// Missed is the last run of a cron that could not start, until one does.
+	Missed *HeadMissed `json:"missed,omitempty"`
 	// State is green, red, running or none.
-	State       string       `json:"state"`
-	RedSince    *PipelineRef `json:"red_since"`
-	LastGreen   *PipelineRef `json:"last_green"`
-	Runs        []RunCell    `json:"runs"`
-	FailedSteps []StepView   `json:"failed_steps"`
+	State     string       `json:"state"`
+	RedSince  *PipelineRef `json:"red_since"`
+	LastGreen *PipelineRef `json:"last_green"`
+	// Commit is that of the newest run.
+	Commit *HeadCommit `json:"commit"`
+	Runs   []RunCell   `json:"runs"`
+	// FailedSteps are the first of the FailedStepsTotal of the newest red run.
+	FailedSteps      []StepView `json:"failed_steps"`
+	FailedStepsTotal int        `json:"failed_steps_total"`
+	// Break is how it is broken, when it is red.
+	Break *HeadBreak `json:"break"`
+}
+
+// HeadCommit is the commit of a run.
+type HeadCommit struct {
+	SHA    string `json:"sha"`
+	Author string `json:"author,omitempty"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
+}
+
+// HeadBreak is how a default branch or a cron is broken: who is to repair it,
+// whether two runs in a row failed the same, since which run, and the pushes since
+// the last green one, the newest of the SuspectsTotal.
+type HeadBreak struct {
+	Owner         string         `json:"owner"`
+	Confirmed     bool           `json:"confirmed"`
+	RedSince      *BreakRun      `json:"red_since"`
+	LastGreen     *BreakRun      `json:"last_green"`
+	Suspects      []BreakSuspect `json:"suspects"`
+	SuspectsTotal int64          `json:"suspects_total"`
+	CompareURL    string         `json:"compare_url,omitempty"`
+}
+
+// BreakRun is a run a HeadBreak is told by.
+type BreakRun struct {
+	ID         int64  `json:"id"`
+	Number     int64  `json:"number"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Commit     string `json:"commit"`
+	CommitURL  string `json:"commit_url,omitempty"`
+}
+
+// BreakSuspect is a push that may have broken a branch, by the pipeline it made.
+type BreakSuspect struct {
+	PipelineID  int64  `json:"pipeline_id"`
+	Number      int64  `json:"number"`
+	Commit      string `json:"commit"`
+	CommitURL   string `json:"commit_url,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Title       string `json:"title,omitempty"`
+	PullRequest int64  `json:"pull_request,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+}
+
+// HeadMissed is a run of a cron that could not start: when it was due, why, as
+// a code and in words, and when it is tried again, if it is.
+type HeadMissed struct {
+	At      string `json:"at"`
+	Code    string `json:"code"`
+	Text    string `json:"text"`
+	RetryAt string `json:"retry_at,omitempty"`
 }
 
 // PipelineRef is a pipeline by its id and number.

@@ -311,15 +311,40 @@ func TestInputsWaitForTheirFiles(t *testing.T) {
 	assert.Contains(t, env.ask()[0].Reason, "did not send its files within 10 minutes")
 }
 
+// Files that come during a call are given by that one.
+func TestInputsComeWhileTheyAreWaitedFor(t *testing.T) {
+	env := newInputsEnv(t, directory(t))
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	synctest.Test(t, func(t *testing.T) {
+		env.at = time.Now()
+		env.Service.store = &countedStore{OutputStore: env.Service.store, sentAt: 3}
+		began := time.Now()
+		inputs, waitsFor, err := env.Inputs(t.Context(), env.to)
+		require.NoError(t, err)
+		assert.Empty(t, waitsFor)
+		require.Len(t, inputs, 1)
+		assert.Equal(t, model.InputPending, inputs[0].State)
+		assert.Equal(t, 2*inputLooks, time.Since(began))
+	})
+}
+
 // countedStore counts what waiting for inputs reads.
 type countedStore struct {
 	store.OutputStore
 	outputs, keeps int
+	// sentAt is the read of outputs before which they are still sent.
+	sentAt int
 }
 
 func (s *countedStore) OutputsOfStep(id int64) ([]*model.StepOutput, error) {
 	s.outputs++
-	return s.OutputStore.OutputsOfStep(id)
+	outputs, err := s.OutputStore.OutputsOfStep(id)
+	if s.outputs < s.sentAt {
+		for _, o := range outputs {
+			o.State = model.OutputPending
+		}
+	}
+	return outputs, err
 }
 
 func (s *countedStore) InputsKeep(ctx context.Context, step int64, attempt int, inputs []*model.StepInput) ([]*model.StepInput, error) {

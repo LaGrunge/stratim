@@ -37,6 +37,8 @@ type State struct {
 	// the workspace, or BuiltCommitUnknown if it could not be read; "" from
 	// a backend that does not tell it, and for any other step.
 	BuiltCommit string `json:"built_commit,omitempty"`
+	// ImageDigest is what the ImageDigester told of the step, "" if not known.
+	ImageDigest string `json:"image_digest,omitempty"`
 	// Container error
 	Error error
 }

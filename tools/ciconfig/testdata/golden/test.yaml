@@ -146,6 +146,9 @@ steps:
     - Makefile
     - codecov.yaml
 - commands:
+  - git worktree add --force --quiet --detach /tmp/openapi HEAD
+  - ln -s "$PWD/vendor" /tmp/openapi/vendor
+  - cd /tmp/openapi
   - make generate-openapi
   - DIFF=$(git diff | head)
   - '[ -n "$DIFF" ] && { echo "openapi not up to date, exec make generate-openapi

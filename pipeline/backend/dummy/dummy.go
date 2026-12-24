@@ -47,6 +47,9 @@ const (
 	// EnvKeyStepBuiltCommit is the commit a clone step that passes tells it
 	// left; without it, the backend is one that does not tell.
 	EnvKeyStepBuiltCommit = "STEP_BUILT_COMMIT"
+	// EnvKeyStepImageDigest is the digest of the image the step ran in; without
+	// it, it is not known.
+	EnvKeyStepImageDigest = "STEP_IMAGE_DIGEST"
 	// EnvKeyStepWaitFail makes WaitStep return an error instead of a state,
 	// like the kubernetes backend on an image pull failure or the docker
 	// backend when ContainerWait/ContainerInspect fail.
@@ -315,6 +318,11 @@ func tickingOutput(ctx context.Context, step *backend_types.Step, tick string) (
 		}
 	}()
 	return r, nil
+}
+
+// ImageDigest implements types.ImageDigester.
+func (e *dummy) ImageDigest(_ context.Context, step *backend_types.Step, _ string) string {
+	return step.Environment[EnvKeyStepImageDigest]
 }
 
 func (e *dummy) DestroyStep(_ context.Context, step *backend_types.Step, taskUUID string) error {
