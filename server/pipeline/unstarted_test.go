@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -362,6 +363,51 @@ func TestEndUnstartedThatIsCanceled(t *testing.T) {
 	assert.Empty(t, now.Errors)
 	assert.Empty(t, u.told.pipelines)
 	assert.Empty(t, u.statuses.pipelines)
+}
+
+// A pipeline that an agent tells to run just as it is to be ended, though its workflow
+// ended before, ends by that, which is told.
+func TestEndUnstartedThatIsToldToRun(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusPending, nil, model.StatusPending)
+	u.end.Store = &failingStore{u.store, func(*model.Workflow) error {
+		won, err := u.store.PipelineStart(&model.Pipeline{ID: p.ID, Status: model.StatusRunning, Started: 1})
+		assert.True(t, won)
+		return err
+	}}
+	require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusError, now.Status)
+	require.Len(t, now.Errors, 1)
+	assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+	assert.Equal(t, [][2]int64{{p.ID, p.Workflows[0].ID}}, u.statuses.workflows)
+	assert.Equal(t, model.StatusError, u.toldOf(p.ID))
+}
+
+// The pipeline tells why before the queue is told: what depends on the lost workflow
+// may end the pipeline at once.
+func TestEndUnstartedTellsWhyFirst(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusRunning, []int{2}, model.StatusSuccess, model.StatusPending, model.StatusPending)
+	sched := scheduler_mocks.NewMockScheduler(t)
+	sched.EXPECT().CancelWorkflows(mock.Anything, []string{fmt.Sprint(p.Workflows[1].ID)}, false).RunAndReturn(
+		func(ctx context.Context, _ []string, _ bool) ([]string, error) {
+			dependent := *p.Workflows[2]
+			dependent.State, dependent.Finished = model.StatusSkipped, 1
+			won, err := u.store.WorkflowSkip(&dependent)
+			require.NoError(t, err)
+			require.True(t, won)
+			require.NoError(t, u.end.EndPipeline(ctx, log.Logger, u.repo, u.load(p.ID)))
+			require.True(t, u.load(p.ID).Status.IsDone())
+			return nil, nil
+		},
+	).Once()
+	withScheduler(t, sched)
+	require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusError, now.Status)
+	require.Len(t, now.Errors, 1)
+	assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
 }
 
 // endingStore calls end as the task of a workflow is looked for.

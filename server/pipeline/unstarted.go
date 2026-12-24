@@ -134,11 +134,16 @@ func EndUnstarted(ctx context.Context, end WorkflowEnd, id int64, failed bool, r
 		ended, err = append(ended, more...), errors.Join(err, moreErr)
 	}
 	// nobody finds these again: an error does not keep the rest from being done
-	errs := []error{err, evict(ctx, end.Store, ended)}
+	errs := []error{err}
+	if !whole && len(ended) > 0 {
+		// before the queue is told: what depends on them may end the pipeline then
+		errs = append(errs, tellLost(end.Store, p, reason))
+	}
+	errs = append(errs, evict(ctx, end.Store, ended))
 	if whole {
-		errs = append(errs, endWhole(ctx, end, p, reason))
+		errs = append(errs, endWhole(ctx, end, p, ended, reason))
 	} else {
-		errs = append(errs, followLost(ctx, end, p, ended, reason))
+		errs = append(errs, followLost(ctx, end, ended))
 	}
 	return errors.Join(errs...)
 }
@@ -160,8 +165,9 @@ func endAllUnstarted(_store store.Store, workflows []*model.Workflow, reason err
 }
 
 // endWhole ends with reason a pipeline none of whose workflows started, once they
-// ended. One canceled meanwhile stays so.
-func endWhole(ctx context.Context, end WorkflowEnd, p *model.Pipeline, reason error) error {
+// ended. One canceled meanwhile stays so; one that an agent told to run meanwhile ends
+// by the ends of its workflows.
+func endWhole(ctx context.Context, end WorkflowEnd, p *model.Pipeline, ended []*model.Workflow, reason error) error {
 	repo, err := end.Store.GetRepo(p.RepoID)
 	if err != nil {
 		return err
@@ -174,8 +180,15 @@ func endWhole(ctx context.Context, end WorkflowEnd, p *model.Pipeline, reason er
 	p.Started = time.Now().Unix()
 	p.Finished = p.Started
 	won, err := end.Store.PipelineEndUnstarted(p)
-	if err != nil || !won {
+	if err != nil {
 		return err
+	}
+	if !won {
+		now, err := end.Store.GetPipeline(p.ID)
+		if err != nil || now.Status.IsDone() {
+			return err
+		}
+		return errors.Join(tellLost(end.Store, now, reason), followLost(ctx, end, ended))
 	}
 	if end.Statuses != nil {
 		end.Statuses.Pipeline(p.ID)
@@ -186,19 +199,20 @@ func endWhole(ctx context.Context, end WorkflowEnd, p *model.Pipeline, reason er
 	return nil
 }
 
-// followLost follows the ends of the workflows of a pipeline that never reached the
-// queue, while others of it did; the pipeline tells reason too.
-func followLost(ctx context.Context, end WorkflowEnd, p *model.Pipeline, ended []*model.Workflow, reason error) error {
-	if len(ended) == 0 {
+// tellLost has a pipeline that goes on tell reason, once, why workflows of it ended.
+func tellLost(_store store.Store, p *model.Pipeline, reason error) error {
+	if slices.ContainsFunc(p.Errors, func(e *pipeline_errors.PipelineError) bool { return e != nil && e.Message == reason.Error() }) {
 		return nil
 	}
+	p.Errors = append(p.Errors, pipeline_errors.GetPipelineErrors(reason)...)
+	_, err := _store.PipelineErrorsUpdate(p)
+	return err
+}
+
+// followLost follows the ends of the workflows of a pipeline that never reached the
+// queue, while others of it did.
+func followLost(ctx context.Context, end WorkflowEnd, ended []*model.Workflow) error {
 	var errs []error
-	if !slices.ContainsFunc(p.Errors, func(e *pipeline_errors.PipelineError) bool { return e != nil && e.Message == reason.Error() }) {
-		p.Errors = append(p.Errors, pipeline_errors.GetPipelineErrors(reason)...)
-		// before the last of them ends the pipeline
-		_, err := end.Store.PipelineErrorsUpdate(p)
-		errs = append(errs, err)
-	}
 	for _, w := range ended {
 		errs = append(errs, end.follow(ctx, log.Logger, w))
 	}
