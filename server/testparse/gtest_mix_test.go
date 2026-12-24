@@ -26,8 +26,8 @@ import (
 
 // mixMode is how programs of a mix behave: crashes has the last one crash,
 // together has a test that fails write that and its result at once, as most do,
-// printed has no test fail, only print what one that failed would.
-type mixMode struct{ crashes, together, printed bool }
+// green has no test fail, only print what one that failed would.
+type mixMode struct{ crashes, together, green bool }
 
 // mixedProgram are the writes of a program of GoogleTest, of some lines each
 // that no other program breaks, and the tests that failed in it. Each message
@@ -52,7 +52,7 @@ func mixedProgram(r *rand.Rand, name string, brief bool, mode mixMode) (writes [
 		full(gtestRun + test)
 		var end []string
 		failures := max(r.IntN(5)-2, 0) // two of five fail, one of them twice
-		if mode.printed && brief {
+		if mode.green && brief {
 			failures = 0
 		}
 		for f := range failures {
@@ -70,7 +70,7 @@ func mixedProgram(r *rand.Rand, name string, brief bool, mode mixMode) (writes [
 			return writes, failed
 		}
 		switch {
-		case failures > 0 && !mode.printed:
+		case failures > 0 && !mode.green:
 			failed = append(failed, test)
 			write(append(end, gtestFailed+test+" (1 ms)")...)
 		default:
@@ -200,7 +200,7 @@ func TestGTestPrintedAtOnce(t *testing.T) {
 	}
 	for _, m := range [][2]int{{0, 1}, {0, 2}, {1, 1}, {2, 2}, {0, 4}} {
 		for _, together := range []bool{false, true} {
-			assert.Equal(t, mixCount{}, readMix(m[0], m[1], mixMode{printed: true, together: together}, 1), "%v %v", m, together)
+			assert.Equal(t, mixCount{}, readMix(m[0], m[1], mixMode{green: true, together: together}, 1), "%v %v", m, together)
 		}
 	}
 }
@@ -262,6 +262,19 @@ func TestGTestOneByOne(t *testing.T) {
 				failed("B.One"),
 			},
 			map[string]string{"A.One": "did not end: " + crash, "B.One": "a.cpp:1: in B.One"},
+		},
+		"after one that prints": {
+			[][]string{
+				{running, gtestRun + "A.One"},
+				bad("printed"),
+				{gtestOK + "A.One (1 ms)", gtestRun + "B.One"},
+				bad("set up"), totals(1, 1),
+			},
+			map[string]string{"B.One": "did not end", gtestOutside: "a.cpp:1: set up"},
+		},
+		"cut after another ended": {
+			[][]string{{running, gtestRun + "A.One"}, totals(1, 1), {gtestOK + "A.One (1 ms)", gtestRun + "B.One"}, bad("in B.One")},
+			map[string]string{"B.One": "did not end: a.cpp:1: in B.One"},
 		},
 		"after programs at once": {
 			[][]string{
