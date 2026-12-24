@@ -39,7 +39,7 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.pull._number': { name: 'a pull request', js: 11.3, css: 1.5 },
   main: { name: 'Main', js: 10.9, css: 1.75 },
   pipelines: { name: 'Pipelines', js: 23.7, css: 2.2 },
-  'r._owner._repo.p._number': { name: 'a pipeline', js: 53.5, css: 5.2 },
+  'r._owner._repo.p._number': { name: 'a pipeline', js: 53.6, css: 5.2 },
   'r._owner._repo.settings.crons': { name: 'the crons of a repository', js: 22.6, css: 3.75 },
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 32.8, css: 3.1 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 32.8, css: 3.1 },
@@ -53,7 +53,8 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.run': { name: 'the form that starts a pipeline', js: 15.9, css: 1.72 },
   Branches: { name: 'the branches to choose of', js: 1.12, within: 'r._owner._repo.run' },
   team: { name: 'Team', js: 21.6, css: 4.3 },
-  Files: { name: 'the files of a pipeline', js: 5.45, css: 1.55, within: 'r._owner._repo.p._number' },
+  Files: { name: 'the files of a pipeline', js: 6.6, css: 1.55, within: 'r._owner._repo.p._number' },
+  TextFile: { name: 'a text file of an output', js: 4.1, css: 1.2, within: 'Files' },
   Restart: { name: 'what a restart would do', js: 5.6, css: 1.5, within: 'r._owner._repo.p._number' },
   WhyItWaits: { name: 'why a pipeline waits for an approval', js: 1.45, css: 0.5, within: 'r._owner._repo.p._number' },
   WaitsForAgent: { name: 'why a pipeline waits for an agent', js: 1.4, css: 0.75, within: 'r._owner._repo.p._number' },
@@ -177,11 +178,14 @@ export function partsOf(
     if (!budget) throw new Error(`${file} has no budget: give it one in BUDGETS of scripts/size-parts.ts`);
     const outer = budget.within === undefined ? undefined : named.get(budget.within);
     if (budget.within !== undefined && !outer) throw new Error(`${file} is within ${budget.within}, which is no part`);
-    const had = outer ? load(outer, shared) : new Set<string>();
+    // and what that one is within itself, if it is
+    const outers: string[] = [];
+    for (let o = outer; o; o = named.get(budgets[chunkOf(o)]?.within ?? '')) outers.push(o);
+    const had = new Set(outers.flatMap((o) => [...load(o, shared)]));
     // loaded by another part as well, it would cost that one more than is counted here
     const other = outer && files.find((f) => !had.has(f) && imports(code[f]!, DYNAMIC).includes(file));
     if (other) throw new Error(`${file} is counted within ${budget.within}, but ${other} loads it too`);
-    const read = [...first, ...(outer ? cssWith(outer, code) : [])];
+    const read = [...first, ...outers.flatMap((o) => cssWith(o, code))];
     const css = file === entry ? [...first] : cssWith(file, code).filter((f) => !read.includes(f));
     if (!!css.length !== (budget.css !== undefined))
       throw new Error(

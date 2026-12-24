@@ -1,0 +1,302 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* A text file of an output (TextFile.tsx). Its lines look as those of the log (LogView.css). */
+/* the field around it tells of the focus */
+.ppl .txf-b .grep input:focus-visible {
+  outline: 0;
+}
+
+@layer components {
+  .ppl .txf {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ppl .txf-h,
+  .ppl .txf-b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+  }
+  .ppl .txf-h {
+    padding: 10px 16px 0 10px;
+  }
+  .ppl .txf-h .txf-back {
+    display: block;
+    transform: rotate(180deg);
+  }
+  .ppl .txf-n {
+    flex: 1;
+    min-width: 0;
+  }
+  .ppl .txf-h .p {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ppl .txf-h .sz {
+    color: var(--ink2);
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .ppl .txf-h .btn.on,
+  .ppl .txf-b > .btn.on {
+    color: var(--run-ink);
+  }
+  .ppl .txf > .of-more {
+    padding: 10px 16px 6px;
+  }
+  .ppl .txf-b .grep {
+    width: 300px;
+  }
+  .ppl .txf-b .grep:focus-within {
+    border-color: var(--accent);
+  }
+  .ppl .txf-b .grep.bad {
+    border-color: var(--fail-l);
+  }
+  .ppl .txf-b .x {
+    color: var(--ink3);
+    cursor: pointer;
+  }
+  .ppl .txf-b .info,
+  .ppl .txf-b .at {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .ppl .txf-b .top {
+    margin-left: auto;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .ppl .txf-b .at {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .ppl .txf-no {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 14px;
+    padding: 24px 20px;
+    color: var(--ink2);
+  }
+
+  .ppl .txf-l {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    /* the place is kept by the code: not every browser does */
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    background: var(--inset);
+    border-top: 1px solid var(--line);
+  }
+  .ppl .txf-l:focus-visible {
+    outline-offset: -2px;
+  }
+  .ppl .txf-l ol {
+    list-style: none;
+    margin: 0;
+    padding: 8px 0 0;
+    width: max-content;
+    min-width: 100%;
+  }
+  .ppl .txf-l.wrap ol {
+    width: auto;
+  }
+  .ppl .txf-l .ln {
+    position: static;
+    height: auto;
+    min-height: 22px;
+    grid-template-columns: var(--g) minmax(0, 1fr);
+    will-change: auto;
+  }
+  .ppl .txf-l .ln .n {
+    position: sticky;
+    left: 0;
+    align-self: stretch;
+    background: var(--inset);
+    font: inherit;
+    line-height: 22px;
+    display: flex;
+    justify-content: end;
+  }
+  .ppl .txf-l .ln .n:hover {
+    color: var(--ink);
+  }
+  .ppl .txf-l .ln .n:focus-visible {
+    outline-offset: -2px;
+  }
+  .ppl .txf-l .ln .x {
+    overflow: visible;
+    padding-right: 16px;
+  }
+  .ppl .txf-l.wrap .ln .x {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ppl .txf-l .ln.gap {
+    border-top: 1px dashed var(--line);
+  }
+  /* takes no room, so that no line moves as it comes */
+  .ppl .txf-beg {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    width: fit-content;
+    height: 0;
+  }
+  .ppl .txf-beg:has(.at-start) {
+    position: relative;
+  }
+  .ppl .txf-beg p {
+    padding: 10px 16px;
+    background: var(--panel);
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .ppl .txf-end {
+    position: sticky;
+    left: 0;
+    width: fit-content;
+    min-height: 1px;
+    padding: 0 16px;
+    color: var(--ink3);
+    font-size: 13.5px;
+  }
+  .ppl .txf-end p {
+    padding: 14px 0 20px;
+  }
+}
+
+/* a phone: the tools take two rows, the lines all of the width */
+@media (width < 700px) {
+  @layer components {
+    .ppl .txf-h {
+      padding: 6px 8px 0 4px;
+      gap: 4px;
+    }
+    .ppl .txf-h .btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    /* what it is of over its path */
+    .ppl .txf-n {
+      display: flex;
+      flex-wrap: wrap;
+      font-size: 12.5px;
+      line-height: 1.35;
+    }
+    .ppl .txf-h .sep {
+      display: none;
+    }
+    .ppl .txf-h .sz {
+      font-size: inherit;
+      white-space: pre;
+    }
+    .ppl .txf-h .p {
+      order: 1;
+      flex: 0 0 100%;
+      font-size: 13.5px;
+    }
+    .ppl .txf-b {
+      flex-wrap: wrap;
+      gap: 8px 4px;
+      padding: 6px 12px 8px;
+    }
+    .ppl .txf-b .grep {
+      order: 1;
+      flex: 1 0 calc(100% - 48px);
+      max-width: none;
+      width: auto;
+      min-width: 0;
+      height: 44px;
+    }
+    .ppl .txf-b .grep input {
+      min-width: 0;
+      /* smaller, and a phone zooms in to it */
+      font-size: 16px;
+    }
+    .ppl .txf-b .grep :is(.rx, .x) {
+      min-width: 36px;
+      height: 42px;
+    }
+    .ppl .txf-b .seg button {
+      padding: 0 8px;
+      height: 42px;
+    }
+    .ppl .txf-b > .btn {
+      order: 2;
+      min-width: 44px;
+      min-height: 44px;
+    }
+    /* two rows of it at most, so that the tools stay as high as they are */
+    .ppl .txf-b .info {
+      flex: 1;
+      min-width: 0;
+      text-align: right;
+      font-size: 13px;
+      line-height: 1.3;
+    }
+    .ppl .txf-b .info:empty {
+      display: none;
+    }
+    .ppl .txf-b .at {
+      margin-left: 0;
+    }
+    .ppl .txf-b .at .btn {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .ppl .txf-l .ln {
+      font-size: 13px;
+    }
+    .ppl .txf-l .ln .no {
+      display: block;
+      color: var(--ink3);
+      font-size: 12px;
+      line-height: 16px;
+      text-indent: 0;
+    }
+    .ppl .txf-l.found .ln .no {
+      padding-top: 4px;
+    }
+    /* of the line that is marked: in its corner, so that nothing moves as it is */
+    .ppl .txf-l:not(.found) .ln.sel {
+      position: relative;
+    }
+    .ppl .txf-l:not(.found) .ln .no {
+      position: absolute;
+      right: 1px;
+      bottom: 1px;
+      padding: 0 5px;
+      color: var(--accent);
+      background: inherit;
+    }
+    .ppl .txf-end {
+      padding-bottom: var(--sab);
+    }
+  }
+}

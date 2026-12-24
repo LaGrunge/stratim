@@ -16,7 +16,7 @@
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
@@ -41,7 +41,7 @@ import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import { CrashFiles, FilesLabel } from './CrashFiles';
 import { FilesTab } from './filesLazy';
-import type { PipelineOutputs } from '../../lib/model/outputs';
+import { fileParam, type PipelineOutputs } from '../../lib/model/outputs';
 import './StepPanel.css';
 
 const TABS = ['Log', 'Tests', 'Files', 'Details'] as const;
@@ -57,6 +57,7 @@ export function StepPanel({
   groups,
   sameIn,
   lines,
+  file,
   initialTab,
   files,
   onClose,
@@ -73,6 +74,8 @@ export function StepPanel({
   sameIn: Step[];
   /** the URL's L: a line or a range */
   lines?: string;
+  /** and its file: L is a line of that then */
+  file?: string;
   /** the tab to open at: Tests, from the pipeline's tests entry, or Files */
   initialTab?: Tab;
   /** what the steps left, once it is read */
@@ -125,8 +128,14 @@ export function StepPanel({
   // a test's line opens the Log tab there
   const openLine = (n: number) => {
     setTab('Log');
-    void navigate({ search: (s) => ({ ...s, tab: undefined, L: String(n) }), state: true });
+    void navigate({ search: (s) => ({ ...s, tab: undefined, file: undefined, L: String(n) }), state: true });
   };
+
+  const onFileLine = useCallback(
+    (n: number | undefined) =>
+      void navigate({ search: (s) => ({ ...s, L: n ? String(n) : undefined }), replace: true, state: true }),
+    [navigate],
+  );
 
   // the last lines of the log tell what became of the outputs
   const openEnd = () =>
@@ -225,7 +234,26 @@ export function StepPanel({
       ) : tab === 'Tests' ? (
         <TestsTab step={step} kind={kind} now={now} onLine={openLine} />
       ) : tab === 'Files' ? (
-        outputs && <FilesTab outputs={outputs} step={step} now={now} onLog={openEnd} />
+        outputs && (
+          <FilesTab
+            outputs={outputs}
+            step={step}
+            now={now}
+            onLog={openEnd}
+            file={file}
+            line={file && lines}
+            onFile={(o, path) =>
+              void navigate({
+                search: (s) => ({ ...s, tab: 'files', file: o && fileParam(o, path!), L: undefined }),
+                replace: !o,
+                state: true,
+              })
+            }
+            onLine={onFileLine}
+            wrap={wrap}
+            onWrap={setWrap}
+          />
+        )
       ) : (
         <LogTab
           p={p}
@@ -236,7 +264,7 @@ export function StepPanel({
           causes={causes}
           groups={groups}
           sameIn={sameIn}
-          lines={lines}
+          lines={file ? undefined : lines}
           outputs={files.outputs}
           onFiles={() => setTab('Files')}
           now={now}
@@ -345,7 +373,11 @@ function LogTab({
   const [follow, setFollow] = useState(() => running && !range && !causeLine);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
   const setL = (r: LineRange | undefined) =>
-    void navigate({ search: (s) => ({ ...s, tab: undefined, L: r && formatLines(r) }), replace: true, state: true });
+    void navigate({
+      search: (s) => ({ ...s, tab: undefined, file: undefined, L: r && formatLines(r) }),
+      replace: true,
+      state: true,
+    });
   const anchor = useRef<number | undefined>(range?.from);
   const { copy, state } = useCopy();
   const match = useMemo(() => matcher(active), [active]);

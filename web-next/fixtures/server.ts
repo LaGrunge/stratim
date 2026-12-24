@@ -73,7 +73,7 @@ import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.t
 import { cronHeads, cronsApi, cronsV2, setCrons, type CronsMode } from './crons.ts';
 import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
-import { outputFile, outputPage, outputsPage } from './outputs.ts';
+import { outputFile, outputPage, outputsPage, outputText } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { lose, queue, take } from './waits.ts';
 import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
@@ -1121,16 +1121,20 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (outputsFail) return send(req, res, 500, { error: { code: 'internal', message: 'the fixture fails' } });
     return send(req, res, 200, outputsPage(p, Date.now()));
   }
-  if ((m = /^\/api\/v2\/steps\/(\d+)\/outputs\/([^/]+)(?:\/files\/(.+))?$/.exec(path))) {
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/outputs\/([^/]+)(?:\/(files|text)\/(.+))?$/.exec(path))) {
     const id = Number(m[1]);
     const p = pipelines.get(Math.floor(id / 1000));
     if (!p || outputsFail) return notFound(req, res);
-    if (!m[3]) {
+    if (!m[4]) {
       const page = outputPage(p, id, m[2]!, u, Date.now());
       return page ? send(req, res, 200, page) : notFound(req, res);
     }
-    const file = outputFile(p, id, m[2]!, m[3].split('/').map(decodeURIComponent).join('/'), u, Date.now());
+    const file = outputFile(p, id, m[2]!, m[4].split('/').map(decodeURIComponent).join('/'), u, Date.now());
     if (!file) return notFound(req, res);
+    if (m[3] === 'text') {
+      const attempt = Number(u.searchParams.get('attempt')) || 1;
+      return send(req, res, 200, outputText({ step: id, attempt, name: m[2]! }, file, u));
+    }
     const name = encodeURIComponent(file.path.slice(file.path.lastIndexOf('/') + 1));
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',

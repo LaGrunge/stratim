@@ -15,7 +15,15 @@
 // Invented outputs of the fixture's steps, as the API tells them: of #4518
 // each kind of file and fate, of #4519 those sent while it runs, of #4509 the
 // large and the odd, of #4502 those whose term is over or near.
-import type { Output, OutputFile, OutputsPage, PipelineSummary, Step } from '../src/lib/api/types.ts';
+import type {
+  Output,
+  OutputFile,
+  OutputsPage,
+  OutputText,
+  PipelineSummary,
+  Step,
+  TextLine,
+} from '../src/lib/api/types.ts';
 import { WORKFLOWS } from './data.ts';
 
 const KB = 1024;
@@ -205,6 +213,7 @@ function outputsOf(p: PipelineSummary, now: number): Kept[] {
       file('odd/отчёт о прогоне.txt', 5300),
       file(`odd/${'a-very-long-name-that-goes-on-'.repeat(6)}end.log`, 40 * KB),
       file(`odd/${'deep/'.repeat(24)}inside.txt`, 12),
+      file('odd/server.log.gz', 30 * KB),
       file('odd/photo\u202Egnp.exe', 7),
       file('odd/<script>alert(1)</script>.html', 80),
       file('odd/nobreaksatall' + 'x'.repeat(120), 99),
@@ -259,4 +268,58 @@ export function outputFile(p: PipelineSummary, step: number, name: string, path:
     now,
   );
   return page?.files.find((f) => f.path === path);
+}
+
+/** The bytes of a line of a file on average: so many lines it has. */
+const LINE = 120;
+/** The lines of a larger file are not counted. */
+const COUNTED = 7 * MB;
+
+function textLine(f: OutputFile, n: number): string {
+  if (n % 97 === 0)
+    return `2026-12-24  9:14:${String(n % 60).padStart(2, '0')} ${n} [ERROR] storage engine: ${'segment file is short; '.repeat(1 + (n % 9))}`;
+  if (n % 31 === 0) return `2026-12-24  9:14:${String(n % 60).padStart(2, '0')} ${n} [Warning] Aborted connection ${n}`;
+  if (n % 50 === 7) return '<script>alert(1)</script> <b>is a line as any</b>';
+  return `2026-12-24  9:14:${String(n % 60).padStart(2, '0')} ${n} [Note] ${f.path.slice(f.path.lastIndexOf('/') + 1)}: page ${rnd(n) % 90_000} read`;
+}
+
+/** A window of the text of a file, as the server gives it: a .gz cut off, a .reject that is no text. */
+export function outputText(o: { step: number; attempt: number; name: string }, f: OutputFile, u: URL): OutputText {
+  const p = u.searchParams;
+  const about = { step_id: o.step, attempt: o.attempt, output: o.name, path: f.path, size: f.size, untrusted: true };
+  if (f.path.endsWith('.reject')) return { ...about, kind: 'binary', lines: [], eof: false };
+  const gzip = f.path.endsWith('.gz') || undefined;
+  const all = Math.ceil(f.size / LINE);
+  const counted = f.size <= COUNTED;
+  const around = Number(/^line:(-?\d+)$/.exec(p.get('around') ?? '')?.[1]) || undefined;
+  const most = Number(p.get('lines') ?? 100);
+  const real = (n: number) => (n < 0 ? Math.max(1, all + n + 1) : n);
+  const fromEnd = !counted && (around ?? Number(p.get('from') ?? 1)) < 0;
+  const told = (n: number) => (fromEnd ? n - all - 1 : n);
+  const from = around ? Math.max(1, real(around) - (most >> 1)) : real(Number(p.get('from') ?? 1));
+  const text = p.get('grep') ?? p.get('regex');
+  const re =
+    text === null
+      ? undefined
+      : new RegExp(p.has('regex') ? text.replace('(?i)', '') : text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const lines: TextLine[] = [];
+  // a search stops after so many lines, as one that takes long
+  const stop = re ? Math.min(all, from + 19_999) : all;
+  let n = from;
+  for (; n <= stop && lines.length < most; n++) {
+    const t = textLine(f, n);
+    if (re?.test(t) ?? true) lines.push({ n: told(n), text: t, ...(re && { match: true }) });
+  }
+  const eof = n > all;
+  return {
+    ...about,
+    kind: 'text',
+    gzip,
+    lines,
+    line_count: counted && !gzip ? all : undefined,
+    next_from: eof ? undefined : told(n),
+    eof: eof && !gzip,
+    stopped_by: eof ? gzip && 'damaged' : lines.length === most ? 'lines' : 'timeout',
+    around: around && told(real(around)),
+  };
 }

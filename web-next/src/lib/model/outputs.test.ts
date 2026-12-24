@@ -188,3 +188,18 @@ describe('the addresses and the commands', () => {
     );
   });
 });
+
+describe('a path that is none', () => {
+  it('makes no address', () => {
+    for (const path of ['..', '../a', 'a/../b', './a', 'a//b', '/a', 'a/', ''])
+      expect(() => fileUrl(output(), path), path).toThrow('is no path');
+    for (const name of ['..', '.', '']) expect(() => fileUrl(output({ name }), 'a'), name).toThrow('is no path');
+    expect(fileUrl(output(), '%2e%2e/..a')).toContain('/files/%252e%252e/..a?');
+  });
+
+  it('is written out in a command, whatever it has', () => {
+    expect(curlOf(output(), "a'b\nrm \u001b[2K\\x", 'https://ci')).toContain(
+      String.raw`-o $'a\'b\u000arm \u001b[2K\\x' `,
+    );
+  });
+});

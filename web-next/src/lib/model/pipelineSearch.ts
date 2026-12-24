@@ -16,6 +16,7 @@
 //   ?step=ID        the open step (level 2)
 //   &L=N or L=A-B   a line, or a range of lines, of its log
 //   &tab=T         the tab of the step: tests or files
+//   &file=N:OUT/P   a file of its outputs, read there: of attempt N, output OUT, path P
 //   ?view=files     all files the steps left
 //   ?workflow=PID   a workflow by its pid, as the forge's commit statuses link
 //                   it: the page opens its leading failed step, else shows it
@@ -28,6 +29,8 @@ export interface PipelineSearch {
   workflow?: number;
   /** the open step's tab, when not its log */
   tab?: 'tests' | 'files';
+  /** the file of its outputs that is read there (fileParam); L is a line of it then */
+  file?: string;
   /** what the page shows instead of the overview: all files */
   view?: 'files';
 }
@@ -53,7 +56,7 @@ export function parseLines(raw: unknown): LineRange | undefined {
   const a = posInt(m[1]);
   const b = m[2] === undefined ? a : posInt(m[2]);
   if (a === undefined || b === undefined) return undefined;
-  return { from: Math.min(a, b), to: Math.max(a, b) };
+  return spanLines(a, b);
 }
 
 /** The L of a range: "12" for one line, "12-40" for more. */
@@ -68,11 +71,14 @@ export function spanLines(anchor: number, n: number): LineRange {
 
 export function validatePipelineSearch(s: Record<string, unknown>): PipelineSearch {
   const lines = parseLines(s.L);
+  const file = firstOf(s.file) as string | undefined;
   return {
     step: posInt(s.step),
-    L: lines && formatLines(lines),
+    // of a file as it is: its lines may be numbered from its end
+    L: file ? (firstOf(s.L) as string) : lines && formatLines(lines),
     workflow: posInt(s.workflow),
     tab: s.tab === 'tests' || s.tab === 'files' ? s.tab : undefined,
+    file,
     view: s.view === 'files' ? 'files' : undefined,
   };
 }

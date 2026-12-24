@@ -35,6 +35,7 @@ import {
   stepKind,
   stepToOpen,
 } from '../../lib/model/pipeline';
+import { fileParam, type OutputRef } from '../../lib/model/outputs';
 import type { PipelineSearch } from '../../lib/model/pipelineSearch';
 import { useNow, useOutputs, usePipeline } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
@@ -217,6 +218,7 @@ function PipelineView({
   }, [navigate, history, phone]);
   const files = useOutputs(p);
   const openFiles = useCallback((stepId: number) => toStep({ step: stepId, tab: 'files' }), [toStep]);
+  const openFile = (o: OutputRef, path: string) => toStep({ step: o.step_id, tab: 'files', file: fileParam(o, path) });
   const openAll = useCallback(() => void navigate({ search: { view: 'files' } }), [navigate]);
   const all = search.view === 'files' && !open;
   const deciding = useDecide(p);
@@ -287,6 +289,7 @@ function PipelineView({
             groups={groups}
             sameIn={groups.find((g) => g.steps.some((s) => s.id === open.id))?.steps ?? []}
             lines={lineParam}
+            file={search.file}
             initialTab={search.tab === 'tests' ? 'Tests' : search.tab === 'files' ? 'Files' : undefined}
             files={files}
             onClose={close}
@@ -298,7 +301,7 @@ function PipelineView({
         </div>
       ) : all ? (
         files.outputs ? (
-          <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onClose={close} />
+          <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onFile={openFile} onClose={close} />
         ) : (
           files.error && (
             <p className="of-page" role="alert">
