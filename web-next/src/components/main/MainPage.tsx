@@ -30,10 +30,11 @@ import { headWord, median, notStarted, standOf, streak, until, type Stand } from
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { began, shortAgo, clockTime } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
-import { Glyph } from '../glyphs';
+import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { RunButton } from '../RunButton';
 import { ScreenTitle } from '../Sign';
@@ -295,6 +296,9 @@ function HeadRow({
               <span>default branch</span>
               <Link className="lnk go" {...startLink(h.repo)} aria-label={`Run a pipeline on ${h.name} of ${h.repo}`}>
                 Run…
+              </Link>
+              <Link className="go" {...repoSettingsLink(h.repo)} title="Settings" aria-label={`Settings of ${h.repo}`}>
+                <Icon name="gear" size={14} />
               </Link>
             </>
           )}

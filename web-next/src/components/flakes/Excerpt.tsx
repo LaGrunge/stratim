@@ -15,7 +15,8 @@
 // The lines of a log around the first cause of a failure: those kept with it,
 // else read from the log. They are text of the build, shown as text only.
 import { useQuery } from '@tanstack/react-query';
-import { HttpError, q } from '../../lib/api/client';
+import { HttpError } from '../../lib/api/client';
+import { logQ } from '../../lib/api/logs';
 import { ownArrows } from '../../lib/focus';
 import { linesOf, type Failure, type Line } from '../../lib/model/flakes';
 import { reasonOf } from '../../lib/reason';
@@ -24,7 +25,7 @@ import './Excerpt.css';
 export function Excerpt({ f, kept = [] }: { f: Failure; kept?: readonly Line[] }) {
   const { step: id, deleted } = f.failed;
   const read = !kept.length && !deleted;
-  const { data, error, isFetching, refetch } = useQuery({ ...q.logAround(id), enabled: read });
+  const { data, error, isFetching, refetch } = useQuery({ ...logQ.around(id), enabled: read });
   if (deleted && !kept.length) return <Said>The pipeline was deleted, and its log with it.</Said>;
   if (read && !data) {
     if (!error || isFetching) return <Said>Reading the log…</Said>;

@@ -28,7 +28,6 @@ import type {
   ApprovalList,
   HeadList,
   RepoStateList,
-  LogMeta,
   Output,
   OutputFile,
   OutputPage,
@@ -38,7 +37,6 @@ import type {
   TestsPage,
   PullDetail,
   PullList,
-  LogWindow,
   Pipeline,
   PipelinePage,
   PipelinesQuery,
@@ -179,9 +177,6 @@ export interface FlakesQuery extends ReportQuery {
 /** The days a flaky step is told of. */
 export type StepDays = Pick<FlakesQuery, 'days' | 'manual'>;
 
-/** The lines of a log told around its cause. */
-const AROUND_CAUSE = 12;
-
 /** Pipelines a page of the list asks for. */
 export const LIST_PAGE = 40;
 
@@ -245,7 +240,6 @@ export const api = {
   repoStates: (query: { repo?: string[] }, signal?: AbortSignal) =>
     get<RepoStateList>('api/v2/repos/state' + qs({ ...query }), signal),
   explain: (stepId: number, signal?: AbortSignal) => get<ExplainResult>(`api/v2/steps/${stepId}/explain`, signal),
-  logMeta: (stepId: number, signal?: AbortSignal) => get<LogMeta>(`api/v2/steps/${stepId}/log/meta`, signal),
   /** The tests of a step, as its log told them; status "all" lists every test that did not pass. */
   tests: (stepId: number, query: { status?: string; limit?: number }, signal?: AbortSignal) =>
     get<TestsPage>(`api/v2/steps/${stepId}/tests` + qs({ ...query }), signal),
@@ -261,19 +255,6 @@ export const api = {
   /** The runs of a test in the steps of the same name, up to the step, the newest first. */
   testHistory: (stepId: number, name: string, framework: string | undefined, limit: number, signal?: AbortSignal) =>
     get<TestHistory>(`api/v2/steps/${stepId}/tests/history` + qs({ name, framework, limit }), signal),
-  log: (
-    stepId: number,
-    q: {
-      from?: number;
-      lines?: number;
-      max_bytes?: number;
-      grep?: string;
-      regex?: string;
-      ignore_case?: boolean;
-      around?: string;
-    },
-    signal?: AbortSignal,
-  ) => get<LogWindow>(`api/v2/steps/${stepId}/log` + qs(q), signal),
   /** Open pull requests with their head pipelines; author is a forge login, none = everybody's. */
   pulls: (query: PullsQuery, signal?: AbortSignal) => get<PullList>('api/v2/pulls' + qs({ ...query }), signal),
   /** One pull request: its commits, their attempts and the checks of each. */
@@ -399,41 +380,6 @@ export const keys = {
   logAround: (stepId: number) => ['log', stepId, 'cause'] as const,
 };
 
-/**
- * The server's bounds of a log window (server/explain/window.go): at most
- * 500 lines, and max_bytes from 256 to 1 MiB. Larger asks are cut to them.
- */
-export const WINDOW_MAX_LINES = 500;
-export const WINDOW_MIN_BYTES = 256;
-export const WINDOW_MAX_BYTES = 1 << 20;
-
-export const LOG_PAGE = 200;
-const PAGE_BYTES = 262_144;
-/** A page cut short by max_bytes or the server's time limit is completed in at most this many asks. */
-const MAX_PAGE_ASKS = 8;
-
-/**
- * A page of LOG_PAGE lines from its first line. The server may stop a window
- * early (max_bytes, timeout); the page then goes on from next_from until it
- * has its lines or the log ends.
- */
-export async function fetchLogPage(
-  stepId: number,
-  page: number,
-  signal?: AbortSignal,
-  fetchWindow: typeof api.log = api.log,
-): Promise<LogWindow> {
-  const first = page * LOG_PAGE + 1;
-  let w = await fetchWindow(stepId, { from: first, lines: LOG_PAGE, max_bytes: PAGE_BYTES }, signal);
-  const lines = w.lines.slice();
-  for (let ask = 1; ask < MAX_PAGE_ASKS && !w.eof && w.next_from && lines.length < LOG_PAGE; ask++) {
-    if (w.stopped_by === 'lines') break;
-    w = await fetchWindow(stepId, { from: w.next_from, lines: LOG_PAGE - lines.length, max_bytes: PAGE_BYTES }, signal);
-    lines.push(...w.lines);
-  }
-  return { ...w, lines };
-}
-
 /** The files of a page, the most the API gives. */
 const FILES_PAGE = 1000;
 
@@ -511,14 +457,6 @@ export const q = {
       queryKey: keys.outputFiles(o),
       queryFn: ({ signal }) => fetchOutputFiles(o, signal),
       staleTime: Infinity,
-    }),
-  /** The meta of a running step's log is asked again every few seconds. */
-  logMeta: (stepId: number, running = false) =>
-    queryOptions({
-      queryKey: keys.logMeta(stepId),
-      queryFn: ({ signal }) => api.logMeta(stepId, signal),
-      staleTime: running ? 0 : Infinity,
-      refetchInterval: running ? 3000 : false,
     }),
   /**
    * Open pull requests: kept current by the event stream (each is read again a
@@ -624,21 +562,5 @@ export const q = {
       queryFn: ({ signal }) => api.flakyBrief(id, days, signal),
       // of the step as it is now: read when it is opened, and as the step changes
       staleTime: 0,
-    }),
-  /** The lines around the first cause of a step that ended; the end of its log when there is none. */
-  logAround: (stepId: number) =>
-    queryOptions({
-      queryKey: keys.logAround(stepId),
-      queryFn: ({ signal }) => api.log(stepId, { around: 'cause', lines: AROUND_CAUSE }, signal),
-      staleTime: Infinity,
-      retry: false,
-    }),
-  /** A page of the log: final once the step ended; a running step's last page still grows. */
-  logPage: (stepId: number, page: number, running = false) =>
-    queryOptions({
-      queryKey: keys.logPage(stepId, page),
-      queryFn: ({ signal }) => fetchLogPage(stepId, page, signal),
-      staleTime: running ? 0 : Infinity,
-      gcTime: 60_000,
     }),
 };

@@ -15,13 +15,17 @@ import { Route as FlakesRouteImport } from './routes/flakes'
 import { Route as MainRouteImport } from './routes/main'
 import { Route as PipelinesRouteImport } from './routes/pipelines'
 import { Route as PullsRouteImport } from './routes/pulls'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StatsRouteImport } from './routes/stats'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as SettingsLevelRouteImport } from './routes/settings_.$level'
+import { Route as OOrgSettingsChar123SectionChar125RouteImport } from './routes/o.$org.settings.{-$section}'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
 import { Route as ROwnerRepoRunRouteImport } from './routes/r.$owner.$repo.run'
 import { Route as ROwnerRepoPNumberRouteImport } from './routes/r.$owner.$repo.p.$number'
 import { Route as ROwnerRepoPullNumberRouteImport } from './routes/r.$owner.$repo.pull.$number'
 import { Route as ROwnerRepoSettingsCronsRouteImport } from './routes/r.$owner.$repo.settings.crons'
+import { Route as ROwnerRepoSettingsChar123SectionChar125RouteImport } from './routes/r.$owner.$repo.settings.{-$section}'
 import { Route as ROwnerRepoSettingsCronsCronRouteImport } from './routes/r.$owner.$repo.settings.crons_.$cron'
 import { Route as ROwnerRepoSettingsCronsNewRouteImport } from './routes/r.$owner.$repo.settings.crons_.new'
 
@@ -55,6 +59,11 @@ const PullsRoute = PullsRouteImport.update({
   path: '/pulls',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StatsRoute = StatsRouteImport.update({
   id: '/stats',
   path: '/stats',
@@ -65,6 +74,17 @@ const TeamRoute = TeamRouteImport.update({
   path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsLevelRoute = SettingsLevelRouteImport.update({
+  id: '/settings_/$level',
+  path: '/settings/$level',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OOrgSettingsChar123SectionChar125Route =
+  OOrgSettingsChar123SectionChar125RouteImport.update({
+    id: '/o/$org/settings/{-$section}',
+    path: '/o/$org/settings/{-$section}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ROwnerRepoIndexRoute = ROwnerRepoIndexRouteImport.update({
   id: '/r/$owner/$repo/',
   path: '/r/$owner/$repo/',
@@ -90,6 +110,12 @@ const ROwnerRepoSettingsCronsRoute = ROwnerRepoSettingsCronsRouteImport.update({
   path: '/r/$owner/$repo/settings/crons',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ROwnerRepoSettingsChar123SectionChar125Route =
+  ROwnerRepoSettingsChar123SectionChar125RouteImport.update({
+    id: '/r/$owner/$repo/settings/{-$section}',
+    path: '/r/$owner/$repo/settings/{-$section}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ROwnerRepoSettingsCronsCronRoute =
   ROwnerRepoSettingsCronsCronRouteImport.update({
     id: '/r/$owner/$repo/settings/crons_/$cron',
@@ -110,13 +136,17 @@ export interface FileRoutesByFullPath {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/settings/$level': typeof SettingsLevelRoute
+  '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/{-$section}': typeof ROwnerRepoSettingsChar123SectionChar125Route
   '/r/$owner/$repo/settings/crons/$cron': typeof ROwnerRepoSettingsCronsCronRoute
   '/r/$owner/$repo/settings/crons/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
@@ -127,13 +157,17 @@ export interface FileRoutesByTo {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/settings/$level': typeof SettingsLevelRoute
+  '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/{-$section}': typeof ROwnerRepoSettingsChar123SectionChar125Route
   '/r/$owner/$repo/settings/crons/$cron': typeof ROwnerRepoSettingsCronsCronRoute
   '/r/$owner/$repo/settings/crons/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
@@ -145,13 +179,17 @@ export interface FileRoutesById {
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
+  '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/settings_/$level': typeof SettingsLevelRoute
+  '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
   '/r/$owner/$repo/p/$number': typeof ROwnerRepoPNumberRoute
   '/r/$owner/$repo/pull/$number': typeof ROwnerRepoPullNumberRoute
   '/r/$owner/$repo/settings/crons': typeof ROwnerRepoSettingsCronsRoute
+  '/r/$owner/$repo/settings/{-$section}': typeof ROwnerRepoSettingsChar123SectionChar125Route
   '/r/$owner/$repo/settings/crons_/$cron': typeof ROwnerRepoSettingsCronsCronRoute
   '/r/$owner/$repo/settings/crons_/new': typeof ROwnerRepoSettingsCronsNewRoute
 }
@@ -164,13 +202,17 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/settings'
     | '/stats'
     | '/team'
+    | '/settings/$level'
+    | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/{-$section}'
     | '/r/$owner/$repo/settings/crons/$cron'
     | '/r/$owner/$repo/settings/crons/new'
   fileRoutesByTo: FileRoutesByTo
@@ -181,13 +223,17 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/settings'
     | '/stats'
     | '/team'
+    | '/settings/$level'
+    | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/{-$section}'
     | '/r/$owner/$repo/settings/crons/$cron'
     | '/r/$owner/$repo/settings/crons/new'
   id:
@@ -198,13 +244,17 @@ export interface FileRouteTypes {
     | '/main'
     | '/pipelines'
     | '/pulls'
+    | '/settings'
     | '/stats'
     | '/team'
+    | '/settings_/$level'
+    | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
     | '/r/$owner/$repo/p/$number'
     | '/r/$owner/$repo/pull/$number'
     | '/r/$owner/$repo/settings/crons'
+    | '/r/$owner/$repo/settings/{-$section}'
     | '/r/$owner/$repo/settings/crons_/$cron'
     | '/r/$owner/$repo/settings/crons_/new'
   fileRoutesById: FileRoutesById
@@ -216,13 +266,17 @@ export interface RootRouteChildren {
   MainRoute: typeof MainRoute
   PipelinesRoute: typeof PipelinesRoute
   PullsRoute: typeof PullsRoute
+  SettingsRoute: typeof SettingsRoute
   StatsRoute: typeof StatsRoute
   TeamRoute: typeof TeamRoute
+  SettingsLevelRoute: typeof SettingsLevelRoute
+  OOrgSettingsChar123SectionChar125Route: typeof OOrgSettingsChar123SectionChar125Route
   ROwnerRepoRunRoute: typeof ROwnerRepoRunRoute
   ROwnerRepoIndexRoute: typeof ROwnerRepoIndexRoute
   ROwnerRepoPNumberRoute: typeof ROwnerRepoPNumberRoute
   ROwnerRepoPullNumberRoute: typeof ROwnerRepoPullNumberRoute
   ROwnerRepoSettingsCronsRoute: typeof ROwnerRepoSettingsCronsRoute
+  ROwnerRepoSettingsChar123SectionChar125Route: typeof ROwnerRepoSettingsChar123SectionChar125Route
   ROwnerRepoSettingsCronsCronRoute: typeof ROwnerRepoSettingsCronsCronRoute
   ROwnerRepoSettingsCronsNewRoute: typeof ROwnerRepoSettingsCronsNewRoute
 }
@@ -271,6 +325,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PullsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/stats': {
       id: '/stats'
       path: '/stats'
@@ -283,6 +344,20 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings_/$level': {
+      id: '/settings_/$level'
+      path: '/settings/$level'
+      fullPath: '/settings/$level'
+      preLoaderRoute: typeof SettingsLevelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/o/$org/settings/{-$section}': {
+      id: '/o/$org/settings/{-$section}'
+      path: '/o/$org/settings/{-$section}'
+      fullPath: '/o/$org/settings/{-$section}'
+      preLoaderRoute: typeof OOrgSettingsChar123SectionChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/r/$owner/$repo/': {
@@ -320,6 +395,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ROwnerRepoSettingsCronsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/r/$owner/$repo/settings/{-$section}': {
+      id: '/r/$owner/$repo/settings/{-$section}'
+      path: '/r/$owner/$repo/settings/{-$section}'
+      fullPath: '/r/$owner/$repo/settings/{-$section}'
+      preLoaderRoute: typeof ROwnerRepoSettingsChar123SectionChar125RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/r/$owner/$repo/settings/crons_/$cron': {
       id: '/r/$owner/$repo/settings/crons_/$cron'
       path: '/r/$owner/$repo/settings/crons/$cron'
@@ -344,13 +426,19 @@ const rootRouteChildren: RootRouteChildren = {
   MainRoute: MainRoute,
   PipelinesRoute: PipelinesRoute,
   PullsRoute: PullsRoute,
+  SettingsRoute: SettingsRoute,
   StatsRoute: StatsRoute,
   TeamRoute: TeamRoute,
+  SettingsLevelRoute: SettingsLevelRoute,
+  OOrgSettingsChar123SectionChar125Route:
+    OOrgSettingsChar123SectionChar125Route,
   ROwnerRepoRunRoute: ROwnerRepoRunRoute,
   ROwnerRepoIndexRoute: ROwnerRepoIndexRoute,
   ROwnerRepoPNumberRoute: ROwnerRepoPNumberRoute,
   ROwnerRepoPullNumberRoute: ROwnerRepoPullNumberRoute,
   ROwnerRepoSettingsCronsRoute: ROwnerRepoSettingsCronsRoute,
+  ROwnerRepoSettingsChar123SectionChar125Route:
+    ROwnerRepoSettingsChar123SectionChar125Route,
   ROwnerRepoSettingsCronsCronRoute: ROwnerRepoSettingsCronsCronRoute,
   ROwnerRepoSettingsCronsNewRoute: ROwnerRepoSettingsCronsNewRoute,
 }

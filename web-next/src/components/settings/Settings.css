@@ -1,0 +1,273 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The settings of a repository, an organization, the user and the server: the
+  sections stand beside the one that is open, over it where there is no room. */
+@layer components {
+  .stg {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -24px;
+    padding: 0 24px 40px;
+    scrollbar-width: thin;
+  }
+  .stg > * {
+    max-width: 1240px;
+  }
+  .stg h2 {
+    font: 650 17px/24px var(--sans);
+  }
+  .stg .sum {
+    max-width: 900px;
+    /* its words come after the page */
+    min-height: 22px;
+    margin-top: 4px;
+    color: var(--ink2);
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .stg .sum b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .ro {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+
+  /* the sections */
+  .stg .fr {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+  .stg .sn {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0 0 20px -10px;
+  }
+  .stg .sn .lst {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .stg .sn a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    color: var(--ink2);
+    font: 500 14px/20px var(--sans);
+  }
+  .stg .sn a:hover {
+    color: var(--ink);
+  }
+  .stg .sn a.on {
+    background: var(--s3);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .sn .ic {
+    color: var(--ink3);
+  }
+  .stg .sn p {
+    padding: 8px 0 8px 10px;
+    color: var(--ink3);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .stg .own {
+    color: var(--run-ink);
+    font: 600 13px/20px var(--sans);
+  }
+  .stg .own.bad {
+    color: var(--fail-ink);
+  }
+  @media (width >= 1360px) {
+    .stg .fr {
+      display: grid;
+      grid-template-columns: 216px minmax(0, 1fr);
+      gap: 32px;
+    }
+    .stg .sn {
+      position: sticky;
+      top: 20px;
+      align-self: start;
+      display: block;
+      margin-bottom: 0;
+    }
+    .stg .sn .lst {
+      display: block;
+    }
+    .stg .sn :is(.own, .ic) {
+      margin-left: auto;
+    }
+    .stg .sn p {
+      padding: 14px 0 4px 10px;
+    }
+  }
+
+  /* a section */
+  .stg .hh {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+  .stg .hh > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .stg .hh p {
+    max-width: 720px;
+    margin-top: 4px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .wait {
+    height: 142px;
+  }
+  .stg .one {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 24px;
+    align-items: start;
+    padding: 18px 20px 16px;
+  }
+  .stg h3 {
+    font: 600 15px/22px var(--sans);
+  }
+  .stg .one p {
+    max-width: 620px;
+    /* of two lines, whichever is picked */
+    min-height: 42px;
+    margin-top: 4px;
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 21px;
+  }
+  .stg .one .segs {
+    height: 36px;
+  }
+  .stg .val {
+    font: 600 15px/22px var(--sans);
+  }
+  .stg .foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 12px 8px 20px;
+    border-top: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .foot > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .stg .foot b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .foot b.here {
+    color: var(--run-ink);
+  }
+  .stg .foot.chg {
+    background: color-mix(in srgb, var(--accent) 7%, var(--s1));
+  }
+  .stg .foot.bad {
+    background: var(--fail-t);
+    color: var(--ink);
+  }
+
+  /* whose to set, and what is not here yet: rows that lead there */
+  .stg .hub {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin-top: 22px;
+  }
+  .stg .hub h2 {
+    margin-bottom: 8px;
+    font-size: 16px;
+  }
+  .stg .hub section + section {
+    margin-top: 20px;
+  }
+  .stg :is(.hub .card, .olds) > :is(a, p) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    padding: 6px 16px;
+    font-size: 14.5px;
+    line-height: 20px;
+  }
+  .stg :is(.hub .card, .olds) > * + * {
+    border-top: 1px solid var(--line);
+  }
+  .stg :is(.hub .card, .olds) > a:hover {
+    background: var(--s2);
+  }
+  .stg :is(.hub .card, .olds) > a:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg :is(.hub .card, .olds) > p,
+  .stg :is(.hub, .olds) a > span:last-of-type:not(.tag) {
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .stg :is(.hub, .olds) b {
+    min-width: 0;
+    font-weight: 450;
+    overflow-wrap: anywhere;
+  }
+  .stg .hub a > span:last-of-type:not(.tag),
+  .stg .hub a > .ic,
+  .stg .olds .ic {
+    margin-left: auto;
+    text-align: right;
+  }
+  .stg :is(.hub, .olds) .ic {
+    flex: none;
+    color: var(--ink3);
+  }
+  .stg .hub .unread {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .stg .olds {
+    margin-top: 22px;
+  }
+  .stg .olds b {
+    width: 160px;
+    flex: none;
+    font-weight: 600;
+  }
+}

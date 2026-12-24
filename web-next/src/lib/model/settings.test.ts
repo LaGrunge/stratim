@@ -1,0 +1,135 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { describe, expect, it } from 'vitest';
+import type { HeadView, LevelSettings } from '../api/types';
+import { brokenCrons, cronsNote, holds, oldPath, ownIn, repoCount, reviewWord, setHere, summaryOf } from './settings';
+
+const of = (own?: string, inherited = 'required'): LevelSettings => ({
+  id: 2,
+  name: 'acme/engine',
+  can_change: true,
+  rights_state: 'fresh',
+  settings: {
+    review_before_merge: { value: own ?? inherited, from: own ? 'repo' : 'default', own, inherited, can_change: true },
+  },
+});
+
+describe('summaryOf', () => {
+  it('tells what differs from what is inherited', () => {
+    expect(summaryOf('repo', of('not_required'))).toEqual([
+      '1 setting differs from what is inherited:',
+      'review is not required.',
+    ]);
+  });
+  it('does not call different what is set as it is inherited', () => {
+    expect(summaryOf('repo', of('required'))[0]).toBe('Nothing differs from what is inherited.');
+    expect(setHere(of('required'))?.text).toBe('1 set here');
+  });
+  it('tells that nothing is set', () => {
+    expect(summaryOf('repo', of())[0]).toBe('Nothing is set here.');
+    expect(summaryOf('org', of())[0]).toBe('Nothing is set here.');
+    expect(setHere(of())).toBeUndefined();
+    expect(setHere(undefined)).toBeUndefined();
+  });
+  it('counts those it has no words for, of whatever section', () => {
+    const s = of('not_required');
+    s.settings.timeout_minutes = { value: 240, from: 'repo', own: 240, inherited: 60, can_change: true };
+    s.settings['accept.pull_requests'] = { value: false, from: 'repo', own: false, inherited: true, can_change: true };
+    expect(summaryOf('repo', s)).toEqual([
+      '3 settings differ from what is inherited:',
+      'review is not required, and 2 more.',
+    ]);
+    // only its own are of the section
+    expect(setHere(s)?.text).toBe('1 set here');
+    delete s.settings.review_before_merge;
+    expect(summaryOf('repo', s)).toEqual(['2 settings differ from what is inherited.', '']);
+  });
+  it('tells of an organization for whom it holds', () => {
+    expect(summaryOf('org', of('required')).join(' ')).toBe(
+      '1 setting is set here. It holds for every repository of the organization that sets nothing itself.',
+    );
+  });
+});
+
+const head = (h: Partial<HeadView>) => ({ kind: 'cron', state: 'green', runs: [], ...h }) as HeadView;
+const missed = { at: '2026-12-21T07:00:00Z', code: 'branch' as const, text: '' };
+
+describe('brokenCrons', () => {
+  it('counts what the list of crons calls broken', () => {
+    const red = { state: 'red', break: { confirmed: true } } as Partial<HeadView>;
+    const once = { state: 'red', runs: [{ id: 1, number: 1, status: 'failure' }] } as unknown as Partial<HeadView>;
+    const all = [head(red), head(once), head({ missed }), head({ missed, disabled: true }), head({})];
+    expect(brokenCrons([...all, head({ ...red, kind: 'branch' })])).toEqual({ text: '2 broken', bad: true });
+  });
+  it('is silent when none is', () => {
+    expect(brokenCrons([head({})])).toBeUndefined();
+    expect(brokenCrons(undefined)).toBeUndefined();
+  });
+});
+
+describe('the page of all settings', () => {
+  it('tells the red crons and those that did not start apart', () => {
+    expect(cronsNote({ crons_red: 1, crons_missed: 2 })).toBe('1 cron red, 2 crons did not start');
+    expect(cronsNote({ crons_red: 0, crons_missed: 1 })).toBe('1 cron did not start');
+    expect(cronsNote({ crons_red: 0, crons_missed: 0 })).toBe('');
+    expect(cronsNote(undefined)).toBe('');
+  });
+  it('counts the repositories of an organization', () => {
+    const r = (org_id: number) => ({ org_id }) as never;
+    expect(repoCount([r(1), r(2), r(1)], 1)).toBe('2 repositories');
+    expect(repoCount([r(1)], 1)).toBe('1 repository');
+    expect(repoCount([], 1)).toBe('0 repositories');
+  });
+});
+
+it('leads to the old UI by the level', () => {
+  expect(oldPath('repo', 7)).toBe('legacy/repos/7/settings');
+  expect(oldPath('org', 3)).toBe('legacy/orgs/3/settings');
+  expect(oldPath('you')).toBe('legacy/user');
+  expect(oldPath('server')).toBe('legacy/admin');
+});
+
+it('names a value it does not know as the server does', () => {
+  expect(reviewWord('not_required')).toBe('Not required');
+  expect(reviewWord('two')).toBe('two');
+});
+
+it('tells what a change brings back, and whether it holds', () => {
+  const s = of('not_required');
+  const url = 'https://a.example/{key}';
+  const can_change = true;
+  s.settings.list = { value: ['a'], from: 'repo', own: ['a'], inherited: [], can_change };
+  s.settings.map = {
+    can_change,
+    entries: {
+      AB: { value: { url }, own: { url }, can_change },
+      CD: { value: { url }, inherited: { url }, can_change },
+    },
+  };
+  expect(ownIn(s, { review_before_merge: null, list: [], none: 1 })).toEqual({
+    review_before_merge: 'not_required',
+    list: ['a'],
+    none: null,
+  });
+  expect(ownIn(s, { map: { AB: null, CD: { off: true }, EF: { url } } })).toEqual({
+    map: { AB: { url }, CD: null, EF: null },
+  });
+  expect(holds(s, { review_before_merge: 'not_required', list: ['a'] })).toBe(true);
+  expect(holds(s, { review_before_merge: null })).toBe(false);
+  expect(holds(s, { map: { AB: { url }, CD: null, EF: null } })).toBe(true);
+  // what is inherited is not what the level sets
+  expect(holds(s, { map: { CD: { url } } })).toBe(false);
+  expect(holds(s, { map: { AB: null } })).toBe(false);
+});

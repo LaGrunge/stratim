@@ -1,0 +1,123 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Settings: whose to set, a repository, an organization, one's own or those of
+// the server.
+import { useEffect, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { q } from '../../lib/api/client';
+import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
+import type { RepoState } from '../../lib/api/types';
+import { apiPath, APP_BASE } from '../../lib/base';
+import { useStyled } from '../../lib/layout';
+import { useLive } from '../../lib/live/useLive';
+import { cronsNote, repoCount } from '../../lib/model/settings';
+import { orgSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { clearSnapshots } from '../../lib/snapshot';
+import { Icon } from '../glyphs';
+import { RepoTag } from '../RepoTag';
+import { ScreenTitle } from '../Sign';
+import { Unread, Unstyled } from '../Unread';
+import narrow from './SettingsPhone.css?url';
+import './Settings.css';
+
+export function SettingsPage() {
+  const reposQ = useQuery(settingsQ.repos());
+  const orgsQ = useQuery(settingsQ.orgs());
+  // of the newest: the note of the others waits till they are opened
+  const states = useQuery(q.repoStates([])).data;
+  const admin = useQuery(q.whoami()).data?.user?.admin;
+  const repos = reposQ.data?.items;
+  const by = new Map<string, RepoState>(states?.items.map((s) => [s.repo, s]));
+  const live = useLive();
+  useEffect(() => live.start(), [live]);
+  if (!useStyled(narrow)) return <Unstyled title="Settings" />;
+  return (
+    <div className="stg ph-full" data-testid="settings">
+      <div className="phd">
+        <ScreenTitle icon="gear">Settings</ScreenTitle>
+      </div>
+      <p className="sum">Pick what to set. The gear on a page of a repository leads straight to its own.</p>
+      <div className="hub">
+        <List title="Repositories">
+          <Rows q={reposQ} what="The repositories could not be read.">
+            {repos?.map((r) => (
+              <Link key={r.id} {...repoSettingsLink(r.full_name)}>
+                <RepoTag repo={r.full_name} />
+                <b>{r.full_name}</b>
+                <span>{r.active === false ? 'turned off' : cronsNote(by.get(r.full_name))}</span>
+              </Link>
+            ))}
+            {repos?.length === MOST_REPOS && <p>These are the newest {MOST_REPOS}: another opens by its address.</p>}
+          </Rows>
+          <a href={`${APP_BASE}legacy/repos/add`}>
+            Turn on another repository…
+            <Icon name="ext" size={13} />
+          </a>
+        </List>
+        <div>
+          <List title="Organizations">
+            <Rows q={orgsQ} what="The organizations could not be read.">
+              {orgsQ.data?.items.map((o) => (
+                <Link key={o.id} {...orgSettingsLink(o.name)}>
+                  <b>{o.name}</b>
+                  <span>{repos && repoCount(repos, o.id)}</span>
+                </Link>
+              ))}
+              {orgsQ.data?.items.length === 0 && <p>You are in none.</p>}
+            </Rows>
+          </List>
+          <List title="You">
+            <Link to="/settings/$level" params={{ level: 'you' }}>
+              Tokens, secrets, registries and more
+            </Link>
+            {/* what this tab keeps is of who leaves */}
+            <a href={apiPath('logout')} onClick={clearSnapshots}>
+              Log out
+            </a>
+          </List>
+          {admin && (
+            <List title="Server">
+              <Link to="/settings/$level" params={{ level: 'server' }}>
+                Queue, agents, users, forges and more
+              </Link>
+            </List>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const List = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section aria-label={title}>
+    <h2>{title}</h2>
+    <div className="card">{children}</div>
+  </section>
+);
+
+function Rows({
+  q,
+  what,
+  children,
+}: {
+  q: { data?: unknown; error: Error | null; refetch: () => unknown };
+  what: string;
+  children: ReactNode;
+}) {
+  if (q.data) return children;
+  if (q.error) return <Unread title={what} error={q.error} onRetry={() => void q.refetch()} />;
+  return <p aria-busy="true">Reading…</p>;
+}

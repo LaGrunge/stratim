@@ -35,6 +35,7 @@
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
+// POST /__fixture/settings?mode=&org=&repo=&timeout=&agents= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/rights?mode= what the user may do: push, pull, asking (told once the summary was read twice) or
 // away (the forge does not tell). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
@@ -44,7 +45,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { LogWindow, PipelineEvent, PipelineSummary, Step } from '../src/lib/api/types.ts';
+import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
 import {
   buildErrored,
   buildPipeline,
@@ -72,6 +73,17 @@ import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
+import {
+  changeSettings,
+  orgList,
+  orgOf,
+  ORGS,
+  setSettings,
+  settingsMode,
+  settingsOf,
+  settingsSchema,
+  type SettingsMode,
+} from './settings.ts';
 import { isDay } from '../src/lib/format.ts';
 import { flakeFailures, flakeLog, flakesReport, flakyBrief, flakyStep, type FlakesMode } from './flakes.ts';
 
@@ -115,6 +127,7 @@ function init() {
   reopenPulls();
   setTeam(new URLSearchParams());
   setCrons('few');
+  setSettings('admin');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -652,6 +665,8 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
         default_branch: DEFAULT_BRANCHES[full_name] ?? 'stable-23.10',
         forge_url: 'https://github.com/' + full_name,
         private: false,
+        active: true,
+        org_id: orgOf(full_name).id,
       };
     });
   return send(req, res, 200, { items });
@@ -908,6 +923,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const a = cronsV2(req.method!, m[2] ?? '', DEFAULT_BRANCHES[repo] ?? 'stable-23.10', asked);
     return send(req, res, a.status, a.body ?? {});
   }
+  if ((m = /^\/api\/v2\/(repo|org)s\/(\d+)\/settings$/.exec(path))) {
+    const level = m[1] as 'repo' | 'org';
+    const id = Number(m[2]);
+    const name = level === 'repo' ? repoOf(m[2]!) : ORGS.find((o) => o.id === id)?.name;
+    if (!name) return notFound(req, res);
+    if (settingsMode() === 'down')
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    if (req.method === 'PATCH') {
+      if (refused(req, res)) return;
+      if (settingsMode() === 'refused')
+        return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin changes the settings' } });
+      changeSettings(level, id, (await body(req)).settings as SettingsPatch);
+    }
+    return send(req, res, 200, settingsOf(level, id, name));
+  }
   if ((m = /^\/api\/repos\/(\d+)\/cron(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
     if (!read && req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
@@ -1029,8 +1059,12 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       flakesReport(scope, u.searchParams.get('workflow') ?? '', days, manual, flakesMode, now),
     );
   }
-  if (path === '/api/v2/whoami')
-    return send(req, res, 200, { user: { id: 1, login: ME, avatar_url: avatarURL(req, ME) }, csrf: CSRF });
+  if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
+  if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
+  if (path === '/api/v2/whoami') {
+    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: settingsMode() !== 'reader' };
+    return send(req, res, 200, { user, csrf: CSRF });
+  }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
@@ -1214,6 +1248,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/crons' && req.method === 'POST') {
     const { mode, ...change } = Object.fromEntries(u.searchParams);
     setCrons((mode ?? 'few') as CronsMode, change);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/settings' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setSettings((mode ?? 'admin') as SettingsMode, given);
     res.writeHead(204).end();
     return;
   }

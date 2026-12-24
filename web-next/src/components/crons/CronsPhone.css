@@ -60,12 +60,6 @@
       right: 16px;
       bottom: calc(var(--bar-h) + 8px + var(--sab));
     }
-    .crons .cr-h {
-      display: block;
-    }
-    .crons .cr-h .btn {
-      margin-top: 12px;
-    }
     .crons .cr-f {
       flex-wrap: wrap;
       padding: 12px 16px;

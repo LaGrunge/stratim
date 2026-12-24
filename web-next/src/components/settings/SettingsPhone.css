@@ -1,0 +1,167 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The settings in a narrow window. A phone has the sections as cards of rows. */
+@layer phone {
+  .stg .sn a {
+    height: 44px;
+  }
+  .stg .sn p {
+    padding-block: 12px;
+  }
+
+  @media (width < 700px) {
+    .stg .head h1 {
+      font-size: 22px;
+      white-space: normal;
+    }
+    .stg .fr {
+      margin-top: 16px;
+      padding: 0;
+      border: 0;
+    }
+    .stg .sn {
+      display: block;
+      margin: 0;
+    }
+    .stg .sn .lst {
+      display: block;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--s1);
+      overflow: hidden;
+    }
+    .stg .sn a {
+      height: 52px;
+      padding: 0 14px;
+      border-radius: 0;
+      color: var(--ink);
+      font-size: 16px;
+    }
+    .stg .sn a + a {
+      border-top: 1px solid var(--line);
+    }
+    .stg .sn a:focus-visible {
+      outline-offset: -3px;
+    }
+    .stg .sn .ic {
+      margin-left: auto;
+    }
+    .stg .sn .own {
+      margin-left: auto;
+      font-size: 14.5px;
+    }
+    .stg .sn .own + .ic {
+      margin-left: 0;
+    }
+    .stg .sn p {
+      padding: 16px 0 6px;
+    }
+
+    /* a section, a page of its own */
+    .stg .up {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      color: var(--ink3);
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .stg .up a {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      flex: none;
+      color: var(--ink2);
+    }
+    .stg .up a .ic {
+      transform: rotate(180deg);
+    }
+    .stg .up span:last-child {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .stg .hh {
+      display: block;
+      margin-top: 8px;
+    }
+    .stg .hh h1 {
+      font: 650 20px/28px var(--sans);
+    }
+    .stg .hh p {
+      font-size: 14px;
+    }
+    .stg .hh .btn {
+      margin-top: 12px;
+    }
+    .stg .one {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+      padding: 16px;
+    }
+    .stg .one p {
+      min-height: 63px;
+    }
+    @media (width < 380px) {
+      .stg .one p {
+        min-height: 84px;
+      }
+    }
+    .stg .one .segs {
+      height: 48px;
+    }
+    .stg .one .segs button {
+      flex: 1;
+      font-size: 15px;
+    }
+    .stg .foot {
+      flex-wrap: wrap;
+      padding: 10px 16px;
+      font-size: 14px;
+    }
+    .stg .foot > span {
+      flex: 1 0 100%;
+    }
+    .stg .foot .btn.quiet {
+      border-color: var(--line2);
+      color: var(--ink);
+    }
+
+    .stg .hub {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stg :is(.hub .card, .olds) > :is(a, p) {
+      min-height: 52px;
+    }
+    .stg .olds > a {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0 10px;
+      padding-block: 10px;
+    }
+    .stg .olds b {
+      width: auto;
+    }
+    .stg .olds span {
+      grid-row: 2;
+    }
+    .stg .olds .ic {
+      grid-area: 1 / 2 / 3;
+    }
+  }
+}

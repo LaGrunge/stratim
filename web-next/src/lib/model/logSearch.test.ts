@@ -23,7 +23,7 @@ import {
   windowFilter,
   type FetchWindow,
 } from './logSearch';
-import { WINDOW_MAX_BYTES, WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/client';
+import { WINDOW_MAX_BYTES, WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/logs';
 
 /** A log of `count` lines; `hits` match. The server scans at most `scan` lines an ask (then: timeout). */
 function fakeLog(count: number, hits: number[], scan = 1_000_000) {

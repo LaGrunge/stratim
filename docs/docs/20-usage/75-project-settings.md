@@ -88,6 +88,8 @@ Whether a pull request needs a review before it is merged: `required`, the defau
 
 With `not_required`, a green pull request nobody was asked to review waits for its author to merge it. One that somebody was asked to review waits for them as usual, and one a reviewer wants changes of waits for its author. When the forge still does not let it be merged, as a rule of the branch wants an approval, it is told as blocked, not as ready to merge.
 
+In the UI it is under Settings: a pick holds at once, and can be undone.
+
 ```bash
 woodpecker-cli repo settings set acme/engine review_before_merge=not_required
 ```

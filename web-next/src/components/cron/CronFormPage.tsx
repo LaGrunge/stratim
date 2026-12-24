@@ -25,6 +25,7 @@ import { forgeName } from '../../lib/forge';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { repoParams } from '../../lib/model/pipelines';
+import { repoSettingsLink } from '../../lib/settingsLinks';
 import { NotFound } from '../notfound/NotFound';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
@@ -124,7 +125,7 @@ function Setup({
           </Link>
         </span>
         <span className="full">/</span>
-        <span>Settings</span>
+        <Link {...repoSettingsLink(repo)}>Settings</Link>
         <span>/</span>
         <Link to="/r/$owner/$repo/settings/crons" params={repoParams(repo)}>
           Crons

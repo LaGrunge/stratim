@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The crons of a repository: the broken first, with why and since when; run
-// now, turned off and on, deleted. Those of files and those made by hand are
-// told apart. They are made and edited in the old UI until the form is here.
+// The crons of a repository, a section of its settings: the broken first, with
+// why and since when; run now, turned off and on, deleted. Those of files and
+// those made by hand are told apart.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
@@ -26,14 +26,14 @@ import { newCronLink, runLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import { cronRow, cronsApart, hold, inPlace, isOf, matches } from '../../lib/model/crons';
 import { SHOWS, type CronsSearch, type Show } from '../../lib/model/cronsSearch';
-import { repoTag } from '../../lib/model/kind';
+import { CRONS } from '../../lib/model/settings';
 import { mark, markPainted } from '../../lib/perf';
 import { reasonOf } from '../../lib/reason';
 import { useKeep } from '../../lib/routeData';
 import { Find, useUrlText } from '../filters/Find';
 import { NotFound } from '../notfound/NotFound';
 import { Segments } from '../Segments';
-import { Sign } from '../Sign';
+import { RepoFrame, SectionHead } from '../settings/Frame';
 import { Unread } from '../Unread';
 import { CronItem, Place } from './CronItem';
 import narrow from './CronsPhone.css?url';
@@ -253,129 +253,119 @@ export function CronsPage() {
   // one that is not there, and one the reader may not see, are told alike
   if (headsQ.error instanceof HttpError && headsQ.error.status === 404) return <NotFound />;
   return (
-    <div className="crons ph-full" onFocus={(e) => (focused.current = e.target)}>
-      <div className="crumbs">
-        <Sign icon="cron" small />
-        <span className={'tag' + (repoTag(repo) === 'col' ? '' : ' n')}>{repoTag(repo)}</span>
-        <Link to="/pipelines" search={{ repo: [repo] }}>
-          {phone ? name : repo}
-        </Link>
-        <span>/</span>
-        <span>Settings</span>
-      </div>
-      <div className="cr-h">
-        <div>
-          <h1>Crons</h1>
-          <p>
-            Pipelines that start by the clock.
-            {rows?.length !== 0 &&
-              ' The broken come first, then those that run, then by the next start. A time is in UTC unless a zone stands by it.'}
-            {crons === null && !unknown && ' To run or change them you need push access.'}
-          </p>
+    <RepoFrame repo={repo} section={CRONS.key}>
+      <div className="crons" onFocus={(e) => (focused.current = e.target)}>
+        <SectionHead
+          title={CRONS.title}
+          action={!!rows?.length && (newCron || (unknown && <Place kind="pri">New cron</Place>))}
+        >
+          Pipelines that start by the clock.
+          {rows?.length !== 0 &&
+            ' The broken come first, then those that run, then by the next start. A time is in UTC unless a zone stands by it.'}
+          {crons === null && !unknown && ' To run or change them you need push access.'}
+        </SectionHead>
+        <div className={lost ? 'cr-g' : 'vh'}>
+          <p role="status">{said}</p>
+          {lost && (
+            <button type="button" className="btn sm" onClick={unsay}>
+              Close
+            </button>
+          )}
         </div>
-        {!!rows?.length && (newCron || (unknown && <Place kind="pri">New cron</Place>))}
-      </div>
-      <div className={lost ? 'cr-g' : 'vh'}>
-        <p role="status">{said}</p>
-        {lost && (
-          <button type="button" className="btn sm" onClick={unsay}>
-            Close
-          </button>
+        {headsQ.isError && !headsQ.data ? (
+          <Unread title="The crons could not be read." error={headsQ.error} onRetry={() => void headsQ.refetch()} />
+        ) : !hasRows || !rows ? (
+          <Skeleton />
+        ) : !rows.length ? (
+          <div className="card cr-n" data-testid="no-crons">
+            <p>
+              <b>No crons yet.</b> A night run finds what a pull request has no time for.{' '}
+              {mayPush ? 'Make one here, or write it' : 'Write one'} into a workflow under{' '}
+              <span className="mono">crons</span>: it then shows up here by itself.
+            </p>
+            {newCron}
+          </div>
+        ) : (
+          <div className="card cr-c">
+            <div className="cr-f">
+              <Find
+                text={text}
+                label="Find a cron"
+                inputRef={input}
+                onText={onText}
+                onEscape={(e) => (text ? onText('') : e.blur())}
+              />
+              <Segments
+                label="Which crons"
+                value={show}
+                options={SHOWS.map((s) => [s, `${word[s]} ${count(s)}`] as const)}
+                onChange={(s) => go({ show: s === 'all' ? undefined : s, q: typed })}
+              />
+            </div>
+            {unknown && (
+              <div className="cr-u" role={unread.current ? 'alert' : undefined}>
+                {unread.current ? (
+                  <>
+                    <span>
+                      <b>They cannot be run or changed from here now.</b> {reasonOf(unread.current)}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      aria-disabled={cronsQ.isFetching}
+                      onClick={() => void cronsQ.refetch({ cancelRefetch: false })}
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : crons ? (
+                  'They can be run and changed now.'
+                ) : crons === null ? (
+                  'To run or change them you need push access.'
+                ) : (
+                  'Asking whether they can be run and changed…'
+                )}
+              </div>
+            )}
+            <div role="list" aria-label="Crons" ref={list} tabIndex={-1} data-testid="crons">
+              {shown.map((r, i) => (
+                <CronItem
+                  key={r.name}
+                  r={r}
+                  repo={repo}
+                  now={now}
+                  phone={phone}
+                  known={mayPush}
+                  waits={unknown}
+                  layout={held}
+                  boxed={held.boxed.has(r.name)}
+                  calm={!held.open.has(r.name)}
+                  led={r.name === to}
+                  selected={i === at}
+                  onChanged={changed}
+                  onGone={gone}
+                />
+              ))}
+            </div>
+            {!shown.length && (
+              <div className="cr-n" data-testid="no-match">
+                <p>{typed ? `No cron has “${typed}”.` : show === 'broken' ? 'None is broken.' : 'There is none.'}</p>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setText('');
+                    go({});
+                  }}
+                >
+                  Show all
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
-      {headsQ.isError && !headsQ.data ? (
-        <Unread title="The crons could not be read." error={headsQ.error} onRetry={() => void headsQ.refetch()} />
-      ) : !hasRows || !rows ? (
-        <Skeleton />
-      ) : !rows.length ? (
-        <div className="card cr-n" data-testid="no-crons">
-          <p>
-            <b>No crons yet.</b> A night run finds what a pull request has no time for.{' '}
-            {mayPush ? 'Make one here, or write it' : 'Write one'} into a workflow under{' '}
-            <span className="mono">crons</span>: it then shows up here by itself.
-          </p>
-          {newCron}
-        </div>
-      ) : (
-        <div className="card cr-c">
-          <div className="cr-f">
-            <Find
-              text={text}
-              label="Find a cron"
-              inputRef={input}
-              onText={onText}
-              onEscape={(e) => (text ? onText('') : e.blur())}
-            />
-            <Segments
-              label="Which crons"
-              value={show}
-              options={SHOWS.map((s) => [s, `${word[s]} ${count(s)}`] as const)}
-              onChange={(s) => go({ show: s === 'all' ? undefined : s, q: typed })}
-            />
-          </div>
-          {unknown && (
-            <div className="cr-u" role={unread.current ? 'alert' : undefined}>
-              {unread.current ? (
-                <>
-                  <span>
-                    <b>They cannot be run or changed from here now.</b> {reasonOf(unread.current)}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn sm"
-                    aria-disabled={cronsQ.isFetching}
-                    onClick={() => void cronsQ.refetch({ cancelRefetch: false })}
-                  >
-                    Try again
-                  </button>
-                </>
-              ) : crons ? (
-                'They can be run and changed now.'
-              ) : crons === null ? (
-                'To run or change them you need push access.'
-              ) : (
-                'Asking whether they can be run and changed…'
-              )}
-            </div>
-          )}
-          <div role="list" aria-label="Crons" ref={list} tabIndex={-1} data-testid="crons">
-            {shown.map((r, i) => (
-              <CronItem
-                key={r.name}
-                r={r}
-                repo={repo}
-                now={now}
-                phone={phone}
-                known={mayPush}
-                waits={unknown}
-                layout={held}
-                boxed={held.boxed.has(r.name)}
-                calm={!held.open.has(r.name)}
-                led={r.name === to}
-                selected={i === at}
-                onChanged={changed}
-                onGone={gone}
-              />
-            ))}
-          </div>
-          {!shown.length && (
-            <div className="cr-n" data-testid="no-match">
-              <p>{typed ? `No cron has “${typed}”.` : show === 'broken' ? 'None is broken.' : 'There is none.'}</p>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setText('');
-                  go({});
-                }}
-              >
-                Show all
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+    </RepoFrame>
   );
 }
 

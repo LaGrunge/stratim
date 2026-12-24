@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { LOG_PAGE, q } from '../../lib/api/client';
+import { LOG_PAGE, logQ } from '../../lib/api/logs';
 import type { Cause, CauseLine, Pipeline, PipelineSummary, Step } from '../../lib/api/types';
 import { type AttentionGroup } from '../../lib/model/pipeline';
 import { num } from '../../lib/model/words';
@@ -50,7 +50,7 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
     // read when the page is idle, off the path of its first paint; from the
     // cache when the log view has read those pages, and kept there for it
     const start = () =>
-      void Promise.all(w.pages.map((pg) => qc.ensureQueryData({ ...q.logPage(stepId!, pg), retry: false })))
+      void Promise.all(w.pages.map((pg) => qc.ensureQueryData({ ...logQ.page(stepId!, pg), retry: false })))
         .then((pages) => live && setRead({ key, lines: aroundLines(w, line, pages, excerpt ?? []) }))
         .catch(() => undefined);
     const idle = window.requestIdleCallback?.(start, { timeout: 500 });

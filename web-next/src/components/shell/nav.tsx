@@ -20,7 +20,7 @@ import type { IconName } from '../glyphs';
 import type { RailCounts } from './railCounts';
 
 export interface NavItem {
-  to: '/' | '/pulls' | '/main' | '/pipelines' | '/flakes' | '/stats' | '/team';
+  to: '/settings' | '/' | '/pulls' | '/main' | '/pipelines' | '/flakes' | '/stats' | '/team';
   label: string;
   icon: IconName;
 }
@@ -34,6 +34,8 @@ export const NAV: NavItem[] = [
   { to: '/flakes', label: 'Flakes', icon: 'flakes' },
   { to: '/stats', label: 'Stats', icon: 'stats' },
   { to: '/team', label: 'Team', icon: 'team' },
+  // the last one, apart from them: at the bottom of the rail
+  { to: '/settings', label: 'Settings', icon: 'gear' },
 ];
 /** The bar of a phone has the first ones; the others are under More. */
 export const IN_BAR = 4;
@@ -79,8 +81,8 @@ export function NavLink({
 export function currentScreen(path: string, base: string): string {
   const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
   if (p.includes('/pull/')) return '/pulls';
-  // no screen of the rail
-  if (/^\/r\/[^/]+\/[^/]+\/settings(\/|$)/.test(p)) return '/settings';
+  // of a repository or an organization
+  if (/^\/(r\/[^/]+|o)\/[^/]+\/settings(\/|$)/.test(p)) return '/settings';
   if (p.startsWith('/r/')) return '/pipelines';
   return '/' + (p.split('/').filter(Boolean)[0] ?? '');
 }

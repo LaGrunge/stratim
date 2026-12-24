@@ -469,3 +469,31 @@ export type ApprovalList = Req<Omit<G.ApprovalList, 'items'>, 'event_id' | 'tota
 
 /** G.HeadList: GET /api/v2/heads */
 export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id'> & { items: HeadView[] };
+
+/**
+ * G.SettingValue: what holds, and who sets it; own: what the level asked of
+ * sets itself. A map has entries, each as a setting is told, and no value.
+ */
+export type SettingValue<T = unknown> = Omit<
+  Req<G.SettingValue, 'can_change'>,
+  'value' | 'own' | 'inherited' | 'entries'
+> & {
+  value?: T;
+  own?: T;
+  inherited?: T;
+  entries?: Record<string, SettingValue>;
+};
+/** G.SettingsView: GET /api/v2/repos/{id}/settings, and of /orgs/{id} */
+export type LevelSettings = Req<Omit<G.SettingsView, 'settings'>, 'id' | 'name' | 'can_change' | 'rights_state'> & {
+  /** by key; one the user may not see is absent */
+  settings: Record<string, SettingValue>;
+};
+/** What to change, by key; null: inherited again. Of a map, the entries to change. */
+export type SettingsPatch = Record<string, unknown>;
+export type SettingsSchema = G.SettingsSchema;
+
+/** G.OrgView: an organization of the user. */
+export type Org = Req<G.OrgView, 'id' | 'name'>;
+export interface OrgList {
+  items: Org[];
+}

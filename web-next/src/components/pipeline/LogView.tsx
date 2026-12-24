@@ -33,7 +33,7 @@ import {
   type Ref,
 } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { LOG_PAGE, q } from '../../lib/api/client';
+import { LOG_PAGE, logQ } from '../../lib/api/logs';
 import type { LogLine } from '../../lib/api/types';
 import type { LineRange } from '../../lib/model/pipelineSearch';
 import {
@@ -278,7 +278,7 @@ export function LogView({
   const results = useQueries({
     queries: pages.map((p) => {
       const tail = running && p >= lastPage;
-      return { ...q.logPage(stepId, p, tail), refetchInterval: tail ? 3000 : (false as const) };
+      return { ...logQ.page(stepId, p, tail), refetchInterval: tail ? 3000 : (false as const) };
     }),
   });
   const byPage = new Map<number, LogLine[]>();

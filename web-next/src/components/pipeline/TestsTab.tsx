@@ -20,6 +20,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, keys } from '../../lib/api/client';
+import { readLog } from '../../lib/api/logs';
 import type { Step, TestResult, TestRun, TestsPage } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
 import { num } from '../../lib/model/words';
@@ -296,7 +297,7 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
   const from = Math.max(1, r.line - OUTPUT_BEFORE);
   const output = useQuery({
     queryKey: [...keys.log(stepId), 'from', from, OUTPUT_BEFORE + OUTPUT_AFTER + 1],
-    queryFn: ({ signal }) => api.log(stepId, { from, lines: r.line - from + OUTPUT_AFTER + 1 }, signal),
+    queryFn: ({ signal }) => readLog(stepId, { from, lines: r.line - from + OUTPUT_AFTER + 1 }, signal),
     enabled: r.line > 0,
     staleTime: Infinity,
   });
