@@ -24,7 +24,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 )
 
-func outlineOf(t *testing.T, vars map[string]string, files map[string]string) map[string]*Outline {
+func outlineOf(t *testing.T, vars, files map[string]string) map[string]*Outline {
 	t.Helper()
 	b := PipelineBuilder{
 		GetWorkflowMetadata: (&testMetadata{pipelineEvent: "manual", branch: "main"}).GetWorkflowMetadata,
