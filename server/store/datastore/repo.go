@@ -351,7 +351,9 @@ func deleteBatches[K cmp.Ordered](sess *xorm.Session, table, key string, of buil
 	}
 }
 
-// RepoList list all repos where permissions for specific user are stored
+// RepoList lists the repos a permission of the user is stored for, one without any
+// rights too; with owned, those they push to or administer: see
+// userPushOrAdminCondition.
 // TODO: paginate
 func (s storage) RepoList(user *model.User, owned, active bool, f *model.RepoFilter) ([]*model.Repo, error) {
 	repos := make([]*model.Repo, 0)

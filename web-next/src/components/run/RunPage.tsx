@@ -17,10 +17,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
-import { HttpError, idempotencyKey, keys, q } from '../../lib/api/client';
-import { runQ, startRun } from '../../lib/api/run';
+import { HttpError, idempotencyKey, keys } from '../../lib/api/client';
+import { repeated, runQ, startRun, valuesMissing } from '../../lib/api/run';
 import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
-import { pipelineIdOf } from '../../lib/api/resolve';
 import type { RunPreview } from '../../lib/api/types';
 import { useClock } from '../../lib/hooks';
 import { forgeName } from '../../lib/forge';
@@ -74,10 +73,7 @@ export function RunPage() {
   // the pipeline to repeat; the address changes with the form, and is read only as it opens
   const from = useQuery({
     queryKey: ['run-from', full, search.from],
-    queryFn: async () => {
-      const id = await pipelineIdOf(qc, full, search.from!);
-      return id === undefined ? null : qc.fetchQuery(q.pipeline(id));
-    },
+    queryFn: () => repeated(qc, full, search.from!),
     enabled: search.from !== undefined,
     staleTime: Infinity,
     retry: false,
@@ -124,6 +120,12 @@ export function RunPage() {
                 ? `#${search.from} could not be read: ${reasonOf(from.error)}`
                 : `There is no #${search.from}.`}{' '}
               The form has the defaults.
+            </p>
+          )}
+          {p && valuesMissing(p) && (
+            <p className="lostrun" role="status">
+              The values of its variables are not told to you: {p.variable_names!.join(', ')}. Without them it starts
+              with the defaults.
             </p>
           )}
           <RunForm

@@ -54,6 +54,7 @@ import (
 // may read the private repo "mine", not the private repo "theirs", and the
 // public repo "open".
 type eventsV2Env struct {
+	syncs     int64 // see synced
 	store     store.Store
 	hub       *events.Hub
 	ends      *events.EndIndex
@@ -70,6 +71,8 @@ type eventsV2Env struct {
 	forgePulls func(repo *model.Repo) ([]*model.PullRequest, error)
 	// views are the operations the routes answer with
 	views *view.Service
+	// renewals ask the forge for the rights that are not fresh
+	renewals *session.Renewals
 }
 
 func newEventsV2Env(t *testing.T) *eventsV2Env {
@@ -140,7 +143,8 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	read := session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditPipeline}
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
-	env.views = views
+	env.views, env.renewals = views, session.NewRenewals()
+	t.Cleanup(env.renewals.Wait)
 	v2.GET("/repos/:repo_id/branches", session.MustUser(), RepoBranchesV2)
 	v2.POST("/repos/:repo_id/pipelines/preview", session.MustUser(), PreviewRunV2(pipeline.NewPreviewer()))
 	v2.POST("/repos/:repo_id/pipelines", session.MustUser(), StartRunV2(views, NewIdempotencyKeys()))
@@ -156,7 +160,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/flakes/steps/:flaky_step_id/failures", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), FlakeFailuresV2(views))
 	bots.Handle(v2, http.MethodGet, "/stats", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), StatsV2(views))
 	bots.Handle(v2, http.MethodGet, "/stats/steps", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), StatsStepsV2(views))
-	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views))
+	bots.Handle(v2, http.MethodGet, "/repos", session.BotRoute{Scope: model.BotScopeRead}, middleware.Gzip, session.MustUser(), ReposV2(views, env.renewals))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read, middleware.Gzip, session.MustUser(), PipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read, session.MustUser(), WaitPipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/wait", session.BotRoute{Scope: model.BotScopeRead, Audit: session.BotAuditSet}, session.MustUser(), WaitCommitV2(views))
@@ -177,7 +181,14 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 // perm stores the user's permission to pull the repo, synced now.
 func (env *eventsV2Env) perm(t *testing.T, repo *model.Repo, pull bool) {
 	t.Helper()
-	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: repo.ID, Pull: pull, Synced: time.Now().Unix()}))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: repo.ID, Pull: pull, Synced: env.synced()}))
+}
+
+// synced is now, and later than any time it told before: of two permissions of the same
+// second the one that allows less stays.
+func (env *eventsV2Env) synced() int64 {
+	env.syncs++
+	return time.Now().Unix() + env.syncs
 }
 
 // setAdmin makes the user an admin or not.
@@ -615,6 +626,8 @@ func TestEventsV2EndsWhenTheUserIsGone(t *testing.T) {
 // forge is not asked.
 func TestEventsV2NeverAsksTheForge(t *testing.T) {
 	env := newEventsV2Env(t)
+	require.NoError(t, env.store.PermPrune(env.user.ID, nil, 1<<40))
+	require.NoError(t, env.store.UpdateUserCols(&model.User{ID: env.user.ID}, "perms_synced")) // told long ago
 	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: 1}))
 	other, err := env.store.GetUser(env.theirs.UserID)
 	require.NoError(t, err)

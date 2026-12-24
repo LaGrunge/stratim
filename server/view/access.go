@@ -15,7 +15,9 @@
 package view
 
 import (
+	"cmp"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +60,7 @@ type Access struct {
 	// nil for a repo without one. They are trusted as long as repos.
 	perms   map[int64]*model.Perm
 	checked time.Time
+	due     []int64
 }
 
 type accessEntry struct {
@@ -212,34 +215,42 @@ func (a *Access) primePerms(repos []*model.Repo) {
 
 // CanPush tells whether the user may push to the repo by the permission
 // stored, as the routes that need push count it; a bot token also needs
-// the restart scope, its owner's permission counting. An error is none.
+// the restart scope, its owner's permission counting. One too old to act by is
+// none, and is told by Due; an error is none.
 func (a *Access) CanPush(repo *model.Repo) bool {
-	if a.bot != nil && (!a.bot.HasScope(model.BotScopeRestart) || !a.bot.AllowsRepo(repo.ID)) {
-		return false
+	if a.bot != nil && !a.bot.HasScope(model.BotScopeRestart) {
+		return false // whatever the forge tells
 	}
-	if a.user == nil {
-		return false
-	}
-	stored, err := a.storedPerm(repo)
-	if err != nil {
-		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
-		return false
-	}
-	return perm.EffectivePerm(a.user, repo, stored).Push
+	return a.effective(repo, func(stored *model.Perm) *model.Perm {
+		now := time.Now()
+		if perm.StateOf(a.user, repo, stored, now) != perm.Fresh && !slices.Contains(a.due, repo.ID) {
+			a.due = append(a.due, repo.ID)
+		}
+		return perm.ToActBy(a.user, repo, stored, now)
+	}).Push
 }
 
-// CanAdmin tells whether the principal is an admin of the repo, from the stored
-// permission of its user. A bot token never is.
-func (a *Access) CanAdmin(repo *model.Repo) bool {
-	if a.bot != nil || a.user == nil {
-		return false
+// Due are the repos whose rights the answer needed, and the forge is to be asked
+// for again.
+func (a *Access) Due() []int64 { return a.due }
+
+// effective is what the principal may do on the repo, but read it, by what of the
+// permission stored counts, nil for none. A bot token administers nothing, and
+// pushes with the restart scope only.
+func (a *Access) effective(repo *model.Repo, counts func(stored *model.Perm) *model.Perm) *model.Perm {
+	if a.user == nil || a.bot != nil && !a.bot.AllowsRepo(repo.ID) {
+		return new(model.Perm)
 	}
 	stored, err := a.storedPerm(repo)
 	if err != nil {
 		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
-		return false
+		return new(model.Perm)
 	}
-	return perm.EffectivePerm(a.user, repo, stored).Admin
+	is := perm.EffectivePerm(a.user, repo, counts(stored))
+	if a.bot != nil {
+		is.Push, is.Admin = is.Push && a.bot.HasScope(model.BotScopeRestart), false
+	}
+	return is
 }
 
 // CachedAllowed tells whether the user may read the repo by what was looked
@@ -257,15 +268,10 @@ func (a *Access) deny(repoID int64) {
 	a.repos[repoID] = accessEntry{until: time.Now().Add(AccessBackoff)}
 }
 
-// finder is FindRepo for refs, their repos and permissions read at once: only one
-// not found so, as under a name it had before, is looked up by itself.
-func (a *Access) finder(refs []string) (func(ref string) (*model.Repo, error), error) {
-	if len(refs) == 1 {
-		return a.FindRepo, nil
-	}
-	if err := a.Refresh(); err != nil {
-		return nil, err
-	}
+// lookUp reads the repos of refs, ids or full names, and the permissions on them
+// at once; a name may be that of repos of several forges. One not found, as under a
+// name it had before, is left out.
+func (a *Access) lookUp(refs []string) ([]*model.Repo, error) {
 	var ids []int64
 	var names []string
 	for _, ref := range refs {
@@ -279,41 +285,77 @@ func (a *Access) finder(refs []string) (func(ref string) (*model.Repo, error), e
 	if err != nil {
 		return nil, err
 	}
-	a.primePerms(repos)
+	if len(repos) > 1 {
+		a.primePerms(repos)
+	}
+	return repos, nil
+}
+
+// finder is FindRepo for refs, their repos and permissions read at once: only one
+// not found so is looked up by itself.
+func (a *Access) finder(refs []string) (func(ref string) (*model.Repo, error), error) {
+	if err := a.Refresh(); err != nil {
+		return nil, err
+	}
+	repos, err := a.lookUp(refs)
+	if err != nil {
+		return nil, err
+	}
 	found := make(map[string]*model.Repo, len(repos)+len(repos))
 	for _, repo := range repos {
 		found[strconv.FormatInt(repo.ID, 10)] = repo
-		found[strings.ToLower(repo.FullName)] = repo
+		name := strings.ToLower(repo.FullName)
+		found[name] = a.nearer(found[name], repo)
 	}
 	return func(ref string) (*model.Repo, error) {
-		repo, ok := found[strings.ToLower(ref)]
-		switch {
-		case !ok:
-			return a.FindRepo(ref)
-		case !a.canRead(repo):
+		repo := found[strings.ToLower(ref)]
+		if repo == nil {
+			if _, err := strconv.ParseInt(ref, 10, 64); err == nil {
+				return nil, ErrNotFound
+			}
+			// it may have had the name before
+			if repo, err = a.store.GetRepoName(ref); err != nil {
+				return nil, notFoundOr(err)
+			}
+		}
+		if !a.canRead(repo) {
 			return nil, ErrNotFound
 		}
 		return repo, nil
 	}, nil
 }
 
+// nearer is the one of two repos of one name, on two forges, that the user means:
+// the one they may read, then that of their own forge, then the first there was. The
+// first given may be nil.
+func (a *Access) nearer(x, y *model.Repo) *model.Repo {
+	if x == nil {
+		return y
+	}
+	of := func(is func(*model.Repo) bool) int {
+		switch isX, isY := is(x), is(y); {
+		case isX == isY:
+			return 0
+		case isX:
+			return -1
+		}
+		return 1
+	}
+	if cmp.Or(
+		of(a.canRead),
+		of(func(repo *model.Repo) bool { return repo.ForgeID == a.user.ForgeID }),
+		cmp.Compare(x.ID, y.ID),
+	) > 0 {
+		return y
+	}
+	return x
+}
+
 // FindRepo finds a repo by id or full name the user may read.
 func (a *Access) FindRepo(ref string) (*model.Repo, error) {
-	if err := a.Refresh(); err != nil {
+	find, err := a.finder([]string{ref})
+	if err != nil {
 		return nil, err
 	}
-	var repo *model.Repo
-	var err error
-	if id, parseErr := strconv.ParseInt(ref, 10, 64); parseErr == nil {
-		repo, err = a.store.GetRepo(id)
-	} else {
-		repo, err = a.store.GetRepoName(ref)
-	}
-	if err != nil {
-		return nil, notFoundOr(err)
-	}
-	if !a.canRead(repo) {
-		return nil, ErrNotFound
-	}
-	return repo, nil
+	return find(ref)
 }

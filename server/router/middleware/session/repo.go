@@ -27,13 +27,13 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// PermSyncInterval defines how long stored repo permissions of a user are
-// trusted before they are re-synced with the forge.
-const PermSyncInterval = time.Hour
+// PermSyncInterval is perm.SyncInterval.
+const PermSyncInterval = perm.SyncInterval
 
 func Repo(c *gin.Context) *model.Repo {
 	v, ok := c.Get("repo")

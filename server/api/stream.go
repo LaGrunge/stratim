@@ -109,7 +109,10 @@ func EventStreamSSE(c *gin.Context) {
 	subTopics[pubsub.PublicTopic] = struct{}{}
 	// subscribe to all private state changes or repos the user owns
 	if user != nil {
-		repos, _ := store.FromContext(c).RepoList(user, false, true, nil)
+		repos, err := readRepos(store.FromContext(c), user)
+		if err != nil {
+			log.Error().Err(err).Str("user", user.Login).Msg("user feed: cannot read the repos of the user")
+		}
 		for _, r := range repos {
 			subTopics[pubsub.GetRepoTopic(r)] = struct{}{}
 		}
@@ -185,6 +188,23 @@ func writeEvent(rc *http.ResponseController, w io.Writer, parts ...string) error
 		}
 	}
 	return rc.Flush()
+}
+
+// readRepos are the active repos of the user that they may read.
+func readRepos(s store.Store, user *model.User) ([]*model.Repo, error) {
+	repos, err := s.RepoList(user, false, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(repos))
+	for i, repo := range repos {
+		ids[i] = repo.ID
+	}
+	stored, err := s.PermFindMany(user, ids)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(repos, func(repo *model.Repo) bool { return !session.CanRead(user, repo, stored[repo.ID]) }), nil
 }
 
 // LogStreamSSE

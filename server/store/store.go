@@ -151,8 +151,13 @@ type Store interface {
 	// PermFindMany finds the stored permissions of a user on the repos with
 	// the ids in one read, by repo id; a repo without one is not in it.
 	PermFindMany(user *model.User, repoIDs []int64) (map[int64]*model.Perm, error)
+	// PermUpsert stores what the forge told of a user and a repo as it was asked at
+	// Synced, unless what it told later is stored, or was that they have none.
 	PermUpsert(perm *model.Perm) error
-	PermPrune(userID int64, keepRepoIDs []int64) error
+	// PermPrune deletes the permissions of a user but those on the repos to keep, all
+	// that the forge told of as it was asked at before, unix seconds, and those it told
+	// at before or later. None told before comes back.
+	PermPrune(userID int64, keepRepoIDs []int64, before int64) error
 
 	// Configs
 	ConfigsForPipeline(pipelineID int64) ([]*model.Config, error)
@@ -480,6 +485,10 @@ type Store interface {
 	OrgUpdate(*model.Org) error
 	OrgDelete(int64) error
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)
+	// OrgListOf lists by name the organization of the user itself, and those,
+	// not of other users, of the repos the user may pull by a stored permission.
+	// They are told without their settings.
+	OrgListOf(user *model.User) ([]*model.Org, error)
 
 	// Org repos
 	OrgRepoList(*model.Org, *model.ListOptionsWithAll) ([]*model.Repo, error)

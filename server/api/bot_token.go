@@ -120,8 +120,10 @@ type BotTokenCreated struct {
 // Whoami tells who a request is made by.
 type Whoami struct {
 	User WhoamiUser `json:"user"`
+	// Token is what the request is authenticated by.
+	Token WhoamiToken `json:"token"`
 	// Bot is the bot token the request is made with, if any.
-	Bot *BotTokenInfo `json:"bot,omitempty"`
+	Bot *WhoamiBot `json:"bot,omitempty"`
 	// Csrf is the token the web UI sends in X-CSRF-TOKEN with every request
 	// but a GET; only of a request made with the session of a web browser.
 	Csrf string `json:"csrf,omitempty"`
@@ -134,7 +136,36 @@ type WhoamiUser struct {
 	Login string `json:"login"`
 	// AvatarURL is the URL of the user's picture on the forge.
 	AvatarURL string `json:"avatar_url,omitempty"`
+	// Admin tells whether the user administers the server; false of a request
+	// made with a bot token, which never does.
+	Admin bool `json:"admin"`
+	// OrgID is the user's own organization: its secrets, registries and agents
+	// are the user's.
+	OrgID int64 `json:"org_id,omitempty"`
 } //	@name	WhoamiUser
+
+// WhoamiToken is the token of a request.
+type WhoamiToken struct {
+	// Kind is session, that of a web browser, personal or bot.
+	Kind string `json:"kind"`
+	// Scopes are those of a bot token; absent of the others, which may do all
+	// their user may.
+	Scopes []string `json:"scopes,omitempty"`
+	// ExpiresAt is when it ends, RFC 3339 in UTC; absent when it does not.
+	ExpiresAt string `json:"expires_at,omitempty"`
+} //	@name	WhoamiToken
+
+// WhoamiBot is the bot token of a request; its scopes and its end are those of
+// WhoamiToken.
+type WhoamiBot struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Prefix is the start of the token, to tell it in a list.
+	Prefix string `json:"prefix"`
+	// RepoIDs restrict the token to these repos; none restricts it to
+	// nothing more than its owner's.
+	RepoIDs []int64 `json:"repo_ids"`
+} //	@name	WhoamiBot
 
 func newBotTokenInfo(token *model.BotToken, now time.Time) BotTokenInfo {
 	info := BotTokenInfo{
@@ -189,7 +220,8 @@ func refuseBot(c *gin.Context) bool {
 // WhoamiV2
 //
 //	@Summary		Who the request is made by
-//	@Description	The user of the request; with a bot token, its owner and the token, scopes and expiry included. Of a
+//	@Description	The user of the request, whether they administer the server, and their own organization; the kind, the
+//	@Description	scopes and the end of the token it is made with; with a bot token, its owner and that token. Of a
 //	@Description	request made with the session of a web browser, the csrf token the web UI sends with its other
 //	@Description	requests; never stored by a cache.
 //	@Router			/v2/whoami [get]
@@ -200,12 +232,15 @@ func refuseBot(c *gin.Context) bool {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func WhoamiV2(c *gin.Context) {
 	user := session.User(c)
-	who := Whoami{User: WhoamiUser{ID: user.ID, Login: user.Login, AvatarURL: user.Avatar}}
+	who := Whoami{User: WhoamiUser{ID: user.ID, Login: user.Login, AvatarURL: user.Avatar, Admin: user.Admin, OrgID: user.OrgID}}
+	who.Token = WhoamiToken{Kind: "personal", ExpiresAt: view.TimeAt(session.TokenExpires(c))}
 	if bot := session.Bot(c); bot != nil {
 		info := newBotTokenInfo(bot, time.Now())
-		who.Bot = &info
+		who.Bot = &WhoamiBot{ID: info.ID, Name: info.Name, Prefix: info.Prefix, RepoIDs: info.RepoIDs}
+		who.Token = WhoamiToken{Kind: "bot", Scopes: info.Scopes, ExpiresAt: info.ExpiresAt}
 	}
 	if session.BySession(c) {
+		who.Token.Kind = "session"
 		csrf, err := session.CsrfToken(user)
 		if err != nil {
 			writeV2Error(c, err)

@@ -174,6 +174,51 @@ func TestBitbucketDCRepoByIDWithSpacesInName(t *testing.T) {
 	}, repo)
 }
 
+// A repository is found by its id in whatever project it is by now, and one that may
+// only be read too; one that is nowhere is not there.
+func TestBitbucketDCRepoByIDElsewhere(t *testing.T) {
+	broken := false
+	s := mock.NewMockServer(
+		mock.WithRequestMatchHandler(mock.SearchRepositories, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if broken && q.Get("projectkey") == "" {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			found := bitbucket.RepositoryList{LastPage: true}
+			for _, repo := range []*bitbucket.Repository{
+				{ID: 1, Slug: "moved", Project: &bitbucket.Project{Key: "NEW"}},
+				{ID: 2, Slug: "readable", Project: &bitbucket.Project{Key: "OLD"}},
+			} {
+				key := q.Get("projectkey")
+				if (key == "" || key == repo.Project.Key) && (repo.ID == 1 || q.Get("permission") == "REPO_READ") {
+					found.Repositories = append(found.Repositories, repo)
+				}
+			}
+			writeJSON(t, w, found)
+		})),
+		mock.WithRequestMatchHandler(mock.GetDefaultBranch, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(t, w, bitbucket.Branch{DisplayID: "main", Default: true})
+		})),
+	)
+	defer s.Close()
+	c := &client{urlAPI: s.URL}
+
+	repo, err := c.Repo(t.Context(), fakeUser, "1", "OLD", "moved")
+	require.NoError(t, err)
+	assert.Equal(t, "NEW/moved", repo.FullName)
+	assert.True(t, repo.Perm.Push)
+	repo, err = c.Repo(t.Context(), fakeUser, "2", "OLD", "readable")
+	require.NoError(t, err)
+	assert.Equal(t, &model.Perm{Pull: true}, repo.Perm)
+	_, err = c.Repo(t.Context(), fakeUser, "3", "OLD", "gone")
+	assert.ErrorIs(t, err, forge_types.ErrRepoNotFound)
+	broken = true
+	_, err = c.Repo(t.Context(), fakeUser, "3", "OLD", "gone")
+	assert.Error(t, err)
+	assert.NotErrorIs(t, err, forge_types.ErrRepoNotFound)
+}
+
 func TestBitbucketDCRepoByIDStopsAtTheMatch(t *testing.T) {
 	// the repository is on the first page of many, no further page is needed
 	requests := 0

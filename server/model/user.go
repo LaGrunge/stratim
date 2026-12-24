@@ -68,6 +68,11 @@ type User struct {
 
 	AdminEnv bool `json:"admin_env,omitempty" xorm:"-"`
 
+	// PermsSynced is when the forge was asked for all repos of the user by the last
+	// sync that wrote their permissions, unix seconds: a permission told before it that
+	// is not stored was taken away.
+	PermsSynced int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'perms_synced'"`
+
 	// AdminRevoked is set when the user is listed in WOODPECKER_ADMIN, but admin
 	// was revoked and is not granted again before the next server restart.
 	AdminRevoked bool `json:"admin_revoked,omitempty" xorm:"-"`

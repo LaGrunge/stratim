@@ -102,6 +102,24 @@ test('a run is repeated with one change in three presses, its secret not in the 
   await expect(page).toHaveURL(/\/p\/\d+$/);
 });
 
+test('the values of a run to repeat are asked for again, and told if they stay away', async ({ page }) => {
+  let hidden = 1;
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    if (hidden-- > 0) delete p.variables;
+    await route.fulfill({ response: res, json: p });
+  });
+  const missing = page.getByText('The values of its variables are not told to you: SUITE, TIER, UPLOAD_TOKEN.');
+  await page.goto(`${RUN}?from=${CRON}`);
+  await expect(tier(page)).toHaveValue('full');
+  await expect(missing).toHaveCount(0);
+  hidden = Infinity;
+  await page.reload();
+  await expect(missing).toBeVisible();
+  await expect(tier(page)).toHaveValue('light');
+});
+
 test('says which pipeline it cancels, with a way to it', async ({ page }) => {
   await mode(page, 'cancels');
   await page.goto(RUN);

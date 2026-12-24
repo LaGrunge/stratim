@@ -17,6 +17,8 @@ package github
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/go-github/v93/github"
@@ -64,6 +66,22 @@ func rateLimited(resp *github.Response, err error) error {
 		return &types.RateLimitError{Reset: common.RateLimitReset(header, time.Now()), Err: err}
 	}
 	return err
+}
+
+// repoRefused is the err of a call for a repository: rateLimited if the forge limits
+// the calls, which it answers with a 403 too, else as common.RepoRefused tells. A
+// token without the scope gets a 404 of every private repository: that is no answer.
+func repoRefused(resp *github.Response, err error) error {
+	err = rateLimited(resp, err)
+	if errors.Is(err, types.ErrRateLimited) || resp == nil || resp.Response == nil {
+		return err
+	}
+	// told of an OAuth token only, else missing or empty
+	if scopes := resp.Header.Get("X-OAuth-Scopes"); strings.TrimSpace(scopes) != "" &&
+		!slices.ContainsFunc(strings.Split(scopes, ","), func(s string) bool { return strings.TrimSpace(s) == "repo" }) {
+		return err
+	}
+	return common.RepoRefused(resp.StatusCode, err)
 }
 
 // asStatusError tells the server whether a failed status request may pass if

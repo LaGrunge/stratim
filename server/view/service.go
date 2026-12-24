@@ -78,6 +78,8 @@ type Service struct {
 	// Board keeps the rows of the open pull requests and the heads of the
 	// repos asked for; without one they are read for each request.
 	Board *Board
+	// Memberships are what is known of who is in which organization.
+	Memberships Memberships
 	// Now is the clock the days of the statistics are told by; time.Now if
 	// nil.
 	Now func() time.Time

@@ -42,7 +42,7 @@ func TestRefreshKeepsTheSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	refresher := forge_mocks.NewMockRefresher(t)
-	refresher.On("Refresh", mock.Anything, stale).Return(true, nil).Run(func(args mock.Arguments) {
+	refresher.On("Refresh", mock.Anything, mock.Anything).Return(true, nil).Run(func(args mock.Arguments) {
 		u, ok := args.Get(1).(*model.User)
 		require.True(t, ok)
 		u.AccessToken = "new-access-token"

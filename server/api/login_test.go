@@ -179,7 +179,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, nil)
 		_store.On("OrgCreate", mock.Anything).Return(nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-		_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -214,7 +214,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
 		_store.On("OrgGet", org.ID).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-		_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -386,7 +386,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, types.ErrRecordNotExist)
 		_store.On("OrgCreate", mock.Anything).Return(nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-		_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -423,7 +423,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(org, nil)
 		_store.On("OrgUpdate", mock.Anything).Return(nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-		_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -460,7 +460,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("OrgGet", user.OrgID).Return(org, nil)
 		_store.On("OrgUpdate", mock.Anything).Return(nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-		_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -543,7 +543,7 @@ func TestHandleAuthUpdatesTokenExpiry(t *testing.T) {
 				assert.Equal(t, fromForge.RefreshToken, updated.RefreshToken)
 				assert.Equal(t, fromForge.Expiry, updated.Expiry, "persist the expiry belonging to the new tokens")
 			}).Return(nil).Once()
-			_store.On("PermPrune", stored.ID, []int64(nil)).Return(nil)
+			_store.On("PermPrune", stored.ID, []int64(nil), mock.Anything).Return(nil)
 			_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 			_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 
@@ -704,7 +704,7 @@ func TestHandleAuthAllowedOrgs(t *testing.T) {
 				_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
 				_store.On("OrgGet", org.ID).Return(org, nil)
 				_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
-				_store.On("PermPrune", mock.Anything, []int64(nil)).Return(nil)
+				_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 				_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 				_forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 			}

@@ -24,7 +24,6 @@ import (
 	"maps"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -422,7 +421,7 @@ func TestPipelineV2Variables(t *testing.T) {
 	assert.Contains(t, string(list), `"trigger":"manual"`)
 	assert.NotContains(t, string(list), value, "the list has none")
 
-	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: time.Now().Unix()}))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Synced: env.synced()}))
 	assert.False(t, told(env.mine, userAuth(t, env.user)), "a reader")
 	assert.False(t, told(env.mine, botAuth(restarts.Token)), "a bot token that may restart, of a reader")
 }

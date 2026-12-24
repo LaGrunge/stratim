@@ -5839,6 +5839,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/orgs": {
+            "get": {
+                "description": "The user's own organization first, then by name those of the repos the user may read by a permission of\ntheir forge and is a member of, each with whether they administer it. The forge is not waited for: one\nwhose rights are unknown is listed as not administered, and may turn out not to be the user's. Those not\nfresh are asked of the forge beside the answer, for a later request. Not with a bot token. With\nIf-None-Match and the ETag of a list that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Organizations"
+                ],
+                "summary": "List the organizations of the user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/OrgViewList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/orgs/{org_id}/settings": {
             "get": {
                 "description": "The settings that hold for the repos of the organization that set none themselves, as those of a repo are\ntold. For its members.",
@@ -6713,7 +6758,7 @@ const docTemplate = `{
         },
         "/v2/repos": {
             "get": {
-                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. The rights on a repo that is named are asked of the\nforge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -6731,9 +6776,15 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 20 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "default": 50,
-                        "description": "repos at most, 1 to 200",
+                        "description": "repos at most, 1 to 200, without repo",
                         "name": "limit",
                         "in": "query"
                     }
@@ -6756,6 +6807,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -8122,7 +8179,7 @@ const docTemplate = `{
         },
         "/v2/whoami": {
             "get": {
-                "description": "The user of the request; with a bot token, its owner and the token, scopes and expiry included. Of a\nrequest made with the session of a web browser, the csrf token the web UI sends with its other\nrequests; never stored by a cache.",
+                "description": "The user of the request, whether they administer the server, and their own organization; the kind, the\nscopes and the end of the token it is made with; with a bot token, its owner and that token. Of a\nrequest made with the session of a web browser, the csrf token the web UI sends with its other\nrequests; never stored by a cache.",
                 "produces": [
                     "application/json"
                 ],
@@ -10626,6 +10683,51 @@ const docTemplate = `{
                 }
             }
         },
+        "OrgRights": {
+            "type": "object",
+            "properties": {
+                "admin": {
+                    "type": "boolean"
+                },
+                "state": {
+                    "description": "State is fresh; stale, when they were told too long ago to be used\nwithout asking the forge again; or unknown, when it never told them.",
+                    "type": "string"
+                },
+                "told_at": {
+                    "description": "At is when the forge told them, RFC 3339 in UTC; absent when it did not.",
+                    "type": "string"
+                }
+            }
+        },
+        "OrgView": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "personal": {
+                    "description": "Personal tells whether it is the user's own, that of their name.",
+                    "type": "boolean"
+                },
+                "rights": {
+                    "$ref": "#/definitions/OrgRights"
+                }
+            }
+        },
+        "OrgViewList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/OrgView"
+                    }
+                }
+            }
+        },
         "OutputFile": {
             "type": "object",
             "properties": {
@@ -12303,6 +12405,29 @@ const docTemplate = `{
                 }
             }
         },
+        "RepoRights": {
+            "type": "object",
+            "properties": {
+                "admin": {
+                    "type": "boolean"
+                },
+                "pull": {
+                    "type": "boolean"
+                },
+                "push": {
+                    "description": "Push is false of a bot token without the restart scope, Admin of every\nbot token.",
+                    "type": "boolean"
+                },
+                "state": {
+                    "description": "State is fresh; stale, when they were told too long ago to be used\nwithout asking the forge again; or unknown, when it never told them.",
+                    "type": "string"
+                },
+                "told_at": {
+                    "description": "At is when the forge told them, RFC 3339 in UTC; absent when it did not.",
+                    "type": "string"
+                }
+            }
+        },
         "RepoState": {
             "type": "object",
             "properties": {
@@ -12364,6 +12489,10 @@ const docTemplate = `{
         "RepoView": {
             "type": "object",
             "properties": {
+                "active": {
+                    "description": "Active is false of a repo that is turned off: it runs no pipelines.",
+                    "type": "boolean"
+                },
                 "default_branch": {
                     "description": "DefaultBranch is the branch the forge tells is the default one; \"\"\nwhen it told none.",
                     "type": "string"
@@ -12381,12 +12510,23 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "org_id": {
+                    "description": "OrgID is the organization of the repo.",
+                    "type": "integer"
+                },
                 "owner": {
                     "type": "string"
                 },
                 "private": {
                     "description": "Private tells whether the repo is private on its forge.",
                     "type": "boolean"
+                },
+                "rights": {
+                    "$ref": "#/definitions/RepoRights"
+                },
+                "timeout_minutes": {
+                    "description": "TimeoutMinutes is how long a pipeline of the repo may take.",
+                    "type": "integer"
                 }
             }
         },
@@ -14222,7 +14362,7 @@ const docTemplate = `{
                     "description": "Bot is the bot token the request is made with, if any.",
                     "allOf": [
                         {
-                            "$ref": "#/definitions/BotToken"
+                            "$ref": "#/definitions/WhoamiBot"
                         }
                     ]
                 },
@@ -14230,14 +14370,68 @@ const docTemplate = `{
                     "description": "Csrf is the token the web UI sends in X-CSRF-TOKEN with every request\nbut a GET; only of a request made with the session of a web browser.",
                     "type": "string"
                 },
+                "token": {
+                    "description": "Token is what the request is authenticated by.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/WhoamiToken"
+                        }
+                    ]
+                },
                 "user": {
                     "$ref": "#/definitions/WhoamiUser"
+                }
+            }
+        },
+        "WhoamiBot": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "description": "Prefix is the start of the token, to tell it in a list.",
+                    "type": "string"
+                },
+                "repo_ids": {
+                    "description": "RepoIDs restrict the token to these repos; none restricts it to\nnothing more than its owner's.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "WhoamiToken": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "description": "ExpiresAt is when it ends, RFC 3339 in UTC; absent when it does not.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind is session, that of a web browser, personal or bot.",
+                    "type": "string"
+                },
+                "scopes": {
+                    "description": "Scopes are those of a bot token; absent of the others, which may do all\ntheir user may.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
         "WhoamiUser": {
             "type": "object",
             "properties": {
+                "admin": {
+                    "description": "Admin tells whether the user administers the server; false of a request\nmade with a bot token, which never does.",
+                    "type": "boolean"
+                },
                 "avatar_url": {
                     "description": "AvatarURL is the URL of the user's picture on the forge.",
                     "type": "string"
@@ -14247,6 +14441,10 @@ const docTemplate = `{
                 },
                 "login": {
                     "type": "string"
+                },
+                "org_id": {
+                    "description": "OrgID is the user's own organization: its secrets, registries and agents\nare the user's.",
+                    "type": "integer"
                 }
             }
         },

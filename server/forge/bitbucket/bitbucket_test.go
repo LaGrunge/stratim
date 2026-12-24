@@ -20,6 +20,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,7 +104,27 @@ func TestBitbucket(t *testing.T) {
 	assert.Equal(t, fakeRepo.FullName, repo.FullName)
 
 	_, err = c.Repo(ctx, fakeUser, "", fakeRepoNotFound.Owner, fakeRepoNotFound.Name)
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, types.ErrRepoNotFound)
+	for _, code := range []int{http.StatusForbidden, http.StatusBadGateway} {
+		failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+		t.Cleanup(failing.Close)
+		_, err = (&config{api: failing.URL}).Repo(ctx, fakeUser, "", "acme", "engine")
+		assert.Error(t, err)
+		assert.NotErrorIs(t, err, types.ErrRepoNotFound, "%d", code)
+		assert.NotErrorIs(t, err, types.ErrRepoDenied, "%d", code)
+	}
+	// one who may see their permissions, none of which is on the repo
+	denying := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/2.0/repositories/") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		assert.Contains(t, r.URL.RawQuery, "acme%2Fengine")
+		_, _ = w.Write([]byte(`{"values":[]}`))
+	}))
+	t.Cleanup(denying.Close)
+	_, err = (&config{api: denying.URL}).Repo(ctx, fakeUser, "{uuid}", "acme", "engine")
+	assert.ErrorIs(t, err, types.ErrRepoDenied)
 
 	repos, err := c.Repos(ctx, fakeUser, &model.ListOptions{Page: 1, PerPage: 10})
 	assert.NoError(t, err)

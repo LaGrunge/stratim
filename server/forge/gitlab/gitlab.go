@@ -234,17 +234,27 @@ func (g *GitLab) getProject(ctx context.Context, client *gitlab.Client, forgeRem
 			return nil, err
 		}
 		repo, resp, err := client.Projects.GetProject(intID, nil, gitlab.WithContext(ctx))
-		if err != nil && resp != nil && resp.StatusCode == http.StatusNotFound {
-			return nil, errors.Join(err, forge_types.ErrRepoNotFound)
-		}
-		return repo, tokenRefused(resp, err)
+		return repo, repoRefused(resp, err)
 	}
 
 	repo, resp, err := client.Projects.GetProject(fmt.Sprintf("%s/%s", owner, name), nil, gitlab.WithContext(ctx))
-	if err != nil && resp != nil && resp.StatusCode == http.StatusNotFound {
-		return nil, errors.Join(err, forge_types.ErrRepoNotFound)
+	return repo, repoRefused(resp, err)
+}
+
+func repoRefused(resp *gitlab.Response, err error) error {
+	if resp == nil || resp.Response == nil {
+		return err
 	}
-	return repo, tokenRefused(resp, err)
+	return common.RepoRefused(resp.StatusCode, err)
+}
+
+// memberOf is the answer to who a user is in a project they see. One who is no
+// member may have rights by a group: nil, and the project tells of them.
+func memberOf(member *gitlab.ProjectMember, resp *gitlab.Response, err error) (*gitlab.ProjectMember, error) {
+	if err != nil && resp != nil && resp.Response != nil && resp.StatusCode == http.StatusNotFound {
+		return nil, nil //nolint:nilnil
+	}
+	return member, err
 }
 
 func tokenRefused(resp *gitlab.Response, err error) error {
@@ -260,12 +270,10 @@ func (g *GitLab) getInheritedProjectMember(ctx context.Context, client *gitlab.C
 		if err != nil {
 			return nil, err
 		}
-		projectMember, _, err := client.ProjectMembers.GetInheritedProjectMember(intID, userID, gitlab.WithContext(ctx))
-		return projectMember, err
+		return memberOf(client.ProjectMembers.GetInheritedProjectMember(intID, userID, gitlab.WithContext(ctx)))
 	}
 
-	projectMember, _, err := client.ProjectMembers.GetInheritedProjectMember(fmt.Sprintf("%s/%s", owner, name), userID, gitlab.WithContext(ctx))
-	return projectMember, err
+	return memberOf(client.ProjectMembers.GetInheritedProjectMember(fmt.Sprintf("%s/%s", owner, name), userID, gitlab.WithContext(ctx)))
 }
 
 // Repo fetches the repository from the forge.

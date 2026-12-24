@@ -139,17 +139,20 @@ func GetRepos(c *gin.Context) {
 			r.ForgeID = user.ForgeID
 
 			if r.Perm.Push && server.Config.Permissions.OwnersAllowlist.IsAllowed(r) {
-				if existingRepo := dbReposMap[r.ForgeRemoteID]; existingRepo != nil {
+				existingRepo := dbReposMap[r.ForgeRemoteID]
+				if existingRepo != nil {
+					// not stale, so remove it
+					delete(dbStaleReposMap, existingRepo.ID)
+				}
+				if existingRepo != nil && (existingRepo.IsActive || r.Perm.Admin) {
 					// update repo with forge response
 					existingRepo.Update(r)
 					// re-apply active info
 					existingRepo.IsActive = dbReposMap[r.ForgeRemoteID].IsActive
 					// add to final return list
 					repos = append(repos, existingRepo)
-					// not stale, so remove it
-					delete(dbStaleReposMap, existingRepo.ID)
 				} else if r.Perm.Admin {
-					// you must be admin of the remote repo to enable the repo
+					// you must be admin of the remote repo to enable the repo, also again
 					repos = append(repos, r)
 				}
 			}

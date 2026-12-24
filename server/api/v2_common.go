@@ -59,5 +59,26 @@ func notFoundOr(err error) error {
 // check it.
 func v2Access(c *gin.Context) *view.Access {
 	p := session.PrincipalOf(c)
-	return view.NewAccess(store.FromContext(c), view.Principal{User: p.User, Bot: p.Bot})
+	access := view.NewAccess(store.FromContext(c), view.Principal{User: p.User, Bot: p.Bot})
+	c.Set(accessKey, append(accessesOf(c), access))
+	return access
+}
+
+const accessKey = "v2-access"
+
+func accessesOf(c *gin.Context) []*view.Access {
+	of, _ := c.Get(accessKey)
+	accesses, _ := of.([]*view.Access)
+	return accesses
+}
+
+// RenewRights has the forge asked, once a request is answered, for the rights it
+// needed that were too old to go by: a later one has them.
+func RenewRights(renewals *session.Renewals) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Next()
+		for _, access := range accessesOf(c) {
+			renewals.Repos(c, access.Due()...)
+		}
+	}
 }

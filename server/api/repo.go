@@ -102,6 +102,7 @@ func PostRepo(c *gin.Context) {
 		return
 	}
 
+	asked := time.Now()
 	from, err := _forge.Repo(c, user, forgeRemoteID, "", "")
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Could not fetch repository from forge.")
@@ -205,7 +206,7 @@ func PostRepo(c *gin.Context) {
 	}
 
 	repo.Perm = from.Perm
-	repo.Perm.Synced = time.Now().Unix()
+	repo.Perm.Synced = asked.Unix()
 	repo.Perm.UserID = user.ID
 	repo.Perm.RepoID = repo.ID
 	err = _store.PermUpsert(repo.Perm)
@@ -632,6 +633,7 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
+	asked := time.Now()
 	from, err := _forge.Repo(c, user, "", owner, name)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
@@ -670,7 +672,7 @@ func MoveRepo(c *gin.Context) {
 	}
 	pullsMoved(repo, was, wasOrg)
 	repo.Perm = from.Perm
-	repo.Perm.Synced = time.Now().Unix()
+	repo.Perm.Synced = asked.Unix()
 	repo.Perm.UserID = user.ID
 	repo.Perm.RepoID = repo.ID
 	errStore = _store.PermUpsert(repo.Perm)
@@ -790,6 +792,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	// refresh user token if necessary
 	forge.Refresh(c, _forge, _store, repoUser)
 
+	asked := time.Now()
 	from, err := _forge.Repo(c, repoUser, repo.ForgeRemoteID, repo.Owner, repo.Name)
 	if err != nil {
 		// If we have valid ForgeRemoteID and can not find the repo,
@@ -831,7 +834,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 
 	if updatePermissions {
 		repo.Perm = from.Perm
-		repo.Perm.Synced = time.Now().Unix()
+		repo.Perm.Synced = asked.Unix()
 		repo.Perm.UserID = repoUser.ID
 		repo.Perm.RepoID = repo.ID
 		if err := _store.PermUpsert(repo.Perm); err != nil {

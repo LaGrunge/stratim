@@ -41,6 +41,13 @@ type RepoView struct {
 	ForgeURL string `json:"forge_url,omitempty"`
 	// Private tells whether the repo is private on its forge.
 	Private bool `json:"private"`
+	// OrgID is the organization of the repo.
+	OrgID int64 `json:"org_id"`
+	// Active is false of a repo that is turned off: it runs no pipelines.
+	Active bool `json:"active"`
+	// TimeoutMinutes is how long a pipeline of the repo may take.
+	TimeoutMinutes int64      `json:"timeout_minutes"`
+	Rights         RepoRights `json:"rights"`
 } //	@name	RepoView
 
 // RepoList are the repos of a user, the one of the newest pipeline first.
@@ -51,10 +58,11 @@ type RepoList struct {
 // ETag tells whether the list changed.
 func (l *RepoList) ETag() string { return ETagOf(l) }
 
-func newRepoView(repo *model.Repo) RepoView {
+func newRepoView(a *Access, repo *model.Repo) RepoView {
 	return RepoView{
 		ID: repo.ID, FullName: repo.FullName, Owner: repo.Owner, Name: repo.Name,
 		DefaultBranch: repo.Branch, ForgeURL: repo.ForgeURL, Private: repo.IsSCMPrivate,
+		OrgID: repo.OrgID, Active: repo.IsActive, TimeoutMinutes: repo.Timeout, Rights: a.Rights(repo),
 	}
 }
 
@@ -64,20 +72,26 @@ func newRepoView(repo *model.Repo) RepoView {
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
 // when 0. Its reads are three, one more for each latestChunk repos past the
 // first ones: the repos, their newest pipelines and the permissions.
-func (s *Service) Repos(a *Access, limit int) (*RepoList, error) {
+func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
 		limit = DefaultRepoLimit
 	case limit < 0 || limit > MaxRepoLimit:
 		return nil, InvalidError("limit: want 1 to %d", MaxRepoLimit)
 	}
-	repos, err := readableRepos(a, limit)
+	var repos []*model.Repo
+	var err error
+	if len(refs) > 0 {
+		repos, err = scopeRepos(a, refs)
+	} else {
+		repos, err = readableRepos(a, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
 	list := &RepoList{Items: make([]RepoView, 0, len(repos))}
 	for _, repo := range repos {
-		list.Items = append(list.Items, newRepoView(repo))
+		list.Items = append(list.Items, newRepoView(a, repo))
 	}
 	return list, nil
 }

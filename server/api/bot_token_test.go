@@ -196,7 +196,7 @@ func TestBotTokenManagement(t *testing.T) {
 		assert.Equal(t, "https://avatars.example.test/me", who.User.AvatarURL)
 		require.NotNil(t, who.Bot)
 		assert.Equal(t, created.ID, who.Bot.ID)
-		assert.Equal(t, []string{string(model.BotScopeRead)}, who.Bot.Scopes)
+		assert.Equal(t, []string{string(model.BotScopeRead)}, who.Token.Scopes)
 		assert.NotContains(t, string(body), created.Token)
 		assert.NotContains(t, string(body), `"csrf"`, "a bot token has no session")
 

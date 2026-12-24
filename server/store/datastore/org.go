@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strings"
 
+	"xorm.io/builder"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -112,6 +113,16 @@ func (s storage) OrgLookup(name string) (*model.Org, error) {
 func (s storage) OrgRepoList(org *model.Org, p *model.ListOptionsWithAll) ([]*model.Repo, error) {
 	var repos []*model.Repo
 	return repos, s.paginate(p).OrderBy("id").Where("org_id = ?", org.ID).Find(&repos)
+}
+
+func (s storage) OrgListOf(user *model.User) ([]*model.Org, error) {
+	var orgs []*model.Org
+	pulled := builder.Select("repos.org_id").From("repos").
+		InnerJoin("perms", "perms.repo_id = repos.id").
+		Where(builder.Eq{"perms.user_id": user.ID, "perms.pull": true})
+	return orgs, s.engine.Cols("id", "forge_id", "name", "is_user").
+		Where(builder.Eq{"id": user.OrgID}.Or(builder.Eq{"is_user": false}.And(builder.In("id", pulled)))).
+		Asc("name", "id").Find(&orgs)
 }
 
 func (s storage) OrgList(p *model.ListOptionsWithAll) ([]*model.Org, error) {

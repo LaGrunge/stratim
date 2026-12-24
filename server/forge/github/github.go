@@ -233,20 +233,14 @@ func (c *client) Repo(ctx context.Context, u *model.User, id model.ForgeRemoteID
 		}
 		repo, resp, err := client.Repositories.GetByID(ctx, intID)
 		if err != nil {
-			if resp != nil && resp.StatusCode == http.StatusNotFound {
-				return nil, errors.Join(err, forge_types.ErrRepoNotFound)
-			}
-			return nil, rateLimited(resp, err)
+			return nil, repoRefused(resp, err)
 		}
 		return convertRepo(repo), nil
 	}
 
 	repo, resp, err := client.Repositories.Get(ctx, owner, name)
 	if err != nil {
-		if resp != nil && resp.StatusCode == http.StatusNotFound {
-			return nil, errors.Join(err, forge_types.ErrRepoNotFound)
-		}
-		return nil, rateLimited(resp, err)
+		return nil, repoRefused(resp, err)
 	}
 	return convertRepo(repo), nil
 }

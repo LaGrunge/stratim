@@ -166,29 +166,21 @@ func (c *client) Repo(ctx context.Context, u *model.User, rID model.ForgeRemoteI
 	}
 
 	var repo *bitbucket.Repository
+	perms := &model.Perm{Pull: true, Push: true}
 	if rID.IsValid() {
-		// Note: do not filter the search by name here. Bitbucket matches the
-		// name filter against the repository display name, while the name we
-		// have at hand is the repository slug (see convertRepo). Display names
-		// containing e.g. spaces have a slug that differs from the name, so
-		// filtering by it would exclude the repository from the results.
-		opts := &bitbucket.RepositorySearchOptions{ProjectKey: owner, Permission: bitbucket.PermissionRepoWrite, Limit: listLimit}
-		for {
-			repos, resp, err := bc.Projects.SearchRepositories(ctx, opts)
-			if err != nil {
-				return nil, fmt.Errorf("unable to search repositories: %w", err)
+		// where it was first; it may be in another project by now, or may only be read
+		for _, opts := range []bitbucket.RepositorySearchOptions{
+			{ProjectKey: owner, Permission: bitbucket.PermissionRepoWrite},
+			{Permission: bitbucket.PermissionRepoWrite},
+			{Permission: bitbucket.PermissionRepoRead},
+		} {
+			if repo, err = findRepo(ctx, bc, rID, opts); err != nil {
+				return nil, err
 			}
-			for _, r := range repos {
-				if rID == convertID(r.ID) {
-					repo = r
-					break
-				}
-			}
-			// if repo was found or last page reached we give up
-			if repo != nil || resp.LastPage {
+			if repo != nil {
+				perms.Push = opts.Permission == bitbucket.PermissionRepoWrite
 				break
 			}
-			opts.Start = resp.NextPageStart
 		}
 		if repo == nil {
 			return nil, fmt.Errorf("%w: unable to find repository with id: %s", forge_types.ErrRepoNotFound, rID)
@@ -196,7 +188,10 @@ func (c *client) Repo(ctx context.Context, u *model.User, rID model.ForgeRemoteI
 	} else {
 		repo, _, err = bc.Projects.GetRepository(ctx, owner, name)
 		if err != nil {
-			return nil, fmt.Errorf("%w: unable to get repository: %w", forge_types.ErrRepoNotFound, err)
+			if bbErr, ok := errors.AsType[*bitbucket.ErrorResponse](err); ok && bbErr.Response != nil {
+				err = common.RepoRefused(bbErr.StatusCode, err)
+			}
+			return nil, fmt.Errorf("unable to get repository: %w", err)
 		}
 	}
 
@@ -209,13 +204,38 @@ func (c *client) Repo(ctx context.Context, u *model.User, rID model.ForgeRemoteI
 		return nil, errors.New("default branch setting does not exist")
 	}
 
-	perms := &model.Perm{Pull: true, Push: true}
 	_, _, err = bc.Projects.ListWebhooks(ctx, repo.Project.Key, repo.Slug, &bitbucket.ListOptions{})
 	if err == nil {
 		perms.Admin = true
 	}
 
 	return convertRepo(repo, perms, b.DisplayID), nil
+}
+
+// findRepo looks for the repository with the id among those of the search, nil if it
+// is none of them.
+//
+// Note: do not filter the search by name. Bitbucket matches the name filter against
+// the repository display name, while the name we have at hand is the repository slug
+// (see convertRepo). Display names containing e.g. spaces have a slug that differs from
+// the name, so filtering by it would exclude the repository from the results.
+func findRepo(ctx context.Context, bc *bitbucket.Client, id model.ForgeRemoteID, opts bitbucket.RepositorySearchOptions) (*bitbucket.Repository, error) {
+	opts.Limit = listLimit
+	for {
+		repos, resp, err := bc.Projects.SearchRepositories(ctx, &opts)
+		if err != nil {
+			return nil, fmt.Errorf("unable to search repositories: %w", err)
+		}
+		for _, r := range repos {
+			if id == convertID(r.ID) {
+				return r, nil
+			}
+		}
+		if resp.LastPage {
+			return nil, nil //nolint:nilnil
+		}
+		opts.Start = resp.NextPageStart
+	}
 }
 
 func (c *client) Repos(ctx context.Context, u *model.User, p *model.ListOptions) ([]*model.Repo, error) {

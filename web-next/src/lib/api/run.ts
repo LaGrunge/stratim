@@ -15,7 +15,8 @@
 // A pipeline started by hand: what it would run, and its start. Apart from
 // client.ts, which every page loads.
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { get, post, postHeaders, withCsrf } from './client';
+import { get, post, postHeaders, q, withCsrf } from './client';
+import { pipelineIdOf } from './resolve';
 import type { BranchList, PipelineSummary, RunPreview, RunRequest } from './types';
 
 /** A branch gets commits meanwhile: what it would run is asked again. */
@@ -43,6 +44,23 @@ export const runQ = {
       placeholderData: (prev, was) => (was?.queryKey[2] === (req.branch ?? '') ? prev : undefined),
     }),
 };
+
+/** Who may push gets the values of the variables; the server may first have to ask the forge whether they may. */
+const VALUES_AFTER_MS = [500, 1500];
+export const valuesMissing = (p: PipelineSummary) => !!p.variable_names?.length && !p.variables;
+
+/** The pipeline to repeat, null for none. */
+export async function repeated(qc: QueryClient, repo: string, number: number): Promise<PipelineSummary | null> {
+  const id = await pipelineIdOf(qc, repo, number);
+  if (id === undefined) return null;
+  let p = await qc.fetchQuery(q.pipeline(id));
+  for (const ms of VALUES_AFTER_MS) {
+    if (!valuesMissing(p)) break;
+    await new Promise((done) => setTimeout(done, ms));
+    p = await qc.fetchQuery({ ...q.pipeline(id), staleTime: 0 });
+  }
+  return p;
+}
 
 /** Starts it; the same key for the same start sent again, so that it starts once. */
 export const startRun = (qc: QueryClient, repo: number, req: RunRequest, key: string) =>

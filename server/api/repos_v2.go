@@ -18,7 +18,10 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -27,17 +30,22 @@ import (
 //	@Summary		List the repos of the user
 //	@Description	The active repos the user has a permission on, as their forge told it, and may read; with a bot
 //	@Description	token restricted to repos, only those. The repo of the newest pipeline comes first, the repos
-//	@Description	without a pipeline last, by name. With If-None-Match and the ETag of a list that did not change, 304.
+//	@Description	without a pipeline last, by name. With repo, those named instead, in that order, also one that is
+//	@Description	turned off: 404 if the user may not read one of them. Each tells what the user may do there, and how
+//	@Description	far that is known: the forge is not waited for. The rights on a repo that is named are asked of the
+//	@Description	forge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.
 //	@Router			/v2/repos [get]
 //	@Produce		json
 //	@Success		200	{object}	view.RepoList
 //	@Success		304
 //	@Failure		400	{object}	apiv2.Error
 //	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
 //	@Tags			Repositories
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			limit			query	int		false	"repos at most, 1 to 200"			default(50)
-func ReposV2(views *view.Service) gin.HandlerFunc {
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 20 at most; may repeat or be separated by commas"
+//	@Param			limit			query	int		false	"repos at most, 1 to 200, without repo"	default(50)
+func ReposV2(views *view.Service, renewals *session.Renewals) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limit := 0
 		if s := c.Query("limit"); s != "" {
@@ -48,10 +56,39 @@ func ReposV2(views *view.Service) gin.HandlerFunc {
 			}
 			limit = n
 		}
-		list, err := views.Repos(v2Access(c), limit)
+		refs := queryList(c, "repo")
+		if _, given := c.GetQuery("repo"); given && len(refs) == 0 {
+			abortV2f(c, view.Invalid, "repo: give the id or the full name of a repo")
+			return
+		}
+		access := v2Access(c)
+		list, err := views.Repos(access, refs, limit)
+		if view.IsNotFound(err) {
+			// the user may have been given access since they logged in: the answer is as
+			// of a repo there is not, a later one has what the forge tells. Not with a
+			// bot token
+			if session.Bot(c) != nil {
+				writeV2Error(c, err)
+				return
+			}
+			if ids, err := access.Unread(refs); err != nil {
+				log.Error().Err(err).Msg("cannot look up the repos whose rights to renew")
+			} else {
+				renewals.Repos(c, ids...)
+			}
+		}
 		if err != nil {
 			writeV2Error(c, err)
 			return
+		}
+		if len(refs) > 0 {
+			var due []int64
+			for _, repo := range list.Items {
+				if repo.Rights.State != perm.Fresh {
+					due = append(due, repo.ID)
+				}
+			}
+			renewals.Repos(c, due...)
 		}
 		writeTagged(c, list, list.ETag())
 	}

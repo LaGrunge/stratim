@@ -615,6 +615,23 @@ export interface MetaWait {
   until?: string[];
 }
 
+export interface OrgRights {
+  admin?: boolean;
+  state?: string;
+  told_at?: string;
+}
+
+export interface OrgView {
+  id?: number;
+  name?: string;
+  personal?: boolean;
+  rights?: OrgRights;
+}
+
+export interface OrgViewList {
+  items?: OrgView[];
+}
+
 export interface OutputFile {
   mode?: string;
   path?: string;
@@ -886,6 +903,14 @@ export interface RepoList {
   items?: RepoView[];
 }
 
+export interface RepoRights {
+  admin?: boolean;
+  pull?: boolean;
+  push?: boolean;
+  state?: string;
+  told_at?: string;
+}
+
 export interface RepoState {
   crons_missed?: number;
   crons_red?: number;
@@ -905,13 +930,17 @@ export interface RepoStateList {
 }
 
 export interface RepoView {
+  active?: boolean;
   default_branch?: string;
   forge_url?: string;
   full_name?: string;
   id?: number;
   name?: string;
+  org_id?: number;
   owner?: string;
   private?: boolean;
+  rights?: RepoRights;
+  timeout_minutes?: number;
 }
 
 export interface RestartRequest {
@@ -1345,15 +1374,31 @@ export interface Waiting {
 }
 
 export interface Whoami {
-  bot?: BotToken;
+  bot?: WhoamiBot;
   csrf?: string;
+  token?: WhoamiToken;
   user?: WhoamiUser;
 }
 
+export interface WhoamiBot {
+  id?: number;
+  name?: string;
+  prefix?: string;
+  repo_ids?: number[];
+}
+
+export interface WhoamiToken {
+  expires_at?: string;
+  kind?: string;
+  scopes?: string[];
+}
+
 export interface WhoamiUser {
+  admin?: boolean;
   avatar_url?: string;
   id?: number;
   login?: string;
+  org_id?: number;
 }
 
 export interface WorkflowCell {
@@ -1527,6 +1572,15 @@ export interface Paths {
       response: Meta;
     };
   };
+  '/v2/orgs': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: OrgViewList;
+    };
+  };
   '/v2/orgs/{org_id}/settings': {
     get: {
       path: { org_id: number };
@@ -1649,7 +1703,7 @@ export interface Paths {
   '/v2/repos': {
     get: {
       path: never;
-      query: { limit?: number };
+      query: { repo?: string; limit?: number };
       header: never;
       body: never;
       response: RepoList;

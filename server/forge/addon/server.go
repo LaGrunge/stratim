@@ -73,11 +73,12 @@ func (s *RPCServer) Repo(args []byte, resp *[]byte) error {
 	if err != nil {
 		return err
 	}
-	repos, err := s.Impl.Repo(mkCtx(), a.U.asModel(), a.RemoteID, a.Owner, a.Name)
+	repo, err := s.Impl.Repo(mkCtx(), a.U.asModel(), a.RemoteID, a.Owner, a.Name)
+	told, err := responseRepoOf(repo, err)
 	if err != nil {
 		return err
 	}
-	*resp, err = json.Marshal(modelRepoFromModel(repos))
+	*resp, err = json.Marshal(told)
 	return err
 }
 
