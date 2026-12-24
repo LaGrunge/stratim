@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
@@ -51,6 +52,7 @@ type unstarted struct {
 	// told are the events and statuses of what ended.
 	told     *recordedEvents
 	statuses *recordedStatuses
+	jobs     *recordedJobs
 }
 
 func newUnstarted(t *testing.T) *unstarted {
@@ -61,8 +63,8 @@ func newUnstarted(t *testing.T) *unstarted {
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
 	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	withScheduler(t, sched)
-	u.told, u.statuses = &recordedEvents{}, &recordedStatuses{}
-	u.end = WorkflowEnd{Store: u.store, Publisher: u.told, Statuses: u.statuses}
+	u.told, u.statuses, u.jobs = &recordedEvents{}, &recordedStatuses{}, &recordedJobs{}
+	u.end = WorkflowEnd{Store: u.store, Publisher: u.told, Statuses: u.statuses, Jobs: u.jobs}
 	return u
 }
 
@@ -149,6 +151,7 @@ func TestSweepUnstarted(t *testing.T) {
 			assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
 			assert.Equal(t, model.StatusError, u.toldOf(p.ID))
 			assert.Contains(t, u.statuses.pipelines, p.ID)
+			assert.Contains(t, u.jobs.pipelines, p.ID)
 			for _, w := range now.Workflows {
 				assert.Equal(t, model.StatusError, w.State)
 				assert.Equal(t, ErrNotStarted.Error(), w.Error)
@@ -201,6 +204,17 @@ func TestSweepUnstartedOfEnded(t *testing.T) {
 			assert.Len(t, u.statuses.workflows, 2)
 		})
 	}
+
+	// one started and ended with an error of its own, the pipeline not told to run yet
+	u := newUnstarted(t)
+	p := u.add(model.StatusPending, nil, model.StatusError, model.StatusPending)
+	ran := *p.Workflows[0]
+	ran.Started, ran.Finished = 1, 2
+	require.NoError(t, u.store.WorkflowUpdate(&ran))
+	u.run(2)
+	assert.Equal(t, model.StatusError, u.load(p.ID).Status)
+	assert.Equal(t, [][2]int64{{p.ID, p.Workflows[1].ID}}, u.statuses.workflows, "only that one is told")
+	assert.Empty(t, u.statuses.pipelines)
 }
 
 // A workflow that depends on one that never reached the queue waits until the sweep
@@ -462,6 +476,36 @@ func testUnstartedRestart(t *testing.T, stored bool) {
 	source, err := findRestartSource(u.store, u.repo, u.load(shared.original.ID))
 	require.NoError(t, err)
 	assert.NoError(t, source.refusal(shared.original))
+}
+
+// What passed in a restart that lost another of its workflows is not run again: the
+// next restart goes on from it.
+func TestSweepUnstartedPartOfRestart(t *testing.T) {
+	u := newUnstarted(t)
+	original := u.add(model.StatusFailure, nil, model.StatusFailure, model.StatusFailure)
+	restarted := &model.Pipeline{RepoID: u.repo.ID, Status: model.StatusRunning, Branch: "main", Event: model.EventPush, PartialRestart: true, Parent: original.Number}
+	require.NoError(t, u.store.CreatePipeline(restarted))
+	require.NoError(t, u.store.WorkflowsCreate([]*model.Workflow{
+		{PipelineID: restarted.ID, PID: 1, Name: "w0", State: model.StatusSuccess, Started: 1, Finished: 2},
+		{PipelineID: restarted.ID, PID: 2, Name: "w1", State: model.StatusPending},
+	}))
+	won, err := u.store.WorkflowsSupersede(map[int64]int64{original.Workflows[0].ID: 0, original.Workflows[1].ID: 0}, restarted.Number)
+	require.NoError(t, err)
+	require.True(t, won)
+	u.run(2)
+	require.Equal(t, model.StatusError, u.load(restarted.ID).Status)
+
+	for _, asked := range []*model.Pipeline{original, restarted} {
+		source, err := findRestartSource(u.store, u.repo, u.load(asked.ID))
+		require.NoError(t, err)
+		require.NoError(t, source.refusal(asked))
+		assert.Equal(t, restarted.ID, source.pipeline.ID)
+		items := []*builder.Item{item("w0", nil), item("w1", nil, "w0")}
+		plan, err := planRestart(source.workflows, items)
+		require.NoError(t, err)
+		assert.Equal(t, []string{workflowKey("w1", nil)}, itemNames(plan.filter(items)))
+		assert.Equal(t, []string{workflowKey("w0", nil)}, reusedNames(plan))
+	}
 }
 
 // hookedConfigs calls hook as the config of a pipeline is stored.

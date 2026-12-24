@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,11 +31,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
+	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -410,6 +413,54 @@ func TestProcessAfterAStop(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, workflows, 1)
 	assert.Equal(t, model.StatusError, workflows[0].State, "a restart of the failed ones runs it")
+}
+
+// brokenConfigs cannot store a config.
+type brokenConfigs struct{ store.Store }
+
+func (brokenConfigs) ConfigPersist(*model.Config) (*model.Config, error) {
+	return nil, errors.New("no room")
+}
+
+// A pipeline whose creation failed ends in error, though its tasks were stored: they
+// are deleted.
+func TestProcessCreateFails(t *testing.T) {
+	fx := newFixture(t)
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Ref: "refs/heads/main"}, nil)
+	configs := config_service_mocks.NewMockService(t)
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, p *model.Pipeline, _ []*types.FileMeta, _ bool) ([]*types.FileMeta, error) {
+			w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "build", State: model.StatusPending}
+			require.NoError(t, fx.store.WorkflowsCreate([]*model.Workflow{w}))
+			require.NoError(t, fx.store.TaskInsert(&model.Task{ID: strconv.FormatInt(w.ID, 10), PipelineID: p.ID}))
+			return []*types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte("steps: []")}}, nil
+		},
+	)
+	manager, ok := server.Config.Services.Manager.(*manager_mocks.MockManager)
+	require.True(t, ok)
+	manager.EXPECT().ConfigServiceFromRepo(mock.Anything).Return(configs)
+	sched := scheduler_mocks.NewMockScheduler(t)
+	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil)
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	orig := server.Config.Services.Scheduler
+	server.Config.Services.Scheduler, fx.inbox.end.Publisher = sched, sched
+	defer func() { server.Config.Services.Scheduler = orig }()
+	fx.inbox.store = brokenConfigs{fx.store}
+
+	fx.receive(t, "g-1")
+	fx.run(t)
+	d := fx.delivery(t, "g-1")
+	assert.Equal(t, model.DeliveryFailed, d.State)
+	p, err := fx.store.GetPipeline(d.PipelineID)
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusError, p.Status)
+	workflows, err := fx.store.WorkflowGetTree(p)
+	require.NoError(t, err)
+	require.Len(t, workflows, 1)
+	assert.Equal(t, model.StatusError, workflows[0].State)
+	tasks, err := fx.store.TaskList()
+	require.NoError(t, err)
+	assert.Empty(t, tasks)
 }
 
 // endedJobs are the pipelines told to have ended.

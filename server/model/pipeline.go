@@ -219,12 +219,19 @@ func CanRestartFailed(status StatusValue, workflowStates []StatusValue) bool {
 
 // RestartCounts tells whether the pipeline, a restart of failed workflows, is
 // gone on from: not one that a person or a newer push canceled, nor one that
-// was never set up. One canceled by a step of its own ended red.
+// was never set up. One canceled by a step of its own ended red. Of one with errors
+// of its own its Workflows tell: some may have run, and lost the others.
 func (p *Pipeline) RestartCounts() bool {
 	if p.CancelInfo != nil && p.CancelInfo.CanceledByStep == "" {
 		return false
 	}
-	return p.Status != StatusError || !slices.ContainsFunc(p.Errors, func(e *errors.PipelineError) bool { return e != nil && !e.IsWarning })
+	return !p.EndedByError() || slices.ContainsFunc(p.Workflows, func(w *Workflow) bool { return w.Started != 0 })
+}
+
+// EndedByError tells whether the pipeline ended with errors of its own, not only by
+// how its workflows did.
+func (p *Pipeline) EndedByError() bool {
+	return p.Status == StatusError && slices.ContainsFunc(p.Errors, func(e *errors.PipelineError) bool { return e != nil && !e.IsWarning })
 }
 
 // EndedWhole tells that the pipeline ended and none of its own workflows, all

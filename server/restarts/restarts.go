@@ -39,7 +39,8 @@ type Store interface {
 }
 
 // Later are the restarts of failed workflows that go back to the pipeline, the
-// oldest first: made out of it, or of one of them. RestartedIn are the numbers
+// oldest first: made out of it, or of one of them; those that ended by an error of
+// their own with their workflows, see RestartCounts. RestartedIn are the numbers
 // of those that ran a workflow of it again, none of one never restarted.
 //
 // Unplaced are restarts that may go back to it too: what they were made out of
@@ -175,6 +176,18 @@ func descendants(s Store, p *model.Pipeline, restartedIn []int64, made []*model.
 				}
 			}
 		}
+	}
+	for i, c := range later {
+		if !c.EndedByError() {
+			continue
+		}
+		// whether it counts, they tell
+		whole := *c
+		var err error
+		if whole.Workflows, err = s.WorkflowList(c); err != nil {
+			return nil, nil, err
+		}
+		later[i] = &whole
 	}
 	slices.SortFunc(later, func(a, b *model.Pipeline) int { return cmp.Compare(a.ID, b.ID) })
 	for number := range of {
