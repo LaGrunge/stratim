@@ -656,9 +656,10 @@ steps:
         step: render
         output: html
         path: site
+        optional: true
 ```
 
-The files are there before the step starts. See [inputs](./71-outputs.md#inputs).
+The files are there before the step starts. With `optional` it starts without them if there are none. `inputs: []` tells that the step needs only what was cloned. See [inputs](./71-outputs.md#inputs).
 
 ### `directory`
 

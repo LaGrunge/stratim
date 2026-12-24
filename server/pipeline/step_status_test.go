@@ -513,6 +513,16 @@ func TestUpdateStepToStatusSkipped(t *testing.T) {
 	})
 }
 
+// A step its stopped workflow did not come to is canceled, as one its end finds.
+func TestCalcStepStatusNotReached(t *testing.T) {
+	t.Parallel()
+	got, cancel, err := CalcStepStatus(model.Step{State: model.StatusPending, Failure: model.FailureCancel}, rpc.StepState{Skipped: true, Canceled: true})
+	require.NoError(t, err)
+	assert.False(t, cancel)
+	assert.Equal(t, model.StatusCanceled, got.State)
+	assert.Zero(t, got.Started)
+}
+
 func TestCalcStepStatusImageDigest(t *testing.T) {
 	t.Parallel()
 	digest := "sha256:" + strings.Repeat("a", 64)

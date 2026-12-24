@@ -38,7 +38,8 @@ type Step struct {
 	// OnSuccess tells whether it runs when none failed so far.
 	OnSuccess bool
 	// Inputs are the outputs of other steps of the workflow whose files the server
-	// brings it; those it has in the workspace are none.
+	// brings it; those it has in the workspace are none, nor are those it starts
+	// without.
 	Inputs []Output
 	// OnFailure tells whether it runs when one did.
 	OnFailure bool
@@ -83,7 +84,7 @@ func StepsOf(item *builder.Item) []Step {
 				},
 			}
 			for _, in := range s.Inputs {
-				if in.Workflow == "" && !in.InWorkspace() {
+				if in.Workflow == "" && !in.InWorkspace() && !in.Optional {
 					step.Inputs = append(step.Inputs, Output{Step: in.Step, Name: in.Output})
 				}
 			}

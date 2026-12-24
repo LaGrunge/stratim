@@ -56,6 +56,16 @@ type Input struct {
 	Path, Dir string
 	// InWorkspace tells that the files are where they are to be already.
 	InWorkspace bool
+	// Optional tells that the step starts all the same if there are no files.
+	Optional bool
+}
+
+// absent is the state without files.
+func (in *Input) absent() model.InputState {
+	if in.Optional {
+		return model.InputAbsent
+	}
+	return model.InputFailed
 }
 
 // ErrNoFiles are the files of an input that are not kept any more.
@@ -80,7 +90,7 @@ func (s *Service) Inputs(ctx context.Context, step Step) (inputs []*model.StepIn
 	if err != nil {
 		return nil, "", err
 	}
-	if err := s.recheck(ctx, step, had); err != nil {
+	if err := s.recheck(ctx, step, declared, had); err != nil {
 		return nil, "", err
 	}
 	timeout := time.NewTimer(inputHold)
@@ -120,11 +130,11 @@ func overOf(err error) error {
 	return err
 }
 
-// recheck fails those of the inputs, found before, whose files are gone since.
-func (s *Service) recheck(ctx context.Context, step Step, inputs []*model.StepInput) error {
+// recheck settles those of the inputs, found before, whose files are gone since.
+func (s *Service) recheck(ctx context.Context, step Step, declared []*Input, inputs []*model.StepInput) error {
 	var gone []*model.InputResult
 	for _, in := range inputs {
-		if in.State != model.InputPending {
+		if in.State != model.InputPending || in.Position >= len(declared) {
 			continue
 		}
 		o, err := s.outputOf(in)
@@ -132,7 +142,7 @@ func (s *Service) recheck(ctx context.Context, step Step, inputs []*model.StepIn
 			return err
 		}
 		if reason := s.lack(o); reason != "" {
-			gone = append(gone, &model.InputResult{Position: in.Position, State: model.InputFailed, Reason: reason})
+			gone = append(gone, &model.InputResult{Position: in.Position, State: declared[in.Position].absent(), Reason: reason})
 		}
 	}
 	if len(gone) == 0 {
@@ -226,7 +236,7 @@ func (l *looker) input(in *Input) (*model.StepInput, error) {
 	now := l.now()
 	row := &model.StepInput{
 		PipelineID: l.step.PipelineID, StepID: l.step.ID, Name: in.Output, FromWorkflow: in.Workflow, FromStep: in.Step,
-		State: model.InputFailed, Created: now.Unix(), Updated: now.Unix(),
+		State: in.absent(), Created: now.Unix(), Updated: now.Unix(),
 	}
 	if in.Workflow == "" {
 		row.FromWorkflow = l.step.Workflow.Name

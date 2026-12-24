@@ -57,6 +57,8 @@ func inputLines(sum *view.PipelineSummary) []string {
 		switch in.State {
 		case string(model.InputFailed):
 			line += fmt.Sprintf(" of %s failed: %s", from, oneLine(in.Reason))
+		case string(model.InputAbsent):
+			line += fmt.Sprintf(" of %s is not there, and optional: %s", from, oneLine(in.Reason))
 		case string(model.InputWaiting):
 			line += fmt.Sprintf(" of %s: the step waits for its files, which are still sent", from)
 		default:

@@ -935,9 +935,9 @@ type StepInput struct {
 	// name is for people, as build/packages.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// state is pending, for one to deliver, delivered if that was told already,
-	// local or failed.
+	// local, failed, or absent, for an optional one without files.
 	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
-	// reason tells why it failed.
+	// reason tells why it failed or is absent.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// dir is the directory its files are put in, relative to the base of the
 	// workspace; empty for that itself.

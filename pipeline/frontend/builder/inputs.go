@@ -29,8 +29,9 @@ import (
 )
 
 // resolveInputs finds, for the inputs of the steps that are of other workflows,
-// which one of a matrix has them, and checks that it has.
-func resolveInputs(items []*Item) error {
+// which one of a matrix has them, and checks that it has. The variants are all the
+// config has, those that do not run too.
+func resolveInputs(items []*Item, variants []*Workflow) error {
 	for _, item := range items {
 		if item.Config == nil {
 			continue
@@ -41,7 +42,7 @@ func resolveInputs(items []*Item) error {
 					if in.Workflow == "" {
 						continue
 					}
-					if err := resolveInput(items, item, in); err != nil {
+					if err := resolveInput(items, variants, item, in); err != nil {
 						return &pipeline_errors.PipelineError{
 							Type: pipeline_errors.PipelineErrorTypeCompiler,
 							Message: fmt.Sprintf("workflow '%s': step '%s': input '%s/%s' of workflow '%s': %s",
@@ -55,10 +56,13 @@ func resolveInputs(items []*Item) error {
 	return nil
 }
 
-func resolveInput(items []*Item, item *Item, in *backend_types.Input) error {
+func resolveInput(items []*Item, variants []*Workflow, item *Item, in *backend_types.Input) error {
 	depends := false
 	for _, dep := range item.DependsOn {
 		depends = depends || dep.Name == in.Workflow
+	}
+	if !depends && in.Optional {
+		return nil
 	}
 	if !depends {
 		// one its depends_on has as optional is left out if it does not run
@@ -79,23 +83,35 @@ func resolveInput(items []*Item, item *Item, in *backend_types.Input) error {
 		}
 		from = other
 	}
+	if from == nil && in.Optional {
+		if i := slices.IndexFunc(variants, func(w *Workflow) bool { return w.Name == in.Workflow && agree(item.Workflow.Environ, w.Environ) }); i >= 0 {
+			in.Environ = variants[i].Environ // it does not run
+			return nil
+		}
+	}
 	if from == nil {
 		return fmt.Errorf("none of the %d of its matrix has the variables of this workflow", named)
 	}
-	var step *SelectedStep
-	for i := range from.Steps {
-		if from.Steps[i].Name != in.Step {
-			continue
+	named = 0
+	steps := from.Steps
+	for _, step := range steps {
+		if step.Name == in.Step {
+			named++
 		}
-		if step != nil {
-			return errors.New("more than one step has the name")
+	}
+	if named > 1 {
+		return errors.New("more than one step has the name")
+	}
+	if named == 0 {
+		steps = from.LeftOut // of these more than one may have it, each for a when of its own
+		if !slices.ContainsFunc(steps, func(s SelectedStep) bool { return s.Name == in.Step }) {
+			return errors.New("it has no such step")
 		}
-		step = &from.Steps[i]
+		if !in.Optional {
+			return errors.New("its conditions leave the step out")
+		}
 	}
-	if step == nil {
-		return errors.New("it has no such step, or its conditions leave it out")
-	}
-	if !slices.Contains(step.Outputs, in.Output) {
+	if !slices.ContainsFunc(steps, func(s SelectedStep) bool { return s.Name == in.Step && slices.Contains(s.Outputs, in.Output) }) {
 		return errors.New("the step has no such output")
 	}
 	in.Environ = from.Workflow.Environ
@@ -113,44 +129,70 @@ func selectedSteps(selected []*yaml_types.Container) []SelectedStep {
 	return steps
 }
 
+// leftOut are the steps that are not among the selected.
+func leftOut(all, selected []*yaml_types.Container) []SelectedStep {
+	var left []*yaml_types.Container
+	for _, step := range all {
+		if !slices.Contains(selected, step) {
+			left = append(left, step)
+		}
+	}
+	return selectedSteps(left)
+}
+
+// inputWorkflow is a workflow steps have inputs of, optional if that is all they are.
+type inputWorkflow struct {
+	name     string
+	optional bool
+}
+
+func addInputWorkflow(all []inputWorkflow, name string, optional bool) []inputWorkflow {
+	if name == "" {
+		return all
+	}
+	for i := range all {
+		if all[i].name == name {
+			all[i].optional = all[i].optional && optional
+			return all
+		}
+	}
+	return append(all, inputWorkflow{name, optional})
+}
+
 // compiledInputWorkflows are the other workflows the steps that run have inputs of.
-func compiledInputWorkflows(config *backend_types.Config) (names []string) {
+func compiledInputWorkflows(config *backend_types.Config) (workflows []inputWorkflow) {
 	for _, stage := range config.Stages {
 		for _, step := range stage.Steps {
 			for _, in := range step.Inputs {
-				if in.Workflow != "" {
-					names = append(names, in.Workflow)
-				}
+				workflows = addInputWorkflow(workflows, in.Workflow, in.Optional)
 			}
 		}
 	}
-	return names
+	return workflows
 }
 
 // inputWorkflows is compiledInputWorkflows of a workflow that is not compiled: of
 // its steps that are to run as far as their conditions tell.
-func inputWorkflows(workflow *yaml_types.Workflow, meta metadata.Metadata, environ map[string]string, ignoreEvaluate bool) (names []string) {
+func inputWorkflows(workflow *yaml_types.Workflow, meta metadata.Metadata, environ map[string]string, ignoreEvaluate bool) (workflows []inputWorkflow) {
 	for _, step := range workflow.Steps.ContainerList {
 		if runs, err := compiler.Selects(step, meta, environ, ignoreEvaluate); err == nil && !runs {
 			continue
 		}
 		for _, in := range step.Inputs {
-			if in.Workflow != "" {
-				names = append(names, in.Workflow)
-			}
+			workflows = addInputWorkflow(workflows, in.Workflow, in.Optional)
 		}
 	}
-	return names
+	return workflows
 }
 
 // dependOnInputs adds the workflows inputs are of to what a workflow depends on:
 // it cannot run before them, and need not say so. One it names itself stays as it
-// is.
-func dependOnInputs(on constraint.DependsOn, workflows []string, optional bool) constraint.DependsOn {
+// is. With optional all of them are.
+func dependOnInputs(on constraint.DependsOn, workflows []inputWorkflow, optional bool) constraint.DependsOn {
 	on = slices.Clip(on)
-	for _, name := range workflows {
-		if !slices.ContainsFunc(on, func(d constraint.Dependency) bool { return d.Name == name }) {
-			on = append(on, constraint.Dependency{Name: name, Optional: optional, Implied: true})
+	for _, w := range workflows {
+		if !slices.ContainsFunc(on, func(d constraint.Dependency) bool { return d.Name == w.name }) {
+			on = append(on, constraint.Dependency{Name: w.name, Optional: optional || w.optional, Implied: true})
 		}
 	}
 	return on
@@ -206,11 +248,11 @@ func (b *PipelineBuilder) checkInputWorkflows(items []*Item) error {
 		if item.Config == nil {
 			continue
 		}
-		for _, name := range compiledInputWorkflows(item.Config) {
-			if !known[name] {
+		for _, w := range compiledInputWorkflows(item.Config) {
+			if !known[w.name] {
 				return &pipeline_errors.PipelineError{
 					Type:    pipeline_errors.PipelineErrorTypeCompiler,
-					Message: fmt.Sprintf("workflow '%s': a step has an input of workflow '%s', and there is no such workflow", item.Workflow.Name, name),
+					Message: fmt.Sprintf("workflow '%s': a step has an input of workflow '%s', and there is no such workflow", item.Workflow.Name, w.name),
 				}
 			}
 		}

@@ -67,7 +67,7 @@ type Step struct {
 	// Inputs are outputs of other steps whose files it has before it starts.
 	Inputs []*Input `json:"inputs,omitempty"`
 	// InputsDeclared tells that its config names inputs, be it none: besides them
-	// it needs only what was cloned.
+	// it needs only what was cloned. The plan of a restart goes by it.
 	InputsDeclared bool `json:"inputs_declared,omitempty"`
 }
 
@@ -84,6 +84,8 @@ type Input struct {
 	Path string `json:"path,omitempty"`
 	// Dir is the workflow's working directory, relative to the WorkspaceBase.
 	Dir string `json:"dir,omitempty"`
+	// Optional tells that the step starts all the same if there are no files.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // InWorkspace tells that the files are in the workspace already: the step that

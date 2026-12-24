@@ -38,6 +38,9 @@ func CalcStepStatus(step model.Step, state rpc.StepState) (_ *model.Step, cancel
 		// so we must not set Started or transition through Running.
 		if state.Skipped {
 			step.State = model.StatusSkipped
+			if state.Canceled { // its workflow was stopped before it
+				step.State = model.StatusCanceled
+			}
 			if state.Finished != 0 {
 				step.Finished = state.Finished
 			}

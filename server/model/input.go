@@ -33,6 +33,9 @@ const (
 	// InputFailed: the step does not have its files, and does not start; the
 	// Reason tells why.
 	InputFailed InputState = proto.InputFailed
+	// InputAbsent: there are no files, and the step starts without, as the input
+	// is optional; the Reason tells why.
+	InputAbsent InputState = proto.InputAbsent
 )
 
 // StepInput is an input of a step, from when its agent asks for it. OutputID

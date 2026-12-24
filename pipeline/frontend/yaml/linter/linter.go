@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.uber.org/multierr"
 
@@ -436,8 +437,12 @@ func lintSchema(config *WorkflowConfig) error {
 	schemaErrors, err := schema.LintString(config.RawConfig)
 	if err != nil {
 		for _, schemaError := range schemaErrors {
+			message := schemaError.Description()
+			if strings.HasSuffix(schemaError.Field(), ".inputs") && schemaError.Details()["given"] == "null" {
+				message += ": write `inputs: []` if the checkout is all it needs"
+			}
 			linterErr = multierr.Append(linterErr, newLinterError(
-				schemaError.Description(),
+				message,
 				config.File,
 				schemaError.Field(),
 				true, // TODO: let pipelines fail if the schema is invalid

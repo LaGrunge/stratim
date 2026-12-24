@@ -721,6 +721,11 @@
                 "description": "The directory the files are put in, each at its own path in it, relative to the working directory of the workflow. Without it they are put where they were.",
                 "type": "string",
                 "minLength": 1
+              },
+              "optional": {
+                "description": "The step starts without the files if there are none, as the step that makes them did not run or did not get to them.",
+                "type": "boolean",
+                "default": false
               }
             }
           }

@@ -202,6 +202,15 @@ func TestInputsLacking(t *testing.T) {
 			assert.Contains(t, inputs[0].Reason, c.want)
 			_, _, err := env.InputFiles(t.Context(), env.to, 0, 0)
 			assert.Error(t, err)
+
+			env = newInputsEnv(t, directory(t))
+			env.declared[0].Optional = true
+			c.given(env)
+			env.declared[0].Optional = true
+			inputs = env.ask()
+			require.Len(t, inputs, 1)
+			assert.Equal(t, model.InputAbsent, inputs[0].State, "the step does without")
+			assert.Contains(t, inputs[0].Reason, c.want)
 		})
 	}
 }
@@ -219,6 +228,13 @@ func TestInputsExpireBeforeTheyAreRead(t *testing.T) {
 	again := env.ask()[0]
 	assert.Equal(t, model.InputFailed, again.State)
 	assert.Contains(t, again.Reason, "its files expired on")
+
+	env = newInputsEnv(t, directory(t))
+	env.declared[0].Optional = true
+	env.publish(keptOf("packages", [2]string{"a", "x"}), "x")
+	assert.Equal(t, model.InputPending, env.ask()[0].State)
+	env.at = env.at.Add(25 * time.Hour)
+	assert.Equal(t, model.InputAbsent, env.ask()[0].State)
 }
 
 // Files that expire while they are listed may be gone in part: none is told.

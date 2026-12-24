@@ -35,10 +35,10 @@ type StepInput struct {
 	Name string `json:"name"`
 	// State is waiting while the files are still sent by the agent of the step
 	// that made them, pending until the agent of this one has them, local for
-	// files that are in the workspace already, delivered, or failed: the step does
-	// not start then.
+	// files that are in the workspace already, delivered, failed: the step does
+	// not start then, or absent: it is optional, and the step starts without.
 	State string `json:"state"`
-	// Reason tells why it failed.
+	// Reason tells why it failed or is absent.
 	Reason string    `json:"reason,omitempty"`
 	From   InputFrom `json:"from"`
 	// Path is the directory the files are put in, relative to the base of the

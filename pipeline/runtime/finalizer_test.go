@@ -222,7 +222,10 @@ func TestFinalizerAfterCancel(t *testing.T) {
 	assert.Less(t, time.Since(start), 10*time.Second)
 
 	traces := tracer.states()
-	assert.Nil(t, findFirstTraceByName(traces, "next"), "a regular step after the cancel never starts")
+	next := findFirstTraceByName(traces, "next")
+	require.NotNil(t, next, "it is told before the finalizers, which may have inputs of it")
+	assert.True(t, next.CurrStepState.Skipped, "a regular step after the cancel never starts")
+	assert.ErrorIs(t, next.CurrStepState.Error, pipeline_errors.ErrCancel)
 	require.True(t, ran(traces, "logs"), "the finalizer runs after a cancel")
 	logs := findLastTraceByName(traces, "logs")
 	assert.True(t, logs.CurrStepState.Exited)

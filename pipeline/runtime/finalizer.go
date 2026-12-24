@@ -103,6 +103,17 @@ func (r *Runtime) runFinalizers(runnerCtx context.Context, stages []*backend_typ
 	return canceledMeanwhile || ctx.Err() != nil && !errors.Is(context.Cause(ctx), errFinalizeTimeUp)
 }
 
+// traceNotReached reports the steps of stages a stopped workflow does not come to
+// any more: they did not run. Finalizers may have inputs of them, and would wait for
+// files nobody makes.
+func (r *Runtime) traceNotReached(stages []*backend_types.Stage) {
+	for _, stage := range stages {
+		for _, step := range stage.Steps {
+			_ = r.traceStep(&backend_types.State{Skipped: true, Error: pipeline_errors.ErrCancel}, nil, step)
+		}
+	}
+}
+
 // canceledMeanwhile reports whether the workflow was canceled (not timed
 // out) by now, its context or the cancel signal.
 func (r *Runtime) canceledMeanwhile() bool {

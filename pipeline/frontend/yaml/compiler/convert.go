@@ -278,7 +278,7 @@ func stepInputs(container *yaml_types.Container, base, dir string) ([]*backend_t
 			return nil, fmt.Errorf("step %q: %w", container.Name, err)
 		}
 		inputs = append(inputs, &backend_types.Input{
-			Step: in.Step, Output: in.Output, Workflow: in.Workflow, Path: at, Dir: belowBase(base, dir),
+			Step: in.Step, Output: in.Output, Workflow: in.Workflow, Path: at, Dir: belowBase(base, dir), Optional: in.Optional,
 		})
 	}
 	return inputs, nil
