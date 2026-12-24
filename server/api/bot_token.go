@@ -48,7 +48,7 @@ const (
 // BotTokenRequest creates a bot token.
 type BotTokenRequest struct {
 	Name string `json:"name"`
-	// Scopes are read and restart; the scopes are open.
+	// Scopes are read, restart and settings; the scopes are open.
 	Scopes []model.BotScope `json:"scopes" swaggertype:"array,string"`
 	// RepoIDs restrict the token to these repos; an admin has to name them.
 	RepoIDs []int64 `json:"repo_ids"`
@@ -63,7 +63,7 @@ type BotTokenInfo struct {
 	Name    string `json:"name"`
 	// Prefix is the start of the token, to tell it in a list.
 	Prefix string `json:"prefix"`
-	// Scopes are read and restart; the scopes are open.
+	// Scopes are read, restart and settings; the scopes are open.
 	Scopes []string `json:"scopes"`
 	// RepoIDs restrict the token to these repos; none restricts it to
 	// nothing more than its owner's.
@@ -314,7 +314,7 @@ func GetBotTokens(c *gin.Context) {
 //
 //	@Summary		Create a bot token
 //	@Description	Creates a bot token of the user. The response carries the token, which the server never tells again.
-//	@Description	Scopes: read, restart. A token never may more than its owner; it can be restricted to some repos, and
+//	@Description	Scopes: read, restart, settings. A token never may more than its owner; it can be restricted to some repos, and
 //	@Description	an admin's has to be. Requires the session of a web browser.
 //	@Router			/v2/bot-tokens [post]
 //	@Produce		json

@@ -74,7 +74,7 @@ type MCPDeps struct {
 //	@Summary		MCP server
 //	@Description	The tools of Stratim for agents over MCP (stateless Streamable HTTP): POST one JSON-RPC message.
 //	@Description	/api/v2/mcp/readonly never offers ci_restart, nor does /api/v2/mcp to a bot token without the restart
-//	@Description	scope; ci_cron_set is offered to people only. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read
+//	@Description	scope, nor ci_settings_set and ci_cron_set without the settings scope. The headers X-Stratim-Repo (repos by full name, comma-separated: the first the user may read
 //	@Description	is taken), X-Stratim-Branch and X-Stratim-Commit tell the checkout of the agent, what the tools take
 //	@Description	when not told. The text of the tools may change in any version: it is read
 //	@Description	by models, not parsed.
@@ -358,11 +358,30 @@ func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 }
 
 func (b *mcpBackend) Settings(repo string) (*view.SettingsView, error) {
-	settings, err := b.deps.Views.RepoSettings(b.access, repo, peopleOnly(b.c, "settings") == nil)
+	settings, err := b.deps.Views.RepoSettings(b.access, repo)
 	if err == nil {
 		session.SetBotAuditRepo(b.c, settings.ID)
 	}
 	return settings, err
+}
+
+func (b *mcpBackend) SettingsSchema() *model.SettingsSchema { return b.deps.Views.SettingsSchema }
+
+func (b *mcpBackend) SettingsHistory(ref string, q view.SettingsHistoryQuery) (*view.SettingsHistory, error) {
+	history, repo, err := b.deps.Views.RepoSettingsHistory(b.access, ref, q)
+	if err == nil {
+		session.SetBotAuditRepo(b.c, repo.ID)
+	}
+	return history, err
+}
+
+func (b *mcpBackend) SetSettings(ref string, change model.SettingsPatch, version string, dryRun bool) (*view.SettingsChanged, error) {
+	repo, err := settingsRepo(b.c, ref)
+	if err != nil {
+		return nil, err
+	}
+	return setSettings(b.c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName,
+		&SettingsChange{Settings: change, Version: version, DryRun: dryRun})
 }
 
 func (b *mcpBackend) Pulls(q view.PullQuery) (*view.PullList, error) {
@@ -420,7 +439,7 @@ func (b *mcpBackend) DeleteCron(ref string, id int64) error {
 	return deleteCron(b.c, repo, id)
 }
 
-func (b *mcpBackend) CronsRefused() error { return peopleOnly(b.c, "crons") }
+func (b *mcpBackend) SettingsRefused() error { return mayChangeSettings(b.c) }
 
 func (b *mcpBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	brief, err := b.deps.Views.FlakyStepBrief(b.access, id, days, manual)

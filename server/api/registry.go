@@ -112,11 +112,11 @@ func PatchRegistry(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if err := registryService.RegistryUpdate(repo, registry, changedBy(c), patchRegistry(&model.Registry{Username: in.Username, Password: in.Password})); err != nil {
-		handleUpdateErrorf(c, err, "Error updating registry %q. %s", in.Address, err)
+	if err := registryService.RegistryUpdate(repo, registry, changedBy(c), patchRegistry(in)); err != nil {
+		handleUpdateErrorf(c, err, "Error updating registry %q. %s", addr, err)
 		return
 	}
-	c.JSON(http.StatusOK, in.Copy())
+	c.JSON(http.StatusOK, registry.Copy())
 }
 
 // GetRegistryList

@@ -40,8 +40,9 @@ const BotTokenPrefix = "stb_"
 
 // The scopes of a bot token.
 const (
-	BotScopeRead    = "read"
-	BotScopeRestart = "restart"
+	BotScopeRead     = "read"
+	BotScopeRestart  = "restart"
+	BotScopeSettings = "settings"
 )
 
 // IsBotToken tells whether a token is a bot token.

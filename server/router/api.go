@@ -320,6 +320,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			read := func(audit session.BotAudit) session.BotRoute {
 				return session.BotRoute{Scope: model.BotScopeRead, Audit: audit}
 			}
+			// what a person changes too, see model.BotScopeSettings
+			settings := session.BotRoute{Scope: model.BotScopeSettings, Audit: session.BotAuditSet}
 			bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), api.WhoamiV2)
 			bots.Handle(v2, http.MethodGet, "/meta", session.BotRoute{}, session.MustUser(), api.MetaV2(api.MetaDeps{
 				Hub:     server.Config.Services.Events,
@@ -344,18 +346,16 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
-			// settings are changed by people, never with a bot token
-			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
+			bots.Handle(v2, http.MethodPatch, "/repos/:repo_id/settings", settings, session.MustUser(), api.PatchRepoSettingsV2)
 			previews := pipeline.NewPreviewer()
-			// crons are changed by people; a bot token reads them, and what one would start
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/crons", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.CronsV2)
 			bots.Handle(v2, http.MethodPost, "/repos/:repo_id/crons/preview", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.PreviewCronV2(previews))
-			v2.POST("/repos/:repo_id/crons", session.MustUser(), api.CreateCronV2)
-			v2.PATCH("/repos/:repo_id/crons/:cron_id", session.MustUser(), api.PatchCronV2)
-			v2.DELETE("/repos/:repo_id/crons/:cron_id", session.MustUser(), api.DeleteCronV2)
-			// pipelines are started by people: no scope of a bot token covers it
+			bots.Handle(v2, http.MethodPost, "/repos/:repo_id/crons", settings, session.MustUser(), api.CreateCronV2)
+			bots.Handle(v2, http.MethodPatch, "/repos/:repo_id/crons/:cron_id", settings, session.MustUser(), api.PatchCronV2)
+			bots.Handle(v2, http.MethodDelete, "/repos/:repo_id/crons/:cron_id", settings, session.MustUser(), api.DeleteCronV2)
+			// pipelines are started by people: a bot token restarts them, and makes crons
 			v2.GET("/repos/:repo_id/branches", middleware.Gzip, session.MustUser(), api.RepoBranchesV2)
 			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))

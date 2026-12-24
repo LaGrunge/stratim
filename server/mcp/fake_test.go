@@ -84,10 +84,16 @@ type fakeBackend struct {
 	rights   perm.State
 	// crons are those told, cronPreview what each would do; what was asked for is
 	// kept in cronCalls
-	crons        *view.CronList
-	cronPreview  *view.CronPreview
-	cronCalls    []cronCall
-	cronsRefused error
+	crons           *view.CronList
+	cronPreview     *view.CronPreview
+	cronCalls       []cronCall
+	settingsRefused error
+	// settingsUser is who asks for settings, a reader if not set
+	settingsUser view.SettingsUser
+	history      *view.SettingsHistory
+	// changed is who changed the timeout last
+	changed      *view.SettingChangedBy
+	historyQuery view.SettingsHistoryQuery
 	// flakedStep is the run of a step a brief tells of
 	flakedStep int64
 	// workflows are the workflows of each pipeline
@@ -134,7 +140,7 @@ func (b *fakeBackend) DeleteCron(_ string, id int64) error {
 	return nil
 }
 
-func (b *fakeBackend) CronsRefused() error { return b.cronsRefused }
+func (b *fakeBackend) SettingsRefused() error { return b.settingsRefused }
 
 func newFake() *fakeBackend {
 	failedStep := view.StepView{
@@ -148,6 +154,7 @@ func newFake() *fakeBackend {
 		Cause: &view.CauseView{Kind: "error", Title: "main.go:3:1: unused", Line: 40, Confidence: "medium", Untrusted: true},
 	}
 	b := &fakeBackend{
+		settingsUser: view.SettingsPerson(model.SettingForReaders),
 		pipelines: []view.PipelineView{{
 			ID: 48213, RepoID: 3, Repo: "lagrunge/stratim", Number: 1207, Trigger: "pull_request",
 			Branch: "main", SourceBranch: "feat/mcp", TargetBranch: "main", Commit: "9f3c2ab0c0ffee0000000000000000000000beef", PullRequest: "77",
@@ -322,12 +329,46 @@ func (b *fakeBackend) Heads(repos []string) (*view.HeadList, error) {
 func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
 	for _, r := range b.repos {
 		if r.FullName == repo {
-			v := view.NewSettingsView(b.settings, model.SettingForReaders, false)
+			v := view.NewSettingsView(b.settings, b.settingsUser)
+			if b.changed != nil {
+				is := v.Settings[model.TimeoutMinutes.Key()]
+				is.Changed = b.changed
+				v.Settings[model.TimeoutMinutes.Key()] = is
+			}
 			v.RightsState = b.rights
 			return v, nil
 		}
 	}
 	return nil, view.ErrNotFound
+}
+
+func (b *fakeBackend) SettingsSchema() *model.SettingsSchema {
+	return model.NewSettingsSchema(new(model.ServerSettings), true)
+}
+
+func (b *fakeBackend) SettingsHistory(_ string, q view.SettingsHistoryQuery) (*view.SettingsHistory, error) {
+	b.historyQuery = q
+	return b.history, nil
+}
+
+func (b *fakeBackend) SetSettings(_ string, change model.SettingsPatch, version string, dryRun bool) (*view.SettingsChanged, error) {
+	if version != "" && version != b.settings[0].Version {
+		return nil, &view.Error{Kind: view.Conflict, Msg: "meanwhile", Settings: view.NewSettingsView(b.settings, b.settingsUser)}
+	}
+	after := slices.Clone(b.settings)
+	stored, err := change.Apply("")
+	if err != nil {
+		return nil, view.InvalidError("%s", err)
+	}
+	if after[0].Settings, err = model.ReadSettings(model.SettingsRepo, stored); err != nil {
+		return nil, err
+	}
+	after[0].Version = "v2"
+	if !dryRun {
+		b.settings, after = after, b.settings
+		return view.NewSettingsChanged(after, b.settings, b.settingsUser, false), nil
+	}
+	return view.NewSettingsChanged(b.settings, after, b.settingsUser, true), nil
 }
 
 func (b *fakeBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {

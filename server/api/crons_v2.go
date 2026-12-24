@@ -101,7 +101,7 @@ func CronsV2(c *gin.Context) {
 //
 //	@Summary		Make a cron
 //	@Description	Makes a cron, turned on unless told otherwise. It needs a name and a schedule. Needs push access to the
-//	@Description	repo, not with a bot token. What it would start is told by /v2/repos/{repo_id}/crons/preview.
+//	@Description	repo, and the settings scope of a bot token. What it would start is told by /v2/repos/{repo_id}/crons/preview.
 //	@Router			/v2/repos/{repo_id}/crons [post]
 //	@Accept			json
 //	@Produce		json
@@ -133,7 +133,7 @@ func CreateCronV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, view.NewCronView(repo, cron, true, time.Now()))
+	c.JSON(http.StatusCreated, view.NewCronView(repo, cron, v2Access(c).TellsValues(), time.Now()))
 }
 
 // PatchCronV2
@@ -142,7 +142,7 @@ func CreateCronV2(c *gin.Context) {
 //	@Description	Changes what is given of a cron, and leaves the rest. An empty branch has it run on the default one again,
 //	@Description	an empty workflow on all. Of the variables those named are set, or removed by null, and the others stay.
 //	@Description	A cron of the config can only be turned on and off: 409. Needs push access to
-//	@Description	the repo, not with a bot token.
+//	@Description	the repo, and the settings scope of a bot token.
 //	@Router			/v2/repos/{repo_id}/crons/{cron_id} [patch]
 //	@Accept			json
 //	@Produce		json
@@ -175,14 +175,14 @@ func PatchCronV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, view.NewCronView(repo, cron, true, time.Now()))
+	c.JSON(http.StatusOK, view.NewCronView(repo, cron, v2Access(c).TellsValues(), time.Now()))
 }
 
 // DeleteCronV2
 //
 //	@Summary		Delete a cron
 //	@Description	Deletes a cron; the pipelines it started stay. One of the config is deleted there: 409. Needs push access
-//	@Description	to the repo, not with a bot token.
+//	@Description	to the repo, and the settings scope of a bot token.
 //	@Router			/v2/repos/{repo_id}/crons/{cron_id} [delete]
 //	@Produce		json
 //	@Success		204
@@ -262,7 +262,7 @@ func cronRepo(c *gin.Context, ref string) (*model.Repo, error) {
 		return nil, err
 	}
 	if !perm.Push {
-		return nil, view.Errorf(view.Forbidden, "the crons of a repo need push access to it")
+		return nil, view.Errorf(view.Forbidden, "the crons of a repo need push access to it%s", whose(c, "", ", which the owner of the bot token does not have"))
 	}
 	session.SetBotAuditRepo(c, repo.ID)
 	return repo, nil
@@ -270,7 +270,7 @@ func cronRepo(c *gin.Context, ref string) (*model.Repo, error) {
 
 // cronRepoToChange is cronRepo for one who is to change its crons.
 func cronRepoToChange(c *gin.Context, ref string) (*model.Repo, error) {
-	if err := peopleOnly(c, "crons"); err != nil {
+	if err := mayChangeSettings(c); err != nil {
 		return nil, err
 	}
 	return cronRepo(c, ref)
@@ -294,7 +294,7 @@ func cronsOf(c *gin.Context, ref string) (*view.CronList, error) {
 	if err != nil {
 		return nil, err
 	}
-	return view.NewCronList(repo, crons, peopleOnly(c, "crons") == nil, v2Access(c).CanPush(repo), time.Now()), nil
+	return view.NewCronList(repo, crons, mayChangeSettings(c) == nil, v2Access(c).CanPush(repo), time.Now()), nil
 }
 
 // previewCron tells what the cron of the id would do once changed, or a new one
@@ -303,7 +303,7 @@ func cronsOf(c *gin.Context, ref string) (*view.CronList, error) {
 func previewCron(c *gin.Context, previews *pipeline.Previewer, repo *model.Repo, id int64, in *model.CronPatch, scheduleOnly bool) (*view.CronPreview, error) {
 	_store := store.FromContext(c)
 	now := time.Now()
-	cron, hidden := newCron(repo), false
+	cron, was, hidden := newCron(repo), model.Cron{}, false
 	if id != 0 {
 		var err error
 		if cron, err = _store.CronFind(repo, id); err != nil {
@@ -312,6 +312,7 @@ func previewCron(c *gin.Context, previews *pipeline.Previewer, repo *model.Repo,
 		if err := cron.CheckPatch(in); err != nil {
 			return nil, view.Errorf(view.Conflict, "%s: %s", cron.Name, err)
 		}
+		was = *cron
 		if !v2Access(c).CanPush(repo) {
 			// errors and conditions would tell their values
 			for name := range cron.Variables {
@@ -336,6 +337,12 @@ func previewCron(c *gin.Context, previews *pipeline.Previewer, repo *model.Repo,
 		problem(p.Field, p.Part, p.Message, true)
 		scheduled = scheduled && p.Field != "schedule" && p.Field != "timezone"
 	}
+	if id != 0 && mayChangeSettings(c) == nil {
+		if err := runsHidden(c, &was, cron, in); err != nil {
+			return nil, err
+		}
+	}
+
 	if cron.Name != name {
 		taken, err := _store.CronNameTaken(repo, cron.Name, cron.ID)
 		if err != nil {

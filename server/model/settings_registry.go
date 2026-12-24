@@ -118,6 +118,9 @@ type SettingSpec struct {
 	// Max is the most that others than the admins of the server set, of minutes;
 	// absent for any.
 	Max int64 `json:"max,omitempty"`
+	// Token tells whether a bot token with the scope settings may change it, of a repo
+	// that its owner may change it of. Every other is for people.
+	Token bool `json:"token"`
 	// Holds is from when a change holds: at_once, or next_pipeline.
 	Holds SettingHolds `json:"holds" swaggertype:"string"`
 } //	@name	SettingSpec

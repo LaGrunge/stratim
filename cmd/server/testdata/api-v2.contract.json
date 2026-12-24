@@ -7486,6 +7486,9 @@
         "title": {
           "type": "string"
         },
+        "token": {
+          "type": "boolean"
+        },
         "type": {
           "type": "string"
         },

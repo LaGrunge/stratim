@@ -536,6 +536,7 @@
         "scopes": "Scopes",
         "scope_read": "Read events, wait for pipelines and read what their steps did",
         "scope_restart": "Restart or cancel a pipeline, or restart its failed workflows",
+        "scope_settings": "Change the settings of pull requests and builds where you administer the repository, and crons where you may push; needs read",
         "repos": "Repositories",
         "repos_desc": "Restrict the token to these repositories; with none it may use all those you may.",
         "repos_admin": "The token of an admin has to name its repositories.",

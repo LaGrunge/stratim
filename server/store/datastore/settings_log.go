@@ -112,8 +112,13 @@ func (s storage) SettingsLog(of model.SettingsOf, q model.SettingsLogQuery) ([]*
 func (s storage) SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error) {
 	var log []*model.SettingsEntry
 	last := builder.Select("MAX(id)").From("settings_log").
-		Where(journalOf(of).And(builder.In("setting", model.SettingKeys()))).GroupBy("setting, name")
+		Where(settingsJournal(of)).GroupBy("setting, name")
 	return log, s.engine.Omit("was", "is_now").Where(builder.In("id", last)).Find(&log)
+}
+
+// settingsJournal is journalOf without the secrets, registries and crons.
+func settingsJournal(of model.SettingsOf) builder.Cond {
+	return journalOf(of).And(builder.In("setting", model.SettingKeys()))
 }
 
 func journalOf(of model.SettingsOf) builder.Cond {

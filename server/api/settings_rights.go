@@ -22,14 +22,30 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// peopleOnly tells whether the login of the request may change what is named, as
-// settings or crons, at all, and why not: no scope of a bot token covers it. Every such
-// change asks here.
-func peopleOnly(c *gin.Context, what string) error {
-	if session.Bot(c) != nil {
-		return view.Errorf(view.Forbidden, "a bot token changes no %s: use the login of a person", what)
+// mayChangeSettings tells whether the login of the request may change settings and crons
+// at all, and why not: a bot token needs the scope for it, and that to read, as the answers
+// tell what holds. Every such change asks here; what its user may on the repo is asked
+// beside it.
+func mayChangeSettings(c *gin.Context) error {
+	bot := session.Bot(c)
+	if bot == nil {
+		return nil
+	}
+	for _, scope := range []model.BotScope{model.BotScopeSettings, model.BotScopeRead} {
+		if !bot.HasScope(scope) {
+			return &view.Error{Kind: view.MissingScope, Msg: "missing scope: " + string(scope), Scope: string(scope)}
+		}
 	}
 	return nil
+}
+
+// whose tells of a right that is missing whether it is the user's or, of a bot token,
+// its owner's.
+func whose(c *gin.Context, user, owner string) string {
+	if session.Bot(c) != nil {
+		return owner
+	}
+	return user
 }
 
 // changedBy is who the journal of the settings names for a change by the request.

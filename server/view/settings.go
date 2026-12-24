@@ -122,22 +122,40 @@ func ticketViews(tickets []model.Ticket) []TicketView {
 	return v
 }
 
+// SettingsUser is who asks for settings, or changes them.
+type SettingsUser struct {
+	// Sees is what they are to the settings they are told, Changes to those they change:
+	// a reader, who changes none, when they may not at all.
+	Sees, Changes model.SettingRight
+	// ByToken: with a bot token, which changes only the settings that say so.
+	ByToken bool
+}
+
+// SettingsPerson is somebody who sees and changes what the right lets them.
+func SettingsPerson(right model.SettingRight) SettingsUser {
+	return SettingsUser{Sees: right, Changes: right}
+}
+
+func (u SettingsUser) mayChange(spec *model.SettingSpec, level model.SettingsLevel) bool {
+	return spec.Changes(level, u.Changes) && (!u.ByToken || spec.Token && level == model.SettingsRepo)
+}
+
 // NewSettingsView tells the settings of the levels, the nearest first: that is
-// the one asked of. Those are left out that nobody with the right there may see.
-func NewSettingsView(levels []model.LevelSettings, right model.SettingRight, mayChange bool) *SettingsView {
+// the one asked of. Those are left out that who asks may not see.
+func NewSettingsView(levels []model.LevelSettings, who SettingsUser) *SettingsView {
 	of := levels[0]
 	v := &SettingsView{
 		Level: string(of.Level), ID: of.ID, Name: of.Name,
-		CanChange: mayChange && model.SettingForAdmins.Within(right), RightsState: perm.Fresh, Settings: make(map[string]SettingValue),
+		CanChange: model.SettingForAdmins.Within(who.Changes), RightsState: perm.Fresh, Settings: make(map[string]SettingValue),
 	}
 	if v.CanChange {
 		v.Version = of.Version
 	}
 	for _, is := range model.ResolveSettings(levels).All() {
-		if !is.Spec.Sees(of.Level, right) {
+		if !is.Spec.Sees(of.Level, who.Sees) {
 			continue
 		}
-		canChange := mayChange && is.Spec.Changes(of.Level, right)
+		canChange := who.mayChange(is.Spec, of.Level)
 		if is.Entries == nil {
 			v.Settings[is.Spec.Key] = settingValue(is.SettingInForce, canChange)
 			continue
@@ -164,8 +182,8 @@ func settingValue(is model.SettingInForce[any], canChange bool) SettingValue {
 
 // NewSettingsChanged tells of a change by the levels before and after it. Tried only,
 // the version is still that before it: the change itself may name it then.
-func NewSettingsChanged(before, after []model.LevelSettings, right model.SettingRight, dryRun bool) *SettingsChanged {
-	v := &SettingsChanged{SettingsView: *NewSettingsView(after, right, true), Changed: []SettingChange{}, DryRun: dryRun}
+func NewSettingsChanged(before, after []model.LevelSettings, who SettingsUser, dryRun bool) *SettingsChanged {
+	v := &SettingsChanged{SettingsView: *NewSettingsView(after, who), Changed: []SettingChange{}, DryRun: dryRun}
 	if dryRun {
 		v.Version = before[0].Version
 	}
@@ -190,11 +208,33 @@ func SettingRightOf(user *model.User, is RepoRights) model.SettingRight {
 
 // settingRight is what who asks is to the settings of the repo: a reader when their
 // permission is too old, as ofUser tells it. A bot token reads by the push of its owner,
-// as ReadsAsPusher has it, and never as an admin; what it changes goes by its scopes
-// alone, and none lets it change a setting.
+// as ReadsAsPusher has it, and never as an admin.
 func (a *Access) settingRight(repo *model.Repo) (model.SettingRight, perm.State) {
+	who, state := a.SettingsUser(repo)
+	return who.Sees, state
+}
+
+// SettingsUser is who asks, on the repo: settingRight has what they see. A bot token
+// changes with the scope settings what its owner may, of the settings open to tokens.
+func (a *Access) SettingsUser(repo *model.Repo) (SettingsUser, perm.State) {
 	is, state := a.ofUser(repo)
-	return SettingRightOf(a.user, RepoRights{Push: is.Push, Admin: is.Admin && a.bot == nil}), state
+	return a.settingsUser(RepoRights{Push: is.Push, Admin: is.Admin}), state
+}
+
+// SettingsAdmin is who asks, on a level they are known to administer.
+func (a *Access) SettingsAdmin() SettingsUser {
+	return a.settingsUser(RepoRights{Push: true, Admin: true})
+}
+
+func (a *Access) settingsUser(is RepoRights) SettingsUser {
+	if a.bot == nil {
+		return SettingsPerson(SettingRightOf(a.user, is))
+	}
+	who := SettingsUser{Sees: SettingRightOf(nil, RepoRights{Push: is.Push}), Changes: model.SettingForReaders, ByToken: true}
+	if a.bot.HasScope(model.BotScopeSettings) { // of an admin of the server too it is none
+		who.Changes = SettingRightOf(nil, is)
+	}
+	return who
 }
 
 // SettingRights are what the user is to the settings of each repo, as settingRight
@@ -213,8 +253,8 @@ func (a *Access) SettingRights(repos []*model.Repo) []model.SettingRight {
 }
 
 // RepoSettings are the settings of a repo, by id or full name, for whoever may
-// read it; mayChange tells whether the login may change settings at all.
-func (s *Service) RepoSettings(a *Access, ref string, mayChange bool) (*SettingsView, error) {
+// read it.
+func (s *Service) RepoSettings(a *Access, ref string) (*SettingsView, error) {
 	repo, err := a.FindRepo(ref)
 	if err != nil {
 		return nil, err
@@ -223,8 +263,8 @@ func (s *Service) RepoSettings(a *Access, ref string, mayChange bool) (*Settings
 	if err != nil {
 		return nil, notFoundOr(err)
 	}
-	right, state := a.settingRight(repo)
-	v := NewSettingsView(levels, right, mayChange)
+	who, state := a.SettingsUser(repo)
+	v := NewSettingsView(levels, who)
 	v.RightsState = state
 	return v, v.TellLastChanges(a.Store(), levels)
 }

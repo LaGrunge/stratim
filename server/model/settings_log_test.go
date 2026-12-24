@@ -92,6 +92,9 @@ func TestNamedEntries(t *testing.T) {
 			CronEntry(cron(func(*Cron) {}), cron(func(c *Cron) { c.Variables = map[string]string{"A": "s3cret2", "C": "2"} })),
 			SettingsSet, `{"variables":["A","B"]}`, `{"variables":["A","C"]}`,
 		},
+		"the same value of a cron": {
+			CronEntry(cron(func(*Cron) {}), cron(func(c *Cron) { c.Given = []string{"A"} })), SettingsSet, `{"variables":["A"]}`, `{"variables":["A"]}`,
+		},
 		"a cron renamed and off": {CronEntry(cron(func(*Cron) {}), cron(func(c *Cron) { c.Name, c.Enabled = "weekly", false })), SettingsSet, `{"enabled":true,"name":"nightly"}`, `{"enabled":false,"name":"weekly"}`},
 	} {
 		require.NotNil(t, tt.entry, what)

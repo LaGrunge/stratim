@@ -1,0 +1,9 @@
+dry run: nothing is changed; it would change of lagrunge/stratim
+  trackers ABC: nothing -> off · set by the repo, was the default · holds at once
+  timeout_minutes: 90 -> 120 · set by the repo, was set by the org · holds from the next pipeline
+to make it, call without dry_run and with version v1
+
+changed of lagrunge/stratim
+  trackers ABC: nothing -> off · set by the repo, was the default · holds at once
+  timeout_minutes: 90 -> 120 · set by the repo, was set by the org · holds from the next pipeline
+version v2

@@ -44,13 +44,16 @@ const (
 	// BotScopeRestart restarts a pipeline, or its failed workflows, and
 	// cancels one.
 	BotScopeRestart BotScope = "restart"
+	// BotScopeSettings changes the settings of a repo that say so, see
+	// SettingSpec.Token, where the owner of the token may, and its crons.
+	BotScopeSettings BotScope = "settings"
 	// BotScopeAnnotate is reserved for annotations of pipelines; it cannot
 	// be granted yet.
 	BotScopeAnnotate BotScope = "annotate"
 )
 
 // BotScopesGrantable are the scopes a bot token can be created with.
-var BotScopesGrantable = []BotScope{BotScopeRead, BotScopeRestart}
+var BotScopesGrantable = []BotScope{BotScopeRead, BotScopeRestart, BotScopeSettings}
 
 const (
 	// BotTokenNameMaxLen is the longest name of a bot token.
@@ -61,7 +64,7 @@ const (
 
 var (
 	ErrBotTokenName   = errors.New("name: want 1 to 100 characters")
-	ErrBotTokenScopes = errors.New("scopes: want at least one of read, restart")
+	ErrBotTokenScopes = errors.New("scopes: want at least one of read, restart, settings")
 	ErrBotTokenRepos  = errors.New("repo_ids: want at most 100 repo ids")
 )
 

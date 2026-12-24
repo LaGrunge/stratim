@@ -46,13 +46,16 @@ relative, log text after `|`.
    **Is it a flake?** `ci_flakes` lists the steps that failed and passed on the same code; with `flaky_step=N`, all
    that is known of one, to fix it. A step not listed may flake still: the first lines tell how much was compared.
    **Whose move is a pull request?** `ci_pulls` lists the open ones of a repo, or of the 20 most recently active, the longest waiting first, with what each waits
-   for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one. `ci_settings`
-   tells whether a PR of a repo needs a review; you cannot change it.
+   for, who has the move and the reviews owed; `person=<login>` those one person has to do with, `pr=N` one.
+   **How is a repo set?** `ci_settings` tells whether a PR needs a review, the timeout and more, with `show=history` who
+   changed what. `ci_settings_set` changes them: only when the user asks, with `dry_run=true` and then the `version`
+   it told. A refusal names the scope that is missing, or the admin to ask.
    **Is main red, or a nightly run?** `ci_main` tells it of the default branch and of each cron: since which run, who
    repairs it, and with `repo` the failed steps and the pushes that may have broken it. `not confirmed`: no earlier
    run since the last green one failed the same, it may be a flake.
    **When does a cron run, and what?** `ci_crons` tells it, with `cron=<name>` what it would start now. `ci_cron_set`
-   makes, changes or deletes one: only when the user asks, with `dry_run=true` first. It is not offered to a bot token.
+   makes, changes or deletes one: only when the user asks, with `dry_run=true` first. A bot token
+   needs the scope `settings` for both.
 5. **Restart** (`ci_restart`) only when the user asks, or the cause is clearly infrastructure (runner lost, OOM of
    the machine, network); say why in `reason`. It restarts only the failed workflows unless `failed_only=false`, at once:
    do not wait for the others to end, they run on and count in the new pipeline. From then on wait for the pipeline

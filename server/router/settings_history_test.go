@@ -227,6 +227,15 @@ func TestSettingsHistoryRights(t *testing.T) {
 	env.call(http.MethodPost, orgRegistries, `{"address":"docker.io","username":"ann","password":"p"}`, env.root)
 	env.call(http.MethodPatch, orgRegistries+"/docker.io", `{"address":"ghcr.io","password":"p"}`, env.root)
 	stranger := personalAuth(t, env.person(t, "stranger", false, nil))
+	registries := env.repoV1 + "/registries"
+	for _, address := range []string{"docker.io", "quay.io"} {
+		env.call(http.MethodPost, registries, `{"address":"`+address+`","username":"ann","password":"p"}`, env.root)
+	}
+	assert.Contains(t, env.call(http.MethodPatch, registries+"/docker.io", `{"address":"ghcr.io","password":"p"}`, env.root), `"address":"ghcr.io","username":"ann"`)
+	assert.Contains(t, env.call(http.MethodGet, registries+"/ghcr.io", "", env.root), `"username":"ann"`)
+	assert.Equal(t, http.StatusConflict, env.doBody(http.MethodPatch, registries+"/ghcr.io", `{"address":"quay.io","password":"p"}`, env.root).Code)
+	assert.Equal(t, `root of repo owner/mine: registries/docker.io changed {"address":"docker.io"} -> {"address":"ghcr.io","password":"new"}`,
+		lines(t, env.history(env.repo+"/history?key=registries", env.root))[0])
 	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, env.repo+"/history", stranger).Code)
 	for _, auth := range []http.Header{stranger, bot(allScopes...)} {
 		assert.GreaterOrEqual(t, env.do(http.MethodGet, env.org+"/history", auth).Code, http.StatusUnauthorized)
@@ -241,7 +250,7 @@ func TestSettingsHistoryRights(t *testing.T) {
 
 // TestBotTokenReadsByItsOwner: what a bot token is told of settings, their journal and
 // the crons goes by whether its owner may push, not by its scopes, and is never what is
-// for admins; none of them changes anything.
+// for admins. What it changes TestBotTokenChanges tells.
 func TestBotTokenReadsByItsOwner(t *testing.T) {
 	env := newHistoryEnv(t)
 	heads, crons := fmt.Sprintf("/api/v2/heads?repo=%d", env.mine.ID), fmt.Sprintf("/api/v2/repos/%d/crons", env.mine.ID)
@@ -266,7 +275,7 @@ func TestBotTokenReadsByItsOwner(t *testing.T) {
 		if perm.Push {
 			journal, listed = []string{"timeout_minutes", "crons", "registries", "registries", "secrets", "secrets", "secrets"}, http.StatusOK
 		}
-		for _, scopes := range [][]model.BotScope{{model.BotScopeRead}, {model.BotScopeRead, model.BotScopeRestart}} {
+		for _, scopes := range [][]model.BotScope{{model.BotScopeRead}, {model.BotScopeRead, model.BotScopeRestart}, {model.BotScopeRead, model.BotScopeSettings}} {
 			who := fmt.Sprintf("%v of one who %s", scopes, owner)
 			auth := http.Header{bottoken.Header: {env.token(t, scopes, env.mine.ID)}}
 
@@ -276,8 +285,9 @@ func TestBotTokenReadsByItsOwner(t *testing.T) {
 			assert.Contains(t, settings.Settings, "timeout_minutes", who)
 			assert.NotContains(t, settings.Settings, "visibility", who)
 			assert.NotContains(t, settings.Settings, "extensions.secrets.url", who)
-			assert.False(t, settings.CanChange, who)
-			assert.False(t, settings.Settings["timeout_minutes"].CanChange, who)
+			changes := perm.Admin && slices.Contains(scopes, model.BotScopeSettings)
+			assert.Equal(t, changes, settings.CanChange, who)
+			assert.Equal(t, changes, settings.Settings["timeout_minutes"].CanChange, who)
 
 			var keys []string
 			for _, e := range env.history(env.repo+"/history", auth).Items {
@@ -309,9 +319,6 @@ func TestBotTokenReadsByItsOwner(t *testing.T) {
 
 			assert.Equal(t, listed, env.do(http.MethodGet, crons, auth).Code, who)
 			assert.Equal(t, perm.Push, strings.Contains(env.call(http.MethodGet, heads, "", auth), `"schedule":"@daily"`), "heads: %s", who)
-
-			assert.Equal(t, http.StatusForbidden, env.doBody(http.MethodPatch, env.repo, `{"settings":{"timeout_minutes":8}}`, auth).Code, who)
-			assert.Equal(t, http.StatusForbidden, env.doBody(http.MethodPost, crons, `{"name":"x","schedule":"@daily"}`, auth).Code, who)
 		}
 	}
 	// a person who may push is told by both
@@ -328,12 +335,12 @@ func TestBotTokenReadsByItsOwner(t *testing.T) {
 // and none is moved to another.
 func TestRegistryAddressNeedsPassword(t *testing.T) {
 	env := newHistoryEnv(t)
-	for _, registries := range []string{fmt.Sprintf("/api/orgs/%d/registries", env.mine.OrgID), "/api/registries"} {
+	for _, registries := range []string{env.repoV1 + "/registries", fmt.Sprintf("/api/orgs/%d/registries", env.mine.OrgID), "/api/registries"} {
 		env.call(http.MethodPost, registries, `{"address":"docker.io","username":"ann","password":"p"}`, env.root)
 		for _, change := range []string{`{"address":"ghcr.io"}`, `{"address":"ghcr.io","username":"bob"}`} {
 			w := env.doBody(http.MethodPatch, registries+"/docker.io", change, env.root)
 			assert.Equal(t, http.StatusUnprocessableEntity, w.Code, registries)
-			assert.Contains(t, w.Body.String(), "password: another address needs it given anew")
+			assert.Equal(t, "password: another address needs it given anew", w.Body.String())
 		}
 		assert.Contains(t, env.call(http.MethodGet, registries+"/docker.io", "", env.root), `"username":"ann"`, "nothing of it is made")
 		env.call(http.MethodPatch, registries+"/docker.io", `{"address":"docker.io","username":"bob"}`, env.root)

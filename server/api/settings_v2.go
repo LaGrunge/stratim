@@ -30,11 +30,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// Who may read settings, and who may change them: of a repo whoever may read it,
-// and its admins; of an organization its members, and its admins. A bot token reads
-// those of its repos, and changes none: only the read of a repo's is open to it,
-// see the router and peopleOnly. Which of them each sees and changes is told by the
-// registry (model.SettingSpec).
+// Who may read settings, and who may change them: of a repo whoever may read it, and
+// its admins; of an organization its members, and its admins. A bot token reads those of
+// its repos, and with the scope settings changes some of them, see mayChangeSettings.
+// Which of them each sees and changes is told by the registry (model.SettingSpec).
 
 // RepoSettingsV2 tells the settings of a repo.
 //
@@ -57,7 +56,7 @@ func RepoSettingsV2(views *view.Service) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		settings, err := views.RepoSettings(v2Access(c), strconv.FormatInt(id, 10), peopleOnly(c, "settings") == nil)
+		settings, err := views.RepoSettings(v2Access(c), strconv.FormatInt(id, 10))
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -203,7 +202,8 @@ func tellLastChanges(c *gin.Context, v *view.SettingsView, levels []model.LevelS
 //	@Summary		Change the settings of a repo
 //	@Description	Sets the settings given for the repo, null has one inherited again; those not given stay. What its open
 //	@Description	pull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only
-//	@Description	for those of the server, not with a bot token. A setting there is not, or a value it cannot have, is
+//	@Description	for those of the server; with the settings scope a bot token of an admin changes those whose token the
+//	@Description	schema tells. A setting there is not, or a value it cannot have, is
 //	@Description	refused, and nothing is changed. With the version of the settings read before, a change is refused once
 //	@Description	somebody else changed some meanwhile: 409, with the settings as they are now. With dry_run all is told as
 //	@Description	it would be, but the version, which is the one that holds, and nothing is written.
@@ -226,26 +226,36 @@ func PatchRepoSettingsV2(c *gin.Context) {
 	if !ok {
 		return
 	}
-	access := v2Access(c)
-	repo, err := access.FindRepo(strconv.FormatInt(id, 10))
+	repo, err := settingsRepo(c, strconv.FormatInt(id, 10))
 	if err != nil {
 		writeV2Error(c, err)
-		return
-	}
-	perm, err := session.PrincipalOf(c).Perm(c, access.Store(), session.RepoForge(repo), repo, time.Now())
-	if err != nil {
-		writeV2Error(c, err)
-		return
-	}
-	if !perm.Admin && session.PermNeedsSync(session.User(c), repo, perm, time.Now()) && peopleOnly(c, "settings") == nil {
-		writeV2Error(c, awayError("only an admin of the repo changes its settings, and its forge does not tell now whether you are one"))
-		return
-	}
-	if !perm.Admin {
-		abortV2f(c, view.Forbidden, "only an admin of the repo changes its settings")
 		return
 	}
 	patchSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName)
+}
+
+// settingsRepo is the repo, by id or full name, for one who is to change its settings:
+// its forge is asked when what it told of them is old.
+func settingsRepo(c *gin.Context, ref string) (*model.Repo, error) {
+	if err := mayChangeSettings(c); err != nil {
+		return nil, err
+	}
+	access := v2Access(c)
+	repo, err := access.FindRepo(ref)
+	if err != nil {
+		return nil, err
+	}
+	perm, err := session.PrincipalOf(c).Perm(c, access.Store(), session.RepoForge(repo), repo, time.Now())
+	switch {
+	case err != nil:
+		return nil, err
+	case !perm.Admin && session.PermNeedsSync(session.User(c), repo, perm, time.Now()):
+		return nil, awayError("only an admin of the repo changes its settings, and its forge does not tell now whether %s", whose(c, "you are one", "the owner of the bot token is one"))
+	case !perm.Admin:
+		return nil, view.Errorf(view.Forbidden, "only an admin of the repo changes its settings%s", whose(c, "", ", and the owner of the bot token is none"))
+	}
+	session.SetBotAuditRepo(c, repo.ID)
+	return repo, nil
 }
 
 // OrgSettingsV2 tells the settings of an organization.
@@ -273,7 +283,7 @@ func OrgSettingsV2(c *gin.Context) {
 		writeV2Error(c, notFoundOr(err))
 		return
 	}
-	settings := view.NewSettingsView(levels, settingRight(session.User(c), perm.Admin), peopleOnly(c, "settings") == nil)
+	settings := view.NewSettingsView(levels, view.SettingsPerson(settingRight(session.User(c), perm.Admin)))
 	tellLastChanges(c, settings, levels)
 	writeSettings(c, settings)
 }
@@ -365,46 +375,59 @@ func settingsOrg(c *gin.Context) (*model.Org, *model.OrgPerm) {
 // patchSettings changes the settings of the level as the body tells, for an admin of
 // it, and answers with what became of them.
 func patchSettings(c *gin.Context, of model.SettingsOf, name string) {
-	if err := peopleOnly(c, "settings"); err != nil {
-		writeV2Error(c, err)
-		return
-	}
 	var change SettingsChange
 	if err := strictBody(c, &change); err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	if change.Settings == nil {
-		abortV2f(c, view.Invalid, "settings: want an object of the settings to change")
+	changed, err := setSettings(c, of, name, &change)
+	if err != nil {
+		writeV2Error(c, err)
 		return
 	}
-	right := settingRight(session.User(c), true)
-	before, after, err := changeSettings(c, of, name, &change)
+	noStore(c)
+	c.JSON(http.StatusOK, changed)
+}
+
+// setSettings changes the settings of the level, for an admin of it, and tells what
+// became of them, or those that hold now if somebody else was faster.
+func setSettings(c *gin.Context, of model.SettingsOf, name string, change *SettingsChange) (*view.SettingsChanged, error) {
+	if change.Settings == nil {
+		return nil, view.InvalidError("settings: want an object of the settings to change")
+	}
+	who := v2Access(c).SettingsAdmin()
+	before, after, err := changeSettings(c, of, name, change)
 	if stale, ok := errors.AsType[*model.SettingsStale](err); ok {
-		now := view.NewSettingsView(stale.Now, right, true)
+		now := view.NewSettingsView(stale.Now, who)
 		tellLastChanges(c, now, stale.Now)
-		err = &view.Error{
+		return nil, &view.Error{
 			Kind: view.Conflict, Msg: "somebody changed the settings meanwhile, and nothing was written: look at those that hold now, and send the change again with their version",
 			Settings: now,
 		}
 	}
 	if err != nil {
-		writeV2Error(c, notFoundOr(err))
-		return
+		return nil, notFoundOr(err)
 	}
-	noStore(c)
-	changed := view.NewSettingsChanged(before, after, right, change.DryRun)
+	changed := view.NewSettingsChanged(before, after, who, change.DryRun)
 	if !change.DryRun { // of what was only tried nobody is the one who changed it
 		tellLastChanges(c, &changed.SettingsView, after)
 	}
-	c.JSON(http.StatusOK, changed)
+	return changed, nil
 }
 
 // changeSettings writes the change, by an admin of the level, and has the pull
 // requests judged again that it is of. It gives the levels before and after it.
 func changeSettings(c *gin.Context, of model.SettingsOf, name string, change *SettingsChange) (before, after []model.LevelSettings, err error) {
 	user := session.User(c)
-	switch err := change.Settings.Validate(of.Level, settingRight(user, true), &server.Config.Pipeline.Settings); {
+	if session.Bot(c) != nil {
+		if of.Level != model.SettingsRepo {
+			return nil, nil, view.Errorf(view.Forbidden, "a bot token changes the settings of repos only: ask an admin of the %s", of.Level)
+		}
+		if err := change.Settings.ForToken(); err != nil {
+			return nil, nil, view.Errorf(view.Forbidden, "%s", err)
+		}
+	}
+	switch err := change.Settings.Validate(of.Level, v2Access(c).SettingsAdmin().Changes, &server.Config.Pipeline.Settings); {
 	case errors.Is(err, model.ErrSettingRight):
 		return nil, nil, view.Errorf(view.Forbidden, "%s", err)
 	case err != nil:

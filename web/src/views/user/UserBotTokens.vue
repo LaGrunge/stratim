@@ -131,6 +131,7 @@ const form = reactive({ name: '', scopes: ['read'] as string[], repos: [] as str
 const scopeOptions = computed(() => [
   { value: 'read', text: 'read', description: t('user.settings.bot_tokens.scope_read') },
   { value: 'restart', text: 'restart', description: t('user.settings.bot_tokens.scope_restart') },
+  { value: 'settings', text: 'settings', description: t('user.settings.bot_tokens.scope_settings') },
 ]);
 const repoOptions = computed(() => repos.value.map((repo) => ({ value: String(repo.id), text: repo.full_name })));
 const expiryOptions = computed(() =>

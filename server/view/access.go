@@ -223,11 +223,17 @@ func (a *Access) primePerms(repos []*model.Repo) {
 // the restart scope, its owner's permission counting. One too old to act by is
 // none, and is told by Due; an error is none.
 func (a *Access) CanPush(repo *model.Repo) bool {
-	if a.bot != nil && !a.bot.HasScope(model.BotScopeRestart) {
+	if !a.TellsValues() {
 		return false // whatever the forge tells
 	}
 	is, _ := a.ofUser(repo)
 	return is.Push
+}
+
+// TellsValues tells whether the values of variables may be told, if the user may push: a
+// bot token needs the scope to start something with them.
+func (a *Access) TellsValues() bool {
+	return a.bot == nil || a.bot.HasScope(model.BotScopeRestart)
 }
 
 // ReadsAsPusher tells whether what those who may push to the repo see of its settings is

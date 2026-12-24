@@ -48,7 +48,7 @@ func checkVariables(variables map[string]string) error {
 		return err
 	}
 	if len(data) > cronMaxVariables {
-		return fmt.Errorf("want at most %d bytes of them all, as JSON: they are %d", cronMaxVariables, len(data))
+		return fmt.Errorf("want at most %d bytes of them all, as JSON", cronMaxVariables)
 	}
 	return nil
 }
@@ -89,6 +89,7 @@ func (c *Cron) Change(patch *CronPatch, now time.Time) []CronProblem {
 				delete(variables, name)
 			} else {
 				variables[name] = *value
+				c.Given = append(c.Given, name)
 			}
 		}
 		c.Variables = variables
