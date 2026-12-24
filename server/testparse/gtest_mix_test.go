@@ -24,12 +24,21 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// mixMode is how programs of a mix behave: crashes has the last one crash,
+// together has a test that fails write that and its result at once, as most do,
+// printed has no test fail, only print what one that failed would.
+type mixMode struct{ crashes, together, printed bool }
+
 // mixedProgram are the writes of a program of GoogleTest, of some lines each
 // that no other program breaks, and the tests that failed in it. Each message
 // names its test.
-func mixedProgram(r *rand.Rand, name string, brief, crashes bool) (writes [][]string, failed []string) {
+func mixedProgram(r *rand.Rand, name string, brief bool, mode mixMode) (writes [][]string, failed []string) {
 	const tests = 6
-	write := func(lines ...string) { writes = append(writes, lines) }
+	write := func(lines ...string) {
+		if len(lines) > 0 {
+			writes = append(writes, lines)
+		}
+	}
 	full := func(lines ...string) {
 		if !brief {
 			write(lines...)
@@ -41,21 +50,31 @@ func mixedProgram(r *rand.Rand, name string, brief, crashes bool) (writes [][]st
 	for i := range tests {
 		test := fmt.Sprintf("%s.T%d", name, i)
 		full(gtestRun + test)
+		var end []string
 		failures := max(r.IntN(5)-2, 0) // two of five fail, one of them twice
-		for f := range failures {
-			write(fmt.Sprintf("/src/%s.cpp:%d: Failure", name, i*10+f+1), "in "+test)
+		if mode.printed && brief {
+			failures = 0
 		}
-		if crashes && i == tests-2 {
+		for f := range failures {
+			end = append(end, fmt.Sprintf("/src/%s.cpp:%d: Failure", name, i*10+f+1), "in "+test)
+			if !mode.together {
+				write(end...)
+				end = nil
+			}
+		}
+		if mode.crashes && i == tests-2 {
 			if !brief {
 				failed = append(failed, test)
 			}
+			write(end...)
 			return writes, failed
 		}
 		switch {
-		case failures > 0:
+		case failures > 0 && !mode.printed:
 			failed = append(failed, test)
-			write(gtestFailed + test + " (1 ms)")
+			write(append(end, gtestFailed+test+" (1 ms)")...)
 		default:
+			write(end...)
 			full(gtestOK + test + " (1 ms)")
 		}
 	}
@@ -84,14 +103,16 @@ func mixed(r *rand.Rand, programs [][][]string) []string {
 // results that failed of no such test.
 type mixCount struct{ lost, wrong, silent, failed, more int }
 
-func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
+func readMix(brief, full int, mode mixMode, seed uint64) (c mixCount) {
 	const logs = 240
 	r := rand.New(rand.NewPCG(seed, 2)) //nolint:gosec // a fixed seed
 	for range logs {
 		var programs [][][]string
 		var failed []string
 		for i := range brief + full {
-			writes, of := mixedProgram(r, fmt.Sprintf("P%d", i), i < brief, crashes && i == brief+full-1)
+			own := mode
+			own.crashes = mode.crashes && i == brief+full-1
+			writes, of := mixedProgram(r, fmt.Sprintf("P%d", i), i < brief, own)
 			if len(writes) > 0 {
 				programs = append(programs, writes)
 			}
@@ -123,17 +144,19 @@ func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 	return c
 }
 
-// Of programs that write at once no failed test is lost, and a message whose
-// test the log does not tell is of none. Only two programs that print no start
-// of their tests can hide that they are two.
+// Of programs that write at once no failed test is lost. A test that writes its
+// failure and its result together has its message; of the others some have that
+// of another, wrong percent of them at most, or none.
 func TestGTestMessagesOfMixed(t *testing.T) {
-	const seeds, hidden = 4, 100
-	for _, crashes := range []bool{false, true} {
-		for _, m := range []struct{ brief, full int }{{0, 1}, {1, 0}, {0, 2}, {2, 0}, {1, 1}, {2, 2}, {0, 4}} {
-			t.Run(fmt.Sprintf("brief %d full %d crashes %v", m.brief, m.full, crashes), func(t *testing.T) {
+	const seeds, percent = 4, 100
+	for _, mode := range []mixMode{{together: true}, {together: true, crashes: true}, {}, {crashes: true}} {
+		for _, m := range []struct{ brief, full, wrong int }{
+			{0, 1, 0}, {1, 0, 0}, {0, 2, 5}, {2, 0, 20}, {1, 1, 4}, {2, 2, 6}, {0, 4, 4}, {4, 0, 30},
+		} {
+			t.Run(fmt.Sprintf("brief %d full %d %+v", m.brief, m.full, mode), func(t *testing.T) {
 				var all mixCount
 				for seed := range uint64(seeds) {
-					c := readMix(m.brief, m.full, crashes, seed)
+					c := readMix(m.brief, m.full, mode, seed)
 					all.lost += c.lost
 					all.wrong += c.wrong
 					all.silent += c.silent
@@ -143,19 +166,41 @@ func TestGTestMessagesOfMixed(t *testing.T) {
 				t.Logf("%+v", all)
 				assert.Positive(t, all.failed)
 				assert.Zero(t, all.lost)
-				if m.brief < 2 {
-					assert.Zero(t, all.wrong)
+				if !mode.crashes && (mode.together || m.brief+m.full == 1) {
+					assert.Equal(t, mixCount{failed: all.failed}, all)
 				}
-				assert.LessOrEqual(t, all.wrong, all.failed/hidden)
-				if m.brief+m.full == 1 && !crashes {
-					assert.Zero(t, all.silent)
-				}
-				if m.brief == 0 {
-					assert.LessOrEqual(t, all.more, all.failed/500)
-				} else if !crashes {
+				assert.LessOrEqual(t, all.wrong*percent, all.failed*m.wrong)
+				switch {
+				case m.brief == 0:
+					assert.Zero(t, all.more)
+				case !mode.crashes:
 					assert.LessOrEqual(t, all.more, all.failed/10)
 				}
 			})
+		}
+	}
+}
+
+// A test that passed is not failed by what it printed, whatever else runs.
+func TestGTestPrintedAtOnce(t *testing.T) {
+	const running, ran, passed = "[==========] Running 1 test from 1 test suite.",
+		"[==========] 1 test from 1 test suite ran. (3 ms total)", "[  PASSED  ] 1 test."
+	for name, log := range map[string][]string{
+		"another starts": {
+			running, gtestRun + "A.One", running, "/x/q.cpp:1: Failure", "printed", gtestOK + "A.One (1 ms)",
+			gtestRun + "B.One", gtestOK + "B.One (1 ms)", ran, passed, ran, passed,
+		},
+		"another ends": {
+			running, gtestRun + "A.One", "/x/q.cpp:1: Failure", "printed", ran, passed, gtestOK + "A.One (1 ms)", ran, passed,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Zero(t, cppReports(log...)[GTest].Count().Failed)
+		})
+	}
+	for _, m := range [][2]int{{0, 1}, {0, 2}, {1, 1}, {2, 2}, {0, 4}} {
+		for _, together := range []bool{false, true} {
+			assert.Equal(t, mixCount{}, readMix(m[0], m[1], mixMode{printed: true, together: together}, 1), "%v %v", m, together)
 		}
 	}
 }
@@ -227,7 +272,7 @@ func TestGTestOneByOne(t *testing.T) {
 				{running, gtestRun + "C.One", crash},
 				bad("set up"), totals(1, 1),
 			},
-			map[string]string{"A.One": "", "C.One": "did not end: " + crash, gtestOutside: "a.cpp:1: set up"},
+			map[string]string{"A.One": "a.cpp:1: in A.One", "C.One": "did not end: " + crash, gtestOutside: "a.cpp:1: set up"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -242,15 +287,23 @@ func TestGTestOneByOne(t *testing.T) {
 	}
 }
 
-// A log that is cut before the totals does not tell whose a message is either.
+// Two failures before two results: the result right after them has the
+// first one. With a mark between them the log does not tell whose they are, nor
+// do totals if it is cut before them.
 func TestGTestMixedCut(t *testing.T) {
-	results := byName(cppReports(
-		"[==========] Running 2 tests from 1 test suite.", gtestRun+"A.One",
+	log := []string{
+		"[==========] Running 2 tests from 1 test suite.", gtestRun + "A.One",
 		"/src/b.cpp:1: Failure", "in B.One", "/src/a.cpp:1: Failure", "in A.One",
-		gtestFailed+"B.One (1 ms)", gtestFailed+"A.One (1 ms)",
-	)[GTest])
-	for _, name := range []string{"A.One", "B.One"} {
-		assert.Equal(t, Failed, results[name].Status)
-		assert.Empty(t, results[name].Message)
+		gtestFailed + "B.One (1 ms)", gtestFailed + "A.One (1 ms)",
+	}
+	for between, want := range map[string]map[string]string{
+		"":                              {"A.One": "", "B.One": "b.cpp:1: in B.One"},
+		"[----------] 2 tests from Two": {"A.One": "", "B.One": ""},
+	} {
+		results := byName(cppReports(slices.Insert(slices.Clone(log), 6, between)...)[GTest])
+		for name, message := range want {
+			assert.Equal(t, Failed, results[name].Status)
+			assert.Equal(t, message, results[name].Message)
+		}
 	}
 }

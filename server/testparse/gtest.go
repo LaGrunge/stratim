@@ -191,6 +191,12 @@ type cppOutput struct {
 	// failures the results that failed since the totals before
 	ran, failures int64
 	ranAt         int
+	// outlived is the test that ran when the only program that ran ended: it is
+	// of one that crashed before, unless its result comes
+	outlived *testRunning
+	// markAt is the line of the last mark: what fails after it and before the
+	// next one is of one test, as programs write
+	markAt int
 	// open are the programs that run their tests, more than one if they write
 	// at once, the last since the line openAt
 	open, openAt int
@@ -246,6 +252,7 @@ func (p *cppTests) gtestLine(o *cppOutput, n int, text []byte) {
 	if i := gtestMark(text); i >= 0 {
 		start := len(bytes.TrimLeft(text[:i], " \t")) == 0
 		if p.gtestMarked(o, n, string(text[i:i+len(gtestRun)]), string(text[i+len(gtestRun):]), start) {
+			o.markAt = n
 			return
 		}
 	}
@@ -344,7 +351,8 @@ func (o *cppOutput) left(n int) {
 
 // note keeps a failure for the result it is of. One told out of the tests is of
 // the suite: the first one, before any skip. A test that a program left when it
-// crashed does not run for the next one.
+// crashed does not run for the next one. While one runs the failure may be text
+// it prints, and only its result tells.
 func (o *cppOutput) note(note cppNote) {
 	o.message, o.messageLines = nil, 0
 	var r *testRunning
@@ -364,7 +372,7 @@ func (o *cppOutput) note(note cppNote) {
 		}
 		return
 	}
-	if r != nil && r.line > o.openAt {
+	if r != nil && (r.line > o.openAt || o.leftAt() == 0) {
 		return
 	}
 	if old := o.notes[o.suite]; (old == nil && len(o.notes) == cppMaxNames) || (old != nil && (!old.skip || note.skip)) {
@@ -379,9 +387,9 @@ func (o *cppOutput) note(note cppNote) {
 
 // claim gives the failure of a result that failed, of the test r if the log
 // told its start: the first of those told after the line from. If others may be
-// of tests that shared its time, it gives one only if no other was running, or
-// if there is just one: none is better than that of another. The
-// second result tells whether there was any.
+// of tests that shared its time, it gives one only if no other was running, if
+// there is just one, or if no mark came between them and the result. The second
+// result tells whether there was any.
 func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote, told bool) {
 	var of, own []*cppNote
 	for _, n := range o.told {
@@ -396,7 +404,7 @@ func (o *cppOutput) claim(r *testRunning, from int, shared bool) (note *cppNote,
 	switch {
 	case len(of) == 0:
 		return nil, false
-	case !shared || len(of) == 1:
+	case !shared || len(of) == 1 || of[0].line > o.markAt:
 	case len(own) > 0:
 		of = own
 	default:
@@ -592,7 +600,9 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		for _, part := range gtestEnvironments {
 			p.outsidePassed(o, n, part, part)
 		}
-		p.unclaimed(o, alone)
+		if p.unclaimed(o, nil); alone && len(o.running) > 0 {
+			o.outlived = o.running[len(o.running)-1]
+		}
 		p.outsidePassed(o, n, gtestOutside, "")
 	}
 	return true
@@ -766,7 +776,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 	p.keepGTest(o, res)
 	if status == Failed {
 		o.failures++
-		if res.MessageLine != 0 && len(o.spent) > 0 && len(o.doubted) < cppMaxNames {
+		if res.MessageLine != 0 && res.MessageLine < o.markAt && len(o.spent) > 0 && len(o.doubted) < cppMaxNames {
 			o.doubted = append(o.doubted, doubtedResult{gtestCase{o.part, res.Name}, res.MessageLine})
 		}
 	}
@@ -847,11 +857,13 @@ func (p *cppTests) outsideFailed(o *cppOutput) {
 }
 
 // unclaimed keeps the first failure no result took as one out of the tests,
-// unless it may be of a test that runs: alone tells that the program that ended
-// was the only one that ran.
-func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
+// unless it may be of a test that runs: crashed is one that does not any more.
+func (p *cppTests) unclaimed(o *cppOutput, crashed *testRunning) {
 	from := o.leftAt()
-	if len(o.running) == 0 || (from == 0 && !alone) {
+	if from == 0 && crashed != nil {
+		from = crashed.line
+	}
+	if from == 0 || len(o.running) == 0 {
 		return
 	}
 	var of []*cppNote
