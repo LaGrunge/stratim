@@ -33,7 +33,7 @@ func TestRegistryFind(t *testing.T) {
 		Address:  "index.docker.io",
 		Username: "foo",
 		Password: "bar",
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	registry, err := store.RegistryFind(&model.Repo{ID: 1}, "index.docker.io")
@@ -53,13 +53,13 @@ func TestRegistryList(t *testing.T) {
 		Address:  "index.docker.io",
 		Username: "foo",
 		Password: "bar",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.RegistryCreate(&model.Registry{
 		RepoID:   1,
 		Address:  "foo.docker.io",
 		Username: "foo",
 		Password: "bar",
-	}))
+	}, model.ChangedBy{}))
 
 	list, err := store.RegistryList(&model.Repo{ID: 1}, false, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 50}})
 	assert.NoError(t, err)
@@ -76,7 +76,7 @@ func TestRegistryListOrgZeroIsolation(t *testing.T) {
 		Address:  "victim-registry.example.com",
 		Username: "foo",
 		Password: "top-secret-password",
-	}))
+	}, model.ChangedBy{}))
 
 	list, err := store.RegistryList(&model.Repo{ID: 2, OrgID: 0}, true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 50}})
 	assert.NoError(t, err)
@@ -93,9 +93,9 @@ func TestRegistryUpdate(t *testing.T) {
 		Username: "foo",
 		Password: "bar",
 	}
-	assert.NoError(t, store.RegistryCreate(registry))
-	registry.Password = "qux"
-	assert.NoError(t, store.RegistryUpdate(registry))
+	assert.NoError(t, store.RegistryCreate(registry, model.ChangedBy{}))
+	assert.NoError(t, store.RegistryUpdate(registry, model.ChangedBy{}, func(r *model.Registry) error { r.Password = "qux"; return nil }))
+	assert.Equal(t, "qux", registry.Password)
 	updated, err := store.RegistryFind(&model.Repo{ID: 1}, "index.docker.io")
 	assert.NoError(t, err)
 	assert.Equal(t, "qux", updated.Password)
@@ -110,7 +110,7 @@ func TestRegistryIndexes(t *testing.T) {
 		Address:  "index.docker.io",
 		Username: "foo",
 		Password: "bar",
-	}))
+	}, model.ChangedBy{}))
 
 	// fail due to duplicate addr
 	assert.Error(t, store.RegistryCreate(&model.Registry{
@@ -118,7 +118,7 @@ func TestRegistryIndexes(t *testing.T) {
 		Address:  "index.docker.io",
 		Username: "baz",
 		Password: "qux",
-	}))
+	}, model.ChangedBy{}))
 }
 
 func TestRegistryDelete(t *testing.T) {
@@ -131,28 +131,28 @@ func TestRegistryDelete(t *testing.T) {
 		Username: "foo",
 		Password: "bar",
 	}
-	require.NoError(t, store.RegistryCreate(reg1))
+	require.NoError(t, store.RegistryCreate(reg1, model.ChangedBy{}))
 
-	assert.NoError(t, store.RegistryDelete(reg1))
-	assert.ErrorIs(t, store.RegistryDelete(reg1), types.ErrRecordNotExist)
+	assert.NoError(t, store.RegistryDelete(reg1, model.ChangedBy{}))
+	assert.ErrorIs(t, store.RegistryDelete(reg1, model.ChangedBy{}), types.ErrRecordNotExist)
 }
 
 func createTestRegistries(t *testing.T, store *storage) {
 	assert.NoError(t, store.RegistryCreate(&model.Registry{
 		OrgID:   12,
 		Address: "my.regsitry.local",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.RegistryCreate(&model.Registry{
 		RepoID:  1,
 		Address: "private.registry.local",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.RegistryCreate(&model.Registry{
 		RepoID:  1,
 		Address: "very-private.registry.local",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.RegistryCreate(&model.Registry{
 		Address: "index.docker.io",
-	}))
+	}, model.ChangedBy{}))
 }
 
 func TestOrgRegistryFind(t *testing.T) {
@@ -164,7 +164,7 @@ func TestOrgRegistryFind(t *testing.T) {
 		Address:  "my.regsitry.local",
 		Username: "username",
 		Password: "password",
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	registry, err := store.OrgRegistryFind(12, "my.regsitry.local")
@@ -196,7 +196,7 @@ func TestGlobalRegistryFind(t *testing.T) {
 		Address:  "my.regsitry.local",
 		Username: "username",
 		Password: "password",
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	registry, err := store.GlobalRegistryFind("my.regsitry.local")

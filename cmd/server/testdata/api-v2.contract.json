@@ -925,6 +925,81 @@
         }
       }
     },
+    "/v2/orgs/{org_id}/settings/history": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 50
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsHistory"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/people": {
       "get": {
         "produces": [
@@ -2448,6 +2523,76 @@
             }
           },
           "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/repos/{repo_id}/settings/history": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "default": 50
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SettingsHistory"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -6980,10 +7125,30 @@
           "type": "string"
         },
         "is": {},
+        "is_from": {
+          "type": "string"
+        },
         "key": {
           "type": "string"
         },
-        "was": {}
+        "was": {},
+        "was_from": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingChangedBy": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
       }
     },
     "SettingOption": {
@@ -7050,6 +7215,13 @@
       "properties": {
         "can_change": {
           "type": "boolean"
+        },
+        "changed": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingChangedBy"
+            }
+          ]
         },
         "entries": {
           "type": "object",
@@ -7133,6 +7305,72 @@
           }
         },
         "version": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingsHistory": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingsHistoryEntry"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        },
+        "rights_state": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingsHistoryEntry": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "change": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "is": {},
+        "is_from": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "of": {
+          "type": "string"
+        },
+        "overridden": {
+          "type": "boolean"
+        },
+        "token": {
+          "type": "string"
+        },
+        "was": {},
+        "was_from": {
           "type": "string"
         }
       }

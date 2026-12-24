@@ -71,20 +71,20 @@ func (d *db) SecretListPipeline(_ context.Context, repo *model.Repo, _ *model.Pi
 	return secrets, nil
 }
 
-func (d *db) SecretCreate(_ *model.Repo, in *model.Secret) error {
-	return d.store.SecretCreate(in)
+func (d *db) SecretCreate(_ *model.Repo, in *model.Secret, by model.ChangedBy) error {
+	return d.store.SecretCreate(in, by)
 }
 
-func (d *db) SecretUpdate(_ *model.Repo, in *model.Secret) error {
-	return d.store.SecretUpdate(in)
+func (d *db) SecretUpdate(_ *model.Repo, in *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return d.store.SecretUpdate(in, by, change)
 }
 
-func (d *db) SecretDelete(repo *model.Repo, name string) error {
+func (d *db) SecretDelete(repo *model.Repo, name string, by model.ChangedBy) error {
 	secret, err := d.store.SecretFind(repo, name)
 	if err != nil {
 		return err
 	}
-	return d.store.SecretDelete(secret)
+	return d.store.SecretDelete(secret, by)
 }
 
 func (d *db) OrgSecretFind(owner int64, name string) (*model.Secret, error) {
@@ -95,20 +95,20 @@ func (d *db) OrgSecretList(owner int64, p *model.ListOptionsWithAll) ([]*model.S
 	return d.store.OrgSecretList(owner, p)
 }
 
-func (d *db) OrgSecretCreate(_ int64, in *model.Secret) error {
-	return d.store.SecretCreate(in)
+func (d *db) OrgSecretCreate(_ int64, in *model.Secret, by model.ChangedBy) error {
+	return d.store.SecretCreate(in, by)
 }
 
-func (d *db) OrgSecretUpdate(_ int64, in *model.Secret) error {
-	return d.store.SecretUpdate(in)
+func (d *db) OrgSecretUpdate(_ int64, in *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return d.store.SecretUpdate(in, by, change)
 }
 
-func (d *db) OrgSecretDelete(owner int64, name string) error {
+func (d *db) OrgSecretDelete(owner int64, name string, by model.ChangedBy) error {
 	secret, err := d.store.OrgSecretFind(owner, name)
 	if err != nil {
 		return err
 	}
-	return d.store.SecretDelete(secret)
+	return d.store.SecretDelete(secret, by)
 }
 
 func (d *db) GlobalSecretFind(owner string) (*model.Secret, error) {
@@ -119,18 +119,18 @@ func (d *db) GlobalSecretList(p *model.ListOptionsWithAll) ([]*model.Secret, err
 	return d.store.GlobalSecretList(p)
 }
 
-func (d *db) GlobalSecretCreate(in *model.Secret) error {
-	return d.store.SecretCreate(in)
+func (d *db) GlobalSecretCreate(in *model.Secret, by model.ChangedBy) error {
+	return d.store.SecretCreate(in, by)
 }
 
-func (d *db) GlobalSecretUpdate(in *model.Secret) error {
-	return d.store.SecretUpdate(in)
+func (d *db) GlobalSecretUpdate(in *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return d.store.SecretUpdate(in, by, change)
 }
 
-func (d *db) GlobalSecretDelete(name string) error {
+func (d *db) GlobalSecretDelete(name string, by model.ChangedBy) error {
 	secret, err := d.store.GlobalSecretFind(name)
 	if err != nil {
 		return err
 	}
-	return d.store.SecretDelete(secret)
+	return d.store.SecretDelete(secret, by)
 }

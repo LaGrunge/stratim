@@ -19,16 +19,22 @@ import (
 	"fmt"
 
 	"xorm.io/builder"
+	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-func (s storage) CronCreate(cron *model.Cron) error {
+func (s storage) CronCreate(cron *model.Cron, by model.ChangedBy) error {
 	if err := cron.Validate(); err != nil {
 		return err
 	}
-	err := wrapInsert(s.engine.Insert(cron))
+	id := cron.ID
+	err := s.changeLogged(by, func(sess *xorm.Session) (model.SettingsOf, []*model.SettingsEntry, error) {
+		cron.ID = id // a try rolled back may have set another
+		err := wrapInsert(sess.Insert(cron))
+		return ofLevel(cron.RepoID, 0), []*model.SettingsEntry{model.CronEntry(nil, cron)}, err
+	})
 	if errors.Is(err, types.ErrInsertDuplicateDetected) {
 		return fmt.Errorf("create cron failed, duplicate detected: %w", err)
 	}
@@ -67,29 +73,19 @@ func rescheduled(cron *model.Cron) []string {
 
 var cronOwed = []string{"due_at", "retry_at", "retry_until", "tries"}
 
-func (s storage) CronUpdate(repo *model.Repo, id int64, change func(*model.Cron) error) error {
-	return retryWrite(func() error {
-		sess := s.engine.NewSession()
-		defer sess.Close()
-		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
-			return txErr(err)
-		}
-		// locks the row before it is read, on every database
-		if _, err := sess.Exec("UPDATE crons SET name = name WHERE id = ? AND repo_id = ?", id, repo.ID); err != nil {
-			return txErr(err)
-		}
+func (s storage) CronUpdate(repo *model.Repo, id int64, by model.ChangedBy, change func(*model.Cron) error) error {
+	return s.changeLogged(by, func(sess *xorm.Session) (of model.SettingsOf, log []*model.SettingsEntry, err error) {
 		cron := new(model.Cron)
-		if err := wrapGet(sess.ID(id).Where("repo_id = ?", repo.ID).Get(cron)); err != nil {
-			return txErr(err)
+		if err := wrapGet(s.forUpdate(sess.ID(id).Where("repo_id = ?", repo.ID)).Get(cron)); err != nil {
+			return of, nil, err
 		}
+		was := *cron
 		if err := change(cron); err != nil {
-			return err
+			return of, nil, err
 		}
 		// a new name may be that of another cron, as on an insert
-		if _, err := sess.ID(id).Cols(cronSettings(cron)...).Update(cron); err != nil {
-			return txErr(err)
-		}
-		return txErr(sess.Commit())
+		_, err = sess.ID(id).Cols(cronSettings(cron)...).Update(cron)
+		return ofLevel(repo.ID, 0), []*model.SettingsEntry{model.CronEntry(&was, cron)}, err
 	})
 }
 
@@ -97,9 +93,14 @@ func (s storage) CronNameTaken(repo *model.Repo, name string, except int64) (boo
 	return s.engine.Where(builder.Eq{"repo_id": repo.ID, "name": name}.And(builder.Neq{"id": except})).Exist(new(model.Cron))
 }
 
-func (s storage) CronDelete(repo *model.Repo, id int64) error {
-	return retryWrite(func() error {
-		return wrapDelete(s.engine.ID(id).Where("repo_id = ?", repo.ID).Delete(new(model.Cron)))
+func (s storage) CronDelete(repo *model.Repo, id int64, by model.ChangedBy) error {
+	return s.changeLogged(by, func(sess *xorm.Session) (of model.SettingsOf, log []*model.SettingsEntry, err error) {
+		was := new(model.Cron)
+		if err := wrapGet(s.forUpdate(sess.ID(id).Where("repo_id = ?", repo.ID)).Get(was)); err != nil {
+			return of, nil, err
+		}
+		err = wrapDelete(sess.ID(id).Delete(new(model.Cron)))
+		return ofLevel(repo.ID, 0), []*model.SettingsEntry{model.CronEntry(was, nil)}, err
 	})
 }
 
@@ -231,6 +232,8 @@ func txErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, types.ErrInsertDuplicateDetected):
+		return err // marked already
 	case isErrDatabaseLocked(err):
 		return fmt.Errorf("%w: %w", types.ErrDatabaseLocked, err)
 	case errors.Is(wrapInsert(0, err), types.ErrInsertDuplicateDetected):

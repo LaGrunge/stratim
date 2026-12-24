@@ -204,9 +204,11 @@ func TestPullReviewNotRequired(t *testing.T) {
 
 	settings, err := client.RepoSettingsPatch(repo.ID, woodpecker.SettingsChange{Settings: woodpecker.SettingsPatch{woodpecker.SettingReviewBeforeMerge: woodpecker.ReviewNotRequired}})
 	require.NoError(t, err)
+	require.NotNil(t, settings.Settings[woodpecker.SettingReviewBeforeMerge].Changed)
 	assert.Equal(t, woodpecker.SettingValue{
 		Value: json.RawMessage(`"not_required"`), From: "repo", FromID: repo.ID, FromName: repo.FullName,
 		Own: json.RawMessage(`"not_required"`), Inherited: json.RawMessage(`"required"`), CanChange: true,
+		Changed: settings.Settings[woodpecker.SettingReviewBeforeMerge].Changed,
 	}, settings.Settings[woodpecker.SettingReviewBeforeMerge])
 	p := waitsFor("approved_merge")
 	assert.True(t, p.Unreviewed)

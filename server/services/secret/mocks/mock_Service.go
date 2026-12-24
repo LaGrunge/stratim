@@ -48,16 +48,16 @@ func (_m *MockService) EXPECT() *MockService_Expecter {
 }
 
 // GlobalSecretCreate provides a mock function for the type MockService
-func (_mock *MockService) GlobalSecretCreate(secret *model.Secret) error {
-	ret := _mock.Called(secret)
+func (_mock *MockService) GlobalSecretCreate(secret *model.Secret, changedBy model.ChangedBy) error {
+	ret := _mock.Called(secret, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalSecretCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Secret) error); ok {
-		r0 = returnFunc(secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Secret, model.ChangedBy) error); ok {
+		r0 = returnFunc(secret, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,18 +71,24 @@ type MockService_GlobalSecretCreate_Call struct {
 
 // GlobalSecretCreate is a helper method to define mock.On call
 //   - secret *model.Secret
-func (_e *MockService_Expecter) GlobalSecretCreate(secret any) *MockService_GlobalSecretCreate_Call {
-	return &MockService_GlobalSecretCreate_Call{Call: _e.mock.On("GlobalSecretCreate", secret)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) GlobalSecretCreate(secret any, changedBy any) *MockService_GlobalSecretCreate_Call {
+	return &MockService_GlobalSecretCreate_Call{Call: _e.mock.On("GlobalSecretCreate", secret, changedBy)}
 }
 
-func (_c *MockService_GlobalSecretCreate_Call) Run(run func(secret *model.Secret)) *MockService_GlobalSecretCreate_Call {
+func (_c *MockService_GlobalSecretCreate_Call) Run(run func(secret *model.Secret, changedBy model.ChangedBy)) *MockService_GlobalSecretCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Secret
 		if args[0] != nil {
 			arg0 = args[0].(*model.Secret)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -93,22 +99,22 @@ func (_c *MockService_GlobalSecretCreate_Call) Return(err error) *MockService_Gl
 	return _c
 }
 
-func (_c *MockService_GlobalSecretCreate_Call) RunAndReturn(run func(secret *model.Secret) error) *MockService_GlobalSecretCreate_Call {
+func (_c *MockService_GlobalSecretCreate_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy) error) *MockService_GlobalSecretCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GlobalSecretDelete provides a mock function for the type MockService
-func (_mock *MockService) GlobalSecretDelete(s string) error {
-	ret := _mock.Called(s)
+func (_mock *MockService) GlobalSecretDelete(s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalSecretDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(s)
+	if returnFunc, ok := ret.Get(0).(func(string, model.ChangedBy) error); ok {
+		r0 = returnFunc(s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -122,18 +128,24 @@ type MockService_GlobalSecretDelete_Call struct {
 
 // GlobalSecretDelete is a helper method to define mock.On call
 //   - s string
-func (_e *MockService_Expecter) GlobalSecretDelete(s any) *MockService_GlobalSecretDelete_Call {
-	return &MockService_GlobalSecretDelete_Call{Call: _e.mock.On("GlobalSecretDelete", s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) GlobalSecretDelete(s any, changedBy any) *MockService_GlobalSecretDelete_Call {
+	return &MockService_GlobalSecretDelete_Call{Call: _e.mock.On("GlobalSecretDelete", s, changedBy)}
 }
 
-func (_c *MockService_GlobalSecretDelete_Call) Run(run func(s string)) *MockService_GlobalSecretDelete_Call {
+func (_c *MockService_GlobalSecretDelete_Call) Run(run func(s string, changedBy model.ChangedBy)) *MockService_GlobalSecretDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
 			arg0 = args[0].(string)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -144,7 +156,7 @@ func (_c *MockService_GlobalSecretDelete_Call) Return(err error) *MockService_Gl
 	return _c
 }
 
-func (_c *MockService_GlobalSecretDelete_Call) RunAndReturn(run func(s string) error) *MockService_GlobalSecretDelete_Call {
+func (_c *MockService_GlobalSecretDelete_Call) RunAndReturn(run func(s string, changedBy model.ChangedBy) error) *MockService_GlobalSecretDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -274,16 +286,16 @@ func (_c *MockService_GlobalSecretList_Call) RunAndReturn(run func(listOptionsWi
 }
 
 // GlobalSecretUpdate provides a mock function for the type MockService
-func (_mock *MockService) GlobalSecretUpdate(secret *model.Secret) error {
-	ret := _mock.Called(secret)
+func (_mock *MockService) GlobalSecretUpdate(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error {
+	ret := _mock.Called(secret, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalSecretUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Secret) error); ok {
-		r0 = returnFunc(secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Secret, model.ChangedBy, func(*model.Secret) error) error); ok {
+		r0 = returnFunc(secret, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -297,18 +309,30 @@ type MockService_GlobalSecretUpdate_Call struct {
 
 // GlobalSecretUpdate is a helper method to define mock.On call
 //   - secret *model.Secret
-func (_e *MockService_Expecter) GlobalSecretUpdate(secret any) *MockService_GlobalSecretUpdate_Call {
-	return &MockService_GlobalSecretUpdate_Call{Call: _e.mock.On("GlobalSecretUpdate", secret)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Secret) error
+func (_e *MockService_Expecter) GlobalSecretUpdate(secret any, changedBy any, fn any) *MockService_GlobalSecretUpdate_Call {
+	return &MockService_GlobalSecretUpdate_Call{Call: _e.mock.On("GlobalSecretUpdate", secret, changedBy, fn)}
 }
 
-func (_c *MockService_GlobalSecretUpdate_Call) Run(run func(secret *model.Secret)) *MockService_GlobalSecretUpdate_Call {
+func (_c *MockService_GlobalSecretUpdate_Call) Run(run func(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error)) *MockService_GlobalSecretUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Secret
 		if args[0] != nil {
 			arg0 = args[0].(*model.Secret)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
+		var arg2 func(*model.Secret) error
+		if args[2] != nil {
+			arg2 = args[2].(func(*model.Secret) error)
+		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -319,22 +343,22 @@ func (_c *MockService_GlobalSecretUpdate_Call) Return(err error) *MockService_Gl
 	return _c
 }
 
-func (_c *MockService_GlobalSecretUpdate_Call) RunAndReturn(run func(secret *model.Secret) error) *MockService_GlobalSecretUpdate_Call {
+func (_c *MockService_GlobalSecretUpdate_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error) *MockService_GlobalSecretUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // OrgSecretCreate provides a mock function for the type MockService
-func (_mock *MockService) OrgSecretCreate(n int64, secret *model.Secret) error {
-	ret := _mock.Called(n, secret)
+func (_mock *MockService) OrgSecretCreate(n int64, secret *model.Secret, changedBy model.ChangedBy) error {
+	ret := _mock.Called(n, secret, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgSecretCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Secret) error); ok {
-		r0 = returnFunc(n, secret)
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.Secret, model.ChangedBy) error); ok {
+		r0 = returnFunc(n, secret, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -349,11 +373,12 @@ type MockService_OrgSecretCreate_Call struct {
 // OrgSecretCreate is a helper method to define mock.On call
 //   - n int64
 //   - secret *model.Secret
-func (_e *MockService_Expecter) OrgSecretCreate(n any, secret any) *MockService_OrgSecretCreate_Call {
-	return &MockService_OrgSecretCreate_Call{Call: _e.mock.On("OrgSecretCreate", n, secret)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) OrgSecretCreate(n any, secret any, changedBy any) *MockService_OrgSecretCreate_Call {
+	return &MockService_OrgSecretCreate_Call{Call: _e.mock.On("OrgSecretCreate", n, secret, changedBy)}
 }
 
-func (_c *MockService_OrgSecretCreate_Call) Run(run func(n int64, secret *model.Secret)) *MockService_OrgSecretCreate_Call {
+func (_c *MockService_OrgSecretCreate_Call) Run(run func(n int64, secret *model.Secret, changedBy model.ChangedBy)) *MockService_OrgSecretCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -363,9 +388,14 @@ func (_c *MockService_OrgSecretCreate_Call) Run(run func(n int64, secret *model.
 		if args[1] != nil {
 			arg1 = args[1].(*model.Secret)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -376,22 +406,22 @@ func (_c *MockService_OrgSecretCreate_Call) Return(err error) *MockService_OrgSe
 	return _c
 }
 
-func (_c *MockService_OrgSecretCreate_Call) RunAndReturn(run func(n int64, secret *model.Secret) error) *MockService_OrgSecretCreate_Call {
+func (_c *MockService_OrgSecretCreate_Call) RunAndReturn(run func(n int64, secret *model.Secret, changedBy model.ChangedBy) error) *MockService_OrgSecretCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // OrgSecretDelete provides a mock function for the type MockService
-func (_mock *MockService) OrgSecretDelete(n int64, s string) error {
-	ret := _mock.Called(n, s)
+func (_mock *MockService) OrgSecretDelete(n int64, s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(n, s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgSecretDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, string) error); ok {
-		r0 = returnFunc(n, s)
+	if returnFunc, ok := ret.Get(0).(func(int64, string, model.ChangedBy) error); ok {
+		r0 = returnFunc(n, s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -406,11 +436,12 @@ type MockService_OrgSecretDelete_Call struct {
 // OrgSecretDelete is a helper method to define mock.On call
 //   - n int64
 //   - s string
-func (_e *MockService_Expecter) OrgSecretDelete(n any, s any) *MockService_OrgSecretDelete_Call {
-	return &MockService_OrgSecretDelete_Call{Call: _e.mock.On("OrgSecretDelete", n, s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) OrgSecretDelete(n any, s any, changedBy any) *MockService_OrgSecretDelete_Call {
+	return &MockService_OrgSecretDelete_Call{Call: _e.mock.On("OrgSecretDelete", n, s, changedBy)}
 }
 
-func (_c *MockService_OrgSecretDelete_Call) Run(run func(n int64, s string)) *MockService_OrgSecretDelete_Call {
+func (_c *MockService_OrgSecretDelete_Call) Run(run func(n int64, s string, changedBy model.ChangedBy)) *MockService_OrgSecretDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -420,9 +451,14 @@ func (_c *MockService_OrgSecretDelete_Call) Run(run func(n int64, s string)) *Mo
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -433,7 +469,7 @@ func (_c *MockService_OrgSecretDelete_Call) Return(err error) *MockService_OrgSe
 	return _c
 }
 
-func (_c *MockService_OrgSecretDelete_Call) RunAndReturn(run func(n int64, s string) error) *MockService_OrgSecretDelete_Call {
+func (_c *MockService_OrgSecretDelete_Call) RunAndReturn(run func(n int64, s string, changedBy model.ChangedBy) error) *MockService_OrgSecretDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -575,16 +611,16 @@ func (_c *MockService_OrgSecretList_Call) RunAndReturn(run func(n int64, listOpt
 }
 
 // OrgSecretUpdate provides a mock function for the type MockService
-func (_mock *MockService) OrgSecretUpdate(n int64, secret *model.Secret) error {
-	ret := _mock.Called(n, secret)
+func (_mock *MockService) OrgSecretUpdate(n int64, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error {
+	ret := _mock.Called(n, secret, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgSecretUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Secret) error); ok {
-		r0 = returnFunc(n, secret)
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.Secret, model.ChangedBy, func(*model.Secret) error) error); ok {
+		r0 = returnFunc(n, secret, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -599,11 +635,13 @@ type MockService_OrgSecretUpdate_Call struct {
 // OrgSecretUpdate is a helper method to define mock.On call
 //   - n int64
 //   - secret *model.Secret
-func (_e *MockService_Expecter) OrgSecretUpdate(n any, secret any) *MockService_OrgSecretUpdate_Call {
-	return &MockService_OrgSecretUpdate_Call{Call: _e.mock.On("OrgSecretUpdate", n, secret)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Secret) error
+func (_e *MockService_Expecter) OrgSecretUpdate(n any, secret any, changedBy any, fn any) *MockService_OrgSecretUpdate_Call {
+	return &MockService_OrgSecretUpdate_Call{Call: _e.mock.On("OrgSecretUpdate", n, secret, changedBy, fn)}
 }
 
-func (_c *MockService_OrgSecretUpdate_Call) Run(run func(n int64, secret *model.Secret)) *MockService_OrgSecretUpdate_Call {
+func (_c *MockService_OrgSecretUpdate_Call) Run(run func(n int64, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error)) *MockService_OrgSecretUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -613,9 +651,19 @@ func (_c *MockService_OrgSecretUpdate_Call) Run(run func(n int64, secret *model.
 		if args[1] != nil {
 			arg1 = args[1].(*model.Secret)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
+		var arg3 func(*model.Secret) error
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Secret) error)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -626,22 +674,22 @@ func (_c *MockService_OrgSecretUpdate_Call) Return(err error) *MockService_OrgSe
 	return _c
 }
 
-func (_c *MockService_OrgSecretUpdate_Call) RunAndReturn(run func(n int64, secret *model.Secret) error) *MockService_OrgSecretUpdate_Call {
+func (_c *MockService_OrgSecretUpdate_Call) RunAndReturn(run func(n int64, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error) *MockService_OrgSecretUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SecretCreate provides a mock function for the type MockService
-func (_mock *MockService) SecretCreate(repo *model.Repo, secret *model.Secret) error {
-	ret := _mock.Called(repo, secret)
+func (_mock *MockService) SecretCreate(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy) error {
+	ret := _mock.Called(repo, secret, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Secret) error); ok {
-		r0 = returnFunc(repo, secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Secret, model.ChangedBy) error); ok {
+		r0 = returnFunc(repo, secret, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -656,11 +704,12 @@ type MockService_SecretCreate_Call struct {
 // SecretCreate is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - secret *model.Secret
-func (_e *MockService_Expecter) SecretCreate(repo any, secret any) *MockService_SecretCreate_Call {
-	return &MockService_SecretCreate_Call{Call: _e.mock.On("SecretCreate", repo, secret)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) SecretCreate(repo any, secret any, changedBy any) *MockService_SecretCreate_Call {
+	return &MockService_SecretCreate_Call{Call: _e.mock.On("SecretCreate", repo, secret, changedBy)}
 }
 
-func (_c *MockService_SecretCreate_Call) Run(run func(repo *model.Repo, secret *model.Secret)) *MockService_SecretCreate_Call {
+func (_c *MockService_SecretCreate_Call) Run(run func(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy)) *MockService_SecretCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -670,9 +719,14 @@ func (_c *MockService_SecretCreate_Call) Run(run func(repo *model.Repo, secret *
 		if args[1] != nil {
 			arg1 = args[1].(*model.Secret)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -683,22 +737,22 @@ func (_c *MockService_SecretCreate_Call) Return(err error) *MockService_SecretCr
 	return _c
 }
 
-func (_c *MockService_SecretCreate_Call) RunAndReturn(run func(repo *model.Repo, secret *model.Secret) error) *MockService_SecretCreate_Call {
+func (_c *MockService_SecretCreate_Call) RunAndReturn(run func(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy) error) *MockService_SecretCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SecretDelete provides a mock function for the type MockService
-func (_mock *MockService) SecretDelete(repo *model.Repo, s string) error {
-	ret := _mock.Called(repo, s)
+func (_mock *MockService) SecretDelete(repo *model.Repo, s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(repo, s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string) error); ok {
-		r0 = returnFunc(repo, s)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string, model.ChangedBy) error); ok {
+		r0 = returnFunc(repo, s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -713,11 +767,12 @@ type MockService_SecretDelete_Call struct {
 // SecretDelete is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - s string
-func (_e *MockService_Expecter) SecretDelete(repo any, s any) *MockService_SecretDelete_Call {
-	return &MockService_SecretDelete_Call{Call: _e.mock.On("SecretDelete", repo, s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) SecretDelete(repo any, s any, changedBy any) *MockService_SecretDelete_Call {
+	return &MockService_SecretDelete_Call{Call: _e.mock.On("SecretDelete", repo, s, changedBy)}
 }
 
-func (_c *MockService_SecretDelete_Call) Run(run func(repo *model.Repo, s string)) *MockService_SecretDelete_Call {
+func (_c *MockService_SecretDelete_Call) Run(run func(repo *model.Repo, s string, changedBy model.ChangedBy)) *MockService_SecretDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -727,9 +782,14 @@ func (_c *MockService_SecretDelete_Call) Run(run func(repo *model.Repo, s string
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -740,7 +800,7 @@ func (_c *MockService_SecretDelete_Call) Return(err error) *MockService_SecretDe
 	return _c
 }
 
-func (_c *MockService_SecretDelete_Call) RunAndReturn(run func(repo *model.Repo, s string) error) *MockService_SecretDelete_Call {
+func (_c *MockService_SecretDelete_Call) RunAndReturn(run func(repo *model.Repo, s string, changedBy model.ChangedBy) error) *MockService_SecretDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -962,16 +1022,16 @@ func (_c *MockService_SecretListPipeline_Call) RunAndReturn(run func(context1 co
 }
 
 // SecretUpdate provides a mock function for the type MockService
-func (_mock *MockService) SecretUpdate(repo *model.Repo, secret *model.Secret) error {
-	ret := _mock.Called(repo, secret)
+func (_mock *MockService) SecretUpdate(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error {
+	ret := _mock.Called(repo, secret, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Secret) error); ok {
-		r0 = returnFunc(repo, secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Secret, model.ChangedBy, func(*model.Secret) error) error); ok {
+		r0 = returnFunc(repo, secret, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -986,11 +1046,13 @@ type MockService_SecretUpdate_Call struct {
 // SecretUpdate is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - secret *model.Secret
-func (_e *MockService_Expecter) SecretUpdate(repo any, secret any) *MockService_SecretUpdate_Call {
-	return &MockService_SecretUpdate_Call{Call: _e.mock.On("SecretUpdate", repo, secret)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Secret) error
+func (_e *MockService_Expecter) SecretUpdate(repo any, secret any, changedBy any, fn any) *MockService_SecretUpdate_Call {
+	return &MockService_SecretUpdate_Call{Call: _e.mock.On("SecretUpdate", repo, secret, changedBy, fn)}
 }
 
-func (_c *MockService_SecretUpdate_Call) Run(run func(repo *model.Repo, secret *model.Secret)) *MockService_SecretUpdate_Call {
+func (_c *MockService_SecretUpdate_Call) Run(run func(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error)) *MockService_SecretUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -1000,9 +1062,19 @@ func (_c *MockService_SecretUpdate_Call) Run(run func(repo *model.Repo, secret *
 		if args[1] != nil {
 			arg1 = args[1].(*model.Secret)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
+		var arg3 func(*model.Secret) error
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Secret) error)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -1013,7 +1085,7 @@ func (_c *MockService_SecretUpdate_Call) Return(err error) *MockService_SecretUp
 	return _c
 }
 
-func (_c *MockService_SecretUpdate_Call) RunAndReturn(run func(repo *model.Repo, secret *model.Secret) error) *MockService_SecretUpdate_Call {
+func (_c *MockService_SecretUpdate_Call) RunAndReturn(run func(repo *model.Repo, secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error) *MockService_SecretUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }

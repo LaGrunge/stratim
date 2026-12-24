@@ -115,7 +115,7 @@ func TestPostGlobalSecret(t *testing.T) {
 		c, rec, svc := newGlobalSecretCtxWithService(t, http.MethodPost, in)
 		svc.On("GlobalSecretCreate", mock.MatchedBy(func(s *model.Secret) bool {
 			return s.Name == "api_token" && s.Value == "super-secret-value"
-		})).Return(nil)
+		}), mock.Anything).Return(nil)
 
 		PostGlobalSecret(c)
 
@@ -148,7 +148,7 @@ func TestPostGlobalSecret(t *testing.T) {
 	t.Run("storage error returns internal error", func(t *testing.T) {
 		in := &model.Secret{Name: "api_token", Value: "v", Events: []model.WebhookEvent{model.EventPush}}
 		c, rec, svc := newGlobalSecretCtxWithService(t, http.MethodPost, in)
-		svc.On("GlobalSecretCreate", mock.Anything).Return(assert.AnError)
+		svc.On("GlobalSecretCreate", mock.Anything, mock.Anything).Return(assert.AnError)
 
 		PostGlobalSecret(c)
 
@@ -162,8 +162,9 @@ func TestPatchGlobalSecret(t *testing.T) {
 		c, rec, svc := newGlobalSecretCtxWithService(t, http.MethodPatch, &model.SecretPatch{Value: &newValue})
 		c.Params = gin.Params{{Key: "secret", Value: "api_token"}}
 		svc.On("GlobalSecretFind", "api_token").Return(storedGlobalSecret(), nil)
-		svc.On("GlobalSecretUpdate", mock.MatchedBy(func(s *model.Secret) bool {
-			return s.Value == "rotated-value"
+		svc.On("GlobalSecretUpdate", mock.Anything, mock.Anything, mock.MatchedBy(func(change func(*model.Secret) error) bool {
+			s := storedSecret()
+			return change(s) == nil && s.Value == "rotated-value" && s.NewValue
 		})).Return(nil)
 
 		PatchGlobalSecret(c)
@@ -225,7 +226,7 @@ func TestDeleteGlobalSecret(t *testing.T) {
 	t.Run("happy path returns no content", func(t *testing.T) {
 		c, _, svc := newGlobalSecretCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "secret", Value: "api_token"}}
-		svc.On("GlobalSecretDelete", "api_token").Return(nil)
+		svc.On("GlobalSecretDelete", "api_token", mock.Anything).Return(nil)
 
 		DeleteGlobalSecret(c)
 
@@ -235,7 +236,7 @@ func TestDeleteGlobalSecret(t *testing.T) {
 	t.Run("missing secret returns not found", func(t *testing.T) {
 		c, rec, svc := newGlobalSecretCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "secret", Value: "nope"}}
-		svc.On("GlobalSecretDelete", "nope").Return(types.ErrRecordNotExist)
+		svc.On("GlobalSecretDelete", "nope", mock.Anything).Return(types.ErrRecordNotExist)
 
 		DeleteGlobalSecret(c)
 

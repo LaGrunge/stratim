@@ -222,7 +222,7 @@ func BenchmarkHeads(b *testing.B) {
 		require.NoError(b, st.CreateRepo(repo))
 		require.NoError(b, st.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: now}))
 		for _, cron := range crons {
-			require.NoError(b, st.CronCreate(&model.Cron{RepoID: repo.ID, Name: cron, Schedule: "@daily", Enabled: true}))
+			require.NoError(b, st.CronCreate(&model.Cron{RepoID: repo.ID, Name: cron, Schedule: "@daily", Enabled: true}, model.ChangedBy{}))
 		}
 		for n := range 60 {
 			for _, cron := range append([]string{""}, crons...) {

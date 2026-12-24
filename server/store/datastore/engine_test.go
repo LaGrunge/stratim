@@ -69,6 +69,7 @@ func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 			tables = append(tables, new(model.RequestKey))
 		}
 	}
+	tables = append(slices.Clone(tables), new(model.SettingsEntry)) // the journal of what is changed there
 	for _, table := range tables {
 		if err := engine.Sync(table); err != nil {
 			t.Error(err)

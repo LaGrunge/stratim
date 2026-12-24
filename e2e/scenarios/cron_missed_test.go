@@ -67,7 +67,7 @@ steps: [{name: night, image: dummy, commands: [echo night]}]
 		RepoID: r.env.Fixtures.Repo.ID, Name: "nightly", Branch: "main", Enabled: true,
 		Schedule: schedule, Timezone: "UTC", NextExec: night.Unix(),
 	}
-	require.NoError(t, r.env.Store.CronCreate(r.cron))
+	require.NoError(t, r.env.Store.CronCreate(r.cron, model.ChangedBy{}))
 	r.env.AllowOwner(t, true)
 	return r
 }
@@ -262,7 +262,7 @@ func TestCronMissedReasons(t *testing.T) {
 	// a schedule nobody can read is looked at again later, not every minute
 	cron := r.read()
 	cron.Schedule = "0 0 30 2 *"
-	require.NoError(t, r.env.Store.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, r.env.Store.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	r.round(6 * 24 * time.Hour)
 	cron = r.read()
 	assert.Equal(t, model.CronMissedSchedule, cron.MissedReason)
@@ -563,23 +563,25 @@ func TestCronChangedWhileWaiting(t *testing.T) {
 		{"disabled", func(r *cronRig) {
 			cron := r.read()
 			cron.Enabled = false
-			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 		}, 0},
 		{"rescheduled", func(r *cronRig) {
 			cron := r.read()
 			cron.Schedule, cron.NextExec, cron.Rescheduled = "0 9 * * *", cronNight.Add(6*time.Hour).Unix(), true
-			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 		}, 0},
 		{"renamed", func(r *cronRig) {
 			cron := r.read()
 			cron.Name, cron.Renamed = "weekly", true
-			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 		}, 0},
-		{"deleted", func(r *cronRig) { require.NoError(r, r.env.Store.CronDelete(r.env.Fixtures.Repo, r.cron.ID)) }, 0},
+		{"deleted", func(r *cronRig) {
+			require.NoError(r, r.env.Store.CronDelete(r.env.Fixtures.Repo, r.cron.ID, model.ChangedBy{}))
+		}, 0},
 		{"another branch", func(r *cronRig) {
 			cron := r.read()
 			cron.Branch = "next"
-			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+			require.NoError(r, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 		}, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -698,7 +700,7 @@ func TestCronRescheduledAsItStarts(t *testing.T) {
 	r.env.Files.OnRead(func() {
 		cron := r.read()
 		cron.Schedule, cron.NextExec, cron.Rescheduled = "0 9 * * *", next, true
-		assert.NoError(t, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+		assert.NoError(t, r.env.Store.CronUpdate(r.env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	})
 	r.round(2 * time.Minute)
 	r.started(0)

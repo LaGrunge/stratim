@@ -90,8 +90,19 @@ type SettingValue struct {
 	Inherited json.RawMessage `json:"inherited,omitempty"`
 	// CanChange tells whether the user may change it there.
 	CanChange bool `json:"can_change"`
+	// Changed is who changed it last, here or where the value comes from; nil when
+	// nobody did. Of a map it is of the last of its entries, one that is gone too.
+	Changed *SettingChangedBy `json:"changed,omitempty"`
 	// Entries are those of a map by key.
 	Entries map[string]SettingValue `json:"entries,omitempty"`
+}
+
+// SettingChangedBy is who changed something, and when.
+type SettingChangedBy struct {
+	At string `json:"at"`
+	// By is their login then, Token the name of the bot token they did it with.
+	By    string `json:"by"`
+	Token string `json:"token,omitempty"`
 }
 
 // SettingsPatch are the settings to change by key: nil has one inherited again,
@@ -125,6 +136,9 @@ type SettingChange struct {
 	Entry string          `json:"entry,omitempty"`
 	Was   json.RawMessage `json:"was,omitempty"`
 	Is    json.RawMessage `json:"is,omitempty"`
+	// WasFrom and IsFrom are the levels that set them: repo, org, or default for none.
+	WasFrom string `json:"was_from"`
+	IsFrom  string `json:"is_from"`
 }
 
 // RepoSettings returns the settings of a repo.

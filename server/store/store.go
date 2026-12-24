@@ -191,9 +191,9 @@ type Store interface {
 	SecretFind(*model.Repo, string) (*model.Secret, error)
 	SecretList(*model.Repo, bool, *model.ListOptionsWithAll) ([]*model.Secret, error)
 	SecretListAll() ([]*model.Secret, error)
-	SecretCreate(*model.Secret) error
-	SecretUpdate(*model.Secret) error
-	SecretDelete(*model.Secret) error
+	SecretCreate(*model.Secret, model.ChangedBy) error
+	SecretUpdate(*model.Secret, model.ChangedBy, func(*model.Secret) error) error
+	SecretDelete(*model.Secret, model.ChangedBy) error
 	OrgSecretFind(int64, string) (*model.Secret, error)
 	OrgSecretList(int64, *model.ListOptionsWithAll) ([]*model.Secret, error)
 	GlobalSecretFind(string) (*model.Secret, error)
@@ -203,9 +203,9 @@ type Store interface {
 	RegistryFind(*model.Repo, string) (*model.Registry, error)
 	RegistryList(*model.Repo, bool, *model.ListOptionsWithAll) ([]*model.Registry, error)
 	RegistryListAll() ([]*model.Registry, error)
-	RegistryCreate(*model.Registry) error
-	RegistryUpdate(*model.Registry) error
-	RegistryDelete(*model.Registry) error
+	RegistryCreate(*model.Registry, model.ChangedBy) error
+	RegistryUpdate(*model.Registry, model.ChangedBy, func(*model.Registry) error) error
+	RegistryDelete(*model.Registry, model.ChangedBy) error
 	OrgRegistryFind(int64, string) (*model.Registry, error)
 	OrgRegistryList(int64, *model.ListOptionsWithAll) ([]*model.Registry, error)
 	GlobalRegistryFind(string) (*model.Registry, error)
@@ -263,23 +263,30 @@ type Store interface {
 	// after the other. A patch that cannot be taken for what is stored with it is a
 	// *model.SettingError; one of another version than what is stored, if it names
 	// one, a *model.SettingsStale. With dryRun nothing is written.
-	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) (before, after []model.LevelSettings, err error)
+	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool, by model.ChangedBy) (before, after []model.LevelSettings, err error)
+	// SettingsLog are the entries of the journal of a level, the newest first. The
+	// changes of settings, secrets, registries and crons write it, each with itself: of
+	// both there are both or none.
+	SettingsLog(of model.SettingsOf, q model.SettingsLogQuery) ([]*model.SettingsEntry, error)
+	// SettingsLast are the last entries of the settings of a level, one for each and for
+	// each entry of a map, without what was and is.
+	SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error)
 	// BackfillGet is how far the backfill named is, its zero before it began.
 	BackfillGet(key string) (model.Backfill, error)
 	BackfillSet(key string, progress model.Backfill) error
 
 	// Cron
-	CronCreate(*model.Cron) error
+	CronCreate(*model.Cron, model.ChangedBy) error
 	CronFind(*model.Repo, int64) (*model.Cron, error)
 	CronList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Cron, error)
 	// CronUpdate saves what change makes of the settings of the cron as it is
 	// now: no other change comes in between. An error of change is returned, and
 	// nothing saved. It may be called again, as the write is tried again.
-	CronUpdate(repo *model.Repo, id int64, change func(*model.Cron) error) error
+	CronUpdate(repo *model.Repo, id int64, by model.ChangedBy, change func(*model.Cron) error) error
 	// CronNameTaken tells whether a cron of the repo other than except has the
 	// name, as the database tells names apart: some take Nightly for nightly.
 	CronNameTaken(repo *model.Repo, name string, except int64) (bool, error)
-	CronDelete(*model.Repo, int64) error
+	CronDelete(*model.Repo, int64, model.ChangedBy) error
 	// CronListNextExecute lists crons whose next run is due at now, limit at
 	// most, the longest due first; CronListRetry those that owe a run to be
 	// tried again at now.

@@ -83,16 +83,16 @@ func (c *combined) SecretList(repo *model.Repo, p *model.ListOptionsWithAll) ([]
 	return c.base.SecretList(repo, p)
 }
 
-func (c *combined) SecretCreate(repo *model.Repo, secret *model.Secret) error {
-	return c.base.SecretCreate(repo, secret)
+func (c *combined) SecretCreate(repo *model.Repo, secret *model.Secret, by model.ChangedBy) error {
+	return c.base.SecretCreate(repo, secret, by)
 }
 
-func (c *combined) SecretUpdate(repo *model.Repo, secret *model.Secret) error {
-	return c.base.SecretUpdate(repo, secret)
+func (c *combined) SecretUpdate(repo *model.Repo, secret *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return c.base.SecretUpdate(repo, secret, by, change)
 }
 
-func (c *combined) SecretDelete(repo *model.Repo, name string) error {
-	return c.base.SecretDelete(repo, name)
+func (c *combined) SecretDelete(repo *model.Repo, name string, by model.ChangedBy) error {
+	return c.base.SecretDelete(repo, name, by)
 }
 
 func (c *combined) OrgSecretFind(orgID int64, name string) (*model.Secret, error) {
@@ -103,16 +103,16 @@ func (c *combined) OrgSecretList(orgID int64, p *model.ListOptionsWithAll) ([]*m
 	return c.base.OrgSecretList(orgID, p)
 }
 
-func (c *combined) OrgSecretCreate(orgID int64, secret *model.Secret) error {
-	return c.base.OrgSecretCreate(orgID, secret)
+func (c *combined) OrgSecretCreate(orgID int64, secret *model.Secret, by model.ChangedBy) error {
+	return c.base.OrgSecretCreate(orgID, secret, by)
 }
 
-func (c *combined) OrgSecretUpdate(orgID int64, secret *model.Secret) error {
-	return c.base.OrgSecretUpdate(orgID, secret)
+func (c *combined) OrgSecretUpdate(orgID int64, secret *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return c.base.OrgSecretUpdate(orgID, secret, by, change)
 }
 
-func (c *combined) OrgSecretDelete(orgID int64, name string) error {
-	return c.base.OrgSecretDelete(orgID, name)
+func (c *combined) OrgSecretDelete(orgID int64, name string, by model.ChangedBy) error {
+	return c.base.OrgSecretDelete(orgID, name, by)
 }
 
 func (c *combined) GlobalSecretFind(name string) (*model.Secret, error) {
@@ -123,14 +123,14 @@ func (c *combined) GlobalSecretList(p *model.ListOptionsWithAll) ([]*model.Secre
 	return c.base.GlobalSecretList(p)
 }
 
-func (c *combined) GlobalSecretCreate(secret *model.Secret) error {
-	return c.base.GlobalSecretCreate(secret)
+func (c *combined) GlobalSecretCreate(secret *model.Secret, by model.ChangedBy) error {
+	return c.base.GlobalSecretCreate(secret, by)
 }
 
-func (c *combined) GlobalSecretUpdate(secret *model.Secret) error {
-	return c.base.GlobalSecretUpdate(secret)
+func (c *combined) GlobalSecretUpdate(secret *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	return c.base.GlobalSecretUpdate(secret, by, change)
 }
 
-func (c *combined) GlobalSecretDelete(name string) error {
-	return c.base.GlobalSecretDelete(name)
+func (c *combined) GlobalSecretDelete(name string, by model.ChangedBy) error {
+	return c.base.GlobalSecretDelete(name, by)
 }

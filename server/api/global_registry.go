@@ -95,7 +95,7 @@ func PostGlobalRegistry(c *gin.Context) {
 	}
 
 	registryService := server.Config.Services.Manager.RegistryService()
-	if err := registryService.GlobalRegistryCreate(registry); err != nil {
+	if err := registryService.GlobalRegistryCreate(registry, changedBy(c)); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting global registry %q. %s", in.Address, err)
 		return
 	}
@@ -128,23 +128,8 @@ func PatchGlobalRegistry(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if in.Address != "" {
-		registry.Address = in.Address
-	}
-	if in.Username != "" {
-		registry.Username = in.Username
-	}
-	if in.Password != "" {
-		registry.Password = in.Password
-	}
-
-	if err := registry.Validate(); err != nil {
-		c.String(http.StatusBadRequest, "Error updating global registry. %s", err)
-		return
-	}
-
-	if err := registryService.GlobalRegistryUpdate(registry); err != nil {
-		c.String(http.StatusInternalServerError, "Error updating global registry %q. %s", in.Address, err)
+	if err := registryService.GlobalRegistryUpdate(registry, changedBy(c), patchRegistry(in)); err != nil {
+		handleUpdateErrorf(c, err, "Error updating global registry %q. %s", in.Address, err)
 		return
 	}
 	c.JSON(http.StatusOK, registry.Copy())
@@ -162,7 +147,7 @@ func PatchGlobalRegistry(c *gin.Context) {
 func DeleteGlobalRegistry(c *gin.Context) {
 	addr := c.Param("registry")
 	registryService := server.Config.Services.Manager.RegistryService()
-	if err := registryService.GlobalRegistryDelete(addr); err != nil {
+	if err := registryService.GlobalRegistryDelete(addr, changedBy(c)); err != nil {
 		handleDBError(c, err)
 		return
 	}

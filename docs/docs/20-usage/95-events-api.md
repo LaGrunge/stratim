@@ -586,7 +586,7 @@ Each is told once, by login, however many of the repositories they took part in;
 }
 ```
 
-A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it and it is as the server has it, or for `visibility` as the repository is on the forge. `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change any of them, and each one. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
+A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it and it is as the server has it, or for `visibility` as the repository is on the forge. `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change any of them, and each one. `changed` tells who changed the value last and when, on the repository or where it comes from, with `token` as the name of the bot token if one did; it is absent when nobody did, and of a `map` it tells of the entry that was changed last, or taken out. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
 [Project settings](./75-project-settings.md#where-a-setting-is-set) has the settings and their values. You are told those you may see: who sees the project, whose pipelines wait, what containers may do and the addresses of services are for admins. While `rights_state` is not `fresh`, you are told what a reader is and `can_change` is `false`: the [forge is asked](#how-far-rights-are-known) beside the answer, so ask again a few seconds later.
 
@@ -621,7 +621,7 @@ A `map` is an object of its entries by key and is changed entry by entry: an ent
 - `version`, as the `GET` tells it to who may change some, has the change refused with 409 when somebody changed the settings meanwhile; the `error` has the `settings` that hold now. Without it, two changes made at once are both kept, and the last one of the same setting holds.
 - With `"dry_run": true` all is checked and told, and nothing is written. The `version` is the one that holds: send it with the change itself.
 
-The answer is as that of the `GET`, with `changed`: the `key` of each setting that is another now, of a `map` the `entry` too, with what it `was` and `is`. A setting or a field there is not, or a value a setting cannot have, is answered with 400 and nothing is changed, as is one you may not change with 403. Where what an open pull request waits for or the tickets it names change with that, they are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
+The answer is as that of the `GET`, with `changed`: the `key` of each setting that is another now, of a `map` the `entry` too, with what it `was` and `is`, and `was_from` and `is_from`, the levels that set them. A setting or a field there is not, or a value a setting cannot have, is answered with 400 and nothing is changed, as is one you may not change with 403. Where what an open pull request waits for or the tickets it names change with that, they are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 `GET /api/v2/settings/schema` tells which settings there are, for a client that shows or searches them, and the lists beside them, as the secrets are: no values, and the same for everybody. It rarely changes, so read it once and keep it with its `ETag`.
 
@@ -667,6 +667,55 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - `holds` is from when a change holds: `at_once`, or `next_pipeline`, from the next pipeline or restart on.
 - `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
 - `words` are others to search by. A section without settings is a list, as `secrets` is.
+
+### Who changed what
+
+`GET /api/v2/repos/{repo_id}/settings/history` tells the changes of the settings, secrets, registries and crons of a repository, the newest first:
+
+```json
+{
+  "items": [
+    {
+      "id": 412,
+      "change": "5b0f6c1e9a3d7c24",
+      "at": "2026-12-24T09:30:00Z",
+      "by": "anna",
+      "level": "repo",
+      "of": "acme/engine",
+      "key": "timeout_minutes",
+      "action": "changed",
+      "was": 60,
+      "is": 120,
+      "was_from": "org",
+      "is_from": "repo"
+    },
+    {
+      "id": 408,
+      "change": "c9e2a4410b7f5d86",
+      "at": "2026-12-23T16:02:11Z",
+      "by": "bob",
+      "level": "repo",
+      "of": "acme/engine",
+      "key": "secrets",
+      "entry": "deploy_key",
+      "action": "changed",
+      "was": { "events": ["push"] },
+      "is": { "events": ["pull_request", "push"], "value": "new" }
+    }
+  ],
+  "next_cursor": "408",
+  "rights_state": "fresh"
+}
+```
+
+- `key` is a setting, or `secrets`, `registries` or `crons`, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
+- `action` is `made`, `changed` or `deleted`; a setting is always `changed`.
+- `was` and `is` are what held and what held then, of a setting; of the others, the fields that are others. A secret value is never told: `value` of a secret and `password` of a registry are `new` whenever one was given, `variables` of a cron are the names of those that changed, and of the address of a service only the host is told, with a `note` when the rest of it changed.
+- The changes of the settings of the organization are told too, with `level` as `org`. `overridden` is `true` for one that does not hold here, as the repository sets its own now. The secrets and registries of the organization are not.
+- You are told of what you may see, as with the settings; a bot token, whatever its scopes, is told what those who may push see, if its owner may, and never what is for admins. Of a secret or a registry it is told the name or the address, and that there is a new value; of the rest only that it is another, as those lists are closed to it.
+- A cron of the [configuration](./45-cron.md) is changed there: only that it was turned on or off is told.
+
+`key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
 ## Default branches and crons
 
@@ -739,7 +788,7 @@ A cron whose last run could not start has `missed`, until one starts: `at`, when
 
 A cron that is off has `disabled`: its `state` is `none`, whatever its last run ended with, it has no `next_at`, and its runs are those it had. A client that counts the crons that run leaves it out.
 
-The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `waiting_since` is there while the newest run waits for an agent, none of its workflows started yet: since when, which is when it was queued, or later when it waited for something else first or was queued again, as after a restart of the server. It is left out while no agent would help: while the run waits for a place under a concurrency limit, or the queue is paused. It comes, changes and goes without an event: ask again after a while when the newest run is `pending`. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, also while a newer run of theirs runs, then the crons with `missed`, then the running ones, those that are off last; else by repository, the branch before its crons.
+The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `waiting_since` is there while the newest run waits for an agent, none of its workflows started yet: since when, which is when it was queued, or later when it waited for something else first or was queued again, as after a restart of the server. It is left out while no agent would help: while the run waits for a place under a concurrency limit, or the queue is paused. It comes, changes and goes without an event: ask again after a while when the newest run is `pending`. A restart is as old as the run it restarts, only newer than that one: an old push restarted after a later one is still an old push, whatever its restart ends with; `runs` have it there too. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 20 at most of the `failed_steps_total`, with their causes; `commit` is that of the newest run. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push, and to a bot token if its owner may; others get the row and its runs without them. The red rows come first, also while a newer run of theirs runs, then the crons with `missed`, then the running ones, those that are off last; else by repository, the branch before its crons.
 
 A red row has a `break`, judged as a run of it ends and kept: the forge is not asked, nor a log read. The default branch and every cron have their own, several crons of one branch too.
 

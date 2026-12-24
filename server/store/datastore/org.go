@@ -61,11 +61,15 @@ func (s storage) orgUpdate(sess *xorm.Session, org *model.Org) error {
 
 func (s storage) OrgDelete(id int64) error {
 	return retryWrite(func() error {
-		return s.orgDelete(s.engine.NewSession(), id)
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		return txErr(s.orgDelete(sess, id))
 	})
 }
 
-func (s storage) orgDelete(sess *xorm.Session, id int64) error {
+// orgDelete deletes the organization with what is of it, the row and its journal all or
+// none, though sess be in no transaction.
+func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
 	if _, err := sess.Where("org_id = ?", id).Delete(new(model.Secret)); err != nil {
 		return err
 	}
@@ -81,7 +85,23 @@ func (s storage) orgDelete(sess *xorm.Session, id int64) error {
 		}
 	}
 
-	return wrapDelete(sess.ID(id).Delete(new(model.Org)))
+	if !sess.IsInTx() {
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return err
+		}
+		defer func() {
+			if err == nil {
+				err = sess.Commit()
+			} else {
+				_ = sess.Rollback()
+			}
+		}()
+	}
+	// the row first: a change of the settings locks it, and makes no entry once it is gone
+	if err := wrapDelete(sess.ID(id).Delete(new(model.Org))); err != nil {
+		return err
+	}
+	return deleteSettingsLog(sess, model.SettingsOf{Level: model.SettingsOrg, ID: id})
 }
 
 func (s storage) OrgFindByName(name string, forgeID int64) (*model.Org, error) {

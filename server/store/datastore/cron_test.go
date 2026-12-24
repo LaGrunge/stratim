@@ -36,16 +36,16 @@ func TestCronCreate(t *testing.T) {
 
 	repo := &model.Repo{ID: 1, Name: "repo"}
 	cron1 := &model.Cron{RepoID: repo.ID, CreatorID: 1, Name: "sync", NextExec: 10000, Schedule: "@every 1h"}
-	assert.NoError(t, store.CronCreate(cron1))
+	assert.NoError(t, store.CronCreate(cron1, model.ChangedBy{}))
 	assert.NotEqualValues(t, 0, cron1.ID)
 
 	// cannot insert cron job with same repoID and title
-	assert.ErrorIs(t, store.CronCreate(cron1), types.ErrInsertDuplicateDetected)
+	assert.ErrorIs(t, store.CronCreate(cron1, model.ChangedBy{}), types.ErrInsertDuplicateDetected)
 
 	oldID := cron1.ID
-	assert.NoError(t, store.CronDelete(repo, oldID))
+	assert.NoError(t, store.CronDelete(repo, oldID, model.ChangedBy{}))
 	cron1.ID = 0
-	assert.NoError(t, store.CronCreate(cron1))
+	assert.NoError(t, store.CronCreate(cron1, model.ChangedBy{}))
 	assert.NotEqual(t, oldID, cron1.ID)
 }
 
@@ -64,13 +64,13 @@ func TestCronListNextExecute(t *testing.T) {
 
 	now := time.Now().Unix()
 
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "some", RepoID: repo1.ID, NextExec: now, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "aaaa", RepoID: repo1.ID, NextExec: now, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "bbbb", RepoID: repo1.ID, NextExec: now, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "none", RepoID: repo1.ID, NextExec: now + 1000, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "test", RepoID: repo1.ID, NextExec: now + 2000, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "disabled-repo", RepoID: repo2.ID, NextExec: now, Enabled: true}))
-	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "disabled-cron", RepoID: repo1.ID, NextExec: now, Enabled: false}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "some", RepoID: repo1.ID, NextExec: now, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "aaaa", RepoID: repo1.ID, NextExec: now, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "bbbb", RepoID: repo1.ID, NextExec: now, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "none", RepoID: repo1.ID, NextExec: now + 1000, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "test", RepoID: repo1.ID, NextExec: now + 2000, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "disabled-repo", RepoID: repo2.ID, NextExec: now, Enabled: true}, model.ChangedBy{}))
+	assert.NoError(t, store.CronCreate(&model.Cron{Schedule: "@every 1h", Name: "disabled-cron", RepoID: repo1.ID, NextExec: now, Enabled: false}, model.ChangedBy{}))
 
 	jobs, err = store.CronListNextExecute(now, 10)
 	assert.NoError(t, err)
@@ -98,7 +98,7 @@ func TestCronListOrder(t *testing.T) {
 		{Name: "inactive", RepoID: off.ID, NextExec: 50, DueAt: 100, RetryAt: 210, Enabled: true},
 	} {
 		c.Schedule = "@daily"
-		require.NoError(t, store.CronCreate(c))
+		require.NoError(t, store.CronCreate(c, model.ChangedBy{}))
 	}
 	names := func(crons []*model.Cron, err error) (names []string) {
 		require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestCronSetRun(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Cron))
 	defer closer()
 	repo := &model.Repo{ID: 1}
-	require.NoError(t, store.CronCreate(&model.Cron{RepoID: 1, Name: "nightly", NextExec: 1000, Schedule: "@daily", Enabled: true, Managed: true}))
+	require.NoError(t, store.CronCreate(&model.Cron{RepoID: 1, Name: "nightly", NextExec: 1000, Schedule: "@daily", Enabled: true, Managed: true}, model.ChangedBy{}))
 	get := func() *model.Cron {
 		c, err := store.CronFind(repo, 1)
 		require.NoError(t, err)
@@ -159,7 +159,7 @@ func TestCronSetRun(t *testing.T) {
 
 	// a setting saved from what was read before
 	read.Branch = "next"
-	require.NoError(t, store.CronUpdate(repo, read.ID, func(c *model.Cron) error { *c = *read; return nil }))
+	require.NoError(t, store.CronUpdate(repo, read.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *read; return nil }))
 	assert.Equal(t, "next", get().Branch)
 	assert.EqualValues(t, 1000, get().DueAt)
 	assert.EqualValues(t, 2000, get().NextExec)
@@ -171,7 +171,7 @@ func TestCronSetRun(t *testing.T) {
 	// a new schedule: no run is owed any more, one is still missed
 	owing, changed := get(), get()
 	changed.Schedule, changed.NextExec, changed.Rescheduled = "@hourly", 3000, true
-	require.NoError(t, store.CronUpdate(repo, changed.ID, func(c *model.Cron) error { *c = *changed; return nil }))
+	require.NoError(t, store.CronUpdate(repo, changed.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *changed; return nil }))
 	got = get()
 	assert.EqualValues(t, []int64{0, 3000, 0, 0, 0, 1000},
 		[]int64{got.DueAt, got.NextExec, got.RetryAt, got.RetryUntil, int64(got.Tries), got.MissedAt})
@@ -182,7 +182,7 @@ func TestCronSetRun(t *testing.T) {
 	owing = get()
 	off := get()
 	off.Enabled = false
-	require.NoError(t, store.CronUpdate(repo, off.ID, func(c *model.Cron) error { *c = *off; return nil }))
+	require.NoError(t, store.CronUpdate(repo, off.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *off; return nil }))
 	assert.Zero(t, get().DueAt)
 	assert.EqualValues(t, 2000, get().NextExec)
 	assert.False(t, set(owing, func(c *model.Cron) { c.RetryAt++ }))
@@ -199,15 +199,15 @@ func TestCronNameTaken(t *testing.T) {
 	defer closer()
 	repo := &model.Repo{ID: 1}
 	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily"}
-	require.NoError(t, store.CronCreate(cron))
+	require.NoError(t, store.CronCreate(cron, model.ChangedBy{}))
 	for _, name := range []string{"nightly", "Nightly", "nightl\u00fd", "other"} {
 		taken, err := store.CronNameTaken(repo, name, 0)
 		require.NoError(t, err)
 		again := &model.Cron{RepoID: 1, Name: name, Schedule: "@daily"}
-		err = store.CronCreate(again)
+		err = store.CronCreate(again, model.ChangedBy{})
 		assert.Equal(t, errors.Is(err, types.ErrInsertDuplicateDetected), taken, name)
 		if err == nil {
-			require.NoError(t, store.CronDelete(repo, again.ID))
+			require.NoError(t, store.CronDelete(repo, again.ID, model.ChangedBy{}))
 		}
 	}
 	taken, err := store.CronNameTaken(repo, "nightly", cron.ID)
@@ -223,7 +223,7 @@ func TestCronManyVariables(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Repo), new(model.Cron))
 	defer closer()
 	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily", Variables: map[string]string{"A": strings.Repeat("a", 1<<16-1-len(`{"A":""}`))}}
-	require.NoError(t, store.CronCreate(cron))
+	require.NoError(t, store.CronCreate(cron, model.ChangedBy{}))
 	got, err := store.CronFind(&model.Repo{ID: 1}, cron.ID)
 	require.NoError(t, err)
 	assert.Equal(t, cron.Variables, got.Variables)
@@ -235,11 +235,11 @@ func TestCronRenamedToOneTaken(t *testing.T) {
 	defer closer()
 	repo := &model.Repo{ID: 1}
 	taken, cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily"}, &model.Cron{RepoID: 1, Name: "weekly", Schedule: "@daily"}
-	require.NoError(t, store.CronCreate(taken))
-	require.NoError(t, store.CronCreate(cron))
+	require.NoError(t, store.CronCreate(taken, model.ChangedBy{}))
+	require.NoError(t, store.CronCreate(cron, model.ChangedBy{}))
 
 	cron.Name = "nightly"
-	assert.ErrorIs(t, store.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }), types.ErrInsertDuplicateDetected)
+	assert.ErrorIs(t, store.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }), types.ErrInsertDuplicateDetected)
 	got, err := store.CronFind(repo, cron.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "weekly", got.Name)
@@ -280,7 +280,7 @@ func TestCronsOweNone(t *testing.T) {
 		require.NoError(t, store.CronCreate(&model.Cron{
 			RepoID: repo, Name: "nightly", Schedule: "@daily", Enabled: true,
 			NextExec: 2000, DueAt: 1000, RetryAt: 1100, RetryUntil: 1700, Tries: 2, MissedAt: 1000, MissedReason: model.CronMissedForge,
-		}))
+		}, model.ChangedBy{}))
 	}
 	require.NoError(t, store.CronsOweNone(&model.Repo{ID: 1}))
 	require.NoError(t, store.CronsOweNone(&model.Repo{ID: 1}), "with none that owes")
@@ -301,12 +301,12 @@ func TestCronUpdateAtOnce(t *testing.T) {
 		require.NoError(t, err)
 		defer engine.Close()
 		store = &storage{engine: engine}
-		require.NoError(t, engine.Sync(new(model.Repo), new(model.Cron)))
+		require.NoError(t, engine.Sync(new(model.Repo), new(model.Cron), new(model.SettingsEntry)))
 	}
 	store.engine.SetMaxOpenConns(4)
 	repo := &model.Repo{ID: 1}
 	cron := &model.Cron{RepoID: 1, Name: "nightly", Schedule: "@daily", Enabled: true}
-	require.NoError(t, store.CronCreate(cron))
+	require.NoError(t, store.CronCreate(cron, model.ChangedBy{}))
 
 	var changes errgroup.Group
 	for _, change := range []func(*model.Cron){
@@ -315,7 +315,7 @@ func TestCronUpdateAtOnce(t *testing.T) {
 		func(c *model.Cron) { c.Workflow = "build" },
 	} {
 		changes.Go(func() error {
-			return store.CronUpdate(repo, cron.ID, func(c *model.Cron) error {
+			return store.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error {
 				time.Sleep(20 * time.Millisecond)
 				change(c)
 				return nil

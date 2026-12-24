@@ -73,7 +73,7 @@ func seedCron(t *testing.T, s store.Store, repoID int64, name string) *model.Cro
 		Branch:   "main",
 		Enabled:  true,
 	}
-	require.NoError(t, s.CronCreate(cron))
+	require.NoError(t, s.CronCreate(cron, model.ChangedBy{}))
 	return cron
 }
 
@@ -608,7 +608,7 @@ func TestManagedCron(t *testing.T) {
 	s := newTestStore(t)
 	repo, user := cronFixture(t, s)
 	cron := &model.Cron{RepoID: repo.ID, Name: "test/nightly", Schedule: "@daily", Timezone: "UTC", Enabled: true, Workflow: "test", Managed: true}
-	require.NoError(t, s.CronCreate(cron))
+	require.NoError(t, s.CronCreate(cron, model.ChangedBy{}))
 
 	patch := func(in *model.CronPatch) *testContext {
 		cronForgeManager(t)
@@ -642,7 +642,7 @@ func TestManagedCron(t *testing.T) {
 	}
 
 	// a patch of nothing saves nothing: not the next run it read
-	require.NoError(t, s.CronUpdate(repo, cron.ID, func(c *model.Cron) error {
+	require.NoError(t, s.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error {
 		c.Enabled, c.NextExec, c.Rescheduled = true, 42, true
 		return nil
 	}))
@@ -694,7 +694,7 @@ func TestCronNameWithSlash(t *testing.T) {
 
 	// one named so before the rule can still be disabled, and keep its name
 	cron.Name = "old/name"
-	require.NoError(t, s.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, s.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	disabled := false
 	tc = newTestContext(t, s)
 	withUser(user)(tc)

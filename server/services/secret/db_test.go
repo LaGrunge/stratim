@@ -97,42 +97,42 @@ func TestSecretDelete(t *testing.T) {
 	t.Run("repo", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("SecretFind", repo, "secret").Return(repoSecret, nil)
-		s.On("SecretDelete", repoSecret).Return(nil)
+		s.On("SecretDelete", repoSecret, mock.Anything).Return(nil)
 		s.On("SecretFind", repo, "missing").Return(nil, types.ErrRecordNotExist)
 
 		db := secret.NewDB(s)
-		assert.NoError(t, db.SecretDelete(repo, "secret"))
-		assert.ErrorIs(t, db.SecretDelete(repo, "missing"), types.ErrRecordNotExist)
+		assert.NoError(t, db.SecretDelete(repo, "secret", model.ChangedBy{}))
+		assert.ErrorIs(t, db.SecretDelete(repo, "missing", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("org", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("OrgSecretFind", int64(1), "secret").Return(orgSecret, nil)
-		s.On("SecretDelete", orgSecret).Return(nil)
+		s.On("SecretDelete", orgSecret, mock.Anything).Return(nil)
 		s.On("OrgSecretFind", int64(1), "missing").Return(nil, types.ErrRecordNotExist)
 
 		db := secret.NewDB(s)
-		assert.NoError(t, db.OrgSecretDelete(1, "secret"))
-		assert.ErrorIs(t, db.OrgSecretDelete(1, "missing"), types.ErrRecordNotExist)
+		assert.NoError(t, db.OrgSecretDelete(1, "secret", model.ChangedBy{}))
+		assert.ErrorIs(t, db.OrgSecretDelete(1, "missing", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("global", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("GlobalSecretFind", "secret").Return(globalSecret, nil)
-		s.On("SecretDelete", globalSecret).Return(nil)
+		s.On("SecretDelete", globalSecret, mock.Anything).Return(nil)
 		s.On("GlobalSecretFind", "missing").Return(nil, types.ErrRecordNotExist)
 
 		db := secret.NewDB(s)
-		assert.NoError(t, db.GlobalSecretDelete("secret"))
-		assert.ErrorIs(t, db.GlobalSecretDelete("missing"), types.ErrRecordNotExist)
+		assert.NoError(t, db.GlobalSecretDelete("secret", model.ChangedBy{}))
+		assert.ErrorIs(t, db.GlobalSecretDelete("missing", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("store error on delete", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("GlobalSecretFind", "secret").Return(globalSecret, nil)
-		s.On("SecretDelete", mock.Anything).Return(assert.AnError)
+		s.On("SecretDelete", mock.Anything, mock.Anything).Return(assert.AnError)
 
-		assert.ErrorIs(t, secret.NewDB(s).GlobalSecretDelete("secret"), assert.AnError)
+		assert.ErrorIs(t, secret.NewDB(s).GlobalSecretDelete("secret", model.ChangedBy{}), assert.AnError)
 	})
 }
 

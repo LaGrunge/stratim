@@ -33,7 +33,7 @@ func TestSecretFind(t *testing.T) {
 		Value:  "correct-horse-battery-staple",
 		Images: []string{"golang", "node"},
 		Events: []model.WebhookEvent{"push", "tag"},
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	secret, err := store.SecretFind(&model.Repo{ID: 1}, "password")
@@ -89,7 +89,7 @@ func TestSecretListOrgZeroIsolation(t *testing.T) {
 		OrgID:  0,
 		Name:   "repo1-only-secret",
 		Value:  "top-secret-value",
-	}))
+	}, model.ChangedBy{}))
 
 	list, err := store.SecretList(&model.Repo{ID: 2, OrgID: 0}, true, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 50}})
 	assert.NoError(t, err)
@@ -105,10 +105,10 @@ func TestSecretUpdate(t *testing.T) {
 		Name:   "foo",
 		Value:  "baz",
 	}
-	assert.NoError(t, store.SecretCreate(secret))
-	secret.Value = "qux"
+	assert.NoError(t, store.SecretCreate(secret, model.ChangedBy{}))
 	assert.EqualValues(t, 1, secret.ID)
-	assert.NoError(t, store.SecretUpdate(secret))
+	assert.NoError(t, store.SecretUpdate(secret, model.ChangedBy{}, func(s *model.Secret) error { s.Value = "qux"; return nil }))
+	assert.Equal(t, "qux", secret.Value)
 	updated, err := store.SecretFind(&model.Repo{ID: 1}, "foo")
 	assert.NoError(t, err)
 	assert.Equal(t, "qux", updated.Value)
@@ -123,9 +123,9 @@ func TestSecretDelete(t *testing.T) {
 		Name:   "foo",
 		Value:  "baz",
 	}
-	assert.NoError(t, store.SecretCreate(secret))
+	assert.NoError(t, store.SecretCreate(secret, model.ChangedBy{}))
 
-	assert.NoError(t, store.SecretDelete(secret))
+	assert.NoError(t, store.SecretDelete(secret, model.ChangedBy{}))
 	_, err := store.SecretFind(&model.Repo{ID: 1}, "foo")
 	assert.Error(t, err)
 }
@@ -138,14 +138,14 @@ func TestSecretIndexes(t *testing.T) {
 		RepoID: 1,
 		Name:   "foo",
 		Value:  "bar",
-	}))
+	}, model.ChangedBy{}))
 
 	// fail due to duplicate name
 	assert.Error(t, store.SecretCreate(&model.Secret{
 		RepoID: 1,
 		Name:   "foo",
 		Value:  "baz",
-	}))
+	}, model.ChangedBy{}))
 }
 
 func createTestSecrets(t *testing.T, store *storage) {
@@ -153,21 +153,21 @@ func createTestSecrets(t *testing.T, store *storage) {
 		OrgID: 12,
 		Name:  "usr",
 		Value: "sec",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.SecretCreate(&model.Secret{
 		RepoID: 1,
 		Name:   "foo",
 		Value:  "bar",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.SecretCreate(&model.Secret{
 		RepoID: 1,
 		Name:   "baz",
 		Value:  "qux",
-	}))
+	}, model.ChangedBy{}))
 	assert.NoError(t, store.SecretCreate(&model.Secret{
 		Name:  "global",
 		Value: "val",
-	}))
+	}, model.ChangedBy{}))
 }
 
 func TestOrgSecretFind(t *testing.T) {
@@ -180,7 +180,7 @@ func TestOrgSecretFind(t *testing.T) {
 		Value:  "correct-horse-battery-staple",
 		Images: []string{"golang", "node"},
 		Events: []model.WebhookEvent{"push", "tag"},
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	secret, err := store.OrgSecretFind(12, "password")
@@ -216,7 +216,7 @@ func TestGlobalSecretFind(t *testing.T) {
 		Value:  "correct-horse-battery-staple",
 		Images: []string{"golang", "node"},
 		Events: []model.WebhookEvent{"push", "tag"},
-	})
+	}, model.ChangedBy{})
 	assert.NoError(t, err)
 
 	secret, err := store.GlobalSecretFind("password")

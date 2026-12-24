@@ -48,16 +48,16 @@ func (_m *MockService) EXPECT() *MockService_Expecter {
 }
 
 // GlobalRegistryCreate provides a mock function for the type MockService
-func (_mock *MockService) GlobalRegistryCreate(registry *model.Registry) error {
-	ret := _mock.Called(registry)
+func (_mock *MockService) GlobalRegistryCreate(registry *model.Registry, changedBy model.ChangedBy) error {
+	ret := _mock.Called(registry, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalRegistryCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Registry) error); ok {
-		r0 = returnFunc(registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Registry, model.ChangedBy) error); ok {
+		r0 = returnFunc(registry, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -71,18 +71,24 @@ type MockService_GlobalRegistryCreate_Call struct {
 
 // GlobalRegistryCreate is a helper method to define mock.On call
 //   - registry *model.Registry
-func (_e *MockService_Expecter) GlobalRegistryCreate(registry any) *MockService_GlobalRegistryCreate_Call {
-	return &MockService_GlobalRegistryCreate_Call{Call: _e.mock.On("GlobalRegistryCreate", registry)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) GlobalRegistryCreate(registry any, changedBy any) *MockService_GlobalRegistryCreate_Call {
+	return &MockService_GlobalRegistryCreate_Call{Call: _e.mock.On("GlobalRegistryCreate", registry, changedBy)}
 }
 
-func (_c *MockService_GlobalRegistryCreate_Call) Run(run func(registry *model.Registry)) *MockService_GlobalRegistryCreate_Call {
+func (_c *MockService_GlobalRegistryCreate_Call) Run(run func(registry *model.Registry, changedBy model.ChangedBy)) *MockService_GlobalRegistryCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Registry
 		if args[0] != nil {
 			arg0 = args[0].(*model.Registry)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -93,22 +99,22 @@ func (_c *MockService_GlobalRegistryCreate_Call) Return(err error) *MockService_
 	return _c
 }
 
-func (_c *MockService_GlobalRegistryCreate_Call) RunAndReturn(run func(registry *model.Registry) error) *MockService_GlobalRegistryCreate_Call {
+func (_c *MockService_GlobalRegistryCreate_Call) RunAndReturn(run func(registry *model.Registry, changedBy model.ChangedBy) error) *MockService_GlobalRegistryCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // GlobalRegistryDelete provides a mock function for the type MockService
-func (_mock *MockService) GlobalRegistryDelete(s string) error {
-	ret := _mock.Called(s)
+func (_mock *MockService) GlobalRegistryDelete(s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalRegistryDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(s)
+	if returnFunc, ok := ret.Get(0).(func(string, model.ChangedBy) error); ok {
+		r0 = returnFunc(s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -122,18 +128,24 @@ type MockService_GlobalRegistryDelete_Call struct {
 
 // GlobalRegistryDelete is a helper method to define mock.On call
 //   - s string
-func (_e *MockService_Expecter) GlobalRegistryDelete(s any) *MockService_GlobalRegistryDelete_Call {
-	return &MockService_GlobalRegistryDelete_Call{Call: _e.mock.On("GlobalRegistryDelete", s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) GlobalRegistryDelete(s any, changedBy any) *MockService_GlobalRegistryDelete_Call {
+	return &MockService_GlobalRegistryDelete_Call{Call: _e.mock.On("GlobalRegistryDelete", s, changedBy)}
 }
 
-func (_c *MockService_GlobalRegistryDelete_Call) Run(run func(s string)) *MockService_GlobalRegistryDelete_Call {
+func (_c *MockService_GlobalRegistryDelete_Call) Run(run func(s string, changedBy model.ChangedBy)) *MockService_GlobalRegistryDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
 			arg0 = args[0].(string)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -144,7 +156,7 @@ func (_c *MockService_GlobalRegistryDelete_Call) Return(err error) *MockService_
 	return _c
 }
 
-func (_c *MockService_GlobalRegistryDelete_Call) RunAndReturn(run func(s string) error) *MockService_GlobalRegistryDelete_Call {
+func (_c *MockService_GlobalRegistryDelete_Call) RunAndReturn(run func(s string, changedBy model.ChangedBy) error) *MockService_GlobalRegistryDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -274,16 +286,16 @@ func (_c *MockService_GlobalRegistryList_Call) RunAndReturn(run func(listOptions
 }
 
 // GlobalRegistryUpdate provides a mock function for the type MockService
-func (_mock *MockService) GlobalRegistryUpdate(registry *model.Registry) error {
-	ret := _mock.Called(registry)
+func (_mock *MockService) GlobalRegistryUpdate(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error {
+	ret := _mock.Called(registry, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GlobalRegistryUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Registry) error); ok {
-		r0 = returnFunc(registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Registry, model.ChangedBy, func(*model.Registry) error) error); ok {
+		r0 = returnFunc(registry, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -297,18 +309,30 @@ type MockService_GlobalRegistryUpdate_Call struct {
 
 // GlobalRegistryUpdate is a helper method to define mock.On call
 //   - registry *model.Registry
-func (_e *MockService_Expecter) GlobalRegistryUpdate(registry any) *MockService_GlobalRegistryUpdate_Call {
-	return &MockService_GlobalRegistryUpdate_Call{Call: _e.mock.On("GlobalRegistryUpdate", registry)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Registry) error
+func (_e *MockService_Expecter) GlobalRegistryUpdate(registry any, changedBy any, fn any) *MockService_GlobalRegistryUpdate_Call {
+	return &MockService_GlobalRegistryUpdate_Call{Call: _e.mock.On("GlobalRegistryUpdate", registry, changedBy, fn)}
 }
 
-func (_c *MockService_GlobalRegistryUpdate_Call) Run(run func(registry *model.Registry)) *MockService_GlobalRegistryUpdate_Call {
+func (_c *MockService_GlobalRegistryUpdate_Call) Run(run func(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error)) *MockService_GlobalRegistryUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Registry
 		if args[0] != nil {
 			arg0 = args[0].(*model.Registry)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
+		var arg2 func(*model.Registry) error
+		if args[2] != nil {
+			arg2 = args[2].(func(*model.Registry) error)
+		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -319,22 +343,22 @@ func (_c *MockService_GlobalRegistryUpdate_Call) Return(err error) *MockService_
 	return _c
 }
 
-func (_c *MockService_GlobalRegistryUpdate_Call) RunAndReturn(run func(registry *model.Registry) error) *MockService_GlobalRegistryUpdate_Call {
+func (_c *MockService_GlobalRegistryUpdate_Call) RunAndReturn(run func(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error) *MockService_GlobalRegistryUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // OrgRegistryCreate provides a mock function for the type MockService
-func (_mock *MockService) OrgRegistryCreate(n int64, registry *model.Registry) error {
-	ret := _mock.Called(n, registry)
+func (_mock *MockService) OrgRegistryCreate(n int64, registry *model.Registry, changedBy model.ChangedBy) error {
+	ret := _mock.Called(n, registry, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgRegistryCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Registry) error); ok {
-		r0 = returnFunc(n, registry)
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.Registry, model.ChangedBy) error); ok {
+		r0 = returnFunc(n, registry, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -349,11 +373,12 @@ type MockService_OrgRegistryCreate_Call struct {
 // OrgRegistryCreate is a helper method to define mock.On call
 //   - n int64
 //   - registry *model.Registry
-func (_e *MockService_Expecter) OrgRegistryCreate(n any, registry any) *MockService_OrgRegistryCreate_Call {
-	return &MockService_OrgRegistryCreate_Call{Call: _e.mock.On("OrgRegistryCreate", n, registry)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) OrgRegistryCreate(n any, registry any, changedBy any) *MockService_OrgRegistryCreate_Call {
+	return &MockService_OrgRegistryCreate_Call{Call: _e.mock.On("OrgRegistryCreate", n, registry, changedBy)}
 }
 
-func (_c *MockService_OrgRegistryCreate_Call) Run(run func(n int64, registry *model.Registry)) *MockService_OrgRegistryCreate_Call {
+func (_c *MockService_OrgRegistryCreate_Call) Run(run func(n int64, registry *model.Registry, changedBy model.ChangedBy)) *MockService_OrgRegistryCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -363,9 +388,14 @@ func (_c *MockService_OrgRegistryCreate_Call) Run(run func(n int64, registry *mo
 		if args[1] != nil {
 			arg1 = args[1].(*model.Registry)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -376,22 +406,22 @@ func (_c *MockService_OrgRegistryCreate_Call) Return(err error) *MockService_Org
 	return _c
 }
 
-func (_c *MockService_OrgRegistryCreate_Call) RunAndReturn(run func(n int64, registry *model.Registry) error) *MockService_OrgRegistryCreate_Call {
+func (_c *MockService_OrgRegistryCreate_Call) RunAndReturn(run func(n int64, registry *model.Registry, changedBy model.ChangedBy) error) *MockService_OrgRegistryCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // OrgRegistryDelete provides a mock function for the type MockService
-func (_mock *MockService) OrgRegistryDelete(n int64, s string) error {
-	ret := _mock.Called(n, s)
+func (_mock *MockService) OrgRegistryDelete(n int64, s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(n, s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgRegistryDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, string) error); ok {
-		r0 = returnFunc(n, s)
+	if returnFunc, ok := ret.Get(0).(func(int64, string, model.ChangedBy) error); ok {
+		r0 = returnFunc(n, s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -406,11 +436,12 @@ type MockService_OrgRegistryDelete_Call struct {
 // OrgRegistryDelete is a helper method to define mock.On call
 //   - n int64
 //   - s string
-func (_e *MockService_Expecter) OrgRegistryDelete(n any, s any) *MockService_OrgRegistryDelete_Call {
-	return &MockService_OrgRegistryDelete_Call{Call: _e.mock.On("OrgRegistryDelete", n, s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) OrgRegistryDelete(n any, s any, changedBy any) *MockService_OrgRegistryDelete_Call {
+	return &MockService_OrgRegistryDelete_Call{Call: _e.mock.On("OrgRegistryDelete", n, s, changedBy)}
 }
 
-func (_c *MockService_OrgRegistryDelete_Call) Run(run func(n int64, s string)) *MockService_OrgRegistryDelete_Call {
+func (_c *MockService_OrgRegistryDelete_Call) Run(run func(n int64, s string, changedBy model.ChangedBy)) *MockService_OrgRegistryDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -420,9 +451,14 @@ func (_c *MockService_OrgRegistryDelete_Call) Run(run func(n int64, s string)) *
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -433,7 +469,7 @@ func (_c *MockService_OrgRegistryDelete_Call) Return(err error) *MockService_Org
 	return _c
 }
 
-func (_c *MockService_OrgRegistryDelete_Call) RunAndReturn(run func(n int64, s string) error) *MockService_OrgRegistryDelete_Call {
+func (_c *MockService_OrgRegistryDelete_Call) RunAndReturn(run func(n int64, s string, changedBy model.ChangedBy) error) *MockService_OrgRegistryDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -575,16 +611,16 @@ func (_c *MockService_OrgRegistryList_Call) RunAndReturn(run func(n int64, listO
 }
 
 // OrgRegistryUpdate provides a mock function for the type MockService
-func (_mock *MockService) OrgRegistryUpdate(n int64, registry *model.Registry) error {
-	ret := _mock.Called(n, registry)
+func (_mock *MockService) OrgRegistryUpdate(n int64, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error {
+	ret := _mock.Called(n, registry, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgRegistryUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, *model.Registry) error); ok {
-		r0 = returnFunc(n, registry)
+	if returnFunc, ok := ret.Get(0).(func(int64, *model.Registry, model.ChangedBy, func(*model.Registry) error) error); ok {
+		r0 = returnFunc(n, registry, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -599,11 +635,13 @@ type MockService_OrgRegistryUpdate_Call struct {
 // OrgRegistryUpdate is a helper method to define mock.On call
 //   - n int64
 //   - registry *model.Registry
-func (_e *MockService_Expecter) OrgRegistryUpdate(n any, registry any) *MockService_OrgRegistryUpdate_Call {
-	return &MockService_OrgRegistryUpdate_Call{Call: _e.mock.On("OrgRegistryUpdate", n, registry)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Registry) error
+func (_e *MockService_Expecter) OrgRegistryUpdate(n any, registry any, changedBy any, fn any) *MockService_OrgRegistryUpdate_Call {
+	return &MockService_OrgRegistryUpdate_Call{Call: _e.mock.On("OrgRegistryUpdate", n, registry, changedBy, fn)}
 }
 
-func (_c *MockService_OrgRegistryUpdate_Call) Run(run func(n int64, registry *model.Registry)) *MockService_OrgRegistryUpdate_Call {
+func (_c *MockService_OrgRegistryUpdate_Call) Run(run func(n int64, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error)) *MockService_OrgRegistryUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -613,9 +651,19 @@ func (_c *MockService_OrgRegistryUpdate_Call) Run(run func(n int64, registry *mo
 		if args[1] != nil {
 			arg1 = args[1].(*model.Registry)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
+		var arg3 func(*model.Registry) error
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Registry) error)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -626,22 +674,22 @@ func (_c *MockService_OrgRegistryUpdate_Call) Return(err error) *MockService_Org
 	return _c
 }
 
-func (_c *MockService_OrgRegistryUpdate_Call) RunAndReturn(run func(n int64, registry *model.Registry) error) *MockService_OrgRegistryUpdate_Call {
+func (_c *MockService_OrgRegistryUpdate_Call) RunAndReturn(run func(n int64, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error) *MockService_OrgRegistryUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RegistryCreate provides a mock function for the type MockService
-func (_mock *MockService) RegistryCreate(repo *model.Repo, registry *model.Registry) error {
-	ret := _mock.Called(repo, registry)
+func (_mock *MockService) RegistryCreate(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy) error {
+	ret := _mock.Called(repo, registry, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Registry) error); ok {
-		r0 = returnFunc(repo, registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Registry, model.ChangedBy) error); ok {
+		r0 = returnFunc(repo, registry, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -656,11 +704,12 @@ type MockService_RegistryCreate_Call struct {
 // RegistryCreate is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - registry *model.Registry
-func (_e *MockService_Expecter) RegistryCreate(repo any, registry any) *MockService_RegistryCreate_Call {
-	return &MockService_RegistryCreate_Call{Call: _e.mock.On("RegistryCreate", repo, registry)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) RegistryCreate(repo any, registry any, changedBy any) *MockService_RegistryCreate_Call {
+	return &MockService_RegistryCreate_Call{Call: _e.mock.On("RegistryCreate", repo, registry, changedBy)}
 }
 
-func (_c *MockService_RegistryCreate_Call) Run(run func(repo *model.Repo, registry *model.Registry)) *MockService_RegistryCreate_Call {
+func (_c *MockService_RegistryCreate_Call) Run(run func(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy)) *MockService_RegistryCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -670,9 +719,14 @@ func (_c *MockService_RegistryCreate_Call) Run(run func(repo *model.Repo, regist
 		if args[1] != nil {
 			arg1 = args[1].(*model.Registry)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -683,22 +737,22 @@ func (_c *MockService_RegistryCreate_Call) Return(err error) *MockService_Regist
 	return _c
 }
 
-func (_c *MockService_RegistryCreate_Call) RunAndReturn(run func(repo *model.Repo, registry *model.Registry) error) *MockService_RegistryCreate_Call {
+func (_c *MockService_RegistryCreate_Call) RunAndReturn(run func(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy) error) *MockService_RegistryCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RegistryDelete provides a mock function for the type MockService
-func (_mock *MockService) RegistryDelete(repo *model.Repo, s string) error {
-	ret := _mock.Called(repo, s)
+func (_mock *MockService) RegistryDelete(repo *model.Repo, s string, changedBy model.ChangedBy) error {
+	ret := _mock.Called(repo, s, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string) error); ok {
-		r0 = returnFunc(repo, s)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string, model.ChangedBy) error); ok {
+		r0 = returnFunc(repo, s, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -713,11 +767,12 @@ type MockService_RegistryDelete_Call struct {
 // RegistryDelete is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - s string
-func (_e *MockService_Expecter) RegistryDelete(repo any, s any) *MockService_RegistryDelete_Call {
-	return &MockService_RegistryDelete_Call{Call: _e.mock.On("RegistryDelete", repo, s)}
+//   - changedBy model.ChangedBy
+func (_e *MockService_Expecter) RegistryDelete(repo any, s any, changedBy any) *MockService_RegistryDelete_Call {
+	return &MockService_RegistryDelete_Call{Call: _e.mock.On("RegistryDelete", repo, s, changedBy)}
 }
 
-func (_c *MockService_RegistryDelete_Call) Run(run func(repo *model.Repo, s string)) *MockService_RegistryDelete_Call {
+func (_c *MockService_RegistryDelete_Call) Run(run func(repo *model.Repo, s string, changedBy model.ChangedBy)) *MockService_RegistryDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -727,9 +782,14 @@ func (_c *MockService_RegistryDelete_Call) Run(run func(repo *model.Repo, s stri
 		if args[1] != nil {
 			arg1 = args[1].(string)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -740,7 +800,7 @@ func (_c *MockService_RegistryDelete_Call) Return(err error) *MockService_Regist
 	return _c
 }
 
-func (_c *MockService_RegistryDelete_Call) RunAndReturn(run func(repo *model.Repo, s string) error) *MockService_RegistryDelete_Call {
+func (_c *MockService_RegistryDelete_Call) RunAndReturn(run func(repo *model.Repo, s string, changedBy model.ChangedBy) error) *MockService_RegistryDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -962,16 +1022,16 @@ func (_c *MockService_RegistryListPipeline_Call) RunAndReturn(run func(context1 
 }
 
 // RegistryUpdate provides a mock function for the type MockService
-func (_mock *MockService) RegistryUpdate(repo *model.Repo, registry *model.Registry) error {
-	ret := _mock.Called(repo, registry)
+func (_mock *MockService) RegistryUpdate(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error {
+	ret := _mock.Called(repo, registry, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Registry) error); ok {
-		r0 = returnFunc(repo, registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Registry, model.ChangedBy, func(*model.Registry) error) error); ok {
+		r0 = returnFunc(repo, registry, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -986,11 +1046,13 @@ type MockService_RegistryUpdate_Call struct {
 // RegistryUpdate is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - registry *model.Registry
-func (_e *MockService_Expecter) RegistryUpdate(repo any, registry any) *MockService_RegistryUpdate_Call {
-	return &MockService_RegistryUpdate_Call{Call: _e.mock.On("RegistryUpdate", repo, registry)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Registry) error
+func (_e *MockService_Expecter) RegistryUpdate(repo any, registry any, changedBy any, fn any) *MockService_RegistryUpdate_Call {
+	return &MockService_RegistryUpdate_Call{Call: _e.mock.On("RegistryUpdate", repo, registry, changedBy, fn)}
 }
 
-func (_c *MockService_RegistryUpdate_Call) Run(run func(repo *model.Repo, registry *model.Registry)) *MockService_RegistryUpdate_Call {
+func (_c *MockService_RegistryUpdate_Call) Run(run func(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error)) *MockService_RegistryUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -1000,9 +1062,19 @@ func (_c *MockService_RegistryUpdate_Call) Run(run func(repo *model.Repo, regist
 		if args[1] != nil {
 			arg1 = args[1].(*model.Registry)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
+		var arg3 func(*model.Registry) error
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Registry) error)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -1013,7 +1085,7 @@ func (_c *MockService_RegistryUpdate_Call) Return(err error) *MockService_Regist
 	return _c
 }
 
-func (_c *MockService_RegistryUpdate_Call) RunAndReturn(run func(repo *model.Repo, registry *model.Registry) error) *MockService_RegistryUpdate_Call {
+func (_c *MockService_RegistryUpdate_Call) RunAndReturn(run func(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error) *MockService_RegistryUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }

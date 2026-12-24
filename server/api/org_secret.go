@@ -107,7 +107,7 @@ func PostOrgSecret(c *gin.Context) {
 	}
 
 	secretService := server.Config.Services.Manager.SecretService()
-	if err := secretService.OrgSecretCreate(org.ID, secret); err != nil {
+	if err := secretService.OrgSecretCreate(org.ID, secret, changedBy(c)); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting org %q secret %q. %s", org.ID, in.Name, err)
 		return
 	}
@@ -141,26 +141,8 @@ func PatchOrgSecret(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if in.Value != nil && *in.Value != "" {
-		secret.Value = *in.Value
-	}
-	if in.Events != nil {
-		secret.Events = in.Events
-	}
-	if in.Images != nil {
-		secret.Images = in.Images
-	}
-	if in.Note != nil {
-		secret.Note = *in.Note
-	}
-
-	if err := secret.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error updating org %q secret. %s", org.ID, err)
-		return
-	}
-
-	if err := secretService.OrgSecretUpdate(org.ID, secret); err != nil {
-		c.String(http.StatusInternalServerError, "Error updating org %q secret %q. %s", org.ID, in.Name, err)
+	if err := secretService.OrgSecretUpdate(org.ID, secret, changedBy(c), patchSecret(in)); err != nil {
+		handleUpdateErrorf(c, err, "Error updating org %q secret %q. %s", org.ID, in.Name, err)
 		return
 	}
 	c.JSON(http.StatusOK, secret.Copy())
@@ -181,7 +163,7 @@ func DeleteOrgSecret(c *gin.Context) {
 	name := c.Param("secret")
 
 	secretService := server.Config.Services.Manager.SecretService()
-	if err := secretService.OrgSecretDelete(org.ID, name); err != nil {
+	if err := secretService.OrgSecretDelete(org.ID, name, changedBy(c)); err != nil {
 		handleDBError(c, err)
 		return
 	}

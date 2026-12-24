@@ -212,7 +212,7 @@ func TestCronEnded(t *testing.T) {
 	fx.repo.Branch = "main"
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
 	cron := &model.Cron{RepoID: fx.repo.ID, Name: "nightly", Schedule: "@daily", Enabled: true}
-	require.NoError(t, fx.store.CronCreate(cron))
+	require.NoError(t, fx.store.CronCreate(cron, model.ChangedBy{}))
 	observer := NewHeadObserver(fx.Reader)
 	run := func(event model.WebhookEvent, status model.StatusValue) *model.Pipeline {
 		p := &model.Pipeline{RepoID: fx.repo.ID, Event: event, Cron: "nightly", Branch: "main", Status: status}
@@ -237,7 +237,7 @@ func TestCronEnded(t *testing.T) {
 
 	run(model.EventCron, model.StatusFailure)
 	cron.Enabled = false
-	require.NoError(t, fx.store.CronUpdate(fx.repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, fx.store.CronUpdate(fx.repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	run(model.EventManual, model.StatusFailure)
 	assert.Equal(t, 1, broken(), "of neither")
 	fx.CronsChanged(fx.repo.ID)
@@ -266,7 +266,7 @@ func TestMainJudgedOnce(t *testing.T) {
 	fx, _ := newPagedFixture(t)
 	fx.repo.Branch = "main"
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
-	require.NoError(t, fx.store.CronCreate(&model.Cron{RepoID: fx.repo.ID, Name: "nightly", Schedule: "@daily", Enabled: true}))
+	require.NoError(t, fx.store.CronCreate(&model.Cron{RepoID: fx.repo.ID, Name: "nightly", Schedule: "@daily", Enabled: true}, model.ChangedBy{}))
 	st := &judgeStore{Store: fx.store, broken: true}
 	fx.store = st
 	observer := NewHeadObserver(fx.Reader)

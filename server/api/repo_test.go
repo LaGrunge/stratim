@@ -290,8 +290,8 @@ func TestCronsOfDisabledRepo(t *testing.T) {
 	now := time.Now().Unix()
 	overdue := &model.Cron{RepoID: repo.ID, Name: "overdue", Schedule: "@daily", Enabled: true, NextExec: now - 1000, DueAt: 1000, RetryAt: 1100, RetryUntil: 1700}
 	ahead := &model.Cron{RepoID: repo.ID, Name: "ahead", Schedule: "@daily", Enabled: true, NextExec: now + 1000}
-	require.NoError(t, s.CronCreate(overdue))
-	require.NoError(t, s.CronCreate(ahead))
+	require.NoError(t, s.CronCreate(overdue, model.ChangedBy{}))
+	require.NoError(t, s.CronCreate(ahead, model.ChangedBy{}))
 	read := func(c *model.Cron) *model.Cron {
 		got, err := s.CronFind(repo, c.ID)
 		require.NoError(t, err)

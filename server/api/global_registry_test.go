@@ -97,7 +97,7 @@ func TestPostGlobalRegistry(t *testing.T) {
 		c, rec, svc := newGlobalRegistryCtxWithService(t, http.MethodPost, in)
 		svc.On("GlobalRegistryCreate", mock.MatchedBy(func(r *model.Registry) bool {
 			return r.Address == "docker.io" && r.Password == "super-secret-password"
-		})).Return(nil)
+		}), mock.Anything).Return(nil)
 
 		PostGlobalRegistry(c)
 
@@ -131,7 +131,7 @@ func TestPostGlobalRegistry(t *testing.T) {
 	t.Run("storage error returns internal error", func(t *testing.T) {
 		in := &model.Registry{Address: "docker.io", Username: "user", Password: "p"}
 		c, rec, svc := newGlobalRegistryCtxWithService(t, http.MethodPost, in)
-		svc.On("GlobalRegistryCreate", mock.Anything).Return(assert.AnError)
+		svc.On("GlobalRegistryCreate", mock.Anything, mock.Anything).Return(assert.AnError)
 
 		PostGlobalRegistry(c)
 
@@ -145,8 +145,9 @@ func TestPatchGlobalRegistry(t *testing.T) {
 		c, rec, svc := newGlobalRegistryCtxWithService(t, http.MethodPatch, in)
 		c.Params = gin.Params{{Key: "registry", Value: "docker.io"}}
 		svc.On("GlobalRegistryFind", "docker.io").Return(storedGlobalRegistry(), nil)
-		svc.On("GlobalRegistryUpdate", mock.MatchedBy(func(r *model.Registry) bool {
-			return r.Password == "rotated-password"
+		svc.On("GlobalRegistryUpdate", mock.Anything, mock.Anything, mock.MatchedBy(func(change func(*model.Registry) error) bool {
+			r := storedRegistry()
+			return change(r) == nil && r.Password == "rotated-password" && r.NewPassword
 		})).Return(nil)
 
 		PatchGlobalRegistry(c)
@@ -208,7 +209,7 @@ func TestDeleteGlobalRegistry(t *testing.T) {
 	t.Run("happy path returns no content", func(t *testing.T) {
 		c, _, svc := newGlobalRegistryCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "registry", Value: "docker.io"}}
-		svc.On("GlobalRegistryDelete", "docker.io").Return(nil)
+		svc.On("GlobalRegistryDelete", "docker.io", mock.Anything).Return(nil)
 
 		DeleteGlobalRegistry(c)
 
@@ -218,7 +219,7 @@ func TestDeleteGlobalRegistry(t *testing.T) {
 	t.Run("missing registry returns not found", func(t *testing.T) {
 		c, rec, svc := newGlobalRegistryCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "registry", Value: "nope"}}
-		svc.On("GlobalRegistryDelete", "nope").Return(types.ErrRecordNotExist)
+		svc.On("GlobalRegistryDelete", "nope", mock.Anything).Return(types.ErrRecordNotExist)
 
 		DeleteGlobalRegistry(c)
 

@@ -83,16 +83,16 @@ func (w *withExtension) RegistryList(repo *model.Repo, p *model.ListOptionsWithA
 	return w.base.RegistryList(repo, p)
 }
 
-func (w *withExtension) RegistryCreate(repo *model.Repo, registry *model.Registry) error {
-	return w.base.RegistryCreate(repo, registry)
+func (w *withExtension) RegistryCreate(repo *model.Repo, registry *model.Registry, by model.ChangedBy) error {
+	return w.base.RegistryCreate(repo, registry, by)
 }
 
-func (w *withExtension) RegistryUpdate(repo *model.Repo, registry *model.Registry) error {
-	return w.base.RegistryUpdate(repo, registry)
+func (w *withExtension) RegistryUpdate(repo *model.Repo, registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return w.base.RegistryUpdate(repo, registry, by, change)
 }
 
-func (w *withExtension) RegistryDelete(repo *model.Repo, addr string) error {
-	return w.base.RegistryDelete(repo, addr)
+func (w *withExtension) RegistryDelete(repo *model.Repo, addr string, by model.ChangedBy) error {
+	return w.base.RegistryDelete(repo, addr, by)
 }
 
 func (w *withExtension) OrgRegistryFind(owner int64, addr string) (*model.Registry, error) {
@@ -103,16 +103,16 @@ func (w *withExtension) OrgRegistryList(owner int64, p *model.ListOptionsWithAll
 	return w.base.OrgRegistryList(owner, p)
 }
 
-func (w *withExtension) OrgRegistryCreate(owner int64, registry *model.Registry) error {
-	return w.base.OrgRegistryCreate(owner, registry)
+func (w *withExtension) OrgRegistryCreate(owner int64, registry *model.Registry, by model.ChangedBy) error {
+	return w.base.OrgRegistryCreate(owner, registry, by)
 }
 
-func (w *withExtension) OrgRegistryUpdate(owner int64, registry *model.Registry) error {
-	return w.base.OrgRegistryUpdate(owner, registry)
+func (w *withExtension) OrgRegistryUpdate(owner int64, registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return w.base.OrgRegistryUpdate(owner, registry, by, change)
 }
 
-func (w *withExtension) OrgRegistryDelete(owner int64, addr string) error {
-	return w.base.OrgRegistryDelete(owner, addr)
+func (w *withExtension) OrgRegistryDelete(owner int64, addr string, by model.ChangedBy) error {
+	return w.base.OrgRegistryDelete(owner, addr, by)
 }
 
 func (w *withExtension) GlobalRegistryFind(addr string) (*model.Registry, error) {
@@ -123,14 +123,14 @@ func (w *withExtension) GlobalRegistryList(p *model.ListOptionsWithAll) ([]*mode
 	return w.base.GlobalRegistryList(p)
 }
 
-func (w *withExtension) GlobalRegistryCreate(registry *model.Registry) error {
-	return w.base.GlobalRegistryCreate(registry)
+func (w *withExtension) GlobalRegistryCreate(registry *model.Registry, by model.ChangedBy) error {
+	return w.base.GlobalRegistryCreate(registry, by)
 }
 
-func (w *withExtension) GlobalRegistryUpdate(registry *model.Registry) error {
-	return w.base.GlobalRegistryUpdate(registry)
+func (w *withExtension) GlobalRegistryUpdate(registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return w.base.GlobalRegistryUpdate(registry, by, change)
 }
 
-func (w *withExtension) GlobalRegistryDelete(addr string) error {
-	return w.base.GlobalRegistryDelete(addr)
+func (w *withExtension) GlobalRegistryDelete(addr string, by model.ChangedBy) error {
+	return w.base.GlobalRegistryDelete(addr, by)
 }

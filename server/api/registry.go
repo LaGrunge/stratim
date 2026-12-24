@@ -77,7 +77,7 @@ func PostRegistry(c *gin.Context) {
 	}
 
 	registryService := server.Config.Services.Manager.RegistryService()
-	if err := registryService.RegistryCreate(repo, registry); err != nil {
+	if err := registryService.RegistryCreate(repo, registry, changedBy(c)); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting registry %q. %s", in.Address, err)
 		return
 	}
@@ -112,19 +112,8 @@ func PatchRegistry(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if in.Username != "" {
-		registry.Username = in.Username
-	}
-	if in.Password != "" {
-		registry.Password = in.Password
-	}
-
-	if err := registry.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error updating registry. %s", err)
-		return
-	}
-	if err := registryService.RegistryUpdate(repo, registry); err != nil {
-		c.String(http.StatusInternalServerError, "Error updating registry %q. %s", in.Address, err)
+	if err := registryService.RegistryUpdate(repo, registry, changedBy(c), patchRegistry(&model.Registry{Username: in.Username, Password: in.Password})); err != nil {
+		handleUpdateErrorf(c, err, "Error updating registry %q. %s", in.Address, err)
 		return
 	}
 	c.JSON(http.StatusOK, in.Copy())
@@ -172,7 +161,7 @@ func DeleteRegistry(c *gin.Context) {
 	addr := c.Param("registry")
 
 	registryService := server.Config.Services.Manager.RegistryService()
-	err := registryService.RegistryDelete(repo, addr)
+	err := registryService.RegistryDelete(repo, addr, changedBy(c))
 	if err != nil {
 		handleDBError(c, err)
 		return

@@ -227,7 +227,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			if r.cron != nil {
 				v.Missed = newHeadMissed(repo, r.cron, now)
 				if !asked {
-					mayPush, asked = a.CanPush(repo), true
+					mayPush, asked = a.ReadsAsPusher(repo), true
 				}
 				if mayPush {
 					v.Schedule = r.cron.Schedule

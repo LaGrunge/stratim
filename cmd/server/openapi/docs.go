@@ -6116,6 +6116,98 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/orgs/{org_id}/settings/history": {
+            "get": {
+                "description": "The changes of its settings, secrets and registries, as those of a repo are told. For its members.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Who changed the settings of an organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "a setting, or secrets or registries",
+                        "name": "key",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the login of who changed it",
+                        "name": "by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the next_cursor of the page before",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "changes on a page, 1 to 100",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsHistory"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/people": {
             "get": {
                 "description": "Who worked on a pull request of the repos given, or of the user's repos (20 at most), as its author,\nwas asked for a review or gave one in the last 90 days, by login, each once; no bots and no teams. Not told is how\nmuch or when. A repo whose pull requests were not all read yet is told in errors: history_reading\nwhile those that ended are. With If-None-Match and the ETag of a list that did not change, 304:\nsince alone does not change it.",
@@ -8036,6 +8128,92 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/settings/history": {
+            "get": {
+                "description": "The changes of its settings, secrets, registries and crons, the newest first, a page at a time: next_cursor\nasks for the next page. Those of the settings of its organization are told too, overridden where the repo\nsets its own. Told are those of what the user may see. Of a secret, a password or a variable it is told that\nit is new, never the value; of the address of a service the host alone. A cron of the config is changed\nthere: only that it was turned on or off is told.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "Who changed the settings of a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "a setting, or secrets, registries or crons",
+                        "name": "key",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the login of who changed it",
+                        "name": "by",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "the next_cursor of the page before",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "changes on a page, 1 to 100",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SettingsHistory"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -14558,11 +14736,33 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "is": {},
+                "is_from": {
+                    "type": "string"
+                },
                 "key": {
                     "type": "string"
                 },
                 "was": {
                     "description": "Was and Is are what held and what holds: the same when only who sets it is\nanother."
+                },
+                "was_from": {
+                    "description": "WasFrom and IsFrom are the levels that set them: repo, org, or default for none.",
+                    "type": "string"
+                }
+            }
+        },
+        "SettingChangedBy": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "description": "By is their login then, Token the name of the bot token they did it with.",
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
                 }
             }
         },
@@ -14640,6 +14840,14 @@ const docTemplate = `{
                 "can_change": {
                     "description": "CanChange tells whether who asks may change it here.",
                     "type": "boolean"
+                },
+                "changed": {
+                    "description": "Changed is who changed it last, here or where the value comes from; absent when\nnobody did. Of a map it is of the last of its entries, one that is gone too.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/SettingChangedBy"
+                        }
+                    ]
                 },
                 "entries": {
                     "description": "Entries are those of a map by key, each as a setting is told.",
@@ -14745,6 +14953,83 @@ const docTemplate = `{
                 },
                 "version": {
                     "description": "Version names what the level sets itself: a change that gives it is refused\nonce somebody else changed something there. For who may change some.",
+                    "type": "string"
+                }
+            }
+        },
+        "SettingsHistory": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingsHistoryEntry"
+                    }
+                },
+                "next_cursor": {
+                    "type": "string"
+                },
+                "rights_state": {
+                    "description": "RightsState: by any but fresh what a reader may see is told, see SettingsView.",
+                    "type": "string"
+                }
+            }
+        },
+        "SettingsHistoryEntry": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "Action is made, changed or deleted; a setting is always changed.",
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "description": "By is their login then, Token the name of the bot token they did it with.",
+                    "type": "string"
+                },
+                "change": {
+                    "description": "Change is the same of all entries of one save.",
+                    "type": "string"
+                },
+                "entry": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "is": {},
+                "is_from": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "Key is a setting, or secrets, registries or crons; Entry the name of the one\nthere, or of the entry of a map.",
+                    "type": "string"
+                },
+                "level": {
+                    "description": "Level and Of are the repo or the organization it was changed of.",
+                    "type": "string"
+                },
+                "note": {
+                    "description": "Note tells what was and is leave out.",
+                    "type": "string"
+                },
+                "of": {
+                    "type": "string"
+                },
+                "overridden": {
+                    "description": "Overridden: it does not hold in the repo asked of, which sets its own now.",
+                    "type": "boolean"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "was": {
+                    "description": "Was and Is are what held and what held then, of a setting; else objects of the\nfields that became others. Secret values are never told: a new one is \"new\"."
+                },
+                "was_from": {
+                    "description": "WasFrom and IsFrom are the levels that set it: repo, org or default. Absent of\nwhat is no setting.",
                     "type": "string"
                 }
             }

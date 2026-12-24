@@ -105,7 +105,7 @@ func PostOrgRegistry(c *gin.Context) {
 	}
 
 	registryService := server.Config.Services.Manager.RegistryService()
-	if err := registryService.OrgRegistryCreate(org.ID, registry); err != nil {
+	if err := registryService.OrgRegistryCreate(org.ID, registry, changedBy(c)); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting org %q registry %q. %s", org.ID, in.Address, err)
 		return
 	}
@@ -139,23 +139,8 @@ func PatchOrgRegistry(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if in.Address != "" {
-		registry.Address = in.Address
-	}
-	if in.Username != "" {
-		registry.Username = in.Username
-	}
-	if in.Password != "" {
-		registry.Password = in.Password
-	}
-
-	if err := registry.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error updating org %q registry. %s", org.ID, err)
-		return
-	}
-
-	if err := registryService.OrgRegistryUpdate(org.ID, registry); err != nil {
-		c.String(http.StatusInternalServerError, "Error updating org %q registry %q. %s", org.ID, in.Address, err)
+	if err := registryService.OrgRegistryUpdate(org.ID, registry, changedBy(c), patchRegistry(in)); err != nil {
+		handleUpdateErrorf(c, err, "Error updating org %q registry %q. %s", org.ID, in.Address, err)
 		return
 	}
 	c.JSON(http.StatusOK, registry.Copy())
@@ -176,7 +161,7 @@ func DeleteOrgRegistry(c *gin.Context) {
 	addr := c.Param("registry")
 
 	registryService := server.Config.Services.Manager.RegistryService()
-	if err := registryService.OrgRegistryDelete(org.ID, addr); err != nil {
+	if err := registryService.OrgRegistryDelete(org.ID, addr, changedBy(c)); err != nil {
 		handleDBError(c, err)
 		return
 	}

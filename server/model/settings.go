@@ -16,6 +16,7 @@ package model
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -204,10 +205,11 @@ func (s SettingsInForce) All() []HeldSetting {
 
 // SettingDiff is a setting, or an entry of one, that a level sets otherwise than
 // before. Was and Is are what held and what holds: the same when only who sets it is
-// another.
+// another, which WasFrom and IsFrom tell.
 type SettingDiff struct {
-	Key, Entry string
-	Was, Is    any
+	Key, Entry      string
+	Was, Is         any
+	WasFrom, IsFrom SettingsLevel
 }
 
 // DiffSettings is what the nearest level sets otherwise after a change than before
@@ -216,7 +218,11 @@ func DiffSettings(before, after []LevelSettings) []SettingDiff {
 	var diff []SettingDiff
 	add := func(key, entry string, was, is SettingInForce[any]) {
 		if !reflect.DeepEqual(was.Own, is.Own) {
-			diff = append(diff, SettingDiff{Key: key, Entry: entry, Was: was.Value, Is: is.Value})
+			diff = append(diff, SettingDiff{
+				Key: key, Entry: entry, Was: was.Value, Is: is.Value,
+				// an entry no level sets is not there, and has no level
+				WasFrom: cmp.Or(was.From.Level, SettingsDefault), IsFrom: cmp.Or(is.From.Level, SettingsDefault),
+			})
 		}
 	}
 	was, is := ResolveSettings(before).All(), ResolveSettings(after).All()

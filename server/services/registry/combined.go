@@ -75,16 +75,16 @@ func (c *combined) RegistryListPipeline(ctx context.Context, repo *model.Repo, p
 	return append(registries, dbRegistries...), nil
 }
 
-func (c *combined) RegistryCreate(repo *model.Repo, registry *model.Registry) error {
-	return c.dbRegistry.RegistryCreate(repo, registry)
+func (c *combined) RegistryCreate(repo *model.Repo, registry *model.Registry, by model.ChangedBy) error {
+	return c.dbRegistry.RegistryCreate(repo, registry, by)
 }
 
-func (c *combined) RegistryUpdate(repo *model.Repo, registry *model.Registry) error {
-	return c.dbRegistry.RegistryUpdate(repo, registry)
+func (c *combined) RegistryUpdate(repo *model.Repo, registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return c.dbRegistry.RegistryUpdate(repo, registry, by, change)
 }
 
-func (c *combined) RegistryDelete(repo *model.Repo, addr string) error {
-	return c.dbRegistry.RegistryDelete(repo, addr)
+func (c *combined) RegistryDelete(repo *model.Repo, addr string, by model.ChangedBy) error {
+	return c.dbRegistry.RegistryDelete(repo, addr, by)
 }
 
 func (c *combined) OrgRegistryFind(owner int64, addr string) (*model.Registry, error) {
@@ -95,16 +95,16 @@ func (c *combined) OrgRegistryList(owner int64, p *model.ListOptionsWithAll) ([]
 	return c.dbRegistry.OrgRegistryList(owner, p)
 }
 
-func (c *combined) OrgRegistryCreate(owner int64, registry *model.Registry) error {
-	return c.dbRegistry.OrgRegistryCreate(owner, registry)
+func (c *combined) OrgRegistryCreate(owner int64, registry *model.Registry, by model.ChangedBy) error {
+	return c.dbRegistry.OrgRegistryCreate(owner, registry, by)
 }
 
-func (c *combined) OrgRegistryUpdate(owner int64, registry *model.Registry) error {
-	return c.dbRegistry.OrgRegistryUpdate(owner, registry)
+func (c *combined) OrgRegistryUpdate(owner int64, registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return c.dbRegistry.OrgRegistryUpdate(owner, registry, by, change)
 }
 
-func (c *combined) OrgRegistryDelete(owner int64, addr string) error {
-	return c.dbRegistry.OrgRegistryDelete(owner, addr)
+func (c *combined) OrgRegistryDelete(owner int64, addr string, by model.ChangedBy) error {
+	return c.dbRegistry.OrgRegistryDelete(owner, addr, by)
 }
 
 func (c *combined) GlobalRegistryFind(addr string) (*model.Registry, error) {
@@ -155,14 +155,14 @@ func (c *combined) GlobalRegistryList(p *model.ListOptionsWithAll) ([]*model.Reg
 	return model.ApplyPagination(p, append(registries, dbRegistries...)), nil
 }
 
-func (c *combined) GlobalRegistryCreate(registry *model.Registry) error {
-	return c.dbRegistry.GlobalRegistryCreate(registry)
+func (c *combined) GlobalRegistryCreate(registry *model.Registry, by model.ChangedBy) error {
+	return c.dbRegistry.GlobalRegistryCreate(registry, by)
 }
 
-func (c *combined) GlobalRegistryUpdate(registry *model.Registry) error {
-	return c.dbRegistry.GlobalRegistryUpdate(registry)
+func (c *combined) GlobalRegistryUpdate(registry *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return c.dbRegistry.GlobalRegistryUpdate(registry, by, change)
 }
 
-func (c *combined) GlobalRegistryDelete(addr string) error {
-	return c.dbRegistry.GlobalRegistryDelete(addr)
+func (c *combined) GlobalRegistryDelete(addr string, by model.ChangedBy) error {
+	return c.dbRegistry.GlobalRegistryDelete(addr, by)
 }

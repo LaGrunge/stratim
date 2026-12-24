@@ -62,25 +62,25 @@ func TestRepoStatesV2(t *testing.T) {
 	assert.Equal(t, want, state(), "green while the next runs")
 
 	nightly := &model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: time.Now().Add(time.Hour).Unix()}
-	require.NoError(t, env.store.CronCreate(nightly))
+	require.NoError(t, env.store.CronCreate(nightly, model.ChangedBy{}))
 	run(model.EventCron, model.StatusSuccess)
 	assert.Equal(t, want, state(), "a green cron")
 	nightly.NextExec, nightly.Rescheduled = time.Now().Add(-time.Hour).Unix(), true
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	want.State, want.CronsMissed = view.HeadRed, 1
 	assert.Equal(t, want, state(), "a cron that did not start")
 	run(model.EventCron, model.StatusFailure)
 	want.CronsRed = 1
 	assert.Equal(t, want, state(), "red and not started")
 	nightly.MissedAt = nightly.NextExec
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	env.mine.IsActive = false
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	assert.Zero(t, state().CronsMissed, "a repo that is off starts no cron")
 	env.mine.IsActive = true
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	nightly.Enabled = false
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	want.State, want.CronsMissed, want.CronsRed = view.HeadGreen, 0, 0
 	assert.Equal(t, want, state(), "one that is off tells nothing")
 
@@ -170,7 +170,7 @@ func TestRepoStatesV2Gate(t *testing.T) {
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	env.seedPulls(t)
 	nightly := &model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 1}
-	require.NoError(t, env.store.CronCreate(nightly))
+	require.NoError(t, env.store.CronCreate(nightly, model.ChangedBy{}))
 	queries := env.withBoard(t)
 	was := server.Config.Services.Board
 	server.Config.Services.Board = env.views.Board
@@ -189,7 +189,7 @@ func TestRepoStatesV2Gate(t *testing.T) {
 	}
 
 	nightly.Enabled = false
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	cronsChanged(env.mine)
 	require.Eventually(t, func() bool {
 		return fetchJSON[view.RepoStateList](t, env, path).Items[0].CronsMissed == 0

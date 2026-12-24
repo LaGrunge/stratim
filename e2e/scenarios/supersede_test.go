@@ -86,7 +86,7 @@ func TestCronSupersedesPrevious(t *testing.T) {
 			RepoID: env.Fixtures.Repo.ID, Name: "often", Schedule: "@every 1m", Timezone: "UTC",
 			Enabled: true, CreatorID: env.Fixtures.Owner.ID, Branch: "main",
 		}
-		require.NoError(t, env.Store.CronCreate(cron))
+		require.NoError(t, env.Store.CronCreate(cron, model.ChangedBy{}))
 		_, run, err := cron_scheduler.CreatePipeline(t.Context(), env.Store, cron, 0)
 		require.NoError(t, err)
 		created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, run)
@@ -96,7 +96,7 @@ func TestCronSupersedesPrevious(t *testing.T) {
 
 	// the cron due, as the scheduler finds it every minute
 	cron.NextExec, cron.Rescheduled = time.Now().Add(-time.Minute).Unix(), true
-	require.NoError(t, env.Store.CronUpdate(env.Fixtures.Repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, env.Store.CronUpdate(env.Fixtures.Repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	cron_scheduler.RunDue(pipeline.InjectWorkflowEnd(t.Context(), env.WorkflowEnd), env.Store, time.Now())
 
 	assertSuperseded(t, env, first)

@@ -79,7 +79,7 @@ func PostSecret(c *gin.Context) {
 	}
 
 	secretService := server.Config.Services.Manager.SecretService()
-	if err := secretService.SecretCreate(repo, secret); err != nil {
+	if err := secretService.SecretCreate(repo, secret, changedBy(c)); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting secret %q. %s", in.Name, err)
 		return
 	}
@@ -116,25 +116,8 @@ func PatchSecret(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if in.Value != nil && *in.Value != "" {
-		secret.Value = *in.Value
-	}
-	if in.Events != nil {
-		secret.Events = in.Events
-	}
-	if in.Images != nil {
-		secret.Images = in.Images
-	}
-	if in.Note != nil {
-		secret.Note = *in.Note
-	}
-
-	if err := secret.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error updating secret. %s", err)
-		return
-	}
-	if err := secretService.SecretUpdate(repo, secret); err != nil {
-		c.String(http.StatusInternalServerError, "Error updating secret %q. %s", in.Name, err)
+	if err := secretService.SecretUpdate(repo, secret, changedBy(c), patchSecret(in)); err != nil {
+		handleUpdateErrorf(c, err, "Error updating secret %q. %s", in.Name, err)
 		return
 	}
 	c.JSON(http.StatusOK, secret.Copy())
@@ -182,7 +165,7 @@ func DeleteSecret(c *gin.Context) {
 	name := c.Param("secret")
 
 	secretService := server.Config.Services.Manager.SecretService()
-	if err := secretService.SecretDelete(repo, name); err != nil {
+	if err := secretService.SecretDelete(repo, name, changedBy(c)); err != nil {
 		handleDBError(c, err)
 		return
 	}

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,6 +55,14 @@ func told(t *testing.T, w *httptest.ResponseRecorder) (got view.SettingsChanged)
 	t.Helper()
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
 	return got
+}
+
+// unsigned takes out who changed each setting.
+func unsigned(v view.SettingsView) {
+	for key, is := range v.Settings {
+		is.Changed = nil
+		v.Settings[key] = is
+	}
 }
 
 // TestSettingsRights: who reads and who changes the settings of each level. What
@@ -140,7 +149,9 @@ func TestSettingsAPI(t *testing.T) {
 		t.Helper()
 		w := env.doBody(method, path, body, auth)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		return told(t, w)
+		got := told(t, w)
+		unsigned(got.SettingsView)
+		return got
 	}
 	setting := func(value, inherited string, own any, from model.SettingsSource) view.SettingValue {
 		return view.SettingValue{Value: value, From: string(from.Level), FromID: from.ID, FromName: from.Name, Own: own, Inherited: inherited, CanChange: true}
@@ -157,7 +168,7 @@ func TestSettingsAPI(t *testing.T) {
 	got = call(http.MethodPatch, ofOrg, free)
 	assert.Equal(t, []any{"org", org.ID, "acme", true}, []any{got.Level, got.ID, got.Name, got.CanChange})
 	assert.Equal(t, setting("not_required", "required", "not_required", byOrg), got.Settings[key])
-	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required"}}, got.Changed)
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required", WasFrom: "default", IsFrom: "org"}}, got.Changed)
 	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings[key])
 	own := setting("required", "not_required", "required", byRepo)
 	got = call(http.MethodPatch, repo, asks)
@@ -190,7 +201,7 @@ func TestSettingsAPI(t *testing.T) {
 	got = call(http.MethodPatch, repo, inherits+`,"dry_run":true}`)
 	assert.True(t, got.DryRun)
 	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), got.Settings[key])
-	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required"}}, got.Changed)
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required", WasFrom: "repo", IsFrom: "org"}}, got.Changed)
 	assert.Equal(t, version, got.Version, "the one that holds, to make the change with")
 	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings[key])
 	// of two with one version the second is refused, tried or not, and told what holds now
@@ -208,12 +219,14 @@ func TestSettingsAPI(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refused))
 		assert.Equal(t, "conflict", refused.Error.Code)
+		assert.Equal(t, "root", refused.Error.Settings.Settings[key].Changed.By, "who was faster")
+		unsigned(refused.Error.Settings)
 		assert.Equal(t, call(http.MethodGet, repo, "").SettingsView, refused.Error.Settings)
 	}
 
 	// set to what was inherited, it is set all the same
 	same := call(http.MethodPatch, repo, `{"settings":{"review_before_merge":"not_required"},"dry_run":true}`)
-	assert.Equal(t, []view.SettingChange{{Key: key, Was: "not_required", Is: "not_required"}}, same.Changed)
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "not_required", Is: "not_required", WasFrom: "org", IsFrom: "repo"}}, same.Changed)
 
 	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
 	assert.False(t, isError, text)
@@ -236,7 +249,7 @@ func TestTrackersAPI(t *testing.T) {
 		t.Helper()
 		w := env.doBody(method, path, body, auth)
 		require.Equal(t, code, w.Code, w.Body.String())
-		return w.Body.String()
+		return regexp.MustCompile(`,"changed":{[^}]*}`).ReplaceAllString(w.Body.String(), "")
 	}
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
 	const tracker = `{"url":"https://jira.example.com/browse/{key}"}`
@@ -333,7 +346,7 @@ func TestSettingsOfSections(t *testing.T) {
 		"writer": {personalAuth(t, env.person(t, "writer", false, pusher)), model.SettingForPushers, true},
 		"admin":  {personalAuth(t, env.person(t, "admin", false, admin)), model.SettingForAdmins, true},
 		"root":   {personalAuth(t, env.person(t, "root", true, nil)), model.SettingForServerAdmins, true},
-		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForReaders, false},
+		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForPushers, false},
 	} {
 		w := env.do(http.MethodGet, path, who.auth)
 		require.Equal(t, http.StatusOK, w.Code, name)
@@ -393,7 +406,7 @@ func TestSettingsToldByRight(t *testing.T) {
 		right model.SettingRight
 	}{
 		{"nobody", nil, model.SettingForReaders},
-		{"bot", http.Header{bottoken.Header: {token}}, model.SettingForReaders},
+		{"bot", http.Header{bottoken.Header: {token}}, model.SettingForPushers},
 		{"reader", personalAuth(t, env.person(t, "reader", false, perm(false, false))), model.SettingForReaders},
 		{"writer", personalAuth(t, env.person(t, "writer", false, perm(true, false))), model.SettingForPushers},
 		{"admin", personalAuth(t, env.person(t, "admin", false, perm(true, true))), model.SettingForAdmins},
@@ -405,6 +418,7 @@ func TestSettingsToldByRight(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, way)
 		require.NotRegexp(t, `^\[\]|"items":\[\]`, w.Body.String(), way)
 	}
+	ways = append(ways, fmt.Sprintf("/api/v2/repos/%d/settings/history", id)) // empty until now
 	for _, spec := range model.NewSettingsSchema(new(model.ServerSettings), true).Settings {
 		values := map[model.SettingType][2]string{
 			model.SettingBool: {"true", "false"}, model.SettingSomeOf: {`["push"]`, `["tag"]`}, model.SettingMinutes: {"7", "8"},
