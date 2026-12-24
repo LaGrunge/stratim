@@ -24,6 +24,7 @@ import { Avatar } from '../avatar';
 import { headWord, notStarted } from '../../lib/model/heads';
 import { isTrouble, kindOf, sameTagged } from '../../lib/model/kind';
 import { splitTicket } from '../../lib/model/words';
+import { cronLink } from '../../lib/links';
 import { repoParams } from '../../lib/model/pipelines';
 import { shortAge } from '../../lib/time';
 import { useScope } from '../../lib/scope';
@@ -69,9 +70,15 @@ function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, s
     <div className={'br' + (isTrouble(h) ? ' red' : '')}>
       <span className="nm">
         <RepoTag repo={h.repo} />
-        <span className="n" title={h.name}>
-          {h.name}
-        </span>
+        {h.kind === 'cron' ? (
+          <Link className="n" title={h.name} {...cronLink(h.repo, h.name)}>
+            {h.name}
+          </Link>
+        ) : (
+          <span className="n" title={h.name}>
+            {h.name}
+          </span>
+        )}
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>

@@ -25,3 +25,10 @@ export const runLink = (repo: string, number: number, step?: number, line?: numb
   params: { ...repoParams(repo), number: String(number) },
   search: { step, L: line ? String(line) : undefined },
 });
+
+/** A cron in the settings of its repository. */
+export const cronLink = (repo: string, cron: string) => ({
+  to: '/r/$owner/$repo/settings/crons' as const,
+  params: repoParams(repo),
+  search: { cron },
+});

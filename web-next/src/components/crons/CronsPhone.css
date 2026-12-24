@@ -1,0 +1,195 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The crons in a narrow window: the runs have a line of their own; on a phone the calm ones are folded. */
+@layer phone {
+  .crons .strip {
+    touch-action: manipulation;
+  }
+  .crons .sb {
+    flex: 1;
+    width: auto;
+  }
+  .crons .l .lnk {
+    position: relative;
+    display: inline-block;
+    margin: -1px 0;
+    line-height: 20px;
+  }
+  .crons .l .lnk::after {
+    content: '';
+    position: absolute;
+    inset: -13px -4px;
+  }
+
+  @media (width >= 700px) {
+    .crons .cr-r {
+      grid-template-columns: minmax(0, 1fr) 116px 122px 126px;
+    }
+    .crons .cr-r:has(> .ex) {
+      grid-template-rows: auto auto 1fr;
+    }
+    .crons .a {
+      grid-column: 4;
+      grid-row: 1;
+    }
+    .crons .st {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .crons .strip {
+      min-height: 44px;
+    }
+  }
+
+  @media (width < 700px) {
+    .crons .cr-g {
+      right: 16px;
+      bottom: calc(var(--bar-h) + 8px + var(--sab));
+    }
+    .crons .cr-h {
+      display: block;
+    }
+    .crons .cr-h .btn {
+      margin-top: 12px;
+    }
+    .crons .cr-f {
+      flex-wrap: wrap;
+      padding: 12px 16px;
+    }
+    .crons .cr-f .find {
+      flex: 1 0 100%;
+      justify-content: flex-start;
+    }
+    .crons .cr-f .segs {
+      width: 100%;
+      height: 48px;
+      margin: 0;
+    }
+    .crons .segs button {
+      flex: 1 1 auto;
+      padding: 0 2px;
+      font-size: 14px;
+    }
+    .crons .cr-u {
+      min-height: 105px;
+      padding: 12px 16px;
+    }
+    @media (width < 360px) {
+      .crons .cr-u {
+        min-height: 125px;
+      }
+      .crons .cr-r > .l .run ~ small {
+        display: none;
+      }
+      .crons .segs button {
+        border-width: 3px 0;
+        font-size: 13px;
+      }
+    }
+    .crons .cr-r {
+      grid-template-columns: minmax(0, 1fr) auto 36px;
+      gap: 6px 0;
+      padding: 12px 16px;
+      font-size: 14px;
+    }
+    .crons .cr-r:has(> .ex) {
+      grid-template-rows: auto auto auto 1fr;
+    }
+    .crons .cr-r > .n {
+      grid-column: 1 / 3;
+    }
+    .crons .cr-r > .a {
+      grid-area: 1 / 3;
+      align-self: start;
+      margin: -6px -8px 0 0;
+    }
+    .crons .st {
+      grid-column: 1 / -1;
+    }
+    /* taller than its bars: all of it is what a finger aims at */
+    .crons .strip {
+      min-height: 44px;
+      margin-top: -8px;
+    }
+    .crons .cr-r > .l {
+      grid-area: 3 / 1;
+    }
+    .crons .cr-r > .x {
+      grid-area: 3 / 2 / auto / 4;
+      margin-left: 12px;
+      text-align: right;
+    }
+    /* how long it runs, and usually does, needs the line: the hour of the next start gives way */
+    .crons .l:has(.run) ~ .x small {
+      display: none;
+    }
+    .crons .cr-r > :is(.l, .x) small {
+      display: inline-block;
+      margin-left: 8px;
+      font-size: 13.5px;
+    }
+    .crons .ex {
+      display: block;
+      margin-top: 4px;
+      padding: 12px 14px;
+    }
+    .crons .bs {
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .crons .bs:empty {
+      display: none;
+    }
+
+    /* folded: its name and its next run; the whole of it opens it */
+    .crons .tgl {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .crons .tgl > .tx {
+      display: block;
+      min-width: 0;
+    }
+    .crons .cf {
+      display: block;
+      padding: 0;
+    }
+    .crons .cf .tgl {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto 14px;
+      gap: 10px;
+      align-items: center;
+      min-height: 62px;
+      padding: 9px 16px;
+    }
+    .crons .cf .tgl:focus-visible {
+      outline-offset: -3px;
+    }
+    .crons .cf .ic {
+      color: var(--ink3);
+    }
+    .crons .cr-n {
+      padding: 20px 16px;
+    }
+  }
+}

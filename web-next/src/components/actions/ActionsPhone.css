@@ -35,6 +35,10 @@
     margin-block: -12px;
     border-block: 12px solid transparent;
   }
+  .act .side .br .nm a.n {
+    margin-block: -12px;
+    border-block: 12px solid transparent;
+  }
   .act .side .lt {
     min-height: 48px;
   }

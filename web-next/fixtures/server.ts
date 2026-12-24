@@ -62,6 +62,7 @@ import {
   ticketsOf,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
+import { cronHeads, cronsApi, setCrons, type CronsMode } from './crons.ts';
 import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage } from './outputs.ts';
@@ -106,6 +107,7 @@ function init() {
   setCrowd(0);
   reopenPulls();
   setTeam(new URLSearchParams());
+  setCrons('few');
   statsMode = 'whole';
   setHeads('whole');
   outputsFail = false;
@@ -804,6 +806,14 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (!p) return notFound(req, res);
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
+  if ((m = /^\/api\/repos\/(\d+)\/cron(?:\/(\d+))?$/.exec(path))) {
+    const read = req.method === 'GET';
+    if (!read && req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
+    const page = Number(u.searchParams.get('page') ?? 1);
+    const a = cronsApi(req.method!, Number(m[1]), m[2] ? Number(m[2]) : undefined, page, read ? {} : await body(req));
+    if (typeof a.body === 'object') return send(req, res, a.status, a.body);
+    return void res.writeHead(a.status, { 'Content-Type': 'text/plain' }).end(a.body);
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(req, res);
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
@@ -833,7 +843,12 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const team = path === '/api/v2/pulls' && teamPulls(scope, author, numbers, now, nextId - 1, picture);
     if (team) return send(req, res, 200, team);
     if (path === '/api/v2/heads')
-      return send(req, res, 200, headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1));
+      return send(
+        req,
+        res,
+        200,
+        cronHeads(headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1), scope, now),
+      );
     if (path === '/api/v2/repos/state') {
       const all = [...pipelines.values()];
       const heads = headList(all, scope, REPOS, view, now, nextId - 1).items;
@@ -1079,6 +1094,12 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/flakes' && req.method === 'POST') {
     flakesMode = (u.searchParams.get('mode') ?? 'whole') as FlakesMode;
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/crons' && req.method === 'POST') {
+    const { mode, ...change } = Object.fromEntries(u.searchParams);
+    setCrons((mode ?? 'few') as CronsMode, change);
     res.writeHead(204).end();
     return;
   }

@@ -86,7 +86,7 @@ func RunCron(c *gin.Context) {
 
 	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
 	if err != nil {
-		c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", id, err)
+		c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", cron.Name, err)
 		return
 	}
 

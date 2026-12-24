@@ -53,7 +53,11 @@ export function ownArrows(e: KeyboardEvent<HTMLElement>): void {
 /** The arrow keys of an anchor with an open menu: from its button into the menu, and over its items. */
 export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="dialog"] button:not(:disabled, .sh-h *)')];
+  const items = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>(
+      ':is([role="dialog"] button, [role="menu"] [role="menuitem"]):not(:disabled, .sh-h *)',
+    ),
+  ];
   if (!delta || withModifier(e) || !items.length) return;
   e.preventDefault();
   const at = items.indexOf(document.activeElement as HTMLElement);
