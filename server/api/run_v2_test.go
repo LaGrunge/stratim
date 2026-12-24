@@ -237,6 +237,16 @@ func TestPreviewRunV2Config(t *testing.T) {
 			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"b"}}, p.Workflows[2].Why)
 			assert.Equal(t, view.RunStateRuns, p.Workflows[3].State)
 		}},
+		{"the workflow picked needs one left out", map[string]string{"nightly": runCron, "after": byHand + "depends_on: [nightly]\n" + runSteps, "d": byHand + runSteps}, RunRequest{Workflow: "after"}, func(t *testing.T, p view.RunPreview) {
+			assert.False(t, p.Starts)
+			assert.Empty(t, p.Errors, "why is told by the workflow")
+			assert.Equal(t, view.RunStateLeftOut, p.Workflows[0].State)
+			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"nightly"}}, p.Workflows[0].Why)
+		}},
+		{"a parameter of a workflow that never runs by hand", map[string]string{"build": runBuild, "nightly": "params: {DEEP: {default: 'no'}}\n" + runCron}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			require.Len(t, p.Params, 1)
+			assert.Equal(t, "SAN", p.Params[0].Name)
+		}},
 		{"a warning", map[string]string{"build": runSteps}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
 			require.NotEmpty(t, p.Errors)
 			for _, e := range p.Errors {

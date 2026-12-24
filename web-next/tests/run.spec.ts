@@ -15,7 +15,7 @@
 // A pipeline started by hand: what will start is told before, the start leads
 // to the new pipeline, and a run is repeated with one change in three presses.
 // cspell:ignore tsan ubsan
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -298,6 +298,8 @@ test('a name half typed is not in the address, whatever its value', async ({ pag
   await told(page, 4);
   await page.getByTestId('run-add').click();
   const [name, value] = [page.getByLabel('Name').last(), page.getByLabel('Value').last()];
+  // the form gives the name the focus a frame later
+  await expect(name).toBeFocused();
   await value.fill('hush');
   await name.focus();
   await page.keyboard.type('NPM_TOK', { delay: 20 });
@@ -314,6 +316,90 @@ test('a name half typed is not in the address, whatever its value', async ({ pag
   await value.focus();
   await expect(page).toHaveURL(/v\.PLAIN=hush$/);
   expect(await seen()).not.toMatch(/NPM|v\.P[A-Z]{0,3}=/);
+});
+
+test('Enter leaves a value of one line as it is, Shift+Enter breaks it', async ({ page }) => {
+  await page.goto(RUN + '?branch=develop');
+  const server = page.locator('#param-SERVER_BRANCH');
+  const hint = page.getByTestId('param-SERVER_BRANCH').getByText('Shift+Enter adds a line');
+  await expect(hint).toBeHidden();
+  await server.focus();
+  await expect(hint).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(server).toHaveValue('');
+  await page.keyboard.type('11.8');
+  await page.keyboard.press('Enter');
+  await expect(server).toHaveValue('11.8');
+  await page.locator('#param-PKG_SUFFIX').focus();
+  await page.keyboard.type('a');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('b');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('c');
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toBeFocused();
+  await page.keyboard.type('LIST');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON().variables).toEqual({ SERVER_BRANCH: '11.8', PKG_SUFFIX: 'a\nb\nc', LIST: 'x' });
+});
+
+test('the list of branches cannot be loaded: the form stays, a name can be typed', async ({ page }) => {
+  let fail = true;
+  await page.route(/\/Branches-.*\.js/, (r) => (fail ? r.abort() : r.fallback()));
+  await page.goto(RUN);
+  await told(page, 4);
+  await page.getByLabel('Message').fill('for the report');
+  await branch(page).click();
+  const dialog = page.getByRole('dialog', { name: 'Branch' });
+  await expect(dialog.getByRole('alert')).toContainText('The branches cannot be listed. The server cannot be reached.');
+  await dialog.getByLabel('Name of a branch').fill('develop');
+  await page.keyboard.press('Enter');
+  await expect(branch(page)).toContainText('develop');
+  await told(page, 3);
+  await expect(page.getByLabel('Message')).toHaveValue('for the report');
+  await branch(page).click();
+  await dialog.getByRole('alert').waitFor();
+  fail = false;
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('50 of 412 branches');
+  await expect(page.getByLabel('Message')).toHaveValue('for the report');
+});
+
+test('what was told of the form as it was is not told of another', async ({ page }) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  // the answer of another branch does not stand in
+  await mode(page, 'slow');
+  await branch(page).click();
+  await page.keyboard.type('develop');
+  await page.keyboard.press('Enter');
+  await expect(says(page)).toContainText('Reading the files');
+  await expect(answer(page)).not.toContainText('It will start 4');
+  await mode(page, 'whole');
+  await expect(answer(page)).toContainText('It will start 3 workflows', { timeout: 10_000 });
+  // nor the refusal of a start, or of another choice
+  await mode(page, 'refused');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('It did not start');
+  await page.locator('#param-SANITIZER').selectOption('asan');
+  await expect(page.getByTestId('run-error')).toHaveCount(0);
+  await page.route('**/pipelines/preview', (r) =>
+    r.request().postDataJSON().workflow
+      ? r.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'not this one' } } })
+      : r.fallback(),
+  );
+  await mode(page, 'whole');
+  await page.locator('#run-workflow').selectOption('packages');
+  await expect(answer(page)).toContainText('Not this one.');
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.locator('#run-workflow').selectOption('');
+  await told(page, 3);
+  await expect(answer(page)).not.toContainText('Not this one.');
+  await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 test('starts with the defaults while the files are still read', async ({ page }) => {
@@ -440,6 +526,22 @@ test('a refusal before it is looked at says nothing of the start without an answ
   await start(page).click();
   await expect(page).toHaveURL(/\/p\/\d+$/);
   expect(new Set(seen).size).toBe(1);
+});
+
+test('the page of the pipeline is loaded while it is started', async ({ page }) => {
+  let go = () => {};
+  const wait = new Promise<void>((done) => (go = done));
+  await page.route('**/api/v2/repos/2/pipelines', async (r) => {
+    if (r.request().method() === 'POST') await wait;
+    await r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  const chunk = page.waitForResponse((r) => /\/r\._owner\._repo\.p\._number-.*\.js$/.test(r.url()));
+  await start(page).click();
+  await chunk;
+  go();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
 });
 
 test('the forge silent at a start: nothing was made, and why', async ({ page }) => {
@@ -619,6 +721,27 @@ test('what refuses the start too keeps it off, with the reason', async ({ page }
   await page.clock.fastForward(61_000);
   await expect(answer(page)).toContainText('It could not be read again. The repo is not active.');
   await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a change of the form, or leaving it, aborts the preview asked for before', async ({ page }) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  await mode(page, 'slow');
+  const asked: string[] = [];
+  const aborted: string[] = [];
+  const note = (to: string[]) => (r: Request) => {
+    if (r.url().endsWith('/pipelines/preview')) to.push((r.postDataJSON() as { workflow: string }).workflow);
+  };
+  page.on('request', note(asked));
+  page.on('requestfailed', note(aborted));
+  await page.locator('#run-workflow').selectOption('docs');
+  await expect.poll(() => asked).toEqual(['docs']);
+  expect(aborted).toEqual([]);
+  await page.locator('#run-workflow').selectOption('mtr');
+  await expect.poll(() => asked).toEqual(['docs', 'mtr']);
+  await expect.poll(() => aborted).toEqual(['docs']);
+  await page.getByRole('link', { name: /^Stats/ }).click();
+  await expect.poll(() => aborted).toEqual(['docs', 'mtr']);
 });
 
 test('the answer to the form as it was is dimmed until the new one is in', async ({ page }) => {

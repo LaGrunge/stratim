@@ -122,7 +122,10 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, unsai
 const UNDECLARED = 'No workflow that runs declares it; its steps get it all the same.';
 const UNSAID = 'It looks like a secret: its value is not in the address, and a copied link is without it.';
 
-/** The field of a value: as tall as its lines, up to a height. */
+/** At the field while it has the focus: a value rarely has a second line. */
+const NewLine = ({ dot = false }) => <span className="ln">{dot && ' · '}Shift+Enter adds a line</span>;
+
+/** The field of a value: as tall as its lines, up to a height. Enter alone breaks no value of one line. */
 function Value(props: ComponentProps<'textarea'> & { value: string }) {
   return (
     <textarea
@@ -132,6 +135,10 @@ function Value(props: ComponentProps<'textarea'> & { value: string }) {
       autoCapitalize="off"
       autoComplete="off"
       spellCheck={false}
+      onKeyDown={(e) => {
+        const breaks = e.shiftKey || withModifier(e) || e.nativeEvent.isComposing || props.value.includes('\n');
+        if (e.key === 'Enter' && !breaks) e.preventDefault();
+      }}
     />
   );
 }
@@ -221,6 +228,7 @@ function Param({
             )}
           </span>
         )}
+        {!p.options && <NewLine dot={!p.required} />}
         {v && unsaid(v) && <span className="t">{UNSAID}</span>}
         {p.description && <span className="t">{p.description}</span>}
         <small>{p.workflows.join(', ')}</small>
@@ -282,7 +290,7 @@ function Free({
         <Icon name="x" />
       </button>
       <p id={id} className={fault ? 'bad' : 'hp'}>
-        {fault ?? [v.name && !v.added && UNDECLARED, unsaid && UNSAID].filter(Boolean).join(' ')}
+        {fault ?? [v.name && !v.added && UNDECLARED, unsaid && UNSAID].filter(Boolean).join(' ')} <NewLine />
       </p>
     </div>
   );

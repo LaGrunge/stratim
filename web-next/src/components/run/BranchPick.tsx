@@ -15,9 +15,10 @@
 // The branch to run on: a button with its name, that opens the branches of the
 // repository with a search. The repository may have more than the server lists:
 // any name can be asked for.
-import { lazy, Suspense, useEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
+import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 
@@ -26,17 +27,56 @@ let ready: Branches | undefined;
 const load = async () => {
   const m = await import('./Branches');
   ready = m.default;
-  return m;
 };
-const Later = lazy(load);
 
-/** Once loaded it is there at once, so that what is typed next goes to its search: a lazy one comes a while later even then. */
+/**
+ * Once loaded it is there at once, so that what is typed next goes to its search. Not a lazy(): that comes a
+ * while later even then, and takes the whole form with it when it cannot be loaded.
+ */
 function List(props: ComponentProps<Branches>) {
-  const [Shown] = useState<Branches | typeof Later>(() => ready ?? Later);
+  const [Shown, setShown] = useState(() => ready);
+  const [error, setError] = useState<unknown>();
+  const [name, setName] = useState('');
+  const read = () => {
+    setError(undefined);
+    load().then(() => setShown(() => ready), setError);
+  };
+  useEffect(() => {
+    if (!ready) read();
+  }, []);
+  if (Shown) return <Shown {...props} />;
+  if (!error) return <p role="status">Reading the branches…</p>;
+  const typed = name.trim();
   return (
-    <Suspense fallback={<p role="status">Reading the branches…</p>}>
-      <Shown {...props} />
-    </Suspense>
+    <>
+      <input
+        className="in"
+        value={name}
+        data-first
+        placeholder="Name of a branch"
+        aria-label="Name of a branch"
+        autoCapitalize="off"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (typed) props.onPick(typed);
+        }}
+      />
+      {typed && (
+        <button type="button" className="pop-i" onClick={() => props.onPick(typed)}>
+          <span className="pop-t">Ask for {typed}</span>
+        </button>
+      )}
+      <div className="none" role="alert">
+        <span>The branches cannot be listed. {reasonOf(error)} A name can still be typed.</span>
+        <button type="button" className="btn sm" onClick={read}>
+          Try again
+        </button>
+      </div>
+    </>
   );
 }
 

@@ -34,8 +34,11 @@ export const runQ = {
   preview: (qc: QueryClient, repo: number, req: RunRequest) =>
     queryOptions({
       queryKey: ['run-preview', repo, req.branch ?? '', req],
-      queryFn: () =>
-        withCsrf(qc, (csrf) => post<RunPreview>(`api/v2/repos/${repo}/pipelines/preview`, req, postHeaders(csrf))),
+      // aborted once the form asks for another: the server builds one at a time
+      queryFn: ({ signal }) =>
+        withCsrf(qc, (csrf) =>
+          post<RunPreview>(`api/v2/repos/${repo}/pipelines/preview`, req, postHeaders(csrf), signal),
+        ),
       staleTime: 10_000,
       gcTime: 60_000,
       refetchInterval: MOVED_MS,

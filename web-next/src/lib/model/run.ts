@@ -147,8 +147,9 @@ export function varFaults(s: Sorted, p: RunPreview | undefined): Map<number | st
 }
 
 /** What the preview and the start are asked for: the server leaves an empty parameter to its default. */
+/** The same form gives the same request, whatever was changed first in it. */
 export function requestOf(f: RunForm): RunRequest {
-  const vars = f.vars.filter((v) => v.name);
+  const vars = f.vars.filter((v) => v.name).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return {
     ...(f.branch && { branch: f.branch }),
     ...(f.workflow && { workflow: f.workflow }),

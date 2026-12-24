@@ -322,6 +322,8 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
     sending.current = true;
     setStarting(true);
     setFailed(undefined);
+    // the page it leads to is read meanwhile
+    void router.loadRouteChunk(router.routesByPath['/r/$owner/$repo/p/$number'])?.catch(() => {});
     const sent = again ? lost : { req, key: idempotencyKey(), branch };
     try {
       const s = await startRun(qc, repo.id, sent.req, sent.key);

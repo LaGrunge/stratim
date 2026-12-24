@@ -168,6 +168,9 @@ describe('the variables of the form', () => {
     const f = form({ TIER: '', NOTE: 'n', X: '', SAN: 'asan' }, { workflow: 'mtr' });
     expect(requestOf(f)).toEqual({ workflow: 'mtr', variables: { TIER: '', NOTE: 'n', X: '', SAN: 'asan' } });
     expect(requestOf({ ...form({}), vars: [newVariable('', 'x', true)] })).toEqual({});
+    // changed and changed back in another order it is the same request
+    const sent = (vars: Record<string, string>) => JSON.stringify(requestOf(form(vars)));
+    expect(sent({ B: '1', A: '2', a: '3' })).toBe(sent({ a: '3', A: '2', B: '1' }));
   });
 
   it('tell their defaults, and which are not as by default', () => {

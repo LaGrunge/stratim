@@ -229,6 +229,18 @@
     color: var(--ink3);
     font-size: 13px;
   }
+  /* its room is kept: what is below stays under the pointer */
+  .rnp .ln {
+    visibility: hidden;
+  }
+  .rnp :is(.p, .free):has(textarea:focus) .ln {
+    visibility: visible;
+  }
+  @media (pointer: coarse) {
+    .rnp .ln {
+      display: none;
+    }
+  }
   .rnp .unk {
     display: flex;
     align-items: center;
