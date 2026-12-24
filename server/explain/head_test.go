@@ -417,7 +417,7 @@ type keptTests struct {
 
 func (k keptTests) StepTestsOfStep(int64) ([]*model.StepTests, error) { return k.tests, k.err }
 
-func (k keptTests) TestResultsFind([]int64, []model.TestStatus, int) ([]*model.TestResult, error) {
+func (k keptTests) TestResultsFind([]int64, []model.TestStatus, bool, int) ([]*model.TestResult, error) {
 	return k.results, nil
 }
 

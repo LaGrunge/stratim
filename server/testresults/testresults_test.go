@@ -89,7 +89,7 @@ func TestRead(t *testing.T) {
 	assert.Equal(t, []int{3, 1, 1, 0, 1}, []int{got.Total, got.Passed, got.Failed, got.Flaky, got.Skipped})
 	assert.Equal(t, int64(1000), got.Created)
 
-	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 2, "the tests that did not pass, a row each")
 	assert.Equal(t, "main.b 'innodb'", results[0].Name, "colors stripped")
@@ -101,7 +101,7 @@ func TestRead(t *testing.T) {
 
 	// read again: the same, not twice
 	require.NoError(t, h.handle(t.Context(), job(t, step)))
-	results, err = s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err = s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	assert.Len(t, results, 2)
 }
@@ -122,7 +122,7 @@ func TestReadGoTest(t *testing.T) {
 	assert.Equal(t, "gotest", found[0].Framework)
 	assert.Equal(t, 1, found[0].Total)
 	assert.True(t, found[0].PassedUnlisted)
-	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "example.com/ci/store.TestOpen/empty", results[0].Name)
@@ -150,7 +150,7 @@ func TestReadCTest(t *testing.T) {
 	assert.Equal(t, []int{2, 1, 1}, []int{found[1].Total, found[1].Passed, found[1].Failed})
 	assert.Equal(t, testparse.CTest, found[0].Framework)
 	assert.Equal(t, []int{1, 0, 1}, []int{found[0].Total, found[0].Passed, found[0].Failed})
-	results, err := s.TestResultsFind([]int64{step.ID}, nil, 10)
+	results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 	assert.Equal(t, "rows.cpp:12: want 1", results[0].Message)

@@ -101,7 +101,7 @@ type Explainer struct {
 // TestsStore has the tests read of the steps that ended.
 type TestsStore interface {
 	StepTestsOfStep(stepID int64) ([]*model.StepTests, error)
-	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
+	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error)
 }
 
 // maxKeptResults are the most results read of the tests of a step.
@@ -296,7 +296,7 @@ func (x *Explainer) keptTests(step *model.Step, in *Input) {
 		}
 		return
 	}
-	results, err := x.tests.TestResultsFind([]int64{step.ID}, []model.TestStatus{model.TestFailed, model.TestFlaky}, maxKeptResults)
+	results, err := x.tests.TestResultsFind([]int64{step.ID}, []model.TestStatus{model.TestFailed, model.TestFlaky}, true, maxKeptResults)
 	if err != nil {
 		log.Warn().Err(err).Int64("step", step.ID).Msg("explain: cannot load the tests of the step")
 		return

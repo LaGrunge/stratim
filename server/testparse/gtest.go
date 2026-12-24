@@ -33,7 +33,10 @@ const (
 	cppLineBytes = 512
 	// The most suites of a program whose failures out of a test are kept, the
 	// most tests of it that run, and the most programs ctest runs, at once.
-	cppMaxNames = 1000
+	cppMaxNames = 256
+	// The most results held of all programs, and the bytes of their names.
+	cppMaxHeld      = 10_000
+	cppMaxHeldBytes = 1 << 20
 )
 
 // cppNote is a text of a log and its line.
@@ -108,11 +111,13 @@ type cppOutput struct {
 	part          string
 	index         int
 	over, repeats bool
-	// held are results of tests the log did not tell the start of, until the
-	// end of a program tells they are no text a test prints; isGTest tells
-	// the program is one of GoogleTest before that
+	// held are results of tests the log did not tell the start of, nor what
+	// failed in them, until the end of a program tells they are no text a test
+	// prints; isGTest tells the program is one of GoogleTest before that
 	held    []*Result
 	isGTest bool
+	// notHeld tells that there was no room for one more
+	notHeld bool
 	// used tells the lines are looked at for more than results
 	used    bool
 	running []*testRunning
@@ -325,7 +330,7 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		if len(o.running) == cppMaxNames {
 			p.crashed(o, 0)
 		}
-		o.running = append(o.running, &testRunning{name: rest, line: n})
+		o.running = append(o.running, &testRunning{name: strings.Clone(rest[:min(len(rest), cppLineBytes)]), line: n})
 		return true
 	case gtestOK:
 		return p.gtestResult(o, n, Passed, rest, start)
@@ -365,7 +370,8 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		case ok && strings.HasSuffix(rest, " total)"):
 			p.outsidePassed(o, n, o.suite+".*", o.suite)
 		case ok:
-			o.suite, _, _ = strings.Cut(suite, ",")
+			suite, _, _ = strings.Cut(suite, ",")
+			o.suite = strings.Clone(suite[:min(len(suite), cppLineBytes)])
 		case strings.HasPrefix(rest, gtestEnvironment):
 			o.suite = strings.TrimSuffix(rest, ".")
 		}
@@ -410,13 +416,34 @@ func (o *cppOutput) nextProgram() {
 	o.over, o.repeats = false, false
 }
 
+// hold holds the result, if there is room.
+func (p *cppTests) hold(o *cppOutput, res *Result) {
+	if p.held == cppMaxHeld || p.heldBytes+len(res.Name) > cppMaxHeldBytes {
+		o.notHeld = true
+		return
+	}
+	o.held = append(o.held, res)
+	p.held++
+	p.heldBytes += len(res.Name)
+}
+
 // keepHeld keeps the results held: they are GoogleTest's.
 func (p *cppTests) keepHeld(o *cppOutput) {
-	held := o.held
-	o.held = nil
-	for _, res := range held {
+	p.inner.truncated = p.inner.truncated || o.notHeld
+	for _, res := range p.dropHeld(o) {
 		p.keepGTest(o, res)
 	}
+}
+
+// dropHeld makes room of the results held of the output, and gives them.
+func (p *cppTests) dropHeld(o *cppOutput) []*Result {
+	held := o.held
+	for _, res := range held {
+		p.held--
+		p.heldBytes -= len(res.Name)
+	}
+	o.held, o.notHeld = nil, false
+	return held
 }
 
 // isGTestName tells a name of a test as GoogleTest makes them, "Suite.Test",
@@ -433,7 +460,7 @@ func isGTestName(s string) bool {
 func (o *cppOutput) find(text string) int {
 	for i, r := range slices.Backward(o.running) {
 		rest, ok := strings.CutPrefix(text, r.name)
-		if ok && (rest == "" || rest[0] == ' ' || rest[0] == ',') {
+		if ok && (len(r.name) == cppLineBytes || rest == "" || rest[0] == ' ' || rest[0] == ',') {
 			return i
 		}
 	}
@@ -467,10 +494,15 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 			return false
 		}
 		for _, param := range []string{", where TypeParam = ", ", where GetParam() = "} {
-			res.Name, _, _ = strings.Cut(res.Name, param)
+			if name, _, ok := strings.Cut(res.Name, param); ok {
+				res.Name = strings.Clone(name)
+			}
 		}
 		if !strings.Contains(res.Name, ".") || res.Name[0] == ' ' {
 			return !timed && o.used // the head of a list
+		}
+		if len(res.Name) > MaxName {
+			res.Name = goName(res.Name)
 		}
 		if !timed && (!isGTestName(res.Name) || p.inner.runs[gtestCase{o.part, res.Name}] != nil) {
 			return true // listed again
@@ -482,7 +514,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 			o.nextProgram()
 		}
 		delete(o.notes, o.suite)
-		held = !o.over && !o.isGTest
+		held = !o.over && !o.isGTest && note == nil
 	}
 	o.message = nil
 	if status != Passed {
@@ -495,9 +527,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		res.Runs = 0
 	}
 	if held {
-		if len(o.held) < MaxResults {
-			o.held = append(o.held, res)
-		}
+		p.hold(o, res)
 		return true
 	}
 	o.used = true

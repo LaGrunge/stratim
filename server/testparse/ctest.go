@@ -149,6 +149,8 @@ type cppTests struct {
 	// output is that of no number, numbered by the number of the test
 	output   *cppOutput
 	numbered map[int]*cppOutput
+	// held and heldBytes are the results the outputs hold
+	held, heldBytes int
 	// ctest tells a run of ctest goes on, started its tests not ended, by
 	// number
 	ctest   bool
@@ -246,6 +248,9 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		}
 		start := &ctestStarted{text: string(name), program: p.programOf(string(name)), line: n}
 		p.started[k] = start
+		if o := p.numbered[k]; o != nil {
+			p.crashedAll(o)
+		}
 		p.numbered[k] = &cppOutput{program: start.program, part: start.program, used: true}
 		return true
 	case c == 't' && p.ctest && ctestNext.Match(text):
@@ -375,6 +380,7 @@ func (p *cppTests) crashedAll(o *cppOutput) {
 	if between && o.failed == 0 {
 		p.crashedOutside(o)
 	}
+	p.dropHeld(o)
 	o.open = 0
 }
 

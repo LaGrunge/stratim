@@ -191,7 +191,6 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 	}
 	page := &TestsPage{PipelineID: p.ID, RepoID: p.RepoID, Steps: []StepTestsSummary{}, Results: []TestResultSummary{}}
 	var stepIDs []int64
-	repeats := 0
 	for _, t := range counted {
 		if len(stepIDs) == 0 || stepIDs[len(stepIDs)-1] != t.StepID {
 			stepIDs = append(stepIDs, t.StepID)
@@ -204,13 +203,11 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 		page.Steps = append(page.Steps, s)
 		page.Total.add(s)
 		page.Total.leaveOut(t.Repeats)
-		repeats += t.Repeats.Total() - t.Repeats.Passed
 	}
-	results, err := st.TestResultsFind(stepIDs, statuses, limit+repeats+1)
+	results, err := st.TestResultsFind(stepIDs, statuses, false, limit+1)
 	if err != nil {
 		return nil, err
 	}
-	results = slices.DeleteFunc(results, func(r *model.TestResult) bool { return r.Repeats })
 	if len(results) > limit {
 		results, page.More = results[:limit], true
 	}

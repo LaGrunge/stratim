@@ -504,6 +504,9 @@ func TestGTestPrinted(t *testing.T) {
 	reports := cppReports("=== RUN   TestA", printed, "--- PASS: TestA (0.00s)", "PASS", "ok  \texample.com/a\t0.1s")
 	assert.NotContains(t, reports, GTest)
 
+	rep = cppReports("/src/a.cpp:2: Failure", "bad", printed, "Segmentation fault (core dumped)")[GTest]
+	assert.Equal(t, "Other.Test", onlyResult(t, rep).Name, "with --gtest_brief, of a program that crashed later")
+
 	rep = cppReports(printed, "[==========] 3 tests from 1 test suite ran. (3 ms total)")[GTest]
 	assert.Equal(t, "Other.Test", onlyResult(t, rep).Name)
 }
@@ -534,4 +537,51 @@ func TestCTestRepeats(t *testing.T) {
 	assert.Equal(t, map[string]bool{"rows": true, "leaks": false, "script": false, "fails": true}, repeats)
 	c := reports[CTest].CountRepeats()
 	assert.Equal(t, []int{2, 1, 1}, []int{c.Total, c.Passed, c.Failed})
+}
+
+// Of all programs together only so many results are held, and it is told if
+// one of them was GoogleTest's.
+func TestGTestHeld(t *testing.T) {
+	fill := func(p *cppTests, name func(i int) string, count int) {
+		for i := range count {
+			p.Line(i, fmt.Appendf(nil, "%d: [  FAILED  ] %s (1 ms)", i%200, name(i)))
+		}
+	}
+	short := func(i int) string { return fmt.Sprintf("A.T%d", i) }
+	long := func(i int) string { return fmt.Sprintf("A.%s%d", strings.Repeat("x", 1<<12), i) }
+
+	p := newCppTests()
+	fill(p, short, cppMaxHeld+500)
+	assert.Equal(t, cppMaxHeld, p.held)
+	p.Line(1, []byte("7: [==========] 60 tests from 1 test suite ran. (3 ms total)"))
+	rep := gtestReport{p}.Report()
+	assert.True(t, rep.Truncated)
+	assert.Len(t, rep.Results, cppMaxHeld/200)
+	assert.Zero(t, p.held, "room again as the outputs end")
+	assert.Zero(t, p.heldBytes)
+
+	p = newCppTests()
+	fill(p, long, cppMaxHeld)
+	assert.Less(t, p.held, cppMaxHeld)
+	assert.LessOrEqual(t, p.heldBytes, cppMaxHeldBytes)
+}
+
+// The set up of a program prints without a newline before the suite starts:
+// what fails in the suite is of it.
+func TestGTestSuiteAfterText(t *testing.T) {
+	results := byName(cppReports(
+		"[==========] Running 1 test from 1 test suite.",
+		"[----------] Global test environment set-up.",
+		"opened [----------] 1 test from A",
+		"/src/a.cpp:2: Failure",
+		"no table",
+	)[GTest])
+	assert.Contains(t, results, "A.*")
+}
+
+// The totals of a program that ended are not the end of another one.
+func TestGTestTotalsOfOther(t *testing.T) {
+	const running, ran = "[==========] Running 1 test from 1 test suite.", "[==========] 1 test from 1 test suite ran. (1 ms total)"
+	rep := cppReports(running, running, ran, "[  PASSED  ] 1 test.", "[----------] 1 test from A", "Segmentation fault (core dumped)")[GTest]
+	assert.Equal(t, Failed, onlyResult(t, rep).Status)
 }
