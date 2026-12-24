@@ -27,6 +27,8 @@ type PullRequest struct {
 	// HeadSHA is the sha of the newest commit of its source branch.
 	HeadSHA      string `json:"head_sha,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`
+	// FromFork: its source branch is one of another repo.
+	FromFork     bool   `json:"from_fork,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	// URL is its page on the forge.
 	URL string `json:"url,omitempty"`

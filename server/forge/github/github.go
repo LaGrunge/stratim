@@ -436,6 +436,7 @@ func toPullRequest(pr *github.PullRequest) *forge_types.PullRequest {
 		Draft:        pr.GetDraft(),
 		HeadSHA:      pr.GetHead().GetSHA(),
 		SourceBranch: pr.GetHead().GetRef(),
+		FromFork:     pr.GetHead().GetRepo().GetID() != pr.GetBase().GetRepo().GetID(),
 		TargetBranch: pr.GetBase().GetRef(),
 		URL:          pr.GetHTMLURL(),
 		CreatedAt:    unixOf(pr.GetCreatedAt()),

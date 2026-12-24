@@ -45,6 +45,8 @@ type Pull struct {
 	HeadSHA string `xorm:"VARCHAR(255) 'head_sha'"`
 	HeadRef string `xorm:"TEXT 'head_ref'"`
 	BaseRef string `xorm:"TEXT 'base_ref'"`
+	// FromFork: HeadRef is a branch of another repo.
+	FromFork bool `xorm:"NOT NULL DEFAULT false 'from_fork'"`
 	// CreatedAt, ForgeUpdatedAt, ClosedAt and MergedAt are of the forge's
 	// clock; ClosedAt is told of one merged too. What the forge tells of an
 	// older ForgeUpdatedAt is not taken.

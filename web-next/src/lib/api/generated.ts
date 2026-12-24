@@ -731,6 +731,7 @@ export interface PipelineSummary {
   event_id?: number;
   failed_steps?: StepView[];
   finished_at?: string;
+  from_fork?: boolean;
   id?: number;
   inputs?: StepInput[];
   number?: number;
@@ -774,6 +775,7 @@ export interface PipelineView {
   eta_s?: number;
   failed_steps?: StepView[];
   finished_at?: string;
+  from_fork?: boolean;
   id?: number;
   number?: number;
   path_scope?: PathScopeView;
@@ -863,6 +865,7 @@ export interface PullView {
   conflict_since?: string;
   created_at?: string;
   draft?: boolean;
+  from_fork?: boolean;
   group?: string;
   head?: PipelineView;
   head_sha?: string;

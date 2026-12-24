@@ -29,14 +29,14 @@ func TestToPullRequest(t *testing.T) {
 	full := &forgejo.PullRequest{
 		Index: 12, Title: "Fix the join", HTMLURL: "https://forge.example.test/o/r/pulls/12",
 		Poster:  &forgejo.User{UserName: "anna", AvatarURL: "https://forge.example.test/avatars/anna"},
-		Head:    &forgejo.PRBranchInfo{Sha: "abc123", Ref: "feat/x"},
-		Base:    &forgejo.PRBranchInfo{Ref: "main"},
+		Head:    &forgejo.PRBranchInfo{Sha: "abc123", Ref: "feat/x", RepoID: 5},
+		Base:    &forgejo.PRBranchInfo{Ref: "main", RepoID: 4},
 		Created: &created, Updated: &updated,
 	}
 	assert.Equal(t, &model.PullRequest{
 		Index: "12", Title: "Fix the join", URL: "https://forge.example.test/o/r/pulls/12", Author: "anna",
 		AuthorAvatar: "https://forge.example.test/avatars/anna",
-		HeadSHA:      "abc123", SourceBranch: "feat/x", TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
+		HeadSHA:      "abc123", SourceBranch: "feat/x", FromFork: true, TargetBranch: "main", CreatedAt: 1000, UpdatedAt: 2000,
 	}, toPullRequest(full))
 
 	assert.Equal(t, &model.PullRequest{Index: "3", Title: "Bare"},

@@ -69,7 +69,7 @@ const (
  ... on IssueComment{createdAt body author{` + graphUser + `} authorAssociation}}`
 
 	graphPull = `fragment pull on PullRequest{number title state isDraft url createdAt updatedAt closedAt mergedAt
- headRefOid headRefName baseRefName author{` + graphUser + `} ` + graphMerge + `
+ headRefOid headRefName isCrossRepository baseRefName author{` + graphUser + `} ` + graphMerge + `
  commits(last:1){nodes{commit{oid committedDate}}}
  reviewRequests(first:100){totalCount nodes{` + graphAsked + `}}
  timelineItems(last:100,` + graphEvents + `){` + graphEvent + `}
@@ -203,6 +203,7 @@ type graphPullRequest struct {
 	MergedAt    time.Time   `json:"mergedAt"`
 	HeadRefOid  string      `json:"headRefOid"`
 	HeadRefName string      `json:"headRefName"`
+	FromFork    bool        `json:"isCrossRepository"`
 	BaseRefName string      `json:"baseRefName"`
 	Author      *graphActor `json:"author"`
 	graphMergeable
@@ -451,7 +452,7 @@ func (pr *graphPullRequest) snapshot(repo model.ForgeRemoteID) *forge_types.Pull
 		PullRequest: forge_types.PullRequest{
 			PullRequest: model.PullRequest{
 				Index: model.ForgeRemoteID(fmt.Sprint(pr.Number)), Title: pr.Title, Author: author.Login, Draft: pr.IsDraft,
-				HeadSHA: pr.HeadRefOid, SourceBranch: pr.HeadRefName, TargetBranch: pr.BaseRefName, URL: pr.URL,
+				HeadSHA: pr.HeadRefOid, SourceBranch: pr.HeadRefName, FromFork: pr.FromFork, TargetBranch: pr.BaseRefName, URL: pr.URL,
 				CreatedAt: unixTime(pr.CreatedAt), UpdatedAt: unixTime(pr.UpdatedAt),
 			},
 			State: model.PullState(strings.ToLower(pr.State)), ClosedAt: unixTime(pr.ClosedAt), MergedAt: unixTime(pr.MergedAt),

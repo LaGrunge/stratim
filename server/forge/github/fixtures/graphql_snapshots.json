@@ -21,6 +21,7 @@
         "mergedAt": null,
         "headRefOid": "aaaa412",
         "headRefName": "read-ahead",
+        "isCrossRepository": true,
         "baseRefName": "main",
         "author": {
           "__typename": "User",

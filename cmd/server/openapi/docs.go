@@ -11380,6 +11380,10 @@ const docTemplate = `{
                 "finished_at": {
                     "type": "string"
                 },
+                "from_fork": {
+                    "description": "FromFork: SourceBranch is a branch of another repo, which a start by\nhand cannot run.",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -11558,6 +11562,10 @@ const docTemplate = `{
                 },
                 "finished_at": {
                     "type": "string"
+                },
+                "from_fork": {
+                    "description": "FromFork: SourceBranch is a branch of another repo, which a start by\nhand cannot run.",
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "integer"
@@ -11776,6 +11784,10 @@ const docTemplate = `{
                 "draft": {
                     "type": "boolean"
                 },
+                "from_fork": {
+                    "description": "FromFork: its source branch is one of another repo.",
+                    "type": "boolean"
+                },
                 "head_sha": {
                     "description": "HeadSHA is the sha of the newest commit of its source branch.",
                     "type": "string"
@@ -11891,6 +11903,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "draft": {
+                    "type": "boolean"
+                },
+                "from_fork": {
+                    "description": "FromFork: SourceBranch is a branch of another repo, which a start by\nhand cannot run.",
                     "type": "boolean"
                 },
                 "group": {

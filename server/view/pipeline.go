@@ -67,7 +67,10 @@ type PipelineView struct {
 	Branch       string `json:"branch,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
-	Commit       string `json:"commit"`
+	// FromFork: SourceBranch is a branch of another repo, which a start by
+	// hand cannot run.
+	FromFork bool   `json:"from_fork,omitempty"`
+	Commit   string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request
 	// pipeline, as the forge numbers it.
 	PullRequest string `json:"pull_request,omitempty"`
@@ -433,6 +436,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
+	v.FromFork = p.FromFork
 	if by := in.restarts[p.ID].By; by != nil {
 		v.SupersededBy, v.SupersededByID = by.Number, by.ID
 	}

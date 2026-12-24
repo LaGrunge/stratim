@@ -288,6 +288,9 @@ func merge(told *forge_types.PullRequest, now time.Time) func(*model.Pull) bool 
 		text(&row.HeadSHA, told.HeadSHA, told.Partial)
 		text(&row.HeadRef, told.SourceBranch, told.Partial)
 		text(&row.BaseRef, told.TargetBranch, told.Partial)
+		if told.FromFork != row.FromFork && (told.FromFork || !told.Partial) {
+			row.FromFork, changed = told.FromFork, true
+		}
 		number(&row.CreatedAt, told.CreatedAt, told.Partial)
 		if told.UpdatedAt > row.ForgeUpdatedAt && told.State != model.PullOpen {
 			// it failed to tell of it as it was: what it is now is to be asked for

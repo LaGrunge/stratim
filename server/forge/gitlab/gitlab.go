@@ -422,6 +422,7 @@ func toPullRequest(mr *gitlab.BasicMergeRequest) *model.PullRequest {
 		Draft:        mr.Draft,
 		HeadSHA:      mr.SHA,
 		SourceBranch: mr.SourceBranch,
+		FromFork:     mr.SourceProjectID != mr.TargetProjectID,
 		TargetBranch: mr.TargetBranch,
 		URL:          mr.WebURL,
 	}

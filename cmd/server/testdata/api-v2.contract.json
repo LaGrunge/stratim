@@ -4794,6 +4794,9 @@
         "finished_at": {
           "type": "string"
         },
+        "from_fork": {
+          "type": "boolean"
+        },
         "id": {
           "type": "integer"
         },
@@ -4949,6 +4952,9 @@
         },
         "finished_at": {
           "type": "string"
+        },
+        "from_fork": {
+          "type": "boolean"
         },
         "id": {
           "type": "integer"
@@ -5211,6 +5217,9 @@
           "type": "string"
         },
         "draft": {
+          "type": "boolean"
+        },
+        "from_fork": {
           "type": "boolean"
         },
         "group": {

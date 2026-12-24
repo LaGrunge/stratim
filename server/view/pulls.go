@@ -87,6 +87,9 @@ type PullView struct {
 	AuthorBot    bool   `json:"author_bot,omitempty"`
 	Draft        bool   `json:"draft"`
 	SourceBranch string `json:"source_branch,omitempty"`
+	// FromFork: SourceBranch is a branch of another repo, which a start by
+	// hand cannot run.
+	FromFork     bool   `json:"from_fork,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	// HeadSHA is the whole sha of the newest commit of the pull request.
 	HeadSHA string `json:"head_sha,omitempty"`
@@ -433,7 +436,7 @@ func (s *Service) Pulls(_ context.Context, a *Access, q PullQuery) (*PullList, e
 			in.typical, _ = s.Durations.Cached(r.repo, r.head)
 			head := newPipelineView(r.repo, r.head, in)
 			v.Head = &head
-			v.adoptHeadAvatar(&head)
+			v.adoptHead(&head)
 			v.Since = sinceOf(r.head)
 			v.Workflows = chipsOf(r.head.Workflows)
 		}
@@ -534,11 +537,16 @@ func sortPulls(items []PullView) {
 	})
 }
 
-// adoptHeadAvatar gives a pull request the picture of its head pipeline's
-// author when the forge told none of its own, and only when that author is
+// adoptHead gives a pull request what its head pipeline tells and the forge's
+// list may leave out: that it is from a fork, and the picture of the
+// pipeline's author when the forge told none, and only when that author is
 // the pull request's: someone else's push does not lend their picture.
-func (v *PullView) adoptHeadAvatar(head *PipelineView) {
-	if v.AuthorAvatar != "" || v.Author == "" || head == nil || head.Author != v.Author {
+func (v *PullView) adoptHead(head *PipelineView) {
+	if head == nil {
+		return
+	}
+	v.FromFork = v.FromFork || head.FromFork
+	if v.AuthorAvatar != "" || v.Author == "" || head.Author != v.Author {
 		return
 	}
 	v.AuthorAvatar = head.AuthorAvatar
@@ -555,7 +563,7 @@ func newPullView(repo *model.Repo, pr *model.Pull, sync *model.PullSync) PullVie
 	v := PullView{
 		Repo: repo.FullName, RepoID: repo.ID, Number: pr.Number,
 		Title: cut(firstLine(pr.Title)), Author: pr.Author, AuthorAvatar: pr.AuthorAvatar, AuthorBot: pr.ByBot(), Draft: pr.Draft,
-		SourceBranch: pr.HeadRef, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
+		SourceBranch: pr.HeadRef, FromFork: pr.FromFork, TargetBranch: pr.BaseRef, HeadSHA: pr.HeadSHA, URL: pr.URL,
 		CreatedAt: TimeAt(pr.CreatedAt), UpdatedAt: TimeAt(pr.ForgeUpdatedAt),
 		State: state, SyncedAt: TimeAt(pulls.SyncedOf(pr, sync)), PullReviewView: newPullReviewView(pr),
 	}
