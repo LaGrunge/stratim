@@ -238,8 +238,19 @@ type Store interface {
 	// or timezone are not those its next run was worked out from.
 	CronSetEnabled(*model.Repo, *model.Cron) error
 	CronDelete(*model.Repo, int64) error
-	CronListNextExecute(int64, int64) ([]*model.Cron, error)
-	CronGetLock(*model.Cron, int64) (bool, error)
+	// CronListNextExecute lists crons whose next run is due at now, limit at
+	// most, the longest due first; CronListRetry those that owe a run to be
+	// tried again at now.
+	CronListNextExecute(now, limit int64) ([]*model.Cron, error)
+	CronListRetry(now, limit int64) ([]*model.Cron, error)
+	// CronSetRun saves when the cron runs next, the run it owes and the one it
+	// missed, unless another did since it was read, as was; it tells whether it
+	// did. NextExec, RetryAt, DueAt or Tries has to change.
+	CronSetRun(was, is *model.Cron) (bool, error)
+	// CronsOweNone has the crons of a repo owe no run any more.
+	CronsOweNone(*model.Repo) error
+	// CronRunMade gets the pipeline of the run the cron owes, if it was made.
+	CronRunMade(*model.Cron) (*model.Pipeline, error)
 	// CronApplyConfig makes the repository's managed crons those plan works
 	// out from its crons, in one transaction, unless the config of the
 	// pipeline pipelineID, or of a later one, was applied already: it

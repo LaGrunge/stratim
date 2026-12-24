@@ -322,7 +322,7 @@ func TestFlushLogsSendsWhatIsQueued(t *testing.T) {
 			c.EnqueueLog(&rpc.LogEntry{StepUUID: "step", Line: i, Data: []byte("line")})
 		}
 		start := time.Now()
-		c.flushLogs(t.Context(), "w")
+		c.flushLogs(t.Context(), "w", 1)
 		_, entries := recorder.sent()
 		assert.Equal(t, 5, entries, "sent before the flush returns")
 		assert.Less(t, time.Since(start), maxLogFlushPeriod, "without waiting for the next periodic flush")
@@ -337,7 +337,7 @@ func TestFlushLogsIsBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := &client{logs: make(chan *proto.LogEntry, 10), flushes: make(chan *logFlush)}
 		start := time.Now()
-		c.flushLogs(t.Context(), "w")
+		c.flushLogs(t.Context(), "w", 1)
 		assert.Equal(t, maxLogFlushWait, time.Since(start))
 	})
 }
@@ -352,9 +352,10 @@ func (u *updateRecorderClient) Update(_ context.Context, in *proto.UpdateRequest
 	return &proto.Empty{}, nil
 }
 
-func TestUpdateSendsBuiltCommit(t *testing.T) {
+func TestUpdateSendsWhatABackendTells(t *testing.T) {
 	server := &updateRecorderClient{}
 	c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
-	require.NoError(t, c.Update(t.Context(), "1", 2, rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc"}))
+	require.NoError(t, c.Update(t.Context(), "1", 2, rpc.StepState{StepUUID: "clone", Exited: true, BuiltCommit: "abc", ImageDigest: "sha256:abc"}))
 	assert.Equal(t, "abc", server.state.GetBuiltCommit())
+	assert.Equal(t, "sha256:abc", server.state.GetImageDigest())
 }

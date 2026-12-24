@@ -50,7 +50,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // newTestRPC creates an RPC instance with common test infrastructure.
@@ -1020,7 +1019,6 @@ func TestRPCLog(t *testing.T) {
 			full, shown bool
 		}{
 			{"stored", nil, codes.OK, false, true},
-			{"stored before", fmt.Errorf("a: %w", types.ErrInsertDuplicateDetected), codes.OK, false, true},
 			{"away", mysql.ErrInvalidConn, codes.Unavailable, false, false},
 			{"disk full", &os.PathError{Op: "write", Path: "1.json", Err: syscall.ENOSPC}, codes.Unavailable, true, false},
 			{"broken disk", &os.PathError{Op: "write", Path: "1.json", Err: syscall.EIO}, codes.Internal, false, true},

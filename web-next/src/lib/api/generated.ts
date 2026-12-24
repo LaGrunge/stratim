@@ -362,11 +362,19 @@ export interface HeadList {
   items?: HeadView[];
 }
 
+export interface HeadMissed {
+  at?: string;
+  code?: string;
+  retry_at?: string;
+  text?: string;
+}
+
 export interface HeadView {
   branch?: string;
   failed_steps?: StepView[];
   kind?: string;
   last_green?: PipelineRef;
+  missed?: HeadMissed;
   name?: string;
   next_at?: string;
   red_since?: PipelineRef;
@@ -1068,6 +1076,7 @@ export interface StepView {
   finished_at?: string;
   id?: number;
   ignored?: boolean;
+  image_digest?: string;
   name?: string;
   pid?: number;
   started_at?: string;

@@ -26,6 +26,18 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 )
 
+func TestTokenRefused(t *testing.T) {
+	errFailed := errors.New("failed")
+	for code, want := range map[int]bool{
+		0: false, http.StatusUnauthorized: true, http.StatusForbidden: true, http.StatusNotFound: false, http.StatusBadGateway: false,
+	} {
+		err := TokenRefused(code, errFailed)
+		require.ErrorIs(t, err, errFailed)
+		assert.Equal(t, want, errors.Is(err, types.ErrTokenRefused), code)
+	}
+	assert.NoError(t, TokenRefused(http.StatusUnauthorized, nil))
+}
+
 func TestStatusError(t *testing.T) {
 	errFailed := errors.New("failed")
 	header := func(retryAfter string) http.Header {

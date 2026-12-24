@@ -29,7 +29,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 func TestLogCreateFindDelete(t *testing.T) {
@@ -140,7 +139,7 @@ func TestLogFindOrdersByLine(t *testing.T) {
 	assert.Equal(t, []string{"first", "second", "third", "fourth"}, data)
 }
 
-func TestLogAppendRejectsResentEntries(t *testing.T) {
+func TestLogAppendTakesResentEntriesOnce(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Step), new(model.LogEntry))
 	defer closer()
 
@@ -153,7 +152,7 @@ func TestLogAppendRejectsResentEntries(t *testing.T) {
 		{StepID: step.ID, Data: []byte("world"), Line: 1, Time: 10},
 	}))
 	// the agent retries with the batch it already sent
-	assert.Error(t, store.LogAppend(t.Context(), &step, []*model.LogEntry{
+	assert.NoError(t, store.LogAppend(t.Context(), &step, []*model.LogEntry{
 		{StepID: step.ID, Data: []byte("hello"), Line: 0, Time: 0},
 		{StepID: step.ID, Data: []byte("world"), Line: 1, Time: 10},
 	}))
@@ -351,10 +350,10 @@ func TestLogStreamFromAndLastLine(t *testing.T) {
 	}
 }
 
-// A line the log has is refused: a batch sent again, or the output of a
+// A line the log has is dropped: a batch sent again, or the output of a
 // workflow run again from line 0, adds nothing; the file store drops the
 // same lines.
-func TestLogAppendRefusesTheLinesItHas(t *testing.T) {
+func TestLogAppendDropsTheLinesItHas(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Step), new(model.LogEntry))
 	defer closer()
 
@@ -367,7 +366,7 @@ func TestLogAppendRefusesTheLinesItHas(t *testing.T) {
 		return out
 	}
 	require.NoError(t, store.LogAppend(t.Context(), step, batch(0, 1, 2, 3)))
-	assert.ErrorIs(t, store.LogAppend(t.Context(), step, batch(0, 1)), types.ErrInsertDuplicateDetected)
+	require.NoError(t, store.LogAppend(t.Context(), step, batch(0, 1)))
 	require.NoError(t, store.LogAppend(t.Context(), step, batch(4, 5)))
 
 	var got []int
@@ -419,11 +418,41 @@ func TestLogAppendStopsAtAPartThatFails(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, pgBatchSize-1, last)
 
-		// it has the first part
-		require.ErrorIs(t, store.LogAppend(t.Context(), step, entries), types.ErrInsertDuplicateDetected)
+		require.NoError(t, store.LogAppend(t.Context(), step, entries), "it has the first part")
 		got, err := store.LogFind(t.Context(), step)
 		require.NoError(t, err)
 		require.Len(t, got, len(entries))
+	}
+}
+
+// Entries of which some are stored, in whatever parts they came: the others are
+// stored too.
+func TestLogAppendStoresWhatIsMissing(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.LogEntry), new(model.LogEntryRetried))
+	defer closer()
+	for _, attempt := range []int{1, 2} {
+		step := &model.Step{ID: 1, Attempt: attempt}
+		entries := func(lines ...int) []*model.LogEntry {
+			var entries []*model.LogEntry
+			for _, line := range lines {
+				entries = append(entries, &model.LogEntry{StepID: 1, Line: line, Data: fmt.Appendf(nil, "%d of %d", line, lines[0])})
+			}
+			return entries
+		}
+		require.NoError(t, store.LogAppend(t.Context(), step, entries(0)))
+		require.NoError(t, store.LogAppend(t.Context(), step, entries(0, 1, 2, 3, 4, 5)))
+		require.NoError(t, store.LogAppend(t.Context(), step, entries(8, 9)))
+		require.NoError(t, store.LogAppend(t.Context(), step, entries(5, 6, 6, 7, 8, 10)))
+		require.NoError(t, store.LogAppend(t.Context(), step, entries(5, 6)))
+		got, err := store.LogFind(t.Context(), step)
+		require.NoError(t, err)
+		var text []string
+		for _, e := range got {
+			text = append(text, string(e.Data))
+		}
+		assert.Equal(t, []string{
+			"0 of 0", "1 of 0", "2 of 0", "3 of 0", "4 of 0", "5 of 0", "6 of 5", "7 of 5", "8 of 8", "9 of 8", "10 of 5",
+		}, text)
 	}
 }
 

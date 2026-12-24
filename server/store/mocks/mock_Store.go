@@ -2495,72 +2495,6 @@ func (_c *MockStore_CronFind_Call) RunAndReturn(run func(repo *model.Repo, n int
 	return _c
 }
 
-// CronGetLock provides a mock function for the type MockStore
-func (_mock *MockStore) CronGetLock(cron *model.Cron, n int64) (bool, error) {
-	ret := _mock.Called(cron, n)
-
-	if len(ret) == 0 {
-		panic("no return value specified for CronGetLock")
-	}
-
-	var r0 bool
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Cron, int64) (bool, error)); ok {
-		return returnFunc(cron, n)
-	}
-	if returnFunc, ok := ret.Get(0).(func(*model.Cron, int64) bool); ok {
-		r0 = returnFunc(cron, n)
-	} else {
-		r0 = ret.Get(0).(bool)
-	}
-	if returnFunc, ok := ret.Get(1).(func(*model.Cron, int64) error); ok {
-		r1 = returnFunc(cron, n)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_CronGetLock_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronGetLock'
-type MockStore_CronGetLock_Call struct {
-	*mock.Call
-}
-
-// CronGetLock is a helper method to define mock.On call
-//   - cron *model.Cron
-//   - n int64
-func (_e *MockStore_Expecter) CronGetLock(cron any, n any) *MockStore_CronGetLock_Call {
-	return &MockStore_CronGetLock_Call{Call: _e.mock.On("CronGetLock", cron, n)}
-}
-
-func (_c *MockStore_CronGetLock_Call) Run(run func(cron *model.Cron, n int64)) *MockStore_CronGetLock_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Cron
-		if args[0] != nil {
-			arg0 = args[0].(*model.Cron)
-		}
-		var arg1 int64
-		if args[1] != nil {
-			arg1 = args[1].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_CronGetLock_Call) Return(b bool, err error) *MockStore_CronGetLock_Call {
-	_c.Call.Return(b, err)
-	return _c
-}
-
-func (_c *MockStore_CronGetLock_Call) RunAndReturn(run func(cron *model.Cron, n int64) (bool, error)) *MockStore_CronGetLock_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // CronList provides a mock function for the type MockStore
 func (_mock *MockStore) CronList(repo *model.Repo, listOptionsWithAll *model.ListOptionsWithAll) ([]*model.Cron, error) {
 	ret := _mock.Called(repo, listOptionsWithAll)
@@ -2630,8 +2564,8 @@ func (_c *MockStore_CronList_Call) RunAndReturn(run func(repo *model.Repo, listO
 }
 
 // CronListNextExecute provides a mock function for the type MockStore
-func (_mock *MockStore) CronListNextExecute(n int64, n1 int64) ([]*model.Cron, error) {
-	ret := _mock.Called(n, n1)
+func (_mock *MockStore) CronListNextExecute(now int64, limit int64) ([]*model.Cron, error) {
+	ret := _mock.Called(now, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronListNextExecute")
@@ -2640,17 +2574,17 @@ func (_mock *MockStore) CronListNextExecute(n int64, n1 int64) ([]*model.Cron, e
 	var r0 []*model.Cron
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(int64, int64) ([]*model.Cron, error)); ok {
-		return returnFunc(n, n1)
+		return returnFunc(now, limit)
 	}
 	if returnFunc, ok := ret.Get(0).(func(int64, int64) []*model.Cron); ok {
-		r0 = returnFunc(n, n1)
+		r0 = returnFunc(now, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.Cron)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(int64, int64) error); ok {
-		r1 = returnFunc(n, n1)
+		r1 = returnFunc(now, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -2663,13 +2597,13 @@ type MockStore_CronListNextExecute_Call struct {
 }
 
 // CronListNextExecute is a helper method to define mock.On call
-//   - n int64
-//   - n1 int64
-func (_e *MockStore_Expecter) CronListNextExecute(n any, n1 any) *MockStore_CronListNextExecute_Call {
-	return &MockStore_CronListNextExecute_Call{Call: _e.mock.On("CronListNextExecute", n, n1)}
+//   - now int64
+//   - limit int64
+func (_e *MockStore_Expecter) CronListNextExecute(now any, limit any) *MockStore_CronListNextExecute_Call {
+	return &MockStore_CronListNextExecute_Call{Call: _e.mock.On("CronListNextExecute", now, limit)}
 }
 
-func (_c *MockStore_CronListNextExecute_Call) Run(run func(n int64, n1 int64)) *MockStore_CronListNextExecute_Call {
+func (_c *MockStore_CronListNextExecute_Call) Run(run func(now int64, limit int64)) *MockStore_CronListNextExecute_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -2692,7 +2626,137 @@ func (_c *MockStore_CronListNextExecute_Call) Return(crons []*model.Cron, err er
 	return _c
 }
 
-func (_c *MockStore_CronListNextExecute_Call) RunAndReturn(run func(n int64, n1 int64) ([]*model.Cron, error)) *MockStore_CronListNextExecute_Call {
+func (_c *MockStore_CronListNextExecute_Call) RunAndReturn(run func(now int64, limit int64) ([]*model.Cron, error)) *MockStore_CronListNextExecute_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CronListRetry provides a mock function for the type MockStore
+func (_mock *MockStore) CronListRetry(now int64, limit int64) ([]*model.Cron, error) {
+	ret := _mock.Called(now, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CronListRetry")
+	}
+
+	var r0 []*model.Cron
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) ([]*model.Cron, error)); ok {
+		return returnFunc(now, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) []*model.Cron); ok {
+		r0 = returnFunc(now, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Cron)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, int64) error); ok {
+		r1 = returnFunc(now, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_CronListRetry_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronListRetry'
+type MockStore_CronListRetry_Call struct {
+	*mock.Call
+}
+
+// CronListRetry is a helper method to define mock.On call
+//   - now int64
+//   - limit int64
+func (_e *MockStore_Expecter) CronListRetry(now any, limit any) *MockStore_CronListRetry_Call {
+	return &MockStore_CronListRetry_Call{Call: _e.mock.On("CronListRetry", now, limit)}
+}
+
+func (_c *MockStore_CronListRetry_Call) Run(run func(now int64, limit int64)) *MockStore_CronListRetry_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CronListRetry_Call) Return(crons []*model.Cron, err error) *MockStore_CronListRetry_Call {
+	_c.Call.Return(crons, err)
+	return _c
+}
+
+func (_c *MockStore_CronListRetry_Call) RunAndReturn(run func(now int64, limit int64) ([]*model.Cron, error)) *MockStore_CronListRetry_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CronRunMade provides a mock function for the type MockStore
+func (_mock *MockStore) CronRunMade(cron *model.Cron) (*model.Pipeline, error) {
+	ret := _mock.Called(cron)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CronRunMade")
+	}
+
+	var r0 *model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Cron) (*model.Pipeline, error)); ok {
+		return returnFunc(cron)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Cron) *model.Pipeline); ok {
+		r0 = returnFunc(cron)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Cron) error); ok {
+		r1 = returnFunc(cron)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_CronRunMade_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronRunMade'
+type MockStore_CronRunMade_Call struct {
+	*mock.Call
+}
+
+// CronRunMade is a helper method to define mock.On call
+//   - cron *model.Cron
+func (_e *MockStore_Expecter) CronRunMade(cron any) *MockStore_CronRunMade_Call {
+	return &MockStore_CronRunMade_Call{Call: _e.mock.On("CronRunMade", cron)}
+}
+
+func (_c *MockStore_CronRunMade_Call) Run(run func(cron *model.Cron)) *MockStore_CronRunMade_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Cron
+		if args[0] != nil {
+			arg0 = args[0].(*model.Cron)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CronRunMade_Call) Return(pipeline *model.Pipeline, err error) *MockStore_CronRunMade_Call {
+	_c.Call.Return(pipeline, err)
+	return _c
+}
+
+func (_c *MockStore_CronRunMade_Call) RunAndReturn(run func(cron *model.Cron) (*model.Pipeline, error)) *MockStore_CronRunMade_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2754,6 +2818,72 @@ func (_c *MockStore_CronSetEnabled_Call) RunAndReturn(run func(repo *model.Repo,
 	return _c
 }
 
+// CronSetRun provides a mock function for the type MockStore
+func (_mock *MockStore) CronSetRun(was *model.Cron, is *model.Cron) (bool, error) {
+	ret := _mock.Called(was, is)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CronSetRun")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Cron, *model.Cron) (bool, error)); ok {
+		return returnFunc(was, is)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Cron, *model.Cron) bool); ok {
+		r0 = returnFunc(was, is)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Cron, *model.Cron) error); ok {
+		r1 = returnFunc(was, is)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_CronSetRun_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronSetRun'
+type MockStore_CronSetRun_Call struct {
+	*mock.Call
+}
+
+// CronSetRun is a helper method to define mock.On call
+//   - was *model.Cron
+//   - is *model.Cron
+func (_e *MockStore_Expecter) CronSetRun(was any, is any) *MockStore_CronSetRun_Call {
+	return &MockStore_CronSetRun_Call{Call: _e.mock.On("CronSetRun", was, is)}
+}
+
+func (_c *MockStore_CronSetRun_Call) Run(run func(was *model.Cron, is *model.Cron)) *MockStore_CronSetRun_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Cron
+		if args[0] != nil {
+			arg0 = args[0].(*model.Cron)
+		}
+		var arg1 *model.Cron
+		if args[1] != nil {
+			arg1 = args[1].(*model.Cron)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CronSetRun_Call) Return(b bool, err error) *MockStore_CronSetRun_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_CronSetRun_Call) RunAndReturn(run func(was *model.Cron, is *model.Cron) (bool, error)) *MockStore_CronSetRun_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CronUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) CronUpdate(repo *model.Repo, cron *model.Cron) error {
 	ret := _mock.Called(repo, cron)
@@ -2807,6 +2937,57 @@ func (_c *MockStore_CronUpdate_Call) Return(err error) *MockStore_CronUpdate_Cal
 }
 
 func (_c *MockStore_CronUpdate_Call) RunAndReturn(run func(repo *model.Repo, cron *model.Cron) error) *MockStore_CronUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CronsOweNone provides a mock function for the type MockStore
+func (_mock *MockStore) CronsOweNone(repo *model.Repo) error {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CronsOweNone")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) error); ok {
+		r0 = returnFunc(repo)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_CronsOweNone_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CronsOweNone'
+type MockStore_CronsOweNone_Call struct {
+	*mock.Call
+}
+
+// CronsOweNone is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) CronsOweNone(repo any) *MockStore_CronsOweNone_Call {
+	return &MockStore_CronsOweNone_Call{Call: _e.mock.On("CronsOweNone", repo)}
+}
+
+func (_c *MockStore_CronsOweNone_Call) Run(run func(repo *model.Repo)) *MockStore_CronsOweNone_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CronsOweNone_Call) Return(err error) *MockStore_CronsOweNone_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_CronsOweNone_Call) RunAndReturn(run func(repo *model.Repo) error) *MockStore_CronsOweNone_Call {
 	_c.Call.Return(run)
 	return _c
 }

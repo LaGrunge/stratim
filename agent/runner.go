@@ -187,7 +187,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	logs := new(stepLogs)
 	var kept *outputs.Workflow
 	if r.outputs != nil {
-		flush := func(ctx context.Context) { r.flushLogs(ctx, workflow.ID) }
+		flush := func(ctx context.Context) { r.flushLogs(ctx, workflow.ID, workflow.Attempt) }
 		kept = r.outputs.Workflow(outputs.Config{Workflow: workflow, TaskUUID: attempt.id, StepUUID: attempt.stepUUID, Line: logs.line, Flush: flush})
 	}
 	attemptOver := func(err error) {
@@ -383,18 +383,18 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	return nil
 }
 
-// flushLogs sends the lines of the logs so far, those of the workflow among them,
-// as long as ctx lasts.
-func (r *Runner) flushLogs(ctx context.Context, workflowID string) {
+// flushLogs sends the lines of the logs so far, as long as ctx lasts, for the
+// attempt of the workflow.
+func (r *Runner) flushLogs(ctx context.Context, workflowID string, attempt int) {
 	if client, ok := r.client.(LogFlusher); ok {
-		client.FlushLogs(ctx, workflowID)
+		client.FlushLogs(ctx, workflowID, attempt)
 	}
 }
 
 // LogFlusher is a client that queues the lines of logs, and sends them at once
 // if asked. The ends of a workflow's steps wait for them a while in all.
 type LogFlusher interface {
-	FlushLogs(ctx context.Context, workflowID string)
+	FlushLogs(ctx context.Context, workflowID string, attempt int)
 }
 
 // leaseExtendable reports whether a workflow's lease is still extended at

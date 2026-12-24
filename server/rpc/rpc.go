@@ -40,7 +40,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 type ctxKey struct{}
@@ -667,9 +666,6 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 	}
 
 	err = server.Config.Services.LogStore.LogAppend(c, step, logEntries)
-	if errors.Is(err, types.ErrInsertDuplicateDetected) {
-		err = nil // sent again: they are there
-	}
 	if transient.Is(err) {
 		// the agent sends the lines again, which drops the ones written already
 		return logNotStoredError{fmt.Errorf("store log entries: %w", err)}

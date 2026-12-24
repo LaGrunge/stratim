@@ -15,8 +15,10 @@
 package datastore
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 
 	"xorm.io/xorm"
 
@@ -172,29 +174,59 @@ func (s storage) logStream(ctx context.Context, step *model.Step, from int, fn f
 
 // LogAppend stores the entries a part at a time, each whole or not at all. It
 // stops at a part that fails, so that no lines are missing before others: the
-// entries are sent again then. A part it has already is no reason to stop:
-// types.ErrInsertDuplicateDetected tells that all the others are stored.
+// entries are sent again then. Lines that are stored already stay as they are.
 func (s storage) LogAppend(ctx context.Context, step *model.Step, logEntries []*model.LogEntry) error {
-	var duplicate error
-
-	// TODO: adapted from slices.Chunk(); switch to it in Go 1.23+
-	for i := 0; i < len(logEntries); i += pgBatchSize {
-		end := min(pgBatchSize, len(logEntries[i:]))
-		chunk := logEntries[i : i+end]
-
-		var rows any = chunk
-		if step.Attempt > 1 {
-			rows = retriedEntries(chunk, step.Attempt)
-		}
-		if err := wrapInsert(s.engine.Context(ctx).Insert(rows)); err != nil {
+	for part := range slices.Chunk(logEntries, pgBatchSize) {
+		for {
+			err := s.logInsert(ctx, step, part)
+			if err == nil {
+				break
+			}
 			if !errors.Is(err, types.ErrInsertDuplicateDetected) {
 				return err
 			}
-			duplicate = err
+			missing, findErr := s.logMissing(ctx, step, part)
+			if findErr != nil {
+				return findErr
+			}
+			if len(missing) == 0 {
+				break
+			}
+			if len(missing) == len(part) {
+				return err // nothing is there that it could be a duplicate of
+			}
+			part = missing
 		}
 	}
+	return nil
+}
 
-	return duplicate
+func (s storage) logInsert(ctx context.Context, step *model.Step, entries []*model.LogEntry) error {
+	var rows any = entries
+	if step.Attempt > 1 {
+		rows = retriedEntries(entries, step.Attempt)
+	}
+	return wrapInsert(s.engine.Context(ctx).Insert(rows))
+}
+
+// logMissing gives those of the entries, by their lines, that are not stored, each
+// line once.
+func (s storage) logMissing(ctx context.Context, step *model.Step, entries []*model.LogEntry) ([]*model.LogEntry, error) {
+	entries = slices.SortedStableFunc(slices.Values(entries), func(a, b *model.LogEntry) int { return cmp.Compare(a.Line, b.Line) })
+	var stored []int
+	if err := logOf(s.engine.Context(ctx), step).Cols("line").
+		And("line >= ? AND line <= ?", entries[0].Line, entries[len(entries)-1].Line).Find(&stored); err != nil {
+		return nil, err
+	}
+	there := make(map[int]bool, len(stored))
+	for _, line := range stored {
+		there[line] = true
+	}
+	return slices.DeleteFunc(entries, func(e *model.LogEntry) bool {
+		stored := there[e.Line]
+		there[e.Line] = true
+		return stored
+	}), nil
 }
 
 func retriedEntries(entries []*model.LogEntry, attempt int) []*model.LogEntryRetried {

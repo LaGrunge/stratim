@@ -413,6 +413,9 @@ func (c *config) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 		case ok && bbErr.Status == http.StatusTooManyRequests:
 			return nil, &forge_types.RateLimitError{Reset: common.RateLimitReset(bbErr.Header, time.Now()), Err: err}
 		}
+		if ok {
+			err = common.TokenRefused(bbErr.Status, err)
+		}
 		return nil, err
 	}
 	return &model.Commit{

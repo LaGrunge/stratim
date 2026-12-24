@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
@@ -60,7 +59,7 @@ const (
 
 	// The ends of the steps of a workflow wait maxLogRefusedWait in all for lines
 	// that the server, though it answers, cannot store, as when its disk is full:
-	// the build goes on, and the log says that lines are missing.
+	// the build goes on then, and the lines are sent once there is room.
 	maxLogRefusedWait = 2 * time.Minute
 	// The waits between the tries to send lines.
 	minLogRetryWait = 10 * time.Millisecond
@@ -90,9 +89,6 @@ type client struct {
 	logs   chan *proto.LogEntry
 	// flushes asks processLogs to send what is queued and to tell once it did.
 	flushes chan *logFlush
-	// patience is that of each workflow that runs, by its ID.
-	patienceMu sync.Mutex
-	patience   map[string]*logPatience
 	// connectionRetryTimeout is the maximum time to wait for a connection to be
 	// restored before the agent gives up and exits. Zero means infinite.
 	// Maps directly onto backoff.WithMaxElapsedTime.
@@ -394,7 +390,6 @@ func (c *client) Init(ctx context.Context, workflowID string, attempt int, state
 
 // Done let agent signal to server the workflow has stopped.
 func (c *client) Done(ctx context.Context, workflowID string, attempt int, state rpc.WorkflowState) error {
-	defer c.forgetPatience(workflowID)
 	req := &proto.DoneRequest{
 		Id:      workflowID,
 		Attempt: int32(attempt),
@@ -458,7 +453,7 @@ func (c *client) Update(ctx context.Context, workflowID string, attempt int, sta
 	if state.Exited {
 		// the server reads the log of a step that ended, e.g. for why it
 		// failed: it gets all of it first
-		c.flushLogs(ctx, workflowID)
+		c.flushLogs(ctx, workflowID, attempt)
 	}
 	req := &proto.UpdateRequest{
 		Id:      workflowID,
@@ -475,6 +470,7 @@ func (c *client) Update(ctx context.Context, workflowID string, attempt int, sta
 			TimedOut: state.TimedOut,
 
 			BuiltCommit: state.BuiltCommit,
+			ImageDigest: state.ImageDigest,
 		},
 	}
 
@@ -501,22 +497,24 @@ func (c *client) EnqueueLog(logEntry *rpc.LogEntry) {
 	}
 }
 
-// FlushLogs sends the log entries queued so far, as long as ctx lasts: those of
-// the workflow are waited for, and those of others queued before them.
-func (c *client) FlushLogs(ctx context.Context, workflowID string) { c.flushLogs(ctx, workflowID) }
+// FlushLogs sends the log entries queued so far, as long as ctx lasts, for the
+// attempt of the workflow.
+func (c *client) FlushLogs(ctx context.Context, workflowID string, attempt int) {
+	c.flushLogs(ctx, workflowID, attempt)
+}
 
 // flushLogs sends the log entries queued so far, waiting at most
 // maxLogFlushWait for processLogs to take the flush, and flushWait for them
-// to be sent; but only as long as the workflow has patience, if the server
-// answers and cannot store them.
-func (c *client) flushLogs(ctx context.Context, workflowID string) {
+// to be sent; but only maxLogRefusedWait in all for the attempt of the workflow
+// if the server answers and cannot store them.
+func (c *client) flushLogs(ctx context.Context, workflowID string, attempt int) {
 	if c.flushes == nil {
 		return
 	}
 	// done once nobody waits any more
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	flush := &logFlush{sent: make(chan struct{}), gone: ctx.Done(), since: time.Now(), patience: c.patienceOf(workflowID)}
+	flush := &logFlush{over: make(chan struct{}), gone: ctx.Done(), since: time.Now(), run: fmt.Sprintf("%s/%d", workflowID, attempt)}
 	taken, cancel := context.WithTimeout(ctx, maxLogFlushWait)
 	defer cancel()
 	select {
@@ -531,30 +529,9 @@ func (c *client) flushLogs(ctx context.Context, workflowID string) {
 		defer cancel()
 	}
 	select {
-	case <-flush.sent:
+	case <-flush.over:
 	case <-wait.Done():
 	}
-}
-
-// patienceOf gives the patience of the workflow, made at its first flush.
-func (c *client) patienceOf(workflowID string) *logPatience {
-	c.patienceMu.Lock()
-	defer c.patienceMu.Unlock()
-	p := c.patience[workflowID]
-	if p == nil {
-		p = &logPatience{left: maxLogRefusedWait}
-		if c.patience == nil {
-			c.patience = make(map[string]*logPatience)
-		}
-		c.patience[workflowID] = p
-	}
-	return p
-}
-
-func (c *client) forgetPatience(workflowID string) {
-	c.patienceMu.Lock()
-	defer c.patienceMu.Unlock()
-	delete(c.patience, workflowID)
 }
 
 // flushWait is how long a flush waits for the lines queued before it to be
@@ -654,29 +631,29 @@ func (c *client) sendSpooled(ctx context.Context, spool *logSpool) {
 			return
 		}
 		if item.flush != nil {
-			close(item.flush.sent)
+			close(item.flush.over)
 			continue
 		}
-		err := c.sendLogs(ctx, spool, item.withMarks())
+		err := c.sendLogs(ctx, spool, item.entries)
 		if err == nil || ctx.Err() != nil {
 			continue
 		}
 		log.Error().Err(err).Int("entries", len(item.entries)).Msg("log drain: could not send logs to server")
-		switch refused, full := proto.IsLogNotStored(err); {
-		case refused && full:
-			spool.notStored(item, lostServerFull)
-		case refused:
-			spool.notStored(item, lostNotStored)
-		case !item.marks:
-			// not the lines that say so in turn: the log is over, or not theirs
+		switch notStored, full := proto.IsLogNotStored(err); {
+		case full:
+			spool.lose(item.ranges, lostServerFull)
+		case notStored:
+			spool.lose(item.ranges, lostNotStored)
+		case item.marks && errors.Is(err, backoff.ErrPermanent):
+			// the logs are not to be written any more
+		default:
 			spool.lose(item.ranges, lostNotTaken)
 		}
 	}
 }
 
-// sendLogs sends the entries, and again until the server has them, or it is
-// away for connectionRetryTimeout, or somebody waited long enough for lines it
-// cannot store. It does not gate on IsConnected: a call finds out.
+// sendLogs sends the entries, and again until the server has them, for at most
+// connectionRetryTimeout. It does not gate on IsConnected: a call finds out.
 func (c *client) sendLogs(ctx context.Context, spool *logSpool, entries []*proto.LogEntry) error {
 	req := &proto.LogRequest{LogEntries: entries}
 	waits := backoff.NewExponentialBackOff()
@@ -686,30 +663,20 @@ func (c *client) sendLogs(ctx context.Context, spool *logSpool, entries []*proto
 		// the server times the lines from it, on the agent's clock
 		req.Sent = time.Now().UnixMilli()
 		_, err := c.client.Log(ctx, req)
-		if err == nil {
-			spool.stored()
-			return nil
-		}
-		if err = classifyRPCErr(ctx, err); ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if errors.Is(err, backoff.ErrPermanent) {
-			return errors.Unwrap(err)
+		err = classifyRPCErr(ctx, err)
+		notStored, _ := proto.IsLogNotStored(err)
+		tired := spool.answered(time.Now(), err == nil, notStored)
+		if err == nil || ctx.Err() != nil || errors.Is(err, backoff.ErrPermanent) {
+			return err
 		}
 		wait := waits.NextBackOff()
-		if refused, _ := proto.IsLogNotStored(err); refused {
-			left, waited := spool.refused(time.Now())
-			if waited && left <= 0 {
-				return err
-			}
-			if waited {
-				wait = min(wait, left)
-			}
-		}
 		if limit := c.connectionRetryTimeout; limit > 0 && time.Since(start)+wait > limit {
 			return err
 		}
 		logRetry("log", err, wait)
+		if tired > 0 {
+			wait = min(wait, tired)
+		}
 		spool.pause(ctx, wait)
 	}
 }
