@@ -141,9 +141,9 @@ type Queue interface {
 	// to run (see model.Task.ShouldRun) is given to no agent: the caller ends
 	// it, and if it does not, it is given again once its lease expired.
 	//
-	// stillTakes, if given, is asked once per task to run that is picked for the
-	// agent, before the agent has it: false puts the task back for the others
-	// and ends the poll with ErrWorkerKicked.
+	// stillTakes, if given, is asked once the agent waits, and once per task to run
+	// that is picked for it, before the agent has it: false puts the task back for
+	// the others and ends the poll with ErrWorkerKicked.
 	Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int), stillTakes ...func() bool) (*model.Task, error)
 
 	// Extend extends the deadline for a task its holder runs still:

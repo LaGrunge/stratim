@@ -296,6 +296,14 @@ func (q *fifo) Poll(c context.Context, agentID int64, namesAttempt bool, filter 
 	q.workers[w] = struct{}{}
 	q.Unlock()
 
+	// what changed before it was there to be kicked: it would wait by the old filter
+	// beside a task it takes now
+	for _, takes := range stillTakes {
+		if !takes() {
+			stop(ErrWorkerKicked)
+		}
+	}
+
 	for {
 		select {
 		case <-ctx.Done():

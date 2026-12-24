@@ -122,7 +122,8 @@ func (s *RPC) unchanged(agent *model.Agent) bool {
 		log.Warn().Err(err).Int64("agent_id", agent.ID).Msg("the agent gets no task: it cannot be read")
 		return false
 	}
-	return !now.NoSchedule && now.OrgID == agent.OrgID && maps.Equal(now.Filters, agent.Filters)
+	return !now.NoSchedule && now.OrgID == agent.OrgID && maps.Equal(now.Filters, agent.Filters) &&
+		slices.Equal(now.Capabilities, agent.Capabilities)
 }
 
 // Wait blocks until the workflow with the given ID is completed or got canceled.

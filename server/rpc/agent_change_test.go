@@ -83,7 +83,7 @@ func TestChangedAgentTakesNoTask(t *testing.T) {
 			changed := &changedStore{Store: rig.store, afterRead: func() {}, beforeWrite: func() {
 				time.Sleep(300 * time.Millisecond)
 			}}
-			given := pollOn(t, rig, 0)
+			given := pollOn(t, rig)
 			require.Eventually(t, polling, 5*time.Second, time.Millisecond)
 
 			assert.Less(t, serveChange(t, rig, changed, name), http.StatusBadRequest)
@@ -94,7 +94,7 @@ func TestChangedAgentTakesNoTask(t *testing.T) {
 }
 
 // TestAgentChangedAsItPolls: the agent is changed between the look of its poll at it and
-// the place it takes in the queue: no kick finds the poll, the task given does.
+// the place it takes in the queue: no kick finds the poll, the look at it there does.
 func TestAgentChangedAsItPolls(t *testing.T) {
 	for name := range agentChanges {
 		t.Run(name, func(t *testing.T) {
@@ -104,12 +104,73 @@ func TestAgentChangedAsItPolls(t *testing.T) {
 			rig.RPC.store = &changedStore{Store: plain, afterRead: func() {
 				once.Do(func() { assert.Less(t, serveChange(t, rig, plain, name), http.StatusBadRequest) })
 			}}
-			given := pollOn(t, rig, 0)
-			require.Eventually(t, func() bool { return rig.queue.Info(t.Context()).Stats.Workers > 0 }, 5*time.Second, time.Millisecond)
+			given := pollOn(t, rig)
 			rig.push(t)
 			assertLeftToTheOther(t, rig, given)
 		})
 	}
+}
+
+// TestAgentChangedBeforeTheKick: a task that comes between the change of an agent and the
+// kick of its poll is not given by what the agent was.
+func TestAgentChangedBeforeTheKick(t *testing.T) {
+	rig := newAttemptRig(t)
+	given := pollOn(t, rig)
+	require.Eventually(t, func() bool { return rig.queue.Info(t.Context()).Stats.Workers > 0 }, 5*time.Second, time.Millisecond)
+	agent := agent0(t, rig)
+	agent.Filters = map[string]string{"repo": "other/repo"}
+	require.NoError(t, rig.store.AgentUpdate(agent))
+	rig.push(t)
+	assertLeftToTheOther(t, rig, given)
+}
+
+// TestAgentTakesMoreAsItPolls: the agent takes more tasks since its poll looked at it, and
+// no kick finds the poll yet: it does not wait beside a task it takes now.
+func TestAgentTakesMoreAsItPolls(t *testing.T) {
+	rig := newAttemptRig(t)
+	plain := rig.store
+	agent := agent0(t, rig)
+	agent.Filters = map[string]string{"repo": "other/repo"}
+	require.NoError(t, plain.AgentUpdate(agent))
+	rig.push(t)
+	var once sync.Once
+	rig.RPC.store = &changedStore{Store: plain, afterRead: func() {
+		once.Do(func() {
+			agent.Filters = nil
+			assert.NoError(t, plain.AgentUpdate(agent))
+			rig.queue.KickAgentWorkers(agent.ID)
+		})
+	}}
+	select {
+	case got := <-pollOn(t, rig):
+		assert.NotNil(t, got)
+	case <-time.After(5 * time.Second):
+		t.Fatal("it waits beside the task")
+	}
+}
+
+func TestUnchanged(t *testing.T) {
+	rig := newAttemptRig(t)
+	was := agent0(t, rig)
+	assert.True(t, rig.unchanged(was))
+	able := agent0(t, rig)
+	able.Capabilities = append(able.Capabilities, "new")
+	require.NoError(t, rig.store.AgentUpdate(able))
+	assert.False(t, rig.unchanged(was), "it is able to more")
+	assert.True(t, rig.unchanged(able))
+}
+
+func agent0(t *testing.T, rig *attemptRig) *model.Agent {
+	t.Helper()
+	agents, err := rig.store.AgentList(nil)
+	require.NoError(t, err)
+	for _, agent := range agents {
+		if agent.Name == "agent0" {
+			return agent
+		}
+	}
+	require.Fail(t, "no agent0")
+	return nil
 }
 
 // TestKickedPoll: an agent whose poll the server ended is told of no error and gets nothing.
@@ -128,11 +189,11 @@ func TestKickedPoll(t *testing.T) {
 	assert.NoError(t, rig.agents[0].Err(), "it was the kick that ended it")
 }
 
-// pollOn polls for the agent until the test ends, and tells of what it is given.
-func pollOn(t *testing.T, rig *attemptRig, agent int) <-chan *rpc.Workflow {
+// pollOn polls for the first agent until the test ends, and tells of what it is given.
+func pollOn(t *testing.T, rig *attemptRig) <-chan *rpc.Workflow {
 	t.Helper()
 	given := make(chan *rpc.Workflow, 1)
-	ctx, stop := context.WithCancelCause(rig.agents[agent])
+	ctx, stop := context.WithCancelCause(rig.agents[0])
 	var polls sync.WaitGroup
 	polls.Go(func() {
 		for ctx.Err() == nil {
@@ -164,13 +225,7 @@ func serveChange(t *testing.T, rig *attemptRig, on store.Store, name string) int
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Set("store", on)
-	agents, err := rig.store.AgentList(nil)
-	require.NoError(t, err)
-	for _, agent := range agents {
-		if agent.Name == "agent0" {
-			c.AddParam("agent_id", fmt.Sprint(agent.ID))
-		}
-	}
+	c.AddParam("agent_id", fmt.Sprint(agent0(t, rig).ID))
 	c.Request = httptest.NewRequestWithContext(t.Context(), change.method, "/", strings.NewReader(change.body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	change.do(c)
