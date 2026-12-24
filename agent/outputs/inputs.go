@@ -76,6 +76,11 @@ type input struct {
 	failed string
 }
 
+// toGet tells whether it has files to get.
+func (in *input) toGet() bool {
+	return in.GetState() != proto.InputLocal && in.GetState() != proto.InputAbsent
+}
+
 type inputFile struct {
 	*proto.OutputFile
 	at      string // relative to the base of the workspace
@@ -228,9 +233,12 @@ func (w *Workflow) Bring(ctx context.Context, of *backend_types.Step, start func
 // took, of which getting them.
 func (w *Workflow) brought(s *step, inputs []*input, got, took time.Duration) {
 	for _, in := range inputs {
-		if in.GetState() == proto.InputLocal {
+		switch in.GetState() {
+		case proto.InputLocal:
 			w.linef(s, "%s: in the workspace", in.GetName())
-		} else {
+		case proto.InputAbsent:
+			w.linef(s, "%s: not there, and optional: %s", in.GetName(), in.GetReason())
+		default:
 			w.linef(s, "%s: %s of pipeline #%d (got in %s, in place after %s)", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), in.GetPipeline(), seconds(got), seconds(took))
 		}
 	}
@@ -356,13 +364,16 @@ func (k *Keeper) getTurns() chan struct{} {
 func (w *Workflow) getInputs(ctx context.Context, s *step, inputs []*input) (files []delivery.File, room *snapshot.Room, err error) {
 	var size int64
 	for _, in := range inputs {
-		if in.GetState() != proto.InputLocal {
+		if in.toGet() {
 			size += in.GetSize()
 		}
 	}
+	if !slices.ContainsFunc(inputs, (*input).toGet) {
+		return nil, nil, nil
+	}
 	limit := w.keeper.getFor + time.Duration(size/getRate)*time.Second
 	for _, in := range inputs {
-		if in.GetState() == proto.InputLocal {
+		if !in.toGet() {
 			continue
 		}
 		w.linef(s, "%s: getting %s, for %s at most", in.GetName(), countText(int(in.GetFiles()), in.GetSize()), limitText(limit))

@@ -78,7 +78,7 @@ func (s *RPC) storedInputs(workflowID, stepUUID string) ([]*outputs.Input, error
 			inputs := make([]*outputs.Input, len(step.Inputs))
 			for i, in := range step.Inputs {
 				inputs[i] = &outputs.Input{
-					Step: in.Step, Output: in.Output, Workflow: in.Workflow, Environ: in.Environ, Path: in.Path, Dir: in.Dir, InWorkspace: in.InWorkspace(),
+					Step: in.Step, Output: in.Output, Workflow: in.Workflow, Environ: in.Environ, Path: in.Path, Dir: in.Dir, InWorkspace: in.InWorkspace(), Optional: in.Optional,
 				}
 			}
 			return inputs, nil

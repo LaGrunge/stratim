@@ -40,9 +40,11 @@ type Item struct {
 	// Steps are those the config has run, services and clones not among them. The
 	// Config may lack some that ran before.
 	Steps []SelectedStep
+	// LeftOut are those its conditions leave out.
+	LeftOut []SelectedStep
 }
 
-// SelectedStep is a step of a workflow the config has run.
+// SelectedStep is a step of a workflow, by what others may name of it.
 type SelectedStep struct {
 	Name string
 	// Outputs are the names of its outputs.

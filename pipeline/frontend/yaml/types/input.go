@@ -39,6 +39,8 @@ type Input struct {
 	// relative to the working directory of the workflow. If empty they are put
 	// where they were.
 	Path string `yaml:"path,omitempty"`
+	// Optional: the step starts without the files if there are none.
+	Optional bool `yaml:"optional,omitempty"`
 }
 
 // Inputs are the inputs of a step, in the order of the config.
@@ -69,10 +71,10 @@ func (in *Inputs) UnmarshalYAML(value *yaml.Node) error {
 			input.Step, input.Output = step, output
 		case yaml.MappingNode:
 			if err := node.Decode(input); err != nil {
-				return fmt.Errorf("line %d: an input is <step>/<output> or a map with step, output, workflow and path: %w", node.Line, err)
+				return fmt.Errorf("line %d: an input is <step>/<output> or a map with step, output, workflow, path and optional: %w", node.Line, err)
 			}
 		default:
-			return fmt.Errorf("line %d: an input is <step>/<output> or a map with step, output, workflow and path", node.Line)
+			return fmt.Errorf("line %d: an input is <step>/<output> or a map with step, output, workflow, path and optional", node.Line)
 		}
 		inputs = append(inputs, input)
 	}
@@ -136,10 +138,12 @@ func (in Inputs) CheckAll() error {
 		if err := input.Check(); err != nil {
 			return err
 		}
-		if _, twice := seen[*input]; twice {
+		is := *input
+		is.Optional = false
+		if _, twice := seen[is]; twice {
 			return fmt.Errorf("input %q: %w", input, ErrInputTwice)
 		}
-		seen[*input] = struct{}{}
+		seen[is] = struct{}{}
 	}
 	return nil
 }

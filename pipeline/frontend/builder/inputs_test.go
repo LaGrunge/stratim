@@ -15,6 +15,7 @@
 package builder
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -82,6 +83,51 @@ steps:
 	assert.Contains(t, items, "lint")
 }
 
+// TestInputsOptional: a workflow does without the files of what does not run, but not
+// with a name nothing has.
+func TestInputsOptional(t *testing.T) {
+	t.Parallel()
+	test := strings.Replace(testWorkflow, "output: p", "output: p, optional: true", 1)
+	items, err := buildInputs(t, "pkg", pkgWorkflow, "test", test)
+	require.NoError(t, err)
+	assert.Equal(t, constraint.DependsOn{{Name: "pkg", Implied: true, Optional: true}}, items["test"].DependsOn)
+
+	items, err = buildInputs(t, "pkg", "when: { event: tag }\n"+pkgWorkflow, "test", test)
+	require.NoError(t, err)
+	assert.Contains(t, items, "test", "it runs though that workflow does not")
+
+	items, err = buildInputs(t, "pkg", "when: { event: tag }\n"+pkgWorkflow, "test", strings.TrimSuffix(testWorkflow, "]\n")+", { name: more"+strings.SplitN(test, "name: test", 2)[1])
+	require.NoError(t, err)
+	assert.NotContains(t, items, "test", "another step of it needs them")
+
+	left := "steps: [{ name: lint, image: a, commands: [x] }, { name: build, image: a, commands: [x], when: { event: tag }, outputs: { p: a/p } }]\n"
+	_, err = buildInputs(t, "pkg", left, "test", test)
+	assert.NoError(t, err)
+	_, err = buildInputs(t, "pkg", left, "test", testWorkflow)
+	assert.ErrorContains(t, err, "its conditions leave the step out")
+	_, err = buildInputs(t, "pkg", pkgWorkflow, "test", strings.Replace(test, "step: build", "step: make", 1))
+	assert.ErrorContains(t, err, "it has no such step")
+	_, err = buildInputs(t, "pkg", left, "test", strings.Replace(test, "output: p", "output: q", 1))
+	assert.ErrorContains(t, err, "the step has no such output", "of one left out too")
+}
+
+// TestInputsOptionalOfAVariant: one of a matrix that does not run leaves no files, and
+// one the matrix does not have is an error.
+func TestInputsOptionalOfAVariant(t *testing.T) {
+	t.Parallel()
+	pkg := "matrix: { arch: [arm, amd] }\nwhen: { evaluate: 'arch == \"amd\"' }\n" + pkgWorkflow
+	test := func(arch, more string) string {
+		return "matrix: { arch: [" + arch + "] }\n" + strings.Replace(testWorkflow, "output: p", "output: p"+more, 1)
+	}
+	items, err := buildInputs(t, "pkg", pkg, "test", test("arm", ", optional: true"))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"arch": "arm"}, items["testarm"].Config.Stages[0].Steps[0].Inputs[0].Environ, "that which does not run")
+	_, err = buildInputs(t, "pkg", pkg, "test", test("arm", ""))
+	assert.ErrorContains(t, err, "of its matrix has the variables of this workflow")
+	_, err = buildInputs(t, "pkg", pkg, "test", test("mips", ", optional: true"))
+	assert.ErrorContains(t, err, "of its matrix has the variables of this workflow")
+}
+
 // TestInputsOfAStepLeftOut: a step the config has run, but that is not compiled, as
 // it ran before, has its outputs all the same.
 func TestInputsOfAStepLeftOut(t *testing.T) {
@@ -91,7 +137,7 @@ func TestInputsOfAStepLeftOut(t *testing.T) {
 	pkg := items["pkg"]
 	assert.Equal(t, []SelectedStep{{Name: "build", Outputs: []string{"p"}}, {Name: "lint"}}, pkg.Steps)
 	pkg.Config.Stages = pkg.Config.Stages[1:] // without build
-	assert.NoError(t, resolveInputs([]*Item{pkg, items["test"]}))
+	assert.NoError(t, resolveInputs([]*Item{pkg, items["test"]}, nil))
 }
 
 // TestInputWorkflowsAsCompiled: what a workflow that is not compiled depends on is
@@ -170,10 +216,10 @@ func TestInputsOfMatrix(t *testing.T) {
 	for want, workflows := range map[string][2]string{
 		"more than one of its matrix has the variables of this workflow": {"matrix: { arch: [arm, amd] }\n" + pkgWorkflow, testWorkflow},
 		"none of the 2 of its matrix has the variables of this workflow": {"matrix: { arch: [arm, amd] }\n" + pkgWorkflow, "matrix: { arch: [risc] }\n" + testWorkflow},
-		"it has no such step, or its conditions leave it out":            {"steps: [{ name: make, image: a, commands: [x] }]\n", testWorkflow},
-		"the step has no such output":                                    {"steps: [{ name: build, image: a, commands: [x], outputs: { q: a/p } }]\n", testWorkflow},
-		"more than one step has the name":                                {"steps: [{ name: build, image: a, commands: [x], outputs: { p: a/p } }, { name: build, image: a, commands: [x] }]\n", testWorkflow},
-		"the workflow does not run in this pipeline":                     {"when: { event: tag }\n" + pkgWorkflow, "depends_on: [{ name: pkg, optional: true }]\n" + testWorkflow},
+		"it has no such step":                        {"steps: [{ name: make, image: a, commands: [x] }]\n", testWorkflow},
+		"the step has no such output":                {"steps: [{ name: build, image: a, commands: [x], outputs: { q: a/p } }]\n", testWorkflow},
+		"more than one step has the name":            {"steps: [{ name: build, image: a, commands: [x], outputs: { p: a/p } }, { name: build, image: a, commands: [x] }]\n", testWorkflow},
+		"the workflow does not run in this pipeline": {"when: { event: tag }\n" + pkgWorkflow, "depends_on: [{ name: pkg, optional: true }]\n" + testWorkflow},
 	} {
 		_, err := buildInputs(t, "pkg", workflows[0], "test", workflows[1])
 		assert.ErrorContains(t, err, "workflow 'test': step 'test': input 'build/p' of workflow 'pkg': "+want)

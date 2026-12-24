@@ -71,7 +71,9 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	}
 
 	canceled := false
+	reached := 0
 	for _, stage := range stages {
+		reached++
 		stageChan := r.runStage(runnerCtx, stage.Steps)
 		select {
 		case <-r.ctx.Done():
@@ -87,8 +89,11 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 		}
 	}
 
-	if len(finalizers) > 0 && r.runFinalizers(runnerCtx, finalizers, canceled) {
-		canceled = true
+	if len(finalizers) > 0 {
+		r.traceNotReached(stages[reached:])
+		if r.runFinalizers(runnerCtx, finalizers, canceled) {
+			canceled = true
+		}
 	}
 	if canceled {
 		return pipeline_errors.ErrCancel

@@ -34,10 +34,12 @@ steps:
   - { name: build, image: a, commands: [x], outputs: { p: a/p }, depends_on: [] }
   - { name: lint, image: a, commands: [x], depends_on: [] }
   - { name: twice, image: a, commands: [x], inputs: [build/p, { step: build, output: p, path: q }], depends_on: [{ name: build, optional: true }] }
+  - { name: may, image: a, commands: [x], inputs: [{ step: build, output: p, optional: true }] }
   - { name: logs, image: a, commands: [x], on_finish: true, inputs: [build/p] }
 `)
 	require.NoError(t, err)
-	assert.Equal(t, [][]string{{"build", "lint"}, {"test", "twice"}, {"logs"}}, stageNames(config))
+	assert.Equal(t, [][]string{{"build", "lint"}, {"test", "twice", "may"}, {"logs"}}, stageNames(config))
+	assert.Equal(t, []string{"build"}, stepByName(t, config, "may").DependsOn, "it waits for one that runs")
 	assert.Equal(t, []string{"build"}, stepByName(t, config, "test").DependsOn)
 	assert.Equal(t, []string{"build"}, stepByName(t, config, "twice").DependsOn)
 
@@ -62,9 +64,22 @@ steps:
 `)
 	require.NoError(t, err)
 
+	// an optional one of a step that is left out is not waited for
+	config, err = compileString(t, `
+skip_clone: true
+steps:
+  - { name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }
+  - { name: test, image: a, commands: [x], inputs: [{ step: build, output: p, optional: true }] }
+  - { name: logs, image: a, commands: [x], on_finish: true, inputs: [{ step: build, output: p, optional: true }] }
+`)
+	require.NoError(t, err)
+	assert.True(t, stepByName(t, config, "test").Inputs[0].Optional)
+	assert.True(t, stepByName(t, config, "logs").Inputs[0].Optional)
+
 	for steps, want := range map[string]error{
 		`[{ name: build, image: a, commands: [x], outputs: { p: a/p } }, { name: build, image: b, commands: [x] }, { name: test, image: a, commands: [x], inputs: [build/p] }]`: new(ErrStepInputAmbiguous),
 		`[{ name: test, image: a, commands: [x], inputs: [build/p] }, { name: build, image: a, commands: [x], outputs: { p: a/p } }]`:                                           new(ErrStepInputOrder),
+		`[{ name: test, image: a, commands: [x], inputs: [{ step: build, output: p, optional: true }] }, { name: build, image: a, commands: [x], outputs: { p: a/p } }]`:        new(ErrStepInputOrder),
 		`[{ name: test, image: a, commands: [x], inputs: [build/p] }]`:                                                                                                          new(ErrStepMissingDependency),
 		`[{ name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }, { name: test, image: a, commands: [x], inputs: [build/p] }]`:                     new(ErrStepFilteredDependency),
 		`[{ name: logs, image: a, commands: [x], on_finish: true, outputs: { p: a/p } }, { name: test, image: a, commands: [x], inputs: [logs/p] }]`:                            new(ErrStepDependsOnFinalizer),
@@ -99,6 +114,14 @@ steps:
 		here = append(here, in.InWorkspace())
 	}
 	assert.Equal(t, []bool{true, false, false, false}, here)
+
+	assert.True(t, stepByName(t, config, "test").InputsDeclared)
+	assert.False(t, stepByName(t, config, "build").InputsDeclared)
+
+	config, err = compileString(t, `{ skip_clone: true, steps: [{ name: checkout-only, image: a, commands: [x], inputs: [] }] }`)
+	require.NoError(t, err)
+	assert.True(t, stepByName(t, config, "checkout-only").InputsDeclared, "it says that it needs no files of others")
+	assert.Empty(t, stepByName(t, config, "checkout-only").Inputs)
 
 	_, err = compileString(t, `{ skip_clone: true, workspace: { base: /w, path: a }, steps: [{ name: build, image: a, commands: [x], inputs: [{ workflow: w, step: a, output: b, path: /etc }] }] }`)
 	assert.ErrorContains(t, err, `path "/etc" is not in the workspace`)

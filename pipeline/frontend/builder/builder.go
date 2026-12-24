@@ -97,6 +97,7 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 	}
 
 	pidSequence := 1
+	var variants []*Workflow // all the config has, whether they run or not
 
 	for _, y := range yamls {
 		// matrix axes
@@ -117,6 +118,7 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 			if len(axes) > 1 {
 				workflow.AxisID = i + 1
 			}
+			variants = append(variants, workflow)
 			item, err := b.genItemForWorkflow(state, workflow, axis, y)
 			if err != nil && pipeline_errors.HasBlockingErrors(err) {
 				return nil, err
@@ -153,7 +155,7 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
 	}
-	if err := resolveInputs(items); err != nil {
+	if err := resolveInputs(items, variants); err != nil {
 		return nil, multierr.Append(errorsAndWarnings, err)
 	}
 
@@ -233,6 +235,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 
 	var ir *backend_types.Config
 	var steps []SelectedStep
+	var left []SelectedStep
 	if !b.ListOnly {
 		checkoutEnv, err := b.resolveCheckout(parsed.Checkout, workflow.Name)
 		if err != nil {
@@ -241,7 +244,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 				return nil, errorsAndWarnings
 			}
 		}
-		ir, steps, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
+		ir, steps, left, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
 		if err != nil {
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
@@ -263,6 +266,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		Workflow:         workflow,
 		Config:           ir,
 		Steps:            steps,
+		LeftOut:          left,
 		Labels:           parsed.Labels,
 		DependsOn:        dependsOn,
 		ConcurrencyLimit: parsed.Concurrency.Limit,
@@ -345,7 +349,7 @@ func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis 
 	return environ
 }
 
-func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflow *Workflow) (*backend_types.Config, []SelectedStep, error) {
+func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflow *Workflow) (*backend_types.Config, []SelectedStep, []SelectedStep, error) {
 	// a parameter has one value: plugins, which get no parameters, do not
 	// get a global variable of its name either
 	envs := maps.Clone(b.Envs)
@@ -387,8 +391,8 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 	c := compiler.New(options...)
 	config, err := c.Compile(parsed)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	selected, err := c.Selected(parsed)
-	return config, selectedSteps(selected), err
+	return config, selectedSteps(selected), leftOut(parsed.Steps.ContainerList, selected), err
 }

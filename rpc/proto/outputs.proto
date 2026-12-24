@@ -181,9 +181,9 @@ message StepInput {
   // name is for people, as build/packages.
   string name   = 2;
   // state is pending, for one to deliver, delivered if that was told already,
-  // local or failed.
+  // local, failed, or absent, for an optional one without files.
   string state  = 3;
-  // reason tells why it failed.
+  // reason tells why it failed or is absent.
   string reason = 4;
   // dir is the directory its files are put in, relative to the base of the
   // workspace; empty for that itself.

@@ -177,6 +177,99 @@ steps:
 	assert.Equal(t, model.StatusSuccess, setup.WaitForStep(t, env.Store, finished, "after").State)
 }
 
+// TestInputsOptional: what collects the logs after a failure starts without those of
+// the steps that did not get to them, and has the others.
+func TestInputsOptional(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+matrix: { arch: [arm, amd] }
+when: { evaluate: 'arch == "amd"' }
+steps:
+  - { name: build, image: dummy, commands: [echo build], outputs: { logs: build } }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+matrix: { arch: [arm] }
+steps:
+  - name: unit
+    image: dummy
+    environment:
+      STEP_EXIT_CODE: '1'
+      STEP_FILES: '[{"path": "unit/log", "content": "a log"}]'
+    commands: [echo unit]
+    outputs: { logs: { path: unit, when: always } }
+  - name: system
+    image: dummy
+    commands: [echo system]
+    outputs: { logs: { path: system, when: always } }
+  - name: tagged
+    image: dummy
+    commands: [echo tagged]
+    outputs: { logs: tagged }
+    when: { event: tag }
+  - name: collect
+    image: dummy
+    commands: [echo collecting]
+    on_finish: true
+    inputs:
+      - { step: unit, output: logs, path: all, optional: true }
+      - { step: system, output: logs, path: all, optional: true }
+      - { step: tagged, output: logs, path: all, optional: true }
+      - { workflow: pkg, step: build, output: logs, path: all, optional: true }
+`)}})
+	finished := setup.WaitForPipeline(t, env.Store, created.ID)
+	assert.Equal(t, model.StatusFailure, finished.Status)
+	step := setup.WaitForStep(t, env.Store, finished, "collect")
+	assert.Equal(t, model.StatusSuccess, step.State, step.Error)
+	inputs := settledInputs(t, env, step)
+	require.Len(t, inputs, 4)
+	assert.Equal(t, model.InputDelivered, inputs[0].State, inputs[0].Reason)
+	assert.Equal(t, model.InputAbsent, inputs[1].State)
+	assert.Equal(t, model.InputAbsent, inputs[2].State)
+	assert.Equal(t, model.InputAbsent, inputs[3].State)
+	assert.Equal(t, "the workflow did not run in this pipeline", inputs[3].Reason)
+	log := loggedOutputs(t, env, step, "collecting")
+	assert.Contains(t, log, "all/unit/log 5 ")
+	assert.Contains(t, log, "inputs: system/logs: not there, and optional: the step did not run")
+	assert.Contains(t, log, "inputs: tagged/logs: not there, and optional: the workflow ran without the step")
+}
+
+// TestInputsOfAStepNotReached: a finalizer after the workflow's timeout does not wait
+// for the files of a step that is not started any more.
+func TestInputsOfAStepNotReached(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+timeout: 2
+steps:
+  - name: hangs
+    image: dummy
+    commands: [echo sleeping]
+    environment: { SLEEP: 30s }
+  - name: unit
+    image: dummy
+    commands: [echo unit]
+    outputs: { logs: { path: unit, when: always } }
+  - name: collect
+    image: dummy
+    commands: [echo collecting]
+    on_finish: true
+    inputs: [ { step: unit, output: logs, path: all, optional: true } ]
+  - name: needs
+    image: dummy
+    commands: [echo collecting]
+    on_finish: true
+    inputs: [ { step: unit, output: logs, path: all } ]
+`)}}, setup.WithTimeoutUnit(time.Second))
+	finished := setup.WaitForPipeline(t, env.Store, created.ID)
+	assert.Equal(t, model.StatusTimeout, finished.Status)
+	assert.Equal(t, model.StatusCanceled, setup.WaitForStep(t, env.Store, finished, "unit").State)
+	step := setup.WaitForStep(t, env.Store, finished, "collect")
+	assert.Equal(t, model.StatusSuccess, step.State, step.Error)
+	assert.Contains(t, loggedOutputs(t, env, step, "collecting"), "inputs: unit/logs: not there, and optional: the step did not run")
+	step = setup.WaitForStep(t, env.Store, finished, "needs")
+	assert.Equal(t, model.StatusFailure, step.State)
+	assert.Contains(t, step.Error, "the step did not run")
+}
+
 // TestInputsWithoutAnAgent: the workflow waits for an agent that is able to bring
 // files, and it is told so.
 func TestInputsWithoutAnAgent(t *testing.T) {
@@ -248,6 +341,23 @@ steps:
     image: ` + plugin + `
     settings: { target: none }
     inputs: [ { workflow: pkg, step: build, output: packages, path: for } ]
+  - name: never
+    image: busybox
+    commands: ["true"]
+    when: { status: failure }
+    outputs: { logs: left }
+  - name: collect
+    image: busybox
+    on_finish: true
+    commands: [echo collected $(ls all)]
+    inputs:
+      - { workflow: pkg, step: build, output: packages, path: all, optional: true }
+      - { step: never, output: logs, path: all, optional: true }
+  - name: collect-none
+    image: busybox
+    on_finish: true
+    commands: [echo collected nothing]
+    inputs: [ { step: never, output: logs, path: none, optional: true } ]
 `)}, {Name: ".woodpecker/link.yaml", Data: []byte(`
 skip_clone: true
 steps:
@@ -270,6 +380,10 @@ steps:
 	publish := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "publish"), "for/build/run")
 	assert.Contains(t, publish, "plugin has a package")
 	assert.Contains(t, publish, "-rwxr-x---")
+	collect := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "collect"), "collected ")
+	assert.Contains(t, collect, "collected build")
+	assert.Contains(t, collect, "inputs: never/logs: not there, and optional: the step did not run")
+	assert.Equal(t, model.StatusSuccess, setup.WaitForStep(t, env.Store, finished, "collect-none").State)
 
 	lost := setup.WaitForStep(t, env.Store, finished, "lost")
 	assert.Contains(t, lost.Error, "for/build/a.deb of build/packages of workflow pkg: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume")

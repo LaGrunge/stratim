@@ -112,8 +112,8 @@ func (s storage) InputsSettle(ctx context.Context, stepID int64, attempt int, re
 
 // inputsAttemptOver has the inputs of the steps of a workflow, which are locked,
 // as before the attempt that ended: those of other workflows stay tied to their
-// outputs, those of this one, which makes them again, and those that failed are
-// looked for anew, as are those still waited for.
+// outputs, those of this one, which makes them again, and those that failed
+// or were absent are looked for anew, as are those still waited for.
 func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 	ids := make([]int64, len(steps))
 	for i, step := range steps {
@@ -126,7 +126,7 @@ func inputsAttemptOver(sess *xorm.Session, steps []*model.Step) error {
 		}
 		for _, in := range found {
 			var err error
-			anew := in.State == model.InputLocal || in.State == model.InputWaiting || in.State == model.InputFailed
+			anew := in.State == model.InputLocal || in.State == model.InputWaiting || in.State == model.InputFailed || in.State == model.InputAbsent
 			if anew || slices.Contains(ids, in.FromStepID) {
 				_, err = sess.ID(in.ID).Delete(new(model.StepInput))
 			} else {

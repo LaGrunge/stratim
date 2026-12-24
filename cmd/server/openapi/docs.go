@@ -13455,7 +13455,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells why it failed.",
+                    "description": "Reason tells why it failed or is absent.",
                     "type": "string"
                 },
                 "sha256": {
@@ -13466,7 +13466,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "state": {
-                    "description": "State is waiting while the files are still sent by the agent of the step\nthat made them, pending until the agent of this one has them, local for\nfiles that are in the workspace already, delivered, or failed: the step does\nnot start then.",
+                    "description": "State is waiting while the files are still sent by the agent of the step\nthat made them, pending until the agent of this one has them, local for\nfiles that are in the workspace already, delivered, failed: the step does\nnot start then, or absent: it is optional, and the step starts without.",
                     "type": "string"
                 },
                 "step_id": {

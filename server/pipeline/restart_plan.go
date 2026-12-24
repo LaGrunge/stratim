@@ -234,7 +234,7 @@ func wantedBy(items []*builder.Item) map[string]map[continuation.Output]string {
 		for _, stage := range item.Config.Stages {
 			for _, step := range stage.Steps {
 				for _, in := range step.Inputs {
-					if in.Workflow == "" {
+					if in.Workflow == "" || in.Optional {
 						continue
 					}
 					key := workflowKey(in.Workflow, in.Environ)
@@ -318,7 +318,7 @@ func (p *stepsPlanner) noteGone(items []*builder.Item, planned []*PlannedWorkflo
 			for _, step := range stage.Steps {
 				for _, in := range step.Inputs {
 					from := taken[workflowKey(in.Workflow, in.Environ)]
-					if in.Workflow == "" || from == nil {
+					if in.Workflow == "" || in.Optional || from == nil {
 						continue
 					}
 					why, err := p.lackOfTaken(from, rows[from.WorkflowID], continuation.Output{Step: in.Step, Name: in.Output})

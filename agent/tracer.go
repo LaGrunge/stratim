@@ -57,7 +57,7 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 		// a finalizer runs past the workflow's timeout: only its own
 		// timeout times it out, it is killed when anything else stops it
 		stepState.TimedOut = stepTimedOut(state.CurrStepState.Error) ||
-			(stepState.Canceled && !state.CurrStepFinalizer && workflowTimedOut(workflowCtx))
+			(stepState.Canceled && !stepState.Skipped && !state.CurrStepFinalizer && workflowTimedOut(workflowCtx))
 		if state.CurrStepState.Error != nil {
 			stepState.Error = state.CurrStepState.Error.Error()
 		}
