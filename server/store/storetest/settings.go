@@ -30,7 +30,7 @@ import (
 func SetSettings(t testing.TB, s store.Store, repo *model.Repo, patches ...model.SettingsPatch) {
 	t.Helper()
 	for _, patch := range patches {
-		err := s.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, patch)
+		_, _, err := s.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, patch, "", false)
 		require.NoError(t, err, "set %s", patch)
 	}
 	stored, err := s.GetRepo(repo.ID)

@@ -248,10 +248,12 @@ type Store interface {
 	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
 	// RepoSettings are the settings that hold for the repos, by id, in two reads.
 	RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error)
-	// SettingsPatch writes the patch, valid, into the settings of one level. Of
-	// two at once one is written after the other: those only one names are as it
-	// told.
-	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) error
+	// SettingsPatch writes the patch, valid, into the settings of one level, and
+	// tells the levels before and after. Of two at once each is written whole, one
+	// after the other. A patch that cannot be taken for what is stored with it is a
+	// *model.SettingError; one of another version than what is stored, if it names
+	// one, a *model.SettingsStale. With dryRun nothing is written.
+	SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) (before, after []model.LevelSettings, err error)
 	// BackfillGet is how far the backfill named is, its zero before it began.
 	BackfillGet(key string) (model.Backfill, error)
 	BackfillSet(key string, progress model.Backfill) error

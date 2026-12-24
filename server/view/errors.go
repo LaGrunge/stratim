@@ -90,6 +90,8 @@ type Error struct {
 	RetryAfter time.Duration
 	// PipelineID is the pipeline to wait for instead, which the message names too.
 	PipelineID int64
+	// Settings are those there are now, of a change made for others.
+	Settings *SettingsView
 }
 
 func (e *Error) Error() string { return e.Msg }

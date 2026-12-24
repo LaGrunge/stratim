@@ -2913,23 +2913,23 @@ func (_c *MockClient_OrgSettings_Call) RunAndReturn(run func(orgID int64) (*wood
 }
 
 // OrgSettingsPatch provides a mock function for the type MockClient
-func (_mock *MockClient) OrgSettingsPatch(orgID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsView, error) {
+func (_mock *MockClient) OrgSettingsPatch(orgID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error) {
 	ret := _mock.Called(orgID, in)
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgSettingsPatch")
 	}
 
-	var r0 *woodpecker.SettingsView
+	var r0 *woodpecker.SettingsChanged
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) (*woodpecker.SettingsView, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error)); ok {
 		return returnFunc(orgID, in)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) *woodpecker.SettingsView); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) *woodpecker.SettingsChanged); ok {
 		r0 = returnFunc(orgID, in)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.SettingsView)
+			r0 = ret.Get(0).(*woodpecker.SettingsChanged)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.SettingsChange) error); ok {
@@ -2970,12 +2970,12 @@ func (_c *MockClient_OrgSettingsPatch_Call) Run(run func(orgID int64, in woodpec
 	return _c
 }
 
-func (_c *MockClient_OrgSettingsPatch_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_OrgSettingsPatch_Call {
-	_c.Call.Return(settingsView, err)
+func (_c *MockClient_OrgSettingsPatch_Call) Return(settingsChanged *woodpecker.SettingsChanged, err error) *MockClient_OrgSettingsPatch_Call {
+	_c.Call.Return(settingsChanged, err)
 	return _c
 }
 
-func (_c *MockClient_OrgSettingsPatch_Call) RunAndReturn(run func(orgID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsView, error)) *MockClient_OrgSettingsPatch_Call {
+func (_c *MockClient_OrgSettingsPatch_Call) RunAndReturn(run func(orgID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error)) *MockClient_OrgSettingsPatch_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -5414,23 +5414,23 @@ func (_c *MockClient_RepoSettings_Call) RunAndReturn(run func(repoID int64) (*wo
 }
 
 // RepoSettingsPatch provides a mock function for the type MockClient
-func (_mock *MockClient) RepoSettingsPatch(repoID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsView, error) {
+func (_mock *MockClient) RepoSettingsPatch(repoID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error) {
 	ret := _mock.Called(repoID, in)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RepoSettingsPatch")
 	}
 
-	var r0 *woodpecker.SettingsView
+	var r0 *woodpecker.SettingsChanged
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) (*woodpecker.SettingsView, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error)); ok {
 		return returnFunc(repoID, in)
 	}
-	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) *woodpecker.SettingsView); ok {
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.SettingsChange) *woodpecker.SettingsChanged); ok {
 		r0 = returnFunc(repoID, in)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*woodpecker.SettingsView)
+			r0 = ret.Get(0).(*woodpecker.SettingsChanged)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.SettingsChange) error); ok {
@@ -5471,12 +5471,12 @@ func (_c *MockClient_RepoSettingsPatch_Call) Run(run func(repoID int64, in woodp
 	return _c
 }
 
-func (_c *MockClient_RepoSettingsPatch_Call) Return(settingsView *woodpecker.SettingsView, err error) *MockClient_RepoSettingsPatch_Call {
-	_c.Call.Return(settingsView, err)
+func (_c *MockClient_RepoSettingsPatch_Call) Return(settingsChanged *woodpecker.SettingsChanged, err error) *MockClient_RepoSettingsPatch_Call {
+	_c.Call.Return(settingsChanged, err)
 	return _c
 }
 
-func (_c *MockClient_RepoSettingsPatch_Call) RunAndReturn(run func(repoID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsView, error)) *MockClient_RepoSettingsPatch_Call {
+func (_c *MockClient_RepoSettingsPatch_Call) RunAndReturn(run func(repoID int64, in woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error)) *MockClient_RepoSettingsPatch_Call {
 	_c.Call.Return(run)
 	return _c
 }

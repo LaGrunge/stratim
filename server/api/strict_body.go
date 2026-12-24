@@ -16,6 +16,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -25,14 +27,17 @@ import (
 // maxStrictBody is the most bytes of a body strictBody reads.
 const maxStrictBody = 256 << 10
 
-// strictBody reads the JSON body of a request. A field that
-// is not of the request is refused, not dropped: it may be one misspelled.
+// strictBody reads the JSON body of a request. A field that is not of the request is
+// refused, not dropped: it may be one misspelled. So is what follows the body.
 func strictBody(c *gin.Context, to any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, maxStrictBody))
 	dec.DisallowUnknownFields()
 	err := dec.Decode(to)
 	if err == nil {
-		return nil
+		if _, err = dec.Token(); errors.Is(err, io.EOF) {
+			return nil
+		}
+		return badRequest("body: want one JSON object, and nothing after it")
 	}
 	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
 		return badRequest("%s: there is no such field", strings.Trim(field, `"`))

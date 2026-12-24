@@ -63,8 +63,11 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 			settingLine(&o, key+" "+entry, is.Entries[entry])
 		}
 	}
-	if settings.RightsState == perm.Stale {
+	switch settings.RightsState {
+	case perm.Stale:
 		o.linef("there may be more: the forge is asked again what you may see, call again in a few seconds")
+	case perm.Unknown:
+		o.linef("the forge has not told your rights on this repo: if you are an admin of it, there is more to see")
 	}
 	return o.text(), nil
 }

@@ -21,6 +21,13 @@ woodpecker-cli org settings set acme approval.required_for=pull_requests
 
 `get` lists the value of each setting and where it comes from. A list is given as JSON, with `:=`: `'approval.never_for:=["renovate-bot"]'`; so is a text that is a number, `true` or `false`. No value is the empty text, as `config_file=`.
 
+A change can be tried first, and made only if nobody changed something meanwhile:
+
+```bash
+woodpecker-cli repo settings set --dry-run acme/engine timeout_minutes=90 # what would change, and the version that holds
+woodpecker-cli repo settings set --if-version 9657a53e88f7ad83 acme/engine timeout_minutes=90
+```
+
 | Setting                          | Of the organization too | Values                                                                                                  |
 | -------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
 | `review_before_merge`            | yes                     | [Review before merge](#review-before-merge)                                                             |

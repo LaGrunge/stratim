@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -38,6 +39,11 @@ func TestSettings(t *testing.T) {
 	model.ReviewBeforeMerge.Set(&h.backend.settings[1].Settings, model.ReviewNotRequired)
 	h.defaults = Defaults{Repo: "lagrunge/stratim"}
 	assert.Contains(t, h.ok("ci_settings", nil), "lagrunge/stratim · settings\nreview_before_merge: not_required · set by the org\n")
+
+	for state, says := range map[perm.State]string{perm.Stale: "there may be more", perm.Unknown: "has not told your rights"} {
+		h.backend.rights = state
+		assert.Contains(t, h.ok("ci_settings", nil), says)
+	}
 
 	text, isError := h.call("ci_settings", map[string]any{"repo": "a/b"})
 	assert.True(t, isError)

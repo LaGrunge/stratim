@@ -6023,6 +6023,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
                     }
                 }
             },
@@ -6068,7 +6074,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/SettingsView"
+                            "$ref": "#/definitions/SettingsChanged"
                         }
                     },
                     "400": {
@@ -6091,6 +6097,18 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -7936,7 +7954,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only\nfor those of the server, not with a bot token. A setting there is not, or a value it cannot have, is\nrefused, and nothing is changed.",
+                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only\nfor those of the server, not with a bot token. A setting there is not, or a value it cannot have, is\nrefused, and nothing is changed. With the version of the settings read before, a change is refused once\nsomebody else changed some meanwhile: 409, with the settings as they are now. With dry_run all is told as\nit would be, but the version, which is the one that holds, and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7977,7 +7995,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/SettingsView"
+                            "$ref": "#/definitions/SettingsChanged"
                         }
                     },
                     "400": {
@@ -8000,6 +8018,18 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -10003,6 +10033,14 @@ const docTemplate = `{
                 "scope": {
                     "description": "Scope is the scope a bot token lacks, of missing_scope.",
                     "type": "string"
+                },
+                "settings": {
+                    "description": "Settings are those there are now, of a change of settings that somebody else\nchanged meanwhile.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/SettingsView"
+                        }
+                    ]
                 }
             }
         },
@@ -14377,6 +14415,22 @@ const docTemplate = `{
                 }
             }
         },
+        "SettingChange": {
+            "type": "object",
+            "properties": {
+                "entry": {
+                    "description": "Entry is that of a map which changed.",
+                    "type": "string"
+                },
+                "is": {},
+                "key": {
+                    "type": "string"
+                },
+                "was": {
+                    "description": "Was and Is are what held and what holds: the same when only who sets it is\nanother."
+                }
+            }
+        },
         "SettingOption": {
             "type": "object",
             "properties": {
@@ -14500,9 +14554,63 @@ const docTemplate = `{
         "SettingsChange": {
             "type": "object",
             "properties": {
+                "dry_run": {
+                    "description": "DryRun has all told as it would be, and nothing written.",
+                    "type": "boolean"
+                },
                 "settings": {
                     "description": "Settings are those to change, by key, each a value of the type the schema\ntells: one left out stays, null has it inherited again. Of a map each entry is\nchanged so, by its key; null for all has all inherited.",
                     "type": "object"
+                },
+                "version": {
+                    "description": "Version is that of the settings the change is made for; without it the change\nis made whatever there is.",
+                    "type": "string"
+                }
+            }
+        },
+        "SettingsChanged": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "description": "CanChange tells whether who asks may change settings there; each setting tells\nof itself.",
+                    "type": "boolean"
+                },
+                "changed": {
+                    "description": "Changed are the settings the level sets otherwise than before, in the order\nthey are shown.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SettingChange"
+                    }
+                },
+                "dry_run": {
+                    "description": "DryRun: nothing was written, all is told as it would be.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "description": "ID is that of the repo or the organization, Name its name.",
+                    "type": "integer"
+                },
+                "level": {
+                    "description": "Level is repo or org.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rights_state": {
+                    "description": "RightsState is how far what is known of the rights of who asks can be relied\non: fresh, stale or unknown. By any but fresh they are told what a reader is,\nand may change nothing, until the forge is asked again.",
+                    "type": "string"
+                },
+                "settings": {
+                    "description": "Settings are by key, those of /v2/settings/schema; one the user may not see is\nabsent.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SettingValue"
+                    }
+                },
+                "version": {
+                    "description": "Version names what the level sets itself: a change that gives it is refused\nonce somebody else changed something there. For who may change some.",
+                    "type": "string"
                 }
             }
         },
@@ -14579,6 +14687,10 @@ const docTemplate = `{
                     "additionalProperties": {
                         "$ref": "#/definitions/SettingValue"
                     }
+                },
+                "version": {
+                    "description": "Version names what the level sets itself: a change that gives it is refused\nonce somebody else changed something there. For who may change some.",
+                    "type": "string"
                 }
             }
         },

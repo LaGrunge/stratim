@@ -22,9 +22,9 @@ import (
 )
 
 // peopleOnly tells whether the login of the request may change what is named, as
-// settings, at all, and why not: no scope of a bot token covers it. Every such
+// settings or crons, at all, and why not: no scope of a bot token covers it. Every such
 // change asks here.
-func peopleOnly(c *gin.Context, what string) error { //nolint:unparam // settings are the first of what it is asked for
+func peopleOnly(c *gin.Context, what string) error {
 	if session.Bot(c) != nil {
 		return view.Errorf(view.Forbidden, "a bot token changes no %s: use the login of a person", what)
 	}
