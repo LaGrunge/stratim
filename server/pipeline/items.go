@@ -330,10 +330,8 @@ func workflowsFromPipelineBuilder(pipeline *model.Pipeline, pipelineItems []*bui
 			AxisID:     item.Workflow.AxisID,
 			DependsOn:  item.DependsOn.Names(),
 
-			BuiltCommit:   builtCommitAtStart(item),
-			Requires:      requiredCapabilities(item),
-			WorkspaceKey:  item.Config.Volume,
-			WorkspaceKept: item.Config.VolumeKept,
+			BuiltCommit: builtCommitAtStart(item),
+			Requires:    requiredCapabilities(item),
 		}
 
 		if pipeline.Status == model.StatusBlocked {

@@ -16,8 +16,11 @@ package continuation
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
@@ -48,36 +51,26 @@ const (
 	New Code = "new"
 	// After: it comes after a step that runs, Decision.Of.
 	After Code = "after"
-	// Outside: it passed, but may have left something the server does not keep,
-	// and the step Of that runs comes after it.
-	Outside Code = "outside"
-	// FilesGone: it passed, but files it left are needed again and are not kept, by
-	// the step Of that runs, or the workflow.
+	// FilesGone: it need not run again, but files it left are needed and are not
+	// kept, by the step Of that runs, or the workflow.
 	FilesGone Code = "files_gone"
-	// Asked: somebody said that it runs, Decision.By.
+	// Asked: this request, or its config for a step that runs after it, has it run.
 	Asked Code = "asked"
 	// Beside: it is a service or a detached step.
 	Beside Code = "beside"
 	// Finalizer: it runs at the end of every run.
 	Finalizer Code = "finalizer"
+	// Checkout: it is the clone of the workflow or of a checkout, with which every
+	// run starts.
+	Checkout Code = "clone"
 	// FromStart: the workflow runs from the start; Workflow.Whole tells why.
 	FromStart Code = "whole"
-	// Passed: it passed, and what it made is in the workspace.
+	// Passed: it passed.
 	Passed Code = "passed"
 	// Ignored: it failed, and its failure is ignored.
 	Ignored Code = "ignored"
-	// Said: it passed and would run again, but somebody said it need not, By.
-	Said Code = "said"
 	// When: its when did not have it run, and nothing changed of that.
 	When Code = "when"
-)
-
-// By is who said what becomes of a step.
-type By string
-
-const (
-	ByRequest By = "request" // who asks for this restart
-	ByConfig  By = "config"  // on_restart of the config
 )
 
 // Decision is what becomes of a step, and why.
@@ -89,8 +82,6 @@ type Decision struct {
 	Why string
 	// Of is the name of the other step the reason names.
 	Of string
-	// By is who said so, of Asked and Said.
-	By By
 	// OnlyOnFailure: it runs only if a step before it fails again.
 	OnlyOnFailure bool
 	// Ran is how it ran before; nil if it did not.
@@ -112,9 +103,9 @@ type Workflow struct {
 // Whole is why a workflow runs from the start.
 type Whole struct {
 	Code WholeCode
-	// Of is the name of what the reason names: the workflow of WholeAfter, the
-	// variables of WholeVariables.
-	Of string
+	// Of are the names of what the reason names: the workflow of WholeAfter, the
+	// variables of WholeVariables, the steps of WholeUndeclared.
+	Of []string
 }
 
 // WholeCode is why a workflow runs from the start, for a program; Whole.Why
@@ -137,9 +128,10 @@ const (
 	// on one that ran again since.
 	WholeAfter  WholeCode = "after"
 	WholeAwaits WholeCode = "awaits_rerun"
-	// WholeNotKept: its workspace is not kept where it ran.
-	WholeNotKept WholeCode = "workspace_not_kept"
-	// WholeClone: its clone did not pass, WholeUnknown: no step tells why it did
+	// WholeUndeclared: steps that have to run, Whole.Of, do not name their inputs:
+	// what they need of those that passed is not known.
+	WholeUndeclared WholeCode = "undeclared"
+	// WholeClone: a clone of it did not pass, WholeUnknown: no step tells why it did
 	// not.
 	WholeClone   WholeCode = "clone_failed"
 	WholeUnknown WholeCode = "unknown"
@@ -147,18 +139,19 @@ const (
 
 // Why tells the reason in words, a clause.
 func (w *Whole) Why() string {
+	of := list(w.Of)
 	return cmp.Or(map[WholeCode]string{
-		WholeNew:       "it is new in the config",
-		WholeRunGone:   "the pipeline it ran in was deleted",
-		WholeNotRun:    "it did not run",
-		WholeConfig:    "its config is not the one it ran with",
-		WholeVariables: "the variables " + w.Of + " of the pipeline are not as they were when it ran",
-		WholeSteps:     "its config has other steps for it in a restart",
-		WholeAfter:     "it depends on the workflow " + w.Of + ", which runs again",
-		WholeAwaits:    "a workflow it depends on ran again since",
-		WholeNotKept:   "its workspace is not kept where it ran",
-		WholeClone:     "its clone did not pass",
-		WholeUnknown:   "none of its steps failed: why it did is not known",
+		WholeNew:        "it is new in the config",
+		WholeRunGone:    "the pipeline it ran in was deleted",
+		WholeNotRun:     "it did not run",
+		WholeConfig:     "its config is not the one it ran with",
+		WholeVariables:  "the variables " + of + " of the pipeline are not as they were when it ran",
+		WholeSteps:      "its config has other steps for it in a restart",
+		WholeAfter:      "it depends on the workflow " + of + ", which runs again",
+		WholeAwaits:     "a workflow it depends on ran again since",
+		WholeUndeclared: "no `inputs` tell what " + of + " would need of the steps that passed",
+		WholeClone:      "a clone of it did not pass",
+		WholeUnknown:    "none of its steps failed: why it did is not known",
 	}[w.Code], string(w.Code))
 }
 
@@ -166,20 +159,18 @@ func (w *Whole) Why() string {
 type NoteCode string
 
 const (
-	// NoteMark: the step ran after another failed, and is credited.
-	NoteMark NoteCode = "ran_on_failure"
-	// NoteWorkspace: the step or finalizer ran after another failed, and may have
-	// changed the workspace.
-	NoteWorkspace NoteCode = "workspace_touched"
-	// NoteFinalizerNeeds: the step is credited, and a finalizer may need what it
-	// left outside.
-	NoteFinalizerNeeds NoteCode = "finalizer_needs"
 	// NoteFilesGone: the step needs files of a workflow that is taken over, and
 	// they are not there.
 	NoteFilesGone NoteCode = "files_gone"
-	// NoteCreditIgnored: a request credits the step, but the workflow runs from
-	// the start.
-	NoteCreditIgnored NoteCode = "credit_ignored"
+	// NoteOptionalGone: the step starts without the files of an optional input, which
+	// were there once.
+	NoteOptionalGone NoteCode = "optional_gone"
+	// NoteAddInputs: the step has to run and names no inputs, Note.Add are those it
+	// may need.
+	NoteAddInputs NoteCode = "add_inputs"
+	// NoteCheckoutOnly: the service or detached step starts anew with the checkout,
+	// without what steps that are credited left beside it.
+	NoteCheckoutOnly NoteCode = "checkout_only"
 )
 
 // Note is what the plan of a workflow cannot settle.
@@ -189,6 +180,8 @@ type Note struct {
 	Step string
 	// Text tells it in words, a sentence.
 	Text string
+	// Add is what to add to the config of the step, of NoteAddInputs.
+	Add string
 }
 
 // Runs tells whether the step runs, for compiler.WithSteps.
@@ -197,23 +190,53 @@ func (w *Workflow) Runs(ref compiler.StepRef) bool {
 	return i < 0 || w.Steps[i].Action == Run
 }
 
-// Says tells what somebody said of a step, "" for nothing.
-type Says func(ref compiler.StepRef) (yaml_types.OnRestart, By)
+// Credits tells whether a step of the name, not a finalizer, is credited.
+func (w *Workflow) Credits(name string) bool {
+	return slices.ContainsFunc(w.Steps, func(d Decision) bool {
+		return d.Kind == compiler.StepKindStep && d.Name == name && d.Action == Credit
+	})
+}
+
+// Asks tells whether a request has the step run.
+type Asks func(ref compiler.StepRef) bool
 
 // Files tell of the outputs of the steps of a workflow.
 type Files struct {
 	// Lack tells why there are no files of those that have none.
 	Lack map[Output]string
+	// Gone tells why there are none any more of those that had some.
+	Gone map[Output]string
 	// Wanted are those other workflows have as inputs, which run after this one,
 	// and the name of one of these.
 	Wanted map[Output]string
+}
+
+// FilesOf are the files of a workflow as it ran in w, of the pipeline with the
+// number: of the outputs its steps have as inputs, and of those wanted.
+func FilesOf(ran *ran.Steps, w *model.Workflow, number int64, steps []Step, wanted map[Output]string) (Files, error) {
+	files := Files{Lack: make(map[Output]string), Gone: make(map[Output]string), Wanted: wanted}
+	needed := slices.Collect(maps.Keys(wanted))
+	for _, s := range steps {
+		needed = append(append(needed, s.Inputs...), s.Optional...)
+	}
+	for _, o := range needed {
+		lack, err := ran.Lack(w, number, o.Step, o.Name)
+		if err != nil {
+			return Files{}, err
+		}
+		files.Lack[o] = lack.Why
+		if lack.Had && lack.Why != "" {
+			files.Gone[o] = lack.Why
+		}
+	}
+	return files, nil
 }
 
 // RunWhole is the plan of a workflow that runs from the start.
 func RunWhole(steps []Step, before map[compiler.StepRef]ran.Run, whole Whole) *Workflow {
 	w, why := &Workflow{Whole: &whole}, whole.Why()
 	for i := range steps {
-		d := Decision{StepRef: steps[i].StepRef, Action: Run, Code: FromStart, Why: why, OnlyOnFailure: !steps[i].OnSuccess && !steps[i].Daemon}
+		d := Decision{StepRef: steps[i].StepRef, Action: Run, Code: FromStart, Why: why, OnlyOnFailure: !steps[i].OnSuccess && steps[i].Role != RoleDaemon}
 		if r, ok := before[d.StepRef]; ok {
 			d.Ran = &r
 		}
@@ -227,41 +250,40 @@ func RunWhole(steps []Step, before map[compiler.StepRef]ran.Run, whole Whole) *W
 
 // Plan decides what becomes of each step of a workflow that did not pass:
 //   - what failed or did not run runs, and all after it;
-//   - what passed is credited, but one that may have left something outside of
-//     what is kept, and has a step to run after it: that runs, and all after it;
-//   - services and detached steps start anew, and finalizers run;
+//   - what passed is credited, and so is a failure that is ignored;
+//   - the clone, services, detached steps and finalizers run in every run;
 //   - a step to run on a restart does before those to run: what is after it does
 //     not run for that;
-//   - what passed runs all the same, and all after it, if files it left are to be
-//     brought to one that runs, and are not kept.
-func Plan(steps []Step, before map[compiler.StepRef]ran.Run, says Says, files Files) *Workflow {
-	p := &planner{steps: steps, ran: before, says: says, files: files}
+//   - what is credited runs all the same, and all after it, if files it left are to
+//     be brought to one that runs, and are not kept.
+//
+// The steps that run start with the checkout and their inputs, on whatever machine.
+// So each of them has to name its inputs once one before is credited; else the
+// workflow runs from the start. Services and detached steps have none.
+func Plan(steps []Step, before map[compiler.StepRef]ran.Run, asks Asks, files Files) *Workflow {
+	p := &planner{steps: steps, ran: before, asks: asks, files: files}
 	return p.plan()
 }
 
 type planner struct {
 	steps []Step
 	ran   map[compiler.StepRef]ran.Run
-	says  Says
+	asks  Asks
 	files Files
 
-	daemons []string
-	is      []Decision
-	pulls   []bool // it runs, and so does all after it
-	outside []string
-	gone    []string // which of its files are, and why
+	is    []Decision
+	pulls []bool   // it runs, and so does all after it
+	gone  []string // which of its files are, and why
 }
 
 func (p *planner) plan() *Workflow {
-	for _, s := range p.steps {
-		if s.Daemon {
-			p.daemons = append(p.daemons, s.Name)
-		}
-	}
 	if whole := p.first(); whole != nil {
 		return RunWhole(p.steps, p.ran, *whole)
 	}
 	for p.spread() {
+	}
+	if w := p.undeclared(); w != nil {
+		return w
 	}
 	p.explain()
 
@@ -275,44 +297,232 @@ func (p *planner) plan() *Workflow {
 	return w
 }
 
-// notes are what the plan cannot settle.
-func (p *planner) notes() []Note {
+// undeclared is the plan from the start if steps that have to run do not name their
+// inputs, nil if all do, or if nothing they could miss is credited.
+func (p *planner) undeclared() *Workflow {
+	if !p.credits() {
+		return nil
+	}
+	var names []string
 	var notes []Note
-	note := func(code NoteCode, step, text string) {
-		notes = append(notes, Note{Code: code, Step: step, Text: text})
-	}
-	first, failedAt := -1, int64(0) // the first that failed, and when
-	var finalizers []string
-	credited := false
 	for i, d := range p.is {
-		if d.Code == Failed && d.Ran.Finished > 0 && (first < 0 || d.Ran.Finished < failedAt) {
-			first, failedAt = i, d.Ran.Finished
-		}
-		if d.Kind == compiler.StepKindFinalizer {
-			finalizers = append(finalizers, d.Name)
-		}
-		credited = credited || d.Action == Credit
-	}
-	for i, d := range p.is {
-		if d.Ran == nil || d.Ran.Started == 0 || p.steps[i].Daemon || d.Kind == compiler.StepKindClone {
+		s := &p.steps[i]
+		if d.Action != Run || s.Role == RoleDaemon || s.Role == RoleClone || s.Declared {
 			continue
 		}
-		late := d.Kind == compiler.StepKindFinalizer || d.OnlyOnFailure || first >= 0 && i != first && d.Ran.Started >= failedAt
-		if late && credited {
-			when := "after another failed"
-			if d.Kind == compiler.StepKindFinalizer {
-				when = "at the end"
+		names = append(names, d.Name)
+		notes = append(notes, p.addInputs(i))
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	w := RunWhole(p.steps, p.ran, Whole{Code: WholeUndeclared, Of: names})
+	w.Mind = notes
+	return w
+}
+
+// credits tells whether a step is credited.
+func (p *planner) credits() bool {
+	return slices.ContainsFunc(p.is, func(d Decision) bool { return d.Action == Credit })
+}
+
+// maxEarly are the most outputs named that a step does not come right after.
+const maxEarly = 10
+
+// addInputs tells what the step at i may have to name: the outputs of the steps it
+// comes right after. A finalizer comes after all of them too, and may do without each.
+func (p *planner) addInputs(i int) Note {
+	s := &p.steps[i]
+	after := slices.Clone(s.Direct)
+	if s.Role == RoleFinalizer {
+		for j := range p.steps {
+			if p.steps[j].Role == RoleStep {
+				after = append(after, j)
 			}
-			note(NoteWorkspace, d.Name, string(d.Kind)+" "+d.Name+" ran "+when+": what it removed from the workspace is gone")
 		}
-		if late && d.Action == Credit {
-			note(NoteMark, d.Name, "step "+d.Name+" ran after another failed: what it left outside the workspace is still there")
+	}
+	var lines, without, twice []string
+	for _, j := range after {
+		from := &p.steps[j]
+		switch {
+		case from.Role == RoleDaemon:
+		case len(from.Outputs) == 0:
+			without = append(without, from.Name)
+		case p.ambiguous(i, from.Name):
+			if !slices.Contains(twice, from.Name) {
+				twice = append(twice, from.Name)
+			}
+		default:
+			for _, output := range from.Outputs {
+				lines = append(lines, inputLine(from.Name, output, s.OnFailure || !from.OnSuccess))
+			}
 		}
-		if d.Action == Credit && d.Code != Said && p.outside[i] != "" && len(finalizers) > 0 {
-			note(NoteFinalizerNeeds, d.Name, "step "+d.Name+" is credited, though "+p.outside[i]+": see that "+list(finalizers)+", which runs at the end, does without what it left there")
+	}
+	var early []string
+	for _, j := range p.furtherBack(i, after) {
+		from := &p.steps[j]
+		if from.Role == RoleDaemon || len(from.Outputs) == 0 {
+			continue
+		}
+		if p.ambiguous(i, from.Name) {
+			if !slices.Contains(twice, from.Name) {
+				twice = append(twice, from.Name)
+			}
+			continue
+		}
+		for _, output := range from.Outputs {
+			early = append(early, from.Name+"/"+output)
+		}
+	}
+	more := max(len(lines)-yaml_types.MaxInputs, 0)
+	lines = lines[:len(lines)-more]
+
+	note := Note{Code: NoteAddInputs, Step: s.Name, Add: "inputs: []"}
+	note.Text = string(s.Kind) + " " + s.Name + " has to run and names no `inputs`: "
+	if len(lines) == 0 {
+		note.Text += "if the checkout is all it needs, add `inputs: []`"
+	} else {
+		note.Add = "inputs:\n  - " + strings.Join(lines, "\n  - ")
+		note.Text += "add those of the outputs before it that it needs, or `inputs: []` if the checkout is all"
+	}
+	if more > 0 {
+		note.Text += fmt.Sprintf("; a step has %d inputs at most, and %d outputs are left out here", yaml_types.MaxInputs, more)
+	}
+	if len(twice) > 0 {
+		note.Text += "; more than one step has the name " + list(twice) + ": give each its own to have outputs of it as inputs"
+	}
+	if s.Role == RoleStep && len(without) > 0 {
+		note.Text += "; it comes after " + noOutputs(without)
+	}
+	if n := len(early) - maxEarly; n > 0 {
+		early = append(early[:maxEarly], fmt.Sprintf("%d more", n))
+	}
+	if len(early) > 0 {
+		note.Text += "; further back there are the outputs " + list(early)
+	}
+	return note
+}
+
+// ambiguous tells that an input of the step at i cannot be of a step of the name, as
+// more than one it may be of has it.
+func (p *planner) ambiguous(i int, name string) bool {
+	n := 0
+	for j := range p.steps {
+		s := &p.steps[j]
+		if s.Name == name && s.Role != RoleClone && (s.Kind == compiler.StepKindStep || p.steps[i].Role == RoleFinalizer && s.Role == RoleFinalizer) {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// furtherBack are the steps before the one at i that are not among those: of a
+// finalizer all finalizers, as all other steps are.
+func (p *planner) furtherBack(i int, those []int) (back []int) {
+	before := p.steps[i].Before
+	if p.steps[i].Role == RoleFinalizer {
+		before = nil
+		for next := slices.Clone(p.steps[i].Direct); len(next) > 0; next = next[1:] {
+			before = append(before, next[0])
+			next = append(next, p.steps[next[0]].Direct...)
+		}
+	}
+	for _, j := range before {
+		if !slices.Contains(those, j) && !slices.Contains(back, j) {
+			back = append(back, j)
+		}
+	}
+	slices.Sort(back)
+	return back
+}
+
+// noOutputs tells of steps that have none.
+func noOutputs(names []string) string {
+	if len(names) == 1 {
+		return names[0] + ", which has no `outputs`"
+	}
+	return list(names) + ", which have no `outputs`"
+}
+
+// plainName is a name of a step that needs no quotes, and is short for an input.
+var plainName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_. -]*[A-Za-z0-9]$|^[A-Za-z]$`)
+
+// inputLine is an input as a config has it.
+func inputLine(step, output string, optional bool) string {
+	plain := plainName.MatchString(step)
+	if plain && !optional {
+		return step + "/" + output
+	}
+	if !plain {
+		step = strconv.Quote(step)
+	}
+	line := "{step: " + step + ", output: " + output
+	if optional {
+		line += ", optional: true"
+	}
+	return line + "}"
+}
+
+// notes are what the plan cannot settle.
+func (p *planner) notes() []Note {
+	if !p.credits() {
+		return nil
+	}
+	var notes []Note
+	for i := range p.steps {
+		s := &p.steps[i]
+		if p.is[i].Action == Run {
+			for _, o := range s.Optional {
+				if why := p.files.Gone[o]; why != "" && p.credited(o.Step) {
+					notes = append(notes, Note{
+						Code: NoteOptionalGone, Step: s.Name,
+						Text: string(s.Kind) + " " + s.Name + " starts without its optional input " + o.Step + "/" + o.Name + ": " + why,
+					})
+				}
+			}
+		}
+		if s.Role == RoleDaemon {
+			kind := string(s.Kind)
+			if s.Kind != compiler.StepKindService {
+				kind = "detached step"
+			}
+			text := kind + " " + s.Name + " starts anew with the checkout alone: files and data that steps which do not run again made for it are not there"
+			if between, last := p.creditedAfter(i); len(between) > 0 {
+				text += ", if any did of " + list(between) + ", which " + last + " comes after"
+			}
+			notes = append(notes, Note{Code: NoteCheckoutOnly, Step: s.Name, Text: text + "; a step that prepares it runs again with `on_restart: run`"})
 		}
 	}
 	return notes
+}
+
+// credited tells whether the step of the name is.
+func (p *planner) credited(name string) bool {
+	return slices.ContainsFunc(p.is, func(d Decision) bool {
+		return d.Name == name && d.Kind == compiler.StepKindStep && d.Action == Credit
+	})
+}
+
+// creditedAfter are the credited steps that come after the service or detached step
+// at i and before one that runs, and the first of those: that may count on what they
+// did to it.
+func (p *planner) creditedAfter(i int) (names []string, runs string) {
+	among := make(map[int]bool)
+	for j := range p.steps {
+		if p.steps[j].Role != RoleStep || p.is[j].Action != Run {
+			continue
+		}
+		for _, k := range p.steps[j].Before {
+			if p.is[k].Action == Credit && (p.steps[i].Kind == compiler.StepKindService || slices.Contains(p.steps[k].Before, i)) {
+				among[k] = true
+				runs = cmp.Or(runs, p.steps[j].Name)
+			}
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(among)) {
+		names = append(names, p.steps[k].Name)
+	}
+	return names, runs
 }
 
 // first decides on each step by itself; it tells why the workflow has to run
@@ -320,25 +530,24 @@ func (p *planner) notes() []Note {
 func (p *planner) first() *Whole {
 	p.is = make([]Decision, len(p.steps))
 	p.pulls = make([]bool, len(p.steps))
-	p.outside = make([]string, len(p.steps))
 	p.gone = make([]string, len(p.steps))
 	some := false // one to run explains that the workflow did not pass
 	for i := range p.steps {
 		s := &p.steps[i]
-		d := Decision{StepRef: s.StepRef, Action: Run, OnlyOnFailure: !s.OnSuccess && !s.Daemon}
+		d := Decision{StepRef: s.StepRef, Action: Run, OnlyOnFailure: !s.OnSuccess && s.Role != RoleDaemon}
 		r, existed := p.ran[s.StepRef]
 		if existed {
 			d.Ran = &r
 		}
 		switch {
-		case s.Kind == compiler.StepKindClone:
+		case s.Role == RoleClone:
 			if !existed || r.State != model.StatusSuccess {
 				return &Whole{Code: WholeClone}
 			}
-			d.Action, d.Code = Credit, Passed
-		case s.Daemon:
+			d.Code = Checkout
+		case s.Role == RoleDaemon:
 			d.Code = Beside
-		case s.Kind == compiler.StepKindFinalizer:
+		case s.Role == RoleFinalizer:
 			d.Code = Finalizer
 			some = some || existed && r.State.IsFailure() && !r.Creditable()
 		case !existed:
@@ -355,11 +564,10 @@ func (p *planner) first() *Whole {
 			d.Code, p.pulls[i] = Failed, true
 		}
 		some = some || p.pulls[i]
-		p.outside[i] = s.outside(p.daemons)
 		p.is[i] = d
-		if d.Action != Run && s.Kind == compiler.StepKindStep {
-			if on, by := p.said(i); on == yaml_types.OnRestartRun && by != ByConfig {
-				p.ask(i, by)
+		if d.Action != Run && s.Role == RoleStep {
+			if p.asks != nil && p.asks(s.StepRef) {
+				p.is[i].Action, p.is[i].Code = Run, Asked
 			}
 		}
 	}
@@ -369,47 +577,23 @@ func (p *planner) first() *Whole {
 	return nil
 }
 
-// said is what holds for the step: what somebody said, else its config.
-func (p *planner) said(i int) (yaml_types.OnRestart, By) {
-	if p.says != nil {
-		if on, by := p.says(p.steps[i].StepRef); on != "" {
-			return on, by
-		}
-	}
-	return p.steps[i].OnRestart, ByConfig
-}
-
-func (p *planner) ask(i int, by By) {
-	p.is[i].Action, p.is[i].Code, p.is[i].By = Run, Asked, by
-}
-
 // spread runs what the steps that run need run, and tells whether that is more.
 func (p *planner) spread() (more bool) {
 	for i := range p.steps {
-		if p.steps[i].Kind != compiler.StepKindStep || p.steps[i].Daemon || p.pulls[i] {
+		if p.steps[i].Role != RoleStep || p.pulls[i] {
 			continue
 		}
 		d := &p.is[i]
 		if slices.ContainsFunc(p.steps[i].Before, func(j int) bool { return p.pulls[j] }) {
-			d.Action, d.Code, d.By, p.pulls[i], more = Run, After, "", true, true
+			d.Action, d.Code, p.pulls[i], more = Run, After, true, true
 			continue
 		}
 		if of, gone := p.lacks(i); d.Action == Credit && gone != "" {
-			d.Action, d.Code, d.Of, d.By, p.gone[i], p.pulls[i], more = Run, FilesGone, of, "", gone, true, true
+			d.Action, d.Code, d.Of, p.gone[i], p.pulls[i], more = Run, FilesGone, of, gone, true, true
 			continue
 		}
-		if d.Action != Credit || !p.steps[i].OnSuccess || p.neededBy(i) < 0 {
-			continue
-		}
-		switch on, by := p.said(i); {
-		case on == yaml_types.OnRestartRun:
-			p.ask(i, by)
-			more = true
-		case p.outside[i] == "":
-		case on == yaml_types.OnRestartReuse:
-			d.Code, d.By = Said, by
-		default:
-			d.Action, d.Code, p.pulls[i], more = Run, Outside, true, true
+		if d.Action == Credit && p.steps[i].OnRestart == yaml_types.OnRestartRun && p.steps[i].OnSuccess && p.needed(i) {
+			d.Action, d.Code, more = Run, Asked, true
 		}
 	}
 	return more
@@ -443,55 +627,34 @@ func (p *planner) lacks(i int) (of, why string) {
 	return "", ""
 }
 
-// neededBy is a step to run that comes after the one at i, -1 if none does. One
-// that failed is told before others.
-func (p *planner) neededBy(i int) int {
-	found := -1
+// needed tells whether a step to run comes after the one at i, as all finalizers do.
+func (p *planner) needed(i int) bool {
 	for j := range p.steps {
-		if p.is[j].Action != Run || !slices.Contains(p.steps[j].Before, i) {
-			continue
+		if p.steps[j].Role == RoleFinalizer {
+			return true
 		}
-		if p.is[j].Code.mustRun() {
-			return j
-		}
-		if found < 0 {
-			found = j
+		if p.is[j].Action == Run && slices.Contains(p.steps[j].Before, i) {
+			return true
 		}
 	}
-	return found
+	return false
 }
 
 // explain tells the reasons in words, once all is decided.
 func (p *planner) explain() {
 	for i := range p.is {
-		if p.outsideToo(i) {
-			p.is[i].Code = Outside
-		}
-	}
-	for i := range p.is {
 		d := &p.is[i]
-		needed := ""
-		if j := p.neededBy(i); j >= 0 {
-			needed = p.is[j].Name
-		}
 		switch d.Code {
 		case After:
 			d.Of = p.is[p.causeBefore(i)].Name
 			d.Why = "it comes after " + d.Of + ", which runs"
-			if on, by := p.said(i); by != ByConfig && on == yaml_types.OnRestartReuse {
-				d.Why += ", so it cannot be credited"
-			}
 		case FilesGone:
 			d.Why = p.gone[i]
-			if on, by := p.said(i); by != ByConfig && on == yaml_types.OnRestartReuse {
-				d.Why += ", so it cannot be credited"
-			}
-		case Outside:
-			d.Of, d.Why = needed, p.outside[i]+", and "+needed+" comes after it"
-		case Said:
-			d.Of, d.Why = needed, p.outside[i]+", but "+d.By.words()+" credits it"
 		case Asked:
-			d.Why = d.By.words() + " runs it"
+			d.Why = "`on_restart` of its config runs it"
+			if p.asks != nil && p.asks(d.StepRef) {
+				d.Why = "this request runs it"
+			}
 		default:
 			d.Why = p.why(d)
 		}
@@ -500,22 +663,6 @@ func (p *planner) explain() {
 		}
 	}
 }
-
-// outsideToo tells a step that runs after another, but would run by itself if that
-// were credited: then that is what to tell of it. Not if what is before it has to
-// run whatever is said.
-func (p *planner) outsideToo(i int) bool {
-	if p.is[i].Code != After || p.outside[i] == "" || p.is[i].Ran == nil || p.is[i].Ran.State != model.StatusSuccess || p.is[i].OnlyOnFailure {
-		return false
-	}
-	if on, _ := p.said(i); on == yaml_types.OnRestartReuse {
-		return false
-	}
-	return p.neededBy(i) >= 0 && !slices.ContainsFunc(p.steps[i].Before, func(j int) bool { return p.pulls[j] && p.is[j].Code.mustRun() })
-}
-
-// mustRun tells the reasons a step runs for whatever is said of it.
-func (c Code) mustRun() bool { return c == Failed || c == NotRun || c == New || c == FilesGone }
 
 func (p *planner) why(d *Decision) string {
 	switch d.Code {
@@ -533,13 +680,12 @@ func (p *planner) why(d *Decision) string {
 		return "it runs beside the steps, and is started anew"
 	case Finalizer:
 		return "it is a finalizer, which runs at the end"
+	case Checkout:
+		return "every run starts with a checkout of its own"
 	case Ignored:
 		return "it failed, which its config ignores"
 	case When:
 		return "it runs only after a failure, and did not run"
-	}
-	if d.Kind == compiler.StepKindClone {
-		return "it passed, and what it cloned is in the workspace"
 	}
 	return "it passed"
 }
@@ -559,10 +705,4 @@ func (p *planner) causeBefore(i int) int {
 		}
 	}
 	return cause
-}
-
-func (b By) words() string {
-	return cmp.Or(map[By]string{
-		ByRequest: "this request", ByConfig: "`on_restart` of its config",
-	}[b], string(b))
 }

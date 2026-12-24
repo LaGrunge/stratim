@@ -14,7 +14,7 @@
 
 // Package continuation decides what a failed workflow does over when it goes on
 // from the step that failed: which of its steps run, and which are credited, as
-// they passed and what they made is still there. When in doubt a step runs.
+// they passed. Those that run start with the checkout and the files they name.
 package continuation
 
 import (
@@ -26,75 +26,105 @@ import (
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
 
+// Role is what a step is to the plan of a restart.
+type Role string
+
+const (
+	// RoleClone: the clone of the workflow or of one of its checkouts.
+	RoleClone Role = "clone"
+	// RoleDaemon: a service or detached step, which runs beside the others.
+	RoleDaemon Role = "daemon"
+	// RoleStep: one that others wait for.
+	RoleStep Role = "step"
+	// RoleFinalizer: it runs at the end of every run.
+	RoleFinalizer Role = "finalizer"
+)
+
+func roleOf(kind compiler.StepKind, checkout, detached bool) Role {
+	switch {
+	case kind == compiler.StepKindClone || checkout:
+		return RoleClone
+	case kind == compiler.StepKindService || detached:
+		return RoleDaemon
+	case kind == compiler.StepKindFinalizer:
+		return RoleFinalizer
+	default:
+		return RoleStep
+	}
+}
+
 // Step is a step of the workflow as its config has it.
 type Step struct {
 	compiler.StepRef
-	// Before are the steps, by index, that end before it starts, all of them.
+	Role Role
+	// Before are the steps, by index, that end before it starts, all of them. Of a
+	// finalizer they are not told: all steps do, whatever becomes of them.
 	Before []int
-	// Direct are those of Before it names, or the one right before it.
+	// Direct are those of Before it names, or the one right before it. Of a finalizer
+	// they are other finalizers.
 	Direct []int
-	// Daemon: a service or detached step, which runs beside the others.
-	Daemon bool
 	// OnSuccess tells whether it runs when none failed so far.
 	OnSuccess bool
-	// Inputs are the outputs of other steps of the workflow whose files the server
-	// brings it; those it has in the workspace are none, nor are those it starts
-	// without.
+	// Declared tells that its config names its inputs, be it none.
+	Declared bool
+	// Inputs are the outputs of other steps of the workflow it cannot start without.
 	Inputs []Output
+	// Optional are those it can.
+	Optional []Output
+	// Outputs are the names of its own.
+	Outputs []string
 	// OnFailure tells whether it runs when one did.
 	OnFailure bool
 	// OnRestart is what its config says of it.
 	OnRestart yaml_types.OnRestart
-
-	uses yaml_types.Uses
 }
 
 // Output is an output of a step of the workflow, by the name of the step.
 type Output struct{ Step, Name string }
 
-// StepsOf are the steps of a compiled workflow, in the order they are staged.
+// StepsOf are the steps of a workflow compiled whole, in the order they are staged.
 func StepsOf(item *builder.Item) []Step {
 	config := item.Config
 	var steps []Step
-	dag := false
+	dag := make(map[bool]bool) // of the finalizers, and of the others
 	for _, stage := range config.Stages {
 		for _, s := range stage.Steps {
-			dag = dag || !stage.Finalizer && len(s.DependsOn) > 0
+			dag[stage.Finalizer] = dag[stage.Finalizer] || len(s.DependsOn) > 0
 		}
 	}
-	byName := make(map[string]int)
-	var done []int // the steps of the stages before, clones and services aside
+	byName, finalizers := make(map[string]int), make(map[string]int)
+	var done, last []int // of the stages before, those others wait for, and finalizers
 	for _, stage := range config.Stages {
 		first := len(steps)
 		for _, s := range stage.Steps {
 			ref := compiler.RefOf(s, stage.Finalizer)
-			kind := ref.Kind
 			step := Step{
 				StepRef:   ref,
-				Daemon:    s.Detached || kind == compiler.StepKindService,
+				Role:      roleOf(ref.Kind, s.Checkout, s.Detached),
 				OnSuccess: s.OnSuccess,
 				OnFailure: s.OnFailure,
-				uses: yaml_types.Uses{
-					// the workspace is what is kept
-					Volumes: slices.DeleteFunc(slices.Clone(s.Volumes), func(volume string) bool {
-						source, _, _ := yaml_types.ReadVolume(volume)
-						return source == config.Volume
-					}),
-					Network: s.NetworkMode, Privileged: s.Privileged, Devices: s.Devices,
-				},
+				Declared:  s.InputsDeclared,
+			}
+			for _, o := range s.Outputs {
+				step.Outputs = append(step.Outputs, o.Name)
 			}
 			for _, in := range s.Inputs {
-				if in.Workflow == "" && !in.InWorkspace() && !in.Optional {
-					step.Inputs = append(step.Inputs, Output{Step: in.Step, Name: in.Output})
+				o := Output{Step: in.Step, Name: in.Output}
+				switch {
+				case in.Workflow != "":
+				case in.Optional:
+					step.Optional = append(step.Optional, o)
+				default:
+					step.Inputs = append(step.Inputs, o)
 				}
 			}
-			if kind == compiler.StepKindStep {
-				if !dag {
+			if ref.Kind == compiler.StepKindStep && step.Role != RoleClone {
+				if !dag[false] {
 					step.Before = slices.Clone(done)
 					step.Direct = done[max(len(done)-1, 0):]
 				}
 				for _, dep := range s.DependsOn {
-					if i, ok := byName[dep]; dag && ok {
+					if i, ok := byName[dep]; dag[false] && ok {
 						step.Direct = append(step.Direct, i)
 						step.Before = append(append(step.Before, i), steps[i].Before...)
 					}
@@ -102,33 +132,32 @@ func StepsOf(item *builder.Item) []Step {
 				slices.Sort(step.Before)
 				step.Before = slices.Compact(step.Before)
 			}
+			if step.Role == RoleFinalizer {
+				if !dag[true] {
+					step.Direct = last[max(len(last)-1, 0):]
+				}
+				for _, dep := range s.DependsOn {
+					if i, ok := finalizers[dep]; ok {
+						step.Direct = append(step.Direct, i)
+					}
+				}
+			}
 			steps = append(steps, step)
 		}
 		for i := first; i < len(steps); i++ {
-			if steps[i].Kind == compiler.StepKindStep {
+			if steps[i].Kind == compiler.StepKindStep && steps[i].Role != RoleClone {
 				byName[steps[i].Name] = i
+			}
+			switch steps[i].Role {
+			case RoleStep:
 				done = append(done, i)
+			case RoleFinalizer:
+				finalizers[steps[i].Name] = i
+				last = append(last, i)
 			}
 		}
 	}
 	return steps
-}
-
-// outside tells how the step may have left something the server does not keep,
-// "" if it cannot. The daemons are the names of the steps beside it.
-func (s *Step) outside(daemons []string) string {
-	uses := s.uses
-	uses.Beside = daemons
-	left := uses.Outside()
-	what := list(left.What)
-	return map[yaml_types.OutsideCode]string{
-		yaml_types.OutsideMachine:    "it mounts " + what + " of the machine",
-		yaml_types.OutsideNetwork:    "it uses the network " + what,
-		yaml_types.OutsideBeside:     "it may have changed " + what + ", which is started anew",
-		yaml_types.OutsideVolume:     "it writes the volume " + what + ", and whether that is still as it left it is not known",
-		yaml_types.OutsidePrivileged: "it is privileged, and what it changed on the machine is not known",
-		yaml_types.OutsideDevice:     "it uses " + what + " of the machine, and what it changed there is not known",
-	}[left.Code]
 }
 
 // list tells names as words do: a, b and c.

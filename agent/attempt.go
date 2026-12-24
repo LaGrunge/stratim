@@ -82,9 +82,7 @@ func newAttemptRun(workflow *rpc.Workflow) attemptRun {
 	}
 	volume, network := config.Volume, config.Network
 	config.Network = withSuffix(network, suffix)
-	if !config.VolumeKept {
-		config.Volume = withSuffix(volume, suffix)
-	}
+	config.Volume = withSuffix(volume, suffix)
 	for _, stage := range config.Stages {
 		for _, step := range stage.Steps {
 			here := step.UUID + suffix
@@ -111,11 +109,7 @@ func attemptBefore(workflow *rpc.Workflow, n int) earlierAttempt {
 	suffix := pipeline.AttemptSuffix(n)
 	config := *workflow.Config
 	config.Network = withSuffix(config.Network, suffix)
-	if config.VolumeKept {
-		config.Volume = "" // all attempts have the one, and this one needs it
-	} else {
-		config.Volume = withSuffix(config.Volume, suffix)
-	}
+	config.Volume = withSuffix(config.Volume, suffix)
 	config.Stages = make([]*types.Stage, 0, len(workflow.Config.Stages))
 	for _, stage := range workflow.Config.Stages {
 		steps := make([]*types.Step, 0, len(stage.Steps))

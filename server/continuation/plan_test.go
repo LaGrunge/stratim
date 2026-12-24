@@ -16,15 +16,19 @@ package continuation
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	go_yaml "go.yaml.in/yaml/v4"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/linter"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
@@ -93,14 +97,12 @@ func told(w *Workflow) []string {
 	return is
 }
 
-// says is a rule by step name.
-func says(rules map[string]yaml_types.OnRestart) Says {
-	return func(ref compiler.StepRef) (yaml_types.OnRestart, By) { return rules[ref.Name], ByRequest }
+// asks for the steps by name.
+func asks(names ...string) Asks {
+	return func(ref compiler.StepRef) bool { return slices.Contains(names, ref.Name) }
 }
 
 const (
-	socket = "volumes: ['/var/run/docker.sock:/var/run/docker.sock']"
-
 	// The packages of a build, brought to a test and in the workspace of another step.
 	brought = `
 steps:
@@ -117,9 +119,9 @@ steps:
   pkg: {image: a, commands: [x], depends_on: [build]}
   publish: {image: s3, settings: {a: b}, depends_on: [pkg]}
   unit: {image: a, commands: [x], depends_on: [build]}
-  smoke: {image: a, commands: [x], depends_on: [publish], ` + socket + `}
+  smoke: {image: a, commands: [x], depends_on: [publish]}
   smokelog: {image: a, commands: [x], depends_on: [smoke], when: {status: [success, failure]}}
-  mtr: {image: a, commands: [x], depends_on: [smoke], ` + socket + `}
+  mtr: {image: a, commands: [x], depends_on: [smoke]}
   mtrlog: {image: a, commands: [x], depends_on: [mtr], when: {status: [success, failure]}}
   alarm: {image: a, commands: [x], depends_on: [mtr], when: {status: failure}}
 `
@@ -138,66 +140,89 @@ func TestPlan(t *testing.T) {
 	tests := map[string]struct {
 		config string
 		states map[string]string
-		says   Says
-		// onRestart is what the config says of its steps.
-		onRestart map[string]yaml_types.OnRestart
-		want      []string
-		from      string
-		whole     string
-		mind      []string
-		files     Files
+		asks   Asks
+		// prepare are the steps with on_restart: run.
+		prepare []string
+		// silent are those that do not name their inputs, all others do.
+		silent []string
+		want   []string
+		from   string
+		whole  string
+		mind   []string
+		files  Files
 	}{
 		"files of a credited step are gone that a step to run has as input": {
 			config: brought, states: map[string]string{"test": "failure"}, from: "build",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
-			want:  []string{"clone credit passed", "lint credit passed", "build run files_gone test", "docs run after build", "test run failed"},
+			want:  []string{"clone run clone", "lint credit passed", "build run files_gone test", "docs run after build", "test run failed"},
 		},
-		"and a request to credit it does not help": {
-			config: brought, states: map[string]string{"test": "failure"}, from: "build",
-			says:  says(map[string]yaml_types.OnRestart{"build": "reuse"}),
+		"nor are files kept of a failure that is ignored": {
+			config: brought, states: map[string]string{"test": "failure", "build": "failure~"}, from: "build",
+			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "it is not kept after the outcome the step had"}},
+			want:  []string{"clone run clone", "lint credit passed", "build run files_gone test", "docs run after build", "test run failed"},
+		},
+		"a finalizer has them as input": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], outputs: {packages: out}}, {name: test, image: i, commands: [x]}, {name: publish, image: i, commands: [x], on_finish: true, inputs: [build/packages]}]",
+			states: map[string]string{"test": "failure"}, from: "build",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
-			want:  []string{"clone credit passed", "lint credit passed", "build run files_gone test", "docs run after build", "test run failed"},
+			want:  []string{"build run files_gone publish", "test run failed", "publish run finalizer"},
+		},
+		"one that runs for its files needs those of another": {
+			config: "skip_clone: true\nsteps: [{name: build, image: i, commands: [x], depends_on: [], outputs: {p: out}}, {name: pack, image: i, commands: [x], depends_on: [], inputs: [build/p], outputs: {q: out}}, {name: test, image: i, commands: [x], depends_on: [], inputs: [pack/q]}]",
+			states: map[string]string{"test": "failure"}, from: "build",
+			files: Files{Lack: map[Output]string{{Step: "build", Name: "p"}: "its files expired", {Step: "pack", Name: "q"}: "its files expired"}},
+			want:  []string{"build run files_gone pack", "pack run files_gone test", "test run failed"},
 		},
 		"those of another output are not needed": {
 			config: brought, states: map[string]string{"test": "failure"}, from: "test",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "logs"}: "its files expired"}},
-			want:  []string{"clone credit passed", "lint credit passed", "build credit passed", "docs credit passed", "test run failed"},
+			want:  []string{"clone run clone", "lint credit passed", "build credit passed", "docs credit passed", "test run failed"},
 		},
-		"nor are they by a step that is credited, or has them in the workspace": {
-			config: brought, states: map[string]string{"docs": "failure"}, from: "docs",
+		"nor are they by a step that is credited": {
+			config: brought, states: map[string]string{"lint": "failure"}, from: "lint",
 			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
-			want:  []string{"clone credit passed", "lint credit passed", "build credit passed", "docs run failed", "test credit passed"},
+			want:  []string{"clone run clone", "lint run failed", "build credit passed", "docs credit passed", "test credit passed"},
+		},
+		"a step is brought them though they are of its workflow, and go where they were": {
+			config: brought, states: map[string]string{"docs": "failure"}, from: "build",
+			files: Files{Lack: map[Output]string{{Step: "build", Name: "packages"}: "its files expired"}},
+			want:  []string{"clone run clone", "lint credit passed", "build run files_gone docs", "docs run failed", "test run after build"},
 		},
 		"another workflow has them as input": {
-			config: brought, states: map[string]string{"docs": "failure"}, from: "build",
+			config: brought, states: map[string]string{"lint": "failure"}, from: "lint",
 			files: Files{
 				Lack:   map[Output]string{{Step: "build", Name: "packages"}: "its files expired"},
 				Wanted: map[Output]string{{Step: "build", Name: "packages"}: "deploy", {Step: "lint", Name: "report"}: "deploy"},
 			},
-			want: []string{"clone credit passed", "lint credit passed", "build run files_gone deploy", "docs run failed", "test run after build"},
+			want: []string{"clone run clone", "lint run failed", "build run files_gone deploy", "docs run after build", "test run after build"},
 		},
 		"a late test failed": {
-			mind:   []string{"workspace_touched alarm"},
-			config: building, states: map[string]string{"mtr": "failure"}, from: "smoke",
+			config: building, states: map[string]string{"mtr": "failure"}, from: "mtr",
+			// what passed need not name anything
+			silent: []string{"submodules", "build", "pkg", "publish", "unit", "smoke", "smokelog"},
 			want: []string{
-				"clone credit passed", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
-				"publish credit passed", "smoke run outside mtr", "smokelog run after smoke", "mtr run failed", "mtrlog run after mtr", "alarm run after mtr ?",
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
+				"publish credit passed", "smoke credit passed", "smokelog credit passed", "mtr run failed", "mtrlog run after mtr", "alarm run after mtr ?",
 			},
 		},
-		"a late test failed, and the one before it is credited": {
-			mind:   []string{"workspace_touched alarm"},
-			config: building, states: map[string]string{"mtr": "failure"}, from: "mtr",
-			says: says(map[string]yaml_types.OnRestart{"smoke": "reuse"}),
+		"a late test failed, and does not tell what it needs": {
+			config: building, states: map[string]string{"mtr": "failure"}, from: "clone",
+			silent: []string{"build", "mtr", "alarm"}, whole: "undeclared mtr and alarm", mind: []string{"add_inputs mtr", "add_inputs alarm"},
 			want: []string{
-				"clone credit passed", "submodules credit passed", "build credit passed", "pkg credit passed", "unit credit passed",
-				"publish credit passed", "smoke credit said mtr", "smokelog credit passed", "mtr run failed", "mtrlog run after mtr", "alarm run after mtr ?",
+				"clone run whole", "submodules run whole", "build run whole", "pkg run whole", "unit run whole",
+				"publish run whole", "smoke run whole", "smokelog run whole", "mtr run whole", "mtrlog run whole", "alarm run whole ?",
 			},
+		},
+		"nothing is credited that it could miss": {
+			config: oneByOne, states: map[string]string{"a": "failure", "b": "skipped", "c": "skipped"}, from: "a",
+			silent: []string{"a", "b", "c"},
+			want:   []string{"a run failed", "b run not_run", "c run not_run"},
 		},
 		"a test beside the others failed": {
 			config: building, states: map[string]string{"unit": "timeout", "smoke": "skipped", "smokelog": "skipped", "mtr": "canceled!", "mtrlog": "skipped", "alarm": "skipped"},
 			from: "unit",
 			want: []string{
-				"clone credit passed", "submodules credit passed", "build credit passed", "pkg credit passed", "unit run failed",
+				"clone run clone", "submodules credit passed", "build credit passed", "pkg credit passed", "unit run failed",
 				"publish credit passed", "smoke run not_run", "smokelog run not_run", "mtr run not_run", "mtrlog run not_run", "alarm run after mtr ?",
 			},
 		},
@@ -214,13 +239,16 @@ func TestPlan(t *testing.T) {
 skip_clone: true
 services: [{name: db, image: i}]
 steps:
+  - {name: serve, image: i, detach: true}
   - {name: fill, image: i, commands: [x]}
   - {name: test, image: i, commands: [x]}
 `,
-			states: map[string]string{"test": "failure", "db": "killed"}, from: "fill",
-			want: []string{"db run beside", "fill run outside test", "test run failed"},
+			states: map[string]string{"test": "failure", "db": "killed", "serve": "killed"}, from: "test",
+			silent: []string{"db", "serve", "fill"},
+			want:   []string{"db run beside", "serve run beside", "fill credit passed", "test run failed"},
+			mind:   []string{"checkout_only db", "checkout_only serve"},
 		},
-		"the config says that nothing is left there": {
+		"the config prepares the service again": {
 			config: `
 skip_clone: true
 services: [{name: db, image: i}]
@@ -230,38 +258,23 @@ steps:
   - {name: lint, image: i, commands: [x]}
   - {name: test, image: i, commands: [x]}
 `,
-			onRestart: map[string]yaml_types.OnRestart{"build": "reuse", "fill": "run", "lint": "reuse", "test": "reuse"},
-			states:    map[string]string{"test": "failure"}, from: "test",
-			want: []string{"db run beside", "build credit said test", "fill run asked", "lint credit said test", "test run failed"},
+			prepare: []string{"fill"}, states: map[string]string{"test": "failure"}, from: "test",
+			want: []string{"db run beside", "build credit passed", "fill run asked", "lint credit passed", "test run failed"},
+			mind: []string{"checkout_only db"},
 		},
-		"a detached step has those after it credited, not run": {
-			config: `
-skip_clone: true
-steps:
-  serve: {image: i, detach: true, depends_on: []}
-  build: {image: i, commands: [x], depends_on: []}
-  unit: {image: i, commands: [x], depends_on: [serve]}
-  test: {image: i, commands: [x], depends_on: [build]}
-`,
-			states: map[string]string{"test": "failure", "serve": "killed"}, from: "build",
-			want: []string{"serve run beside", "build run outside test", "unit credit passed", "test run failed"},
-		},
-		"each that may have left something is told so": {
-			config: `
-skip_clone: true
-steps:
-  - {name: a, image: i, commands: [x], ` + socket + `}
-  - {name: plain, image: i, commands: [x]}
-  - {name: b, image: i, commands: [x], ` + socket + `}
-  - {name: c, image: i, commands: [x]}
-`,
-			states: map[string]string{"c": "failure"}, from: "a",
-			want: []string{"a run outside c", "plain run after a", "b run outside c", "c run failed"},
+		"what prepares names its inputs too": {
+			config: oneByOne, prepare: []string{"a"}, silent: []string{"a"}, states: map[string]string{"c": "failure"}, from: "a",
+			whole: "undeclared a", mind: []string{"add_inputs a"},
+			want: []string{"a run whole", "b run whole", "c run whole"},
 		},
 		"a finalizer alone failed": {
 			config: finalized, states: map[string]string{"clean": "failure"},
 			want: []string{"a credit passed", "clean run finalizer"},
-			mind: []string{"workspace_touched clean"},
+		},
+		"a finalizer names its inputs too": {
+			config: finalized, states: map[string]string{"clean": "failure"}, silent: []string{"clean"}, from: "a",
+			whole: "undeclared clean", mind: []string{"add_inputs clean"},
+			want: []string{"a run whole", "clean run whole"},
 		},
 		"no step failed, nor its finalizer": {
 			config: finalized, whole: "unknown", from: "a",
@@ -292,21 +305,9 @@ steps:
 			states: map[string]string{"a": "failure", "b": "success"}, from: "a",
 			want: []string{"a run failed", "b run after a", "logs run finalizer", "clean run finalizer"},
 		},
-		"a finalizer may need what a credited step left": {
-			config: `
-skip_clone: true
-steps:
-  up: {image: i, commands: [x], depends_on: [], ` + socket + `}
-  test: {image: i, commands: [x], depends_on: []}
-  report: {image: i, commands: [x], on_finish: true}
-`,
-			states: map[string]string{"test": "failure", "report": "canceled!"}, from: "test",
-			want: []string{"up credit passed", "test run failed", "report run finalizer"},
-			mind: []string{"finalizer_needs up"},
-		},
 		"asked to run, but after one that failed": {
 			config: oneByOne, states: map[string]string{"a": "failure"}, from: "a",
-			says: says(map[string]yaml_types.OnRestart{"b": "run"}),
+			asks: asks("b"),
 			want: []string{"a run failed", "b run after a", "c run after b"},
 		},
 		"one only for a failure is not run for what comes after": {
@@ -315,12 +316,11 @@ skip_clone: true
 steps:
   test: {image: i, commands: [x], depends_on: []}
   other: {image: i, commands: [x], depends_on: []}
-  mark: {image: i, commands: [x], depends_on: [other], when: {status: failure}, ` + socket + `}
+  mark: {image: i, commands: [x], depends_on: [other], when: {status: failure}}
   last: {image: i, commands: [x], depends_on: [mark, test], when: {status: [success, failure]}}
 `,
 			states: map[string]string{"test": "failure"}, from: "test",
 			want: []string{"test run failed", "other credit passed", "mark credit passed ?", "last run after test"},
-			mind: []string{"workspace_touched mark", "ran_on_failure mark"},
 		},
 		"the clone failed": {
 			config: "steps: [{name: a, image: i, commands: [x]}]", states: map[string]string{"clone": "failure", "a": "skipped"},
@@ -333,8 +333,12 @@ steps:
 		},
 		"one asked for does not have those after it run": {
 			config: oneByOne, states: map[string]string{"c": "failure"}, from: "c",
-			says: says(map[string]yaml_types.OnRestart{"a": "run"}),
+			asks: asks("a"),
 			want: []string{"a run asked", "b credit passed", "c run failed"},
+		},
+		"two that prepare, one after the other": {
+			config: oneByOne, prepare: []string{"a", "b"}, states: map[string]string{"c": "failure"}, from: "c",
+			want: []string{"a run asked", "b run asked", "c run failed"},
 		},
 		"the config asks for it only before one that runs": {
 			config: `
@@ -345,18 +349,9 @@ steps:
   build: {image: i, commands: [x], depends_on: [login]}
   test: {image: i, commands: [x], depends_on: [build]}
 `,
-			onRestart: map[string]yaml_types.OnRestart{"login": "run", "other": "run"},
-			states:    map[string]string{"test": "failure"}, from: "test",
+			prepare: []string{"login", "other"},
+			states:  map[string]string{"test": "failure"}, from: "test",
 			want: []string{"login run asked", "other credit passed", "build credit passed", "test run failed"},
-		},
-		"one credited after one that runs runs": {
-			mind:   []string{"workspace_touched alarm"},
-			config: building, states: map[string]string{"unit": "failure", "build": "failure"}, from: "build",
-			says: says(map[string]yaml_types.OnRestart{"pkg": "reuse"}),
-			want: []string{
-				"clone credit passed", "submodules credit passed", "build run failed", "pkg run after build", "unit run failed",
-				"publish run after pkg", "smoke run after publish", "smokelog run after smoke", "mtr run after smoke", "mtrlog run after mtr", "alarm run after mtr ?",
-			},
 		},
 		"a mark of the failure stays": {
 			config: `
@@ -369,7 +364,6 @@ steps:
 `,
 			states: map[string]string{"test": "failure", "more": "skipped"}, from: "test",
 			want: []string{"test run failed", "other credit passed", "mark credit passed ?", "more skip when ?"},
-			mind: []string{"workspace_touched mark", "ran_on_failure mark"},
 		},
 	}
 	for name, tt := range tests {
@@ -377,14 +371,17 @@ steps:
 			t.Parallel()
 			steps := compile(t, tt.config)
 			for i := range steps {
-				steps[i].OnRestart = tt.onRestart[steps[i].Name]
+				if slices.Contains(tt.prepare, steps[i].Name) {
+					steps[i].OnRestart = yaml_types.OnRestartRun
+				}
+				steps[i].Declared = !slices.Contains(tt.silent, steps[i].Name)
 			}
-			w := Plan(steps, ranIn(steps, tt.states), tt.says, tt.files)
+			w := Plan(steps, ranIn(steps, tt.states), tt.asks, tt.files)
 			assert.Equal(t, tt.want, told(w))
 			assert.Equal(t, tt.from, w.From)
 			whole := ""
 			if w.Whole != nil {
-				whole = string(w.Whole.Code)
+				whole = strings.TrimSpace(string(w.Whole.Code) + " " + list(w.Whole.Of))
 			}
 			assert.Equal(t, tt.whole, whole)
 			var mind []string
@@ -395,46 +392,68 @@ steps:
 			assert.Equal(t, tt.mind, mind)
 			for _, d := range w.Steps {
 				assert.NotEmpty(t, d.Why, d.Name)
-				assert.Equal(t, d.Code == Asked || d.Code == Said, d.By != "", d.Name)
 				assert.Equal(t, d.Action == Run, w.Runs(d.StepRef), d.Name)
 			}
 		})
 	}
 }
 
-func TestPlanOutside(t *testing.T) {
+// What to add is told of each step that has to run and does not name its inputs.
+func TestAddInputs(t *testing.T) {
 	t.Parallel()
-	tests := map[string]struct {
-		step string
-		why  string // "" for credited
-	}{
-		"nothing":                 {},
-		"a socket":                {step: socket, why: "it mounts /var/run/docker.sock of the machine, and test comes after it"},
-		"two directories":         {step: "volumes: ['/a:/a', '/b:/b:ro']", why: "it mounts /a and /b of the machine, and test comes after it"},
-		"the network":             {step: "network_mode: host", why: "it uses the network host, and test comes after it"},
-		"no network":              {step: "network_mode: none"},
-		"a volume nobody watched": {step: "volumes: ['m2:/m2']", why: "it writes the volume m2, and whether that is still as it left it is not known, and test comes after it"},
-		"a volume only read":      {step: "volumes: ['m2:/m2:ro']"},
-		"privileged":              {step: "privileged: true", why: "it is privileged, and what it changed on the machine is not known, and test comes after it"},
-		"a device":                {step: "devices: ['/dev/loop0']", why: "it uses /dev/loop0 of the machine, and what it changed there is not known, and test comes after it"},
+	steps := compile(t, `
+steps:
+  build: {image: i, commands: [x], depends_on: [], outputs: {packages: out, logs: log}}
+  "a:b": {image: i, commands: [x], depends_on: [], outputs: {report: r}}
+  smoke: {image: i, commands: [x], depends_on: [build]}
+  unit: {image: i, commands: [x], depends_on: [build, "a:b", smoke]}
+  mtr: {image: i, commands: [x], depends_on: [smoke]}
+  mtrlog: {image: i, commands: [x], depends_on: [build], when: {status: [success, failure]}}
+  told: {image: i, commands: [x], depends_on: [smoke], inputs: []}
+  first: {image: i, commands: [x], depends_on: []}
+  clean: {image: i, commands: [x], on_finish: true}
+`)
+	w := Plan(steps, ranIn(steps, map[string]string{"unit": "failure", "mtr": "failure", "mtrlog": "failure", "told": "failure", "first": "failure"}), nil, Files{})
+	require.NotNil(t, w.Whole)
+	assert.Equal(t, "no `inputs` tell what first, mtrlog, unit, mtr and clean would need of the steps that passed", w.Whole.Why())
+	add, text := make(map[string]string), make(map[string]string)
+	for _, note := range w.Mind {
+		assert.Equal(t, NoteAddInputs, note.Code)
+		add[note.Step], text[note.Step] = note.Add, note.Text
 	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			more := tt.step
-			if more != "" {
-				more = ", " + more
-			}
-			steps := compile(t, "skip_clone: true\nsteps: [{name: build, image: i, commands: [x]"+more+"}, {name: test, image: i, commands: [x]}]")
-			w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
-			if tt.why == "" {
-				assert.Equal(t, Credit, w.Steps[0].Action)
-				return
-			}
-			assert.Equal(t, Run, w.Steps[0].Action)
-			assert.Equal(t, tt.why, w.Steps[0].Why)
-		})
+	assert.Equal(t, map[string]string{
+		"first":  "inputs: []",
+		"mtr":    "inputs: []",
+		"unit":   "inputs:\n  - build/packages\n  - build/logs\n  - {step: \"a:b\", output: report}",
+		"mtrlog": "inputs:\n  - {step: build, output: packages, optional: true}\n  - {step: build, output: logs, optional: true}",
+		"clean":  "inputs:\n  - {step: build, output: packages, optional: true}\n  - {step: build, output: logs, optional: true}\n  - {step: \"a:b\", output: report, optional: true}",
+	}, add)
+	assert.Equal(t, "step mtr has to run and names no `inputs`: if the checkout is all it needs, add `inputs: []`; it comes after smoke, which has no `outputs`; further back there are the outputs build/packages and build/logs", text["mtr"])
+	assert.Equal(t, "step unit has to run and names no `inputs`: add those of the outputs before it that it needs, or `inputs: []` if the checkout is all; it comes after smoke, which has no `outputs`", text["unit"])
+	assert.Equal(t, "step first has to run and names no `inputs`: if the checkout is all it needs, add `inputs: []`", text["first"])
+	for name, lines := range add {
+		var step yaml_types.Container
+		require.NoError(t, go_yaml.Unmarshal([]byte(lines), &step), name)
+		assert.NotNil(t, step.Inputs, name)
+		assert.NoError(t, step.Inputs.CheckAll(), name)
 	}
+}
+
+// The clones of the checkouts run in every run, as the one of the workflow does.
+func TestPlanOfCheckouts(t *testing.T) {
+	t.Parallel()
+	workflow, err := yaml.ParseString("checkout: [{repo: o/lib, path: lib}]\nsteps: [{name: build, image: i, commands: [x]}, {name: test, image: i, commands: [x], inputs: []}]")
+	require.NoError(t, err)
+	compiled, err := compiler.New(compiler.WithWorkspaceFromURL("/woodpecker", "https://git.example/o/r"), compiler.WithDefaultClonePlugin("clone"),
+		compiler.WithEnviron(map[string]string{"CI_CHECKOUT_LIB_SHA": "abc", "CI_CHECKOUT_LIB_REMOTE": "https://git.example/o/lib"})).Compile(workflow)
+	require.NoError(t, err)
+	steps := StepsOf(&builder.Item{Config: compiled})
+	require.Len(t, steps, 4)
+	checkout := steps[0].Name
+	w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+	assert.Equal(t, []string{checkout + " run clone", "clone run clone", "build credit passed", "test run failed"}, told(w))
+	w = Plan(steps, ranIn(steps, map[string]string{checkout: "failure", "clone": "skipped", "build": "skipped", "test": "skipped"}), nil, Files{})
+	assert.Equal(t, WholeClone, w.Whole.Code)
 }
 
 // A workflow that went on from a step, and failed again, goes on as if all ran in
@@ -448,7 +467,7 @@ steps:
   - {name: lint, image: i, commands: [x], failure: ignore}
   - {name: test, image: i, commands: [x]}
   - {name: test, image: i, commands: [x]}
-  - {name: last, image: i, commands: [x]}
+  - {name: last, image: i, commands: [x], inputs: []}
 `)
 	reused := func(name string, n int, id int64, state model.StatusValue) *model.ReusedStep {
 		return &model.ReusedStep{Kind: "step", Name: name, N: n, StepID: id, PipelineNumber: 7, State: state, Started: 1, Finished: 2}
@@ -474,6 +493,9 @@ steps:
 func TestIgnoredTimeout(t *testing.T) {
 	t.Parallel()
 	steps := compile(t, oneByOne)
+	for i := range steps {
+		steps[i].Declared = true
+	}
 	list := rows(steps, map[string]string{"b": "timeout~", "c": "skipped"})
 	for want, workflow := range map[string]*model.Workflow{
 		"b run failed":     {State: model.StatusTimeout},
@@ -485,52 +507,6 @@ func TestIgnoredTimeout(t *testing.T) {
 	assert.Equal(t, "b run failed", told(Plan(steps, ran.Runs(lost, 7, list), nil, Files{}))[1])
 	unknown := compiler.StepRef{Kind: compiler.StepKindStep, Name: "never heard of"}
 	assert.True(t, Plan(steps, ran.Runs(lost, 7, list), nil, Files{}).Runs(unknown), "what the plan does not know runs")
-}
-
-// A step for both outcomes that ran after the failure told of that; one that ended
-// before did not.
-func TestNoteOfAStepAfterAFailure(t *testing.T) {
-	t.Parallel()
-	steps := compile(t, `
-skip_clone: true
-steps:
-  test: {image: i, commands: [x], depends_on: []}
-  slow: {image: i, commands: [x], depends_on: []}
-  report: {image: i, commands: [x], depends_on: [slow], when: {status: [success, failure]}}
-  clean: {image: i, commands: [x], depends_on: [test], when: {status: [success, failure]}}
-`)
-	late := []NoteCode{NoteWorkspace, NoteMark, NoteWorkspace} // report is credited, clean runs again
-	for started, want := range map[int64][]NoteCode{49: nil, 50: late, 80: late} {
-		list := rows(steps, map[string]string{"test": "failure"})
-		for _, row := range list {
-			switch row.Name {
-			case "test":
-				row.Started, row.Finished = 50, 50
-			case "report", "clean":
-				row.Started = started
-			}
-		}
-		w := Plan(steps, ran.Runs(&model.Workflow{State: model.StatusFailure}, 7, list), nil, Files{})
-		var mind []NoteCode
-		for _, note := range w.Mind {
-			mind = append(mind, note.Code)
-		}
-		assert.Equal(t, want, mind, started)
-	}
-}
-
-func TestOutsideToldAfterAsWell(t *testing.T) {
-	t.Parallel()
-	steps := compile(t, `
-skip_clone: true
-steps:
-  - {name: a, image: i, commands: [x], `+socket+`}
-  - {name: b, image: i, commands: [x], `+socket+`}
-  - {name: c, image: i, commands: [x]}
-`)
-	w := Plan(steps, ranIn(steps, map[string]string{"c": "failure"}), says(map[string]yaml_types.OnRestart{"b": "reuse"}), Files{})
-	assert.Equal(t, []string{"a run outside c", "b run after a", "c run failed"}, told(w))
-	assert.Equal(t, "it comes after a, which runs, so it cannot be credited", w.Steps[1].Why)
 }
 
 func TestRefs(t *testing.T) {
@@ -552,10 +528,225 @@ steps:
 func TestWhy(t *testing.T) {
 	t.Parallel()
 	for _, code := range []WholeCode{
-		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeNotKept, WholeClone, WholeUnknown,
+		WholeNew, WholeRunGone, WholeNotRun, WholeConfig, WholeVariables, WholeSteps, WholeAfter, WholeAwaits, WholeUndeclared, WholeClone, WholeUnknown,
 	} {
-		why := (&Whole{Code: code, Of: "SANITIZER"}).Why()
+		why := (&Whole{Code: code, Of: []string{"SANITIZER"}}).Why()
 		assert.NotEqual(t, string(code), why)
-		assert.Equal(t, code == WholeAfter || code == WholeVariables, strings.Contains(why, "SANITIZER"), code)
+		assert.Equal(t, code == WholeAfter || code == WholeVariables || code == WholeUndeclared, strings.Contains(why, "SANITIZER"), code)
+	}
+}
+
+// Of a detached step nothing is waited for, so none has to name its files.
+func TestAddInputsNotOfDaemons(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, `
+skip_clone: true
+steps:
+  - {name: build, image: i, commands: [x], outputs: {packages: out}}
+  - {name: server, image: i, commands: [x], detach: true}
+  - {name: test, image: i, commands: [x]}
+`)
+	w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+	require.Equal(t, &Whole{Code: WholeUndeclared, Of: []string{"test"}}, w.Whole)
+	require.Len(t, w.Mind, 1)
+	assert.Equal(t, "inputs:\n  - build/packages", w.Mind[0].Add)
+	assert.NotContains(t, w.Mind[0].Text, "server")
+}
+
+// Nothing after a finalizer that signs out needs the step that signs in, but it does.
+func TestPlanPreparesForFinalizers(t *testing.T) {
+	t.Parallel()
+	const config = `
+skip_clone: true
+steps:
+  login: {image: i, commands: [x], depends_on: [], inputs: []}
+  build: {image: i, commands: [x], depends_on: [login], inputs: []}
+  test: {image: i, commands: [x], depends_on: [], inputs: []}
+`
+	for more, want := range map[string][]string{
+		"": {"login credit passed", "test run failed", "build credit passed"},
+		"  logout: {image: i, commands: [x], on_finish: true, inputs: []}\n": {"login run asked", "test run failed", "build credit passed", "logout run finalizer"},
+	} {
+		steps := compile(t, config+more)
+		steps[0].OnRestart = yaml_types.OnRestartRun
+		assert.Equal(t, want, told(Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})))
+	}
+}
+
+// What a credited step put into a service is lost with it.
+func TestPlanNotesOfDaemons(t *testing.T) {
+	t.Parallel()
+	const config = `
+skip_clone: true
+services: {db: {image: i}}
+steps:
+  build: {image: i, commands: [x], depends_on: []}
+  serve: {image: i, commands: [x], depends_on: [build], detach: true}
+  seed: {image: i, commands: [x], depends_on: [serve]}
+  lint: {image: i, commands: [x], depends_on: []}
+  test: {image: i, commands: [x], depends_on: [seed], inputs: []}
+`
+	const lost = " starts anew with the checkout alone: files and data that steps which do not run again made for it are not there"
+	steps := compile(t, config)
+	w := Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+	require.Nil(t, w.Whole)
+	texts := make(map[string]string)
+	for _, note := range w.Mind {
+		if note.Code == NoteCheckoutOnly {
+			texts[note.Step] = note.Text
+		}
+	}
+	assert.Equal(t, map[string]string{
+		"db":    "service db" + lost + ", if any did of build and seed, which test comes after; a step that prepares it runs again with `on_restart: run`",
+		"serve": "detached step serve" + lost + ", if any did of seed, which test comes after; a step that prepares it runs again with `on_restart: run`",
+	}, texts)
+
+	for i := range steps {
+		steps[i].Declared = true
+	}
+	w = Plan(steps, ranIn(steps, map[string]string{"build": "failure", "serve": "skipped", "seed": "skipped", "test": "skipped"}), nil, Files{})
+	require.Len(t, w.Mind, 2)
+	assert.Equal(t, "service db"+lost+"; a step that prepares it runs again with `on_restart: run`", w.Mind[0].Text, "lint alone is credited")
+}
+
+// pasted is the config with what the notes have to add, as it is compiled then.
+func pasted(t *testing.T, config string, notes []Note) []Step {
+	t.Helper()
+	var doc map[string]any
+	require.NoError(t, go_yaml.Unmarshal([]byte(config), &doc))
+	steps, _ := doc["steps"].([]any)
+	for _, note := range notes {
+		var add map[string]any
+		require.NoError(t, go_yaml.Unmarshal([]byte(note.Add), &add), note.Add)
+		for _, s := range steps {
+			if step, _ := s.(map[string]any); step["name"] == note.Step {
+				step["inputs"] = add["inputs"]
+			}
+		}
+	}
+	raw, err := go_yaml.Marshal(doc)
+	require.NoError(t, err)
+	workflow, err := yaml.ParseString(string(raw))
+	require.NoError(t, err)
+	err = linter.New().Lint([]*linter.WorkflowConfig{{File: "w", RawConfig: string(raw), Workflow: workflow}})
+	require.False(t, pipeline_errors.HasBlockingErrors(err), "%v", err)
+	return compile(t, string(raw))
+}
+
+// What is to be added can be, as it is, and the workflow goes on then.
+func TestAddedInputsAreTaken(t *testing.T) {
+	t.Parallel()
+	many := "outputs: {"
+	for i := range 30 {
+		many += fmt.Sprintf("o%d: out/%d, ", i, i)
+	}
+	for name, tt := range map[string]struct {
+		config string
+		add    map[string]string
+		text   string
+	}{
+		"of a finalizer first": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {packages: out}}
+  - {name: test, image: i, commands: [x], inputs: []}
+  - {name: log, image: i, commands: [x], on_finish: true, inputs: [], outputs: {report: r}}
+  - {name: publish, image: i, commands: [x], on_finish: true}
+`,
+			add: map[string]string{"publish": "inputs:\n  - {step: log, output: report, optional: true}\n  - {step: build, output: packages, optional: true}"},
+		},
+		"of the finalizer it depends on": {
+			config: `
+  - {name: build, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x], inputs: []}
+  - {name: log, image: i, commands: [x], on_finish: true, inputs: [], outputs: {report: r}}
+  - {name: other, image: i, commands: [x], on_finish: true, inputs: [], outputs: {report: r}}
+  - {name: publish, image: i, commands: [x], on_finish: true, depends_on: [log]}
+`,
+			add: map[string]string{"publish": "inputs:\n  - {step: log, output: report, optional: true}"},
+		},
+		"two of a name": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {p: a}}
+  - {name: pack, image: i, commands: [x], outputs: {p: b}}
+  - {name: pack, image: j, commands: [x], outputs: {p: c}}
+  - {name: test, image: i, commands: [x], inputs: []}
+  - {name: publish, image: i, commands: [x], on_finish: true}
+`,
+			add:  map[string]string{"publish": "inputs:\n  - {step: build, output: p, optional: true}"},
+			text: "; more than one step has the name pack: give each its own to have outputs of it as inputs",
+		},
+		"of one that runs after a failure alone": {
+			config: `
+  - {name: build, image: i, commands: [x], depends_on: []}
+  - {name: trace, image: i, commands: [x], depends_on: [build], when: {status: failure}, outputs: {t: a}}
+  - {name: test, image: i, commands: [x], depends_on: [trace]}
+`,
+			add: map[string]string{"test": "inputs:\n  - {step: trace, output: t, optional: true}"},
+		},
+		"further back": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {p: a}}
+  - {name: smoke, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x]}
+`,
+			add:  map[string]string{"test": "inputs: []"},
+			text: "; it comes after smoke, which has no `outputs`; further back there are the outputs build/p",
+		},
+		"further back too": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {packages: a}}
+  - {name: smoke, image: i, commands: [x], outputs: {logs: b}}
+  - {name: test, image: i, commands: [x]}
+`,
+			add:  map[string]string{"test": "inputs:\n  - smoke/logs"},
+			text: "; further back there are the outputs build/packages",
+		},
+		"of all finalizers before": {
+			config: `
+  - {name: build, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x], inputs: []}
+  - {name: log1, image: i, commands: [x], on_finish: true, inputs: [], outputs: {a: r}}
+  - {name: log2, image: i, commands: [x], on_finish: true, inputs: [], outputs: {b: r}}
+  - {name: publish, image: i, commands: [x], on_finish: true}
+`,
+			add:  map[string]string{"publish": "inputs:\n  - {step: log2, output: b, optional: true}"},
+			text: "; further back there are the outputs log1/a",
+		},
+		"two of a name further back": {
+			config: `
+  - {name: pack, image: i, commands: [x], outputs: {p: b}}
+  - {name: pack, image: j, commands: [x], outputs: {p: c}}
+  - {name: smoke, image: i, commands: [x]}
+  - {name: test, image: i, commands: [x]}
+`,
+			add:  map[string]string{"test": "inputs: []"},
+			text: "; more than one step has the name pack: give each its own to have outputs of it as inputs",
+		},
+		"too many": {
+			config: "\n  - {name: a, image: i, commands: [x], depends_on: [], " + many + "}}\n  - {name: b, image: i, commands: [x], depends_on: [], " + many +
+				"}}\n  - {name: test, image: i, commands: [x], depends_on: [a, b]}\n",
+			text: "; a step has 50 inputs at most, and 10 outputs are left out here",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			config := "skip_clone: true\nsteps:" + tt.config
+			states := map[string]string{"test": "failure"}
+			steps := compile(t, config)
+			w := Plan(steps, ranIn(steps, states), nil, Files{})
+			require.NotNil(t, w.Whole)
+			assert.Equal(t, WholeUndeclared, w.Whole.Code)
+			add, text := make(map[string]string), ""
+			for _, note := range w.Mind {
+				add[note.Step] = note.Add
+				text += note.Text
+			}
+			if tt.add != nil {
+				assert.Equal(t, tt.add, add)
+			}
+			assert.Contains(t, text, tt.text)
+			steps = pasted(t, config, w.Mind)
+			assert.Nil(t, Plan(steps, ranIn(steps, states), nil, Files{}).Whole)
+		})
 	}
 }

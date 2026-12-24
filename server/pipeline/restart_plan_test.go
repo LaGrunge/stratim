@@ -15,6 +15,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +27,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
@@ -50,8 +50,8 @@ skip_clone: true
 steps:
   - {name: build, image: i, commands: [x]}
   - {name: smoke, image: i, commands: [x], volumes: ['/s.sock:/s.sock']}
-  - {name: test, image: i, commands: [x]}
-  - {name: logs, image: i, commands: [x], on_finish: true}
+  - {name: test, image: i, commands: [x], inputs: []}
+  - {name: logs, image: i, commands: [x], on_finish: true, inputs: []}
 `
 
 // planned is a pipeline of planConfig: test failed on amd64, build on arm64.
@@ -96,8 +96,7 @@ func newPlannedAs(t *testing.T, as func(*model.Workflow), pkg string, more ...*f
 func (p *planned) add(t *testing.T, name, arch string, states ...model.StatusValue) *model.Workflow {
 	t.Helper()
 	w := &model.Workflow{
-		PipelineID: p.pipeline.ID, PID: 100 * (len(p.rows) + 1), Name: name, State: model.StatusFailure, AgentID: 1, Backend: "docker",
-		WorkspaceKey: "wp_" + arch,
+		PipelineID: p.pipeline.ID, PID: 100 * (len(p.rows) + 1), Name: name, State: model.StatusFailure, AgentID: 1,
 	}
 	if arch != "" {
 		w.Environ = map[string]string{"ARCH": arch}
@@ -177,7 +176,7 @@ func toldPlan(plan *RestartPlan) []string {
 	for _, w := range plan.Workflows {
 		line := strings.TrimSpace(w.Name + " " + w.Environ["ARCH"])
 		if w.Whole != nil {
-			line += " whole: " + strings.TrimSpace(string(w.Whole.Code)+" "+w.Whole.Of)
+			line += " whole: " + strings.TrimSpace(string(w.Whole.Code)+" "+strings.Join(w.Whole.Of, ", "))
 		} else {
 			line += " from " + w.From
 		}
@@ -196,13 +195,12 @@ func TestPlanRestartFailed(t *testing.T) {
 
 	t.Run("each variant by itself", func(t *testing.T) {
 		p := newPlanned(t)
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"pkg amd64 from smoke · build passed · smoke outside · test failed · logs finalizer", arm}, toldPlan(plan))
+		assert.Equal(t, []string{"pkg amd64 from test · build passed · smoke passed · test failed · logs finalizer", arm}, toldPlan(plan))
 		assert.Equal(t, p.pipeline.ID, plan.From.ID)
 		w := plan.Workflows[0]
 		assert.Equal(t, &WorkflowRun{WorkflowID: p.rows[0].ID, PipelineNumber: p.pipeline.Number, State: model.StatusFailure}, w.Ran)
-		assert.Equal(t, "it mounts /s.sock of the machine, and test comes after it", w.Steps[1].Why)
 		assert.Equal(t, p.rows[0].Children[0].ID, w.Steps[0].Ran.StepID)
 		assert.Equal(t, "pkg(ARCH=amd64)/smoke", w.Refs[1])
 		stage := func(name string, n int, kind compiler.StepKind) compiler.StepRef {
@@ -210,57 +208,47 @@ func TestPlanRestartFailed(t *testing.T) {
 		}
 		build, smoke := stage("build", 0, compiler.StepKindStep), stage("smoke", 0, compiler.StepKindStep)
 		test, logs := stage("test", 0, compiler.StepKindStep), stage("logs", 0, compiler.StepKindFinalizer)
-		assert.Equal(t, map[compiler.StepRef]int{smoke: 0, test: 1, logs: 2}, w.Stages)
+		assert.Equal(t, map[compiler.StepRef]int{test: 0, logs: 1}, w.Stages)
 		assert.Equal(t, map[compiler.StepRef]int{build: 0, smoke: 1, test: 2, logs: 3}, w.WholeStages)
 	})
 
 	t.Run("a wish", func(t *testing.T) {
 		p := newPlanned(t)
-		plan, err := p.plan(t, StepWishes{Credit: []string{"smoke"}})
+		p.files = nil
+		plan, err := p.plan(t, StepWishes{"pkg/build"})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"pkg amd64 from test · build passed · smoke said · test failed · logs finalizer", arm}, toldPlan(plan))
-
-		plan, err = p.planned(t, StepWishes{Credit: []string{"smoke"}, Run: []string{"pkg/build"}})
-		require.NoError(t, err)
-		assert.Equal(t, "pkg amd64 from test · build asked · smoke said · test failed · logs finalizer", toldPlan(plan)[0])
-		assert.Equal(t, "this request runs it", plan.Workflows[0].Steps[0].Why)
-
-		// what names a step closer goes before what names more
-		plan, err = p.planned(t, StepWishes{Credit: []string{"pkg/smoke"}, Run: []string{"smoke"}})
-		require.NoError(t, err)
-		assert.Contains(t, toldPlan(plan)[0], "smoke said")
+		assert.Equal(t, "pkg amd64 whole: undeclared build"+wholeSteps, toldPlan(plan)[0], "it names no inputs")
+		require.Len(t, plan.Workflows[0].Mind, 1)
+		assert.Equal(t, []any{continuation.NoteAddInputs, "build", "inputs: []"},
+			[]any{plan.Workflows[0].Mind[0].Code, plan.Workflows[0].Mind[0].Step, plan.Workflows[0].Mind[0].Add})
 	})
 
 	t.Run("a wish for one variant", func(t *testing.T) {
-		p := newPlanned(t)
-		steps, err := p.store.StepListFromWorkflowFind(p.rows[1])
-		require.NoError(t, err)
-		for i, state := range []model.StatusValue{"success", "success", "failure"} {
-			steps[i].State, steps[i].Started, steps[i].Finished = state, 100, 110
-			require.NoError(t, p.store.StepUpdate(steps[i]))
-		}
-		plan, err := p.plan(t, StepWishes{})
+		p := newPlannedAs(t, func(w *model.Workflow) {
+			for i, state := range []model.StatusValue{"success", "success", "failure"} {
+				w.Children[i].State, w.Children[i].Started, w.Children[i].Finished = state, 100, 110
+			}
+		}, strings.ReplaceAll(planConfig, "'/s.sock:/s.sock']}", "'/s.sock:/s.sock'], inputs: []}"))
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		ref := plan.Workflows[1].Refs[1]
 		assert.Equal(t, "pkg(ARCH=arm64)/smoke", ref)
-		plan, err = p.planned(t, StepWishes{Credit: []string{ref}})
+		plan, err = p.planned(t, StepWishes{ref})
 		require.NoError(t, err)
-		assert.Contains(t, toldPlan(plan)[0], "smoke outside")
-		assert.Contains(t, toldPlan(plan)[1], "smoke said")
+		assert.Contains(t, toldPlan(plan)[0], "smoke passed")
+		assert.Contains(t, toldPlan(plan)[1], "from test · build passed · smoke asked · test failed")
+		assert.Equal(t, "this request runs it", plan.Workflows[1].Steps[1].Why)
 	})
 
 	t.Run("a wish no step can have", func(t *testing.T) {
 		p := newPlanned(t)
-		_, err := p.plan(t, StepWishes{})
+		_, err := p.plan(t, nil)
 		require.NoError(t, err)
-		for want, wishes := range map[string]StepWishes{
-			"credit: no step nope in the workflows to run":                       {Credit: []string{"nope"}},
-			"run: no step other/build in the workflows to run":                   {Run: []string{"other/build"}},
-			"credit: test did not pass: only a step that passed can be credited": {Credit: []string{"test"}},
-			"credit: smoke is to run as well":                                    {Credit: []string{"smoke"}, Run: []string{"smoke"}},
-			"run: logs is a finalizer: it always runs":                           {Run: []string{"logs"}},
+		for want, name := range map[string]string{
+			"run: no step other/build in the workflows to run": "other/build",
+			"run: logs is a finalizer: it always runs":         "logs",
 		} {
-			_, err := p.planned(t, wishes)
+			_, err := p.planned(t, StepWishes{name})
 			require.ErrorIs(t, err, &ErrBadRequest{})
 			assert.EqualError(t, err, want)
 		}
@@ -269,12 +257,12 @@ func TestPlanRestartFailed(t *testing.T) {
 	t.Run("a config that does not run now", func(t *testing.T) {
 		p := newPlanned(t)
 		p.repo.Trusted.Volumes = false
-		_, err := p.plan(t, StepWishes{})
+		_, err := p.plan(t, nil)
 		require.ErrorIs(t, err, &ErrConflict{})
 		assert.EqualError(t, err, "the config of the pipeline does not run now: Insufficient trust level to use `volumes`")
 
 		p.files = []*forge_types.FileMeta{planFile("pkg", "when: {event: tag}")}
-		_, err = p.plan(t, StepWishes{})
+		_, err = p.plan(t, nil)
 		require.ErrorIs(t, err, &ErrConflict{})
 		assert.EqualError(t, err, "none of the failed workflows is part of the pipeline config anymore")
 	})
@@ -284,11 +272,11 @@ func TestPlanRestartFailed(t *testing.T) {
 		passed := p.passed(t, p.add(t, "passed", "", model.StatusSuccess))
 		p.passed(t, p.add(t, "deploy", "", model.StatusSuccess))
 		p.add(t, "after", "", model.StatusFailure)
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{
 			"after from build · build failed", "deploy whole: after pkg · build whole", "fresh whole: new · build whole",
-			"pkg amd64 from smoke · build passed · smoke outside · test failed · logs finalizer", arm,
+			"pkg amd64 from test · build passed · smoke passed · test failed · logs finalizer", arm,
 		}, toldPlan(plan))
 		require.Len(t, plan.Reused, 1)
 		assert.Equal(t, passed.ID, plan.Reused[0].WorkflowID)
@@ -301,7 +289,7 @@ func TestPlanRestartFailed(t *testing.T) {
 		}
 		p.pipeline.Status = model.StatusSuccess
 		require.NoError(t, p.store.UpdatePipeline(p.pipeline))
-		_, err := p.plan(t, StepWishes{})
+		_, err := p.plan(t, nil)
 		require.ErrorIs(t, err, &ErrBadRequest{})
 	})
 
@@ -315,7 +303,7 @@ func TestPlanRestartFailed(t *testing.T) {
 		require.NoError(t, err)
 		steps[0].Name = "other"
 		require.NoError(t, p.store.StepUpdate(steps[0]))
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		build := plan.Workflows[0].Steps[0]
 		assert.Equal(t, []any{continuation.Passed, int64(4711), int64(3)}, []any{build.Code, build.Ran.StepID, build.Ran.PipelineNumber})
@@ -336,10 +324,7 @@ func (p *planned) passed(t *testing.T, w *model.Workflow) *model.Workflow {
 // What is not known for sure to be as it was runs from the start.
 func TestPlanRunsWhole(t *testing.T) {
 	whole := func(why string) string { return "pkg amd64 whole: " + why + wholeSteps }
-	const goesOn = "pkg amd64 from smoke · build passed · smoke outside · test failed · logs finalizer"
-	on := func(backend string) func(*model.Workflow) {
-		return func(w *model.Workflow) { w.Backend = backend }
-	}
+	const goesOn = "pkg amd64 from test · build passed · smoke passed · test failed · logs finalizer"
 	for name, tt := range map[string]struct {
 		as    func(*model.Workflow)
 		files []*forge_types.FileMeta
@@ -347,10 +332,7 @@ func TestPlanRunsWhole(t *testing.T) {
 	}{
 		"other bytes under the name":    {files: []*forge_types.FileMeta{{Name: "pkg", Data: []byte(planConfig + "\n# changed")}}, want: whole("config_changed")},
 		"the same under the whole path": {files: []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(planConfig)}}, want: goesOn},
-		"on the machine":                {as: on("local"), want: whole("workspace_not_kept")},
-		"on Kubernetes":                 {as: on("kubernetes"), want: whole("workspace_not_kept")},
-		"nobody knows where":            {as: on(""), want: whole("workspace_not_kept")},
-		"it had no agent":               {as: func(w *model.Workflow) { w.AgentID, w.Backend = 0, "" }, want: whole("not_run")},
+		"it had no agent":               {as: func(w *model.Workflow) { w.AgentID = 0 }, want: whole("not_run")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			as := tt.as
@@ -359,15 +341,9 @@ func TestPlanRunsWhole(t *testing.T) {
 			}
 			p := newPlannedAs(t, as, planConfig)
 			p.files = tt.files
-			plan, err := p.plan(t, StepWishes{})
+			plan, err := p.plan(t, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, toldPlan(plan)[0])
-			if plan.Workflows[0].Whole != nil {
-				plan, err = p.planned(t, StepWishes{Credit: []string{"build"}})
-				require.NoError(t, err)
-				require.NotEmpty(t, plan.Workflows[0].Mind, "a credit that does nothing is told")
-				assert.Equal(t, continuation.NoteCreditIgnored, plan.Workflows[0].Mind[0].Code)
-			}
 		})
 	}
 }
@@ -397,10 +373,10 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 		const other = planConfig + "\n# the restart's"
 		p.restartedAs(t, other, &model.Pipeline{Status: model.StatusFailure, ReusedWorkflows: []*model.ReusedWorkflow{tookOver(first, p.pipeline.Number)}})
 		p.add(t, "pkg", "arm64", "success", "success", "failure", "success")
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []string{
-			"pkg amd64 whole: config_changed" + wholeSteps, "pkg arm64 from smoke · build passed · smoke outside · test failed · logs finalizer",
+			"pkg amd64 whole: config_changed" + wholeSteps, "pkg arm64 from test · build passed · smoke passed · test failed · logs finalizer",
 		}, toldPlan(plan))
 	})
 
@@ -416,11 +392,11 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 		require.True(t, won)
 		p.add(t, "pkg", "arm64", "success", "success", "failure", "success")
 		p.pipeline = asked
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		require.NotEqual(t, asked.ID, plan.From.ID)
 		assert.Equal(t, []string{
-			"pkg amd64 from smoke · build passed · smoke outside · test failed · logs finalizer", "pkg arm64 whole: variables_changed B, SANITIZER" + wholeSteps,
+			"pkg amd64 from test · build passed · smoke passed · test failed · logs finalizer", "pkg arm64 whole: variables_changed B, SANITIZER" + wholeSteps,
 		}, toldPlan(plan))
 	})
 
@@ -430,7 +406,7 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 		gone.ID = 4711
 		p.restartedAs(t, planConfig, &model.Pipeline{Status: model.StatusFailure, ReusedWorkflows: []*model.ReusedWorkflow{tookOver(&gone, 1)}})
 		p.add(t, "pkg", "arm64", "failure")
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "pkg amd64 whole: run_gone"+wholeSteps, toldPlan(plan)[0])
 	})
@@ -441,7 +417,7 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 		awaits.AwaitsRerun = true
 		p.restartedAs(t, planConfig, &model.Pipeline{Status: model.StatusFailure, ReusedWorkflows: []*model.ReusedWorkflow{awaits}})
 		p.add(t, "pkg", "arm64", "failure")
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "pkg amd64 whole: awaits_rerun"+wholeSteps, toldPlan(plan)[0])
 	})
@@ -457,7 +433,7 @@ func TestPlanOfAConfigThatChangesWithTheRestart(t *testing.T) {
 		} else {
 			when = fmt.Sprintf(cond, when)
 		}
-		return "  - {name: " + name + ", image: i, commands: [x]" + when + "\n"
+		return "  - {name: " + name + ", image: i, commands: [x], inputs: []" + when + "\n"
 	}
 	const head = "skip_clone: true\nsteps:\n"
 	for name, tt := range map[string]struct {
@@ -490,54 +466,10 @@ func TestPlanOfAConfigThatChangesWithTheRestart(t *testing.T) {
 			}, planConfig, planFile("ok", ""), &forge_types.FileMeta{Name: ".woodpecker/dup.yaml", Data: []byte(tt.config)})
 			p.passed(t, p.add(t, "ok", "", model.StatusSuccess))
 			p.add(t, "dup", "", tt.states...)
-			plan, err := p.plan(t, StepWishes{})
+			plan, err := p.plan(t, nil)
 			require.NoError(t, err)
 			assert.Contains(t, toldPlan(plan), tt.want)
 			assert.Contains(t, toldPlan(plan)[len(plan.Workflows)-1]+toldPlan(plan)[1], "build passed", "the others go on")
-		})
-	}
-}
-
-// The items to run work in the volumes their runs before left, of the attempt that
-// was the last, and have a network of their own.
-func TestPlanGoesOnInTheVolume(t *testing.T) {
-	for name, tt := range map[string]struct {
-		as   func(*model.Workflow)
-		want string
-	}{
-		"of the first attempt":  {as: func(*model.Workflow) {}, want: "wp_amd64"},
-		"of the second":         {as: func(w *model.Workflow) { w.Attempt = 2 }, want: "wp_amd64-2"},
-		"of a run before that":  {as: func(w *model.Workflow) { w.WorkspaceKept, w.Attempt = true, 2 }, want: "wp_amd64"},
-		"none, as it runs anew": {as: func(w *model.Workflow) { w.Backend = "kubernetes" }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := newPlannedAs(t, tt.as, planConfig)
-			_, err := p.plan(t, StepWishes{}) // has the services set
-			require.NoError(t, err)
-			source, err := findRestartSource(p.store, p.repo, p.pipeline)
-			require.NoError(t, err)
-			forge, err := restartForge(p.repo, p.pipeline)
-			require.NoError(t, err)
-			order := &restartOrder{forge: forge, store: p.store, user: &model.User{ID: 1}, repo: p.repo, asked: p.pipeline, source: source, bySteps: true}
-			made, err := order.prepare(t.Context())
-			require.NoError(t, err)
-			restart, parseErr, err := order.plan(t.Context(), made)
-			require.False(t, pipeline_errors.HasBlockingErrors(parseErr))
-			require.NoError(t, err)
-			config := restart.items[0].Config
-			assert.Equal(t, tt.want != "", config.VolumeKept)
-			if tt.want != "" {
-				assert.Equal(t, tt.want, config.Volume)
-				assert.Len(t, config.Stages, 3)
-			}
-			assert.NotContains(t, config.Network, "amd64")
-			assert.Contains(t, config.Stages[0].Steps[0].Volumes, config.Volume+":/woodpecker")
-
-			row := workflowsFromPipelineBuilder(&model.Pipeline{ID: 9}, restart.items[:1])[0]
-			row.Attempt = 1
-			assert.Equal(t, config.Volume, row.Volume())
-			row.Attempt = 2 // of the restart: it goes on in what is kept, or has its own
-			assert.Equal(t, tt.want == "", row.Volume() == config.Volume+"-2")
 		})
 	}
 }
@@ -548,7 +480,7 @@ func TestPlanHasTheNumberOfItsSource(t *testing.T) {
   - {name: build,`, 1)
 	p := newPlannedAs(t, func(*model.Workflow) {}, config)
 	require.EqualValues(t, 1, p.pipeline.Number)
-	plan, err := p.plan(t, StepWishes{})
+	plan, err := p.plan(t, nil)
 	require.NoError(t, err)
 	assert.Contains(t, toldPlan(plan)[0], "first new")
 }
@@ -571,7 +503,7 @@ func named(w *model.Workflow, steps ...compiler.StepRef) {
 // Of two steps of one name the when of each selects one or both, another in the
 // restart than before: the one that ran is told by its place in the config.
 func TestPlanOfOneNameTwice(t *testing.T) {
-	const step = "  - {name: %s, image: i, commands: [x]%s}\n"
+	const step = "  - {name: %s, image: i, commands: [x], inputs: []%s}\n"
 	when := func(cond string) string { return ", when: {evaluate: '" + cond + "'}" }
 	config := func(first, second string) string {
 		return "skip_clone: true\nsteps:\n" + fmt.Sprintf(step, "test", first) + fmt.Sprintf(step, "test", second) + fmt.Sprintf(step, "last", "")
@@ -615,7 +547,7 @@ func TestPlanOfOneNameTwice(t *testing.T) {
 			}, planConfig, planFile("ok", ""), &forge_types.FileMeta{Name: ".woodpecker/dup.yaml", Data: []byte(tt.config)})
 			p.passed(t, p.add(t, "ok", "", model.StatusSuccess))
 			p.add(t, "dup", "", tt.states...)
-			plan, err := p.plan(t, StepWishes{})
+			plan, err := p.plan(t, nil)
 			require.NoError(t, err)
 			assert.Contains(t, toldPlan(plan), tt.want)
 		})
@@ -631,15 +563,15 @@ skip_clone: true
 depends_on: [{name: fetch, optional: true}]
 steps:
   - {name: build, image: i, commands: [x]}
-  - {name: smoke, image: i, commands: [x]}
+  - {name: smoke, image: i, commands: [x], inputs: []}
 `)}
 	p := newPlanned(t, planFile("ok", ""), late, use)
 	p.passed(t, p.add(t, "ok", "", model.StatusSuccess))
 	p.add(t, "use", "", model.StatusSuccess, model.StatusFailure)
-	plan, err := p.plan(t, StepWishes{})
+	plan, err := p.plan(t, nil)
 	require.NoError(t, err)
 	assert.Subset(t, toldPlan(plan), []string{"fetch whole: new · build whole", "use whole: after fetch · build whole · smoke whole"})
-	assert.Contains(t, toldPlan(plan)[0]+toldPlan(plan)[1]+toldPlan(plan)[2]+toldPlan(plan)[3], "pkg amd64 from smoke", "the others go on")
+	assert.Contains(t, toldPlan(plan)[0]+toldPlan(plan)[1]+toldPlan(plan)[2]+toldPlan(plan)[3], "pkg amd64 from test", "the others go on")
 
 	t.Run("one that failed before, and comes late, goes on too", func(t *testing.T) {
 		p := newPlanned(t, planFile("ok", ""), &forge_types.FileMeta{Name: ".woodpecker/later.yaml", Data: []byte(`
@@ -647,11 +579,11 @@ when: {evaluate: 'CI_PIPELINE_REUSED_WORKFLOWS != ""'}
 skip_clone: true
 steps:
   - {name: build, image: i, commands: [x]}
-  - {name: smoke, image: i, commands: [x]}
+  - {name: smoke, image: i, commands: [x], inputs: []}
 `)})
 		p.passed(t, p.add(t, "ok", "", model.StatusSuccess))
 		p.add(t, "later", "", model.StatusSuccess, model.StatusFailure)
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		assert.Contains(t, toldPlan(plan), "later from smoke · build passed · smoke failed")
 		for _, w := range plan.Workflows {
@@ -669,7 +601,7 @@ func TestPlanOfOneThatNeverStarted(t *testing.T) {
 		if w.Environ["ARCH"] != "amd64" {
 			return
 		}
-		w.AgentID, w.WorkspaceKept, w.State = 0, true, model.StatusCanceled
+		w.AgentID, w.State = 0, model.StatusCanceled
 		for _, s := range w.Children[:2] {
 			w.ReusedSteps = append(w.ReusedSteps, &model.ReusedStep{Kind: "step", Name: s.Name, StepID: 47, PipelineNumber: 3, State: model.StatusSuccess, Started: 1, Finished: 2})
 		}
@@ -677,8 +609,8 @@ func TestPlanOfOneThatNeverStarted(t *testing.T) {
 		for _, s := range w.Children {
 			s.State, s.Started, s.Finished = model.StatusCanceled, 0, 0
 		}
-	}, strings.Replace(planConfig, "volumes: ['/s.sock:/s.sock']", "", 1))
-	plan, err := p.plan(t, StepWishes{})
+	}, planConfig)
+	plan, err := p.plan(t, nil)
 	require.NoError(t, err)
 	assert.Contains(t, toldPlan(plan)[0], "build passed")
 	assert.Contains(t, toldPlan(plan)[0], "test not_run")
@@ -699,7 +631,8 @@ func TestWorkflowStepsHaveTheirPlace(t *testing.T) {
 func TestPlanOfFilesThatAreGone(t *testing.T) {
 	const build = "{name: build, image: i, commands: [x], outputs: {packages: out}}"
 	brought := "skip_clone: true\nsteps:\n  - " + build + "\n  - {name: smoke, image: i, commands: [x], inputs: [{step: build, output: packages, path: in}]}\n"
-	made := "skip_clone: true\nsteps:\n  - " + build + "\n  - {name: smoke, image: i, commands: [x]}\n"
+	logs := strings.Replace(brought, "output: packages, path: in", "output: packages, optional: true", 1)
+	made := "skip_clone: true\nsteps:\n  - " + build + "\n  - {name: smoke, image: i, commands: [x], inputs: []}\n"
 	use := func(more string) *forge_types.FileMeta {
 		return &forge_types.FileMeta{Name: ".woodpecker/use.yaml", Data: []byte("skip_clone: true\ndepends_on: [lib]\n" + more + `
 steps:
@@ -707,6 +640,8 @@ steps:
 `)}
 	}
 	late := use(`when: {evaluate: 'CI_PIPELINE_REUSED_WORKFLOWS != ""'}`)
+	useMay := use("")
+	useMay.Data = bytes.Replace(useMay.Data, []byte("output: packages}"), []byte("output: packages, optional: true}"), 1)
 	kept := model.StepOutput{State: model.OutputKept, Expires: time.Now().Add(time.Hour).Unix()}
 	expired := model.StepOutput{State: model.OutputKept, Expires: 1}
 	sent := model.StepOutput{State: model.OutputPending}
@@ -718,8 +653,8 @@ steps:
 		// there or not.
 		credited, deleted bool
 		// fresh: the workflow ended right now.
-		fresh bool
-		want  string
+		fresh      bool
+		want, mind string
 	}{
 		"on its way":                {config: brought, output: &sent, fresh: true, want: "lib from smoke · build passed · smoke failed"},
 		"never sent":                {config: brought, output: &sent, want: "lib from build · build files_gone · smoke failed"},
@@ -728,10 +663,21 @@ steps:
 		"not told of":               {config: brought, want: "lib from build · build files_gone · smoke failed"},
 		"credited before":           {config: brought, output: &kept, credited: true, want: "lib from smoke · build passed · smoke failed"},
 		"credited before, and gone": {config: brought, credited: true, deleted: true, want: "lib from build · build files_gone · smoke failed"},
-		"needed by nobody":          {config: made, output: &expired, want: "lib from smoke · build passed · smoke failed"},
-		"of another workflow":       {config: made, use: use(""), output: &expired, want: "lib from build · build files_gone · smoke failed"},
-		"kept for another":          {config: made, use: use(""), output: &kept, want: "lib from smoke · build passed · smoke failed"},
-		"of one that comes late":    {config: made, use: late, output: &expired, want: "lib from build · build files_gone · smoke failed"},
+		"kept, and optional":        {config: logs, output: &kept, want: "lib from smoke · build passed · smoke failed"},
+		"never there, and optional": {config: logs, output: &model.StepOutput{State: model.OutputEmpty}, want: "lib from smoke · build passed · smoke failed"},
+		"expired, and optional": {
+			config: logs, output: &expired, want: "lib from smoke · build passed · smoke failed",
+			mind: "optional_gone step smoke starts without its optional input build/packages: its files expired on 1970-01-01 00:00 UTC",
+		},
+		"needed by nobody":    {config: made, output: &expired, want: "lib from smoke · build passed · smoke failed"},
+		"of another workflow": {config: made, use: use(""), output: &expired, want: "lib from build · build files_gone · smoke failed"},
+		"optional of another": {
+			config: made, use: useMay, output: &expired, want: "lib from smoke · build passed · smoke failed",
+			mind: "optional_gone step build starts without its optional input packages of lib/build, which is credited: its files expired on 1970-01-01 00:00 UTC: run that step too to make it again",
+		},
+		"never there for another": {config: made, use: useMay, output: &model.StepOutput{State: model.OutputEmpty}, want: "lib from smoke · build passed · smoke failed"},
+		"kept for another":        {config: made, use: use(""), output: &kept, want: "lib from smoke · build passed · smoke failed"},
+		"of one that comes late":  {config: made, use: late, output: &expired, want: "lib from build · build files_gone · smoke failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := []*forge_types.FileMeta{planFile("ok", ""), {Name: ".woodpecker/lib.yaml", Data: []byte(tt.config)}}
@@ -766,9 +712,18 @@ steps:
 				}
 				require.NoError(t, p.store.OutputsDeclare([]*model.StepOutput{&o}))
 			}
-			plan, err := p.plan(t, StepWishes{})
+			plan, err := p.plan(t, nil)
 			require.NoError(t, err)
 			assert.Contains(t, toldPlan(plan), tt.want)
+			var mind string
+			for _, w := range plan.Workflows {
+				for _, note := range w.Mind {
+					if note.Code == continuation.NoteFilesGone || note.Code == continuation.NoteOptionalGone {
+						mind += string(note.Code) + " " + note.Text
+					}
+				}
+			}
+			assert.Equal(t, tt.mind, mind)
 		})
 	}
 }
@@ -838,6 +793,20 @@ steps:
 				return
 			}
 			assert.Equal(t, []string{"step smoke needs packages of lib/build, which is taken over: " + tt.want + again}, texts, "not for build, which is credited")
+
+			// an optional one is noted if there were files once
+			for _, stage := range config.Stages {
+				stage.Steps[0].Inputs[0].Optional = true
+			}
+			planned.Mind = nil
+			require.NoError(t, steps.noteGone([]*builder.Item{item}, []*PlannedWorkflow{planned}, []*model.ReusedWorkflow{taken}))
+			if name != "expired" && name != "its pipeline is deleted" {
+				assert.Empty(t, planned.Mind)
+				return
+			}
+			require.Len(t, planned.Mind, 1)
+			assert.Equal(t, continuation.NoteOptionalGone, planned.Mind[0].Code)
+			assert.Equal(t, "step smoke starts without its optional input packages of lib/build, which is taken over: "+tt.want+again, planned.Mind[0].Text)
 		})
 	}
 
@@ -845,7 +814,7 @@ steps:
 		p := newPlanned(t, lib, use)
 		p.passed(t, p.add(t, "lib", "", model.StatusSuccess))
 		p.add(t, "use", "", model.StatusSuccess, model.StatusFailure)
-		plan, err := p.plan(t, StepWishes{})
+		plan, err := p.plan(t, nil)
 		require.NoError(t, err)
 		for _, w := range plan.Workflows {
 			if w.Name == "use" {
@@ -860,7 +829,7 @@ steps:
 func TestPlanDuringAnOutage(t *testing.T) {
 	p := newPlanned(t)
 	p.secretsErr = context.DeadlineExceeded
-	_, err := p.plan(t, StepWishes{})
+	_, err := p.plan(t, nil)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NotErrorIs(t, err, &ErrConflict{})
 	assert.NotErrorIs(t, err, &ErrBadRequest{})
@@ -875,7 +844,7 @@ func TestPlanDuringAnOutage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
 			p.repoErr = tt.err
-			_, err := p.plan(t, StepWishes{})
+			_, err := p.plan(t, nil)
 			require.ErrorContains(t, err, "o/other")
 			assert.Equal(t, tt.conflict, errors.Is(err, &ErrConflict{}), err)
 		})

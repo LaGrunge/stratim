@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -76,36 +75,6 @@ func TestAttemptRunNames(t *testing.T) {
 	assert.Equal(t, "a", run.stepUUID(step))
 	assert.Equal(t, "b", run.stepUUID(second.Config.Stages[0].Steps[1]))
 	assert.Empty(t, newAttemptRun(attemptWorkflow(1)).before)
-}
-
-// A workflow that goes on in a volume kept of an earlier run does so in each of its
-// attempts, and none of them removes it for another.
-func TestAttemptRunKeepsTheVolume(t *testing.T) {
-	first := attemptWorkflow(1)
-	first.Config.VolumeKept = true
-	newAttemptRun(first)
-	assert.Equal(t, "wp_x_default", first.Config.Volume)
-
-	third := attemptWorkflow(3)
-	third.Config.VolumeKept, third.Config.Network = true, "wp_y_default"
-	third.Config.Stages[0].Steps[0].Networks[0].Name = "wp_y_default"
-	run := newAttemptRun(third)
-	step := third.Config.Stages[0].Steps[0]
-	assert.Equal(t, "wp_x_default", third.Config.Volume)
-	assert.Equal(t, "wp_x_default:/woodpecker", step.Volumes[0])
-	assert.Equal(t, "wp_y_default-3", third.Config.Network)
-	assert.Equal(t, "wp_y_default-3", step.Networks[0].Name)
-	assert.Equal(t, "a-3", step.UUID)
-
-	backend := &destroyed{Backend: dummy.New()}
-	run.cleanUp(t.Context(), zerolog.Nop(), backend)
-	var removed []string
-	for _, call := range backend.calls {
-		if strings.HasPrefix(call, "destroy") {
-			removed = append(removed, call)
-		}
-	}
-	assert.ElementsMatch(t, []string{"destroy 7  wp_y_default a", "destroy 7-2  wp_y_default-2 a-2"}, removed, "their networks, and no volume")
 }
 
 // destroyed records the workflows a backend was told to remove, in order with
