@@ -15,14 +15,15 @@
 // What a person opens into: the pull requests that are theirs to move, and
 // those of theirs that wait for others, each with why.
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
-import { pullLink } from '../../lib/links';
 import { firstCause } from '../../lib/model/firstCause';
 import { nobodyWhy, oldest, personKey, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
 import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
+import { pullLink } from '../../lib/links';
+import { openRow, PullTitle } from '../PullTitle';
 import { RepoTag } from '../RepoTag';
 import { Age, BOTS, Names, useLate, useTold, type ViewProps } from './parts';
 import './Details.css';
@@ -39,35 +40,38 @@ function Line({
   sel: string | undefined;
   p: PullView;
   verb?: Pick<Move, 'verb' | 'tone'>;
-  age?: ReactNode;
+  /** since when it is so, if that is known */
+  age?: { since: string | undefined; long: boolean };
   children: ReactNode;
 }) {
+  const at = useId();
   return (
-    <Link
-      {...pullLink(p.repo, p.number)}
+    <div
+      role="listitem"
       className={'ln' + (verb ? '' : ' w') + (sel === id ? ' sel' : '')}
       data-line={id}
+      onClick={openRow}
     >
       {verb && (
-        <span className={'vb mv-' + verb.tone}>
+        <span id={at + 'v'} className={'vb mv-' + verb.tone}>
           <i className="sq" />
           {verb.verb}
         </span>
       )}
       <span className="m">
         <span className="a">
-          <span className="id">
+          <span id={at + 'n'} className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <span className="tt" title={p.title}>
-            {p.title}
-          </span>
+          <PullTitle p={p} to={pullLink(p.repo, p.number)} by={`${verb ? at + 'v ' : ''}${at}n ${at}s ${at}a`} />
           {p.draft && <span className="df">draft</span>}
         </span>
-        <span className="s">{children}</span>
+        <span id={at + 's'} className="s">
+          {children}
+        </span>
       </span>
-      {age}
-    </Link>
+      {age && <Age id={at + 'a'} {...age} />}
+    </div>
   );
 }
 
@@ -177,11 +181,13 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
     <div className="dt">
       <section>
         <h3>{mine ? 'Your move' : 'Their move'}</h3>
-        {moves!.slice(0, most).map(({ key, m }) => (
-          <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={<Age since={m!.since} long={late.is(m!)} />}>
-            <OfMove m={m!} who={p} />
-          </Line>
-        ))}
+        <div role="list">
+          {moves!.slice(0, most).map(({ key, m }) => (
+            <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={{ since: m!.since, long: late.is(m!) }}>
+              <OfMove m={m!} who={p} />
+            </Line>
+          ))}
+        </div>
         <Rest of={moves!.length} whole={whole} onWhole={onWhole} />
         {!moves!.length && (
           <p className="q">{unread ? 'Nothing that is known: the reviews are not read yet.' : 'Nothing right now.'}</p>
@@ -189,15 +195,17 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
       </section>
       <section>
         <h3>{mine ? 'You wait for' : 'They wait for'}</h3>
-        {waits!.slice(0, most).map(({ key, ws }) => {
-          const w = oldest(ws!, late.is);
-          const known = w.kind !== 'unread' && w.kind !== 'rest';
-          return (
-            <Line key={key} id={key} sel={sel} p={w.p} age={known && <Age since={w.since} long={late.is(w)} />}>
-              <OfWaits waits={ws!} />
-            </Line>
-          );
-        })}
+        <div role="list">
+          {waits!.slice(0, most).map(({ key, ws }) => {
+            const w = oldest(ws!, late.is);
+            const known = w.kind !== 'unread' && w.kind !== 'rest';
+            return (
+              <Line key={key} id={key} sel={sel} p={w.p} age={known ? { since: w.since, long: late.is(w) } : undefined}>
+                <OfWaits waits={ws!} />
+              </Line>
+            );
+          })}
+        </div>
         <Rest of={waits!.length} whole={whole} onWhole={onWhole} />
         {!waits!.length && <p className="q">Nobody.</p>}
       </section>
@@ -219,35 +227,37 @@ export function PullsDetails({ of, pulls, sel, whole, onWhole }: { of: string; p
   return (
     <div className="dt one">
       <section>
-        {linesOf(of, pulls)[0]!
-          .slice(0, whole ? undefined : MANY)
-          .map(({ key, p }) => {
-            const { m, long } = late.pull(p);
-            const owed = owing(p);
-            return (
-              <Line key={key} id={key} sel={sel} p={p} verb={m} age={<Age since={m.since} long={long} />}>
-                {of !== BOTS ? (
-                  <>
-                    {p.author && <Names logins={[p.author]} />}
-                    {why(nobodyWhy(p))}
-                  </>
-                ) : (
-                  <>
-                    {why(p.author ?? '')}
-                    {owed.length ? (
-                      <span className="ot">
-                        asked to review: <Names logins={owed} />
-                      </span>
-                    ) : m.slot === 'fix' && p.head?.failed_steps?.some((s) => s.cause) ? (
-                      <Cause p={p} />
-                    ) : (
-                      why(whyOf(p))
-                    )}
-                  </>
-                )}
-              </Line>
-            );
-          })}
+        <div role="list">
+          {linesOf(of, pulls)[0]!
+            .slice(0, whole ? undefined : MANY)
+            .map(({ key, p }) => {
+              const { m, long } = late.pull(p);
+              const owed = owing(p);
+              return (
+                <Line key={key} id={key} sel={sel} p={p} verb={m} age={{ since: m.since, long: long }}>
+                  {of !== BOTS ? (
+                    <>
+                      {p.author && <Names logins={[p.author]} />}
+                      {why(nobodyWhy(p))}
+                    </>
+                  ) : (
+                    <>
+                      {why(p.author ?? '')}
+                      {owed.length ? (
+                        <span className="ot">
+                          asked to review: <Names logins={owed} />
+                        </span>
+                      ) : m.slot === 'fix' && p.head?.failed_steps?.some((s) => s.cause) ? (
+                        <Cause p={p} />
+                      ) : (
+                        why(whyOf(p))
+                      )}
+                    </>
+                  )}
+                </Line>
+              );
+            })}
+        </div>
         <Rest of={pulls.length} whole={whole} onWhole={onWhole} />
       </section>
     </div>

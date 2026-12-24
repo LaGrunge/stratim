@@ -49,6 +49,12 @@
     padding: 8px 7px;
     border: 1px solid transparent;
     border-radius: 8px;
+    cursor: pointer;
+  }
+  .team .ln .k,
+  .team .lc .k {
+    color: var(--ink3);
+    font-weight: 500;
   }
   .team .ln.w {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -72,7 +78,7 @@
   .team .ln .a {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 0 8px;
     font: 600 14px/20px var(--sans);
   }
   .team .ln:hover .tt {

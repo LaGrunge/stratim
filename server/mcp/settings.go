@@ -18,15 +18,16 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 var settingsTool = &Tool{
 	Name:        "ci_settings",
 	Title:       "Repo settings",
-	Description: "Settings of a repo, as whether a PR needs a review, and the level that sets each.",
+	Description: "Settings of a repo, as whether a PR needs a review, its trackers, and the level that sets each.",
 	Props:       []Prop{{Name: "repo", Type: "string", Desc: "owner/name", Required: true, Default: repoDefault}},
 	ReadOnly:    true,
 	Call:        callSettings,
@@ -48,26 +49,18 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 	}
 	var o out
 	o.linef("%s · settings", oneLine(settings.Name))
-	values, err := json.Marshal(settings.Settings)
-	if err != nil {
-		return "", err
-	}
-	var byKey map[string]view.SettingValue
-	if err := json.Unmarshal(values, &byKey); err != nil {
-		return "", err
-	}
-	for _, key := range model.SettingKeys() {
-		if v, ok := byKey[key]; ok {
-			settingLine(&o, key, v)
-		}
+	settingLine(&o, model.SettingReviewBeforeMerge, settings.Settings.ReviewBeforeMerge.Value, settings.Settings.ReviewBeforeMerge.From)
+	trackers := settings.Settings.Trackers
+	for _, prefix := range slices.Sorted(maps.Keys(trackers)) {
+		settingLine(&o, model.SettingTrackers+" "+prefix, cmp.Or(trackers[prefix].Value.URL, "off"), trackers[prefix].From)
 	}
 	return o.text(), nil
 }
 
-func settingLine(o *out, key string, v view.SettingValue) {
-	if v.From == string(model.SettingsDefault) {
-		o.linef("%s: %s · the default", key, v.Value)
+func settingLine(o *out, key, value, from string) {
+	if from == string(model.SettingsDefault) {
+		o.linef("%s: %s · the default", key, value)
 		return
 	}
-	o.linef("%s: %s · set by the %s", key, v.Value, v.From)
+	o.linef("%s: %s · set by the %s", key, value, from)
 }

@@ -74,9 +74,9 @@ export function num(n: number): string {
   return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
 }
 
-/** MCOL-5512 Fix join… → ["MCOL-5512", "Fix join…"] */
+/** MCOL-5512 Fix join… → ["MCOL-5512", "Fix join…"]; a key alone is the title. */
 export function splitTicket(title: string | undefined): [string, string] {
   const t = title ?? '';
-  const m = /^([A-Z][A-Z0-9]+-\d+)[:\s]+(.*)$/.exec(t);
+  const m = /^([A-Z][A-Z0-9]+-\d+)[:\s]+([^:\s].*)$/.exec(t);
   return m ? [m[1]!, m[2]!] : ['', t];
 }

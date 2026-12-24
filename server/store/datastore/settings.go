@@ -37,11 +37,7 @@ func (s storage) Settings(of model.SettingsOf) ([]model.LevelSettings, error) {
 func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings, error) {
 	var levels []model.LevelSettings
 	add := func(source model.SettingsSource, stored string) {
-		is, err := model.ReadSettings(stored)
-		if err != nil {
-			tellSkipped(source, err)
-		}
-		levels = append(levels, model.LevelSettings{SettingsSource: source, Settings: is})
+		levels = append(levels, levelOf(source, stored))
 	}
 	orgID := of.ID
 	if of.Level == model.SettingsRepo {
@@ -62,6 +58,44 @@ func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings,
 	}
 	add(model.SettingsSource{Level: model.SettingsOrg, ID: orgID, Name: org.Name}, org.Settings) // none of a repo without one
 	return levels, nil
+}
+
+// RepoSettings are the settings that hold for the repos, by id, in two reads: a
+// repo there is not is left out.
+func (s storage) RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error) {
+	if len(repoIDs) == 0 {
+		return nil, nil
+	}
+	var repos []*model.Repo
+	if err := s.engine.Cols("id", "org_id", "full_name", "settings").In("id", repoIDs).Find(&repos); err != nil {
+		return nil, err
+	}
+	orgIDs := make([]int64, len(repos))
+	for i, repo := range repos {
+		orgIDs[i] = repo.OrgID
+	}
+	orgs := make(map[int64]*model.Org)
+	if err := s.engine.Cols("id", "name", "settings").In("id", orgIDs).Find(&orgs); err != nil {
+		return nil, err
+	}
+	all := make(map[int64]model.SettingsInForce, len(repos))
+	for _, repo := range repos {
+		levels := []model.LevelSettings{levelOf(model.SettingsSource{Level: model.SettingsRepo, ID: repo.ID, Name: repo.FullName}, repo.Settings)}
+		if org := orgs[repo.OrgID]; org != nil {
+			levels = append(levels, levelOf(model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: org.Name}, org.Settings))
+		}
+		all[repo.ID] = model.ResolveSettings(levels)
+	}
+	return all, nil
+}
+
+// levelOf reads what a level stores.
+func levelOf(source model.SettingsSource, stored string) model.LevelSettings {
+	is, err := model.ReadSettings(stored)
+	if err != nil {
+		tellSkipped(source, err)
+	}
+	return model.LevelSettings{SettingsSource: source, Settings: is}
 }
 
 // skippedSettings are those told of, so that not every write of a pull request

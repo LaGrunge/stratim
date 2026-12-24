@@ -32,6 +32,12 @@ import (
 // while: it tries the same call again.
 const errStoreUnavailable = "the store is unavailable for now, try again"
 
+// logNotStoredError is the lines of a log that could not be stored: the server
+// answers, but the log store does not take them.
+type logNotStoredError struct{ error }
+
+func (e logNotStoredError) Unwrap() error { return e.error }
+
 // answerStoreErrors answers codes.Unavailable for a call
 // that failed on the store being unavailable for a while (see
 // transient.Is), which agents try again until it succeeds;
@@ -49,6 +55,14 @@ func answerStoreErrors(ctx context.Context, req any, info *grpc.UnaryServerInfo,
 	}
 	if errors.Is(err, rpc.ErrAttemptOver) {
 		return nil, proto.AttemptOverStatus(err.Error())
+	}
+	if _, isLog := errors.AsType[logNotStoredError](err); isLog {
+		code := codes.Internal // no sense to send them again
+		if transient.Is(err) {
+			code = codes.Unavailable
+		}
+		log.Error().Err(err).Msg("log lines are not stored")
+		return nil, proto.LogNotStoredStatus(code, "the log lines could not be stored", transient.NoRoom(err))
 	}
 	if !transient.Is(err) {
 		return resp, err

@@ -143,6 +143,14 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 		pr = nil
 		v = pullViewOfPipeline(repo, n, pipelines[0])
 	}
+	names := named{repoID: repo.ID, branch: v.SourceBranch}
+	if pr != nil {
+		names.title = firstLine(pr.Title)
+	} else {
+		names.title = firstLine(titleOf(pipelines[0]))
+	}
+	// not those of the row: one not open is not written again as the trackers change
+	v.Tickets = ticketsOf(a.Store(), names)[0]
 	if v.HeadSHA == "" && len(pipelines) > 0 {
 		v.HeadSHA = pipelines[0].Commit
 	}

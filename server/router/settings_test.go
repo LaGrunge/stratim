@@ -163,3 +163,95 @@ func TestSettingsAPI(t *testing.T) {
 	assert.False(t, isError, text)
 	assert.Equal(t, "owner/mine · settings\nreview_before_merge: not_required · set by the org", strings.TrimSpace(text))
 }
+
+// TestTrackersAPI: a tracker of the organization makes links wherever a title or a
+// branch of its repos is told, and none once the repo turns it off.
+func TestTrackersAPI(t *testing.T) {
+	env := newBotRouterEnv(t)
+	org := &model.Org{Name: "acme"}
+	require.NoError(t, env.store.OrgCreate(org))
+	env.mine.OrgID = org.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	admin := &model.User{Login: "root", ForgeRemoteID: "9", Hash: "root", Admin: true}
+	require.NoError(t, env.store.CreateUser(admin))
+	auth := personalAuth(t, admin)
+	call := func(method, path, body string, code int) string {
+		t.Helper()
+		w := env.doBody(method, path, body, auth)
+		require.Equal(t, code, w.Code, w.Body.String())
+		return w.Body.String()
+	}
+	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
+	const tracker = `{"url":"https://jira.example.com/browse/{key}"}`
+	const link = `"tickets":[{"key":"ABC-12","url":"https://jira.example.com/browse/ABC-12"}]`
+
+	p := &model.Pipeline{
+		RepoID: env.mine.ID, Number: 2, Status: model.StatusSuccess, Event: model.EventPull, PullRequest: "5", Commit: "c",
+		Title: "Sort", Branch: "main", Refspec: "feat/abc-12:main",
+	}
+	require.NoError(t, env.store.CreatePipeline(p))
+	_, _, err := env.store.PullApply(env.mine, 5, 0, func(row *model.Pull) bool {
+		row.State, row.Title, row.HeadRef, row.HeadSHA = model.PullMerged, "Sort", "feat/abc-12", "c"
+		return true
+	}, nil)
+	require.NoError(t, err)
+	// of this one only its pipeline is known
+	require.NoError(t, env.store.CreatePipeline(&model.Pipeline{
+		RepoID: env.mine.ID, Number: 3, Status: model.StatusSuccess, Event: model.EventPull, PullRequest: "7", Commit: "e",
+		Title: "ABC-12 Sort", Branch: "main", Refspec: "feat/sort:main",
+	}))
+	places := []string{
+		"/api/v2/pulls/owner/mine/7",
+		fmt.Sprintf("/api/v2/pipelines/%d", p.ID), fmt.Sprintf("/api/v2/pipelines?repo=%d&number=2", env.mine.ID), "/api/v2/pulls/owner/mine/5",
+	}
+	for _, path := range places {
+		assert.NotContains(t, call(http.MethodGet, path, "", http.StatusOK), "tickets", path)
+	}
+
+	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
+	// the list tells what was found as the pull request was written
+	_, _, err = env.store.PullApply(env.mine, 6, 0, func(row *model.Pull) bool {
+		row.State, row.Title, row.HeadSHA = model.PullOpen, "Sort", "d"
+		row.Tickets = []model.Ticket{{Key: "ABC-12", URL: "https://jira.example.com/browse/ABC-12"}}
+		return true
+	}, nil)
+	require.NoError(t, err)
+	at := time.Now().Unix()
+	_, err = env.store.PullSyncSave(env.mine, &model.PullSync{SeededAt: at, ListSyncedAt: at})
+	require.NoError(t, err)
+	assert.Contains(t, call(http.MethodGet, fmt.Sprintf("/api/v2/pulls?repo=%d", env.mine.ID), "", http.StatusOK), link)
+	for _, path := range places {
+		assert.Contains(t, call(http.MethodGet, path, "", http.StatusOK), link, "%s, also of one merged before", path)
+	}
+	token := env.token(t, allScopes, env.mine.ID)
+	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_status", `{"repo":"owner/mine","pr":"5"}`)
+	assert.False(t, isError, text)
+	assert.Contains(t, text, "\ntickets ABC-12 https://jira.example.com/browse/ABC-12\n")
+	text, _ = env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
+	assert.Contains(t, text, "\ntrackers ABC: https://jira.example.com/browse/{key} · set by the org")
+
+	from := fmt.Sprintf(`"from":"org","from_id":%d,"from_name":"acme"`, org.ID)
+	assert.Contains(t, call(http.MethodGet, repo, "", http.StatusOK), `"trackers":{"ABC":{"value":`+tracker+`,`+from+`,"inherited":`+tracker+`}}`)
+	own := fmt.Sprintf(`"trackers":{"ABC":{"value":{"off":true},"from":"repo","from_id":%d,"from_name":"owner/mine","own":{"off":true},"inherited":%s}}`, env.mine.ID, tracker)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK), own)
+	for _, path := range places {
+		assert.NotContains(t, call(http.MethodGet, path, "", http.StatusOK), "tickets", path)
+	}
+	text, _ = env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
+	assert.Contains(t, text, "\ntrackers ABC: off · set by the repo")
+
+	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":null}}`, http.StatusOK), `"trackers":{"ABC":{"value":{"off":true},`+from+`}}`, "off is no tracker to inherit")
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK), `"own":{"off":true}}}`)
+	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
+
+	many := make(map[string]any)
+	for i := range model.MaxTrackers {
+		many[fmt.Sprintf("P%d", i)] = map[string]bool{"off": true}
+	}
+	body, err := json.Marshal(map[string]any{"trackers": many})
+	require.NoError(t, err)
+	assert.Contains(t, call(http.MethodPatch, repo, string(body), http.StatusBadRequest), "trackers: want 50 at most", "with the one there")
+	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"DOC":{"url":"javascript:{key}"}}}`, http.StatusBadRequest), `"code":"invalid_request"`)
+	assert.Contains(t, call(http.MethodGet, repo, "", http.StatusOK), own, "nothing of what was refused")
+}
