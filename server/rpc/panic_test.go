@@ -128,5 +128,31 @@ func TestPanicIsLogged(t *testing.T) {
 		_ = none[logged.Len()]
 	}()
 	assert.Contains(t, logged.String(), "index out of range [0] with length 0")
+	assert.Contains(t, logged.String(), `"method":"Logged"`)
 	assert.Contains(t, logged.String(), "TestPanicIsLogged", "its stack")
+}
+
+// A panic of what stands before the handlers does not end the server either.
+func TestPanicOfTheAuthorizer(t *testing.T) {
+	lis := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer(interceptors(t.Context(), NewAuthorizer(nil))...)
+	proto.RegisterWoodpeckerServer(server, proto.UnimplementedWoodpeckerServer{})
+	proto.RegisterStratimOutputsServer(server, proto.UnimplementedStratimOutputsServer{})
+	go func() { _ = server.Serve(lis) }()
+	defer server.Stop()
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer conn.Close()
+	token, err := NewJWTManager("secret").Generate(1)
+	require.NoError(t, err)
+	agent := metadata.AppendToOutgoingContext(t.Context(), "token", token)
+
+	_, err = proto.NewWoodpeckerClient(conn).Done(agent, new(proto.DoneRequest))
+	assert.Equal(t, codes.Internal, status.Code(err), "%v", err)
+	stream, err := proto.NewStratimOutputsClient(conn).Put(agent)
+	require.NoError(t, err)
+	_, err = stream.CloseAndRecv()
+	assert.Equal(t, codes.Internal, status.Code(err), "%v", err)
 }

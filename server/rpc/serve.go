@@ -72,19 +72,11 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	grpcCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	grpcServer := grpc.NewServer(
-		grpc.ChainStreamInterceptor(recoverStream, authorizer.StreamInterceptor),
-		grpc.ChainUnaryInterceptor(
-			timingInterceptor(time.Now),
-			recoverUnary,
-			answerStoreErrors,
-			authorizer.UnaryInterceptor,
-			releaseOnShutdownInterceptor(grpcCtx),
-		),
+	grpcServer := grpc.NewServer(append(interceptors(grpcCtx, authorizer),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 			MinTime: cfg.KeepaliveMinTime,
 		}),
-	)
+	)...)
 
 	proto.RegisterWoodpeckerServer(grpcServer, NewWoodpeckerServer(
 		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs, cfg.Outputs,
@@ -109,6 +101,21 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 		return fmt.Errorf("grpc server failed: %w", err)
 	}
 	return nil
+}
+
+// interceptors are what the calls of agents go through, until shutdown. Those that
+// recover stand before all that may panic.
+func interceptors(shutdown context.Context, authorizer *Authorizer) []grpc.ServerOption {
+	return []grpc.ServerOption{
+		grpc.ChainStreamInterceptor(recoverStream, authorizer.StreamInterceptor),
+		grpc.ChainUnaryInterceptor(
+			timingInterceptor(time.Now),
+			recoverUnary,
+			answerStoreErrors,
+			authorizer.UnaryInterceptor,
+			releaseOnShutdownInterceptor(shutdown),
+		),
+	}
 }
 
 // releaseOnShutdownInterceptor ends the long-polling Next and Wait calls as

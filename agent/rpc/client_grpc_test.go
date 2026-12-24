@@ -301,6 +301,30 @@ func TestInternalErrorsAreTriedAgain(t *testing.T) {
 	}
 }
 
+// heldClient holds each Wait for a while, and then something in the server fails, the
+// first times.
+type heldClient struct {
+	internalClient
+}
+
+func (c *heldClient) Wait(ctx context.Context, in *proto.WaitRequest, opts ...grpc.CallOption) (*proto.WaitResponse, error) {
+	time.Sleep(heldCall)
+	return c.internalClient.Wait(ctx, in, opts...)
+}
+
+// A Wait lasts as long as its workflow: failures of the server that are far between
+// do not add up to an end of it.
+func TestInternalErrorsOfALongPollDoNotAddUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		server := &heldClient{internalClient{failures: 3 * maxInternalTries}}
+		c := &client{client: server, conn: newTestConn(t), connectionRetryTimeout: DefaultConnectionRetryTimeout}
+		defer c.conn.Close()
+		_, err := c.Wait(t.Context(), "1", 1)
+		require.NoError(t, err)
+		assert.Equal(t, 3*maxInternalTries+1, server.calls)
+	})
+}
+
 type logRecorderClient struct {
 	proto.WoodpeckerClient
 

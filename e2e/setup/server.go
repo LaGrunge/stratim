@@ -500,6 +500,10 @@ func (env *ServerEnv) FailWorkflowFinish(n int, err error) {
 	env.rpcStore.failWorkflowFinish(n, err)
 }
 
+// PanicAfterWorkflowFinish has the handler that writes the next end of a workflow
+// its agent reports panic once that is written.
+func (env *ServerEnv) PanicAfterWorkflowFinish() { env.rpcStore.breakAfterWorkflowFinish() }
+
 // LoseCancel has the next cancel of a pipeline a step makes written, its
 // answer lost with err.
 func (env *ServerEnv) LoseCancel(err error) {
