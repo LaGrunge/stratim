@@ -82,6 +82,22 @@ cores: {path: [cores/core.*], when: failure, keep: 12h}
 	}
 }
 
+// Outputs that are said to be none are another thing than none told of, also once written
+// and read again.
+func TestOutputsNone(t *testing.T) {
+	t.Parallel()
+	for text, none := range map[string]bool{"outputs: {}\n": true, "name: a\n": false, "outputs: {p: a}\n": false} {
+		var c Container
+		require.NoError(t, yaml.Unmarshal([]byte(text), &c))
+		assert.Equal(t, none, c.Outputs.None(), text)
+		again, err := yaml.Marshal(&c)
+		require.NoError(t, err)
+		c = Container{}
+		require.NoError(t, yaml.Unmarshal(again, &c))
+		assert.Equal(t, none, c.Outputs.None(), "%s", again)
+	}
+}
+
 func TestOutputCheck(t *testing.T) {
 	t.Parallel()
 	for _, glob := range []string{"a", "a/", "./a", "../a/*.deb", "../../a", "/woodpecker/a", "a/[*]", "a/{b,c}/**", "..a/b..", "a/..b", "a/{b,.c}/d.{x,y}", "a/.*", "a/.[a-z]*", "a/[{]..x", "a.{x,y}", "a/{.b,c}", "a[.]b", "a/{b,}{c,d}"} {

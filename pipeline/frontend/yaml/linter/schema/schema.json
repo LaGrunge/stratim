@@ -661,9 +661,8 @@
       }
     },
     "step_outputs": {
-      "description": "Files to keep once the step ended, by name: paths relative to the working directory of the workflow, with globs, or a map with more. Read more: https://woodpecker-ci.org/docs/usage/outputs",
+      "description": "Files to keep once the step ended, by name: paths relative to the working directory of the workflow, with globs, or a map with more. {} tells that the step leaves nothing for others. Read more: https://woodpecker-ci.org/docs/usage/outputs",
       "type": "object",
-      "minProperties": 1,
       "propertyNames": {
         "pattern": "^[a-z0-9][a-z0-9._-]*$",
         "maxLength": 64

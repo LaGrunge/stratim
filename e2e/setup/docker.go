@@ -30,14 +30,14 @@ import (
 )
 
 // DockerBackend is the backend of docker, set up by the environment.
-func DockerBackend(t *testing.T) backend_types.Backend {
+func DockerBackend(t *testing.T) *Docker {
 	t.Helper()
 	backend := docker.New()
 	files, ok := backend.(snapshot.Backend)
 	require.True(t, ok)
 	places, ok := backend.(delivery.Backend)
 	require.True(t, ok)
-	return &dockerBackend{Backend: backend, files: files, placer: places}
+	return &Docker{Backend: backend, files: files, placer: places}
 }
 
 type (
@@ -45,14 +45,14 @@ type (
 	placer = delivery.Backend
 )
 
-// dockerBackend loads as if the agent was run without flags.
-type dockerBackend struct {
+// Docker loads as if the agent was run without flags.
+type Docker struct {
 	backend_types.Backend
 	files
 	placer
 }
 
-func (b *dockerBackend) Load(ctx context.Context) (info *backend_types.BackendInfo, err error) {
+func (b *Docker) Load(ctx context.Context) (info *backend_types.BackendInfo, err error) {
 	err = (&cli.Command{Flags: docker.Flags, Action: func(_ context.Context, c *cli.Command) error {
 		info, err = b.Backend.Load(context.WithValue(ctx, backend_types.CliCommand, c))
 		return err

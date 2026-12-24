@@ -70,8 +70,9 @@ type Step struct {
 	Inputs []Output
 	// Optional are those it can.
 	Optional []Output
-	// Outputs are the names of its own.
-	Outputs []string
+	// Outputs are the names of its own; NoOutputs tells that its config says there are none.
+	Outputs   []string
+	NoOutputs bool
 	// OnFailure tells whether it runs when one did.
 	OnFailure bool
 	// OnRestart is what its config says of it.
@@ -104,6 +105,7 @@ func StepsOf(item *builder.Item) []Step {
 				OnFailure: s.OnFailure,
 				OnRestart: yaml_types.OnRestart(s.OnRestart),
 				Declared:  s.InputsDeclared,
+				NoOutputs: s.NoOutputs,
 			}
 			for _, o := range s.Outputs {
 				step.Outputs = append(step.Outputs, o.Name)

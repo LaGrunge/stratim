@@ -58,26 +58,131 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	return linterErr
 }
 
-// lintUnseen warns of a step whose files nobody sees: it names inputs, so it works in a
-// folder of its own, and no outputs, and a step after it names no inputs, which would find
-// what other steps leave. Of one that names inputs it is no question: it has only those.
+// lintUnseen warns of a step whose files a step after it does not get: one that names
+// inputs works in a folder of its own, and a step without inputs finds only what others of
+// those left in the workspace. It warns if the first has no outputs, unless its config says
+// there are none, and if it has one at the path another step before left its own files at:
+// the step after it takes those.
 func lintUnseen(config *WorkflowConfig) (linterErr error) {
 	steps := config.Workflow.Steps.ContainerList
+	if !slices.ContainsFunc(steps, func(c *types.Container) bool { return c.Inputs != nil }) {
+		return nil
+	}
 	before := stepsBefore(steps)
+	warn := func(field, format string, args ...any) {
+		linterErr = multierr.Append(linterErr, newLinterError(fmt.Sprintf(format, args...), config.File, field, true))
+	}
+	unseen, twice := unseenBy(steps, before), replaced(steps, before)
 	for i, c := range steps {
-		if c.Inputs == nil || c.Detached || len(c.Outputs) > 0 {
+		if after := unseen[i]; after != nil {
+			warn(fmt.Sprintf("steps.%s.outputs", c.Name),
+				"what `%s` writes no other step sees, nor does `%s` after it: name in its `outputs` what others need, and that in the `inputs` of `%s`; if it leaves nothing for others, write `outputs: {}`",
+				c.Name, after.Name, after.Name)
+			continue
+		}
+		if twice[i] == nil {
+			continue
+		}
+		var takes []*types.Container
+		for j, after := range steps {
+			if after.Inputs == nil && !after.Detached && slices.Contains(before[j], i) {
+				takes = append(takes, after)
+			}
+		}
+		if len(takes) == 0 {
+			continue
+		}
+		who, their := fmt.Sprintf("`%s` names", takes[0].Name), "its"
+		if more := len(takes) - 1; more > 0 {
+			who, their = fmt.Sprintf("`%s` and %d more name", takes[0].Name, more), "their"
+		}
+		warn(fmt.Sprintf("steps.%s.inputs", takes[0].Name),
+			"%s no `inputs`, so %s `%s` is the one of `%s`, not that of `%s`: name `%s/%s` in %s `inputs`",
+			who, their, cut(twice[i].path), twice[i].from, c.Name, c.Name, twice[i].output, their)
+	}
+	return linterErr
+}
+
+// unseenBy are, for each step that names inputs and does not tell of outputs, the first
+// step after it that names no inputs, which may count on its files.
+func unseenBy(steps []*types.Container, before [][]int) []*types.Container {
+	unseen := make([]*types.Container, len(steps))
+	for i, c := range steps {
+		if c.Inputs == nil || c.Detached || c.Outputs != nil {
 			continue
 		}
 		for j, after := range steps {
 			if after.Inputs == nil && slices.Contains(before[j], i) {
-				linterErr = multierr.Append(linterErr, newLinterError(fmt.Sprintf(
-					"what `%s` writes no other step sees, nor does `%s` after it: name in its `outputs` what others need", c.Name, after.Name,
-				), config.File, fmt.Sprintf("steps.%s.outputs", c.Name), true))
+				unseen[i] = after
 				break
 			}
 		}
 	}
-	return linterErr
+	return unseen
+}
+
+// replacing is an output of a step in a folder of its own at a path that a step before it,
+// from, left files at in the workspace.
+type replacing struct{ output, path, from string }
+
+// replaced finds, for each step, the first such output.
+func replaced(steps []*types.Container, before [][]int) []*replacing {
+	shared := make(map[string][]int) // the steps that leave files at a path
+	for i, c := range steps {
+		if c.Inputs == nil {
+			eachPath(c, func(_, _, at string) bool {
+				if of := shared[at]; len(of) == 0 || of[len(of)-1] != i {
+					shared[at] = append(of, i)
+				}
+				return true
+			})
+		}
+	}
+	twice := make([]*replacing, len(steps))
+	for i, c := range steps {
+		if c.Inputs == nil || c.Detached || len(before[i]) == 0 {
+			continue
+		}
+		earlier := make([]bool, len(steps))
+		for _, j := range before[i] {
+			earlier[j] = true
+		}
+		eachPath(c, func(output, path, at string) bool {
+			for _, j := range slices.Backward(shared[at]) {
+				if earlier[j] {
+					twice[i] = &replacing{output: output, path: path, from: steps[j].Name}
+					return false
+				}
+			}
+			return true
+		})
+	}
+	return twice
+}
+
+// maxToldPath are the most bytes of a path a warning has.
+const maxToldPath = 200
+
+func cut(path string) string {
+	if len(path) <= maxToldPath {
+		return path
+	}
+	return strings.ToValidUTF8(path[:maxToldPath], "") + "..."
+}
+
+// eachPath calls back with the paths of the outputs of a step, as they are and cleaned,
+// until that tells false. Outputs that are refused have none.
+func eachPath(c *types.Container, do func(output, path, at string) bool) {
+	for _, o := range c.Outputs {
+		if o.Check() != nil {
+			continue
+		}
+		for _, glob := range o.Path {
+			if !strings.HasPrefix(glob, "!") && !do(o.Name, glob, path.Clean(glob)) {
+				return
+			}
+		}
+	}
 }
 
 // workflowName is the name of the workflow of a config: the server gives that as the

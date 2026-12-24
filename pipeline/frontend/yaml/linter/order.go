@@ -55,6 +55,10 @@ func directlyBefore(steps []*types.Container, i int, dag bool) (before []int) {
 // finalizers it comes after too.
 func stepsBefore(steps []*types.Container) [][]int {
 	dag := hasDependencies(steps)
+	direct := make([][]int, len(steps))
+	for i := range steps {
+		direct[i] = directlyBefore(steps, i, dag)
+	}
 	before := make([][]int, len(steps))
 	for i, c := range steps {
 		seen := make(map[int]bool)
@@ -65,13 +69,13 @@ func stepsBefore(steps []*types.Container) [][]int {
 				}
 			}
 		} else {
-			next := directlyBefore(steps, i, dag)
+			next := slices.Clone(direct[i])
 			for len(next) > 0 {
 				j := next[0]
 				next = next[1:]
 				if !seen[j] && j != i {
 					seen[j] = true
-					next = append(next, directlyBefore(steps, j, dag)...)
+					next = append(next, direct[j]...)
 				}
 			}
 		}

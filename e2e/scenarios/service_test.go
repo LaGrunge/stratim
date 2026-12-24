@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
@@ -34,12 +33,12 @@ import (
 
 // slowLogBackend is the backend of docker, with a step whose log takes long to end.
 type slowLogBackend struct {
-	*dockerBackend
+	*setup.Docker
 	slow string
 }
 
 func (b *slowLogBackend) TailStep(ctx context.Context, step *backend_types.Step, taskUUID string) (io.ReadCloser, error) {
-	log, err := b.dockerBackend.TailStep(ctx, step, taskUUID)
+	log, err := b.Docker.TailStep(ctx, step, taskUUID)
 	if err != nil || step.Name != b.slow {
 		return log, err
 	}
@@ -64,8 +63,6 @@ func TestServicesDocker(t *testing.T) {
 	if os.Getenv("STRATIM_E2E_DOCKER") == "" {
 		t.Skip("STRATIM_E2E_DOCKER is not set")
 	}
-	backend, ok := newDockerBackend(t).(*dockerBackend)
-	require.True(t, ok)
 	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/stopped.yaml", Data: []byte(`
 skip_clone: true
 services: [ { name: db, image: busybox, commands: [sleep 600] } ]
@@ -80,7 +77,7 @@ steps: [ { name: wait, image: busybox, commands: [sleep 5] } ]
 skip_clone: true
 services: [ { name: late, image: busybox, commands: [setsid sleep 600 & exit 4] } ]
 steps: [ { name: loses it, image: busybox, commands: [sleep 2] } ]
-`)}}, setup.WithBackend(&slowLogBackend{dockerBackend: backend, slow: "late"}))
+`)}}, setup.WithBackend(&slowLogBackend{Docker: newDockerBackend(t), slow: "late"}))
 	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusFailure, 2*time.Minute)
 	assert.Equal(t, map[string]model.StatusValue{"stopped": model.StatusSuccess, "crashed": model.StatusFailure, "late": model.StatusFailure}, workflowStates(t, env, finished))
 	for name, code := range map[string]int{"db": 0, "worker": 0, "crash": 3, "late": 4} {

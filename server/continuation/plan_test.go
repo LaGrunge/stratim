@@ -706,6 +706,15 @@ func TestAddedInputsAreTaken(t *testing.T) {
 			add:  map[string]string{"test": "inputs: []"},
 			text: "; it comes after smoke, which has no `outputs`; further back there are the outputs build/p",
 		},
+		"after one that leaves nothing": {
+			config: `
+  - {name: build, image: i, commands: [x], outputs: {p: a}}
+  - {name: lint, image: i, commands: [x], outputs: {}}
+  - {name: test, image: i, commands: [x]}
+`,
+			add:  map[string]string{"test": "inputs: []"},
+			text: "add `inputs: []`; further back there are the outputs build/p",
+		},
 		"further back too": {
 			config: `
   - {name: build, image: i, commands: [x], outputs: {packages: a}}

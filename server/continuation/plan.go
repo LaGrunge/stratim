@@ -338,7 +338,7 @@ func inputSteps(steps []Step) []inputs.Step {
 	of := make([]inputs.Step, len(steps))
 	for i := range steps {
 		s := &steps[i]
-		of[i] = inputs.Step{Name: s.Name, Before: s.Before, Direct: s.Direct, Outputs: s.Outputs, OnSuccess: s.OnSuccess, OnFailure: s.OnFailure}
+		of[i] = inputs.Step{Name: s.Name, Before: s.Before, Direct: s.Direct, Outputs: s.Outputs, NoOutputs: s.NoOutputs, OnSuccess: s.OnSuccess, OnFailure: s.OnFailure}
 		switch {
 		case s.Role == RoleStep:
 			of[i].Kind = inputs.KindStep

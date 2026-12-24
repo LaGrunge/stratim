@@ -437,7 +437,13 @@ func TestSkippedWorkflowLosesNoAttempt(t *testing.T) {
 	}}))
 	r.queue.Pause()
 	polled := make(chan *rpc.Workflow, 1)
-	go func() { polled <- r.next(0, true, 10*rigLease) }()
+	go func() { // polls again as its poll ends, as an agent does
+		var got *rpc.Workflow
+		for end := time.Now().Add(8 * rigLease); got == nil && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			got = r.next(0, true, time.Until(end))
+		}
+		polled <- got
+	}()
 	require.Eventually(t, func() bool { return r.queue.Info(t.Context()).Stats.Workers == 1 }, 5*time.Second, 5*time.Millisecond)
 	r.store.down.Store(true)
 	r.queue.Resume()

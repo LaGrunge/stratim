@@ -32,7 +32,7 @@ No image and no plugin is needed, and no credentials of a store: the agent takes
 | `when`  | the outcome of the step the files are kept after: `always` (the default), `success` or `failure`, which a timeout and a cancel are as well   |
 | `keep`  | for how long they are kept, in days or hours, as `14d` or `12h`, from `1h` to `365d`; the server has a default, 14 days if not set otherwise |
 
-A name has lowercase letters, digits, `.`, `_` and `-`, 64 at most. A step has 50 outputs at most.
+A name has lowercase letters, digits, `.`, `_` and `-`, 64 at most. A step has 50 outputs at most. `outputs: {}` tells that a step leaves nothing [for others](#a-folder-of-its-own).
 
 A failed step keeps its files as well, unless `when` tells otherwise. So does a step a cancel stopped, and one with [`on_finish`](./20-workflow-syntax.md#on_finish). A step that did not run has none. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have outputs.
 
@@ -175,7 +175,8 @@ Only an agent that is able to gets a workflow with a step that names `inputs`: o
 A step that names `inputs` works in a folder of its own, at the place of the workspace. In it is what was cloned, with the submodules and [`checkout`](./20-workflow-syntax.md#checkout), and the files of its inputs, and nothing else:
 
 - **What it needs of other steps it has to name.** A file another step only left in the workspace is not there. So the step does the same whichever steps ran before it, and beside it.
-- **What it writes nobody else sees**, but through its [`outputs`](#settings). Steps that run at the same time may write files of the same name. The folder is removed after the step. The linter warns of a step with `inputs` and no `outputs` if a step after it names no `inputs`, as that one may count on its files.
+- **What it writes nobody else sees**, but through its [`outputs`](#settings). Steps that run at the same time may write files of the same name. The folder is removed after the step. The linter warns of a step with `inputs` that does not tell of `outputs` if a step after it names no `inputs`, as that one may count on its files. Name both ends then: the files in the `outputs` of the one, and these in the `inputs` of the other. A step that leaves nothing for others, as a linter or a test, says so with `outputs: {}`.
+- **What it replaces it replaces for itself.** If a step signs the packages of another, a step after it without `inputs` still finds the unsigned ones in the workspace. The linter warns of that if both have an output with the same path.
 - **`inputs: []`** is for a step that needs only what was cloned, as a linter.
 
 Steps without `inputs` share one workspace, as do [services](./60-services.md) and [detached](./20-workflow-syntax.md#detach) steps: they do not see what is in the folder of a step. A service sees what steps without `inputs` write. If no step of a workflow names `inputs`, all of them share the workspace.
@@ -193,6 +194,7 @@ steps:
     commands:
       - make lint
     inputs: []
+    outputs: {}
   - name: install
     image: debian:stable-slim
     commands:

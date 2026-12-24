@@ -23,7 +23,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,7 +33,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
-	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -305,8 +306,26 @@ func TestInputsDocker(t *testing.T) {
 		require.NoError(t, err, string(out))
 		return strings.TrimSpace(string(out))
 	}
-	volumes := func() string { return run("volume", "ls", "-q", "--filter", "label=wp_workspace") }
-	before := volumes()
+	// the volumes there are while it runs, with the workspace each is of: of others too
+	workspaceOf, watched := make(map[string]string), make(chan struct{})
+	stopWatch := make(chan struct{})
+	go func() {
+		defer close(watched)
+		for {
+			out, _ := exec.CommandContext(context.WithoutCancel(t.Context()), "docker", "volume", "ls", "--filter", "label=wp_workspace", "--format", `{{.Name}} {{.Label "wp_workspace"}}`).Output()
+			for line := range strings.Lines(string(out)) {
+				name, workspace, _ := strings.Cut(strings.TrimSpace(line), " ")
+				workspaceOf[name] = workspace
+			}
+			select {
+			case <-stopWatch:
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}()
+	stop := sync.OnceFunc(func() { close(stopWatch); <-watched })
+	t.Cleanup(stop)
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(`FROM busybox
 RUN mkdir /data
@@ -424,7 +443,20 @@ steps:
 	assert.Contains(t, lost.Error, "for/build/a.deb of build/packages of workflow pkg: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume")
 	assert.NotContains(t, loggedOutputs(t, env, lost, "the step does not start"), "plugin has")
 	assert.Equal(t, model.InputFailed, settledInputs(t, env, lost)[0].State)
-	assert.Eventually(t, func() bool { return volumes() == before }, 20*time.Second, 200*time.Millisecond, "the folders are removed")
+
+	stop()
+	ours := make(map[string]bool)
+	for name, workspace := range workspaceOf {
+		if slices.ContainsFunc(steps, func(step *model.Step) bool { return strings.Contains(name, step.UUID) }) {
+			ours[workspace] = true
+		}
+	}
+	require.NotEmpty(t, ours, "no folder of a step was seen")
+	for workspace := range ours {
+		assert.Eventually(t, func() bool {
+			return run("volume", "ls", "-q", "--filter", "label=wp_workspace="+workspace) == ""
+		}, 20*time.Second, 200*time.Millisecond, "the folders are removed")
+	}
 }
 
 // lineWith is the first line with the text.
@@ -438,7 +470,7 @@ func lineWith(log, text string) string {
 }
 
 // newDockerBackend is the backend of docker, set up by the environment.
-func newDockerBackend(t *testing.T) backend_types.Backend {
+func newDockerBackend(t *testing.T) *setup.Docker {
 	t.Helper()
 	return setup.DockerBackend(t)
 }

@@ -291,7 +291,7 @@ func (l *Linter) lintOnFinish(config *WorkflowConfig, c *types.Container, area s
 // lintOutputs checks the outputs: of steps that end before the workspace is
 // removed only.
 func lintOutputs(config *WorkflowConfig, c *types.Container, area string) error {
-	if len(c.Outputs) == 0 {
+	if c.Outputs == nil {
 		return nil
 	}
 	field := fmt.Sprintf("%s.%s.outputs", area, c.Name)

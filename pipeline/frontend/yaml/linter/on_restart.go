@@ -80,6 +80,7 @@ func RestartNotes(workflow *types.Workflow) []RestartNote {
 	dag := hasDependencies(steps)
 	missed := missedSteps(steps, before)
 	of := inputSteps(steps, before)
+	unseen := unseenBy(steps, before) // the linter warns of these
 	for i, c := range steps {
 		if c.Detached {
 			continue
@@ -99,7 +100,7 @@ func RestartNotes(workflow *types.Workflow) []RestartNote {
 		}
 		var without []string
 		for _, j := range directlyBefore(steps, i, dag) {
-			if !steps[j].Detached && len(steps[j].Outputs) == 0 && steps[j].OnRestart != types.OnRestartRun {
+			if !steps[j].Detached && steps[j].Outputs == nil && unseen[j] == nil && steps[j].OnRestart != types.OnRestartRun {
 				without = append(without, steps[j].Name)
 			}
 		}
@@ -120,6 +121,7 @@ func inputSteps(steps []*types.Container, before [][]int) []inputs.Step {
 	for i, c := range steps {
 		of[i] = inputs.Step{Name: c.Name, Kind: inputs.KindStep}
 		of[i].OnSuccess, of[i].OnFailure = runsOn(c)
+		of[i].NoOutputs = c.Outputs.None()
 		for _, o := range c.Outputs {
 			of[i].Outputs = append(of[i].Outputs, o.Name)
 		}
