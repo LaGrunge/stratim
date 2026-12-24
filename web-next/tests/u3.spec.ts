@@ -360,7 +360,7 @@ test.describe('Main', () => {
     await expect(rows).toHaveCount(4);
     const red = rows.first();
     await expect(red).toContainText('stable-23.10');
-    await expect(red).toContainText('Red since #4517');
+    await expect(red).toContainText('Red once, #4517');
     await expect(red).toContainText('mcs7224_regr_avgx');
     // 30 runs, heights by duration, oldest left
     const bars = red.locator('.strip .sb');
@@ -368,7 +368,7 @@ test.describe('Main', () => {
     const heights = await bars.evaluateAll((b) => b.map((x) => (x as HTMLElement).getBoundingClientRect().height));
     expect(Math.max(...heights)).toBeLessThanOrEqual(40);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(12);
-    await expect(page.locator('.mn-r')).toContainText('in ');
+    await expect(rows.last()).toContainText('next in ');
   });
 
   for (const [width, name] of [1100, 1279, 1280, 1440, 1800, 1920].flatMap((w) =>
@@ -392,9 +392,6 @@ test.describe('Main', () => {
           ),
         );
       expect(Math.max(...over)).toBeLessThanOrEqual(0);
-      const next = page.locator('.mn-r .ns', { hasText: name });
-      expect(await textRight(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
-      expect(await right(next.locator('.w'))).toBeLessThanOrEqual(await right(next));
     });
 
   test('j brings a row under the fold into view', async ({ page }) => {

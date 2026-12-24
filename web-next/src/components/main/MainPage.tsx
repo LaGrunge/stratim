@@ -25,7 +25,7 @@ import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../
 import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockTime, headCounts, headWord, standOf, until, type Stand } from '../../lib/model/heads';
+import { clockOrAgo, clockTime, headCounts, headWord, standOf, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
@@ -281,7 +281,11 @@ function HeadRow({
         {newest ? (
           <>
             #{newest.number} ·{' '}
-            {!newest.started_at ? 'queued' : old ? began(newest.started_at, now) : shortAgo(newest.started_at, now)}
+            {!newest.started_at
+              ? 'queued'
+              : old
+                ? clockOrAgo(newest.started_at, now)
+                : shortAgo(newest.started_at, now)}
             <small>
               {h.disabled
                 ? 'no next run'

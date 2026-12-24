@@ -20,7 +20,7 @@ import { STR_REPO } from './history.ts';
 import { DEFAULT_BRANCHES, FAILED, iso, seconds, time, type View } from './pulls.ts';
 
 /** What the heads tell: how each row stands is told by its name. */
-export type HeadsMode = 'whole' | 'green' | 'red' | 'cron' | 'missed' | 'spent' | 'once' | 'waits';
+export type HeadsMode = 'whole' | 'green' | 'red' | 'cron' | 'missed' | 'spent' | 'once' | 'waits' | 'both';
 let headsMode: HeadsMode = 'whole';
 export function setHeads(mode: HeadsMode) {
   headsMode = mode;
@@ -60,7 +60,7 @@ function breakOf(
   green: PipelineSummary | undefined,
   red: PipelineSummary,
 ): HeadBreak {
-  const pushes = kind === 'cron' ? [] : done.filter((p) => p.id <= red.id && (!green || p.id > green.id));
+  const pushes = kind === 'cron' ? [] : done.slice(green ? done.indexOf(green) + 1 : 0, done.indexOf(red) + 1);
   return {
     owner: done.at(-1)!.author ?? '',
     confirmed: done.indexOf(red) < done.length - 1,
@@ -281,7 +281,7 @@ function inMode(items: HeadView[], mode: HeadsMode, now: number): HeadView[] {
         ? commit(4522, 'ines-corte', 'Keep the extent map lock across a cpimport rollback (#3307)')
         : commit(184, 'oskar-lind', 'fix(events): replay from the cursor after a restart (#42)'),
     };
-    if (branch && col && (mode === 'red' || mode === 'once')) {
+    if (branch && col && (mode === 'red' || mode === 'once' || mode === 'both')) {
       const once = mode === 'once';
       const b = broken(once ? 4522 : 4517, once ? 1 : 6, once ? 4521 : 4505, once ? 2 : 17, 'astrid-vale');
       b.break!.confirmed = !once;
@@ -314,7 +314,7 @@ function inMode(items: HeadView[], mode: HeadsMode, now: number): HeadView[] {
         runs: cells('gggrggggggrggggggggggggggggggp', 4523, 0, HOUR, now),
         commit: commit(4523, 'astrid-vale', 'Drop the unused snapshot thread (#3311)'),
       };
-    if (!branch && col && mode === 'cron') {
+    if (!branch && col && (mode === 'cron' || mode === 'both')) {
       const b = broken(4498, 57, 4480, 81, 'ines-corte');
       b.break!.suspects_total = 2;
       b.break!.suspects = PUSHES.slice(1, 3).map(([author, title, number, pull, hours]) => ({

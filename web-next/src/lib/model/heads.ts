@@ -15,7 +15,7 @@
 // The default branches and the crons (Main and the strips on Actions): what
 // each says in a word, and the bars of its last runs.
 import type { HeadBreak, HeadMissed, HeadView, RunCell } from '../api/types';
-import { shortAge, shortAgo } from '../time';
+import { shortAgo } from '../time';
 import { kindOf, type Kind } from './kind';
 
 export interface StripBar {
@@ -106,11 +106,17 @@ const MISSED: Record<string, string> = {
   late: 'the server has not tried yet',
 };
 
+/** Of the last hours by the clock, which stays true as time passes: at 02:00; of before, how long ago. */
+const at = (iso: string, now: number) => (lately(iso, now) ? `at ${clockTime(iso)}` : shortAgo(iso, now));
+const lately = (iso: string, now: number) => now - Date.parse(iso) < 20 * 3600_000;
+
+/** The same without the word: 02:00, 3d ago. */
+export const clockOrAgo = (iso: string, now: number) => (lately(iso, now) ? clockTime(iso) : shortAgo(iso, now));
+
 function missedWord(m: HeadMissed, now: number): HeadWord {
-  const today = new Date(m.at).toDateString() === new Date(now).toDateString();
   const then = m.retry_at ? `next try at ${clockTime(m.retry_at)}` : m.code === 'late' ? '' : 'not tried again';
   return {
-    text: 'Did not start ' + (today ? `at ${clockTime(m.at)}` : `${shortAge(m.at, now)} ago`),
+    text: 'Did not start ' + at(m.at, now),
     sub: [MISSED[m.code] ?? m.text, then].filter(Boolean).join(' · '),
     tone: 'fail',
   };
@@ -209,6 +215,7 @@ export function headCounts(items: readonly HeadView[], now: number): { text: str
 export function sinceGreen(b: HeadBreak): string {
   if (!b.last_green) return 'no green run is known';
   if (b.last_green.commit === b.red_since.commit) return `the same commit was green in #${b.last_green.number}`;
+  if (!b.suspects_total) return `no push is known since the last green #${b.last_green.number}`;
   return `${b.suspects_total} ${b.suspects_total === 1 ? 'push' : 'pushes'} since the last green #${b.last_green.number}`;
 }
 

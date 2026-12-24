@@ -62,9 +62,17 @@
       flex-wrap: wrap;
       gap: 4px 14px;
     }
-    .mn .own .one {
+    .mn .own :is(.one, .cmp) {
       order: 1;
+    }
+    .mn .own .one {
       flex: 1 0 100%;
+    }
+    .mn .own .cmp {
+      margin: 6px 0 8px;
+    }
+    .mn .own .xp {
+      margin-left: auto;
     }
   }
 

@@ -56,37 +56,37 @@ function scrollerOf(e: Element): Element {
   return document.documentElement;
 }
 
+/** Where the rows are in the window, by their keys. */
+const placesOf = (list: Element | null, keys: readonly string[]) =>
+  new Map(keys.flatMap((k, i) => (list?.children[i] ? [[k, list.children[i].getBoundingClientRect()] as const] : [])));
+
 /**
  * Keeps what is read where it is when the rows above it grow, shrink or go:
- * the row given, when it is in view, else the first one in view. The browser
- * does so by itself in some, and not while a row is drawn anew.
+ * the row given, when it is in view, else the first one in view, once the list
+ * is scrolled. The browser does so by itself in some, and not when a row takes
+ * another place.
  */
 export function useKeptPlace(list: RefObject<HTMLElement | null>, keys: readonly string[], row: string | undefined) {
-  const was = useRef<{ width: number; tops: Map<string, [top: number, bottom: number]> }>(undefined);
+  const drawn = useRef<readonly string[]>([]);
+  // as they are before this render is drawn: where it scrolled to since the last one is told nowhere else
+  const before = placesOf(list.current, drawn.current);
+  const wasAt = useRef(0);
+  wasAt.current = list.current ? scrollerOf(list.current).scrollTop : 0;
   useLayoutEffect(() => {
+    drawn.current = keys;
     const el = list.current;
-    if (!el) return;
+    if (!el || !before.size) return;
     const scroller = scrollerOf(el);
-    const from = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
-    const y = scroller.scrollTop;
-    const tops = new Map<string, [number, number]>();
-    keys.forEach((k, i) => {
-      const r = el.children[i]?.getBoundingClientRect();
-      if (r) tops.set(k, [r.top - from + y, r.bottom - from + y]);
-    });
-    const before = was.current;
-    was.current = { width: el.clientWidth, tops };
-    if (!before || before.width !== el.clientWidth) return;
-    const seen = ([top, bottom]: [number, number]) => bottom > y && top < y + scroller.clientHeight;
-    const own = row !== undefined && before.tops.get(row);
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const seen = (k: string) => before.get(k)!.bottom > top && before.get(k)!.top < bottom && keys.includes(k);
     const key =
-      own && seen(own) && tops.has(row)
+      row !== undefined && before.has(row) && seen(row)
         ? row
-        : y > 0
-          ? [...before.tops].find(([k, t]) => seen(t) && tops.has(k))?.[0]
+        : wasAt.current > 0
+          ? [...before.keys()].find(seen)
           : undefined;
-    if (key === undefined) return;
-    const by = tops.get(key)![0] - before.tops.get(key)![0];
-    if (by) scroller.scrollTop = y + by;
+    const now = key === undefined ? undefined : placesOf(el, keys).get(key);
+    const by = now ? now.top - before.get(key!)!.top : 0;
+    if (by) scroller.scrollTop += by;
   });
 }

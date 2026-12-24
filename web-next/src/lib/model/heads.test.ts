@@ -136,7 +136,7 @@ describe('streak and headWord', () => {
         }),
         NOW,
       );
-    expect(missed({ at: ago(0) }).text).toMatch(/^Did not start at \d\d:\d\d$/);
+    expect(missed({ at: ago(19 * 60) }).text).toMatch(/^Did not start at \d\d:\d\d$/);
     expect(missed({ at: ago(3 * 24 * 60) }).text).toBe('Did not start 3d ago');
     expect(missed({}).sub).toBe('the forge did not answer · not tried again');
     expect(missed({ retry_at: ago(-9) }).sub).toMatch(/· next try at \d\d:\d\d$/);
@@ -165,6 +165,7 @@ describe('streak and headWord', () => {
   it('tells what was pushed since the last green run', () => {
     const b = broken(true).break!;
     expect(sinceGreen(b)).toBe('1 push since the last green #1');
+    expect(sinceGreen({ ...b, suspects_total: 0 })).toBe('no push is known since the last green #1');
     expect(sinceGreen({ ...b, suspects_total: 4 })).toBe('4 pushes since the last green #1');
     expect(sinceGreen({ ...b, red_since: { ...b.red_since, commit: 'a' } })).toBe('the same commit was green in #1');
     expect(sinceGreen({ ...b, last_green: null })).toBe('no green run is known');

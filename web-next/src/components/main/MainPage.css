@@ -32,6 +32,9 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
   }
+  .mn .note {
+    margin: 10px 0 0;
+  }
   .mn .mn-empty {
     padding: 18px 20px;
     border: 1px solid var(--line);
