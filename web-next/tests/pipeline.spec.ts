@@ -245,6 +245,51 @@ test('a step that has not ended follows the tail of its log until the user scrol
   await expect(last).toHaveAttribute('data-n', String(count));
 });
 
+test('the log has the colors of its tool; a match of a search is over them, and copied lines have none', async ({
+  page,
+}) => {
+  await page.goto(`${P4518}?step=${UNIT_STEP}&L=1`);
+  const line = page.locator('.ln[data-n="1"] .x');
+  await expect(line.locator('.c3')).toHaveText('[       OK ]');
+  const text = await line.textContent();
+  const grep = page.getByTestId('grep');
+  await grep.fill('ok ]');
+  await grep.press('Enter');
+  const hit = page.locator('.ln.sel .x');
+  await expect(hit.locator('mark')).toHaveText('OK ]');
+  await expect(hit.locator('.c3')).toHaveText('[');
+  await page.locator('.ln[data-n="1"] .n').click();
+  await page.getByRole('button', { name: 'Copy lines' }).click();
+  await expect.poll(() => clipboard(page)).toBe(text + '\n');
+});
+
+test('the diff of a result MTR did not expect has its colors, in the log and on the overview', async ({ page }) => {
+  await page.goto(P4518);
+  const card = page.getByTestId('cause-lines');
+  await expect(card.locator('.c2')).toHaveText([/^--- .*result$/, '-a\tb\tNULL']);
+  await expect(card.locator('.c3')).toHaveText([/^\+\+\+ .*reject$/, '+a\tb\t0']);
+  await page.goto(`${P4518}?step=${BIG_STEP}`);
+  const line = (at: number) => page.locator(`.ln[data-n="${CAUSE + at}"] .x`);
+  await expect(line(0).locator('.c2')).toBeVisible();
+  await expect(line(2).locator('.c7')).toHaveText('@@ -14,3 +14,3 @@');
+  await expect(line(4).locator('.c3')).toBeVisible();
+  await expect(line(7).locator('.f')).toHaveText('mysqltest: Result content mismatch');
+});
+
+test('the log of a step that runs is asked for with its colors', async ({ page }) => {
+  const p = (await (await page.request.get('/api/v2/pipelines/9119')).json()) as {
+    workflows: { steps: { id: number; status: string }[] }[];
+  };
+  const step = p.workflows.flatMap((w) => w.steps).find((s) => s.status === 'running')!;
+  const asked: string[] = [];
+  page.on('request', (r) => r.url().includes(`/steps/${step.id}/log?`) && asked.push(r.url()));
+  await page.goto(`${P4519}?step=${step.id}`);
+  await expect(page.locator('.ln .x').filter({ hasNotText: '·' }).first()).toBeVisible();
+  // the last page again, as it grows
+  await expect.poll(() => asked.length, { timeout: 10_000 }).toBeGreaterThan(2);
+  expect(asked.filter((u) => !u.includes('styles=1'))).toEqual([]);
+});
+
 test('the code of the pipeline page asks to be compiled as it loads', async ({ page }) => {
   const code = page.waitForResponse((r) => /\/r\._owner\._repo\.p\.[^/]*\.js$/.test(r.url()));
   await page.goto(P4518);

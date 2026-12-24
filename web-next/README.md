@@ -47,7 +47,7 @@ the pages use: `GET /api/v2/repos` (`limit`), `/api/v2/pipelines` (`repo`, `stat
 `/api/v2/whoami` (with a `csrf` token, as for a session cookie),
 `POST /api/v2/pipelines/{id}/restart` and `/cancel` (they want that token as `X-CSRF-TOKEN`),
 `/api/v2/steps/{id}/explain`, `/api/v2/steps/{id}/log` (from, lines, max_bytes, grep, regex,
-ignore_case, around; a bad regex is a 400), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default
+ignore_case, around, styles; a bad regex is a 400), `/api/v2/steps/{id}/log/meta`, and `/api/v2/events` (`min_severity`, default
 notice, `focus_pipeline` at debug, `repo`; hello, replay by `Last-Event-ID`, reset, pings; hello's
 id is where the stream goes on from, as the server's). Its logs are made up line by line on
 request: the "300 MB" log of `rocky9-arm64 › mtr: columnstore/bugfixes` has 4.2M lines and is
@@ -149,7 +149,7 @@ The API calls: `GET /api/v2/pipelines?repo=&number=` (number → id, unless a ca
 and `GET /api/v2/pipelines/{id}` before the content; after it, `explain` of the leading failed step,
 `GET /api/v2/pipelines?repo=&pull_request=` (or `&branch=`) for the runs, and the event stream.
 An open step reads `log/meta` (every 3 s while it runs), log windows of 200 lines as they come into
-view, `explain` when it failed, and the log with `grep`/`regex` to search: one search goes
+view, with the colors of their tools (`styles=1`; `src/lib/paint.tsx` draws them), `explain` when it failed, and the log with `grep`/`regex` to search: one search goes
 through 5 000 000 lines at most down, 200 000 up (and 40 asks), then says so, and searching again
 goes on from there; a new search, another query or mode, or closing the step aborts the one under
 way. Restart and

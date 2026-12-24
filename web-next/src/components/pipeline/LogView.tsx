@@ -50,6 +50,7 @@ import {
 } from '../../lib/model/logScroll';
 import { num } from '../../lib/model/words';
 import { useDrag } from '../../lib/drag';
+import { pageWithDiffs, type Hunk } from '../../lib/diff';
 import { paint, type Matcher } from '../../lib/paint';
 import { markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
@@ -285,7 +286,13 @@ export function LogView({
     }),
   });
   const byPage = new Map<number, LogLine[]>();
-  results.forEach((r, i) => r.data && byPage.set(pages[i]!, r.data.lines));
+  let open: Hunk | undefined;
+  results.forEach((r, i) => {
+    if (!r.data) return;
+    const page = pageWithDiffs(r.data.lines, open);
+    open = page.open;
+    byPage.set(pages[i]!, page.lines);
+  });
   const textOf = (n: number): LogLine | undefined => {
     const lines = byPage.get(pageOf(n));
     if (!lines) return undefined;
@@ -405,11 +412,7 @@ function ts(s: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// Log text is data: drawn as text, never as markup, with a few colors for
-// what MTR, gtest and diffs print.
-
-const ERR = /error|mismatch|fatal/i;
-
+// Log text is data: drawn as text, never as markup (lib/paint.tsx).
 const Row = memo(function Row({
   n,
   y,
@@ -433,7 +436,6 @@ const Row = memo(function Row({
   match?: Matcher;
   onLine: (n: number, extend: boolean) => void;
 }) {
-  const err = !!line && ERR.test(line.text) && !line.text.startsWith('-') && !line.text.startsWith('+');
   const cls =
     'ln' +
     (hit ? ' hit' : '') +
@@ -441,7 +443,6 @@ const Row = memo(function Row({
     (sel ? ' sel' : '') +
     (edge & 1 ? ' sel-a' : '') +
     (edge & 2 ? ' sel-z' : '') +
-    (err ? ' err' : '') +
     (line ? '' : ' wait');
   return (
     <div className={cls} style={y === undefined ? undefined : { transform: `translateY(${y}px)` }} data-n={n}>
@@ -456,7 +457,7 @@ const Row = memo(function Row({
         {n}
       </span>
       <span className="tm">{line ? ts(line.t_s) : ''}</span>
-      <span className="x">{line ? paint(line.text, match) : '·'}</span>
+      <span className="x">{line ? paint(line, match) : '·'}</span>
       {after && !hit && <span className="badge">after:</span>}
       {hit && (
         <span className="badge">

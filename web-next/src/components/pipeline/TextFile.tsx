@@ -31,6 +31,7 @@ import {
 } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { TextLine } from '../../lib/api/types';
+import { withDiffs } from '../../lib/diff';
 import { paint, type Matcher } from '../../lib/paint';
 import { matcher, type LogQuery } from '../../lib/model/logSearch';
 import { bytes, type OutputRef } from '../../lib/model/outputs';
@@ -115,7 +116,10 @@ export default function TextFile({
     retry: again,
   });
   const windows = read.data?.pages;
-  const { lines, count } = useMemo(() => linesOf(windows ?? []), [windows]);
+  const { lines, count } = useMemo(() => {
+    const { lines, count } = linesOf(windows ?? []);
+    return { lines: withDiffs(lines).lines, count };
+  }, [windows]);
   const first = windows?.[0];
   const last = windows?.at(-1);
   const told = line && numberOf(line, count);
@@ -535,7 +539,7 @@ const Row = memo(function Row({
       )}
       <span className="x">
         {numbered && <span className="no">{line.n}</span>}
-        {paint(line.text, match)}
+        {paint(line, match)}
         {line.cut && <span className="i3"> the line goes on, cut here</span>}
       </span>
     </li>

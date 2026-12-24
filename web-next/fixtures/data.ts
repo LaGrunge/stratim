@@ -494,6 +494,25 @@ export function lineOf(spec: LogSpec, n: number): LogLine {
   }
 }
 
+/** The colors of a line, as its tool gave it: cmake's green, gtest's green and red, and a warning with a pill. */
+export function stylesOf(spec: LogSpec, { n, text }: LogLine): LogLine['s'] {
+  const end = text.indexOf(']') + 1;
+  switch (spec.kind) {
+    case 'build':
+      if (n % 1000 === 7)
+        return [
+          [0, end, 512 + 4],
+          [end + 1, end + 9, (4 << 5) + 512],
+          [end + 10, text.length, 2048 + 5],
+        ];
+      return [[end + 1, text.length, 3]];
+    case 'gtest':
+      return text.startsWith('[') ? [[0, end, text.includes('FAILED') ? 2 : 3]] : undefined;
+    default:
+      return undefined;
+  }
+}
+
 const WORDS = [
   'rowgroup',
   'joblist',

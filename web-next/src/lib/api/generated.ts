@@ -611,6 +611,7 @@ export interface LogWindow {
 export interface LogWindowLine {
   match?: boolean;
   n?: number;
+  s?: number[][];
   t_s?: number;
   text?: string;
 }
@@ -2454,6 +2455,7 @@ export interface Paths {
         context?: number;
         around?: string;
         part?: string;
+        styles?: boolean;
       };
       header: never;
       body: never;

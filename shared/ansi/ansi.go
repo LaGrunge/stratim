@@ -44,16 +44,24 @@ const (
 // A sequence cut off by the end of the line is dropped. Every other byte is
 // copied untouched, so valid UTF-8 stays valid.
 func StripLine(dst, line []byte) []byte {
-	s := lineState{dst: dst, base: len(dst), segStart: len(dst)}
+	return strip(dst, line, nil)
+}
+
+// strip is StripLine; styler, if set, is told of the styles on the way.
+func strip(dst, line []byte, styler *Styler) []byte {
+	s := lineState{dst: dst, base: len(dst), segStart: len(dst), styler: styler}
 	for i := 0; i < len(line); {
 		b := line[i]
 		switch {
 		case b == esc:
-			var reset bool
-			i, reset = skipEscape(line, i)
+			next, reset := skipEscape(line, i)
+			if styler != nil {
+				styler.escape(line[i:next], len(s.dst))
+			}
 			if reset {
 				s.cut()
 			}
+			i = next
 		case b == '\r':
 			s.cut()
 			i++
@@ -61,6 +69,9 @@ func StripLine(dst, line []byte) []byte {
 			if len(s.dst) > s.segStart {
 				_, size := utf8.DecodeLastRune(s.dst[s.segStart:])
 				s.dst = s.dst[:len(s.dst)-size]
+				if styler != nil {
+					styler.back(len(s.dst))
+				}
 			}
 			i++
 		case b == '\t' || (b >= ' ' && b != del):
@@ -80,20 +91,29 @@ type lineState struct {
 	segStart           int // where the current part begins
 	keepStart, keepEnd int // the last finished part with visible text
 	kept               bool
+	styler             *Styler
 }
 
 // cut ends the current part and starts a new one.
 func (s *lineState) cut() {
-	if hasText(s.dst[s.segStart:]) {
+	text := hasText(s.dst[s.segStart:])
+	if text {
 		s.keepStart, s.keepEnd, s.kept = s.segStart, len(s.dst), true
 	}
 	s.segStart = len(s.dst)
+	if s.styler != nil {
+		s.styler.cut(text, s.segStart)
+	}
 }
 
 // finish leaves only the part to keep after base.
 func (s *lineState) finish() []byte {
-	if hasText(s.dst[s.segStart:]) || !s.kept {
+	last := hasText(s.dst[s.segStart:]) || !s.kept
+	if last {
 		s.keepStart, s.keepEnd = s.segStart, len(s.dst)
+	}
+	if s.styler != nil {
+		s.styler.finish(last, s.keepStart)
 	}
 	n := copy(s.dst[s.base:], s.dst[s.keepStart:s.keepEnd])
 	return s.dst[:s.base+n]

@@ -112,6 +112,7 @@ func StepExplainV2(x *explain.Explainer) gin.HandlerFunc {
 //	@Param			context			query	int		false	"lines before and after each line that matches grep or regex, at most 20"	default(0)
 //	@Param			around			query	string	false	"cause, or line:N: the lines around it instead of from on; not with from, grep or regex"
 //	@Param			part			query	string	false	"only the lines of that part of a step with an after, with their numbers in the whole log"	Enums(commands, after)
+//	@Param			styles			query	bool	false	"the colors of the lines too, in s; the text stays without escape sequences, and max_bytes does not count them"
 func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		q, err := parseWindowQuery(c, false)
@@ -313,6 +314,9 @@ func parseWindowQuery(c *gin.Context, file bool) (explain.WindowQuery, error) {
 	if !file {
 		if q.Part, err = view.StepPartOf(c.Query("part")); err != nil {
 			return q, err
+		}
+		if q.Styles, err = queryBool(c, "styles"); err != nil {
+			return q, errors.New("styles must be a boolean")
 		}
 	}
 	if around := c.Query("around"); around != "" {

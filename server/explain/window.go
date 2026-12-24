@@ -23,6 +23,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/shared/ansi"
 )
 
 const (
@@ -95,6 +96,13 @@ type WindowLine struct {
 	// TS is its time, in seconds since the step started.
 	TS   int64  `json:"t_s"`
 	Text string `json:"text"`
+	// Styles are, of a window asked with styles, the colored pieces of the
+	// text, in order: of each its start, its end and its style. The offsets
+	// count UTF-16 code units. The style has in the bits 0-4 the color of the
+	// text, 1 to 16 for the 16 colors of a terminal or 0 for none, in the bits
+	// 5-8 the color behind it, 1 to 8 or 0, and then a bit each for bold, dim
+	// and underlined. A line has 16 at most.
+	Styles []ansi.Span `json:"s,omitempty" swaggertype:"array,array,integer"`
 	// Match marks, of a window filtered by grep or regex, the lines that
 	// match, as opposed to the lines of context around them.
 	Match bool `json:"match,omitempty"`
@@ -131,6 +139,8 @@ type WindowQuery struct {
 	// Part, if set, keeps only the lines of that part of a step with an after,
 	// as if the log had no others; they keep their numbers.
 	Part model.StepPart
+	// Styles gives the lines with their Styles.
+	Styles bool
 }
 
 // Windows gives windows of the steps' logs.

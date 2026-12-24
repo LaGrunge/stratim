@@ -1,0 +1,80 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { LogLine } from './api/types';
+import { paint, type Matcher } from './paint';
+
+describe('paint', () => {
+  const drawn = (text: string, s?: LogLine['s'], match?: Matcher) =>
+    renderToStaticMarkup(paint({ text, s }, match))
+      .replace(/<span class="([^"]*)">/g, '<$1>')
+      .replaceAll('</span>', '</>');
+  const on =
+    (from: number, to: number): Matcher =>
+    () => [from, to];
+
+  it.each<[string, string, LogLine['s'], Matcher | undefined, string]>([
+    ['a line as it is', 'plain', undefined, undefined, 'plain'],
+    ['our colors, of a line with none', 'a [ pass ] b', undefined, undefined, 'a <p>[ pass ]</> b'],
+    ['a result that failed', 'mcol-1 w1 [ fail ]', undefined, undefined, 'mcol-1 w1 <f>[ fail ]</>'],
+    ['of gtest', '[  FAILED  ] A.B (1 ms)', undefined, undefined, '<f>[  FAILED  ]</> A.B (1 ms)'],
+    ['of ninja and pytest', 'FAILED: a.cpp.o', undefined, undefined, '<f>FAILED</>: a.cpp.o'],
+    ['an error at a place', 'a.cpp:3:7: fatal error: x.h', undefined, undefined, 'a.cpp:3:7: <f>fatal error:</> x.h'],
+    [
+      'a result of MTR',
+      'mysqltest: Result content mismatch',
+      undefined,
+      undefined,
+      '<f>mysqltest: Result content mismatch</>',
+    ],
+    ['an error alone', 'ERROR: disk full', undefined, undefined, '<f>ERROR:</> disk full'],
+    ['only those of the tool', 'a [ pass ] b', [[0, 1, 2]], undefined, '<c2 b0>a</> [ pass ] b'],
+    ['a line of a tool with one color, whatever it says', 'error: x', [[7, 8, 3]], undefined, 'error: <c3 b0>x</>'],
+    ['a diff the tool colored', '-old', [[0, 4, 2]], undefined, '<c2 b0>-old</>'],
+    ['all of a style', 'abc', [[1, 2, 16 + (8 << 5) + 512 + 1024 + 2048]], undefined, 'a<c16 b8 bo di un>b</>c'],
+    ['offsets as the strings have them', '🚀 тест!', [[3, 7, 3]], undefined, '🚀 <c3 b0>тест</>!'],
+    ['a match over a color', 'abcdef', [[0, 6, 2]], on(2, 4), '<c2 b0>ab</><mark>cd</mark><c2 b0>ef</>'],
+    [
+      'a match over several',
+      'abcdef',
+      [
+        [0, 2, 2],
+        [2, 3, 3],
+        [4, 6, 4],
+      ],
+      on(1, 5),
+      '<c2 b0>a</><mark>bcde</mark><c4 b0>f</>',
+    ],
+    ['a match beside one', 'abcdef', [[4, 6, 2]], on(0, 2), '<mark>ab</mark>cd<c2 b0>ef</>'],
+    ['a match in a line with none', 'abc', undefined, on(1, 2), 'a<mark>b</mark>c'],
+    ['text, never markup', '<b>', [[0, 3, 2]], undefined, '<c2 b0>&lt;b&gt;</>'],
+  ])('%s', (_, text, s, match, want) => {
+    expect(drawn(text, s, match)).toBe(want);
+  });
+
+  it.each([
+    '-- Configuring done',
+    '-- Generating done',
+    '-- Performing Test HAVE_ERROR_H - Success',
+    '-- Looking for error.h - found',
+    '[100%] Built target error_test',
+    '+ cmake --build .',
+    '0 errors, 0 FAILED',
+    'no error: all is well',
+  ])('says nothing of %s', (text) => {
+    expect(drawn(text)).toBe(text);
+  });
+});

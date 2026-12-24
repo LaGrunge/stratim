@@ -3204,6 +3204,11 @@
               "commands",
               "after"
             ]
+          },
+          {
+            "name": "styles",
+            "in": "query",
+            "type": "boolean"
           }
         ],
         "responses": {
@@ -5721,6 +5726,15 @@
         },
         "n": {
           "type": "integer"
+        },
+        "s": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
         },
         "t_s": {
           "type": "integer"

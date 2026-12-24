@@ -34,6 +34,8 @@ export const readLog = (
     regex?: string;
     ignore_case?: boolean;
     around?: string;
+    /** the colors of the lines too */
+    styles?: 1;
   },
   signal?: AbortSignal,
 ) => get<LogWindow>(`api/v2/steps/${stepId}/log` + qs(q), signal);
@@ -63,11 +65,15 @@ export async function fetchLogPage(
   fetchWindow: typeof readLog = readLog,
 ): Promise<LogWindow> {
   const first = page * LOG_PAGE + 1;
-  let w = await fetchWindow(stepId, { from: first, lines: LOG_PAGE, max_bytes: PAGE_BYTES }, signal);
+  let w = await fetchWindow(stepId, { from: first, lines: LOG_PAGE, max_bytes: PAGE_BYTES, styles: 1 }, signal);
   const lines = w.lines.slice();
   for (let ask = 1; ask < MAX_PAGE_ASKS && !w.eof && w.next_from && lines.length < LOG_PAGE; ask++) {
     if (w.stopped_by === 'lines') break;
-    w = await fetchWindow(stepId, { from: w.next_from, lines: LOG_PAGE - lines.length, max_bytes: PAGE_BYTES }, signal);
+    w = await fetchWindow(
+      stepId,
+      { from: w.next_from, lines: LOG_PAGE - lines.length, max_bytes: PAGE_BYTES, styles: 1 },
+      signal,
+    );
     lines.push(...w.lines);
   }
   return { ...w, lines };

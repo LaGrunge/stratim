@@ -37,6 +37,7 @@ import {
   type TestFilter,
 } from '../../lib/model/tests';
 import { Glyph, Icon } from '../glyphs';
+import { withDiffs } from '../../lib/diff';
 import { paint } from '../../lib/paint';
 import './TestsTab.css';
 
@@ -299,7 +300,7 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
   const from = Math.max(1, r.line - OUTPUT_BEFORE);
   const output = useQuery({
     queryKey: [...keys.log(stepId), 'from', from, OUTPUT_BEFORE + OUTPUT_AFTER + 1],
-    queryFn: ({ signal }) => readLog(stepId, { from, lines: r.line - from + OUTPUT_AFTER + 1 }, signal),
+    queryFn: ({ signal }) => readLog(stepId, { from, lines: r.line - from + OUTPUT_AFTER + 1, styles: 1 }, signal),
     enabled: r.line > 0,
     staleTime: Infinity,
   });
@@ -329,10 +330,10 @@ function TestDetail({ stepId, r, onLine }: { stepId: number; r: TestResult; onLi
       {r.line > 0 && (
         <pre className="tt-lines" tabIndex={0} aria-label={'The log from line ' + from}>
           {output.data
-            ? output.data.lines.map((l) => (
+            ? withDiffs(output.data.lines).lines.map((l) => (
                 <div key={l.n} className={'tt-line' + (l.n === r.line ? ' at' : '')}>
                   <span className="tt-ln">{num(l.n)}</span>
-                  <span className="tx">{paint(l.text)}</span>
+                  <span className="tx">{paint(l)}</span>
                 </div>
               ))
             : output.isError

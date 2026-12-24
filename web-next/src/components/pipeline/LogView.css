@@ -60,28 +60,186 @@
     text-overflow: ellipsis;
     text-indent: var(--aside, 0);
   }
-  .ppl .ln .p {
-    color: var(--ok);
+  /* the words of a result (lib/paint.tsx), wherever a log is shown */
+  .ppl :is(.ln, .ex, .tt-line) .p {
+    color: var(--c3);
   }
-  .ppl .ln .f {
-    color: var(--fail);
+  .ppl :is(.ln, .ex, .tt-line) .f {
+    color: var(--c2);
     font-weight: 700;
-  }
-  .ppl .ln .rm,
-  .ppl .ln.err .x {
-    color: var(--fail);
-  }
-  .ppl .ln .ad {
-    color: var(--ok);
-  }
-  .ppl .ln .hk {
-    color: var(--accent);
   }
   .ppl .ln mark {
     background: var(--gold-t);
     color: var(--gold-ink);
     outline: 1px solid var(--gold-l);
     border-radius: 2px;
+  }
+  /* What a tool colored (lib/paint.tsx): --c1 to --c16 are the 16 colors of a */
+  /* terminal, black and white by the theme: weak and strong ink. Each has 4.5:1 on a */
+  /* line, a selected one and the cause, and the first eight are told apart: */
+  /* tests/log-colors.spec.ts measures both. */
+  .ppl {
+    --c1: #8c90a2;
+    --c2: #e27965;
+    --c3: #62bc9c;
+    --c4: #dcb970;
+    --c5: #97acfa;
+    --c6: #ae80bc;
+    --c7: #55bfd6;
+    --c8: #cccfda;
+    --c9: #a0a4b4;
+    --c10: #f9aa9a;
+    --c11: #9fddc5;
+    --c12: #f5dba8;
+    --c13: #cbd6fd;
+    --c14: #cba9d6;
+    --c15: #a5e5e9;
+    --c16: #edeef3;
+    --pill: 30%;
+  }
+  :root[data-theme='espresso'] .ppl {
+    --c1: #9e948b;
+    --c2: #e27a5e;
+    --c3: #78ba86;
+    --c4: #f7cb58;
+    --c5: #8ea3f0;
+    --c6: #bc81b3;
+    --c7: #6fb6b9;
+    --c8: #d6cfc6;
+    --c9: #b0a79e;
+    --c10: #f9ab95;
+    --c11: #addcb5;
+    --c12: #fee6ab;
+    --c13: #bdccfd;
+    --c14: #d4a7cc;
+    --c15: #a0dbdd;
+    --c16: #f3eee8;
+  }
+  :root[data-theme='porcelain'] .ppl {
+    --c1: #646477;
+    --c2: #c13f29;
+    --c3: #0f7a5c;
+    --c4: #855901;
+    --c5: #5567b3;
+    --c6: #7b226d;
+    --c7: #0a6f92;
+    --c8: #383846;
+    --c9: #555566;
+    --c10: #a72d19;
+    --c11: #05654c;
+    --c12: #644203;
+    --c13: #47579d;
+    --c14: #600854;
+    --c15: #075a7c;
+    --c16: #15151c;
+    --pill: 20%;
+  }
+  :root[data-theme='linen'] .ppl {
+    --c1: #6e6153;
+    --c2: #be3e19;
+    --c3: #2e7742;
+    --c4: #875807;
+    --c5: #5566ae;
+    --c6: #6f287e;
+    --c7: #0b6d8e;
+    --c8: #3a3128;
+    --c9: #5d5044;
+    --c10: #a62f07;
+    --c11: #1f6534;
+    --c12: #664206;
+    --c13: #475380;
+    --c14: #561164;
+    --c15: #065674;
+    --c16: #1e1812;
+    --pill: 20%;
+  }
+  .ppl .di {
+    color: var(--c1);
+  }
+  .ppl .c1 {
+    color: var(--c1);
+  }
+  .ppl .c2 {
+    color: var(--c2);
+  }
+  .ppl .c3 {
+    color: var(--c3);
+  }
+  .ppl .c4 {
+    color: var(--c4);
+  }
+  .ppl .c5 {
+    color: var(--c5);
+  }
+  .ppl .c6 {
+    color: var(--c6);
+  }
+  .ppl .c7 {
+    color: var(--c7);
+  }
+  .ppl .c8 {
+    color: var(--c8);
+  }
+  .ppl .c9 {
+    color: var(--c9);
+  }
+  .ppl .c10 {
+    color: var(--c10);
+  }
+  .ppl .c11 {
+    color: var(--c11);
+  }
+  .ppl .c12 {
+    color: var(--c12);
+  }
+  .ppl .c13 {
+    color: var(--c13);
+  }
+  .ppl .c14 {
+    color: var(--c14);
+  }
+  .ppl .c15 {
+    color: var(--c15);
+  }
+  .ppl .c16 {
+    color: var(--c16);
+  }
+  /* the color behind a text is a pale pill, and the text the ink of the theme */
+  .ppl .b1 {
+    --b: var(--c1);
+  }
+  .ppl .b2 {
+    --b: var(--c2);
+  }
+  .ppl .b3 {
+    --b: var(--c3);
+  }
+  .ppl .b4 {
+    --b: var(--gold);
+  }
+  .ppl .b5 {
+    --b: var(--c5);
+  }
+  .ppl .b6 {
+    --b: var(--c6);
+  }
+  .ppl .b7 {
+    --b: var(--c7);
+  }
+  .ppl .b8 {
+    --b: var(--c8);
+  }
+  .ppl :is(.b1, .b2, .b3, .b4, .b5, .b6, .b7, .b8) {
+    background: color-mix(in srgb, var(--b) var(--pill), transparent);
+    color: var(--ink);
+    border-radius: 3px;
+  }
+  .ppl .bo {
+    font-weight: 700;
+  }
+  .ppl .un {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .ppl .ln.sel {
     background: var(--s2);

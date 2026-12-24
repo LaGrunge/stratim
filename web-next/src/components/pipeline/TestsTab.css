@@ -170,6 +170,8 @@
   .ppl .tt-lines {
     margin: 0;
     padding: 8px 0;
+    /* the ground of the log: its colors are measured on it */
+    background: var(--inset);
     border: 1px solid var(--line);
     border-radius: 8px;
     font-family: var(--mono);
@@ -184,7 +186,8 @@
     padding: 0 12px;
   }
   .ppl .tt-line.at {
-    background: color-mix(in srgb, var(--fail) 14%, transparent);
+    /* opaque, over the lightest ground: 4.5:1 for every color of a tool */
+    background: color-mix(in srgb, var(--fail) var(--fail-tint), var(--s1));
   }
   .ppl .tt-ln {
     color: var(--ink3);
