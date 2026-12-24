@@ -14,18 +14,10 @@
 
 import { describe, expect, it } from 'vitest';
 import type { HeadMissed, HeadView, RunCell } from '../api/types';
-import {
-  headCounts,
-  headWord,
-  inPlace,
-  isTrouble,
-  MIN_BAR,
-  sinceGreen,
-  standOf,
-  streak,
-  stripBars,
-  until,
-} from './heads';
+import { headCounts, inPlace, sinceGreen } from './headList';
+import { headWord, standOf, streak, until } from './heads';
+import { MIN_BAR, stripBars } from './strip';
+import { isTrouble } from './kind';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 
@@ -107,14 +99,15 @@ describe('streak and headWord', () => {
     const next = (status: string, extra = {}) =>
       headWord(head('running', [...failed, run(4, status)], { ...broken(true), ...extra }), NOW);
     expect(next('running')).toMatchObject({ text: 'Red since #2', sub: '6h ago · 2 runs · #4 runs' });
-    expect(next('pending').sub).toBe('6h ago · 2 runs · #4 is queued');
+    expect(next('pending', { waiting_since: ago(1) }).sub).toBe('6h ago · 2 runs · #4 is queued');
     expect(next('pending', { waiting_since: ago(11) }).sub).toBe('6h ago · 2 runs · #4 waits for an agent, 11 min');
   });
 
   it('counts nights for a cron and names a running run', () => {
     expect(headWord(head('green', [run(1, 'success')], { kind: 'cron' }), NOW).sub).toBe('1 night in a row');
     expect(headWord(head('running', [run(1, 'success'), run(2, 'running')]), NOW).text).toBe('Running #2');
-    expect(headWord(head('running', [run(2, 'pending')]), NOW)).toMatchObject({ text: 'Queued #2', sub: '' });
+    const queued = head('running', [run(2, 'pending')], { waiting_since: ago(1) });
+    expect(headWord(queued, NOW)).toMatchObject({ text: 'Queued #2', sub: '' });
     expect(headWord(head('none', []), NOW).text).toBe('No runs yet');
   });
 
@@ -125,6 +118,19 @@ describe('streak and headWord', () => {
     expect(wait(38)).toMatchObject({ text: 'Waits for an agent', tone: 'warn' });
     expect(wait(38).sub).toMatch(/^since \d\d:\d\d, 38 min · green before it$/);
     expect(wait(125).sub).toContain(', 2h 5m ·');
+  });
+
+  it('tells a run that no agent would help from one that waits for an agent', () => {
+    const held = (status: string, h: Partial<HeadView> = {}) =>
+      headWord(head('running', [run(1, 'success'), run(2, status)], h), NOW);
+    expect(held('pending')).toMatchObject({
+      text: 'Waiting to start',
+      sub: '#2 · green before it · 1 run',
+      tone: 'run',
+    });
+    expect(held('blocked').text).toBe('Waiting for approval');
+    const red = headWord(head('running', [...failed, run(9, 'pending')], broken(true)), NOW);
+    expect(red.sub).toMatch(/· #9 waits to start$/);
   });
 
   it('tells why a cron did not start, and whether it is tried again', () => {

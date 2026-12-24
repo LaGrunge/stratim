@@ -13,36 +13,10 @@
 // limitations under the License.
 
 // The default branches and the crons (Main and the strips on Actions): what
-// each says in a word, and the bars of its last runs.
-import type { HeadBreak, HeadMissed, HeadView, RunCell } from '../api/types';
+// each says in a word.
+import type { HeadMissed, HeadView, RunCell } from '../api/types';
 import { shortAgo } from '../time';
-import { kindOf, type Kind } from './kind';
-
-export interface StripBar {
-  run: RunCell;
-  kind: Kind;
-  /** 0..1 of the strip's height */
-  h: number;
-}
-
-/** Lowest bar, so that a short run still shows its colour. */
-export const MIN_BAR = 0.3;
-
-/**
- * The bars of a strip: height is the run's duration against the longest of
- * the strip (MIN_BAR at least); a run without a duration (running, queued)
- * stands at full height.
- */
-export function stripBars(runs: readonly RunCell[], last?: number): StripBar[] {
-  const shown = last !== undefined ? runs.slice(-last) : runs;
-  const max = Math.max(0, ...shown.map((r) => r.duration_s ?? 0));
-  return shown.map((run) => {
-    const kind = kindOf(run.status);
-    const d = run.duration_s;
-    const h = d === undefined || max === 0 ? 1 : MIN_BAR + (1 - MIN_BAR) * (d / max);
-    return { run, kind, h };
-  });
-}
+import { kindOf } from './kind';
 
 /** A run that waits for an agent is told so after this long. */
 export const LONG_WAIT_MS = 10 * 60_000;
@@ -61,9 +35,6 @@ export function standOf(h: HeadView, now: number): Stand {
 }
 
 const waitsLong = (h: HeadView, now: number) => !!h.waiting_since && now - Date.parse(h.waiting_since) > LONG_WAIT_MS;
-
-/** What the rail counts: a row that is red or did not start. */
-export const isTrouble = (h: HeadView) => !h.disabled && (!!h.missed || !!h.red_since || h.state === 'red');
 
 export interface HeadWord {
   /** the main word: Running #184, Green, Red since #4510 */
@@ -108,10 +79,7 @@ const MISSED: Record<string, string> = {
 
 /** Of the last hours by the clock, which stays true as time passes: at 02:00; of before, how long ago. */
 const at = (iso: string, now: number) => (lately(iso, now) ? `at ${clockTime(iso)}` : shortAgo(iso, now));
-const lately = (iso: string, now: number) => now - Date.parse(iso) < 20 * 3600_000;
-
-/** The same without the word: 02:00, 3d ago. */
-export const clockOrAgo = (iso: string, now: number) => (lately(iso, now) ? clockTime(iso) : shortAgo(iso, now));
+export const lately = (iso: string, now: number) => now - Date.parse(iso) < 20 * 3600_000;
 
 function missedWord(m: HeadMissed, now: number): HeadWord {
   const then = m.retry_at ? `next try at ${clockTime(m.retry_at)}` : m.code === 'late' ? '' : 'not tried again';
@@ -122,11 +90,19 @@ function missedWord(m: HeadMissed, now: number): HeadWord {
   };
 }
 
+/** What the newest run waits for when no agent would help it: an approval, or a place under a limit or in a paused queue. */
+function heldFor(h: HeadView): string | undefined {
+  const status = h.runs.at(-1)?.status;
+  if (status === 'blocked') return 'for approval';
+  return status === 'pending' && !h.waiting_since ? 'to start' : undefined;
+}
+
 export function headWord(h: HeadView, now: number): HeadWord {
   const unit = h.kind === 'cron' ? 'night' : 'run';
   const newest = h.runs.at(-1);
   const n = streak(h.runs);
   const stand = standOf(h, now);
+  const held = heldFor(h);
   const waited = h.waiting_since ? Math.floor((now - Date.parse(h.waiting_since)) / 60_000) : 0;
   const since = waited < 60 ? `${waited} min` : `${Math.floor(waited / 60)}h ${waited % 60}m`;
   const before = n ? `${h.red_since ? 'red' : 'green'} before it` : '';
@@ -143,7 +119,7 @@ export function headWord(h: HeadView, now: number): HeadWord {
       const next = waitsLong(h, now)
         ? `#${newest?.number} waits for an agent, ${since}`
         : h.state === 'running' && newest
-          ? `#${newest.number} ${kindOf(newest.status) === 'pend' ? 'is queued' : 'runs'}`
+          ? `#${newest.number} ${kindOf(newest.status) !== 'pend' ? 'runs' : held ? `waits ${held}` : 'is queued'}`
           : '';
       return {
         text: `Red ${stand === 'once' && n === 1 ? 'once,' : 'since'} #${h.red_since?.number ?? newest?.number}`,
@@ -162,13 +138,16 @@ export function headWord(h: HeadView, now: number): HeadWord {
         sub: [`since ${clockTime(h.waiting_since)}, ${since}`, before].filter(Boolean).join(' · '),
         tone: 'warn',
       };
-    case 'running':
+    case 'running': {
+      const no = newest ? `#${newest.number}` : '';
       return {
-        text:
-          (newest && kindOf(newest.status) === 'pend' ? 'Queued' : 'Running') + (newest ? ` #${newest.number}` : ''),
-        sub: n ? `${before} · ${plural(n, unit)}` : '',
+        text: held
+          ? `Waiting ${held}`
+          : `${newest && kindOf(newest.status) === 'pend' ? 'Queued' : 'Running'} ${no}`.trim(),
+        sub: [held && no, before, n && plural(n, unit)].filter(Boolean).join(' · '),
         tone: 'run',
       };
+    }
     case 'green':
       return { text: 'Green', sub: plural(n, unit) + ' in a row', tone: 'ok' };
     default:
@@ -191,37 +170,4 @@ export function clockTime(iso: string | undefined): string {
   if (!iso) return '';
   const d = new Date(iso);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** The page's head line: how many rows stand how, the worst first; trouble is told in red. */
-export function headCounts(items: readonly HeadView[], now: number): { text: string; trouble: boolean }[] {
-  const n = new Map<Stand, number>();
-  for (const h of items) n.set(standOf(h, now), (n.get(standOf(h, now)) ?? 0) + 1);
-  const words: [Stand, string, boolean?][] = [
-    ['red', 'red', true],
-    ['missed', 'did not start', true],
-    ['once', 'red once', true],
-    ['green', 'green'],
-    ['running', 'running'],
-    ['waits', n.get('waits') === 1 ? 'waits for an agent' : 'wait for an agent'],
-    ['off', 'off'],
-  ];
-  return words
-    .filter(([stand]) => n.has(stand) || stand === 'green')
-    .map(([stand, word, trouble]) => ({ text: `${n.get(stand) ?? 0} ${word}`, trouble: !!trouble }));
-}
-
-/** The pushes since the last green run, in a few words. */
-export function sinceGreen(b: HeadBreak): string {
-  if (!b.last_green) return 'no green run is known';
-  if (b.last_green.commit === b.red_since.commit) return `the same commit was green in #${b.last_green.number}`;
-  if (!b.suspects_total) return `no push is known since the last green #${b.last_green.number}`;
-  return `${b.suspects_total} ${b.suspects_total === 1 ? 'push' : 'pushes'} since the last green #${b.last_green.number}`;
-}
-
-/** The rows in the order given; those that were there keep their places while held. */
-export function inPlace<T>(items: readonly T[], was: readonly string[], key: (x: T) => string, held: boolean): T[] {
-  if (!held) return [...items];
-  const at = new Map(was.map((k, i) => [k, i]));
-  return [...items].sort((a, b) => (at.get(key(a)) ?? was.length) - (at.get(key(b)) ?? was.length));
 }

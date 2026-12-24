@@ -20,7 +20,7 @@ import { STR_REPO } from './history.ts';
 import { DEFAULT_BRANCHES, FAILED, iso, seconds, time, type View } from './pulls.ts';
 
 /** What the heads tell: how each row stands is told by its name. */
-export type HeadsMode = 'whole' | 'green' | 'red' | 'cron' | 'missed' | 'spent' | 'once' | 'waits' | 'both';
+export type HeadsMode = 'whole' | 'green' | 'red' | 'cron' | 'missed' | 'spent' | 'once' | 'waits' | 'held' | 'both';
 let headsMode: HeadsMode = 'whole';
 export function setHeads(mode: HeadsMode) {
   headsMode = mode;
@@ -306,11 +306,12 @@ function inMode(items: HeadView[], mode: HeadsMode, now: number): HeadView[] {
         commit: commit(4522, 'astrid-vale', 'Drop the unused snapshot thread (#3311)'),
       };
     }
-    if (branch && col && mode === 'waits')
+    if (branch && col && (mode === 'waits' || mode === 'held'))
       return {
         ...green,
         state: 'running',
-        waiting_since: iso(now - 38 * 60_000),
+        // held: by a limit, so no agent is waited for
+        waiting_since: mode === 'waits' ? iso(now - 38 * 60_000) : undefined,
         runs: cells('gggrggggggrggggggggggggggggggp', 4523, 0, HOUR, now),
         commit: commit(4523, 'astrid-vale', 'Drop the unused snapshot thread (#3311)'),
       };

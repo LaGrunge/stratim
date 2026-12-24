@@ -19,7 +19,7 @@ import { Link } from '@tanstack/react-router';
 import type { BreakSuspect, HeadView, Step } from '../../lib/api/types';
 import { pullLink, runLink } from '../../lib/links';
 import { kindOf } from '../../lib/model/kind';
-import { sinceGreen } from '../../lib/model/heads';
+import { sinceGreen } from '../../lib/model/headList';
 import { shortAge, shortAgo } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon } from '../glyphs';

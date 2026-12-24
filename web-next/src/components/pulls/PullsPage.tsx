@@ -24,7 +24,8 @@ import { pullsLeft, q } from '../../lib/api/client';
 import type { PullList } from '../../lib/api/types';
 import { useChosenInView, useClock, useListCursor, useMe, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { useLayout, useStyled } from '../../lib/layout';
-import { causeLink, pullLink } from '../../lib/links';
+import { causeLink } from '../../lib/causeLink';
+import { pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
 import {
   isFiltered,

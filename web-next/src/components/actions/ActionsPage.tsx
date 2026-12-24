@@ -22,7 +22,8 @@ import { HttpError, keys, pullsAt, q, restartPipeline } from '../../lib/api/clie
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';
-import { causeLink, pullLink, runLink } from '../../lib/links';
+import { causeLink } from '../../lib/causeLink';
+import { pullLink, runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { sameTagged } from '../../lib/model/kind';

@@ -25,9 +25,10 @@ import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../
 import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockOrAgo, clockTime, headCounts, headWord, standOf, until, type Stand } from '../../lib/model/heads';
+import { clockOrAgo, headCounts } from '../../lib/model/headList';
+import { clockTime, headWord, standOf, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
-import { sameTagged, type Kind } from '../../lib/model/kind';
+import { kindOf, sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
 import { began, shortAgo } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
@@ -199,12 +200,13 @@ function Skeleton() {
 }
 
 /** The lamp of a row, and what it tells to who does not see it. */
-const LAMP: Record<Stand, [Kind, string]> = {
+const LAMP: Record<Stand | 'queued', [Kind, string]> = {
   red: ['fail', 'red'],
   once: ['fail', 'red'],
   missed: ['fail', 'did not start'],
   waits: ['pend', 'waits for an agent'],
   running: ['run', 'running'],
+  queued: ['pend', 'waits to start'],
   green: ['ok', 'green'],
   off: ['skip', 'disabled'],
   none: ['pend', 'no runs yet'],
@@ -232,7 +234,7 @@ function HeadRow({
   const stand = standOf(h, now);
   const w = headWord(h, now);
   const newest = h.runs.at(-1);
-  const [kind, lamp] = LAMP[stand];
+  const [kind, lamp] = LAMP[stand === 'running' && kindOf(newest?.status ?? '') === 'pend' ? 'queued' : stand];
   const med = median(h);
   const next = h.next_at && (old ? `at ${clockTime(h.next_at)}` : until(h.next_at, now));
   return (

@@ -15,7 +15,8 @@
 // What Main keeps in place while it is read again behind the reader.
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { HeadView } from '../../lib/api/types';
-import { inPlace, standOf } from '../../lib/model/heads';
+import { inPlace } from '../../lib/model/headList';
+import { standOf } from '../../lib/model/heads';
 
 export const headKey = (h: HeadView) => `${h.repo}/${h.kind}/${h.name}`;
 

@@ -140,6 +140,18 @@ test('a run that waits for an agent, and a cron that is off', async ({ page }) =
   await expect(off).toContainText(/Off.*disabled.*no next run/);
 });
 
+test('a run held by a limit waits to start, not for an agent', async ({ page }) => {
+  await open(page, 'held');
+  await expect(page.locator('.mn-hd p')).toHaveText('3 green · 1 running · 1 off');
+  await expect(row(page, MAIN)).toContainText(/Waiting to start.*#4523 · green before it/);
+  await expect(row(page, MAIN)).not.toContainText('agent');
+  await expect(row(page, MAIN).getByRole('img', { name: 'waits to start' })).toBeVisible();
+  // the side of Actions tells of those that are to run
+  await page.goto('/');
+  await expect(page.getByTestId('side-heads')).toContainText('Waiting to start');
+  await expect(page.getByTestId('side-heads')).not.toContainText('weekly');
+});
+
 test('e opens the row of the cursor, else the first that is broken', async ({ page }) => {
   await open(page, 'cron');
   await page.keyboard.press('e');
@@ -241,7 +253,7 @@ for (const width of [1920, 1600, 1280, 1181, 1000, 999, 768, 700, 390, 360, 320]
         }
         await r.fulfill({ response, json: list });
       });
-      for (const mode of ['both', 'missed', 'spent', 'once', 'waits']) {
+      for (const mode of ['both', 'missed', 'spent', 'once', 'waits', 'held']) {
         await open(page, mode);
         for (const b of await page.locator('.xp[aria-expanded="false"]').all()) await b.click();
         for (const b of await page.getByRole('button', { name: /^Show \d+ more/ }).all()) await b.click();

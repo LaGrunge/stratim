@@ -42,9 +42,6 @@
     background: var(--s1);
     color: var(--ink2);
   }
-  .mn .mn-empty b {
-    color: var(--ink);
-  }
   .mn .hr {
     display: grid;
     grid-template-columns: 22px 260px 170px minmax(360px, 1fr) 130px;
@@ -75,11 +72,8 @@
   }
   /* a long name takes another line: what tells crons apart is often its end */
   .mn .hr .nm b {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .mn .hr .nm b {
     display: block;
+    overflow-wrap: anywhere;
     font: 650 16px/22px var(--sans);
   }
   /* what has no room beside the name of a repository goes under it */
