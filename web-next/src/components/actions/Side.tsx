@@ -50,9 +50,7 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
         </h2>
         <div className="card" data-testid="side-heads">
           {heads.length ? (
-            heads.map((h) => (
-              <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />
-            ))
+            heads.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />)
           ) : (
             <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
           )}
