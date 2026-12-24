@@ -51,6 +51,9 @@ type Body struct {
 	// RetryAfterS is how many seconds to wait before that, if known; the
 	// Retry-After header tells the same.
 	RetryAfterS int64 `json:"retry_after_s,omitempty"`
+	// Settings are those there are now, of a change of settings that somebody else
+	// changed meanwhile.
+	Settings *view.SettingsView `json:"settings,omitempty"`
 } //	@name	ErrorBody
 
 // StatusOf is the HTTP status of an error of the kind.
@@ -120,6 +123,7 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	body := Error{Error: Body{
 		Code: string(e.Kind), Message: e.Msg, Param: e.Param, Scope: e.Scope,
 		Retryable: e.Kind.Retryable() || e.RetryAfter > 0, RetryAfterS: int64(e.RetryAfter / time.Second),
+		Settings: e.Settings,
 	}}
 	h := w.Header()
 	if body.Error.RetryAfterS > 0 {
@@ -127,7 +131,7 @@ func Write(w http.ResponseWriter, status int, e *view.Error) {
 	}
 	data, err := json.Marshal(body)
 	if err != nil {
-		// of strings and numbers: never
+		// of what was read as JSON: never
 		data = []byte(`{"error":{"code":"internal","message":"internal error","retryable":true}}`)
 	}
 	h.Set("Content-Type", "application/json; charset=utf-8")

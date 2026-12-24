@@ -67,6 +67,9 @@ type SettingsView struct {
 	// RightsState is fresh, stale or unknown: by any but fresh the user is told what a
 	// reader is, until the forge is asked again.
 	RightsState string `json:"rights_state"`
+	// Version names what the level sets itself, see SettingsChange; told to who may
+	// change some.
+	Version string `json:"version,omitempty"`
 	// Settings are by key; one the user may not see is absent.
 	Settings map[string]SettingValue `json:"settings"`
 }
@@ -98,6 +101,30 @@ type SettingsPatch map[string]any
 // SettingsChange is a change of settings.
 type SettingsChange struct {
 	Settings SettingsPatch `json:"settings"`
+	// Version is that of the settings the change is made for: once somebody else changed
+	// some it is refused, with ClientError.Settings as they are now. Empty for a change
+	// made whatever there is.
+	Version string `json:"version,omitempty"`
+	// DryRun has all told as it would be, and nothing written.
+	DryRun bool `json:"dry_run,omitempty"`
+}
+
+// SettingsChanged are the settings after a change, and what became of it.
+type SettingsChanged struct {
+	SettingsView
+	// Changed are those the level sets otherwise than before.
+	Changed []SettingChange `json:"changed"`
+	// DryRun: nothing was written.
+	DryRun bool `json:"dry_run"`
+}
+
+// SettingChange is a setting, or an entry of one, that a level sets otherwise than
+// before: Was and Is are what held and what holds.
+type SettingChange struct {
+	Key   string          `json:"key"`
+	Entry string          `json:"entry,omitempty"`
+	Was   json.RawMessage `json:"was,omitempty"`
+	Is    json.RawMessage `json:"is,omitempty"`
 }
 
 // RepoSettings returns the settings of a repo.
@@ -107,8 +134,8 @@ func (c *client) RepoSettings(repoID int64) (*SettingsView, error) {
 }
 
 // RepoSettingsPatch changes settings of a repo.
-func (c *client) RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsView, error) {
-	out := new(SettingsView)
+func (c *client) RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsChanged, error) {
+	out := new(SettingsChanged)
 	return out, c.patch(fmt.Sprintf(pathRepoSettings, c.addr, repoID), in, out)
 }
 
@@ -119,7 +146,7 @@ func (c *client) OrgSettings(orgID int64) (*SettingsView, error) {
 }
 
 // OrgSettingsPatch changes settings of an organization.
-func (c *client) OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsView, error) {
-	out := new(SettingsView)
+func (c *client) OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsChanged, error) {
+	out := new(SettingsChanged)
 	return out, c.patch(fmt.Sprintf(pathOrgSettings, c.addr, orgID), in, out)
 }

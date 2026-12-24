@@ -38,11 +38,17 @@ import (
 // inherit is the value that has a setting inherited again.
 const inherit = "inherit"
 
+const (
+	flagDryRun    = "dry-run"
+	flagIfVersion = "if-version"
+)
+
 var (
 	errNoTarget   = errors.New("tell which one, by its id or name")
 	errNoSettings = errors.New("give the settings to change as <setting>=<value>, or <setting>:=<json>, with the value " + inherit + " to inherit one again")
 	errValues     = errors.New("a list is given as <setting>:='[\"a\"]', and <setting>=" + inherit + " has one inherited again")
 	errNoArgs     = errors.New("no argument is taken")
+	errStale      = errors.New("somebody changed the settings meanwhile, and nothing was written")
 )
 
 // target is whose settings the commands are of.
@@ -53,7 +59,7 @@ type target struct {
 	what  string
 	find  func(woodpecker.Client, string) (int64, error)
 	get   func(woodpecker.Client, int64) (*woodpecker.SettingsView, error)
-	patch func(woodpecker.Client, int64, woodpecker.SettingsChange) (*woodpecker.SettingsView, error)
+	patch func(woodpecker.Client, int64, woodpecker.SettingsChange) (*woodpecker.SettingsChanged, error)
 }
 
 // RepoCommand is the settings command of repos.
@@ -91,8 +97,12 @@ func command(usage string, t target) *cli.Command {
 				Name:      "set",
 				Usage:     "change settings, by a word or, with :=, by JSON; the value " + inherit + " has one inherited again",
 				ArgsUsage: t.name + " <setting>=<value>...",
-				Action: withClient(func(_ *cli.Command, w io.Writer, client woodpecker.Client, args []string) error {
-					return t.runSet(w, client, args)
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: flagDryRun, Usage: "tell what would change, and write nothing"},
+					&cli.StringFlag{Name: flagIfVersion, Usage: "change them only if they are still of this version, as get tells it"},
+				},
+				Action: withClient(func(c *cli.Command, w io.Writer, client woodpecker.Client, args []string) error {
+					return t.runSet(w, client, args, woodpecker.SettingsChange{Version: c.String(flagIfVersion), DryRun: c.Bool(flagDryRun)})
 				}),
 			},
 		},
@@ -145,22 +155,24 @@ func (t *target) runGet(w io.Writer, client woodpecker.Client, args []string) er
 	return show(w, settings)
 }
 
-// runSet makes the change of the settings the arguments tell, and shows those that
-// hold then.
-func (t *target) runSet(w io.Writer, client woodpecker.Client, args []string) error {
+// runSet makes the change of the settings the arguments tell, and shows what became of
+// it.
+func (t *target) runSet(w io.Writer, client woodpecker.Client, args []string, change woodpecker.SettingsChange) error {
 	id, rest, err := t.of(client, args)
 	if err != nil {
 		return err
 	}
-	patch, err := parsePatch(rest)
-	if err != nil {
+	if change.Settings, err = parsePatch(rest); err != nil {
 		return err
 	}
-	settings, err := t.patch(client, id, woodpecker.SettingsChange{Settings: patch})
+	changed, err := t.patch(client, id, change)
+	if refused, ok := errors.AsType[*woodpecker.ClientError](err); ok && refused.Settings != nil {
+		return stale(w, refused.Settings, change.Settings)
+	}
 	if err != nil {
 		return t.explained(err, args[0])
 	}
-	return show(w, settings)
+	return showChanged(w, changed)
 }
 
 // parsePatch reads <setting>=<value> of each argument, no value being the empty text, or
@@ -209,7 +221,8 @@ func typed(value string) any {
 	return value
 }
 
-// show lists the settings as the server told them, those this client does not know too.
+// show lists the settings as the server told them, those this client does not know too,
+// and their version if it did.
 func show(w io.Writer, settings *woodpecker.SettingsView) error {
 	table := newTable(w)
 	fmt.Fprintln(table, "SETTING\tVALUE\tFROM")
@@ -225,10 +238,53 @@ func show(w io.Writer, settings *woodpecker.SettingsView) error {
 			row(key+" "+entry, v.Entries[entry])
 		}
 	}
-	if err := table.Flush(); err != nil || settings.RightsState != "stale" {
+	if err := table.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(w, "There may be more: the forge is asked again what you may see, repeat it in a few seconds.")
+	switch settings.RightsState {
+	case "stale":
+		fmt.Fprintln(w, "There may be more: the forge is asked again what you may see, repeat it in a few seconds.")
+	case "unknown":
+		fmt.Fprintln(w, "The forge has not told your rights on this repository: if you are an admin of it, there is more to see.")
+	}
+	if settings.Version == "" { // for who may change them
+		return nil
+	}
+	_, err := fmt.Fprintln(w, "version", settings.Version)
+	return err
+}
+
+// stale tells of a change made for other settings than there are what holds now of
+// those it names, and what to do.
+func stale(w io.Writer, now *woodpecker.SettingsView, change woodpecker.SettingsPatch) error {
+	named := *now
+	named.Settings, named.Version = maps.Clone(now.Settings), ""
+	maps.DeleteFunc(named.Settings, func(key string, _ woodpecker.SettingValue) bool {
+		_, is := change[key]
+		return !is
+	})
+	const says = "%w: above is what holds now of those you change. If the change is still right, run it again with --%s %s"
+	return errors.Join(show(w, &named), fmt.Errorf(says, errStale, flagIfVersion, now.Version))
+}
+
+// showChanged tells what changed, or would have.
+func showChanged(w io.Writer, changed *woodpecker.SettingsChanged) error {
+	if len(changed.Changed) == 0 {
+		fmt.Fprintln(w, "nothing changes: all of it is set so already")
+	} else {
+		table := newTable(w)
+		fmt.Fprintln(table, "SETTING\tWAS\tIS")
+		for _, c := range changed.Changed {
+			fmt.Fprintf(table, "%s\t%s\t%s\n", strings.TrimSpace(c.Key+" "+c.Entry), word(c.Was), word(c.Is))
+		}
+		if err := table.Flush(); err != nil {
+			return err
+		}
+	}
+	if changed.DryRun {
+		fmt.Fprintln(w, "nothing was written")
+	}
+	_, err := fmt.Fprintln(w, "version", changed.Version)
 	return err
 }
 

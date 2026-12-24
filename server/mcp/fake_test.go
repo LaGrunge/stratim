@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -72,6 +73,7 @@ type fakeBackend struct {
 	headsOf    []string
 	// settings are those of the levels of every repo
 	settings []model.LevelSettings
+	rights   perm.State
 	// crons are those told, cronPreview what each would do; what was asked for is
 	// kept in cronCalls
 	crons        *view.CronList
@@ -312,7 +314,9 @@ func (b *fakeBackend) Heads(repos []string) (*view.HeadList, error) {
 func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
 	for _, r := range b.repos {
 		if r.FullName == repo {
-			return view.NewSettingsView(b.settings, model.SettingForReaders, false), nil
+			v := view.NewSettingsView(b.settings, model.SettingForReaders, false)
+			v.RightsState = b.rights
+			return v, nil
 		}
 	}
 	return nil, view.ErrNotFound

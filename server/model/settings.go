@@ -16,10 +16,13 @@ package model
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -153,6 +156,8 @@ type SettingsSource struct {
 type LevelSettings struct {
 	SettingsSource
 	Settings
+	// Version is another once the level sets others.
+	Version string
 }
 
 // ResolveSettings are the settings that hold of levels, the nearest first. It is
@@ -195,6 +200,36 @@ func (s SettingsInForce) All() []HeldSetting {
 		}
 	}
 	return all
+}
+
+// SettingDiff is a setting, or an entry of one, that a level sets otherwise than
+// before. Was and Is are what held and what holds: the same when only who sets it is
+// another.
+type SettingDiff struct {
+	Key, Entry string
+	Was, Is    any
+}
+
+// DiffSettings is what the nearest level sets otherwise after a change than before
+// it, in the order the settings are shown.
+func DiffSettings(before, after []LevelSettings) []SettingDiff {
+	var diff []SettingDiff
+	add := func(key, entry string, was, is SettingInForce[any]) {
+		if !reflect.DeepEqual(was.Own, is.Own) {
+			diff = append(diff, SettingDiff{Key: key, Entry: entry, Was: was.Value, Is: is.Value})
+		}
+	}
+	was, is := ResolveSettings(before).All(), ResolveSettings(after).All()
+	for i := range is {
+		key := is[i].Spec.Key
+		add(key, "", was[i].SettingInForce, is[i].SettingInForce)
+		entries := maps.Clone(was[i].Entries)
+		maps.Copy(entries, is[i].Entries)
+		for _, entry := range sortedKeys(entries) {
+			add(key, entry, was[i].Entries[entry], is[i].Entries[entry])
+		}
+	}
+	return diff
 }
 
 // nearestEntries is a setting that is a list: each entry is that of the nearest
@@ -420,6 +455,21 @@ func storedSettings(stored string) (map[string]json.RawMessage, error) {
 // SettingsPatch are the settings a level is to have, by key: null for one to be
 // inherited again. Those not in it stay.
 type SettingsPatch map[string]json.RawMessage
+
+// SettingsVersion names what a level stores.
+func SettingsVersion(stored string) string {
+	const length = 8 // bytes: it is told apart from the versions of one level alone
+	sum := sha256.Sum256([]byte(stored))
+	return hex.EncodeToString(sum[:length])
+}
+
+// SettingsStale is of a change made for other settings than those the level has now.
+type SettingsStale struct {
+	// Now are the levels as they are.
+	Now []LevelSettings
+}
+
+func (e *SettingsStale) Error() string { return "the settings were changed meanwhile" }
 
 // ErrSettingRight is of a setting that somebody with more rights changes.
 var ErrSettingRight = errors.New("you may not change it")

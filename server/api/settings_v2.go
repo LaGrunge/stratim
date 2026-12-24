@@ -15,9 +15,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -94,15 +92,19 @@ func SettingsSchemaV2(views *view.Service) gin.HandlerFunc {
 //	@Description	Sets the settings given for the repo, null has one inherited again; those not given stay. What its open
 //	@Description	pull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only
 //	@Description	for those of the server, not with a bot token. A setting there is not, or a value it cannot have, is
-//	@Description	refused, and nothing is changed.
+//	@Description	refused, and nothing is changed. With the version of the settings read before, a change is refused once
+//	@Description	somebody else changed some meanwhile: 409, with the settings as they are now. With dry_run all is told as
+//	@Description	it would be, but the version, which is the one that holds, and nothing is written.
 //	@Router			/v2/repos/{repo_id}/settings [patch]
 //	@Accept			json
 //	@Produce		json
-//	@Success		200	{object}	view.SettingsView
+//	@Success		200	{object}	view.SettingsChanged
 //	@Failure		400	{object}	apiv2.Error
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Settings
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int				true	"the id of the repo"
@@ -123,6 +125,10 @@ func PatchRepoSettingsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
+	if !perm.Admin && session.PermNeedsSync(session.User(c), repo, perm, time.Now()) && peopleOnly(c, "settings") == nil {
+		writeV2Error(c, awayError("only an admin of the repo changes its settings, and its forge does not tell now whether you are one"))
+		return
+	}
 	if !perm.Admin {
 		abortV2f(c, view.Forbidden, "only an admin of the repo changes its settings")
 		return
@@ -141,6 +147,7 @@ func PatchRepoSettingsV2(c *gin.Context) {
 //	@Failure		400	{object}	apiv2.Error
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Settings
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			org_id			path	int		true	"the id of the organization"
@@ -165,11 +172,13 @@ func OrgSettingsV2(c *gin.Context) {
 //	@Router			/v2/orgs/{org_id}/settings [patch]
 //	@Accept			json
 //	@Produce		json
-//	@Success		200	{object}	view.SettingsView
+//	@Success		200	{object}	view.SettingsChanged
 //	@Failure		400	{object}	apiv2.Error
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Tags			Settings
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			org_id			path	int				true	"the id of the organization"
@@ -192,10 +201,12 @@ type SettingsChange struct {
 	// tells: one left out stays, null has it inherited again. Of a map each entry is
 	// changed so, by its key; null for all has all inherited.
 	Settings model.SettingsPatch `json:"settings" swaggertype:"object"`
+	// Version is that of the settings the change is made for; without it the change
+	// is made whatever there is.
+	Version string `json:"version,omitempty"`
+	// DryRun has all told as it would be, and nothing written.
+	DryRun bool `json:"dry_run,omitempty"`
 } //	@name	SettingsChange
-
-// maxSettingsBody is the most bytes of a change that are read.
-const maxSettingsBody = 64 << 10
 
 // settingRight is what an admin of a level, or somebody who is none, is to its
 // settings.
@@ -226,7 +237,8 @@ func settingsOrg(c *gin.Context) (*model.Org, *model.OrgPerm) {
 	}
 	perm, err := session.OrgPerm(c, session.User(c), org)
 	if err != nil {
-		writeV2Error(c, err)
+		log.Warn().Err(err).Int64("org", org.ID).Msg("the forge does not tell what a user may do in an organization")
+		writeV2Error(c, awayError("the forge does not tell now what you may do in the organization"))
 		return nil, nil
 	}
 	if !perm.Member && !perm.Admin {
@@ -243,50 +255,54 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) {
 		writeV2Error(c, err)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxSettingsBody))
-	if err != nil {
-		abortV2f(c, view.Invalid, "body: %s", err)
-		return
-	}
 	var change SettingsChange
-	if err := json.Unmarshal(body, &change); err != nil || change.Settings == nil {
-		abortV2f(c, view.Invalid, "body: want a JSON object with the settings to change as settings")
-		return
-	}
-	after, err := changeSettings(c, of, name, change.Settings)
-	if err != nil {
+	if err := strictBody(c, &change); err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	writeSettings(c, view.NewSettingsView(after, settingRight(session.User(c), true), true))
+	if change.Settings == nil {
+		abortV2f(c, view.Invalid, "settings: want an object of the settings to change")
+		return
+	}
+	right := settingRight(session.User(c), true)
+	before, after, err := changeSettings(c, of, name, &change)
+	if stale, ok := errors.AsType[*model.SettingsStale](err); ok {
+		err = &view.Error{
+			Kind: view.Conflict, Msg: "somebody changed the settings meanwhile, and nothing was written: look at those that hold now, and send the change again with their version",
+			Settings: view.NewSettingsView(stale.Now, right, true),
+		}
+	}
+	if err != nil {
+		writeV2Error(c, notFoundOr(err))
+		return
+	}
+	noStore(c)
+	c.JSON(http.StatusOK, view.NewSettingsChanged(before, after, right, change.DryRun))
 }
 
 // changeSettings writes the change, by an admin of the level, and has the pull
-// requests judged again that it is of. It gives the levels after it.
-func changeSettings(c *gin.Context, of model.SettingsOf, name string, patch model.SettingsPatch) ([]model.LevelSettings, error) {
-	user, _store := session.User(c), store.FromContext(c)
-	switch err := patch.Validate(of.Level, settingRight(user, true), &server.Config.Pipeline.Settings); {
+// requests judged again that it is of. It gives the levels before and after it.
+func changeSettings(c *gin.Context, of model.SettingsOf, name string, change *SettingsChange) (before, after []model.LevelSettings, err error) {
+	user := session.User(c)
+	switch err := change.Settings.Validate(of.Level, settingRight(user, true), &server.Config.Pipeline.Settings); {
 	case errors.Is(err, model.ErrSettingRight):
-		return nil, view.Errorf(view.Forbidden, "%s", err)
+		return nil, nil, view.Errorf(view.Forbidden, "%s", err)
 	case err != nil:
-		return nil, view.InvalidError("%s", err)
+		return nil, nil, view.InvalidError("%s", err)
 	}
-	if len(patch) > 0 {
-		err := _store.SettingsPatch(of, patch)
-		if refused, ok := errors.AsType[*model.SettingError](err); ok {
-			return nil, view.InvalidError("%s", refused)
-		}
-		if err != nil {
-			return nil, notFoundOr(err)
-		}
-		log.Info().Str("user", user.Login).Str("level", string(of.Level)).Int64("id", of.ID).Str("name", name).
-			Interface("settings", patch.Told()).Msg("settings changed")
-		if patch.Judges() {
-			judgePulls(of)
-		}
+	before, after, err = store.FromContext(c).SettingsPatch(of, change.Settings, change.Version, change.DryRun)
+	if refused, ok := errors.AsType[*model.SettingError](err); ok {
+		return nil, nil, view.InvalidError("%s", refused)
 	}
-	after, err := _store.Settings(of)
-	return after, notFoundOr(err)
+	if err != nil || change.DryRun || before[0].Version == after[0].Version {
+		return before, after, err
+	}
+	log.Info().Str("user", user.Login).Str("level", string(of.Level)).Int64("id", of.ID).Str("name", name).
+		Interface("settings", change.Settings.Told()).Msg("settings changed")
+	if change.Settings.Judges() {
+		judgePulls(of)
+	}
+	return before, after, nil
 }
 
 // judgePulls has the open pull requests judged again that the settings hold of.

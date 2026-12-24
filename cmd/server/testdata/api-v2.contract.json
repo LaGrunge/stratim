@@ -851,6 +851,11 @@
             "schema": {
               "$ref": "#/definitions/Error"
             }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
           }
         }
       },
@@ -884,7 +889,7 @@
         "responses": {
           "200": {
             "schema": {
-              "$ref": "#/definitions/SettingsView"
+              "$ref": "#/definitions/SettingsChanged"
             }
           },
           "400": {
@@ -903,6 +908,16 @@
             }
           },
           "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -2399,7 +2414,7 @@
         "responses": {
           "200": {
             "schema": {
-              "$ref": "#/definitions/SettingsView"
+              "$ref": "#/definitions/SettingsChanged"
             }
           },
           "400": {
@@ -2418,6 +2433,16 @@
             }
           },
           "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -3893,6 +3918,13 @@
         },
         "scope": {
           "type": "string"
+        },
+        "settings": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/SettingsView"
+            }
+          ]
         }
       }
     },
@@ -6829,6 +6861,19 @@
         }
       }
     },
+    "SettingChange": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "string"
+        },
+        "is": {},
+        "key": {
+          "type": "string"
+        },
+        "was": {}
+      }
+    },
     "SettingOption": {
       "type": "object",
       "properties": {
@@ -6931,8 +6976,52 @@
     "SettingsChange": {
       "type": "object",
       "properties": {
+        "dry_run": {
+          "type": "boolean"
+        },
         "settings": {
           "type": "object"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "SettingsChanged": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingChange"
+          }
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "level": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rights_state": {
+          "type": "string"
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingValue"
+          }
+        },
+        "version": {
+          "type": "string"
         }
       }
     },
@@ -7002,6 +7091,9 @@
           "additionalProperties": {
             "$ref": "#/definitions/SettingValue"
           }
+        },
+        "version": {
+          "type": "string"
         }
       }
     },

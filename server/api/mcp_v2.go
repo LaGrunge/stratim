@@ -352,7 +352,7 @@ func (b *mcpBackend) DeleteCron(ref string, id int64) error {
 	return deleteCron(b.c, repo, id)
 }
 
-func (b *mcpBackend) CronsRefused() error { return mayChangeCrons(b.c) }
+func (b *mcpBackend) CronsRefused() error { return peopleOnly(b.c, "crons") }
 
 func (b *mcpBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error) {
 	brief, err := b.deps.Views.FlakyStepBrief(b.access, id, days, manual)

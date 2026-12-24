@@ -65,6 +65,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"WhoamiBot":        reflect.TypeFor[WhoamiBot](),
 		"SettingsView":     reflect.TypeFor[SettingsView](),
 		"SettingsChange":   reflect.TypeFor[SettingsChange](),
+		"SettingsChanged":  reflect.TypeFor[SettingsChanged](),
+		"SettingChange":    reflect.TypeFor[SettingChange](),
 		"SettingValue":     reflect.TypeFor[SettingValue](),
 		"Ticket":           reflect.TypeFor[Ticket](),
 		"RepoList":         reflect.TypeFor[RepoViewList](),

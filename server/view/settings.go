@@ -39,6 +39,9 @@ type SettingsView struct {
 	// on: fresh, stale or unknown. By any but fresh they are told what a reader is,
 	// and may change nothing, until the forge is asked again.
 	RightsState perm.State `json:"rights_state" swaggertype:"string"`
+	// Version names what the level sets itself: a change that gives it is refused
+	// once somebody else changed something there. For who may change some.
+	Version string `json:"version,omitempty"`
 	// Settings are by key, those of /v2/settings/schema; one the user may not see is
 	// absent.
 	Settings map[string]SettingValue `json:"settings"`
@@ -65,6 +68,27 @@ type SettingValue struct {
 	Entries map[string]SettingValue `json:"entries,omitempty"`
 } //	@name	SettingValue
 
+// SettingsChanged are the settings after a change, and what became of it.
+type SettingsChanged struct {
+	SettingsView
+	// Changed are the settings the level sets otherwise than before, in the order
+	// they are shown.
+	Changed []SettingChange `json:"changed"`
+	// DryRun: nothing was written, all is told as it would be.
+	DryRun bool `json:"dry_run"`
+} //	@name	SettingsChanged
+
+// SettingChange is a setting a level sets otherwise than before.
+type SettingChange struct {
+	Key string `json:"key"`
+	// Entry is that of a map which changed.
+	Entry string `json:"entry,omitempty"`
+	// Was and Is are what held and what holds: the same when only who sets it is
+	// another.
+	Was any `json:"was,omitempty"`
+	Is  any `json:"is,omitempty"`
+} //	@name	SettingChange
+
 // TicketView is a ticket of a tracker, to link to: the server asks the tracker
 // nothing of it.
 type TicketView struct {
@@ -87,6 +111,9 @@ func NewSettingsView(levels []model.LevelSettings, right model.SettingRight, may
 	v := &SettingsView{
 		Level: string(of.Level), ID: of.ID, Name: of.Name,
 		CanChange: mayChange && model.SettingForAdmins.Within(right), RightsState: perm.Fresh, Settings: make(map[string]SettingValue),
+	}
+	if v.CanChange {
+		v.Version = of.Version
 	}
 	for _, is := range model.ResolveSettings(levels).All() {
 		if !is.Spec.Sees(of.Level, right) {
@@ -113,6 +140,19 @@ func settingValue(is model.SettingInForce[any], canChange bool) SettingValue {
 	}
 	if is.Own != nil {
 		v.Own = *is.Own
+	}
+	return v
+}
+
+// NewSettingsChanged tells of a change by the levels before and after it. Tried only,
+// the version is still that before it: the change itself may name it then.
+func NewSettingsChanged(before, after []model.LevelSettings, right model.SettingRight, dryRun bool) *SettingsChanged {
+	v := &SettingsChanged{SettingsView: *NewSettingsView(after, right, true), Changed: []SettingChange{}, DryRun: dryRun}
+	if dryRun {
+		v.Version = before[0].Version
+	}
+	for _, diff := range model.DiffSettings(before, after) {
+		v.Changed = append(v.Changed, SettingChange(diff))
 	}
 	return v
 }

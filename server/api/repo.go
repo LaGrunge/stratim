@@ -224,7 +224,7 @@ func PatchRepo(c *gin.Context) {
 	}
 
 	// only an admin of the repo comes here
-	after, err := changeSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName, in.Changes())
+	_, after, err := changeSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName, &SettingsChange{Settings: in.Changes()})
 	if refused, ok := errors.AsType[*view.Error](err); ok {
 		msg := refused.Msg
 		if refused.Kind == view.Forbidden {
@@ -808,7 +808,10 @@ func repairRepoUser(c *gin.Context, repo *model.Repo, _store store.Store) (*mode
 }
 
 // apiRepos are the repos as API v1 tells of them, with those of their settings the
-// user may see. The settings, and the rights, are read at once. One that is only on the forge has none of its own.
+// user may see. The settings, and the rights, are read at once. One that is only on the
+// forge has none of its own. Where the permission of the user is too old, the settings
+// for admins are absent: a list asks no forge, reading the one repo does, and with that
+// the lists have them again.
 func apiRepos(c *gin.Context, repos ...*model.Repo) ([]*model.APIRepo, error) {
 	var ids []int64
 	for _, repo := range repos {

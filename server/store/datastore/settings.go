@@ -17,6 +17,7 @@ package datastore
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -99,7 +100,7 @@ func levelOf(source model.SettingsSource, stored string) model.LevelSettings {
 	if err != nil {
 		tellSkipped(source, err)
 	}
-	return model.LevelSettings{SettingsSource: source, Settings: is}
+	return model.LevelSettings{SettingsSource: source, Settings: is, Version: model.SettingsVersion(stored)}
 }
 
 // skippedSettings are those told of, so that not every write of a pull request
@@ -135,22 +136,30 @@ func (s storage) pullSettings(sess *xorm.Session, repoID int64) (model.SettingsI
 }
 
 // SettingsPatch writes the patch into the settings of one level. Two at once
-// are one after another: the settings only one names are as it told.
-func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) error {
-	return retryWrite(func() error {
+// are one after another: the settings only one names are as it told, and the later
+// is refused if it names the version before the first.
+func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) (before, after []model.LevelSettings, err error) {
+	err = retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
 		}
-		if err := s.patchSettings(sess, of, patch); err != nil {
+		if before, after, err = s.patchSettings(sess, of, patch, version); err != nil {
 			return lockErr(err)
+		}
+		if dryRun {
+			return sess.Rollback()
 		}
 		return lockErr(sess.Commit())
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return before, after, nil
 }
 
-func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch model.SettingsPatch) error {
+func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch model.SettingsPatch, version string) (before, after []model.LevelSettings, err error) {
 	var table string
 	switch of.Level {
 	case model.SettingsRepo:
@@ -158,21 +167,32 @@ func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch mo
 	case model.SettingsOrg:
 		table = "orgs"
 	default:
-		return fmt.Errorf("no settings are stored of %q", of.Level)
+		return nil, nil, fmt.Errorf("no settings are stored of %q", of.Level)
 	}
 	row := func() *xorm.Session { return sess.Table(table).Where("id = ?", of.ID) }
 	var stored sql.NullString
 	exist, err := s.forUpdate(row().Cols("settings")).Get(&stored)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if !exist {
-		return types.ErrRecordNotExist
+		return nil, nil, types.ErrRecordNotExist
+	}
+	if before, err = s.settingsOf(sess, of); err != nil {
+		return nil, nil, err
+	}
+	if version != "" && version != before[0].Version {
+		return nil, nil, &model.SettingsStale{Now: before}
 	}
 	next, err := patch.Apply(stored.String)
-	if err != nil || next == stored.String {
-		return err
+	if err != nil {
+		return nil, nil, err
+	}
+	after = slices.Clone(before)
+	after[0] = levelOf(before[0].SettingsSource, next)
+	if next == stored.String {
+		return before, after, nil
 	}
 	_, err = row().Update(map[string]any{"settings": next})
-	return err
+	return before, after, err
 }

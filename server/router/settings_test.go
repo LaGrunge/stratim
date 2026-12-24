@@ -50,7 +50,7 @@ func (p orgPerms) Known(u *model.User, _ string) (*model.OrgPerm, time.Time, boo
 	return p[u.Login], time.Now(), true
 }
 
-func told(t *testing.T, w *httptest.ResponseRecorder) (got view.SettingsView) {
+func told(t *testing.T, w *httptest.ResponseRecorder) (got view.SettingsChanged) {
 	t.Helper()
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
 	return got
@@ -110,6 +110,7 @@ func TestSettingsRights(t *testing.T) {
 			if w.Code == http.StatusOK {
 				got := told(t, w)
 				assert.Equal(t, want.patch == http.StatusOK, got.CanChange, "%s of %s", name, path)
+				assert.Equal(t, got.CanChange, got.Version != "", "it changes with what others may not see")
 			}
 			w = env.doBody(http.MethodPatch, path, `{"settings":{"review_before_merge":"required"}}`, headers[name])
 			assert.Equal(t, want.patch, w.Code, "%s changes %s: %s", name, path, w.Body)
@@ -135,7 +136,7 @@ func TestSettingsAPI(t *testing.T) {
 	require.NoError(t, env.store.CreateUser(admin))
 	auth := personalAuth(t, admin)
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
-	call := func(method, path, body string) view.SettingsView {
+	call := func(method, path, body string) view.SettingsChanged {
 		t.Helper()
 		w := env.doBody(method, path, body, auth)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -156,16 +157,21 @@ func TestSettingsAPI(t *testing.T) {
 	got = call(http.MethodPatch, ofOrg, free)
 	assert.Equal(t, []any{"org", org.ID, "acme", true}, []any{got.Level, got.ID, got.Name, got.CanChange})
 	assert.Equal(t, setting("not_required", "required", "not_required", byOrg), got.Settings[key])
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required"}}, got.Changed)
 	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings[key])
 	own := setting("required", "not_required", "required", byRepo)
 	got = call(http.MethodPatch, repo, asks)
 	assert.Equal(t, own, got.Settings[key])
+	version := got.Version
 	got = call(http.MethodPatch, repo, `{"settings":{}}`)
 	assert.Equal(t, own, got.Settings[key], "what is not given stays")
+	assert.Empty(t, got.Changed)
+	assert.Equal(t, version, got.Version)
 
 	for body, says := range map[string]string{
 		"": "", "null": "settings", "[]": "", "{": "", `"x"`: "", `{}`: "settings",
-		`{"review_before_merge":"required"}`:                                                        "settings",
+		`{"review_before_merge":"required"}`:                                                        "review_before_merge",
+		`{"settings":{"review_before_merge":"required"},"dryrun":true}`:                             "dryrun",
 		`{"settings":{"review_before_merge":"never"}}`:                                              "review_before_merge",
 		`{"settings":{"review_before_merge":true}}`:                                                 "review_before_merge",
 		`{"settings":{"reviews":"required"}}`:                                                       "reviews",
@@ -179,8 +185,35 @@ func TestSettingsAPI(t *testing.T) {
 	}
 	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings[key], "nothing of what was refused")
 
-	got = call(http.MethodPatch, repo, `{"settings":{"review_before_merge":null}}`)
+	// tried, nothing is written
+	inherits := `{"settings":{"review_before_merge":null},"version":"` + version + `"`
+	got = call(http.MethodPatch, repo, inherits+`,"dry_run":true}`)
+	assert.True(t, got.DryRun)
 	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), got.Settings[key])
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "required", Is: "not_required"}}, got.Changed)
+	assert.Equal(t, version, got.Version, "the one that holds, to make the change with")
+	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings[key])
+	// of two with one version the second is refused, tried or not, and told what holds now
+	got = call(http.MethodPatch, repo, inherits+"}")
+	assert.False(t, got.DryRun)
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), got.Settings[key])
+	for _, end := range []string{"}", `,"dry_run":true}`} {
+		w := env.doBody(http.MethodPatch, repo, inherits+end, auth)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		var refused struct {
+			Error struct {
+				Code     string            `json:"code"`
+				Settings view.SettingsView `json:"settings"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &refused))
+		assert.Equal(t, "conflict", refused.Error.Code)
+		assert.Equal(t, call(http.MethodGet, repo, "").SettingsView, refused.Error.Settings)
+	}
+
+	// set to what was inherited, it is set all the same
+	same := call(http.MethodPatch, repo, `{"settings":{"review_before_merge":"not_required"},"dry_run":true}`)
+	assert.Equal(t, []view.SettingChange{{Key: key, Was: "not_required", Is: "not_required"}}, same.Changed)
 
 	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
 	assert.False(t, isError, text)
@@ -286,6 +319,7 @@ func TestSettingsOfSections(t *testing.T) {
 	env := newBotRouterEnv(t)
 	now := time.Now().Unix()
 	const address = "https://u:p@ext.example.com/v1"
+	storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch(address))
 	path := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID)
 	schema := model.NewSettingsSchema(new(model.ServerSettings), true)
 
@@ -301,7 +335,6 @@ func TestSettingsOfSections(t *testing.T) {
 		"root":   {personalAuth(t, env.person(t, "root", true, nil)), model.SettingForServerAdmins, true},
 		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForReaders, false},
 	} {
-		storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch(address))
 		w := env.do(http.MethodGet, path, who.auth)
 		require.Equal(t, http.StatusOK, w.Code, name)
 		got := told(t, w).Settings
@@ -311,7 +344,7 @@ func TestSettingsOfSections(t *testing.T) {
 			assert.Equal(t, spec.Sees(model.SettingsRepo, who.right), there, "%s sees %s", name, spec.Key)
 			assert.Equal(t, who.changes && spec.Changes(model.SettingsRepo, who.right), is.CanChange, "%s changes %s", name, spec.Key)
 
-			body := fmt.Sprintf(`{"settings":{%q:null}}`, spec.Key)
+			body := fmt.Sprintf(`{"settings":{%q:null},"dry_run":true}`, spec.Key)
 			want := http.StatusForbidden
 			if is.CanChange {
 				want = http.StatusOK
@@ -319,7 +352,6 @@ func TestSettingsOfSections(t *testing.T) {
 			assert.Equal(t, want, env.doBody(http.MethodPatch, path, body, who.auth).Code, "%s changes %s", name, spec.Key)
 		}
 	}
-	storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch(address))
 	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
 	assert.False(t, isError, text)
 	assert.NotContains(t, text, "extensions")

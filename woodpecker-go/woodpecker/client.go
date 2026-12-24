@@ -50,6 +50,8 @@ type ClientError struct {
 	Scope      string
 	Retryable  bool
 	RetryAfter time.Duration
+	// Settings are those that hold now, of a change refused as they were others.
+	Settings *SettingsView
 }
 
 func (e *ClientError) Error() string {
@@ -68,6 +70,8 @@ type apiError struct {
 		Scope       string `json:"scope"`
 		Retryable   bool   `json:"retryable"`
 		RetryAfterS int64  `json:"retry_after_s"`
+
+		Settings *SettingsView `json:"settings"`
 	} `json:"error"`
 }
 
@@ -88,6 +92,7 @@ func newClientError(resp *http.Response, body []byte) *ClientError {
 		if v2.Error.RetryAfterS > 0 {
 			e.RetryAfter = time.Duration(v2.Error.RetryAfterS) * time.Second
 		}
+		e.Settings = v2.Error.Settings
 	}
 	return e
 }

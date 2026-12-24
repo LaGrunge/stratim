@@ -223,6 +223,7 @@ export interface ErrorBody {
   retry_after_s?: number;
   retryable?: boolean;
   scope?: string;
+  settings?: SettingsView;
 }
 
 export interface Event {
@@ -1195,6 +1196,13 @@ export interface SLOReport {
   window_s?: number;
 }
 
+export interface SettingChange {
+  entry?: string;
+  is?: unknown;
+  key?: string;
+  was?: unknown;
+}
+
 export interface SettingOption {
   about?: string;
   title?: string;
@@ -1233,7 +1241,21 @@ export interface SettingsAt {
 }
 
 export interface SettingsChange {
+  dry_run?: boolean;
   settings?: Record<string, unknown>;
+  version?: string;
+}
+
+export interface SettingsChanged {
+  can_change?: boolean;
+  changed?: SettingChange[];
+  dry_run?: boolean;
+  id?: number;
+  level?: string;
+  name?: string;
+  rights_state?: string;
+  settings?: Record<string, SettingValue>;
+  version?: string;
 }
 
 export interface SettingsSchema {
@@ -1256,6 +1278,7 @@ export interface SettingsView {
   name?: string;
   rights_state?: string;
   settings?: Record<string, SettingValue>;
+  version?: string;
 }
 
 export interface StatsArch {
@@ -1774,7 +1797,7 @@ export interface Paths {
       query: never;
       header: never;
       body: SettingsChange;
-      response: SettingsView;
+      response: SettingsChanged;
     };
   };
   '/v2/people': {
@@ -2006,7 +2029,7 @@ export interface Paths {
       query: never;
       header: never;
       body: SettingsChange;
-      response: SettingsView;
+      response: SettingsChanged;
     };
   };
   '/v2/settings/schema': {

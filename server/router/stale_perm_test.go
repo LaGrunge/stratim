@@ -29,7 +29,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
+	"go.woodpecker-ci.org/woodpecker/v3/server/cache"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
@@ -152,10 +154,25 @@ func TestStalePermTold(t *testing.T) {
 		is := tell[view.SettingsView](t, env, settings, auth)
 		assert.False(t, is.CanChange, "what it shows and allows is not merely told")
 		assert.Equal(t, perm.Stale, is.RightsState)
+		w := env.doBody(http.MethodPatch, settings, "{}", auth)
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code, "they may well be an admin")
+		assert.Contains(t, w.Body.String(), `"retry_after_s":`)
+		bot := http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
+		assert.Equal(t, http.StatusForbidden, env.doBody(http.MethodPatch, settings, "{}", bot).Code, "whatever the forge tells")
 		for _, list := range lists {
 			assert.Contains(t, env.do(http.MethodGet, list, auth).Body.String(), "owner/mine", list)
 		}
 		assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, fmt.Sprintf("/api/repos/%d/cron", env.mine.ID), auth).Code)
+	}
+
+	org := &model.Org{Name: "acme"}
+	require.NoError(t, env.store.OrgCreate(org))
+	server.Config.Services.Membership = cache.NewMembershipService()
+	env.forge(t).EXPECT().OrgMembership(mock.Anything, mock.Anything, "acme").Return(nil, errForgeDown)
+	for _, method := range []string{http.MethodGet, http.MethodPatch} {
+		w := env.doBody(method, fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID), "{}", auth)
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code, method)
+		assert.NotContains(t, w.Body.String(), "acme", "whether they are a member is not known")
 	}
 
 	env, auth = staleEnv(t, errForgeDenies)

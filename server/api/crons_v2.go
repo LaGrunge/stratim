@@ -268,19 +268,9 @@ func cronRepo(c *gin.Context, ref string) (*model.Repo, error) {
 	return repo, nil
 }
 
-// mayChangeCrons tells whether the login of the request may change crons at all,
-// whatever the repo, and why not: no scope of a bot token covers it. Every change
-// asks here.
-func mayChangeCrons(c *gin.Context) error {
-	if session.Bot(c) != nil {
-		return view.Errorf(view.Forbidden, "a bot token changes no crons: use the login of a person")
-	}
-	return nil
-}
-
 // cronRepoToChange is cronRepo for one who is to change its crons.
 func cronRepoToChange(c *gin.Context, ref string) (*model.Repo, error) {
-	if err := mayChangeCrons(c); err != nil {
+	if err := peopleOnly(c, "crons"); err != nil {
 		return nil, err
 	}
 	return cronRepo(c, ref)
@@ -304,7 +294,7 @@ func cronsOf(c *gin.Context, ref string) (*view.CronList, error) {
 	if err != nil {
 		return nil, err
 	}
-	return view.NewCronList(repo, crons, mayChangeCrons(c) == nil, v2Access(c).CanPush(repo), time.Now()), nil
+	return view.NewCronList(repo, crons, peopleOnly(c, "crons") == nil, v2Access(c).CanPush(repo), time.Now()), nil
 }
 
 // previewCron tells what the cron of the id would do once changed, or a new one

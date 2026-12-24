@@ -130,13 +130,13 @@ type Client interface {
 	RepoSettings(repoID int64) (*SettingsView, error)
 
 	// RepoSettingsPatch changes the settings of a repo, over API v2.
-	RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsView, error)
+	RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsChanged, error)
 
 	// OrgSettings returns the settings of an organization, from API v2.
 	OrgSettings(orgID int64) (*SettingsView, error)
 
 	// OrgSettingsPatch changes the settings of an organization, over API v2.
-	OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsView, error)
+	OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsChanged, error)
 
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.

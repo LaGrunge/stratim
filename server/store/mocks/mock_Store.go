@@ -17107,20 +17107,39 @@ func (_c *MockStore_Settings_Call) RunAndReturn(run func(of model.SettingsOf) ([
 }
 
 // SettingsPatch provides a mock function for the type MockStore
-func (_mock *MockStore) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch) error {
-	ret := _mock.Called(of, patch)
+func (_mock *MockStore) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) ([]model.LevelSettings, []model.LevelSettings, error) {
+	ret := _mock.Called(of, patch, version, dryRun)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SettingsPatch")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch) error); ok {
-		r0 = returnFunc(of, patch)
-	} else {
-		r0 = ret.Error(0)
+	var r0 []model.LevelSettings
+	var r1 []model.LevelSettings
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool) ([]model.LevelSettings, []model.LevelSettings, error)); ok {
+		return returnFunc(of, patch, version, dryRun)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool) []model.LevelSettings); ok {
+		r0 = returnFunc(of, patch, version, dryRun)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]model.LevelSettings)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf, model.SettingsPatch, string, bool) []model.LevelSettings); ok {
+		r1 = returnFunc(of, patch, version, dryRun)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).([]model.LevelSettings)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(model.SettingsOf, model.SettingsPatch, string, bool) error); ok {
+		r2 = returnFunc(of, patch, version, dryRun)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // MockStore_SettingsPatch_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SettingsPatch'
@@ -17131,11 +17150,13 @@ type MockStore_SettingsPatch_Call struct {
 // SettingsPatch is a helper method to define mock.On call
 //   - of model.SettingsOf
 //   - patch model.SettingsPatch
-func (_e *MockStore_Expecter) SettingsPatch(of any, patch any) *MockStore_SettingsPatch_Call {
-	return &MockStore_SettingsPatch_Call{Call: _e.mock.On("SettingsPatch", of, patch)}
+//   - version string
+//   - dryRun bool
+func (_e *MockStore_Expecter) SettingsPatch(of any, patch any, version any, dryRun any) *MockStore_SettingsPatch_Call {
+	return &MockStore_SettingsPatch_Call{Call: _e.mock.On("SettingsPatch", of, patch, version, dryRun)}
 }
 
-func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch model.SettingsPatch)) *MockStore_SettingsPatch_Call {
+func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool)) *MockStore_SettingsPatch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 model.SettingsOf
 		if args[0] != nil {
@@ -17145,20 +17166,30 @@ func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch 
 		if args[1] != nil {
 			arg1 = args[1].(model.SettingsPatch)
 		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
+			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *MockStore_SettingsPatch_Call) Return(err error) *MockStore_SettingsPatch_Call {
-	_c.Call.Return(err)
+func (_c *MockStore_SettingsPatch_Call) Return(before []model.LevelSettings, after []model.LevelSettings, err error) *MockStore_SettingsPatch_Call {
+	_c.Call.Return(before, after, err)
 	return _c
 }
 
-func (_c *MockStore_SettingsPatch_Call) RunAndReturn(run func(of model.SettingsOf, patch model.SettingsPatch) error) *MockStore_SettingsPatch_Call {
+func (_c *MockStore_SettingsPatch_Call) RunAndReturn(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) ([]model.LevelSettings, []model.LevelSettings, error)) *MockStore_SettingsPatch_Call {
 	_c.Call.Return(run)
 	return _c
 }

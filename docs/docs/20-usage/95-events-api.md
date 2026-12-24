@@ -572,6 +572,7 @@ Each is told once, by login, however many of the repositories they took part in;
   "name": "acme/engine",
   "can_change": true,
   "rights_state": "fresh",
+  "version": "9657a53e88f7ad83",
   "settings": {
     "timeout_minutes": {
       "value": 90,
@@ -612,12 +613,15 @@ A setting is one of the repository; its organization may set it for the reposito
 `PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. `settings` has those to change, `null`, and nothing else, has one inherited again, those left out stay:
 
 ```json
-{ "settings": { "timeout_minutes": 120, "review_before_merge": null } }
+{ "settings": { "timeout_minutes": 120, "review_before_merge": null }, "version": "9657a53e88f7ad83" }
 ```
 
 A `map` is an object of its entries by key and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited: `{ "trackers": { "ABC": null, "DOC": { "off": true } } }`. `null` for all of it has all of it inherited. A list, as `approval.never_for`, is changed as a whole.
 
-The answer is as that of the `GET`. Two changes made at once are both kept, and the last one of the same setting holds. A setting there is not, or a value a setting cannot have, is answered with 400 and nothing is changed, as is one you may not change with 403. Where what an open pull request waits for or the tickets it names change with that, they are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
+- `version`, as the `GET` tells it to who may change some, has the change refused with 409 when somebody changed the settings meanwhile; the `error` has the `settings` that hold now. Without it, two changes made at once are both kept, and the last one of the same setting holds.
+- With `"dry_run": true` all is checked and told, and nothing is written. The `version` is the one that holds: send it with the change itself.
+
+The answer is as that of the `GET`, with `changed`: the `key` of each setting that is another now, of a `map` the `entry` too, with what it `was` and `is`. A setting or a field there is not, or a value a setting cannot have, is answered with 400 and nothing is changed, as is one you may not change with 403. Where what an open pull request waits for or the tickets it names change with that, they are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 `GET /api/v2/settings/schema` tells which settings there are, for a client that shows or searches them, and the lists beside them, as the secrets are: no values, and the same for everybody. It rarely changes, so read it once and keep it with its `ETag`.
 

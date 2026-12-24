@@ -42,6 +42,12 @@ func TestStrictBody(t *testing.T) {
 	assert.ErrorContains(t, err, "too large")
 	_, err = read(`{"nam":"a"}`)
 	assert.ErrorContains(t, err, "nam: there is no such field")
+	_, err = read("{\"name\":\"a\"}\n ")
+	assert.NoError(t, err)
+	for _, more := range []string{`{}`, `x`, `}`} {
+		_, err = read(`{"name":"a"} ` + more)
+		assert.ErrorContains(t, err, "nothing after it")
+	}
 	_, err = read(``)
 	assert.ErrorContains(t, err, "body: ")
 }

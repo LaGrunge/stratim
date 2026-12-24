@@ -37,7 +37,7 @@ func reviewPatch(value string) model.SettingsPatch {
 
 // patchSettings changes them whatever is there.
 func patchSettings(store *storage, of model.SettingsOf, patch model.SettingsPatch) error {
-	err := store.SettingsPatch(of, patch)
+	_, _, err := store.SettingsPatch(of, patch, "", false)
 	return err
 }
 
