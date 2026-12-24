@@ -27,11 +27,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logchunk"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -47,21 +50,22 @@ type Objects interface {
 	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
 }
 
-type logStore struct {
-	log.Service
+// Store is the log store New makes.
+type Store struct {
+	service_log.Service
 	objects Objects
 	blobs   blob.Store
 }
 
 // New wraps a log store.
-func New(logs log.Service, objects Objects, blobs blob.Store) log.Service {
-	return &logStore{Service: logs, objects: objects, blobs: blobs}
+func New(logs service_log.Service, objects Objects, blobs blob.Store) *Store {
+	return &Store{Service: logs, objects: objects, blobs: blobs}
 }
 
 // ReadsWhole is that of the store it wraps.
-func (l *logStore) ReadsWhole() bool { return log.ReadsWhole(l.Service) }
+func (l *Store) ReadsWhole() bool { return service_log.ReadsWhole(l.Service) }
 
-func (l *logStore) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
+func (l *Store) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntry, error) {
 	var entries []*model.LogEntry
 	err := l.LogStream(ctx, step, func(entry *model.LogEntry) error {
 		kept := *entry
@@ -72,7 +76,7 @@ func (l *logStore) LogFind(ctx context.Context, step *model.Step) ([]*model.LogE
 	return entries, err
 }
 
-func (l *logStore) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
+func (l *Store) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
 	return l.stream(ctx, step, 0, fn, func(from int, fn func(*model.LogEntry) error) error {
 		if from == 0 {
 			return l.Service.LogStream(ctx, step, fn)
@@ -81,7 +85,7 @@ func (l *logStore) LogStream(ctx context.Context, step *model.Step, fn func(*mod
 	})
 }
 
-func (l *logStore) LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error {
+func (l *Store) LogStreamFrom(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error) error {
 	return l.stream(ctx, step, from, fn, func(from int, fn func(*model.LogEntry) error) error {
 		return l.Service.LogStreamFrom(ctx, step, from, fn)
 	})
@@ -92,7 +96,7 @@ func (l *logStore) LogStreamFrom(ctx context.Context, step *model.Step, from int
 // be deleted where rest reads them, or the object before it be deleted: so where
 // rest leaves lines out, and in the end, it looks whether there is another one,
 // and goes on with that.
-func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
+func (l *Store) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
 	rest func(from int, fn func(*model.LogEntry) error) error,
 ) error {
 	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
@@ -154,7 +158,7 @@ func (l *logStore) stream(ctx context.Context, step *model.Step, from int, fn fu
 // newer gives the object of the log now, if it is another one than object and
 // has lines from the line from on. If there is none at all any more, though there
 // was object, the log is deleted.
-func (l *logStore) newer(ctx context.Context, step *model.Step, object *model.LogObject, from int) (_ *model.LogObject, deleted bool, _ error) {
+func (l *Store) newer(ctx context.Context, step *model.Step, object *model.LogObject, from int) (_ *model.LogObject, deleted bool, _ error) {
 	is := func(latest *model.LogObject) bool {
 		return latest != nil && (object == nil || latest.ID != object.ID) && latest.LastLine >= from
 	}
@@ -173,7 +177,7 @@ func (l *logStore) newer(ctx context.Context, step *model.Step, object *model.Lo
 }
 
 // sealed gives the lines of the object from the line from on.
-func (l *logStore) sealed(ctx context.Context, step *model.Step, object *model.LogObject, from int, fn func(*model.LogEntry) error) error {
+func (l *Store) sealed(ctx context.Context, step *model.Step, object *model.LogObject, from int, fn func(*model.LogEntry) error) error {
 	if from > object.LastLine {
 		return nil
 	}
@@ -206,7 +210,7 @@ func (l *logStore) sealed(ctx context.Context, step *model.Step, object *model.L
 
 // LogLastLine looks at the store it wraps first: what is deleted there by then
 // is in an object already.
-func (l *logStore) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
+func (l *Store) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
 	last, err := l.Service.LogLastLine(ctx, step)
 	if err != nil {
 		return 0, err
@@ -223,23 +227,79 @@ func (l *logStore) LogLastLine(ctx context.Context, step *model.Step) (int, erro
 
 // LogMeta looks at the store it wraps first, as LogLastLine does. The bytes of
 // an object are those of its text: they are the most that it has.
-func (l *logStore) LogMeta(ctx context.Context, step *model.Step) (log.Meta, error) {
-	meta, err := log.ReadMeta(ctx, l.Service, step)
+func (l *Store) LogMeta(ctx context.Context, step *model.Step) (service_log.Meta, error) {
+	meta, err := service_log.ReadMeta(ctx, l.Service, step)
 	if err != nil {
-		return log.Meta{}, err
+		return service_log.Meta{}, err
 	}
 	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
 	if err != nil || object == nil {
 		return meta, err
 	}
 	if meta.Lines <= object.LastLine+1 {
-		return log.Meta{Lines: object.LastLine + 1, Bytes: object.RawSize, Time: object.LastTime}, nil
+		return service_log.Meta{Lines: object.LastLine + 1, Bytes: object.RawSize, Time: object.LastTime}, nil
 	}
 	meta.Bytes += object.RawSize
 	return meta, nil
 }
 
+// LogAppend leaves out the lines the object of a step that ended has: those an
+// agent sends again, as it was not told that they were kept. It is only to save
+// their room, nobody would read them.
+func (l *Store) LogAppend(ctx context.Context, step *model.Step, entries []*model.LogEntry) error {
+	if !step.State.IsDone() {
+		return l.Service.LogAppend(ctx, step, entries)
+	}
+	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, false)
+	if err != nil {
+		log.Warn().Err(err).Int64("step", step.ID).Msg("cannot tell which lines the sealed log has, all are kept")
+	}
+	if object != nil {
+		entries = slices.DeleteFunc(slices.Clone(entries), func(e *model.LogEntry) bool { return e.Line <= object.LastLine })
+		if len(entries) == 0 {
+			return nil
+		}
+	}
+	return l.Service.LogAppend(ctx, step, entries)
+}
+
+// errNoEraser is a store that cannot erase a log safely.
+var errNoEraser = fmt.Errorf("the log store cannot erase a log that is kept elsewhere: %w", errors.ErrUnsupported)
+
+// CanErase tells whether the store it wraps can erase a log safely.
+func (l *Store) CanErase() bool {
+	if s, ok := l.Service.(interface{ CanErase() bool }); ok && !s.CanErase() {
+		return false
+	}
+	_, ok := l.Service.(service_log.Eraser)
+	return ok
+}
+
+// LogKept tells what the store it wraps has of the log, errors.ErrUnsupported if
+// it cannot erase it.
+func (l *Store) LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error) {
+	eraser, ok := l.Service.(service_log.Eraser)
+	if !ok {
+		return service_log.Kept{}, errNoEraser
+	}
+	return eraser.LogKept(ctx, step)
+}
+
+// LogErase erases what the store it wraps has of the log.
+func (l *Store) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
+	eraser, ok := l.Service.(service_log.Eraser)
+	if !ok {
+		return false, errNoEraser
+	}
+	return eraser.LogErase(ctx, step, kept)
+}
+
+// LogKeptLast is the last line that the store it wraps has, -1 of none.
+func (l *Store) LogKeptLast(ctx context.Context, step *model.Step) (int, error) {
+	return l.Service.LogLastLine(ctx, step)
+}
+
 // LogDelete deletes both. What fails is tried by who asks for it again.
-func (l *logStore) LogDelete(ctx context.Context, step *model.Step) error {
+func (l *Store) LogDelete(ctx context.Context, step *model.Step) error {
 	return errors.Join(l.objects.LogObjectsDelete(ctx, step.ID, step.Attempt), l.Service.LogDelete(ctx, step))
 }

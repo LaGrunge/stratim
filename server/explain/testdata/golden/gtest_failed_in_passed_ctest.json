@@ -1,0 +1,67 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gtest",
+      "title": "gtest: Real.One failed at real.cpp:4",
+      "line": 10,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 10,
+          "text": "/src/real.cpp:4: Failure"
+        },
+        {
+          "n": 11,
+          "text": "broken"
+        },
+        {
+          "n": 12,
+          "text": "[  FAILED  ] Real.One (0 ms)"
+        }
+      ]
+    },
+    {
+      "kind": "ctest",
+      "title": "ctest: real failed (Failed)",
+      "line": 13,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 13,
+          "text": "2/2 Test #2: real .............***Failed    0.01 sec"
+        },
+        {
+          "n": 14,
+          "text": ""
+        },
+        {
+          "n": 15,
+          "text": "50% tests passed, 1 tests failed out of 2"
+        },
+        {
+          "n": 16,
+          "text": ""
+        },
+        {
+          "n": 17,
+          "text": "The following tests FAILED:"
+        },
+        {
+          "n": 18,
+          "text": "\t  2 - real (Failed)"
+        },
+        {
+          "n": 19,
+          "text": "Errors while running CTest"
+        }
+      ]
+    }
+  ],
+  "line_count": 19,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

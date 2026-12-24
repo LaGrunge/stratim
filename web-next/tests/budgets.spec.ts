@@ -19,7 +19,7 @@
 // in the perf workflow only, which looks at the measures and not at what a test
 // expects: what is not timed has its place in another file.
 // cspell:ignore goran petk
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { GATE_AT_4X, LIMIT_AT_4X, limitHere, markAt, report } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
@@ -27,6 +27,8 @@ const P4518 = REPO + '/p/4518';
 const P4519 = REPO + '/p/4519';
 /** rocky9-arm64 › mtr: columnstore/bugfixes of #4518: the 4.2M-line log */
 const BIG_STEP = 9118000 + 36 + 12;
+/** The most a scroll may add to a frame of 16.7 ms with the CPU 4× slower: what the page at rest leaves of it. */
+const SCROLL_AT_4X = 14;
 
 async function slow(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -37,38 +39,85 @@ async function reset(page: Page) {
   await page.request.post('/__fixture/reset');
 }
 
-/** Records frames and long tasks while fn runs. */
+/** The frames and the long tasks while fn runs. */
 async function frames(page: Page, fn: () => Promise<void>) {
-  await page.evaluate(() => {
-    const w = window as unknown as { __f: number[]; __lt: number[]; __run: boolean };
-    w.__f = [];
-    w.__lt = [];
-    w.__run = true;
-    new PerformanceObserver((l) => l.getEntries().forEach((e) => w.__lt.push(e.duration))).observe({
+  const seen = await page.evaluateHandle(() => {
+    const all = { at: [] as number[], tasks: [] as number[], on: true };
+    new PerformanceObserver((l) => l.getEntries().forEach((e) => all.tasks.push(e.duration))).observe({
       type: 'longtask',
     });
     const loop = (t: number) => {
-      w.__f.push(t);
-      if (w.__run) requestAnimationFrame(loop);
+      if (!all.on) return;
+      all.at.push(t);
+      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+    return all;
   });
   await fn();
-  return page.evaluate(() => {
-    const w = window as unknown as { __f: number[]; __lt: number[]; __run: boolean };
-    w.__run = false;
-    const f = w.__f;
-    const gaps = f.slice(1).map((t, i) => t - f[i]!);
-    gaps.sort((a, b) => a - b);
-    const span = f[f.length - 1]! - f[0]!;
+  return seen.evaluate((all, frame) => {
+    all.on = false;
+    const n = all.at.length - 1;
+    const span = all.at[n]! - all.at[0]!;
     return {
-      fps: ((f.length - 1) / span) * 1000,
-      p95: gaps[Math.floor(gaps.length * 0.95)] ?? 0,
-      worst: gaps[gaps.length - 1] ?? 0,
-      longTasks: w.__lt.filter((d) => d > 50).length,
-      longest: Math.max(0, ...w.__lt),
+      n,
+      fps: (n / span) * 1000,
+      dropped: Math.max(0, Math.round(span / frame) - n),
+      worst: Math.max(...all.at.slice(1).map((t, i) => t - all.at[i]!)),
+      longTasks: all.tasks.filter((d) => d > 50).length,
     };
+  }, 1000 / 60);
+}
+
+/**
+ * What the scroll of a list costs, each turn of the wheel waiting for its
+ * frame: the CPU time that the main thread spends in a frame, over that of the
+ * page at rest. Frames come every 16.7 ms or not at all, and a busy machine
+ * drops some of any page's: this time is held to a budget, the frames a second
+ * to main's alone, which tell of what is not the main thread's.
+ */
+async function scroll(page: Page, name: string, turns: readonly number[], onTurn?: (i: number) => Promise<void>) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const spent = async () =>
+    (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration')!.value * 1000;
+  const frame = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+  const during = async (fn: (i: number) => Promise<void>, times: number) => {
+    let work = 0;
+    const f = await frames(page, async () => {
+      const before = await spent();
+      for (let i = 0; i < times; i++) await fn(i);
+      work = (await spent()) - before;
+    });
+    return { ...f, work: work / f.n };
+  };
+  const rest = await during(frame, 60);
+  const r = await during(async (i) => {
+    await page.mouse.wheel(0, turns[i]!);
+    await frame();
+    await onTurn?.(i);
+  }, turns.length);
+  await cdp.detach();
+  const work = r.work - rest.work;
+  report(`${name}-work`, work, SCROLL_AT_4X);
+  report(`${name}-fps`, r.fps, 60, 'fps', 0);
+  report(`${name}-long-tasks`, r.longTasks, 0, '', 0.5);
+  console.log(
+    `  at rest ${rest.work.toFixed(1)} ms; dropped ${r.dropped} of ${r.n + r.dropped}, worst ${r.worst.toFixed(1)}`,
+  );
+  return { work, longTasks: r.longTasks };
+}
+
+/** The list goes down for 30 turns of the wheel and back: how far down it was. */
+async function downAndUp(page: Page, name: string, list: Locator) {
+  let top = 0;
+  const turns = Array.from({ length: 60 }, (_, i) => (i < 30 ? 120 : -120));
+  const r = await scroll(page, name, turns, async (i) => {
+    if (i === 29) top = await list.evaluate((el) => el.scrollTop);
   });
+  expect(top).toBeGreaterThan(1000);
+  expect(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);
+  expect(r.longTasks).toBe(0);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -173,23 +222,7 @@ test('the 200-step tree scrolls at 60 fps, no long tasks', async ({ page }) => {
   const tree = page.getByTestId('tree-scroll');
   await tree.hover();
   await tree.evaluate((el) => (el.scrollTop = 0));
-  let maxTop = 0;
-  const r = await frames(page, async () => {
-    for (let i = 0; i < 60; i++) {
-      await page.mouse.wheel(0, i < 30 ? 120 : -120);
-      await page.waitForTimeout(16);
-      if (i === 29) maxTop = await tree.evaluate((el) => el.scrollTop);
-    }
-    await page.waitForTimeout(200);
-  });
-  report('tree-scroll-fps', r.fps, 60, 'fps', 55);
-  report('tree-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
-  report('tree-scroll-long-tasks', r.longTasks, 0, '');
-  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
-  expect(maxTop).toBeGreaterThan(1000);
-  expect(r.fps).toBeGreaterThanOrEqual(55);
-  expect(r.p95).toBeLessThanOrEqual(20);
-  expect(r.longTasks).toBe(0);
+  await downAndUp(page, 'tree-scroll', tree);
 });
 
 test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', async ({ page }) => {
@@ -199,19 +232,10 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
     page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.includes('/log?')).length);
   const readBefore = await pagesRead();
   await page.getByTestId('log').hover();
-  const r = await frames(page, async () => {
-    // up through the log: about 14 pages of 200 lines are fetched on the way
-    for (let i = 0; i < 90; i++) {
-      await page.mouse.wheel(0, -700);
-      await page.waitForTimeout(16);
-    }
-    await page.waitForTimeout(300);
-  });
-  report('log-scroll-fps', r.fps, 60, 'fps', 55);
-  report('log-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
-  report('log-scroll-long-tasks', r.longTasks, 0, '');
+  // up through the log: about 14 pages of 200 lines are fetched on the way
+  const r = await scroll(page, 'log-scroll', Array<number>(90).fill(-700));
   const read = (await pagesRead()) - readBefore;
-  console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'pages read', read);
+  console.log('  pages read', read);
   expect(read).toBeGreaterThanOrEqual(10);
   // the line in the middle of the window has its text
   await expect
@@ -222,8 +246,7 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
       }),
     )
     .not.toBe('·');
-  expect(r.fps).toBeGreaterThanOrEqual(55);
-  expect(r.p95).toBeLessThanOrEqual(20);
+  expect(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);
   expect(r.longTasks).toBe(0);
 
   // a jump through the minimap to the start of the 4.2M lines
@@ -331,23 +354,7 @@ test.describe('200 pull requests', () => {
     await page.waitForTimeout(500);
     const list = page.getByTestId('pulls-scroll');
     await list.hover();
-    let maxTop = 0;
-    const r = await frames(page, async () => {
-      for (let i = 0; i < 60; i++) {
-        await page.mouse.wheel(0, i < 30 ? 120 : -120);
-        await page.waitForTimeout(16);
-        if (i === 29) maxTop = await list.evaluate((el) => el.scrollTop);
-      }
-      await page.waitForTimeout(200);
-    });
-    report('pulls-scroll-fps', r.fps, 60, 'fps', 55);
-    report('pulls-scroll-p95-frame', r.p95, 16.7, 'ms', 20);
-    report('pulls-scroll-long-tasks', r.longTasks, 0, '', 0.5);
-    console.log('  worst frame', r.worst.toFixed(1), 'longest task', r.longest.toFixed(1), 'scrolled to', maxTop);
-    expect(maxTop).toBeGreaterThan(1000);
-    expect(r.fps).toBeGreaterThanOrEqual(55);
-    expect(r.p95).toBeLessThanOrEqual(20);
-    expect(r.longTasks).toBe(0);
+    await downAndUp(page, 'pulls-scroll', list);
   });
 
   test('a tab filters them ≤ 100 ms', async ({ page }) => {
@@ -536,7 +543,9 @@ test.describe('the map of time', () => {
       await page.goBack();
       await page.waitForTimeout(600);
     });
-    console.log(`  gliding: p95 ${back.p95.toFixed(0)} ms, the longest frame ${back.worst.toFixed(0)} ms`);
+    console.log(
+      `  gliding: dropped ${back.dropped} of ${back.n + back.dropped} frames, the longest ${back.worst.toFixed(0)} ms`,
+    );
     expect(took).toBeLessThanOrEqual(await limitHere(page, LIMIT_AT_4X));
   });
 });

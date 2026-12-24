@@ -13496,7 +13496,7 @@ const docTemplate = `{
                     }
                 },
                 "total": {
-                    "description": "Total sums the counts of the steps.",
+                    "description": "Total sums the counts of the steps. A test of ctest whose program told\nthe same of its tests of gtest is not counted again, nor is it one of the\nresults.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/TestCounts"

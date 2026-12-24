@@ -1,0 +1,26 @@
+# want: gtest
+# exit: 8
+# state: failure
+---
++ ctest --test-dir a --output-on-failure; A=$?; ctest --test-dir b --output-on-failure && exit $A
+Test project /build/a
+    Start 1: unit
+1/1 Test #1: unit .............................***Failed    0.02 sec
+[==========] Running 1 test from 1 test suite.
+[----------] 1 test from A
+[ RUN      ] A.One
+/src/a.cpp:3: Failure
+Failed
+[  FAILED  ] A.One (3 ms)
+[==========] 1 test from 1 test suite ran. (3 ms total)
+
+0% tests passed, 1 tests failed out of 1
+
+The following tests FAILED:
+	  1 - unit (Failed)
+Errors while running CTest
+Test project /build/b
+    Start 1: unit
+1/1 Test #1: unit .............................   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 1

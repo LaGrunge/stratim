@@ -30,6 +30,22 @@ import (
 
 var update = flag.Bool("update", false, "write the reports of the logs of testdata")
 
+// told is a report as the files of testdata have it.
+func told(rep *Report) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "unlisted: %v\n", rep.PassedUnlisted)
+	for _, r := range rep.Results {
+		fmt.Fprintf(&b, "%d %s runs %d, %d ms: %s\n", r.Line, r.Status, r.Runs, r.DurationMS, r.Name)
+		if r.Message != "" {
+			fmt.Fprintf(&b, "\t%s\n", r.Message)
+		}
+		if r.MessageLine > 0 {
+			fmt.Fprintf(&b, "\tat %d\n", r.MessageLine)
+		}
+	}
+	return b.String()
+}
+
 // The logs of testdata are of real runs of go test, short, -v, -json, with
 // -race and -cover, and through make; each report is in the file of its name
 // that ends on .want.
@@ -45,24 +61,14 @@ func TestGoLogs(t *testing.T) {
 			require.Len(t, reports, 1)
 			rep := reports[0]
 			assert.Equal(t, GoTest, rep.Framework)
-			var b strings.Builder
-			fmt.Fprintf(&b, "unlisted: %v\n", rep.PassedUnlisted)
-			for _, r := range rep.Results {
-				fmt.Fprintf(&b, "%d %s runs %d, %d ms: %s\n", r.Line, r.Status, r.Runs, r.DurationMS, r.Name)
-				if r.Message != "" {
-					fmt.Fprintf(&b, "\t%s\n", r.Message)
-				}
-				if r.MessageLine > 0 {
-					fmt.Fprintf(&b, "\tat %d\n", r.MessageLine)
-				}
-			}
+			got := told(rep)
 			want := strings.TrimSuffix(log, ".log") + ".want"
 			if *update {
-				require.NoError(t, os.WriteFile(want, []byte(b.String()), 0o600))
+				require.NoError(t, os.WriteFile(want, []byte(got), 0o600))
 			}
 			expected, err := os.ReadFile(want)
 			require.NoError(t, err)
-			assert.Equal(t, string(expected), b.String())
+			assert.Equal(t, string(expected), got)
 		})
 	}
 }

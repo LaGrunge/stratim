@@ -1,0 +1,82 @@
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+/src/rows.cpp:6: Failure
+Expected equality of these values:
+  rows
+    Which is: 7
+  8
+rows of the group
+
+/src/rows.cpp:6: Failure
+Value of: false
+  Actual: false
+Expected: true
+
+[  FAILED  ] Rows.Fails (0 ms)
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[  FAILED  ] Rows.Throws (0 ms)
+/src/rows.cpp:8: Skipped
+no cluster here
+
+/src/rows.cpp:9: Skipped
+
+
+half a linehalf a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[  FAILED  ] Rows.PrintsWithoutEndFails (0 ms)
+/src/rows.cpp:13: Failure
+Expected: (n++) != (0), actual: 0 vs 0
+
+[  FAILED  ] Rows.FailedOnce (0 ms)
+/src/rows.cpp:25: Failure
+Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+
+[  FAILED  ] Typed/2.Wide, where TypeParam = char (0 ms)
+/src/rows.cpp:28: Failure
+Failed
+no suite
+
+/src/rows.cpp:29: Skipped
+
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3 (0 ms)
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5 (0 ms)
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)" (0 ms)
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "b, where x\nnew"
+  ""
+With diff:
+@@ -1,2 +1,1 @@
+-b, where x
+-new
++""
+
+
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew" (0 ms)
+[==========] 20 tests from 8 test suites ran. (30 ms total)
+[  PASSED  ] 8 tests.
+[  SKIPPED ] 3 tests.
+  YOU HAVE 2 DISABLED TESTS
+

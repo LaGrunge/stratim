@@ -21,6 +21,7 @@
     "Truef",
     "uvarints",
     "logchunk",
+    "logseal",
     "varints",
     "segs",
     "norun",

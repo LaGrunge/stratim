@@ -176,6 +176,8 @@ func run(ctx context.Context, c *cli.Command) error {
 	bg.Go(func() { flakes.Run(ctx, jobsRunner, _store) })
 	kept := server.Config.Services.Outputs
 	bg.Go(func() { kept.Run(ctx, jobsRunner) })
+	seal := server.Config.Services.LogSeal
+	bg.Go(func() { seal.Run(ctx, jobsRunner) })
 	// the background work waited for when the server stops
 	serviceWaitingGroup.Go(func() error {
 		<-ctx.Done()

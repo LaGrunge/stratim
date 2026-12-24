@@ -1,0 +1,127 @@
+== gtest, unlisted: false
+52 failed runs 2, 0 ms: Rows.Fails
+	rows.cpp:6: Expected equality of these values: rows, Which is: 7, 8, rows of the group
+	at 40
+71 failed runs 2, 0 ms: Rows.Throws
+	C++ exception with description "decimal overflow" thrown in the test body.
+	at 68
+91 failed runs 2, 0 ms: Rows.PrintsWithoutEndFails
+	rows.cpp:12: Failed, why
+	at 87
+131 failed runs 2, 0 ms: Rows.FailedOnce
+	rows.cpp:13: Expected: (n++) != (0), actual: 0 vs 0
+	at 128
+150 failed runs 2, 0 ms: Typed/2.Wide
+	rows.cpp:25: Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+	at 147
+186 failed runs 2, 0 ms: Numbers/Param.Even/1
+	rows.cpp:16: Expected equality of these values: GetParam() % 2, Which is: 1, 0
+	at 180
+209 failed runs 2, 0 ms: Named/Param.Even/n5
+	rows.cpp:16: Expected equality of these values: GetParam() % 2, Which is: 1, 0
+	at 203
+244 failed runs 2, 0 ms: S/Str.Empty/0
+	rows.cpp:20: Expected equality of these values: GetParam(), Which is: "a (1 ms)", ""
+	at 238
+272 failed runs 2, 0 ms: S/Str.Empty/1
+	rows.cpp:20: Expected equality of these values: GetParam(), Which is: "b, where x\nnew", "", With diff: @@ -1,2 +1,1 @@, -b, where x, -new
+	at 260
+301 passed runs 2, 0 ms: Rows.Passes
+325 skipped runs 0, 0 ms: Rows.Skips
+	rows.cpp:8: no cluster here
+	at 322
+330 skipped runs 0, 0 ms: Rows.SkipsSilently
+	rows.cpp:9
+	at 327
+331 disabled runs 0, 0 ms: Rows.DISABLED_Later
+333 passed runs 2, 0 ms: Rows.PrintsWithoutEnd
+351 passed runs 1, 0 ms: Crash.Before
+353 passed runs 1, 0 ms: Crash.Death
+354 failed runs 1, 0 ms: Crash.Null
+	Exception: SegFault: going down
+	at 355
+410 passed runs 2, 30 ms: Rows.Sleeps
+415 passed runs 2, 0 ms: Typed/0.Wide
+420 passed runs 2, 0 ms: Typed/1.Wide
+439 skipped runs 0, 0 ms: SetUpFails.One
+	rows.cpp:29
+	at 437
+444 passed runs 2, 0 ms: Numbers/Param.Even/0
+454 passed runs 2, 0 ms: Numbers/Param.Even/2
+459 passed runs 2, 0 ms: Named/Param.Even/n2
+514 failed runs 2, 0 ms: SetUpFails.*
+	rows.cpp:28: Failed, no suite
+	at 432
+== ctest, unlisted: false
+101 failed runs 1, 0 ms: disc:Rows.Fails
+	Failed: Rows.Fails
+	at 52
+102 failed runs 1, 0 ms: disc:Rows.Throws
+	Failed: Rows.Throws
+	at 71
+103 failed runs 1, 0 ms: disc:Rows.PrintsWithoutEndFails
+	Failed: Rows.PrintsWithoutEndFails
+	at 91
+160 failed runs 1, 0 ms: disc:Rows.FailedOnce
+	Failed: Rows.FailedOnce
+	at 131
+161 failed runs 1, 0 ms: disc:Typed.Wide<char>
+	Failed: Typed/2.Wide
+	at 150
+196 failed runs 1, 0 ms: disc:Numbers/Param.Even/3
+	Failed: Numbers/Param.Even/1
+	at 186
+219 failed runs 1, 0 ms: disc:Named/Param.Even/n5  # GetParam() = 5
+	Failed: Named/Param.Even/n5
+	at 209
+282 failed runs 1, 0 ms: disc:S/Str.Empty/"a (1 ms)"
+	Failed: S/Str.Empty/0
+	at 244
+283 failed runs 1, 0 ms: disc:S/Str.Empty/"b, where x\nnew"
+	Failed: S/Str.Empty/1
+	at 272
+357 failed runs 1, 0 ms: crash_all
+	Exception: SegFault: Crash.Null
+	at 354
+358 failed runs 1, 0 ms: plain_fails
+	Failed: plain says 1
+	at 356
+395 failed runs 1, 0 ms: no_binary
+	Not Run: Unable to find executable: /nonexistent/binary
+	at 394
+519 failed runs 1, 0 ms: will_fail
+	Failed: plain says 0
+	at 409
+526 failed runs 1, 0 ms: rows_all
+	Failed: Rows.Fails and 9 more
+	at 315
+528 failed runs 1, 0 ms: bad_regex
+	Failed: Required regular expression not found. Regex=[never printed
+560 passed runs 1, 0 ms: disc:Typed.Wide<long>
+579 passed runs 1, 20 ms: disc:Rows.Passes
+598 passed runs 1, 20 ms: disc:Typed.Wide<int>
+617 passed runs 1, 0 ms: disc:Numbers/Param.Even/4
+642 passed runs 1, 40 ms: disc:Rows.Sleeps
+643 passed runs 1, 10 ms: disc:Rows.PrintsWithoutEnd
+669 passed runs 1, 10 ms: disc:Numbers/Param.Even/2
+670 passed runs 1, 10 ms: flaky
+679 disabled runs 0, 0 ms: disc:Rows.Later
+697 skipped runs 0, 0 ms: disc:Rows.Skips
+	rows.cpp:8: no cluster here
+	at 686
+700 disabled runs 0, 0 ms: disc:Whole.One
+756 skipped runs 0, 0 ms: disc:Rows.SkipsSilently
+	rows.cpp:9
+	at 719
+757 skipped runs 0, 0 ms: disc:SetUpFails.One
+	rows.cpp:29
+	at 740
+783 passed runs 1, 40 ms: disc:Named/Param.Even/n2  # GetParam() = 2
+784 passed runs 1, 40 ms: plain test with spaces
+787 disabled runs 0, 0 ms: plain_disabled
+789 skipped runs 0, 0 ms: plain_skips
+	plain says 77
+	at 788
+790 failed runs 1, 0 ms: plain_sleeps
+	Timeout: plain says 2
+	at 402

@@ -1,0 +1,16 @@
+== gtest, unlisted: false
+9 passed runs 1, 0 ms: Crash.Before
+11 passed runs 1, 29 ms: Crash.Death
+12 failed runs 1, 0 ms: Crash.Null
+	Exception: SegFault: going down
+	at 13
+== ctest, unlisted: false
+3 failed runs 1, 0 ms: crash_all
+	Exception: SegFault: Crash.Null
+	at 12
+16 failed runs 1, 0 ms: plain_fails
+	Failed: plain says 1
+	at 17
+20 failed runs 1, 0 ms: plain_sleeps
+	Timeout: plain says 2
+	at 21

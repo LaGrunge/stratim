@@ -45,6 +45,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -244,7 +245,12 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	if err != nil {
 		return err
 	}
-	server.Config.Services.LogStore = chunked.New(server.Config.Services.LogStore, s, blobs)
+	if c.Bool("log-seal") && !blobStoreConfigured(c) {
+		return errors.New("STRATIM_LOG_SEAL moves the logs to the blob store: set WOODPECKER_BLOB_STORE or WOODPECKER_BLOB_STORE_FILE_PATH")
+	}
+	logs := chunked.New(server.Config.Services.LogStore, s, blobs)
+	server.Config.Services.LogStore = logs
+	server.Config.Services.LogSeal = logseal.New(s, logs, blobs, logseal.Options{Enabled: c.Bool("log-seal"), NoSweep: !c.Bool("log-seal-sweep"), Workers: c.Int("log-seal-workers")})
 	server.Config.Server.PublicOutputs = c.Bool("outputs-public")
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
@@ -301,7 +307,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		func(ctx context.Context, f forge.Forge, u *model.User) { forge.Refresh(ctx, f, s, u) }, statusPolicy)
 	bg.Add(server.Config.Services.Statuses.Wait)
 	// the background jobs: their kinds are handled before the server runs it
-	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, server.Config.Services.Pulls, server.Config.Services.Outputs, prometheus.DefaultRegisterer); err != nil {
+	if server.Config.Services.Jobs, err = setupJobs(s, server.Config.Services.LogStore, server.Config.Services.Pulls, server.Config.Services.Outputs, server.Config.Services.LogSeal, prometheus.DefaultRegisterer); err != nil {
 		return fmt.Errorf("could not setup the background jobs: %w", err)
 	}
 

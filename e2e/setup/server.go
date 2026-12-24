@@ -18,6 +18,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -43,6 +44,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -53,7 +55,9 @@ import (
 	server_rpc "go.woodpecker-ci.org/woodpecker/v3/server/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/chunked"
+	service_log_file "go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/stall"
@@ -150,6 +154,10 @@ type ServerEnv struct {
 	// stopPulls stops Pulls and Board and waits for them.
 	stopPulls func()
 
+	// KeptLogs are the logs that are not sealed: all, unless of a server of
+	// StartSealingServer.
+	KeptLogs log.Service
+
 	apiOnce    sync.Once
 	apiHandler http.Handler
 	apiMu      sync.Mutex
@@ -181,17 +189,24 @@ func (env *ServerEnv) DummyPipeline(event model.WebhookEvent) *model.Pipeline {
 // All resources are cleaned up via t.Cleanup.
 func StartServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta) *ServerEnv {
 	t.Helper()
-	return startServer(ctx, t, files, nil)
+	return startServer(ctx, t, files, nil, false)
+}
+
+// StartSealingServer is StartServer with the logs of steps in files, and sealed
+// soon after the steps end.
+func StartSealingServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta) *ServerEnv {
+	t.Helper()
+	return startServer(ctx, t, files, nil, true)
 }
 
 // StartDescribedServer is StartServer with a forge that tells it can do
 // caps (forge.Describer); the forge of StartServer does not tell.
 func StartDescribedServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta, caps forge.Capabilities) *ServerEnv {
 	t.Helper()
-	return startServer(ctx, t, files, &caps)
+	return startServer(ctx, t, files, &caps, false)
 }
 
-func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta, caps *forge.Capabilities) *ServerEnv {
+func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMeta, caps *forge.Capabilities, sealing bool) *ServerEnv {
 	t.Helper()
 	configLock.Lock()
 	defer configLock.Unlock()
@@ -234,7 +249,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Logs = logging.New()
 	ps := memory.New()
 	blobs := newBlobs(ctx, t)
-	logs := chunked.New(memStore, memStore, blobs)
+	kept := newLogStore(t, memStore, sealing)
+	logs := chunked.New(kept, memStore, blobs)
+	sealer := logseal.New(memStore, logs, blobs, logseal.Options{Enabled: sealing, Delay: sealDelay, LateEvery: time.Second})
 	explainer := explain.New(logs, explain.Options{Tests: memStore})
 	// as the server does (cmd/server): the ends of pipelines kept for the
 	// metrics of agents
@@ -293,7 +310,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	}
 	go pipeline.RunCanceledWorkflowsSweep(t.Context(), end, SweepInterval) //nolint:contextcheck
 
-	steps := startStepJobs(t, memStore) //nolint:contextcheck
+	steps := startStepJobs(t, memStore, logs, sealer) //nolint:contextcheck
 	rpcStore := &FaultyStore{Store: memStore}
 	grpcAddr, stopGRPC := startGRPCServer(ctx, t, rpcStore, end, steps, "127.0.0.1:0")
 
@@ -314,6 +331,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		LogWindows: server.Config.Services.LogWindows,
 		Stalls:     stalls,
 		Blobs:      blobs,
+		KeptLogs:   kept,
 
 		WorkflowEnd: end,
 		OpenPulls:   openPulls,
@@ -559,18 +577,49 @@ func newTestManager(s store.Store, mockForge forge.Forge) (services.Manager, err
 }
 
 // The jobs of the steps that end, as the server (cmd/server) queues them.
-type stepJobs struct{ queue jobs.Enqueuer }
+type stepJobs struct {
+	queue jobs.Enqueuer
+	seal  *logseal.Sealer
+}
 
-func (j stepJobs) Ended(step *model.Step) error  { return testresults.Enqueue(j.queue, step) }
-func (j stepJobs) Logged(step *model.Step) error { return testresults.EnqueueLate(j.queue, step) }
+func (j stepJobs) Ended(step *model.Step) error {
+	return errors.Join(testresults.Enqueue(j.queue, step), j.seal.Ended(j.queue, step))
+}
+
+func (j stepJobs) Logged(step *model.Step) error {
+	return errors.Join(testresults.EnqueueLate(j.queue, step), j.seal.Logged(j.queue, step))
+}
+
+// sealDelay is how soon after a step's end its log is sealed.
+const sealDelay = 3 * time.Second
+
+// newLogStore is where logs are kept: in files, or in the store.
+func newLogStore(t *testing.T, s store.Store, files bool) log.Service {
+	t.Helper()
+	if !files {
+		return s
+	}
+	logs, err := service_log_file.NewLogStore(t.TempDir())
+	require.NoError(t, err)
+	return logs
+}
+
+// LogLate has a step that ended log more lines, as the gRPC service does.
+func (env *ServerEnv) LogLate(t *testing.T, step *model.Step, entries []*model.LogEntry) {
+	t.Helper()
+	require.True(t, step.State.IsDone())
+	require.NoError(t, env.steps.Logged(step))
+	require.NoError(t, server.Config.Services.LogStore.LogAppend(t.Context(), step, entries))
+}
 
 // startStepJobs runs the jobs of the steps that end, as the server does
 // (cmd/server), until the test ends.
-func startStepJobs(t *testing.T, s store.Store) stepJobs {
+func startStepJobs(t *testing.T, s store.Store, logs log.Service, sealer *logseal.Sealer) stepJobs {
 	t.Helper()
 	runner, err := jobs.New(s, jobs.Options{Poll: jobsPoll})
 	require.NoError(t, err, "create the runner of the jobs")
-	require.NoError(t, testresults.Register(runner, s, s))
+	require.NoError(t, testresults.Register(runner, s, logs))
+	require.NoError(t, sealer.Register(runner, nil))
 	ctx, stop := context.WithCancelCause(t.Context())
 	var wg sync.WaitGroup
 	wg.Go(func() { runner.Run(ctx) })
@@ -578,7 +627,7 @@ func startStepJobs(t *testing.T, s store.Store) stepJobs {
 		stop(nil)
 		wg.Wait()
 	})
-	return stepJobs{queue: runner}
+	return stepJobs{queue: runner, seal: sealer}
 }
 
 // startGRPCServer binds to a random TCP port and serves Woodpecker's gRPC

@@ -67,6 +67,12 @@ func openBlobStore(ctx context.Context, c *cli.Command) (store blob.Store, where
 	}
 }
 
+// blobStoreConfigured tells whether somebody chose the store: the default is a
+// directory that may go with the container.
+func blobStoreConfigured(c *cli.Command) bool {
+	return c.IsSet("blob-store") || c.IsSet("blob-store-file-path")
+}
+
 // setupBlobStore is the store of the files of the server, tried out. One that
 // is configured and wrong is an error. One that is away now is not, and
 // neither is a default directory that cannot be used, which nobody chose.
@@ -88,7 +94,7 @@ func setupBlobStore(ctx context.Context, c *cli.Command, registerer prometheus.R
 		} else {
 			failed("the blob store does not work now; the server does not wait for it")
 		}
-	case !c.IsSet("blob-store") && !c.IsSet("blob-store-file-path"):
+	case !blobStoreConfigured(c):
 		store = blob.Unusable(err)
 		failed("the default directory of the blob store cannot be used; the server goes on without it: set WOODPECKER_BLOB_STORE_FILE_PATH")
 	default:

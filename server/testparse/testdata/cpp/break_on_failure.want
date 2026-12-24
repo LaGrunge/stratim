@@ -1,0 +1,5 @@
+== gtest, unlisted: false
+6 passed runs 1, 0 ms: Rows.Passes
+7 failed runs 1, 0 ms: Rows.Fails
+	did not end: rows.cpp:6: Expected equality of these values: rows, Which is: 7, 8, rows of the group
+	at 8
