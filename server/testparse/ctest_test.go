@@ -893,3 +893,20 @@ func TestGTestOutsideAtOnce(t *testing.T) {
 		"/src/b.cpp:3: Failure", "bad", ran, "[       OK ] B.Two (1 ms)", "[       OK ] A.One (1 ms)", ran)[GTest]
 	assert.NotContains(t, byName(rep), gtestOutside)
 }
+
+// The failure of a test is not taken by another that ends while it runs, or
+// after it crashed.
+func TestGTestFailureStays(t *testing.T) {
+	const running, a, bad = "[==========] Running 1 test from 1 test suite.", "[ RUN      ] A.One", "/src/a.cpp:3: Failure"
+	for name, log := range map[string][]string{
+		"passed":  {running, a, bad, "bad", "[ RUN      ] B.One", "[       OK ] B.One (1 ms)", "[  FAILED  ] A.One (1 ms)"},
+		"crashed": {running, a, bad, "bad", "Segmentation fault", running, "[ RUN      ] B.One", "[  FAILED  ] B.One (1 ms)"},
+		"between": {running, "[ RUN      ] B.One", a, "[       OK ] B.One (1 ms)", bad, "bad", "Segmentation fault"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			results := byName(cppReports(log...)[GTest])
+			assert.Contains(t, results["A.One"].Message, "a.cpp:3: bad")
+			assert.Empty(t, results["B.One"].Message)
+		})
+	}
+}

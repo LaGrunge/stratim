@@ -170,10 +170,9 @@ type cppOutput struct {
 	// message is the note whose lines follow, messageLines how many had
 	message      *cppNote
 	messageLines int
-	// fresh is the last failure told while a test runs, of which no result came
+	// fresh is the failure told while a test runs, of which no result came: the
+	// last one, or the first since the program of that test was left
 	fresh *cppNote
-	// between tells that no test of the program that wrote last runs
-	between bool
 	// open are the programs that run their tests, more than one if they write
 	// at once, the last since the line openAt
 	open, openAt int
@@ -333,8 +332,8 @@ func (o *cppOutput) note(note cppNote) {
 	if len(o.running) > 0 {
 		r = o.running[len(o.running)-1]
 	}
-	if r != nil && (!o.between || r.line > o.openAt) {
-		if !note.skip {
+	if r != nil && r.line > o.openAt {
+		if !note.skip && (o.fresh == nil || r.left == 0) {
 			o.fresh, o.message = &note, &note
 		}
 		if r.note == nil || (r.note.skip && !note.skip) {
@@ -397,7 +396,6 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 			p.crashed(o, 0)
 		}
 		o.running = append(o.running, newRunning(rest, n))
-		o.between = false
 		return true
 	case gtestOK:
 		return p.gtestResult(o, n, Passed, rest, start)
@@ -415,7 +413,6 @@ func (p *cppTests) gtestMarked(o *cppOutput, n int, mark, rest string, start boo
 		return false
 	}
 	o.used, o.message = true, nil
-	o.between = o.between || mark == gtestSuite || mark == gtestAll
 	switch mark {
 	case gtestDisabled:
 		if isGTestName(rest) {
@@ -573,7 +570,7 @@ func (p *cppTests) gtestResult(o *cppOutput, n int, status Status, rest string, 
 		r := o.running[i]
 		res.Name = r.name
 		o.running = slices.Delete(o.running, i, i+1)
-		o.fresh, o.between = nil, true
+		o.fresh = nil
 		p.release(&r.held) // it printed them
 		if note = r.note; note == nil && r.outside != nil && status == Failed {
 			note = r.outside
@@ -695,7 +692,7 @@ func (p *cppTests) outsideFailed(o *cppOutput) {
 	}
 }
 
-// unclaimed keeps the last failure as one out of the tests, if no result took
+// unclaimed keeps the fresh failure as one out of the tests, if no result took
 // it and it is not of the test that runs: that one's program was left before
 // it, or alone tells that the program that ended is the only one that ran.
 func (p *cppTests) unclaimed(o *cppOutput, alone bool) {
