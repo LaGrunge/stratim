@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { clock, human, num, removedLog, statusWord } from './words';
+import { clock, human, num, removedLog, splitTicket, statusWord } from './words';
 
 it('statusWord names a status it does not know as the server does', () => {
   expect(statusWord('frozen', 'unknown')).toBe('frozen');
@@ -31,6 +31,12 @@ it('removedLog tells of a log the server deleted by its age, of no other', () =>
   expect(removedLog({ line_count: 0 })).toBeUndefined();
   expect(removedLog({ ...log, line_count: 5 })).toBeUndefined();
   expect(removedLog(undefined)).toBeUndefined();
+});
+
+it('splitTicket takes the key off a title that tells more', () => {
+  expect(splitTicket('MCOL-5512: Fix join')).toEqual(['MCOL-5512', 'Fix join']);
+  for (const title of ['MCOL-5512:', 'MCOL-5512', 'MCOL-5512 : ', 'Fix MCOL-5512'])
+    expect(splitTicket(title)).toEqual(['', title]);
 });
 
 describe('formatting', () => {

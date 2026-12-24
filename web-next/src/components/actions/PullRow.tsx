@@ -16,10 +16,10 @@
 // what CI says (the first cause under a red one), its checks, its head and
 // attempt, its author, and how long it has waited.
 import { memo } from 'react';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
-import { human, splitTicket, STATUS_WORD } from '../../lib/model/words';
+import { human, STATUS_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { causeLink, pullLink, runLink } from '../../lib/links';
 import { BUCKET_META, type MoveTone } from '../../lib/model/moves';
@@ -30,6 +30,7 @@ import type { Bucket } from '../../lib/api/types';
 import { Glyph, Icon } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { Avatar } from '../avatar';
+import { openRow, PullTitle } from '../PullTitle';
 import { StoppedCause } from '../StoppedCause';
 
 export const pullKey = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
@@ -66,10 +67,7 @@ export const PullRow = memo(function PullRow({
   action: RowAction | undefined;
   onRestart: (p: PullView) => void;
 }) {
-  const navigate = useNavigate();
-  const [key, title] = splitTicket(p.title);
   const tone: MoveTone = BUCKET_META[p.bucket as Bucket]?.tone ?? 'idle';
-  const toPull = pullLink(p.repo, p.number);
   return (
     <div
       role="listitem"
@@ -77,11 +75,7 @@ export const PullRow = memo(function PullRow({
       data-pull={pullKey(p)}
       data-testid={'pull-' + p.number}
       aria-current={selected ? 'true' : undefined}
-      onClick={(e) => {
-        // the row opens the pull request; its links and buttons do their own
-        if ((e.target as HTMLElement).closest('a,button')) return;
-        void navigate(toPull);
-      }}
+      onClick={openRow}
     >
       <Move p={p} tone={tone} action={action} onRestart={onRestart} />
       <Glyph
@@ -94,10 +88,7 @@ export const PullRow = memo(function PullRow({
           <span className="id">
             <RepoTag repo={p.repo} />#{p.number}
           </span>
-          <Link {...toPull} className="tt ph-clamp" id={titleId(p)}>
-            {key && <span className="k">{key} </span>}
-            {title}
-          </Link>
+          <PullTitle p={p} to={pullLink(p.repo, p.number)} id={titleId(p)} />
           {p.draft && <span className="draft">draft</span>}
         </div>
         <Sub p={p} names={names} me={me} />

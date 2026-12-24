@@ -181,21 +181,46 @@ func show(w io.Writer, settings *woodpecker.SettingsView) error {
 	fmt.Fprintln(table, "SETTING\tVALUE\tFROM")
 	for _, key := range slices.Sorted(maps.Keys(settings.Settings.All)) {
 		told := settings.Settings.All[key]
-		var v struct {
-			Value    json.RawMessage `json:"value"`
-			From     string          `json:"from"`
-			FromName string          `json:"from_name"`
+		var list map[string]json.RawMessage
+		if v := readValue(told); v != nil {
+			v.write(table, key)
+		} else if json.Unmarshal(told, &list) == nil {
+			for _, entry := range slices.Sorted(maps.Keys(list)) {
+				if v := readValue(list[entry]); v != nil {
+					v.write(table, key+" "+entry)
+				} else {
+					fmt.Fprintf(table, "%s %s\t%s\t\n", key, entry, list[entry])
+				}
+			}
+		} else {
+			fmt.Fprintf(table, "%s\t%s\t\n", key, told)
 		}
-		if json.Unmarshal(told, &v) != nil || v.Value == nil {
-			v.Value = told // told in another way than one value
-		}
-		var word string
-		if json.Unmarshal(v.Value, &word) != nil {
-			word = string(v.Value)
-		}
-		fmt.Fprintf(table, "%s\t%s\t%s\n", key, word, strings.TrimSpace(v.From+" "+v.FromName))
 	}
 	return table.Flush()
+}
+
+// value is a setting, or an entry of one that is a list.
+type value struct {
+	Value    json.RawMessage `json:"value"`
+	From     string          `json:"from"`
+	FromName string          `json:"from_name"`
+}
+
+// readValue is nil for what is told in another way.
+func readValue(told json.RawMessage) *value {
+	v := new(value)
+	if json.Unmarshal(told, v) != nil || v.Value == nil || v.From == "" {
+		return nil
+	}
+	return v
+}
+
+func (v *value) write(w io.Writer, key string) {
+	var word string
+	if json.Unmarshal(v.Value, &word) != nil {
+		word = string(v.Value)
+	}
+	fmt.Fprintf(w, "%s\t%s\t%s\n", key, word, strings.TrimSpace(v.From+" "+v.FromName))
 }
 
 func findOrg(client woodpecker.Client, idOrName string) (int64, error) {

@@ -26,18 +26,13 @@
     background: var(--inset);
     border-top: 1px solid var(--line);
   }
-  .ppl .logw.gone {
-    grid-template-columns: minmax(0, 1fr);
-    place-items: center;
-    padding: 24px;
-    text-align: center;
-    color: var(--ink2);
-  }
   .ppl .log {
     position: relative;
     overflow: hidden;
     outline: none;
     contain: strict;
+    /* a finger moves it (lib/drag.ts), whatever the width of the window */
+    touch-action: pinch-zoom;
   }
   .ppl .ln {
     position: absolute;
@@ -63,6 +58,7 @@
   .ppl .ln .x {
     overflow: hidden;
     text-overflow: ellipsis;
+    text-indent: var(--aside, 0);
   }
   .ppl .ln .p {
     color: var(--ok);

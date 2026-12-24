@@ -17,12 +17,20 @@
 // 1 killed, 1 passed on retry, 4 skipped, and logs made up line by line on
 // request, the longest "300 MB" (4.2M lines) without storing any of it.
 // Runs under plain Node (type stripping): erasable TypeScript only.
-import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Workflow } from '../src/lib/api/types.ts';
+import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Ticket, Workflow } from '../src/lib/api/types.ts';
 
 export const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 export const REPO_ID = 2;
 /** The signed-in user's forge login (leonid in the mockups). */
 export const ME = 'LaGrunge';
+
+/** As the server, which has a tracker of one prefix here: a title names its tickets in capitals, a branch in any case. */
+export function ticketsOf(title = '', branch = ''): Ticket[] | undefined {
+  const keys = new Set(title.match(/\bMCOL-\d+\b/g));
+  for (const key of branch.match(/\bmcol-\d+\b/gi) ?? []) keys.add(key.toUpperCase());
+  return keys.size ? [...keys].map((key) => ({ key, url: 'https://jira.example.com/browse/' + key })) : undefined;
+}
+
 const SERVER = 'https://stratim.example.net';
 
 const SUITES = [
