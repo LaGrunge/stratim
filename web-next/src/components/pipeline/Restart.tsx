@@ -21,9 +21,9 @@ import { planQ } from '../../lib/api/restartPlan';
 import type { PipelineSummary, PlanNote, PlanStep, PlanWorkflow, RestartPlan, Reused } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
 import { useAfterPaint } from '../../lib/hooks';
+import { about, nearly } from '../../lib/model/about';
 import { nameOf } from '../../lib/model/actions';
 import {
-  about,
   asJsonnet,
   count,
   credits,
@@ -31,7 +31,6 @@ import {
   isAre,
   isLong,
   leftAs,
-  nearly,
   notAgain,
   rowsOf,
   startOf,
@@ -100,8 +99,11 @@ function goesOn(w: PlanWorkflow): ReactNode {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The plan in one line. */
-function said(plan: RestartPlan): ReactNode {
+/** What the line begins with: of a restart, which tells what it ran itself, that it is about another one. */
+const headOf = (p: PipelineSummary) => (p.restart ? 'Next restart: ' : 'Restart runs ');
+
+/** The plan in one line, after its head. */
+function said(plan: RestartPlan, head: string): ReactNode {
   const steps = plan.workflows.reduce((n, w) => n + credits(w).length, 0);
   const kept = steps > 0 && ` · ${notAgain(steps, 'step')}`;
   const [w, ...more] = plan.workflows;
@@ -111,12 +113,14 @@ function said(plan: RestartPlan): ReactNode {
     if ('whole' in s)
       return (
         <>
-          Restart runs {nameOf(w)} from the start: {whole(w)}
+          {head}
+          {nameOf(w)} from the start: {whole(w)}
         </>
       );
     return (
       <>
-        Restart runs {goesOn(w)}
+        {head}
+        {goesOn(w)}
         {'from' in s && s.gone && `: ${s.gone.why}`}
         {kept}
       </>
@@ -128,16 +132,17 @@ function said(plan: RestartPlan): ReactNode {
   if ('from' in s && starts.every((x) => 'from' in x && x.from === s.from))
     return (
       <>
-        Restart runs {n} workflows from <b>{s.from}</b>
+        {head}
+        {n} workflows from <b>{s.from}</b>
         {kept}
       </>
     );
   if (starts.every((x) => 'whole' in x && x.silent))
-    return `Restart runs ${n} workflows from the start: some of their steps do not say which files they need`;
+    return `${head}${n} workflows from the start: some of their steps do not say which files they need`;
   const reused = plan.reused?.length ?? 0;
   return (
     <>
-      Restart runs{' '}
+      {head}
       {plan.workflows.slice(0, 2).map((x, i) => (
         <Fragment key={i}>
           {i > 0 && ', '}
@@ -217,7 +222,10 @@ function Line({
   if (choice === 'full')
     return (
       <div className="rp-line still" data-testid="plan-line">
-        <span className="rp-t">Restart runs {everyOf(p)} from the start</span>
+        <span className="rp-t">
+          {headOf(p)}
+          {everyOf(p)} from the start
+        </span>
         <span className="rp-d">{!!plan?.whole_pipeline_s && <b>{about(plan.whole_pipeline_s)}</b>}</span>
       </div>
     );
@@ -253,7 +261,7 @@ function Line({
       onClick={() => onOpen(!open)}
       data-testid="plan-line"
     >
-      <span className="rp-t">{said(plan)}</span>
+      <span className="rp-t">{said(plan, headOf(p))}</span>
       <span className="rp-d">
         {plan.estimate_s !== undefined && (
           <>

@@ -7139,6 +7139,9 @@
             "type": "string"
           }
         },
+        "pipeline_deleted": {
+          "type": "boolean"
+        },
         "pipeline_number": {
           "type": "integer"
         },

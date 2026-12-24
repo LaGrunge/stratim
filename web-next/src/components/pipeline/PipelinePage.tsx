@@ -72,7 +72,8 @@ const route = getRouteApi('/r/$owner/$repo/p/$number');
 function useCauses(lead: Step | undefined, open: Step | undefined): Map<number, Cause> {
   const want: number[] = [];
   if (lead && !lead.cause?.excerpt) want.push(lead.id);
-  if (open && stepKind(open) === 'fail' && !open.cause && open.id !== lead?.id) want.push(open.id);
+  if (open && open.there !== false && stepKind(open) === 'fail' && !open.cause && open.id !== lead?.id)
+    want.push(open.id);
   // combine is re-run only when a result changes: the map keeps its identity
   // across renders, and so do the attention groups made from it
   return useQueries({
@@ -187,12 +188,12 @@ function PipelineView({
     (s: Step, at?: number) => {
       mark('open:click');
       setTree(false);
-      setUnfold(false);
       toStep({ step: s.id, L: at === undefined ? undefined : String(at) });
     },
     [toStep],
   );
-  const leaveTree = useCallback(() => setTree(false), []);
+  // later the tree goes to the step that is open again
+  const unfolded = useCallback(() => setUnfold(false), []);
   const openBefore = useCallback(() => {
     const w = p.workflows.find((w) => creditedOf(w).length > 0 && w.steps.length > 0);
     const s = w && stepToOpen(w);
@@ -237,16 +238,16 @@ function PipelineView({
       outputs={files.outputs}
       selected={open.id}
       onOpen={openStep}
-      onLeave={leaveTree}
       onClose={close}
       now={now}
       unfold={unfold}
+      onUnfolded={unfolded}
     />
   );
   const entries = (
     <>
       <TestsEntry p={p} onOpen={openTests} />
-      <FilesEntry outputs={files.outputs} on={all} now={now} onToggle={all ? close : openAll} />
+      <FilesEntry outputs={files.outputs} number={p.number} on={all} now={now} onToggle={all ? close : openAll} />
     </>
   );
   // on a phone the first cause comes before them

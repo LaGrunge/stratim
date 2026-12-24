@@ -418,6 +418,32 @@ func creditedOf(st interface {
 	return steps
 }
 
+// goneOf are the numbers of the pipelines the workflows of p were taken over from that
+// were deleted since; none if that cannot be read.
+func goneOf(st interface {
+	PipelinesCreated(numbers map[int64][]int64) (map[model.InRepo]int64, error)
+}, p *model.Pipeline,
+) map[int64]bool {
+	gone := make(map[int64]bool)
+	for _, r := range p.ReusedWorkflows {
+		if r != nil && r.PipelineNumber > 0 {
+			gone[r.PipelineNumber] = true
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	kept, err := st.PipelinesCreated(map[int64][]int64{p.RepoID: slices.Sorted(maps.Keys(gone))})
+	if err != nil {
+		log.Warn().Err(err).Msg("view: cannot read which runs before are kept")
+		return nil
+	}
+	for of := range kept {
+		delete(gone, of.Number)
+	}
+	return gone
+}
+
 // ReusedView is a workflow a restart of the failed workflows did not run
 // again but took over from the pipeline it ran in, or still runs in.
 type ReusedView struct {
@@ -429,6 +455,8 @@ type ReusedView struct {
 	Variant string `json:"variant,omitempty"`
 	// PipelineNumber is the number of the pipeline it ran in, or runs in.
 	PipelineNumber int64 `json:"pipeline_number,omitempty"`
+	// PipelineDeleted: that pipeline was deleted, there is nothing to open.
+	PipelineDeleted bool `json:"pipeline_deleted,omitempty"`
 	// Status is as the pipeline last read it: of one not ended, pending or
 	// running; the pipeline ends once each ended, and counts them.
 	Status string `json:"status"`
@@ -586,6 +614,9 @@ type pipelineInputs struct {
 	restarts map[int64]restarts.State
 	// credited are the steps its workflows are credited with, by id: see creditedOf.
 	credited map[int64]*model.Step
+	// gone are the numbers of the pipelines its workflows were taken over from that
+	// were deleted: see goneOf.
+	gone map[int64]bool
 }
 
 // newPipelineView is the view of a pipeline with its workflows and their
@@ -701,6 +732,7 @@ func newSummary(repo *model.Repo, p *model.Pipeline, in pipelineInputs, eventID 
 		}
 		v := NewReusedView(r)
 		v.SupersededBy = restarted.In[r.WorkflowID]
+		v.PipelineDeleted = in.gone[r.PipelineNumber]
 		sum.Reused = append(sum.Reused, v)
 	}
 	return sum

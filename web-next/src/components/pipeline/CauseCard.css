@@ -46,6 +46,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .ppl .cause p.vd {
+    margin: 0;
+    color: var(--ink);
+    font-weight: 600;
+  }
   .ppl .cause p {
     color: var(--ink2);
     margin-top: 2px;

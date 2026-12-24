@@ -120,11 +120,14 @@ export function FilesLabel({ outputs, step, now }: { outputs: Output[]; step: St
 /** The button of the list of all files, once there is one or it is told why not. */
 export function FilesEntry({
   outputs,
+  number,
   on,
   now,
   onToggle,
 }: {
   outputs?: PipelineOutputs;
+  /** of the pipeline on the page */
+  number: number;
   on: boolean;
   now: number;
   onToggle: () => void;
@@ -133,6 +136,14 @@ export function FilesEntry({
   const all = [...outputs.steps.values()];
   const kept = totals(all.flatMap((s) => [...s.now, ...s.earlier]).filter((o) => isKept(o, now)));
   const failed = all.flatMap((s) => s.now).filter((o) => outputState(o, now) === 'failed').length;
+  // all of them of one run before
+  const of = new Set(
+    all
+      .flatMap((s) => s.now)
+      .filter((o) => isKept(o, now))
+      .map((o) => o.pipeline_number),
+  );
+  const from = of.size === 1 && [...of][0];
   if (!on && !kept.files && !failed && !outputs.takenOver.length) return null;
   return (
     <button
@@ -153,6 +164,7 @@ export function FilesEntry({
       ) : (
         failed > 0 && ` ${failed} not kept`
       )}
+      {from && from !== number && ` from #${from}`}
       <Icon name={on ? 'chev-d' : 'chev-r'} size={13} />
     </button>
   );

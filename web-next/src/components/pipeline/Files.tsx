@@ -591,6 +591,7 @@ export function FilesTab({
           o={shown}
           path={asked.path}
           attempts={Math.max(step.attempts ?? 1, ...[...outputs.now, ...outputs.earlier].map((o) => o.attempt))}
+          ranIn={step.ran_in}
           line={parseLine(line)}
           onLine={onLine}
           wrap={wrap}

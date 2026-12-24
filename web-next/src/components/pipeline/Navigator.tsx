@@ -16,11 +16,11 @@
 // and the tree pipeline → workflow → step in run order, virtualized.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Link, useNavigate } from '@tanstack/react-router';
 import type { PipelineSummary, Step } from '../../lib/api/types';
 import {
   agentNote,
   countSteps,
+  findStep,
   foldOf,
   stepKind,
   stepSeconds,
@@ -36,7 +36,7 @@ import {
 import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model/outputs';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { useLayout } from '../../lib/layout';
-import { beforeText, creditedOf, thereLink } from '../../lib/model/credited';
+import { beforeText, creditedOf } from '../../lib/model/credited';
 import { Glyph, Icon } from '../glyphs';
 import './Navigator.css';
 
@@ -58,26 +58,27 @@ export function Navigator({
   outputs,
   selected,
   onOpen,
-  onLeave,
   onClose,
   now,
   unfold,
+  onUnfolded,
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
   outputs?: PipelineOutputs;
   selected: number;
   onOpen: (s: Step) => void;
-  /** a link of the tree leads to another run */
-  onLeave: () => void;
   onClose: () => void;
   now: number;
-  /** the steps that ended in a run before are shown at first */
-  unfold?: boolean;
+  /** the steps that ended in a run before are shown at first; told once they are */
+  unfold: boolean;
+  onUnfolded: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(
-    () => new Set(unfold ? p.workflows.map((w) => foldOf(w.id)) : []),
-  );
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => {
+    // their fold is open too when one of them is
+    const s = findStep(p, selected);
+    return new Set(unfold ? p.workflows.map((w) => foldOf(w.id)) : s?.ran_in ? [foldOf(s.workflow_id)] : []);
+  });
   const [filter, setFilter] = useState<TreeFilter>('all');
   const [name, setName] = useState('');
   // in a low window it would leave no room for the tree
@@ -108,6 +109,7 @@ export function Navigator({
     const i = rows.findIndex((r) => (unfold ? r.t === 'credit' : r.key === 's' + selected));
     setCursorKey('s' + selected);
     if (i >= 0) v.scrollToIndex(i, { align: unfold ? 'start' : narrow ? 'center' : 'auto' });
+    if (unfold) onUnfolded();
     // rows change with every event; follow the selection only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
@@ -121,19 +123,13 @@ export function Navigator({
     });
   }, []);
 
-  const navigate = useNavigate();
   const activate = useCallback(
     (r: TreeRow | undefined) => {
       if (!r) return;
-      if (r.t === 'step') {
-        if (!r.step.ran_in) return onOpen(r.step);
-        const to = thereLink(p.repo, r.step);
-        if (!to) return;
-        onLeave();
-        void navigate(to);
-      } else toggle(r.t === 'wf' ? r.wf.id : foldOf(r.wf.id));
+      if (r.t === 'step') onOpen(r.step);
+      else toggle(r.t === 'wf' ? r.wf.id : foldOf(r.wf.id));
     },
-    [onOpen, onLeave, toggle, navigate, p.repo],
+    [onOpen, toggle],
   );
 
   useEffect(() => {
@@ -156,8 +152,8 @@ export function Navigator({
         const i = rows.findIndex((r) => r.key === next);
         if (i >= 0) v.scrollToIndex(i, { align: 'auto' });
       } else if (e.key === 'Enter') {
-        // Enter on a focused button or link is its own
-        if ((e.target as HTMLElement).closest('a, button')) return;
+        // Enter on a focused button is the button's own
+        if ((e.target as HTMLElement).tagName === 'BUTTON') return;
         e.preventDefault();
         activate(rows.find((r) => r.key === cursorKey));
       } else if (e.key === 'f') {
@@ -270,8 +266,6 @@ export function Navigator({
                   <Icon name={r.open ? 'chev-d' : 'chev-r'} size={14} />
                 </div>
               );
-            if (r.step.ran_in)
-              return <ThereNode key={it.key} step={r.step} repo={p.repo} cur={cur} y={it.start} onLeave={onLeave} />;
             return (
               <StepNode
                 key={it.key}
@@ -289,7 +283,9 @@ export function Navigator({
       </div>
       <div className="tfoot">
         <span style={{ flex: 1 }}>
-          {below.size ? `${plural(below.size, 'more workflow')} below` : plural(p.workflows.length, 'workflow')}
+          {below.size
+            ? `${plural(below.size, 'more workflow')} below`
+            : `${p.reused?.length ? `${p.workflows.length} of ` : ''}${plural(p.workflows.length + (p.reused?.length ?? 0), 'workflow')}`}
         </span>
         <button
           onClick={() => setCollapsed(anyOpen ? new Set(p.workflows.map((w) => w.id)) : new Set())}
@@ -412,7 +408,7 @@ const StepNode = memo(function StepNode({
   const secs = stepSeconds(step, now);
   return (
     <div
-      className={'ts' + (bad ? ' bad' : '') + (sel ? ' sel' : '') + (cur ? ' cur' : '')}
+      className={'ts' + (bad ? ' bad' : '') + (sel ? ' sel' : '') + (cur ? ' cur' : '') + (step.ran_in ? ' was' : '')}
       style={{ transform: `translateY(${y}px)` }}
       onClick={() => onOpen(step)}
       role="treeitem"
@@ -421,8 +417,17 @@ const StepNode = memo(function StepNode({
       aria-selected={sel}
       data-step={step.id}
     >
-      <Glyph kind={k} size={12} />
-      <span className="nm">{step.name}</span>
+      <Glyph kind={step.ran_in ? 'credit' : k} size={12} />
+      <span className="nm">
+        {step.name}
+        {step.ran_in && step.ignored && <span className="i3"> · failed, ignored</span>}
+      </span>
+      {step.ran_in && (
+        <span className="in">
+          #{step.ran_in}
+          {!step.there && ' was deleted'}
+        </span>
+      )}
       {files > 0 && (
         <span className="of-mark" title={`${filesText(files)} kept`}>
           <Icon name="file" size={13} />
@@ -432,47 +437,3 @@ const StepNode = memo(function StepNode({
     </div>
   );
 });
-
-/** A step that ended in a run before: a link to it there. */
-function ThereNode({
-  step,
-  repo,
-  cur,
-  y,
-  onLeave,
-}: {
-  step: Step;
-  repo: string;
-  cur: boolean;
-  y: number;
-  onLeave: () => void;
-}) {
-  const to = thereLink(repo, step);
-  const row = {
-    className: 'ts was' + (cur ? ' cur' : ''),
-    style: { transform: `translateY(${y}px)` },
-    role: 'treeitem',
-    id: 'tree-s' + step.id,
-    'aria-level': 2,
-    title: to ? `Open it in #${step.ran_in}` : `#${step.ran_in} was deleted`,
-  };
-  const inner = (
-    <>
-      <Glyph kind="credit" size={12} />
-      <span className="nm">
-        {step.name}
-        {step.ignored && <span className="i3"> · failed, ignored</span>}
-      </span>
-      <span className="d">{clock(step.duration_s)}</span>
-      {to && <Icon name="chev-r" size={13} />}
-    </>
-  );
-  return to ? (
-    // opened in another tab it leaves this page as it is
-    <Link {...row} {...to} onClick={(e) => !(e.ctrlKey || e.metaKey || e.shiftKey) && onLeave()}>
-      {inner}
-    </Link>
-  ) : (
-    <div {...row}>{inner}</div>
-  );
-}

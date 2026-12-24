@@ -292,7 +292,9 @@ type ReusedView struct {
 	// "GO=1.26 OS=linux".
 	Variant        string `json:"variant,omitempty"`
 	PipelineNumber int64  `json:"pipeline_number,omitempty"`
-	Status         string `json:"status"`
+	// PipelineDeleted: that pipeline was deleted, there is nothing to open.
+	PipelineDeleted bool   `json:"pipeline_deleted,omitempty"`
+	Status          string `json:"status"`
 	// AwaitsRerun: it depends on a workflow that runs again but could not run
 	// with it: another restart of the failed workflows runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`

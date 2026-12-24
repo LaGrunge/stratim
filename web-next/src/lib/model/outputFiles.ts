@@ -15,6 +15,7 @@
 // What the lists of files need besides (Files.tsx, loaded when they are asked
 // for): the groups and their order, what became of each output, the directories
 // of its files, and the command that gets them all.
+import { creditedOf } from './credited';
 import type { Output, OutputFile, PipelineSummary, Step } from '../api/types';
 import { TERMINAL } from './kind';
 import {
@@ -83,7 +84,7 @@ export function groupRows(rows: readonly OutputRow[], by: 'output' | 'workflow')
 /** The rows of a pipeline: the outputs of the attempts now, and what earlier ones kept. */
 export function outputRows(all: PipelineOutputs, p: PipelineSummary): OutputRow[] {
   return p.workflows.flatMap((w) =>
-    w.steps.flatMap((s) => {
+    [...creditedOf(w), ...w.steps].flatMap((s) => {
       const of = all.steps.get(s.id);
       return of ? [...of.now, ...of.earlier].map((o) => ({ o, s })) : [];
     }),

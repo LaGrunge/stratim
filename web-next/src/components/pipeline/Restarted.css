@@ -1,0 +1,91 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The page of a restart (Restarted.tsx). */
+@layer components {
+  .ppl .ro {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .ppl .ro b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* a long chain scrolls, with the newest in sight */
+  .ppl .tries {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .ppl .tries > .i3 {
+    padding: 0 8px;
+  }
+  .ppl .tries a {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    color: var(--ink2);
+    font-variant-numeric: tabular-nums;
+  }
+  .ppl .tries a:hover {
+    background: var(--s2);
+  }
+  .ppl .tries a[aria-current] {
+    background: var(--sel-bg);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .ppl .ri {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink2);
+  }
+  .ppl .ri > span {
+    flex: 1;
+  }
+  .ppl .ri .lnk {
+    white-space: nowrap;
+  }
+  @media (width < 700px) {
+    .ppl .tries a {
+      height: 44px;
+      gap: 5px;
+      padding: 0 8px;
+    }
+    .ppl .ri .lnk {
+      padding: 12px 0;
+    }
+  }
+}

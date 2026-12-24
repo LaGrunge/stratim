@@ -65,6 +65,7 @@ export default function TextFile({
   o,
   path,
   attempts,
+  ranIn,
   line,
   onLine,
   wrap,
@@ -76,6 +77,8 @@ export default function TextFile({
   path: string;
   /** the last attempt of the step */
   attempts: number;
+  /** the pipeline the step ran in, if it was not run again in this one */
+  ranIn?: number;
   /** the line it is opened at and that is marked, from the end if negative */
   line?: number;
   onLine: (n: number | undefined) => void;
@@ -183,6 +186,8 @@ export default function TextFile({
             {first?.gzip && ', unpacked'}
             {o.attempt < attempts && ` · attempt ${o.attempt} of ${attempts}`}
           </span>
+          {/* by itself, so that a phone puts it in the next row if need be */}
+          {ranIn && <span className="sz">{` · from #${ranIn}`}</span>}
         </div>
         <button
           type="button"

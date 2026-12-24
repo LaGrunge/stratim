@@ -127,3 +127,34 @@ func TestRestartOf(t *testing.T) {
 	assert.Equal(t, []int64{third.ID, third.ID + 1}, told[:2])
 	assert.True(t, deleted)
 }
+
+// A workflow taken over tells whether the pipeline it ran in is still there.
+func TestGoneOf(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	require.NoError(t, s.CreateRepo(&model.Repo{UserID: 1, ForgeRemoteID: "r", Owner: "o", Name: "r", FullName: "o/r", IsActive: true}))
+	var made []*model.Pipeline
+	for range 2 {
+		p := &model.Pipeline{RepoID: 1, Commit: "aaaa", Event: model.EventPush, Status: model.StatusFailure}
+		require.NoError(t, s.CreatePipeline(p))
+		made = append(made, p)
+	}
+	p := &model.Pipeline{RepoID: 1, ReusedWorkflows: []*model.ReusedWorkflow{
+		{Name: "deb", PipelineNumber: made[0].Number},
+		nil,
+		{Name: "rpm", PipelineNumber: made[1].Number},
+		{Name: "docs", PipelineNumber: made[1].Number},
+		{Name: "new"},
+	}}
+	assert.Empty(t, goneOf(s, p))
+	assert.Nil(t, goneOf(s, &model.Pipeline{RepoID: 1}))
+
+	require.NoError(t, s.DeletePipeline(made[0]))
+	gone := goneOf(s, p)
+	assert.Equal(t, map[int64]bool{made[0].Number: true}, gone)
+
+	var told []bool
+	for _, r := range newSummary(&model.Repo{ID: 1}, p, pipelineInputs{gone: gone}, 0).Reused {
+		told = append(told, r.PipelineDeleted)
+	}
+	assert.Equal(t, []bool{true, false, false, false}, told)
+}

@@ -120,6 +120,15 @@ function outputsOf(p: PipelineSummary, now: number): Kept[] {
     const s = p.workflows.find((w) => w.name === wf)?.steps.find((s) => s.name === step);
     if (s) out.push(kept(s, now, name, files, told));
   };
+  // what the steps a restart does not run again left
+  for (const c of p.workflows.flatMap((w) => w.restart?.credited ?? [])) {
+    if (c.name !== 'build' && c.name !== 'pkg') continue;
+    const s: Step = { id: c.step_id, name: c.name, workflow: '', workflow_id: 0, status: c.status };
+    const files = [file(c.name === 'pkg' ? 'pkg/server.deb' : 'build/ninja.log', c.name === 'pkg' ? 214 * MB : 2 * MB)];
+    const k = kept(s, now, c.name === 'pkg' ? 'packages' : 'build-log', files);
+    k.o.pipeline_number = c.pipeline_number;
+    out.push(k);
+  }
   if (p.id === 9118) {
     WORKFLOWS.slice(0, 5).forEach((wf, w) => {
       const arch = wf.includes('arm') ? 'aarch64' : 'x86_64';

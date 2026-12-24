@@ -16,6 +16,11 @@
 
 /* The line that a pipeline is a restart (RestartText.tsx). */
 @layer components {
+  /* the attempts over it (Restarted.tsx) have their room before they come */
+  .ppl .ro {
+    min-height: 32px;
+    margin-top: 6px;
+  }
   .ppl .rt {
     display: flex;
     align-items: center;
@@ -36,7 +41,7 @@
     display: block;
     overflow-wrap: anywhere;
   }
-  .ppl .rt:not(.all) .t .l {
+  .ppl .rt.cut .t .l {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -44,5 +49,14 @@
   }
   .ppl .rt .btn {
     flex: none;
+  }
+  @media (width < 700px) {
+    .ppl .ro {
+      min-height: 50px;
+    }
+    /* the cause of the failure is to be in the upper half */
+    .ppl :is(.ro, .rt) {
+      margin-top: 2px;
+    }
   }
 }

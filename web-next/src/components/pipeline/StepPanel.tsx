@@ -24,11 +24,10 @@ import { logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, waitsWhy, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, statusWord } from '../../lib/model/words';
-import { removedLog } from '../../lib/model/removedLog';
+import { removedBefore, removedLog } from '../../lib/model/removedLog';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
 import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
-import { buildBrief } from '../../lib/model/brief';
 import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
 import { useKeyboard } from '../../lib/keyboard';
@@ -41,6 +40,8 @@ import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import { CrashFiles, FilesLabel } from './CrashFiles';
 import { FilesTab } from './filesLazy';
+import { RanIn } from './restartChoice';
+import { useBrief } from './useBrief';
 import { fileParam, type PipelineOutputs } from '../../lib/model/outputs';
 import './StepPanel.css';
 
@@ -117,7 +118,7 @@ export function StepPanel({
   // the step has no such tab, once that is known: its log
   const none =
     asked === 'Tests'
-      ? !hasTests && tests.state !== 'running' && tests.q.isSuccess
+      ? !hasTests && tests.state !== 'running' && (tests.q.isSuccess || step.there === false)
       : asked === 'Files' && !hasFiles && (!!files.outputs || files.error);
   const tab = none ? 'Log' : asked;
   // the URL asked for another tab of the step that is open
@@ -161,6 +162,7 @@ export function StepPanel({
       </Line>
       <Line className="s">
         <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
+        {step.ran_in && ` in #${step.ran_in}`}
         {step.exit_code !== undefined && ` · exit ${step.exit_code}`}
         {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
         {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
@@ -175,7 +177,7 @@ export function StepPanel({
     >
       <div className="ph">
         {phone && <BackButton label="Back to the pipeline" onClick={onClose} />}
-        <Glyph kind={kind} size={18} />
+        <Glyph kind={step.ran_in ? 'credit' : kind} size={18} />
         {onTree ? (
           // the header of the page is not there on a phone
           <h1>
@@ -226,9 +228,11 @@ export function StepPanel({
             {t}
             {t === 'Tests' && <TestsLabel page={tests.q.data} reading={tests.state === 'reading'} />}
             {t === 'Files' && outputs && <FilesLabel outputs={outputs.now} step={step} now={now} />}
+            {t === 'Files' && step.ran_in && <span className="of-n">from #{step.ran_in}</span>}
           </>,
         ])}
       />
+      {step.ran_in && <RanIn p={p} step={step} now={now} />}
       {tab === 'Details' ? (
         <Details step={step} kind={kind} cause={cause} now={now} />
       ) : tab === 'Tests' ? (
@@ -348,11 +352,12 @@ function LogTab({
   });
   // explain gives the line count and every cause (minimap ticks); a step that
   // did not fail is asked its log meta instead
-  const explain = useQuery({ ...q.explain(step.id), enabled: failed });
-  const meta = useQuery(logQ.meta(step.id, running));
+  const gone = step.there === false; // with its run: nothing is asked for
+  const explain = useQuery({ ...q.explain(step.id), enabled: failed && !gone });
+  const meta = useQuery({ ...logQ.meta(step.id, running), enabled: !gone });
   const why = waitsWhy(p.workflows.find((w) => w.steps.some((s) => s.id === step.id)));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
-  const removed = removedLog(meta.data);
+  const removed = step.ran_in ? removedBefore(step, meta.data) : removedLog(meta.data);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(
     () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
@@ -473,7 +478,7 @@ function LogTab({
   const mode: 'all' | 'cause' | 'errors' =
     active?.kind === 'errors' ? 'errors' : causeLine && range?.from === causeLine && !active ? 'cause' : 'all';
   const mb = meta.data ? (meta.data.bytes / 1048576).toFixed(1) : '';
-  const brief = () => buildBrief(p, groups, causes, location.href.replace(/\?.*$/, ''));
+  const { brief, soon } = useBrief(p, groups, causes, failed);
   const briefState = state('brief');
   const linesState = state('lines');
   const linkState = state('link');
@@ -486,7 +491,11 @@ function LogTab({
           <div className="x">
             <div className="a">
               <b>First cause</b> ·{' '}
-              {cause ? cause.title : removed && !explain.isPending ? 'not known' : 'looking for it in the log…'}
+              {cause
+                ? cause.title
+                : removed && (gone || !explain.isPending)
+                  ? 'not known'
+                  : 'looking for it in the log…'}
             </div>
             <div className="s">
               <span>
@@ -500,6 +509,7 @@ function LogTab({
                 label="Brief for an agent"
                 small={narrow}
                 size={15}
+                {...soon}
                 onClick={() => void copy('brief', brief)}
                 data-testid="brief-step"
               />
@@ -740,7 +750,7 @@ function LogTab({
           <p className="log-none">
             <b>{removed.full}</b>
             <br />
-            {removed.why} The result of the step stays.
+            {removed.why}
           </p>
         </div>
       ) : lineCount ? (
