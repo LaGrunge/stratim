@@ -32,3 +32,10 @@ export const startLink = (repo: string, search: { branch?: string; from?: number
   params: repoParams(repo),
   search,
 });
+
+/** A cron in the settings of its repository. */
+export const cronLink = (repo: string, cron: string) => ({
+  to: '/r/$owner/$repo/settings/crons' as const,
+  params: repoParams(repo),
+  search: { cron },
+});

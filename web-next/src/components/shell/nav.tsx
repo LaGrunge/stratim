@@ -79,6 +79,8 @@ export function NavLink({
 export function currentScreen(path: string, base: string): string {
   const p = path.startsWith(base) ? '/' + path.slice(base.length).replace(/^\/+/, '') : path;
   if (p.includes('/pull/')) return '/pulls';
+  // no screen of the rail
+  if (/^\/r\/[^/]+\/[^/]+\/settings(\/|$)/.test(p)) return '/settings';
   if (p.startsWith('/r/')) return '/pipelines';
   return '/' + (p.split('/').filter(Boolean)[0] ?? '');
 }

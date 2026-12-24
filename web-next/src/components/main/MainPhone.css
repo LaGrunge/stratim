@@ -25,13 +25,13 @@
     position: absolute;
     inset: -13px -10px;
   }
-  .mn .hr .st a {
+  .mn .hr :is(.st, .nm) a {
     position: relative;
   }
-  .mn .hr .st a::after {
+  .mn .hr :is(.st, .nm) a::after {
     content: '';
     position: absolute;
-    inset: -12px -4px;
+    inset: -13px -4px;
   }
   .mn .hr .strip {
     touch-action: manipulation;

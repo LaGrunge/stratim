@@ -22,11 +22,11 @@ import { headsInterval, q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
-import { runLink, startLink } from '../../lib/links';
+import { cronLink, runLink, startLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { atOrDay, clockOrAgo, headCounts } from '../../lib/model/headList';
-import { headWord, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
+import { headWord, median, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
@@ -54,15 +54,6 @@ const LATE_MS = 1000;
 
 /** The rows are asked for this often while a run is queued. */
 const QUEUED_MS = 10_000;
-
-/** The median of the durations of the finished runs. */
-function median(h: HeadView): number | undefined {
-  const d = h.runs
-    .map((r) => r.duration_s)
-    .filter((x): x is number => x !== undefined)
-    .sort((a, b) => a - b);
-  return d.length ? d[Math.floor(d.length / 2)] : undefined;
-}
 
 export function MainPage() {
   const repo = useChosenScope() ?? askedRepos();
@@ -278,7 +269,7 @@ function HeadRow({
   const w = headWord(h, now);
   const newest = h.runs.at(-1);
   const [kind, lamp] = LAMP[stand];
-  const med = median(h);
+  const med = median(h.runs);
   const next = h.next_at && (old ? atOrDay(h.next_at, now) : until(h.next_at, now));
   return (
     <div
@@ -291,7 +282,7 @@ function HeadRow({
     >
       <Glyph kind={kind} size={22} label={lamp} />
       <div className="nm">
-        <b>{h.name}</b>
+        <b>{h.kind === 'cron' ? <Link {...cronLink(h.repo, h.name)}>{h.name}</Link> : h.name}</b>
         <div className="s">
           <RepoTag repo={h.repo} />
           <RepoName repo={h.repo} names={names} />

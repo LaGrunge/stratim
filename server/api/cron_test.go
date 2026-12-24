@@ -411,6 +411,7 @@ func TestRunCron(t *testing.T) {
 		RunCron(tc.Ctx)
 
 		assert.Equal(t, http.StatusInternalServerError, tc.Recorder.Code)
+		assert.Contains(t, tc.Recorder.Body.String(), `Error creating pipeline for cron "run-fail". `)
 	})
 }
 

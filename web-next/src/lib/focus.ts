@@ -54,7 +54,9 @@ export function ownArrows(e: KeyboardEvent<HTMLElement>): void {
 export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   const items = [
-    ...e.currentTarget.querySelectorAll<HTMLElement>('[role="dialog"] :is(button, a):not(:disabled, .sh-h *)'),
+    ...e.currentTarget.querySelectorAll<HTMLElement>(
+      ':is([role="dialog"] :is(button, a), [role="menu"] [role="menuitem"]):not(:disabled, .sh-h *)',
+    ),
   ];
   if (!delta || withModifier(e) || !items.length) return;
   e.preventDefault();
