@@ -14,8 +14,8 @@
 
 // Why something could not be read, as a sentence to put after what it was.
 
-/** What the browsers say of a request with no answer, and of a file of the page that did not come. */
-const NO_ANSWER = /failed to fetch|networkerror|load failed|dynamically imported|importing a module|preload css/i;
+/** What the browsers say of a request with no answer. */
+const NO_ANSWER = /failed to fetch|networkerror|load failed/i;
 
 /** The reason of an error: a whole sentence, or two. */
 export function reasonOf(error: unknown): string {

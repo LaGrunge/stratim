@@ -15,7 +15,7 @@
 // The frame of every page: the left rail (the live state, Jump to, the
 // screens, the repositories in scope, the user and the theme) and the main
 // column.
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRouterState } from '@tanstack/react-router';
 import { Icon } from '../glyphs';
 import { useLiveState, useLost } from '../../lib/live/useLive';
@@ -23,16 +23,17 @@ import { useMe, useMyAvatar, typing } from '../../lib/hooks';
 import { APP_BASE, ROUTER_BASE } from '../../lib/base';
 import { useRailCounts } from './railCounts';
 import { ScopeSwitch } from './ScopeSwitch';
-import { ThemeMenu } from './ThemeMenu';
+import { ThemeList, ThemeMenu } from './ThemeMenu';
 import { Avatar } from '../avatar';
 import { Close, Sheet } from '../Sheet';
 import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
 import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
+import { lazyPart } from '../lazyPart';
 import { TabBar } from './TabBar';
 import './Shell.css';
 
-const JumpTo = lazy(() => import('./JumpTo'));
+const JumpTo = lazyPart('Jump to could not be opened.', () => import('./JumpTo'), null, true);
 
 export function Shell({ children }: { children: ReactNode }) {
   const live = useLiveState();
@@ -49,6 +50,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const current = currentScreen(path, ROUTER_BASE);
   const counts = useRailCounts();
+  // a finger does not reach a button before it presses it
+  useEffect(() => {
+    if (menu) ThemeList.ahead();
+  }, [menu]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -165,15 +170,13 @@ export function Shell({ children }: { children: ReactNode }) {
         </Sheet>
       )}
       {jump && (
-        <Suspense fallback={null}>
-          <JumpTo
-            onClose={() => {
-              setJump(false);
-              // Safari has given the focus of the menu it is opened from to nothing
-              if (phone) document.querySelector<HTMLElement>('.tabbar button')?.focus();
-            }}
-          />
-        </Suspense>
+        <JumpTo
+          onClose={() => {
+            setJump(false);
+            // Safari has given the focus of the menu it is opened from to nothing
+            if (phone) document.querySelector<HTMLElement>('.tabbar button')?.focus();
+          }}
+        />
       )}
     </div>
   );

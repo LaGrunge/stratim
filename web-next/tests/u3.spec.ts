@@ -187,6 +187,7 @@ test.describe('Actions', () => {
         const button = page.locator(`.rail .bot button[title="${title}"]`);
         await button.click();
         await expect(button).toHaveAttribute('aria-expanded', 'true');
+        await page.locator('.rail .bot .pop').waitFor();
         await page.keyboard.press('ArrowDown');
         // inside it too
         await page.keyboard.press('Tab');

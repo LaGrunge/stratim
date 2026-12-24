@@ -18,7 +18,7 @@
 // panel, whose tabs are the third level; ?view=files lists all files the steps
 // left instead of the overview. ?workflow=PID (the forge's commit
 // status links) opens that workflow's leading failed step.
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
@@ -268,9 +268,7 @@ function PipelineView({
         </div>
       ) : all ? (
         files.outputs ? (
-          <Suspense fallback={<p className="of-page" />}>
-            <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onClose={close} />
-          </Suspense>
+          <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onClose={close} />
         ) : (
           files.error && (
             <p className="of-page" role="alert">

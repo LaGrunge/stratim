@@ -76,11 +76,12 @@ export const Strip = memo(function Strip({
     e.preventDefault();
     e.stopPropagation();
     const run = bars[nearest(e.currentTarget, e.clientX)]?.run;
-    // without the code of the tip the run is opened, as in a wide window
+    // without the code of the tip the run is opened, as in a wide window; not once the page was left for another
+    const [strip, page] = [e.currentTarget, location.href];
     if (run)
       tip().then(
         () => setTold(run.id),
-        () => open(run.number),
+        () => strip.isConnected && location.href === page && open(run.number),
       );
   };
   const strip = (

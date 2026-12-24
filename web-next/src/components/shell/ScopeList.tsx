@@ -24,9 +24,10 @@ import { setScope as chooseScope } from '../../lib/prefs';
 import { MAX_REPOS, REPO_RE } from '../../lib/model/pipelines';
 import { repoTag } from '../../lib/model/kind';
 import { Icon } from '../glyphs';
+import { Pop } from '../Sheet';
 import './ScopeList.css';
 
-export default function ScopeList({ repos: scope, auto, mine }: ScopeState) {
+export default function ScopeList({ repos: scope, auto, mine, onClose }: ScopeState & { onClose: () => void }) {
   const router = useRouter();
   const navigate = useNavigate();
   // a choice here is of what every screen shows: a repository the address
@@ -69,7 +70,7 @@ export default function ScopeList({ repos: scope, auto, mine }: ScopeState) {
   const stateOf = new Map(states.data?.items.map((s) => [s.repo, s]));
   const cut = (mine?.length ?? 0) > MAX_REPOS;
   return (
-    <>
+    <Pop className="up" onClose={onClose} role="dialog" name="Repositories in scope">
       <div className="pop-h">Repositories in scope</div>
       <button
         type="button"
@@ -132,7 +133,7 @@ export default function ScopeList({ repos: scope, auto, mine }: ScopeState) {
           Add
         </button>
       </form>
-    </>
+    </Pop>
   );
 }
 

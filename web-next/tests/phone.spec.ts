@@ -326,8 +326,8 @@ test('a phone that says it is offline is believed at once', async ({ page, conte
   const alert = page.getByRole('alert').filter({ hasText: 'could not' }).first();
   await expect(alert).toContainText('The server cannot be reached.');
   await expect(page.locator('main')).not.toContainText('assets/');
+  // back again, the screen opens by itself
   await context.setOffline(false);
-  await page.getByRole('button', { name: 'Try again' }).first().tap();
   await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
 });
 
@@ -392,16 +392,21 @@ test('a tablet has the narrow rail also where nothing may be stored', async ({ p
 test('a sheet of a tablet comes from the side', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page, '/');
-  const box = await page.evaluate(() => {
+  await page.evaluate(() => {
     const d = document.createElement('dialog');
-    d.className = 'sheet';
+    d.className = 'sheet late';
     document.body.append(d);
     d.showModal();
-    d.getAnimations().forEach((a) => a.finish());
-    const { left, right, top, bottom } = d.getBoundingClientRect();
-    return [left, right, top, bottom];
   });
-  expect(box).toEqual([768 - 420, 768, 0, 1024]);
+  // once it has come
+  await expect
+    .poll(() =>
+      page.locator('dialog.late').evaluate((d) => {
+        const { left, right, top, bottom } = d.getBoundingClientRect();
+        return [left, right, top, bottom];
+      }),
+    )
+    .toEqual([768 - 420, 768, 0, 1024]);
 });
 
 test('the count that is an alarm can be read in every theme', async ({ page }) => {

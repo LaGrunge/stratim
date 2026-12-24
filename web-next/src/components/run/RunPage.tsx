@@ -31,6 +31,7 @@ import {
   choices,
   count,
   EMPTY,
+  filled,
   formOf,
   pickedFault,
   requestOf,
@@ -38,6 +39,7 @@ import {
   searchOf,
   setWords,
   sortVars,
+  touchedOf,
   unread,
   unsaid,
   varFaults,
@@ -80,7 +82,7 @@ export function RunPage() {
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
-  const waits = !styled || repo.isPending || (search.from !== undefined && from.isPending);
+  const waits = !styled || repo.isPending || (search.from !== undefined && !from.isFetched);
   // one of a fork ran on a branch that is not here
   const fork = !!from.data?.from_fork;
   const p = fork ? undefined : from.data;
@@ -118,12 +120,19 @@ export function RunPage() {
         <>
           {lost && (
             <p className="lostrun" role="status">
-              {from.error
-                ? `#${search.from} could not be read: ${reasonOf(from.error)}`
-                : fork
-                  ? `#${search.from} ran on a branch of a fork, which cannot be started here.`
-                  : `There is no #${search.from}.`}{' '}
-              The form has the defaults.
+              {from.isFetching
+                ? `Reading #${search.from}…`
+                : from.error
+                  ? `#${search.from} could not be read: ${reasonOf(from.error)}`
+                  : fork
+                    ? `#${search.from} ran on a branch of a fork, which cannot be started here.`
+                    : `There is no #${search.from}.`}{' '}
+              The form has the defaults.{' '}
+              {(from.error || from.isFetching) && (
+                <button type="button" className="btn sm" onClick={() => void from.refetch()}>
+                  Try again
+                </button>
+              )}
             </p>
           )}
           {p && valuesMissing(p) && (
@@ -135,7 +144,7 @@ export function RunPage() {
           <RunForm
             key={`${full} ${search.from ?? ''}`}
             repo={repo.data}
-            base={base}
+            read={base}
             from={search.from}
             opened={search}
           />
@@ -200,12 +209,15 @@ function startError(e: HttpError, repo: string): StartFault {
   return { title, short, why: reasonOf(new Error(e.message.replace(/^branch: /, ''))) };
 }
 
-function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; from?: number; opened: RunSearch }) {
+function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; from?: number; opened: RunSearch }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
   const phone = useLayout() === 'phone';
+  // what it began with; that of a pipeline read later is filled in below
+  const [base, setBase] = useState(read);
   const { form, asked, update: ask } = useAsked<Form>(() => formOf(opened, base));
+  const touched = useRef(touchedOf(opened)).current;
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState<StartFault>();
   const update: typeof ask = (to, typed) => {
@@ -274,6 +286,13 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
     untouched.current = false;
     setMessage((typed) => typed || said);
   }, [said]);
+  // not while this start may have come through: sent again it would be another one
+  const fill = base !== read && !starting && !again;
+  useEffect(() => {
+    if (!fill) return;
+    setBase(read);
+    ask((f) => filled(f, read, touched));
+  }, [fill, read, ask, touched]);
   const fault = failed ?? (lost && !starting ? lostFault(lost, again) : undefined);
   const here = useRef(false);
   useEffect(() => {
@@ -398,7 +417,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
               describedBy="run-at"
               fault={noBranch}
               onPick={(b) =>
-                update((f) => ({ ...f, branch: b === repo.default_branch && !base.branch ? undefined : b }))
+                update((f) => ({ ...f, branch: b === repo.default_branch && from === undefined ? undefined : b }))
               }
             />
             <p className={noBranch ? 'bad' : 'hp'} id="run-at" aria-live="polite">
@@ -434,6 +453,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
                 aria-invalid={!!pickFault || undefined}
                 onChange={(e) => {
                   const workflow = e.target.value;
+                  touched.workflow = true;
                   update((f) => ({ ...f, workflow }));
                 }}
               >
@@ -456,7 +476,10 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
             faults={faults}
             unsaid={(v) => unsaid(v, base)}
             onNaming={setNaming}
-            onChange={(to, typed) => update((f) => ({ ...f, vars: to(f.vars) }), typed)}
+            onChange={(to, typed) => {
+              for (const v of form.vars) touched.vars.add(v.name);
+              update((f) => ({ ...f, vars: to(f.vars) }), typed);
+            }}
           />
           <section className="f after">
             <h2>

@@ -20,6 +20,7 @@ import {
   defaultWords,
   EMPTY,
   fileUrl,
+  filled,
   findBranches,
   formOf,
   leftOut,
@@ -32,11 +33,13 @@ import {
   searchOf,
   setWords,
   sortVars,
+  touchedOf,
   unsaid,
   varFaults,
   verdict,
   whyWords,
   type RunBase,
+  type RunForm,
 } from './run';
 import { validateRunSearch, type RunSearch } from './runSearch';
 
@@ -272,4 +275,22 @@ it('finds a branch, those that begin with the text first', () => {
   expect(findBranches(all, ' mcol ', 2)).toEqual({ shown: ['MCOL-1', 'MCOL-2'], found: 3 });
   expect(findBranches(all, '', 1)).toEqual({ shown: ['main'], found: 4 });
   expect(findBranches(all, 'zz', 5)).toEqual({ shown: [], found: 0 });
+});
+
+describe('a form filled later', () => {
+  const later = { branch: 'b', workflow: 'w', vars: { A: '1', B: '2', C: '3' } };
+  const names = (f: RunForm) => Object.fromEntries(f.vars.map((v) => [v.name, v.value]));
+
+  it('has all of the pipeline where nobody changed anything', () => {
+    const f = filled(formOf({}, EMPTY), later, touchedOf({}));
+    expect([f.branch, f.workflow, names(f)]).toEqual(['b', 'w', later.vars]);
+  });
+
+  it('keeps what was changed, and what the address said', () => {
+    const opened = { from: 1, workflow: '*', without: ['A'], 'v.B': 'mine' };
+    const f = filled(formOf(opened, EMPTY), later, touchedOf(opened));
+    expect([f.branch, f.workflow, names(f)]).toEqual(['b', '', { B: 'mine', C: '3' }]);
+    const g = filled({ branch: 'x', workflow: 'v', vars: [] }, later, { workflow: true, vars: new Set(['C']) });
+    expect([g.branch, g.workflow, names(g)]).toEqual(['x', 'v', { A: '1', B: '2' }]);
+  });
 });

@@ -16,7 +16,7 @@
 // cause, the steps running now, what else needs attention, the workflows, run
 // details and the runs of its pull request or branch.
 import { Link } from '@tanstack/react-router';
-import { lazy, memo, Suspense, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { Cause, PipelineSummary, Reused, Step, Workflow } from '../../lib/api/types';
 import {
   agentNote,
@@ -36,14 +36,15 @@ import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import type { PipelineOutputs } from '../../lib/model/outputs';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
+import { lazyPart } from '../lazyPart';
 import type { Deciding } from './Approval';
 import { CauseCard } from './CauseCard';
 import { PipelineErrors } from './PipelineErrors';
 import { RunDetails, Runs } from './RunDetails';
 import './Overview.css';
 
-const WhyItWaits = lazy(() => import('./WhyItWaits'));
-const WaitsForAgent = lazy(() => import('./WaitsForAgent'));
+const WhyItWaits = lazyPart('Why it waits could not be shown.', () => import('./WhyItWaits'));
+const WaitsForAgent = lazyPart('Why it waits could not be shown.', () => import('./WaitsForAgent'));
 
 export function Overview({
   p,
@@ -110,16 +111,8 @@ export function Overview({
   return (
     <div className="cols">
       <div className="colL">
-        {p.status === 'blocked' && (
-          <Suspense fallback={null}>
-            <WhyItWaits key={p.id} p={p} deciding={deciding} />
-          </Suspense>
-        )}
-        {alone && (
-          <Suspense fallback={null}>
-            <WaitsForAgent p={p} now={now} />
-          </Suspense>
-        )}
+        {p.status === 'blocked' && <WhyItWaits key={p.id} p={p} deciding={deciding} />}
+        {alone && <WaitsForAgent p={p} now={now} />}
         {showWarnings && !errors && <PipelineErrors p={p} warningsOnly />}
         {calm ? (
           workflows

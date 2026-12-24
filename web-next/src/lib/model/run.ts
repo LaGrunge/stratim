@@ -71,6 +71,32 @@ export function formOf(s: RunSearch, base: RunBase): RunForm {
   };
 }
 
+/** What of a form is not as it began, though it may look so: a workflow chosen, the names taken out. */
+export interface Touched {
+  workflow: boolean;
+  vars: Set<string>;
+}
+
+export const touchedOf = (s: RunSearch): Touched => ({
+  workflow: s.workflow !== undefined,
+  vars: new Set(s.without),
+});
+
+/** The form with the values of a pipeline that was read after it opened: only where nobody changed anything. */
+export function filled(f: RunForm, base: RunBase, touched: Touched): RunForm {
+  const there = new Set(f.vars.map((v) => v.name));
+  return {
+    branch: f.branch ?? base.branch,
+    workflow: touched.workflow ? f.workflow : base.workflow,
+    vars: [
+      ...f.vars,
+      ...Object.entries(base.vars)
+        .filter(([name]) => !there.has(name) && !touched.vars.has(name))
+        .map(([name, value]) => newVariable(name, value)),
+    ],
+  };
+}
+
 /** The address is without this value: it looks like a secret, and is not that of the pipeline repeated. */
 export const unsaid = ({ name, value }: Pick<Variable, 'name' | 'value'>, base: RunBase): boolean =>
   !!value && looksSecret(name) && base.vars[name] !== value;

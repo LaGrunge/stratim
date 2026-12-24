@@ -15,38 +15,32 @@
 // The repositories in scope: what a list shows when its URL names none. The
 // user's own (GET /api/v2/repos, read when the switcher opens) until the
 // viewer picks some; any other repository can be added by name.
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Icon } from '../glyphs';
-import { Pop } from '../Sheet';
+import { lazyPart } from '../lazyPart';
 import { useAfterPaint, usePopover } from '../../lib/hooks';
 import { useScope } from '../../lib/scope';
 import { repoTag } from '../../lib/model/kind';
 
 /** What it opens has code of its own: read once the page is painted; when that failed, when it is opened. */
-let List: typeof import('./ScopeList').default | undefined;
-const readList = () => import('./ScopeList').then((m) => void (List = m.default));
+const ScopeList = lazyPart(
+  'The list could not be opened.',
+  () => import('./ScopeList'),
+  <div className="pop up">
+    <div className="pop-h" role="status">
+      Reading your repositories…
+    </div>
+  </div>,
+  true,
+);
 
 export function ScopeSwitch() {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const scope = useScope({ auto: open, list: open });
-  const [failed, setFailed] = useState(false);
-  const [, setRead] = useState(!!List);
   const painted = useAfterPaint();
   useEffect(() => {
-    if (painted && !List) readList().catch(() => {}); // told when it is opened
+    if (painted) ScopeList.ahead();
   }, [painted]);
-  useEffect(() => {
-    if (!open || List) return;
-    let on = true;
-    readList().then(
-      () => on && setRead(true),
-      () => on && setFailed(true),
-    );
-    return () => {
-      on = false;
-      setFailed(false);
-    };
-  }, [open]);
   return (
     <div className="pop-anchor" ref={ref}>
       <button
@@ -63,17 +57,7 @@ export function ScopeSwitch() {
           <Icon name="chev-d" size={12} />
         </i>
       </button>
-      {open && (
-        <Pop className="up" onClose={() => setOpen(false)} role="dialog" name="Repositories in scope">
-          {List ? (
-            <List {...scope} />
-          ) : (
-            <div className="pop-h" role="status">
-              {failed ? 'The list could not be loaded. Close it and open it again.' : 'Reading your repositories…'}
-            </div>
-          )}
-        </Pop>
-      )}
+      {open && <ScopeList {...scope} onClose={() => setOpen(false)} />}
     </div>
   );
 }
