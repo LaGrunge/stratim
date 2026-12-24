@@ -16,7 +16,7 @@
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
@@ -225,9 +225,7 @@ export function StepPanel({
       ) : tab === 'Tests' ? (
         <TestsTab step={step} kind={kind} now={now} onLine={openLine} />
       ) : tab === 'Files' ? (
-        <Suspense fallback={null}>
-          {outputs && <FilesTab outputs={outputs} step={step} now={now} onLog={openEnd} />}
-        </Suspense>
+        outputs && <FilesTab outputs={outputs} step={step} now={now} onLog={openEnd} />
       ) : (
         <LogTab
           p={p}

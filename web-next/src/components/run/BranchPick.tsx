@@ -47,6 +47,8 @@ function List(props: ComponentProps<Branches>) {
   if (Shown) return <Shown {...props} />;
   if (!error) return <p role="status">Reading the branches…</p>;
   const typed = name.trim();
+  // asked for again it would not come (readPart of index.html)
+  const isNew = (error as { part?: string }).part === 'new';
   return (
     <>
       <input
@@ -71,10 +73,15 @@ function List(props: ComponentProps<Branches>) {
         </button>
       )}
       <div className="none" role="alert">
-        <span>The branches cannot be listed. {reasonOf(error)} A name can still be typed.</span>
-        <button type="button" className="btn sm" onClick={read}>
-          Try again
-        </button>
+        <span>
+          The branches cannot be listed. {reasonOf(error)} {isNew && 'Load the page again to list them. '}A name can
+          still be typed.
+        </span>
+        {!isNew && (
+          <button type="button" className="btn sm" onClick={read}>
+            Try again
+          </button>
+        )}
       </div>
     </>
   );

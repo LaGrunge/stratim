@@ -10,6 +10,311 @@
     <link rel="icon" href="/icon-32.png" sizes="32x32" type="image/png" />
     <link rel="preload" href="/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/inconsolata-w110.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // A phone changes networks, the server restarts or has a new version: files may not
+      // come. What the page itself needs has data-page (vite.config.ts): a style file is
+      // asked for till it comes; without its script the page loads again by itself once the
+      // server has that, at most once a minute and never once the app has drawn. The parts
+      // that come later go through readPart. What does not help is told.
+      function byId(id) {
+        return document.getElementById(id);
+      }
+      function drawn() {
+        return byId('root') && byId('root').hasChildNodes();
+      }
+      function show(id) {
+        if (byId(id)) byId(id).hidden = false;
+        else addEventListener('DOMContentLoaded', show.bind(null, id));
+      }
+      function reloadOnce() {
+        try {
+          if (Math.abs(Date.now() - sessionStorage.getItem('stratim.reload')) < 60000) return;
+          var now = String(Date.now());
+          sessionStorage.setItem('stratim.reload', now);
+          // no reload that is not counted
+          if (sessionStorage.getItem('stratim.reload') === now) location.reload();
+        } catch (e) {}
+      }
+      function entry() {
+        return document.querySelector('script[data-page]').getAttribute('src');
+      }
+      // What the server has now: 'new', our page with another script than this one has, 'same',
+      // or '' when it cannot be reached: also when a proxy or a login of the network answers for it.
+      function served() {
+        return fetch(location.href, { cache: 'no-store' })
+          .then(function (r) {
+            return r.ok ? r.text() : '';
+          })
+          .then(
+            function (html) {
+              return html.includes('"' + entry() + '"') ? 'same' : /<script[^>]* data-page/.test(html) ? 'new' : '';
+            },
+            function () {
+              return '';
+            },
+          );
+      }
+      // Loads the page without its script again, if that would help: else a reload shows the
+      // error page of a proxy, or of the browser.
+      function loadAgain() {
+        served()
+          .then(function (what) {
+            if (what !== 'same') return what;
+            return fetch(entry(), { cache: 'reload' }).then(function (r) {
+              return r.ok && /javascript/.test(r.headers.get('content-type'));
+            });
+          })
+          .then(
+            function (good) {
+              if (good && !drawn()) reloadOnce();
+            },
+            function () {},
+          )
+          .then(show.bind(null, 'unloaded'));
+      }
+      // Asks past the cache for the files of which that has another's page: Safari would take it again.
+      function clean() {
+        return Promise.all(
+          performance.getEntriesByType('resource').map(function (file) {
+            if (!/-[\w-]{8}\.js$/.test(file.name)) return;
+            return fetch(file.name, { cache: 'force-cache' }).then(function (r) {
+              if (!/javascript/.test(r.headers.get('content-type'))) return fetch(file.name, { cache: 'reload' });
+            });
+          }),
+        ).catch(function () {});
+      }
+      // The errors told now: who has left one is not loaded a page.
+      var told = new Set();
+      // The page again if there is an error that wants it and the server is there, as Safari does not ask for a script again that
+      // another one imports.
+      function reopen(error, otherwise) {
+        if (!error) return otherwise();
+        served().then(function (what) {
+          if (!told.has(error)) return;
+          if (!what) return otherwise();
+          clean().then(function () {
+            if (told.has(error)) location.reload();
+          });
+        });
+      }
+      // For what tells that a part did not come: once the connection is back, or the server,
+      // which is asked for while it is away; Escape closes it, if it can be closed. Gives what ends it.
+      function whenBack(error, again, close) {
+        told.add(error);
+        function key(e) {
+          if (close && e.key === 'Escape') close();
+        }
+        addEventListener('online', again);
+        addEventListener('keydown', key);
+        var timer =
+          error.part === 'away' &&
+          setInterval(function () {
+            served().then(function (what) {
+              if (what && told.has(error)) again();
+            });
+          }, 10000);
+        return function () {
+          removeEventListener('online', again);
+          removeEventListener('keydown', key);
+          clearInterval(timer);
+          told.delete(error);
+        };
+      }
+      // Every import() of the app is read by it: again after a short wait, twice at most, or
+      // when the connection comes back. An error it gives has in .part what served() told.
+      function readPart(read, waits) {
+        waits = waits || [500, 2000];
+        return read().catch(function (cause) {
+          // one that came, and threw
+          if (!/dynamically imported|importing a module|preload css|MIME type/i.test(cause)) throw cause;
+          return served().then(function (what) {
+            if (what !== 'new' && waits.length)
+              return new Promise(function (done) {
+                setTimeout(done, waits[0]);
+                addEventListener('online', done, { once: true });
+              }).then(function () {
+                return readPart(read, waits.slice(1));
+              });
+            // in words of our own: at those of a browser the router loads the page again
+            var error = new Error(
+              what === 'new'
+                ? 'There is a new version of the page.'
+                : what
+                  ? 'A file of the page did not come.'
+                  : 'The server cannot be reached.',
+            );
+            error.cause = cause;
+            error.part = what || 'away';
+            throw error;
+          });
+        });
+      }
+      // Asks for a style file again after a while, or when the connection comes back.
+      function askAgain(link, wait) {
+        var timer = setTimeout(ask, wait);
+        addEventListener('online', ask);
+        function ask() {
+          clearTimeout(timer);
+          removeEventListener('online', ask);
+          var href = link.href;
+          function set() {
+            // the same address alone is not asked for again
+            link.removeAttribute('href');
+            link.href = href;
+          }
+          // the cache may have another's page for it
+          fetch(href, { cache: 'reload' }).then(set, set);
+        }
+      }
+      var WAITS = [300, 500, 2000];
+      // A file came, or is not needed any more: the notice goes with the last one missing.
+      function settle(el) {
+        el.failed = 0;
+        var missing = [].some.call(document.querySelectorAll('link'), function (link) {
+          return link.failed > WAITS.length;
+        });
+        if (!missing && byId('unstyled')) byId('unstyled').hidden = true;
+      }
+      // the window does not hear of the files that came
+      document.addEventListener(
+        'load',
+        function (e) {
+          var el = e.target;
+          // Chromium takes another's page for a style file without rules
+          if (/-[\w-]{8}\.css$/.test(el.href) && el.sheet && !el.sheet.cssRules.length) {
+            e.stopImmediatePropagation();
+            return el.dispatchEvent(new Event('error'));
+          }
+          settle(el);
+        },
+        true,
+      );
+      addEventListener(
+        'error',
+        function (e) {
+          var el = e.target;
+          if (el === window) {
+            // the script came, and threw before it drew
+            if (/\/(assets|src)\//.test(e.filename) && !drawn()) show('broken');
+          } else if (el.rel === 'stylesheet' && el.href.startsWith(location.origin + '/')) {
+            var page = 'page' in el.dataset;
+            var needed = page && matchMedia(el.dataset.page || el.media || 'all').matches;
+            el.failed = (el.failed || 0) + 1;
+            // who asked for it hears of it then; what the page needs now is asked for till it comes
+            if (!needed && el.failed > (page ? WAITS.length : 1)) return settle(el);
+            e.stopImmediatePropagation();
+            if (el.failed > WAITS.length) show('unstyled');
+            askAgain(el, WAITS[el.failed - 1] || 10000);
+          } else if (el.localName === 'script' && 'page' in el.dataset) {
+            addEventListener('online', loadAgain);
+            setTimeout(loadAgain, 1000);
+            setInterval(loadAgain, 10000);
+          }
+        },
+        true,
+      );
+      // nothing failed, but nothing came either
+      setTimeout(function () {
+        if (byId('broken').hidden) show('unloaded');
+      }, 15000);
+    </script>
+    <style>
+      /* the frame of the page, until the app draws the first one in #root */
+      #first {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        animation: first 0.2s 0.3s backwards;
+      }
+      #root:not(:empty) + #first {
+        display: none;
+      }
+      @keyframes first {
+        from {
+          opacity: 0;
+        }
+      }
+      #first > i {
+        flex: 0 0 220px;
+        box-sizing: border-box;
+        background: var(--bar);
+        border-right: 1px solid var(--line, #8886);
+      }
+      [data-rail='narrow'] #first > i {
+        flex-basis: 56px;
+      }
+      #first > div {
+        flex: 1;
+        padding: 72px 24px 24px;
+      }
+      #first > div::after {
+        content: '';
+        display: block;
+        height: 320px;
+        border: 1px solid var(--line, #8886);
+        border-radius: 12px;
+        background: var(--s1);
+      }
+      #first > div:has(> :not([hidden]))::after {
+        display: none;
+      }
+      #unloaded,
+      #broken {
+        margin: 0 0 24px;
+      }
+      .over-page {
+        position: fixed;
+        z-index: 50;
+        inset: 12vh 12px auto;
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      /* over the app, whose styles are the ones that did not come */
+      #unstyled {
+        position: fixed;
+        z-index: 99;
+        inset: auto 12px 12px;
+        max-width: 420px;
+        padding: 12px 16px;
+        border: 1px solid #8886;
+        border-radius: 12px;
+        background: Canvas;
+        color: CanvasText;
+        font: 14px/1.4 sans-serif;
+      }
+      #unstyled button {
+        margin-right: 8px;
+      }
+      #unloaded:not([hidden]) ~ #broken,
+      #unstyled[hidden] {
+        display: none;
+      }
+      .reload {
+        display: block;
+        margin-top: 12px;
+        min-height: 44px;
+        padding: 0 16px;
+      }
+      #unstyled .reload {
+        display: inline-block;
+        border: 1px solid #8886;
+        border-radius: 8px;
+        background: none;
+        color: inherit;
+      }
+      @media (width < 700px) {
+        #first > i {
+          display: none;
+        }
+        #first > div {
+          padding: 72px 16px 16px;
+        }
+        /* above the bar with the screens */
+        #unstyled {
+          bottom: calc(72px + env(safe-area-inset-bottom));
+        }
+      }
+    </style>
     <link rel="stylesheet" href="/src/components/shell/ShellPhone.css" media="(width < 1180px)" />
     <script>
       var theme, rail;
@@ -161,6 +466,33 @@
       </defs>
     </svg>
     <div id="root"></div>
+    <div id="first">
+      <i></i>
+      <div>
+        <div id="unloaded" role="alert" hidden>
+          <b>The page has not loaded.</b> The server or the connection is away.
+          <button type="button" class="btn reload">Try again</button>
+        </div>
+        <div id="broken" role="alert" hidden>
+          <b>The page could not start.</b> Something in it failed. If it does so again, tell those who run this server.
+          <button type="button" class="btn reload">Try again</button>
+        </div>
+      </div>
+    </div>
+    <div id="unstyled" role="alert" hidden>
+      <b>The page looks wrong:</b> some of its styles have not loaded.
+      <br />
+      <button type="button" class="reload">Load the page again</button>
+      <button type="button" class="reload close">Close</button>
+    </div>
+    <script>
+      document.querySelectorAll('.reload').forEach(function (button) {
+        button.addEventListener('click', function () {
+          if (button.classList.contains('close')) byId('unstyled').remove();
+          else location.reload();
+        });
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -14,7 +14,7 @@
 
 // A pipeline started by hand: what will start is told before, the start leads
 // to the new pipeline, and a run is repeated with one change in three presses.
-// cspell:ignore requestfailed tsan ubsan
+// cspell:ignore lostrun requestfailed tsan ubsan
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
@@ -118,6 +118,76 @@ test('the values of a run to repeat are asked for again, and told if they stay a
   await page.reload();
   await expect(missing).toBeVisible();
   await expect(tier(page)).toHaveValue('light');
+});
+
+test('a run to repeat that could not be read is read again, with what was changed meanwhile', async ({ page }) => {
+  let up = false;
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, (r) => (up ? r.fallback() : r.abort()));
+  await page.goto(`${RUN}?from=${CRON}`);
+  const note = page.locator('.lostrun');
+  await expect(note).toContainText(
+    `#${CRON} could not be read: The server cannot be reached. The form has the defaults.`,
+  );
+  await tier(page).selectOption('full');
+  const retry = note.getByRole('button', { name: 'Try again' });
+  await retry.click();
+  await expect(note).toContainText('could not be read');
+  await expect(tier(page), 'the form stays').toHaveValue('full');
+  up = true;
+  await retry.click();
+  await expect(note).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Run a pipeline as #${CRON}`);
+  await expect(tier(page)).toHaveValue('full');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON().variables).toEqual({ SUITE: 'long', TIER: 'full', UPLOAD_TOKEN: 'abc' });
+});
+
+test('a run to repeat that comes with the connection fills only what nobody touched', async ({ page, context }) => {
+  let up = false;
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, (r) => (up ? r.fallback() : r.abort()));
+  await page.goto(`${RUN}?from=${CRON}&without=SUITE`);
+  const note = page.locator('.lostrun');
+  await expect(note).toContainText('could not be read');
+  // chosen, though it is the default
+  await tier(page).selectOption('full');
+  await tier(page).selectOption('light');
+  const message = page.getByLabel('Message');
+  await message.fill('typed by hand');
+  await context.setOffline(true);
+  up = true;
+  await context.setOffline(false);
+  await expect(note).toHaveCount(0);
+  await expect(message).toHaveValue('typed by hand');
+  await expect(message).toBeFocused();
+  await expect(tier(page)).toHaveValue('light');
+  const request = sent(page);
+  await start(page).click();
+  const { message: said, variables } = (await request).postDataJSON();
+  expect(said).toBe('typed by hand');
+  expect(variables).toEqual({ UPLOAD_TOKEN: 'abc' });
+});
+
+test('a lost start is sent again as it was, though the run to repeat was read meanwhile', async ({ page, context }) => {
+  let up = false;
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, (r) => (up ? r.fallback() : r.abort()));
+  await page.goto(`${RUN}?from=${CRON}`);
+  await expect(page.locator('.lostrun')).toContainText('could not be read');
+  await told(page, 4);
+  await page.route(/\/repos\/2\/pipelines$/, (r) => (r.request().method() === 'POST' ? r.abort() : r.fallback()));
+  const first = sent(page);
+  await start(page).click();
+  await expect(says(page)).toContainText('Not known whether it started');
+  await context.setOffline(true);
+  up = true;
+  await context.setOffline(false);
+  await expect(page.locator('.lostrun')).toHaveCount(0);
+  await expect(says(page)).toContainText('Not known whether it started');
+  await page.unroute(/\/repos\/2\/pipelines$/);
+  const again = sent(page);
+  await start(page).click();
+  expect((await again).postDataJSON()).toEqual((await first).postDataJSON());
+  expect((await again).headers()['idempotency-key']).toBe((await first).headers()['idempotency-key']);
 });
 
 test('says which pipeline it cancels, with a way to it', async ({ page }) => {
@@ -355,7 +425,12 @@ test('the list of branches cannot be loaded: the form stays, a name can be typed
   await page.getByLabel('Message').fill('for the report');
   await branch(page).click();
   const dialog = page.getByRole('dialog', { name: 'Branch' });
-  await expect(dialog.getByRole('alert')).toContainText('The branches cannot be listed. The server cannot be reached.');
+  await expect(dialog.getByRole('alert')).toContainText(
+    'The branches cannot be listed. A file of the page did not come.',
+    {
+      timeout: 10_000,
+    },
+  );
   await dialog.getByLabel('Name of a branch').fill('develop');
   await page.keyboard.press('Enter');
   await expect(branch(page)).toContainText('develop');
@@ -367,6 +442,22 @@ test('the list of branches cannot be loaded: the form stays, a name can be typed
   await dialog.getByRole('button', { name: 'Try again' }).click();
   await expect(dialog.getByRole('status')).toHaveText('50 of 412 branches');
   await expect(page.getByLabel('Message')).toHaveValue('for the report');
+});
+
+test('the list of branches is of a new version: it says what brings it', async ({ page }) => {
+  await page.route(/\/Branches-.*\.js/, (r) => r.fulfill({ status: 404, body: 'not found' }));
+  await page.route(`**${RUN}*`, (r) =>
+    r.request().resourceType() === 'fetch'
+      ? r.fulfill({ contentType: 'text/html', body: '<script type="module" data-page src="/assets/index-new.js">' })
+      : r.fallback(),
+  );
+  await page.goto(RUN);
+  await page.getByLabel('Message').fill('typed by hand');
+  await branch(page).click();
+  const alert = page.getByRole('dialog', { name: 'Branch' }).getByRole('alert');
+  await expect(alert).toContainText('There is a new version of the page. Load the page again to list them.');
+  await expect(alert.getByRole('button')).toHaveCount(0);
+  await expect(page.getByLabel('Message')).toHaveValue('typed by hand');
 });
 
 test('what was told of the form as it was is not told of another', async ({ page }) => {

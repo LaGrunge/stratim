@@ -16,3 +16,10 @@ interface ImportMetaEnv {
   /** 1 to set the user-timing marks the budget tests read. */
   readonly VITE_PERF_MARKS?: string;
 }
+
+/** Of index.html: loads the page again, at most once a minute. */
+declare function reloadOnce(): void;
+/** Loads the page again if there is an error that wants it, still told (whenBack), and the server is there. */
+declare function reopen(error: unknown, otherwise: () => void): void;
+/** Calls again when the server, which was away (error.part), or the connection is back, and close on Escape, till the function it gives is called. */
+declare function whenBack(error: unknown, again: () => void, close?: () => void): () => void;

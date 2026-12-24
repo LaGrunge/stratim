@@ -57,6 +57,7 @@ export const BUDGETS: Record<string, Budget> = {
   WhyItWaits: { name: 'why a pipeline waits for an approval', js: 1.45, css: 0.5, within: 'r._owner._repo.p._number' },
   WaitsForAgent: { name: 'why a pipeline waits for an agent', js: 1.4, css: 0.75, within: 'r._owner._repo.p._number' },
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },
+  ThemeList: { name: 'the themes to choose of', js: 0.8 },
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },

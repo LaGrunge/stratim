@@ -31,6 +31,8 @@ const WORDS: Record<Kind, { label: string; said: string }> = {
 const wordsOf = (w: 'label' | 'said') =>
   Object.fromEntries(Object.entries(WORDS).map(([k, v]) => [k, v[w]])) as Record<Kind, string>;
 
+export const HELD_UNREAD = 'What waits for your approval could not be read.';
+
 export const STATUS_WORD = wordsOf('label');
 export const KIND_WORD = wordsOf('said');
 

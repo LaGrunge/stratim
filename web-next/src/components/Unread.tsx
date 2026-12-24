@@ -12,22 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router';
 import { reasonOf } from '../lib/reason';
-
-export const HELD_UNREAD = 'What waits for your approval could not be read.';
 
 /** In place of what could not be read: what, why, and a way to try again. */
 export function Unread({
   title,
   error,
   onRetry,
+  button,
   children,
 }: {
   title: string;
-  error: Error;
+  error: unknown;
   onRetry: () => void;
+  /** in place of Try again */
+  button?: string | false;
   children?: ReactNode;
 }) {
   return (
@@ -36,7 +37,7 @@ export function Unread({
         <b>{title}</b> {reasonOf(error)}
       </p>
       <button type="button" className="btn sm" onClick={onRetry}>
-        Try again
+        {button || 'Try again'}
       </button>
       {children}
     </div>
@@ -53,17 +54,23 @@ export const Unstyled = ({ title }: { title: string }) => (
   </div>
 );
 
-/** A page whose loader failed, or that could not be drawn. */
+/**
+ * A page whose loader failed, or that could not be drawn. One of a new version loads by
+ * itself: the address is the new page's, and nothing is on it yet. The parts of an open
+ * page tell it themselves (lazyPart).
+ */
 export function PageError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
-  return (
-    <Unread
-      title="This page could not be opened."
-      error={error instanceof Error ? error : new Error(String(error))}
-      onRetry={() => {
-        reset();
-        void router.invalidate();
-      }}
-    />
-  );
+  // what readPart of index.html tells of a file that did not come
+  const { part } = error as { part?: string };
+  const retry = () => {
+    reset();
+    void router.invalidate();
+  };
+  const again = () => reopen(part && error, retry);
+  useEffect(() => {
+    if (part === 'new') reloadOnce();
+    return whenBack(error, again);
+  }, [error]);
+  return <Unread title="This page could not be opened." error={error} onRetry={again} />;
 }

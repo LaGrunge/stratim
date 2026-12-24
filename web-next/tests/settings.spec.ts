@@ -838,7 +838,8 @@ for (const width of [320, 360, 390, 768, 1180, 1360])
         for (const e of root.querySelectorAll('a, button')) {
           const { height, right } = e.getBoundingClientRect();
           if (right > innerWidth) out.push('over the edge: ' + e.textContent);
-          if (narrow && height < 44 && !e.closest('.crumbs, .crons') && !e.matches('.lnk'))
+          // 44 px at a fraction of a pixel are told as 43.99998
+          if (narrow && height < 43.9 && !e.closest('.crumbs, .crons') && !e.matches('.lnk'))
             out.push(`${height} high: ${e.textContent}`);
         }
         return out;

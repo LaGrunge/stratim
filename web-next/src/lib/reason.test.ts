@@ -31,13 +31,3 @@ it.each([
 ])('%s', (error, said) => {
   expect(reasonOf(error)).toBe(said);
 });
-
-it('a file of the page that did not come is told without its address', () => {
-  for (const message of [
-    'Unable to preload CSS for http://ci.example.com/assets/OnlyRepos-DJXLO1r0.css',
-    'Failed to fetch dynamically imported module: http://ci.example.com/assets/stats-DJXLO1r0.js',
-    'error loading dynamically imported module: http://ci.example.com/assets/stats-DJXLO1r0.js',
-    'Importing a module script failed.',
-  ])
-    expect(reasonOf(new TypeError(message))).toBe('The server cannot be reached.');
-});

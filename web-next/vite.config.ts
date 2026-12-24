@@ -98,6 +98,29 @@ const hintFirst = (): Plugin => ({
   },
 });
 
+/** Has every import() of a part of the app go through readPart of index.html. */
+const partsAgain = (): Plugin => ({
+  name: 'stratim:parts-again',
+  apply: 'build',
+  transform: {
+    filter: { id: /vite\/preload-helper\.js$/ },
+    handler(code) {
+      const own = code.replace('export const __vitePreload =', 'const readOnce =');
+      if (own === code) this.error('the preload helper of vite has changed');
+      return `${own};export const __vitePreload = (...a) => readPart(() => readOnce(...a));`;
+    },
+  },
+});
+
+/** Marks what the page cannot do without, for the script of index.html that looks after it. */
+const markPage = (): Plugin => ({
+  name: 'stratim:mark-page',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (html) => html.replace(/<(script type="module"(?=[^>]* src=)|link rel="stylesheet")/g, '<$1 data-page'),
+  },
+});
+
 // The production build is served by the Go server at {root}/: it is made with
 // the base /BASE_PATH/, and the server replaces the literal /BASE_PATH with its
 // root path as it serves the files. Dev, the unit tests
@@ -109,6 +132,8 @@ export default defineConfig(({ command }) => ({
     keepGitkeep(),
     pageCss(),
     hintFirst(),
+    markPage(),
+    partsAgain(),
     // file-based routes: src/routes → src/routeTree.gen.ts (committed, so tsc needs no build first)
     tanstackRouter({
       target: 'react',

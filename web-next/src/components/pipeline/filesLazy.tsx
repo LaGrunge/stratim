@@ -14,8 +14,8 @@
 
 // Loads Files.tsx and what it looks like in a narrow window, once the files
 // are asked for.
-import { lazy } from 'react';
 import { narrowCss } from '../../lib/layout';
+import { lazyPart } from '../lazyPart';
 import narrow from './FilesPhone.css?url';
 
 const load = async () => {
@@ -23,5 +23,6 @@ const load = async () => {
   return files;
 };
 
-export const FilesTab = lazy(() => load().then((m) => ({ default: m.FilesTab })));
-export const AllFiles = lazy(() => load().then((m) => ({ default: m.AllFiles })));
+const UNREAD = 'The files could not be shown.';
+export const FilesTab = lazyPart(UNREAD, async () => ({ default: (await load()).FilesTab }));
+export const AllFiles = lazyPart(UNREAD, async () => ({ default: (await load()).AllFiles }), <p className="of-page" />);

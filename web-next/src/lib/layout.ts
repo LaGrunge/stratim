@@ -66,6 +66,8 @@ function ask(href: string): Promise<void> {
   // on once it is read: Safari holds back the styles of the whole page for one on its way
   link.media = 'not all';
   link.fetchPriority = narrow?.matches ? 'high' : 'low';
+  // told if it does not come, by index.html
+  link.dataset.page = NARROW;
   link.href = href;
   const come = new Promise<void>((done) => {
     const loaded = () => {
