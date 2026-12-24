@@ -334,6 +334,8 @@ type repoLinks struct {
 	// old leads to the pages of the old UI: the new one is not served
 	old       bool
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
+	// compareURL is of what changed between two commits, nil too
+	compareURL func(repo *model.Repo, from, to string) string
 }
 
 // Causes are the causes found of failed steps, by step id.

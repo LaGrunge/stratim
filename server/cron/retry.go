@@ -28,6 +28,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -87,6 +88,7 @@ func (r *round) set(cron *model.Cron, change func(*model.Cron)) (bool, error) {
 	set, err := r.store.CronSetRun(cron, &is)
 	if set && err == nil {
 		*cron = is
+		server.Config.Services.Board.HeadsChanged(cron.RepoID)
 	}
 	return set, err
 }
@@ -259,6 +261,7 @@ func Ran(_store store.Store, cron *model.Cron) error {
 		}
 		if set {
 			*cron = is
+			server.Config.Services.Board.HeadsChanged(cron.RepoID)
 			return nil
 		}
 		now, err := _store.CronFind(&model.Repo{ID: cron.RepoID}, cron.ID)
