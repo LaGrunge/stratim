@@ -123,3 +123,13 @@ func TestEnvironReusedWorkflows(t *testing.T) {
 	assert.Equal(t, "a%2Cb%3Dc%25d/1=7,x=2", m.Environ()["CI_PIPELINE_REUSED_WORKFLOWS"],
 		"'%', ',' and '=' in a name are percent-encoded")
 }
+
+// All runs of a chain of restarts have the number of the first one in common.
+func TestEnvironFirstNumber(t *testing.T) {
+	m := &Metadata{Curr: Pipeline{Number: 12}}
+	assert.Equal(t, "12", m.Environ()["CI_PIPELINE_FIRST_NUMBER"], "it is the first itself")
+
+	m = &Metadata{Curr: Pipeline{Number: 14, Parent: 13, First: 12}}
+	assert.Equal(t, "12", m.Environ()["CI_PIPELINE_FIRST_NUMBER"])
+	assert.Equal(t, "14", m.Environ()["CI_PIPELINE_NUMBER"])
+}

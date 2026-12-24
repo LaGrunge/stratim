@@ -176,7 +176,14 @@ A workflow is the smallest unit that can be restarted: all its steps run again f
 
 A dependency on a workflow that is not run again counts with the status it finished with. That status also gates `when: status` filters, so a workflow that only runs on failure is skipped again once the restarted workflows pass.
 
-If your workflows exchange files through some external storage and use `CI_PIPELINE_NUMBER` to find them, keep in mind that a workflow taken over from an earlier pipeline stored its files under that pipeline's number. `CI_PIPELINE_REUSED_WORKFLOWS` tells you where each of them ran. The variants of a matrix workflow are listed one by one as `name/N`, with `N` the position of the variant in the matrix, like in the status the forge shows, in the matrix of the current configuration. A variant that is not in the list runs in the current pipeline. The pairs are separated by `,` and each has a single `=`: a `%`, `,` or `=` in a workflow name is written as `%25`, `%2C` or `%3D`, so to look up a name, encode those characters in it first.
+If your workflows exchange files through some external storage, put them under `CI_PIPELINE_FIRST_NUMBER` and not under `CI_PIPELINE_NUMBER`: a restart has a number of its own, but the number of the first run is the same in the whole chain of restarts, and a deployment made of a pipeline has it too. So a workflow that runs again finds the files of those taken over, and what it publishes itself replaces the files of its failed run:
+
+```bash
+aws s3 cp app.tar.gz "s3://my-bucket/artifacts/$CI_PIPELINE_FIRST_NUMBER/app.tar.gz" # in build
+aws s3 cp "s3://my-bucket/artifacts/$CI_PIPELINE_FIRST_NUMBER/app.tar.gz" .          # in test
+```
+
+If the files have to stay apart for each run, `CI_PIPELINE_REUSED_WORKFLOWS` tells you where each workflow taken over ran. The variants of a matrix workflow are listed one by one as `name/N`, with `N` the position of the variant in the matrix, like in the status the forge shows, in the matrix of the current configuration. A variant that is not in the list runs in the current pipeline. The pairs are separated by `,` and each has a single `=`: a `%`, `,` or `=` in a workflow name is written as `%25`, `%2C` or `%3D`, so to look up a name, encode those characters in it first.
 
 ```bash
 # CI_PIPELINE_REUSED_WORKFLOWS=build=12,lint=12,test/1=12,test/2=13

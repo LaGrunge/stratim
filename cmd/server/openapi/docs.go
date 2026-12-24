@@ -14492,6 +14492,10 @@ const docTemplate = `{
                 "finished": {
                     "type": "integer"
                 },
+                "first": {
+                    "description": "number of the first run of a chain of restarts, 0 if it is this one",
+                    "type": "integer"
+                },
                 "forge_url": {
                     "type": "string"
                 },
