@@ -17,20 +17,19 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { cronError, deleteCron, enableCron, runCron, type CronAction } from '../../lib/api/cronActions';
+import {
+  cronError,
+  deleteCron,
+  enableCron,
+  isGone,
+  isStale,
+  runCron,
+  type CronAction,
+} from '../../lib/api/cronActions';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
-import {
-  inWords,
-  isRunning,
-  lastDone,
-  overNow,
-  resultOf,
-  weekTime,
-  zoneName,
-  type CronRow,
-} from '../../lib/model/crons';
+import { inWords, lastDone, overNow, resultOf, weekTime, zoneName, type CronRow } from '../../lib/model/crons';
 import { Icon } from '../glyphs';
 import { Strip } from '../heads/Strip';
 import { Pop } from '../Sheet';
@@ -69,8 +68,10 @@ export function CronItem({
   /** a link led to it */
   led: boolean;
   selected: boolean;
-  onChanged: (what: string) => Promise<void>;
-  onGone: () => void;
+  /** what was done, if anything, and that all is to be read again */
+  onChanged: (what?: string) => Promise<void>;
+  /** it is deleted: here, or by somebody else, which is then told to all */
+  onGone: (elsewhere?: string) => void;
 }) {
   const { name, h, cron, file, words, expression, trouble } = r;
   const qc = useQueryClient();
@@ -107,6 +108,8 @@ export function CronItem({
       }
     } catch (e) {
       setError(cronError(action, repo, e));
+      if (isGone(e)) onGone(`${name} is gone: somebody has deleted it.`);
+      if (isStale(e)) await onChanged();
     } finally {
       setBusy(undefined);
     }
@@ -122,8 +125,8 @@ export function CronItem({
     setAsking(true);
   };
 
-  // its run is not among the runs yet
-  const starts = started !== undefined && !h.runs.some((x) => x.number === started);
+  // neither its run nor a later one is among the runs yet
+  const starts = started !== undefined && !h.runs.some((x) => x.number >= started);
   const next = off ? (
     <>
       <b>Off</b>
@@ -188,7 +191,7 @@ export function CronItem({
               <Link className="lnk" {...runLink(repo, started)}>
                 Started #{started}
               </Link>
-            ) : isRunning(h) && !trouble && newest ? (
+            ) : result.tone === 'run' && newest ? (
               <Link className="lnk run" {...runLink(repo, newest.number)}>
                 {result.text}
               </Link>

@@ -13,10 +13,7 @@
 // limitations under the License.
 
 // Where the rows of the pages lead, as the router's Link and navigate take it.
-import type { PullView } from './api/types';
-import { firstCause } from './model/firstCause';
 import { repoParams } from './model/pipelines';
-import { stopError } from './model/pulls';
 
 export const pullLink = (repo: string, number: number) => ({
   to: '/r/$owner/$repo/pull/$number' as const,
@@ -35,12 +32,3 @@ export const cronLink = (repo: string, cron: string) => ({
   params: repoParams(repo),
   search: { cron },
 });
-
-/** Where the first cause is read: the log of its step, or the run that tells why it stopped. */
-export function causeLink(p: PullView) {
-  const head = p.head;
-  if (!head) return undefined;
-  if (stopError(head)) return runLink(p.repo, head.number);
-  const first = firstCause(head);
-  return first && runLink(p.repo, head.number, first.step.id);
-}

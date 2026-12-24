@@ -52,6 +52,10 @@
   }
 
   @media (width < 700px) {
+    .crons .cr-g {
+      right: 16px;
+      bottom: calc(var(--bar-h) + 8px + var(--sab));
+    }
     .crons .cr-h {
       display: block;
     }

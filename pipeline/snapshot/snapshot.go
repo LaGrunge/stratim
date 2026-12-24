@@ -120,6 +120,12 @@ func Text(s string) string {
 	}, strings.ToValidUTF8(s, "?"))
 }
 
+// DigestLine is that of a file in what the digest of an output is the SHA-256 of:
+// the lines of all its files, in the order of their paths.
+func DigestLine(sum string, size int64, mode fs.FileMode, path string) string {
+	return fmt.Sprintf("%s %d %o %s\n", sum, size, uint32(mode.Perm()), path)
+}
+
 // CheckPath tells whether a server keeps a file with the path: a relative one,
 // split by slashes, without "." or "..", of text that can be shown.
 func CheckPath(p string) bool {

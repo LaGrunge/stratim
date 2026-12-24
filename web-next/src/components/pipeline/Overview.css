@@ -106,10 +106,16 @@
     min-height: 46px;
     gap: 10px;
   }
+  @media (width < 700px) {
+    /* a workflow that waits has none: its tag is in that place */
+    .ppl .wf .d:empty {
+      display: none;
+    }
+  }
   .ppl .wf .nm {
     font-weight: 600;
-    width: 150px;
-    flex: none;
+    flex: 0 1 150px;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

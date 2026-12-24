@@ -84,12 +84,17 @@ export function CronsPage() {
   }, [heads, crons, now, main]);
 
   // changed elsewhere, as by a push of its file: no event tells of it, so both are read again, once for each change
-  const differs = crons && heads && cronsApart(heads, crons);
+  const reading = headsQ.isFetching || cronsQ.isFetching;
+  const differs = crons && heads ? cronsApart(heads, crons) : undefined;
+  const asked = useRef<string>(undefined);
   useEffect(() => {
-    if (!differs || repoId === undefined) return;
+    // one of them is read before the other: they are compared once both are there
+    if (reading || repoId === undefined || differs === asked.current) return;
+    asked.current = differs;
+    if (!differs) return;
     void qc.invalidateQueries({ queryKey: keys.heads([repo]) });
     void qc.invalidateQueries({ queryKey: cronsKey(repoId) });
-  }, [differs, repo, repoId, qc]);
+  }, [reading, differs, repo, repoId, qc]);
 
   const show: Show = search.show ?? 'all';
   const returns = useReturns();
@@ -156,9 +161,14 @@ export function CronsPage() {
 
   /** Told to who does not see the row change. */
   const [said, setSaid] = useState('');
+  /** Of one somebody else deleted: shown to all, as its row goes with why. */
+  const [lost, setLost] = useState(false);
   const changed = useCallback(
-    async (what: string) => {
-      setSaid(what);
+    async (what?: string) => {
+      if (what) {
+        setSaid(what);
+        setLost(false);
+      }
       await Promise.all([
         qc.invalidateQueries({ queryKey: keys.allHeads }),
         repoId !== undefined && qc.invalidateQueries({ queryKey: cronsKey(repoId) }),
@@ -166,7 +176,12 @@ export function CronsPage() {
     },
     [qc, repoId],
   );
-  const gone = useCallback(() => list.current?.focus(), []);
+  const gone = useCallback((elsewhere?: string) => {
+    list.current?.focus();
+    if (!elsewhere) return;
+    setSaid(elsewhere);
+    setLost(true);
+  }, []);
 
   const mayPush = !!crons;
   const form = mayPush && repoId !== undefined ? cronsFormUrl(repoId) : undefined;
@@ -208,7 +223,7 @@ export function CronsPage() {
         </div>
         {!!rows?.length && newCron}
       </div>
-      <p className="vh" role="status">
+      <p className={lost ? 'cr-g' : 'vh'} role="status">
         {said}
       </p>
       {headsQ.isError && !headsQ.data ? (

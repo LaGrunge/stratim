@@ -36,5 +36,8 @@ export function began(iso: string | undefined, now: number): string {
   const at = new Date(iso);
   // one a little ahead is the server's clock before ours, not another day
   if (at.getTime() <= now && at.toDateString() !== new Date(now).toDateString()) return shortAge(iso, now);
-  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return clockTime(iso);
 }
+
+/** 03:00, the local time of a moment. */
+export const clockTime = (iso: string | undefined) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');

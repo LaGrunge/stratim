@@ -170,13 +170,7 @@ func (w *Workflow) tell(s *step, r *snapshot.Result, all contents, sending time.
 	}
 }
 
-func filesText(r *snapshot.Result) string {
-	noun := "files"
-	if len(r.Files) == 1 {
-		noun = "file"
-	}
-	return fmt.Sprintf("%d %s, %s", len(r.Files), noun, snapshot.Bytes(r.Size()))
-}
+func filesText(r *snapshot.Result) string { return countText(len(r.Files), r.Size()) }
 
 func leftText(r *snapshot.Result) string {
 	var left []string

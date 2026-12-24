@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { Cron } from '../api/crons';
-import type { HeadView, RunCell } from '../api/types';
+import type { HeadBreak, HeadView, MissedCode, RunCell } from '../api/types';
 import {
   cronRow,
   cronsApart,
@@ -23,6 +23,7 @@ import {
   inPlace,
   inWords,
   isOf,
+  lastDone,
   matches,
   overNow,
   resultOf,
@@ -35,18 +36,21 @@ import { validateCronsSearch } from './cronsSearch';
 
 const NOW = Date.parse('2026-12-24T19:48:00Z');
 
-/** The runs of a word: r red, k killed, u running, p waiting, . green; the oldest first. */
+/** The runs of a word: r red, k killed, c canceled, d declined, s skipped, u running, p waiting, . green; the oldest first. */
 const runs = (word: string): RunCell[] =>
   [...word].map((c, i) => ({
     id: i + 1,
     number: 100 + i,
-    status: ({ r: 'failure', k: 'killed', u: 'running', p: 'pending' } as const)[c] ?? 'success',
+    status:
+      ({ r: 'failure', k: 'killed', c: 'canceled', d: 'declined', s: 'skipped', u: 'running', p: 'pending' } as const)[
+        c
+      ] ?? 'success',
     started_at: c === 'p' ? undefined : c === 'u' ? '2026-12-24T19:36:00Z' : `2026-12-${10 + (i % 10)}T02:30:00Z`,
     duration_s: c === 'u' || c === 'p' ? undefined : 600 + i,
   }));
 
 const head = (name: string, word: string, more: Partial<HeadView> = {}): HeadView => {
-  const last = [...word].filter((c) => c !== 'k').at(-1);
+  const last = [...word].filter((c) => !'kcds'.includes(c)).at(-1);
   return {
     repo: 'o/r',
     repo_id: 2,
@@ -57,6 +61,12 @@ const head = (name: string, word: string, more: Partial<HeadView> = {}): HeadVie
     next_at: '2026-12-25T02:30:00Z',
     state: !last ? 'none' : last === 'r' ? 'red' : last === '.' ? 'green' : 'running',
     runs: runs(word),
+    failed_steps: [],
+    failed_steps_total: 0,
+    red_since: null,
+    last_green: null,
+    break: null,
+    commit: null,
     ...more,
   };
 };
@@ -90,7 +100,7 @@ describe('times', () => {
     expect(dayTime('2026-12-23T21:00:00Z', NOW)).toBe('yesterday at 21:00');
     expect(dayTime('2026-12-21T07:00:00Z', NOW)).toBe('on Mon 21 Dec at 07:00');
     // it is Friday there already
-    expect(dayTime('2026-12-24T14:00:00Z', NOW, 'Asia/Tokyo')).toBe('yesterday at 23:00');
+    expect(dayTime('2026-12-24T14:00:00Z', NOW, 'Asia/Tokyo')).toBe('yesterday at 23:00 Tokyo');
   });
 
   it('count down and up', () => {
@@ -118,8 +128,20 @@ describe('times', () => {
 });
 
 describe('a row', () => {
-  it('is broken when it is red three times in a row, the killed left out', () => {
-    expect(row(head('a', '..rr')).trouble).toBeUndefined();
+  it('is broken by the rule of Main: red more than once, or once as before; one red run may be a flake', () => {
+    const since = { red_since: { id: 3, number: 102, finished_at: '2026-12-19T04:00:00Z' } };
+    const broke = (confirmed: boolean) => ({ ...since, break: { confirmed } as HeadBreak });
+    expect(row(head('a', '..r', broke(false)))).toMatchObject({ stand: 'once', trouble: undefined });
+    expect(row(head('a', '..rk', broke(true))).trouble).toMatchObject({ word: 'Red', what: 'Red, since 19 Dec.' });
+    expect(row(head('a', '..rr', broke(false))).trouble).toMatchObject({
+      word: 'Red 2 times',
+      what: 'Red 2 times in a row, since 19 Dec, not the same failure.',
+    });
+    // whatever runs now, it is red until a run is green
+    expect(row(head('a', '..rru', broke(true))).trouble).toMatchObject({ word: 'Red 2 times' });
+  });
+
+  it('tells since when it is red and why, the killed left out', () => {
     const h = head('a', '..rrkr', {
       red_since: { id: 3, number: 102, finished_at: '2026-12-19T04:00:00Z' },
       last_green: { id: 2, number: 101 },
@@ -144,7 +166,7 @@ describe('a row', () => {
   });
 
   it('tells why it did not start, whatever its last run was', () => {
-    const missed = (code: string, more = {}) => ({
+    const missed = (code: MissedCode, more = {}) => ({
       at: '2026-12-23T21:00:00Z',
       code,
       text: 'the forge is down',
@@ -154,15 +176,23 @@ describe('a row', () => {
       kind: 'branch',
       word: 'Did not start',
       what: 'Did not start yesterday at 21:00.',
-      why: 'The forge has no branch 10.11, or the access token may not read it. It ran last on 12 Dec.',
+      why: 'The forge has no branch 10.11, or the access token may not read it. It is not tried again. It ran last on 12 Dec.',
     });
     expect(row(head('a', '', { missed: missed('forge', { retry_at: '2026-12-24T19:52:00Z' }) })).trouble?.why).toBe(
       'The forge is down. It is tried again in 4 min.',
     );
-    expect(row(head('a', '', { missed: missed('filtered') })).trouble).toMatchObject({ word: 'Starts nothing' });
-    expect(row(head('a', '', { missed: missed('late') })).trouble).toMatchObject({ word: 'Late' });
+    expect(row(head('a', '', { missed: missed('filtered') })).trouble).toMatchObject({
+      word: 'Did not start',
+      what: 'No workflow runs on it.',
+    });
+    expect(row(head('a', '', { missed: missed('late') })).trouble).toMatchObject({
+      word: 'Did not start',
+      why: 'The forge is down.',
+    });
     // a reason of a server newer than the page, without words
-    expect(row(head('a', '', { missed: missed('new', { text: '' }) })).trouble?.why).toBe('It could not start.');
+    expect(row(head('a', '', { missed: missed('new' as MissedCode, { text: '' }) })).trouble?.why).toBe(
+      'It could not start. It is not tried again.',
+    );
     expect(row(head('a', 'rrr', { disabled: true, missed: missed('forge') })).trouble).toBeUndefined();
   });
 
@@ -192,20 +222,46 @@ describe('a row', () => {
       return [r.text, r.sub, r.tone];
     };
     expect(say(head('a', '..'))).toEqual(['Green', '10 min', 'calm']);
-    expect(say(head('a', '.r'))).toEqual(['Red', '10 min', 'red']);
+    expect(say(head('a', '.r'))).toEqual(['Red once', 'not confirmed', 'red']);
     expect(say(head('a', '.rr'))).toEqual(['Red 2 times', '10 min', 'red']);
+    const red_since = { id: 2, number: 101 };
+    expect(say(head('a', '.ru', { red_since }))).toEqual(['Red once', '#102 runs', 'red']);
+    expect(say(head('a', '.rrp', { red_since }))).toEqual(['Waiting', 'to start', 'run']);
     expect(say(head('a', ''))).toEqual(['', '', 'calm']);
     expect(say(head('a', '..u'))).toEqual(['Runs, 12 min', 'usually 10 min', 'run']);
     expect(say(head('a', 'u'))).toEqual(['Runs, 12 min', '', 'run']);
-    expect(say(head('a', '.p'))).toEqual(['Waits', 'to start', 'run']);
-    expect(say(head('a', '.p', { waiting_since: '2026-12-24T19:40:00Z' }))).toEqual(['Waits', 'for an agent', 'run']);
+    expect(say(head('a', '.p'))).toEqual(['Waiting', 'to start', 'run']);
+    expect(say(head('a', '.p', { waiting_since: '2026-12-24T19:40:00Z' }))).toEqual(['Queued', '', 'run']);
+    expect(say(head('a', '.p', { waiting_since: '2026-12-24T19:30:00Z' }))).toEqual(['Waits', 'for an agent', 'run']);
     // off, it is told as it was
     expect(say(head('a', '.r', { disabled: true, state: 'none' }))).toEqual(['Red', '10 min', 'red']);
   });
 
+  it('counts only runs that passed or failed: not one canceled, declined or skipped', () => {
+    const r = row(head('a', '.rrcds', { state: 'red' }));
+    expect(r.trouble).toMatchObject({ word: 'Red 2 times' });
+    expect(resultOf(r, NOW).sub).toBe('10 min');
+    expect(lastDone(r.h)?.number).toBe(102);
+    expect(overNow(row(head('a', '.rc')))).toBe('Red once, #101, not confirmed: it may be a flake.');
+  });
+
+  it('is broken for as long as nothing is green, and tells the run that is on', () => {
+    const red_since = { id: 2, number: 101 };
+    const r = row(head('a', '.rrrrru', { red_since }));
+    expect(r.trouble).toMatchObject({ what: 'Red 5 times in a row.' });
+    expect(resultOf(r, NOW)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+  });
+
+  it('tells the run that is on of one that is off too', () => {
+    const r = row(head('a', '..u', { disabled: true, state: 'none' }));
+    expect(resultOf(r, NOW)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+    expect(sortCrons([r, row(head('b', '.'))]).map((x) => x.name)).toEqual(['b', 'a']);
+  });
+
   it('says what is now where the trouble was', () => {
     expect(overNow(row(head('a', 'rrr.')))).toBe('Green again in #103.');
-    expect(overNow(row(head('a', 'rrru')))).toBe('It runs again.');
+    expect(overNow(row(head('a', '...u')))).toBe('It runs again.');
+    expect(overNow(row(head('a', '.r')))).toBe('Red once, #101, not confirmed: it may be a flake.');
     expect(overNow(row(head('a', 'rrr', { disabled: true })))).toBe('It is off now.');
   });
 });

@@ -121,7 +121,7 @@ test.describe('Actions', () => {
     // the rail counts the moves and the red heads
     await expect(page.locator('.rail nav .n.mine')).toHaveText('3');
     await expect(page.locator('.rail nav .n.alert')).toHaveText('1');
-    await expect(page.getByTestId('side-heads')).toContainText('red since #4517');
+    await expect(page.getByTestId('side-heads')).toContainText('red once, #4517');
   });
 
   test('j/k move, Enter opens the pull request, c opens the cause', async ({ page }) => {
@@ -355,12 +355,14 @@ test('Actions: the avatars are round, a long name of a cron keeps off its state'
 
 test.describe('Main', () => {
   test('a row per default branch and cron, the red one first with its cause', async ({ page }) => {
+    // a cron that is due this very minute is told as next now
+    await page.clock.setFixedTime(Date.now() - 2 * 60_000);
     await page.goto('/main');
     const rows = page.getByTestId('heads').locator('.hr');
     await expect(rows).toHaveCount(4);
     const red = rows.first();
     await expect(red).toContainText('stable-23.10');
-    await expect(red).toContainText('Red since #4517');
+    await expect(red).toContainText('Red once, #4517');
     await expect(red).toContainText('mcs7224_regr_avgx');
     // 30 runs, heights by duration, oldest left
     const bars = red.locator('.strip .sb');
@@ -368,7 +370,7 @@ test.describe('Main', () => {
     const heights = await bars.evaluateAll((b) => b.map((x) => (x as HTMLElement).getBoundingClientRect().height));
     expect(Math.max(...heights)).toBeLessThanOrEqual(40);
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(12);
-    await expect(page.locator('.mn-r')).toContainText('in ');
+    await expect(rows.last()).toContainText('next in ');
   });
 
   for (const [width, name] of [1100, 1279, 1280, 1440, 1800, 1920].flatMap((w) =>
@@ -392,9 +394,6 @@ test.describe('Main', () => {
           ),
         );
       expect(Math.max(...over)).toBeLessThanOrEqual(0);
-      const next = page.locator('.mn-r .ns', { hasText: name });
-      expect(await textRight(next.locator('.nm'))).toBeLessThanOrEqual(await left(next.locator('.w')));
-      expect(await right(next.locator('.w'))).toBeLessThanOrEqual(await right(next));
     });
 
   test('j brings a row under the fold into view', async ({ page }) => {

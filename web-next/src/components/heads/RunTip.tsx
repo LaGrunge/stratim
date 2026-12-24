@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { stripBars } from '../../lib/model/heads';
+import type { stripBars } from '../../lib/model/strip';
 import { clock, STATUS_WORD } from '../../lib/model/words';
 import { BottomTip } from '../BottomTip';
 import { Glyph, Icon } from '../glyphs';

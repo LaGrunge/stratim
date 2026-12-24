@@ -15,7 +15,7 @@
 // The crons of a repository in its settings: the broken first with why, what
 // may be done with one, that nothing moves under the reader, and the list in
 // the window of a phone.
-// cspell:ignore tsan ubsan Offno
+// cspell:ignore tsan ubsan Offno oncenot
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 
@@ -113,7 +113,7 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'old-branches').getByRole('alert')).toContainText('no workflow runs on this cron');
     await row(page, 'release-10.11').getByRole('button', { name: 'Run release-10.11 now' }).click();
     const alert = row(page, 'release-10.11').getByRole('alert');
-    await expect(alert).toContainText('the forge has no such branch');
+    await expect(alert).toContainText('for cron "release-10.11". the forge has no such branch');
     await alert.getByRole('button', { name: 'Close' }).click();
     await expect(alert).toHaveCount(0);
   });
@@ -178,6 +178,69 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'warm-cache').getByTestId('why')).toBeVisible();
   });
 
+  test('one that did not start makes no event, and is told within a minute or so', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+    await page.request.post('/__fixture/crons?mode=many&missed=warm-cache');
+    await expect(row(page, 'warm-cache').locator('.l')).toContainText('Green');
+    await page.clock.runFor(61_000);
+    await expect(row(page, 'warm-cache').locator('.l')).toHaveText('Did not start');
+    await expect(row(page, 'warm-cache').getByTestId('why')).toContainText('The forge did not answer as it should.');
+  });
+
+  test('one deleted elsewhere goes once it is acted on, and that is told', async ({ page }) => {
+    await open(page);
+    await page.request.post('/__fixture/crons?mode=many&gone=warm-cache');
+    await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
+    await expect(row(page, 'warm-cache')).toHaveCount(0);
+    await expect(page.getByRole('status')).toHaveText('warm-cache is gone: somebody has deleted it.');
+    await expect(page.getByRole('status')).toBeInViewport();
+    await expect(page.getByTestId('crons')).toBeFocused();
+  });
+
+  test('who may not push any more loses the buttons, and reads why', async ({ page }) => {
+    await open(page);
+    await fixture(page, 'reader');
+    await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
+    await expect(row(page, 'warm-cache').getByRole('alert')).toContainText('you need push access');
+    await expect(page.getByRole('button', { name: /^(Run|More for) / })).toHaveCount(0);
+  });
+
+  test('turned off, one is read again once', async ({ page }) => {
+    await open(page);
+    await expect(row(page, 'warm-cache').getByRole('button', { name: /^Run/ })).toBeVisible();
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      if (/\/cron|\/heads/.test(r.url())) asked.push(`${r.method()} ${r.url().replace(/^.*\/api\//, '')}`);
+    });
+    await page.getByRole('button', { name: 'More for warm-cache' }).click();
+    await page.getByRole('menuitem', { name: 'Turn off' }).click();
+    await expect(row(page, 'warm-cache').locator('.x')).toHaveText('Offno next run');
+    await page.waitForTimeout(500);
+    // the rows, those the rail counts, and the settings: each once
+    expect(asked.sort()).toEqual([
+      'GET repos/2/cron?page=1&perPage=50',
+      'GET v2/heads',
+      `GET v2/heads?repo=${encodeURIComponent(REPO)}`,
+      expect.stringMatching(/^PATCH repos\/2\/cron\/\d+$/),
+    ]);
+  });
+
+  test('of one that is off, the run started by hand is told', async ({ page }) => {
+    await open(page);
+    await row(page, 'mtr/valgrind').getByRole('button', { name: 'Run mtr/valgrind now' }).click();
+    await expect(row(page, 'mtr/valgrind').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
+    await expect(row(page, 'mtr/valgrind').locator('.l')).toContainText('Runs, ');
+  });
+
+  test('one that is broken stays so while it runs again', async ({ page }) => {
+    await open(page);
+    await row(page, 'mtr/tsan').getByRole('button', { name: 'Run mtr/tsan now' }).click();
+    await expect(row(page, 'mtr/tsan').locator('.l')).toContainText('Runs, ');
+    await expect(row(page, 'mtr/tsan').getByTestId('why')).toContainText('Red 6 times in a row');
+    await expect(page.getByRole('radio', { name: 'Broken 3' })).toBeVisible();
+  });
+
   test('who may not push sees the runs, and no button that would fail', async ({ page }) => {
     await open(page, '', 'reader');
     await expect(page.getByText('To run or change them you need push access.')).toBeVisible();
@@ -213,6 +276,20 @@ test.describe('in a wide window', () => {
   test('a repository one may not see is not found', async ({ page }) => {
     await page.goto('/r/nobody/nothing/settings/crons');
     await expect(page.locator('.lost')).toBeVisible();
+  });
+
+  test('it tells of a cron what Main tells: red, red once, not started', async ({ page }) => {
+    await fixture(page, 'many');
+    await page.goto('/main');
+    const main = (name: string) => page.getByTestId(`head-${REPO}/cron/${name}`).locator('.st');
+    await expect(main('mtr/tsan')).toContainText(/Red since #\d+.*6 nights/);
+    await expect(main('mtr/ubsan')).toContainText(/Red once, #\d+.*not confirmed/);
+    for (const name of ['release-10.11', 'old-branches']) await expect(main(name)).toContainText('Did not start');
+    await open(page);
+    const here = (name: string) => row(page, name).locator('.l');
+    await expect(here('mtr/tsan')).toContainText('Red 6 times');
+    await expect(here('mtr/ubsan')).toHaveText('Red oncenot confirmed');
+    for (const name of ['release-10.11', 'old-branches']) await expect(here(name)).toHaveText('Did not start');
   });
 
   test('a cron of Main leads to it here', async ({ page }) => {

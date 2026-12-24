@@ -48,6 +48,7 @@ const PARTS: Record<string, RegExp> = {
   'charts/charts.css': /^(dc|spk)(-|$)/,
   'filters/filters.css': /^(filter-bar|find|fl|fb-.+)$/,
   'shell/JumpTo.css': /^jump(-|$)/,
+  'shell/ScopeList.css': /^repos-/,
 };
 /** Loaded with the first page, before any screen: as good as global.css, but for the screens, which are not in them. */
 const ALWAYS = ['shell/Shell.css', 'shell/ShellPhone.css'];

@@ -88,6 +88,26 @@ test('Back, Esc and a tap beside it close a sheet, and the focus returns', async
   await expect(page).toHaveURL('/main');
 });
 
+test('the focus returns also while styles load', async ({ page }) => {
+  await open(page, '/pulls');
+  await more(page).tap();
+  await expect(sheet(page, 'Menu')).toBeVisible();
+  let answer = () => {};
+  const wait = new Promise<void>((done) => (answer = done));
+  await page.route('**/late.css', async (route) => {
+    await wait;
+    await route.fulfill({ contentType: 'text/css', body: '' });
+  });
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/late.css' });
+    document.head.append(link);
+  });
+  await page.keyboard.press('Escape');
+  await expect(sheet(page, 'Menu')).toHaveCount(0);
+  answer();
+  await expect(more(page)).toBeFocused();
+});
+
 test('the focus stays in a sheet', async ({ page }) => {
   await open(page, '/');
   await more(page).tap();

@@ -180,8 +180,9 @@ func TestQueueWaitForConcurrency(t *testing.T) {
 func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 	ctx := t.Context()
 	q, clock := newWaitQueue(t)
-	task := &model.Task{ID: "put-back"}
+	task := &model.Task{ID: "put-back", PipelineID: 7}
 	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{task}))
+	clock.advance(time.Minute)
 	_, err := q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 	before := queueWaitTotals()
@@ -193,7 +194,9 @@ func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 		defer q.Unlock()
 		return q.waits[task.ID] != nil
 	}, 5*time.Second, 10*time.Millisecond)
+	again := clock.now()
 	clock.advance(4 * time.Second)
+	assert.Equal(t, map[int64]time.Time{7: again}, q.WaitingForAgent([]int64{7}), "since it was queued again")
 	_, err = q.Poll(ctx, 1, false, filterFnTrue)
 	require.NoError(t, err)
 
@@ -214,10 +217,15 @@ func TestWaitingForAgent(t *testing.T) {
 	}))
 	waits := func() map[int64]time.Time { return q.WaitingForAgent([]int64{1, 2}) }
 	require.Eventually(t, func() bool { return len(waits()) == 1 }, 5*time.Second, time.Millisecond)
-	assert.Equal(t, map[int64]time.Time{1: {}}, waits(), "for nothing else before; the third was not asked for")
+	assert.Equal(t, map[int64]time.Time{1: clock.now()}, waits(), "since it was queued; the third was not asked for")
 
 	q.Pause()
-	require.Eventually(t, func() bool { return len(waits()) == 0 }, 5*time.Second, time.Millisecond, "no agent gets it")
+	assert.Empty(t, waits(), "no agent gets it, told at once")
+	require.Eventually(t, func() bool {
+		q.Lock()
+		defer q.Unlock()
+		return q.waits["agent-1"].reason == sli.ReasonPaused
+	}, 5*time.Second, time.Millisecond)
 	clock.advance(time.Minute)
 	q.Resume()
 	require.Eventually(t, func() bool { return len(waits()) == 1 }, 5*time.Second, time.Millisecond)
@@ -226,4 +234,34 @@ func TestWaitingForAgent(t *testing.T) {
 	_, err := q.Poll(ctx, 1, false, func(task *model.Task) (bool, int) { return task.PipelineID == 1, 1 })
 	require.NoError(t, err)
 	assert.Empty(t, waits(), "the second waits for the first")
+}
+
+// TestWaitingForAgentEarliest: a pipeline waits since the first of its workflows
+// does, wherever that is in the queue.
+func TestWaitingForAgentEarliest(t *testing.T) {
+	ctx := t.Context()
+	q, clock := newWaitQueue(t)
+	holder := &model.Task{ID: "holder", PipelineID: 9, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{holder}))
+	_, err := q.Poll(ctx, 1, false, filterFnTrue)
+	require.NoError(t, err)
+	first := &model.Task{ID: "first", PipelineID: 1, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
+	last := &model.Task{ID: "last", PipelineID: 1, ConcurrencyGroup: "deploy", ConcurrencyLimit: 1}
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{first, {ID: "free", PipelineID: 1}, last}))
+	reason := func(id, want string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			q.Lock()
+			defer q.Unlock()
+			return q.waits[id].reason == want
+		}, 5*time.Second, time.Millisecond)
+	}
+	reason("first", sli.ReasonConcurrency)
+	reason("last", sli.ReasonConcurrency)
+	queued := clock.now()
+	clock.advance(time.Minute)
+	require.NoError(t, q.Done(ctx, holder.ID, model.StatusSuccess))
+	reason("first", sli.ReasonAgent)
+	reason("last", sli.ReasonAgent)
+	assert.Equal(t, map[int64]time.Time{1: queued}, q.WaitingForAgent([]int64{1}))
 }

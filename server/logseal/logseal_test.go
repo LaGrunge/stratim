@@ -50,6 +50,15 @@ import (
 type hookedStore struct {
 	store.Store
 	sealing, sealed func()
+	// leaving is the error of LogObjectLeave.
+	leaving error
+}
+
+func (s *hookedStore) LogObjectLeave(ctx context.Context, object *model.LogObject) error {
+	if s.leaving != nil {
+		return s.leaving
+	}
+	return s.Store.LogObjectLeave(ctx, object)
 }
 
 func (s *hookedStore) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error) {
@@ -99,10 +108,11 @@ func newEnv(t *testing.T, kind string) *env {
 	return e
 }
 
-// openEnv has the files in dir.
+// openEnv has the files in dir. By its clock, what is written to the database is
+// written long enough ago for no more lines to come.
 func openEnv(t *testing.T, db store.Store, dir, kind string) *env {
 	t.Helper()
-	e := &env{t: t, db: &hookedStore{Store: db}, now: time.Now(), logsDir: filepath.Join(dir, "logs")}
+	e := &env{t: t, db: &hookedStore{Store: db}, now: time.Now().Add(log.LateFor + settleMargin + time.Minute), logsDir: filepath.Join(dir, "logs")}
 	blobs, err := file.New(filepath.Join(dir, "blobs"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = blobs.Close() })
@@ -351,7 +361,7 @@ func TestDeletedWhileSealed(t *testing.T) {
 	e := newEnv(t, "file")
 	e.add(0, 100)
 	e.db.sealing = func() {
-		require.NoError(t, e.db.StepLogForget(context.WithoutCancel(t.Context()), e.step.ID))
+		require.NoError(t, e.db.StepLogForget(context.WithoutCancel(t.Context()), e.step))
 		require.NoError(t, e.logs.LogDelete(context.WithoutCancel(t.Context()), e.step))
 	}
 	require.NoError(t, e.run(0))
@@ -448,6 +458,24 @@ func TestStays(t *testing.T) {
 			dead, err := e.db.LogObjectsDead(t.Context(), 0, 10)
 			require.NoError(t, err)
 			assert.Empty(t, dead)
+
+			// a log that stays for good is deleted once it was kept for long enough
+			e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+			e.now = e.now.Add(e.opts.Keep - time.Hour)
+			require.NoError(t, e.Sweep(t.Context()))
+			assert.FileExists(t, e.file())
+			e.now = e.now.Add(time.Hour)
+			require.NoError(t, e.Sweep(t.Context()))
+			if tc.outcome == outcomeRetry {
+				assert.FileExists(t, e.file(), "its job goes on")
+				return
+			}
+			assert.NoFileExists(t, e.file())
+			e.now = e.now.Add(writtenFor)
+			require.NoError(t, e.Sweep(t.Context()))
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix(), 0, 10)
+			require.NoError(t, err)
+			assert.Empty(t, rows)
 		})
 	}
 }

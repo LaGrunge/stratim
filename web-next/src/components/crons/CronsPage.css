@@ -85,6 +85,20 @@
   .crons .cr-u b {
     color: var(--ink);
   }
+  /* over the page, that nothing moves for it */
+  .crons .cr-g {
+    position: fixed;
+    z-index: 5;
+    right: 24px;
+    bottom: 24px;
+    max-width: calc(100vw - 32px);
+    margin: 0;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--s2);
+    color: var(--ink);
+  }
   .crons [role='list']:focus-visible {
     outline-offset: -2px;
   }

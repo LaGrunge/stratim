@@ -19,14 +19,12 @@
 // (GET /api/v2/pulls/{owner}/{name}/{number}), and the default branches and
 // crons (GET /api/v2/heads). Runs under plain Node: erasable TypeScript only.
 import type {
-  HeadView,
   Pipeline,
   PipelineSummary,
   PullCommit,
   PullDetail,
   PullList,
   PullView,
-  RunCell,
   Step,
   WorkflowCell,
 } from '../src/lib/api/types.ts';
@@ -111,20 +109,14 @@ export const OPEN: ForgePull[] = [
 
 export const DEFAULT_BRANCHES: Record<string, string> = { [STR_REPO]: 'main', [REPO]: 'stable-23.10' };
 
-/** The crons of the fixture repositories: their runs are the cron pipelines with this title. */
-const CRONS = [
-  { repo: STR_REPO, name: 'nightly', title: 'Nightly: main', branch: 'main', hour: 3 },
-  { repo: REPO, name: 'nightly', title: 'Nightly: stable-23.10', branch: 'stable-23.10', hour: 2 },
-];
+export type View = (p: PipelineSummary) => Pipeline;
 
-type View = (p: PipelineSummary) => Pipeline;
-
-const FAILED = new Set(['failure', 'error']);
+export const FAILED = new Set(['failure', 'error']);
 /** Worst first, as the server orders a head's checks. */
 const WORST = ['failure', 'error', 'killed', 'running', 'pending', 'blocked', 'success', 'skipped'];
 const rank = (s: string) => (WORST.indexOf(s) < 0 ? WORST.length : WORST.indexOf(s));
-const time = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
-const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+export const time = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
+export const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 function ofPull(all: readonly PipelineSummary[], repo: string, number: number): PipelineSummary[] {
   return [...all]
@@ -221,7 +213,7 @@ const CROWD_FIRST = 5001;
 const PEOPLE = ['anna', 'denis', 'kchen', 'roman', 'rsergeev', 'drrtuy'];
 const TITLES = [
   'MCOL-5476 Keep the extent map lock across a cpimport rollback',
-  'MCOL-5489 Vectorised LIKE on short dictionary strings',
+  'MCOL-5489 Faster LIKE on short dictionary strings',
   'Drop the unused snapshot thread',
   'MCOL-5510 Aggregate pushdown over UNION ALL',
   'Fix a typo in the usage text of cpimport',
@@ -366,7 +358,7 @@ export function pullList(
   return { items, counts, event_id: eventId };
 }
 
-function seconds(from: string | undefined, to: string | undefined): number | undefined {
+export function seconds(from: string | undefined, to: string | undefined): number | undefined {
   if (!from || !to) return undefined;
   return Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
 }
@@ -439,92 +431,4 @@ export function pullDetail(
   const redNow = new Set(latest?.workflows.filter((w) => FAILED.has(w.status)).map((w) => w.name));
   const rows = [...names.filter((n) => redNow.has(n)), ...names.filter((n) => !redNow.has(n))];
   return { pull, commits, rows, event_id: eventId };
-}
-
-function runCell(p: PipelineSummary): RunCell {
-  const failed = p.workflows.flatMap((w) => w.steps).find((s) => FAILED.has(s.status));
-  return {
-    id: p.id,
-    number: p.number,
-    status: p.status,
-    duration_s: seconds(p.started_at, p.finished_at),
-    started_at: p.started_at,
-    title: p.title,
-    cause_title: failed?.cause?.title,
-  };
-}
-
-function head(
-  runs: PipelineSummary[],
-  base: Pick<HeadView, 'repo' | 'repo_id' | 'kind' | 'name' | 'branch' | 'schedule' | 'next_at'>,
-  view: View,
-): HeadView {
-  const last = runs.slice(-30);
-  const newest = last.at(-1);
-  // killed runs set no state (a newer push or a hand stopped them): they stay in the strip only
-  const done = last.filter((p) => !['running', 'pending', 'blocked', 'created', 'killed'].includes(p.status));
-  const finished = done.at(-1);
-  const red = !!finished && finished.status !== 'success';
-  let redSince: PipelineSummary | undefined;
-  if (red) for (let i = done.length - 1; i >= 0 && done[i]!.status !== 'success'; i--) redSince = done[i];
-  const lastGreen = [...done].reverse().find((p) => p.status === 'success');
-  const ref = (p: PipelineSummary | undefined) =>
-    p ? { id: p.id, number: p.number, finished_at: p.finished_at } : null;
-  return {
-    ...base,
-    state: newest?.status === 'running' ? 'running' : !finished ? 'none' : red ? 'red' : 'green',
-    red_since: red ? ref(redSince) : null,
-    last_green: red ? ref(lastGreen) : null,
-    runs: last.map(runCell),
-    failed_steps: red && finished ? (view(finished).failed_steps ?? []).slice(0, 3) : undefined,
-  };
-}
-
-/** The next time of a daily cron at the hour (UTC). */
-function nextDaily(hour: number, now: number): string {
-  const d = new Date(now);
-  d.setUTCHours(hour, 0, 0, 0);
-  if (d.getTime() <= now) d.setUTCDate(d.getUTCDate() + 1);
-  return iso(d.getTime());
-}
-
-export function headList(
-  all: readonly PipelineSummary[],
-  repos: Set<string>,
-  repoIds: Record<string, number>,
-  view: View,
-  now: number,
-  eventId: number,
-): { items: HeadView[]; event_id: number } {
-  const pipes = [...all].sort((a, b) => time(a.created_at) - time(b.created_at) || a.id - b.id);
-  const items: HeadView[] = [];
-  for (const repo of [...repos].sort()) {
-    const branch = DEFAULT_BRANCHES[repo] ?? 'main';
-    const pushes = pipes.filter((p) => p.repo === repo && p.trigger === 'push' && p.branch === branch);
-    items.push(head(pushes, { repo, repo_id: repoIds[repo]!, kind: 'branch', name: branch, branch }, view));
-    for (const c of CRONS.filter((c) => c.repo === repo)) {
-      const runs = pipes.filter((p) => p.repo === repo && p.trigger === 'cron' && p.title === c.title);
-      items.push(
-        head(
-          runs,
-          {
-            repo,
-            repo_id: repoIds[repo]!,
-            kind: 'cron',
-            name: c.name,
-            branch: c.branch,
-            schedule: `every day ${String(c.hour).padStart(2, '0')}:00 UTC`,
-            next_at: nextDaily(c.hour, now),
-          },
-          view,
-        ),
-      );
-    }
-  }
-  const rank = (h: HeadView) => (h.state === 'red' ? 0 : h.state === 'running' ? 1 : 2);
-  items.sort(
-    (a, b) =>
-      rank(a) - rank(b) || a.repo.localeCompare(b.repo) || (a.kind === b.kind ? 0 : a.kind === 'branch' ? -1 : 1),
-  );
-  return { items, event_id: eventId };
 }

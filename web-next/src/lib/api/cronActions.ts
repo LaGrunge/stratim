@@ -41,6 +41,10 @@ export const cronsFormUrl = (repoId: number) => `${APP_BASE}legacy/repos/${repoI
 
 export type CronAction = 'run' | 'turn on' | 'turn off' | 'delete';
 
+/** Whether the refusal tells that what the page shows is of before: rights lost, a cron deleted or changed. */
+export const isStale = (e: unknown) => e instanceof HttpError && [401, 403, 404, 409].includes(e.status);
+export const isGone = (e: unknown) => e instanceof HttpError && e.status === 404;
+
 /** Why an action was not done, as a sentence. */
 export function cronError(action: CronAction, repo: string, e: unknown): string {
   const does = action.startsWith('turn') ? action.replace('turn', 'turn it') : `${action} it`;

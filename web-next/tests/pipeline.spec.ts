@@ -343,3 +343,55 @@ test('Run details tell why the path filters matched more than the push changed',
   await expect(page.locator('.det')).toBeVisible();
   await expect(row).toHaveCount(0);
 });
+
+const GONE = [
+  {
+    of: { deleted: true, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 },
+    says: 'The log was removed after 90 days, on 2026-12-24.',
+    note: 'removed after 90 days',
+  },
+  { of: { deleted: true }, says: 'Somebody deleted the log.', note: 'deleted' },
+  { of: {}, says: 'The step wrote no lines.', note: '0 lines' },
+];
+for (const width of [360, 390, 1920]) {
+  test(`a log without lines says why, ${width} px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    let of: object = {};
+    await page.route(`**/api/v2/steps/${UNIT_STEP}/log/meta`, async (route) => {
+      const meta = (await (await route.fetch()).json()) as object;
+      await route.fulfill({ json: { ...meta, line_count: 0, bytes: 0, last_line_t_s: 0, ...of } });
+    });
+    for (const gone of GONE) {
+      of = gone.of;
+      await page.goto(`${P4518}?step=${UNIT_STEP}`);
+      await expect(page.locator('.log-none')).toContainText(gone.says);
+      await expect(page.locator('.log-none')).toBeInViewport();
+      await expect(page.getByTestId('log-note')).toContainText(gone.note);
+      await expect(page.getByTestId('grep')).toHaveCount(gone.note === '0 lines' ? 1 : 0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/gone-${gone.note[0]}-${width}.png` });
+    }
+  });
+}
+
+for (const width of [360, 1920]) {
+  test(`the first cause of a step whose log was removed is told, and that it was, ${width} px wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route('**/api/v2/steps/*/explain', async (route) => {
+      const r = (await (await route.fetch()).json()) as { causes: object[] };
+      const causes = r.causes.map((c) => ({ ...c, line: undefined, excerpt: [] }));
+      await route.fulfill({
+        json: { ...r, causes, line_count: 0, deleted: true, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 },
+      });
+    });
+    await page.goto(P4518);
+    const card = page.getByTestId('first-cause');
+    await expect(card).toContainText('mtr: columnstore/bugfixes.mcol-5512');
+    await expect(card.getByTestId('cause-gone')).toHaveText('The log was removed after 90 days, on 2026-12-24.');
+    await expect(card.getByTestId('open-log-at-cause')).toContainText('Open step');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/card-gone-${width}.png` });
+  });
+}

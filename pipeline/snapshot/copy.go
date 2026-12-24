@@ -167,7 +167,7 @@ func (c *copied) Read(context.Context) ([]*Result, error) { return c.results, ni
 // Close implements Snapshot.
 func (c *copied) Close() error {
 	err := errors.Join(c.file.Close(), c.remove())
-	c.Disk.give(c.reserved)
+	c.Disk.give(c.reserved, c.file, 1)
 	c.reserved = 0
 	return err
 }
@@ -206,7 +206,7 @@ func (c *copied) free(of *content) {
 		return
 	}
 	c.reserved -= of.size
-	c.Disk.give(of.size)
+	c.Disk.give(of.size, c.file, 1)
 }
 
 // visit is a Visit.
@@ -349,7 +349,7 @@ var ErrChanged = errors.New("a file changed while it was read")
 // copy adds the content of f to the file, or finds it there. It gives why there
 // is no room for it, and an error if it could not be read.
 func (c *copied) copy(ctx context.Context, f *File, from io.Reader) (lack string, err error) {
-	if err := c.Disk.take(f.Size); err != nil {
+	if err := c.Disk.take(f.Size, c.file, 1); err != nil {
 		return err.Error(), nil
 	}
 	c.reserved += f.Size
@@ -365,7 +365,7 @@ func (c *copied) copy(ctx context.Context, f *File, from io.Reader) (lack string
 	to := &writer{w: io.MultiWriter(io.NewOffsetWriter(c.file, f.offset), sum)}
 	for left := f.Size; left > 0; {
 		n := min(left, piece)
-		if err := c.Disk.left(n); err != nil {
+		if err := c.Disk.left(0); err != nil { // the file is reserved
 			return err.Error(), nil
 		}
 		_, err := io.CopyN(to, from, n)

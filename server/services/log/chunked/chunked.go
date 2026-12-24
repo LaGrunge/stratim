@@ -299,7 +299,12 @@ func (l *Store) LogKeptLast(ctx context.Context, step *model.Step) (int, error) 
 	return l.Service.LogLastLine(ctx, step)
 }
 
-// LogDelete deletes both. What fails is tried by who asks for it again.
+// LogDelete deletes both. The rows of the objects are last: as long as they are
+// there, the server knows of a log that is to be deleted by its age, and one whose
+// deletion failed halfway is deleted again.
 func (l *Store) LogDelete(ctx context.Context, step *model.Step) error {
-	return errors.Join(l.objects.LogObjectsDelete(ctx, step.ID, step.Attempt), l.Service.LogDelete(ctx, step))
+	if err := l.Service.LogDelete(ctx, step); err != nil {
+		return err
+	}
+	return l.objects.LogObjectsDelete(ctx, step.ID, step.Attempt)
 }

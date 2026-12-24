@@ -21,6 +21,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/engine/types"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -77,24 +78,31 @@ func ableTo(agent *woodpecker.Agent, task woodpecker.Task) bool {
 }
 
 // worthScaling are the pending tasks machines are planned for: not those that require
-// what no agent connected of their bucket is able to. A new one has the same settings.
+// what no agent of their bucket was able to so far. A new one has the same settings.
 func (a *Autoscaler) worthScaling(buckets []agentBucket, pending []woodpecker.Task) []woodpecker.Task {
-	connected := make([][]*woodpecker.Agent, len(buckets))
+	if a.able == nil {
+		a.able = make(map[types.Capability][]string)
+	}
 	for _, agent := range a.agents {
-		if i := matchAgentToBucket(agent, buckets); i >= 0 && agent.LastContact != 0 && !a.silent(agent) {
-			connected[i] = append(connected[i], agent)
+		if i := matchAgentToBucket(agent, buckets); i >= 0 && agent.LastContact != 0 {
+			able := slices.Concat(a.able[buckets[i].Capability], agent.Capabilities)
+			slices.Sort(able)
+			a.able[buckets[i].Capability] = slices.Compact(able)
 		}
 	}
-	var worth []woodpecker.Task
-	for _, task := range pending {
+	return slices.DeleteFunc(slices.Clone(pending), func(task woodpecker.Task) bool {
 		i := routeTaskToBucket(task, buckets)
-		if i >= 0 && len(connected[i]) > 0 && !slices.ContainsFunc(connected[i], func(agent *woodpecker.Agent) bool { return ableTo(agent, task) }) {
-			log.Warn().Str("task", task.ID).Strs("requires", task.Requires).Msg("the settings of the agents here do not let them do what a task requires: not scaling for it")
-			continue
+		if i < 0 {
+			return false
 		}
-		worth = append(worth, task)
-	}
-	return worth
+		able, known := a.able[buckets[i].Capability]
+		if !known || hasAll(able, task.Requires) {
+			return false
+		}
+		log.Warn().Str("task", task.ID).Strs("requires", task.Requires).
+			Msg("the settings of the agents here do not let them do what a task requires: not scaling for it")
+		return true
+	})
 }
 
 func hasAll(capabilities, required []string) bool {

@@ -17,6 +17,8 @@ package proto
 // cspell:words errdetails
 
 import (
+	"time"
+
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,6 +36,10 @@ const (
 	// OutputFailed could not be kept.
 	OutputFailed = "failed"
 )
+
+// InputWait is how long after the end of a step its files are waited for by one that
+// has them as input.
+const InputWait = 10 * time.Minute
 
 // The states of an input of a step.
 const (

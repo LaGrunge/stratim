@@ -23,6 +23,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/types';
+import { removedLog } from '../../lib/model/removedLog';
 import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
 import type { PipelineSearch } from '../../lib/model/pipelineSearch';
 import { useNow, useOutputs } from '../../lib/pipelineHooks';
@@ -75,7 +76,7 @@ function causesOf(results: { data?: ExplainResult }[]): Map<number, Cause> {
   const map = new Map<number, Cause>();
   for (const r of results) {
     const c = r.data?.causes[0];
-    if (r.data && c) map.set(r.data.step_id, c);
+    if (r.data && c) map.set(r.data.step_id, { ...c, gone: removedLog(r.data)?.full });
   }
   return map;
 }

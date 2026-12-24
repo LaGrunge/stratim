@@ -3723,6 +3723,15 @@
         "bytes": {
           "type": "integer"
         },
+        "deleted": {
+          "type": "boolean"
+        },
+        "expired_at": {
+          "type": "string"
+        },
+        "kept_days": {
+          "type": "integer"
+        },
         "last_line_t_s": {
           "type": "integer"
         },
@@ -3743,8 +3752,17 @@
         "around": {
           "type": "integer"
         },
+        "deleted": {
+          "type": "boolean"
+        },
         "eof": {
           "type": "boolean"
+        },
+        "expired_at": {
+          "type": "string"
+        },
+        "kept_days": {
+          "type": "integer"
         },
         "lines": {
           "type": "array",
@@ -5748,10 +5766,19 @@
             "$ref": "#/definitions/ExplainCause"
           }
         },
+        "deleted": {
+          "type": "boolean"
+        },
         "exit_code": {
           "type": "integer"
         },
+        "expired_at": {
+          "type": "string"
+        },
         "from": {
+          "type": "integer"
+        },
+        "kept_days": {
           "type": "integer"
         },
         "line_count": {

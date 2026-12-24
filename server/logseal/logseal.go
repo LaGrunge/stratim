@@ -103,9 +103,11 @@ type Store interface {
 	GetPipeline(id int64) (*model.Pipeline, error)
 	LogObjectCreate(ctx context.Context, object *model.LogObject) error
 	LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error)
+	LogObjectLeave(ctx context.Context, object *model.LogObject) error
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	LogObjectDrop(ctx context.Context, id int64) error
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
+	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
 	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
@@ -129,6 +131,12 @@ type Options struct {
 	Enabled bool
 	// NoSweep keeps the objects that are dead, or were given up.
 	NoSweep bool
+	// Keep is how long the logs are kept that were sealed, or found not to be fit
+	// for it, from the end of their step on, for ever if 0.
+	Keep time.Duration
+	// Delete deletes the log of the attempt of a step, and what is kept of it
+	// elsewhere. The step has its IDs, LogExpired and LogKeptDays only.
+	Delete func(ctx context.Context, step *model.Step) error
 	// Workers is how many logs are sealed at once, half of the processors if 0. It
 	// is at most as many as leave some workers of the runner to other jobs.
 	Workers int
@@ -148,18 +156,21 @@ type Sealer struct {
 	seals   *prometheus.CounterVec
 	bytes   *prometheus.CounterVec
 	deletes prometheus.Counter
+	expired prometheus.Counter
 	unknown prometheus.Gauge
 	queue   jobs.Enqueuer
 
 	mu sync.Mutex
 	// mismatches counts the objects of a log that read back wrong, by job.
 	mismatches map[string]int
-	// left are the logs known to be left in the log store, by job; true for those
-	// that no other run of this server would seal: the scan does not queue them.
-	left map[string]bool
+	// left are the logs known to be left in the log store, by job.
+	left map[string]leftLog
 
-	// What follows is for the jobs of SweepKind, of which one runs at a time.
+	// What follows is for the jobs of ScanKind and SweepKind, of each of which one
+	// runs at a time: after is the scan's, the rest the sweep's.
 
+	// batch is how many old logs are asked for at once.
+	batch int
 	// after is the ID of the last step up to which the scan passed all.
 	after int64
 	// unknowns are the objects the sweep told of, by ID, and when it looked last.
@@ -177,8 +188,8 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 		opts.Now = time.Now
 	}
 	return &Sealer{
-		store: store, logs: logs, blobs: blobs, opts: opts,
-		mismatches: make(map[string]int), left: make(map[string]bool), unknowns: make(map[int64]time.Time),
+		store: store, logs: logs, blobs: blobs, opts: opts, batch: sweepBatch,
+		mismatches: make(map[string]int), left: make(map[string]leftLog), unknowns: make(map[int64]time.Time),
 		seals: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: "stratim", Name: "log_seals_total",
 			Help: "What came of the runs that seal the log of a step, by outcome: sealed, dropped, retry, timeout; and those that left it in the log store: given_up, unreadable, mismatch, unerased, later, gap, partial, left.",
@@ -191,6 +202,10 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 			Namespace: "stratim", Name: "log_objects_deleted_total",
 			Help: "Objects of logs deleted, or replaced by one with later lines.",
 		}),
+		expired: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "stratim", Name: "logs_expired_total",
+			Help: "Logs of steps deleted as they were kept for long enough.",
+		}),
 		unknown: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "stratim", Name: "log_objects_unknown",
 			Help: "Objects that are not used and may have lines that the log lacks. They stay until somebody looks at them.",
@@ -202,7 +217,7 @@ func New(store Store, logs Logs, blobs blob.Store, opts Options) *Sealer {
 // before Run. The registerer takes the metrics, none if nil.
 func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) error {
 	if registerer != nil {
-		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes, s.unknown} {
+		for _, c := range []prometheus.Collector{s.seals, s.bytes, s.deletes, s.expired, s.unknown} {
 			if err := registerer.Register(c); err != nil {
 				return err
 			}
@@ -214,12 +229,11 @@ func (s *Sealer) Register(r *jobs.Runner, registerer prometheus.Registerer) erro
 	}); err != nil {
 		return err
 	}
-	return r.Handle(SweepKind, func(ctx context.Context, job jobs.Job) error {
-		if job.Key == scanKey {
-			return s.Scan(ctx)
-		}
-		return s.Sweep(ctx)
-	},
+	if err := r.Handle(ScanKind, func(ctx context.Context, _ jobs.Job) error { return s.Scan(ctx) },
+		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease}); err != nil {
+		return err
+	}
+	return r.Handle(SweepKind, func(ctx context.Context, _ jobs.Job) error { return s.Sweep(ctx) },
 		jobs.KindOptions{Timeout: sweepTimeout, AtOnce: 1, Lease: sealLease})
 }
 
@@ -309,6 +323,12 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	if why != nil && (err == nil || outcome == outcomeGivenUp) {
 		log.Warn().Err(why).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
 	}
+	switch outcome {
+	case outcomeUnreadable, outcomeMismatch, outcomePartial, outcomeGivenUp:
+		if leaveErr := s.leave(ctx, step); leaveErr != nil {
+			err = errors.Join(err, fmt.Errorf("keep since when the log is kept: %w", leaveErr))
+		}
+	}
 	if outcome != "" {
 		s.seals.WithLabelValues(outcome).Inc()
 	}
@@ -319,13 +339,54 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	}
 	switch outcome {
 	case outcomeUnreadable, outcomeMismatch, outcomePartial:
-		s.left[p.key()] = true
+		s.left[p.key()] = leftToStay
 	case "", outcomeDropped:
 		delete(s.left, p.key())
 	default:
-		s.left[p.key()] = false
+		s.left[p.key()] = leftToRetry
 	}
 	return err
+}
+
+// leave has a log that stays in the log store deleted there by its age.
+func (s *Sealer) leave(ctx context.Context, step *model.Step) error {
+	pipeline, err := s.store.GetPipeline(step.PipelineID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	object, err := s.newObject(ctx, pipeline, step)
+	if err != nil {
+		return err
+	}
+	return s.store.LogObjectLeave(ctx, object)
+}
+
+func (s *Sealer) newObject(ctx context.Context, pipeline *model.Pipeline, step *model.Step) (*model.LogObject, error) {
+	storeID, err := blob.ID(ctx, s.blobs)
+	if err != nil {
+		return nil, err
+	}
+	now := s.opts.Now().Unix()
+	return &model.LogObject{
+		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
+		// the name tells of what it is, also if its row is lost
+		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
+		StoreID: storeID, Created: now,
+		Ended: cmp.Or(believed(step.Finished, pipeline.Created, now), believed(pipeline.Finished, pipeline.Created, now), now),
+	}, nil
+}
+
+// believed gives the time of an end, 0 if it cannot be right. Ends are told by the
+// clock of the agent, which may be wrong by years: one before the pipeline was
+// created, by the clock of the server, or after now is not to be counted from.
+func believed(end, created, now int64) int64 {
+	if end < created || end > now {
+		return 0
+	}
+	return end
 }
 
 // mismatched counts an object of the log that read back wrong.
@@ -473,10 +534,12 @@ func (s *Sealer) uncovered(ctx context.Context, object *model.LogObject, kept se
 // whole tells that the object has all lines up to its last.
 func whole(object *model.LogObject) bool { return object.LineCount == object.LastLine+1 }
 
-// settled tells that no line of a step that ended comes any more.
+// settled tells that no line of a step that ended comes any more. The end of the
+// pipeline is taken from when its row was last written, by the clock of the server.
 func (s *Sealer) settled(pipeline *model.Pipeline, step *model.Step) bool {
-	ended := time.Unix(max(pipeline.Finished, step.Finished), 0)
-	return pipeline.Status != model.StatusRunning && ended.Add(service_log.LateFor+settleMargin).Before(s.opts.Now())
+	now := s.opts.Now()
+	ended := time.Unix(max(pipeline.Updated, believed(step.Finished, pipeline.Created, now.Unix())), 0)
+	return pipeline.Status != model.StatusRunning && ended.Add(service_log.LateFor+settleMargin).Before(now)
 }
 
 // write writes the object of the log and has the log read from it, unless the
@@ -490,17 +553,11 @@ func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool, befor
 	if err != nil {
 		return false, err
 	}
-	storeID, err := blob.ID(ctx, s.blobs)
-	if err != nil {
-		return false, err
-	}
 	// told before the log is read
 	settled := s.settled(pipeline, step)
-	object := &model.LogObject{
-		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
-		// the name tells of what it is, also if its row is lost
-		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
-		StoreID: storeID, Created: s.opts.Now().Unix(),
+	object, err := s.newObject(ctx, pipeline, step)
+	if err != nil {
+		return false, err
 	}
 	err = s.store.LogObjectCreate(ctx, object)
 	if errors.Is(err, types.ErrRecordNotExist) || errors.Is(err, types.ErrLogDeleted) {

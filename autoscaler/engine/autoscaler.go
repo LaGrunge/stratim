@@ -58,6 +58,10 @@ type Autoscaler struct {
 	// by the MaxAgents footprint as before.
 	pendingDeploys map[string]types.Capability
 
+	// able are the capabilities agents of a bucket had since the autoscaler started.
+	// That of new ones are the same: they have the same settings.
+	able map[types.Capability][]string
+
 	// answeringSince is when the server answered first since it last did not,
 	// see silent.
 	answeringSince time.Time

@@ -33,6 +33,8 @@ interface Made {
   timezone: string;
   branch?: string;
   missed?: 'branch' | 'filtered' | 'forge';
+  /** its red runs did not fail the same */
+  differs?: boolean;
   /** pipelines started by hand */
   more: number[];
 }
@@ -64,9 +66,15 @@ const MANY: [string, string, number, string, Partial<Made>?][] = [
 let mode: CronsMode = 'few';
 let made: Made[] = [];
 
-/** red: the name of one whose last runs are red now. */
-export function setCrons(to: CronsMode, red?: string): void {
-  if (red === undefined || to !== mode) {
+/** What happened to one of them since, by its name: its last runs are red, it did not start, somebody deleted it. */
+export interface CronsChange {
+  red?: string;
+  missed?: string;
+  gone?: string;
+}
+
+export function setCrons(to: CronsMode, change: CronsChange = {}): void {
+  if (!Object.keys(change).length || to !== mode) {
     mode = to;
     made = MANY.map(([name, schedule, minutes, runs, more], i) => ({
       id: 101 + i,
@@ -80,7 +88,11 @@ export function setCrons(to: CronsMode, red?: string): void {
       ...more,
     }));
   }
-  for (const c of made) if (c.name === red) c.runs = 'rrrr' + c.runs;
+  for (const c of made) {
+    if (c.name === change.red) c.runs = 'rrrr' + c.runs;
+    if (c.name === change.missed) c.missed = 'forge';
+  }
+  made = made.filter((c) => c.name !== change.gone);
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -148,6 +160,9 @@ function headOf(c: Made, at: number, now: number): HeadView {
     r ? { id: r.id, number: r.number, finished_at: iso(Date.parse(r.started_at!) + r.duration_s! * 1000) } : null;
   const state = !c.enabled || !newest ? 'none' : newest.status === 'running' ? 'running' : red ? 'red' : 'green';
   const reader = mode === 'reader';
+  // red until a run is green, whatever runs now
+  const broken = c.enabled && red;
+  const at0 = (r: RunCell) => ({ ...ref(r)!, commit: 'e4f5a6b' });
   return {
     repo: REPO,
     repo_id: REPO_ID,
@@ -159,24 +174,35 @@ function headOf(c: Made, at: number, now: number): HeadView {
     next_at: reader || !c.enabled ? undefined : iso(due(c, now)),
     missed: c.missed && c.enabled ? { at: iso(due(c, now, -1)), code: c.missed, text: TEXT[c.missed] } : undefined,
     state,
-    red_since: state === 'red' ? ref(since) : null,
-    last_green: state === 'red' ? ref(green) : null,
+    red_since: broken ? ref(since) : null,
+    last_green: broken ? ref(green) : null,
     runs,
-    failed_steps:
-      state === 'red'
-        ? [
-            {
-              id: 1,
-              name: 'rocky9-amd64',
-              workflow: 'mtr',
-              workflow_id: 1,
-              status: 'failure',
-              exit_code: 1,
-              cause: { kind: 'test', title: 'main.join_outer: data race in the scan thread' },
-            } as NonNullable<HeadView['failed_steps']>[number],
-          ]
-        : undefined,
-    break: state === 'red' ? { compare_url: `https://github.com/${REPO}/compare/a1b2c3d...e4f5a6b` } : undefined,
+    failed_steps: broken
+      ? [
+          {
+            id: 1,
+            name: 'rocky9-amd64',
+            workflow: 'mtr',
+            workflow_id: 1,
+            status: 'failure',
+            exit_code: 1,
+            cause: { kind: 'test', title: 'main.join_outer: data race in the scan thread' },
+          } as NonNullable<HeadView['failed_steps']>[number],
+        ]
+      : [],
+    failed_steps_total: broken ? 1 : 0,
+    break: broken
+      ? {
+          owner: 'ines-corte',
+          confirmed: since!.id !== done.at(-1)!.id && !c.differs,
+          red_since: at0(since!),
+          last_green: green ? at0(green) : null,
+          compare_url: `https://github.com/${REPO}/compare/a1b2c3d...e4f5a6b`,
+          suspects: [],
+          suspects_total: 0,
+        }
+      : null,
+    commit: null,
   };
 }
 
@@ -217,7 +243,7 @@ export function cronsApi(
   if (!c || mode === 'few') return { status: 404 };
   if (method === 'POST') {
     if (c.missed === 'filtered') return { status: 204 };
-    if (c.missed) return { status: 500, body: `Error creating pipeline for cron "${c.id}". ${TEXT[c.missed]}` };
+    if (c.missed) return { status: 500, body: `Error creating pipeline for cron "${c.name}". ${TEXT[c.missed]}` };
     const number = 4600 + made.reduce((n, c) => n + c.more.length, 0);
     c.more.push(number);
     return { status: 200, body: { id: 800_000 + number, number } };

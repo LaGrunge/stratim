@@ -32,7 +32,8 @@
 // how far the statistics are counted, or makes them fail, and
 // POST /__fixture/team?mode=&changed=1&history=1 has other people and pull requests (TeamMode in team.ts), and
 // sends the events of what changed;
-// POST /__fixture/flakes?mode= what the flakes tell (FlakesMode). whoami
+// POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
+// POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
 import { createHash } from 'node:crypto';
@@ -62,7 +63,8 @@ import {
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { cronHeads, cronsApi, setCrons, type CronsMode } from './crons.ts';
-import { endPull, headList, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
+import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
+import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
@@ -107,6 +109,7 @@ function init() {
   setTeam(new URLSearchParams());
   setCrons('few');
   statsMode = 'whole';
+  setHeads('whole');
   outputsFail = false;
   flakesMode = 'whole';
   flakesNow = Date.now();
@@ -815,7 +818,12 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
   if (path === '/api/v2/repos') return repos(req, res, u);
-  if (path === '/api/v2/pulls' || path === '/api/v2/heads' || path === '/api/v2/people') {
+  if (
+    path === '/api/v2/pulls' ||
+    path === '/api/v2/heads' ||
+    path === '/api/v2/repos/state' ||
+    path === '/api/v2/people'
+  ) {
     const names = u.searchParams
       .getAll('repo')
       .flatMap((v) => v.split(','))
@@ -841,6 +849,15 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         200,
         cronHeads(headList([...pipelines.values()], scope, REPOS, view, now, nextId - 1), scope, now),
       );
+    if (path === '/api/v2/repos/state') {
+      const all = [...pipelines.values()];
+      const heads = headList(all, scope, REPOS, view, now, nextId - 1).items;
+      return send(req, res, 200, {
+        ...repoStates(heads, pullList(all, scope, '', view, now, nextId - 1, []).items),
+        errors: [],
+        event_id: nextId - 1,
+      });
+    }
     return send(req, res, 200, pullList([...pipelines.values()], scope, author, view, now, nextId - 1, numbers));
   }
   if ((m = /^\/api\/v2\/pulls\/([^/]+\/[^/]+)\/(\d+)$/.exec(path))) {
@@ -1081,7 +1098,13 @@ createServer((req, res) => {
     return;
   }
   if (u.pathname === '/__fixture/crons' && req.method === 'POST') {
-    setCrons((u.searchParams.get('mode') ?? 'few') as CronsMode, u.searchParams.get('red') ?? undefined);
+    const { mode, ...change } = Object.fromEntries(u.searchParams);
+    setCrons((mode ?? 'few') as CronsMode, change);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/heads' && req.method === 'POST') {
+    setHeads((u.searchParams.get('mode') ?? 'whole') as HeadsMode);
     res.writeHead(204).end();
     return;
   }

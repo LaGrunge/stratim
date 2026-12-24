@@ -17,17 +17,11 @@
 // rows are those of Main (GET /api/v2/heads); the zone, and whether a cron is
 // of a file, only who may push is told.
 import type { Cron } from '../api/crons';
-import type { HeadView, RunCell } from '../api/types';
+import type { HeadMissed, HeadView, RunCell } from '../api/types';
 import type { Show } from './cronsSearch';
-import { median, streak } from './heads';
+import { heldFor, isEnded, median, newestWord, standOf, streak, streakCount, type Stand } from './heads';
 import { kindOf } from './kind';
 import { scheduleWords } from './schedule';
-
-/** Red so many times in a row, a cron is broken: once or twice may be a flake. */
-export const RED_ROW = 3;
-
-/** The runs a row is told, at most (HeadRuns of the server). */
-const MOST_RUNS = 30;
 
 // ---- times: in the zone of the cron ----
 
@@ -74,12 +68,12 @@ export function weekTime(iso: string, zone?: string): string {
 /** "19 Dec" */
 export const dateOf = (iso: string, zone?: string): string => date(clockIn(Date.parse(iso), zone));
 
-/** "today at 21:00", "yesterday at 21:00", "on Mon 21 Dec at 07:00" */
+/** "today at 21:00", "yesterday at 21:00", "on Mon 21 Dec at 07:00 Berlin" */
 export function dayTime(iso: string, now: number, zone?: string): string {
   const d = clockIn(Date.parse(iso), zone);
   const days = Math.floor(clockIn(now, zone).getTime() / DAY_MS) - Math.floor(d.getTime() / DAY_MS);
   const day = days === 0 ? 'today' : days === 1 ? 'yesterday' : `on ${WEEK[d.getUTCDay()]} ${date(d)}`;
-  return `${day} at ${hhmm(d)}`;
+  return `${day} at ${hhmm(d)} ${zoneName(zone)}`.trimEnd();
 }
 
 /** "in 27 min", "in 5 h", "in 1 day", "in 3 days"; "now" once it is past. */
@@ -116,6 +110,10 @@ export interface Trouble {
 export interface CronRow {
   name: string;
   h: HeadView;
+  /** how it stands, by the rule of Main */
+  stand: Stand;
+  /** what its newest run does, also of one that is off or red; none that ended */
+  going?: 'running' | 'queued' | 'waits';
   /** what only who may push is told, and changes */
   cron?: Cron;
   /** of a file of the repository, not made in the settings */
@@ -128,22 +126,17 @@ export interface CronRow {
   trouble?: Trouble;
 }
 
-const isDone = (r: RunCell) => !['run', 'pend', 'killed'].includes(kindOf(r.status));
 /** The newest run that told whether it is green or red. */
-export const lastDone = (h: HeadView): RunCell | undefined => h.runs.filter(isDone).at(-1);
+export const lastDone = (h: HeadView): RunCell | undefined => h.runs.findLast(isEnded);
 const isRed = (r: RunCell | undefined) => !!r && kindOf(r.status) === 'fail';
-export const isRunning = (h: HeadView) => h.state === 'running';
-
 const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1) + (/[.!?…]$/.test(s) ? '' : '.');
 
-function missedWhy(h: HeadView, now: number, zone?: string): Trouble | undefined {
-  const m = h.missed;
-  if (!m?.at) return undefined;
+function missedWhy(h: HeadView, m: HeadMissed, now: number, zone?: string): Trouble {
   const at = dayTime(m.at, now, zone);
   if (m.code === 'filtered')
     return {
       kind: 'filtered',
-      word: 'Starts nothing',
+      word: 'Did not start',
       what: 'No workflow runs on it.',
       why: `It was due ${at}, and the \`when\` of every workflow leaves it out.`,
     };
@@ -152,43 +145,54 @@ function missedWhy(h: HeadView, now: number, zone?: string): Trouble | undefined
     m.code === 'branch'
       ? `The forge has no branch ${h.branch}, or the access token may not read it.`
       : sentence(m.text || 'it could not start'),
-    m.retry_at && Date.parse(m.retry_at) > now ? `It is tried again ${inWords(m.retry_at, now)}.` : '',
+    m.retry_at ? `It is tried again ${inWords(m.retry_at, now)}.` : m.code === 'late' ? '' : 'It is not tried again.',
     last?.started_at ? `It ran last on ${dateOf(last.started_at, zone)}.` : '',
   ];
   return {
     kind: m.code === 'branch' ? 'branch' : 'missed',
-    word: m.code === 'late' ? 'Late' : 'Did not start',
-    what: m.code === 'late' ? `It was due ${at}.` : `Did not start ${at}.`,
+    word: 'Did not start',
+    what: `Did not start ${at}.`,
     why: why.filter(Boolean).join(' '),
   };
 }
 
-function redWhy(h: HeadView, zone?: string): Trouble | undefined {
-  const n = streak(h.runs);
-  if (h.state !== 'red' || n < RED_ROW) return undefined;
-  // red as far back as the runs are told: there may be more
-  const times = `${n}${n === h.runs.length && n >= MOST_RUNS ? '+' : ''} times`;
+function redWhy(h: HeadView, zone?: string): Trouble {
+  const word = redWord(h);
   const since = h.red_since?.finished_at;
-  const step = h.failed_steps?.[0];
+  const step = h.failed_steps[0];
   const cause = step?.cause?.title ?? (step?.exit_code === undefined ? '' : `exit ${step.exit_code}`);
+  const what = [
+    word + (streak(h.runs) > 1 ? ' in a row' : ''),
+    since && `since ${dateOf(since, zone)}`,
+    h.break?.confirmed === false && 'not the same failure',
+  ];
   const why = [
     step && sentence(`The last: ${step.workflow} › ${step.name}${cause && ': ' + cause}`),
     h.last_green ? `Green last in #${h.last_green.number}.` : 'No green run is known.',
   ];
-  return {
-    kind: 'red',
-    word: `Red ${times}`,
-    what: `Red ${times} in a row${since ? `, since ${dateOf(since, zone)}` : ''}.`,
-    why: why.filter(Boolean).join(' '),
-  };
+  return { kind: 'red', word, what: what.filter(Boolean).join(', ') + '.', why: why.filter(Boolean).join(' ') };
+}
+
+/** Red 6 times; of one run Red alone. */
+const redWord = (h: HeadView) => (streak(h.runs) > 1 ? `Red ${streakCount(h)} times` : 'Red');
+
+/** The newest run by itself, whatever is told of its cron. */
+function goingOf(h: HeadView, now: number): CronRow['going'] {
+  const kind = kindOf(h.runs.at(-1)?.status ?? '');
+  if (kind !== 'run' && kind !== 'pend') return undefined;
+  const alone: HeadView = { ...h, state: 'running', disabled: undefined, missed: undefined, red_since: null };
+  return standOf(alone, now) as CronRow['going'];
 }
 
 export function cronRow(h: HeadView, cron: Cron | undefined, now: number, main?: string): CronRow {
   const zone = cron?.timezone || undefined;
   const expression = h.schedule || cron?.schedule;
+  const stand = standOf(h, now);
   return {
     name: h.name,
     h,
+    stand,
+    going: goingOf(h, now),
     cron,
     // a name with a slash is kept for those of files
     file: cron?.managed ?? h.name.includes('/'),
@@ -196,7 +200,7 @@ export function cronRow(h: HeadView, cron: Cron | undefined, now: number, main?:
     zone,
     expression,
     words: expression && scheduleWords(expression),
-    trouble: h.disabled ? undefined : (missedWhy(h, now, zone) ?? redWhy(h, zone)),
+    trouble: stand === 'missed' ? missedWhy(h, h.missed!, now, zone) : stand === 'red' ? redWhy(h, zone) : undefined,
   };
 }
 
@@ -218,40 +222,45 @@ export interface Result {
 }
 
 /** What it did last, or does now. */
-export function resultOf({ h, trouble }: CronRow, now: number): Result {
-  const done = lastDone(h);
-  const span = done?.duration_s === undefined ? '' : took(done.duration_s);
-  if (trouble) return { text: trouble.word, sub: trouble.kind === 'red' ? span : '', tone: 'red' };
-  const newest = h.runs.at(-1);
-  if (isRunning(h) && newest) {
-    if (newest.status === 'blocked') return { text: 'Waits', sub: 'for an approval', tone: 'run' };
-    if (h.waiting_since) return { text: 'Waits', sub: 'for an agent', tone: 'run' };
-    if (!newest.started_at) return { text: 'Waits', sub: 'to start', tone: 'run' };
+export function resultOf(r: CronRow, now: number): Result {
+  const { h, stand, going } = r;
+  if (stand === 'missed') return { text: r.trouble!.word, sub: '', tone: 'red' };
+  // no box tells that it is red
+  if (stand === 'once') return { text: 'Red once', sub: newestWord(h, now) || 'not confirmed', tone: 'red' };
+  if (going === 'waits') return { text: 'Waits', sub: 'for an agent', tone: 'run' };
+  if (going === 'queued') {
+    const held = heldFor(h);
+    return { text: held ? 'Waiting' : 'Queued', sub: held ?? '', tone: 'run' };
+  }
+  if (going) {
+    const began = h.runs.at(-1)?.started_at;
     const usual = median(h.runs);
     return {
-      text: `Runs, ${took((now - Date.parse(newest.started_at)) / 1000)}`,
+      text: began ? `Runs, ${took((now - Date.parse(began)) / 1000)}` : 'Runs',
       sub: usual === undefined ? '' : `usually ${took(usual)}`,
       tone: 'run',
     };
   }
+  const done = lastDone(h);
   if (!done) return { text: '', sub: '', tone: 'calm' };
-  if (!isRed(done)) return { text: 'Green', sub: span, tone: 'calm' };
-  const n = streak(h.runs);
-  return { text: n > 1 ? `Red ${n} times` : 'Red', sub: span, tone: 'red' };
+  const sub = done.duration_s === undefined ? '' : took(done.duration_s);
+  return isRed(done) ? { text: redWord(h), sub, tone: 'red' } : { text: 'Green', sub, tone: 'calm' };
 }
 
 /** What stands where the trouble was told, once it is over: the row keeps its place and its height. */
-export function overNow({ h }: CronRow): string {
-  if (h.disabled) return 'It is off now.';
-  if (isRunning(h)) return 'It runs again.';
-  const done = lastDone(h);
-  if (done && !isRed(done)) return `Green again in #${done.number}.`;
-  return 'It is to run again.';
+export function overNow(r: CronRow): string {
+  if (r.stand === 'off') return 'It is off now.';
+  if (r.going) return 'It runs again.';
+  const done = lastDone(r.h);
+  if (!done) return 'It is to run again.';
+  return isRed(done)
+    ? `Red once, #${done.number}, not confirmed: it may be a flake.`
+    : `Green again in #${done.number}.`;
 }
 
 // ---- the list ----
 
-const rank = (r: CronRow) => (r.trouble ? 0 : r.h.disabled ? 3 : isRunning(r.h) ? 1 : 2);
+const rank = (r: CronRow) => (r.trouble ? 0 : r.stand === 'off' ? 3 : r.going ? 1 : 2);
 
 /** The broken first, then those that run, then by the next start; those that are off last. */
 export function sortCrons(rows: readonly CronRow[]): CronRow[] {
@@ -279,7 +288,7 @@ export function hold(rows: readonly CronRow[]): Held {
   return {
     order: sortCrons(rows).map((r) => r.name),
     boxed: of((r) => !!r.trouble),
-    open: of((r) => !!r.trouble || (!r.h.disabled && (isRunning(r.h) || r.h.state === 'red'))),
+    open: of((r) => !!r.trouble || r.stand === 'once' || (!!r.going && r.stand !== 'off')),
   };
 }
 

@@ -126,9 +126,8 @@ steps:
 	assert.Equal(t, late, readLog(t, env, finished, step))
 
 	require.NoError(t, env.OwnerClient(t).LogsPurge(finished.RepoID, finished.Number))
-	none, err := env.OwnerClient(t).StepLogEntries(finished.RepoID, finished.Number, step.ID)
-	require.NoError(t, err)
-	assert.Empty(t, none)
+	_, err = env.OwnerClient(t).StepLogEntries(finished.RepoID, finished.Number, step.ID)
+	require.ErrorContains(t, err, "410: somebody deleted the log")
 	gone, err := env.Store.LogObjectFind(t.Context(), step.ID, step.Attempt, false)
 	require.NoError(t, err)
 	assert.Nil(t, gone)

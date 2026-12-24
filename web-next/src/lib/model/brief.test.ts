@@ -82,6 +82,15 @@ describe('buildBrief', () => {
     );
   });
 
+  it('says that the log of the leading step is gone', () => {
+    const gone = new Map<number, Cause>([
+      [2, { ...mtr, line: undefined, excerpt: [], gone: 'Somebody deleted the log.' }],
+    ]);
+    const b = buildBrief(p, attention(p, gone), gone, 'u');
+    expect(b).toContain('- Somebody deleted the log.');
+    expect(b).not.toContain('Log lines');
+  });
+
   it('lists the other failed and killed steps with their causes, on one line each', () => {
     expect(brief).toContain(
       '- `wf-2` › `unit` (step 3, exit 2): `gtest`, confidence `medium`, line 9: `Join.Outer failed`',
