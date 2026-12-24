@@ -20,6 +20,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
+	"os/exec"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,9 +33,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/dummy"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/local"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/logging"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
 	tracer_mocks "go.woodpecker-ci.org/woodpecker/v3/pipeline/tracing/mocks"
 )
@@ -1476,4 +1484,197 @@ func TestWorkflowUnboundedDetachedDoesNotHang(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("workflow hung: runtime did not tear down the unbounded detached step after normal steps finished")
 	}
+}
+
+// What the runtime stops at the end of the workflow did its work, whatever code it ends
+// with: many programs do not end by themselves, or tell the signal that ended them.
+func TestStoppedAtTheEndIsNoFailure(t *testing.T) {
+	t.Parallel()
+	for name, step := range map[string]*backend_types.Step{
+		"a service that is killed":       cmdStep("db", withUnboundedService(), withExitCode(137)),
+		"a detached step that ends":      cmdStep("db", withUnboundedDetached(), withExitCode(143)),
+		"one the backend lost meanwhile": cmdStep("db", withUnboundedService(), func(s *backend_types.Step) { s.Environment[dummy.EnvKeyStepWaitFail] = "true" }),
+	} {
+		for _, code := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s, the others with %d", name, code), func(t *testing.T) {
+				t.Parallel()
+				tracer := newTestTracer(t)
+				db := *step
+				db.Environment = maps.Clone(step.Environment)
+				r := New(&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{&db}}, {Steps: []*backend_types.Step{cmdStep("build", withExitCode(code))}}}},
+					dummy.New(), WithTracer(tracer), WithLogger(newTestLogger(t)))
+				require.NoError(t, r.Run(t.Context()))
+				end := findLastTraceByName(getTracerStates(tracer), "db")
+				require.NotNil(t, end)
+				assert.True(t, end.CurrStepState.Exited)
+				assert.Zero(t, end.CurrStepState.ExitCode)
+				assert.NoError(t, end.CurrStepState.Error)
+				assert.NotZero(t, end.CurrStepState.Finished)
+			})
+		}
+	}
+}
+
+// One that ran out of memory before it was stopped is a failure still.
+func TestStoppedAtTheEndOutOfMemory(t *testing.T) {
+	t.Parallel()
+	tracer := newTestTracer(t)
+	db := cmdStep("db", withUnboundedService(), withExitCode(137))
+	db.Environment[dummy.EnvKeyStepOOMKilled] = "true"
+	r := New(&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{db}}, {Steps: []*backend_types.Step{cmdStep("build")}}}},
+		dummy.New(), WithTracer(tracer), WithLogger(newTestLogger(t)))
+	require.NoError(t, r.Run(t.Context()))
+	end := findLastTraceByName(getTracerStates(tracer), "db")
+	require.NotNil(t, end)
+	assert.True(t, end.CurrStepState.OOMKilled)
+	assert.Equal(t, 137, end.CurrStepState.ExitCode)
+}
+
+// engineWithFiles is what the dummy is.
+type engineWithFiles interface {
+	backend_types.Backend
+	snapshot.Backend
+}
+
+// blindBackend cannot tell whether a step runs.
+type blindBackend struct{ engineWithFiles }
+
+func (blindBackend) StepRunning(context.Context, *backend_types.Step, string) (bool, error) {
+	return false, errors.New("the backend does not answer")
+}
+
+// slowLogger takes its time to end the log of the step db.
+func slowLogger(t *testing.T) logging.Logger {
+	fast := newTestLogger(t)
+	return func(step *backend_types.Step, rc io.ReadCloser) error {
+		err := fast(step, rc)
+		if step.Name == "db" {
+			time.Sleep(300 * time.Millisecond)
+		}
+		return err
+	}
+}
+
+// runBesideCrash runs a build beside a service that ended by itself before the build did,
+// and whose log is still read when the workflow ends. It returns how the service ended.
+func runBesideCrash(t *testing.T, engine backend_types.Backend, env map[string]string) backend_types.State {
+	t.Helper()
+	tracer := newTestTracer(t)
+	db := cmdStep("db", withUnboundedService())
+	db.Environment[dummy.EnvKeyStepSleep] = "1ms"
+	maps.Copy(db.Environment, env)
+	build := cmdStep("build", func(s *backend_types.Step) { s.Environment[dummy.EnvKeyStepSleep] = "50ms" })
+	r := New(&backend_types.Config{Stages: []*backend_types.Stage{{Steps: []*backend_types.Step{db}}, {Steps: []*backend_types.Step{build}}}},
+		engine, WithTracer(tracer), WithLogger(slowLogger(t)))
+	require.NoError(t, r.Run(t.Context()))
+	end := findLastTraceByName(getTracerStates(tracer), "db")
+	require.NotNil(t, end)
+	return end.CurrStepState
+}
+
+// A service that ended before the workflow did failed by its code, also if that is read
+// only once the workflow ends: its log was slow.
+func TestCrashedBeforeTheEndIsAFailure(t *testing.T) {
+	t.Parallel()
+	withFiles, ok := dummy.New().(engineWithFiles)
+	require.True(t, ok)
+	for name, engine := range map[string]backend_types.Backend{
+		"files":    dummy.New(),
+		"no files": struct{ backend_types.Backend }{dummy.New()},
+		"unknown":  blindBackend{withFiles},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			state := runBesideCrash(t, engine, map[string]string{dummy.EnvKeyStepExitCode: "3"})
+			assert.Equal(t, 3, state.ExitCode)
+			assert.True(t, state.Exited)
+			state = runBesideCrash(t, engine, map[string]string{dummy.EnvKeyStepExitCode: "137", dummy.EnvKeyStepOOMKilled: "true"})
+			assert.Equal(t, 137, state.ExitCode)
+			assert.True(t, state.OOMKilled)
+			state = runBesideCrash(t, engine, nil)
+			assert.Zero(t, state.ExitCode, "one that did its work is none")
+		})
+	}
+}
+
+// A detached step that leaves a process behind which keeps its output open does not keep
+// the workflow, whether it ended by itself or is stopped: its last lines are told, and that
+// the rest is dropped.
+func TestOutputKeptOpenByOthers(t *testing.T) {
+	if _, err := exec.LookPath("setsid"); err != nil {
+		t.Skip("setsid is not there")
+	}
+	t.Parallel()
+	for name, c := range map[string]struct {
+		command string
+		code    int
+	}{
+		"ended by itself": {command: "setsid sleep 60 & echo last words; exit 3", code: 3},
+		"stopped":         {command: "setsid sleep 60 & echo last words; exec sleep 60"},
+		"writes on":       {command: "setsid sh -c 'for i in $(seq 600); do echo still here; sleep 0.1; done' & echo last words; exit 3", code: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			told := make(map[string]string)
+			logger := func(step *backend_types.Step, rc io.ReadCloser) error {
+				text, err := io.ReadAll(rc)
+				mu.Lock()
+				defer mu.Unlock()
+				told[step.Name] = string(text)
+				return errors.Join(err, rc.Close())
+			}
+			engine := local.New()
+			_, err := engine.Load(t.Context())
+			require.NoError(t, err)
+			tracer := newTestTracer(t)
+			shell := func(name, command string, detached bool) *backend_types.Step {
+				step := cmdStep(name)
+				step.Image, step.Commands, step.Detached = "sh", []string{command}, detached
+				return step
+			}
+			r := New(&backend_types.Config{Stages: []*backend_types.Stage{
+				{Steps: []*backend_types.Step{shell("db", c.command, true)}},
+				{Steps: []*backend_types.Step{shell("build", "sleep 1", false)}},
+			}}, engine, WithTracer(tracer), WithLogger(logger))
+			r.drainTotal = 3 * time.Second
+			start := time.Now()
+			require.NoError(t, r.Run(t.Context()))
+			assert.Less(t, time.Since(start), 20*time.Second)
+
+			end := findLastTraceByName(getTracerStates(tracer), "db")
+			require.NotNil(t, end)
+			assert.Equal(t, c.code, end.CurrStepState.ExitCode)
+			assert.Contains(t, told["db"], "last words\n")
+			assert.True(t, strings.HasSuffix(told["db"], restDropped), told["db"])
+			assert.NotContains(t, told["build"], restDropped)
+		})
+	}
+}
+
+// The end of the workflow's context, as by its timeout, ends the wait for the output.
+func TestCancelEndsDrain(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	stopped := make(chan struct{})
+	rest, w := io.Pipe()
+	defer w.Close()
+	out := drain(ctx, rest, stopped, time.Hour, time.Hour)
+	close(stopped)
+	time.AfterFunc(50*time.Millisecond, func() { cancel(nil) })
+	text, err := io.ReadAll(out)
+	require.NoError(t, err)
+	assert.Equal(t, restDropped, string(text))
+}
+
+// A slow reader is no reason to drop what comes after.
+func TestDrainWaitsForReader(t *testing.T) {
+	t.Parallel()
+	stopped := make(chan struct{})
+	close(stopped)
+	out := drain(t.Context(), io.NopCloser(strings.NewReader("all of it")), stopped, 100*time.Millisecond, time.Hour)
+	time.Sleep(400 * time.Millisecond)
+	text, err := io.ReadAll(out)
+	require.NoError(t, err)
+	assert.Equal(t, "all of it", string(text))
 }

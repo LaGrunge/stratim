@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -40,13 +41,15 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	logger := r.makeLogger()
 	r.logStages()
 
-	destroyWorkflowFunc := sync.OnceFunc(func() {
-		ctx := runnerCtx //nolint:contextcheck
-		if ctx.Err() != nil {
+	cleanUpCtx := func() context.Context {
+		if runnerCtx.Err() != nil {
 			// runnerCtx itself is done — fall back to a short-lived shutdown context.
-			ctx = GetShutdownCtx()
+			return GetShutdownCtx()
 		}
-		if err := r.engine.DestroyWorkflow(ctx, r.spec, r.taskUUID); err != nil {
+		return runnerCtx
+	}
+	destroyWorkflowFunc := sync.OnceFunc(func() { //nolint:contextcheck // cleanUpCtx has it
+		if err := r.engine.DestroyWorkflow(cleanUpCtx(), r.spec, r.taskUUID); err != nil {
 			logger.Error().Err(err).Msg("could not destroy workflow")
 		}
 	})
@@ -63,10 +66,12 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 
 	stages, finalizers := splitFinalizers(r.spec.Stages)
 	r.finalizers = finalizerSteps(finalizers)
+	var endDetached context.CancelCauseFunc
 	if len(finalizers) > 0 {
 		// detached steps, services above all, stay up for the finalizers
-		detachedCtx, stopDetached := context.WithCancelCause(context.WithoutCancel(r.ctx))
-		defer stopDetached(nil)
+		detachedCtx, end := context.WithCancelCause(context.WithoutCancel(r.ctx))
+		defer end(nil)
+		endDetached = end
 		r.detachedCtx = detachedCtx
 	}
 
@@ -100,12 +105,22 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	}
 
 	// Now we can shutdown the workflow
-	destroyWorkflowFunc()
+	if !r.stopDetached(cleanUpCtx()) { //nolint:contextcheck
+		destroyWorkflowFunc() // what still runs ends with it, else the wait below may not
+	}
 
-	// Ensure all logs/traces are uploaded before finishing
+	close(r.detachedStopped)
+	if endDetached != nil {
+		// none is needed any more once the workflow is to end, as by its timeout
+		defer context.AfterFunc(r.ctx, func() { endDetached(context.Cause(r.ctx)) })() //nolint:contextcheck // the workflow's own
+	}
+
+	// Ensure all logs/traces are uploaded before finishing, and that it is read how
+	// each step in the background ended: that is lost with the workflow.
 	logger.Debug().Msg("waiting for logs and traces upload")
 	r.uploadWait.Wait()
 	logger.Debug().Msg("logs and traces uploaded")
+	destroyWorkflowFunc()
 
 	// A failing step is a successfully executed task from the runtime's point of
 	// view. It is reported through the step states, which make the workflow fail,
@@ -115,6 +130,51 @@ func (r *Runtime) Run(runnerCtx context.Context) error {
 	}
 
 	return nil
+}
+
+// updateDetached changes the detached steps that did not end yet.
+func (r *Runtime) updateDetached(change func(steps map[*backend_types.Step]bool)) {
+	r.detached.Update(func(steps map[*backend_types.Step]bool) map[*backend_types.Step]bool {
+		steps = maps.Clone(steps) // others may read it
+		change(steps)
+		return steps
+	})
+}
+
+// stopDetached stops the detached steps, which are to run no longer than the others, and
+// notes those that still ran. One that ended by itself is not among them, though its log
+// may be read still: its code tells whether it failed. It returns false if one could not
+// be stopped.
+func (r *Runtime) stopDetached(ctx context.Context) bool {
+	var stops errgroup.Group
+	for step := range r.detached.Get() {
+		stops.Go(func() error {
+			running, err := r.engine.StepRunning(ctx, step, r.taskUUID)
+			if err != nil {
+				// taken to have ended by itself: better one failure too many
+				// than one that nobody sees
+				logger := r.makeLogger()
+				logger.Error().Err(err).Str("step", step.Name).Msg("could not tell whether a detached step still runs")
+			}
+			if running {
+				r.updateDetached(func(steps map[*backend_types.Step]bool) { steps[step] = true })
+			}
+			switch {
+			case r.files != nil:
+				// how it ended can be read after; what it left behind is killed
+				return r.files.StopStep(ctx, step, r.taskUUID)
+			case running || err != nil:
+				return r.engine.DestroyStep(ctx, step, r.taskUUID)
+			}
+			return nil
+		})
+	}
+	if err := stops.Wait(); err != nil {
+		logger := r.makeLogger()
+		logger.Error().Err(err).Msg("could not stop the detached steps")
+		return false
+	}
+	return true
 }
 
 // The validateConfig checks if a dev made a mistake,

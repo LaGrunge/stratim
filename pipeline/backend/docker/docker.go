@@ -377,6 +377,18 @@ func (e *docker) TailStep(ctx context.Context, step *backend_types.Step, taskUUI
 	return mergeStreams(ctx, logs, func() { _ = logs.Close() }, nil), nil
 }
 
+// StepRunning implements types.Backend.
+func (e *docker) StepRunning(ctx context.Context, step *backend_types.Step, _ string) (bool, error) {
+	info, err := e.client.ContainerInspect(ctx, toContainerName(step), client.ContainerInspectOptions{})
+	if errdefs.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Container.State != nil && info.Container.State.Running, nil
+}
+
 // stillRunning reports whether the container keeps running for the exit grace
 // after its output stream ended. A step canceled meanwhile does not count.
 func (e *docker) stillRunning(ctx context.Context, containerName string) bool {

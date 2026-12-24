@@ -504,6 +504,78 @@ func (_c *MockBackend_StartStep_Call) RunAndReturn(run func(ctx context.Context,
 	return _c
 }
 
+// StepRunning provides a mock function for the type MockBackend
+func (_mock *MockBackend) StepRunning(ctx context.Context, step *types.Step, taskUUID string) (bool, error) {
+	ret := _mock.Called(ctx, step, taskUUID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepRunning")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *types.Step, string) (bool, error)); ok {
+		return returnFunc(ctx, step, taskUUID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *types.Step, string) bool); ok {
+		r0 = returnFunc(ctx, step, taskUUID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *types.Step, string) error); ok {
+		r1 = returnFunc(ctx, step, taskUUID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockBackend_StepRunning_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepRunning'
+type MockBackend_StepRunning_Call struct {
+	*mock.Call
+}
+
+// StepRunning is a helper method to define mock.On call
+//   - ctx context.Context
+//   - step *types.Step
+//   - taskUUID string
+func (_e *MockBackend_Expecter) StepRunning(ctx any, step any, taskUUID any) *MockBackend_StepRunning_Call {
+	return &MockBackend_StepRunning_Call{Call: _e.mock.On("StepRunning", ctx, step, taskUUID)}
+}
+
+func (_c *MockBackend_StepRunning_Call) Run(run func(ctx context.Context, step *types.Step, taskUUID string)) *MockBackend_StepRunning_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *types.Step
+		if args[1] != nil {
+			arg1 = args[1].(*types.Step)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockBackend_StepRunning_Call) Return(b bool, err error) *MockBackend_StepRunning_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockBackend_StepRunning_Call) RunAndReturn(run func(ctx context.Context, step *types.Step, taskUUID string) (bool, error)) *MockBackend_StepRunning_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // TailStep provides a mock function for the type MockBackend
 func (_mock *MockBackend) TailStep(ctx context.Context, step *types.Step, taskUUID string) (io.ReadCloser, error) {
 	ret := _mock.Called(ctx, step, taskUUID)
