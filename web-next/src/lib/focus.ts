@@ -60,6 +60,18 @@ export function menuKeys(e: KeyboardEvent<HTMLElement>): void {
   items[at < 0 && delta < 0 ? items.length - 1 : (at + delta + items.length) % items.length]!.focus();
 }
 
+/**
+ * Gives the focus back to what had it, when nothing has it now. A browser does
+ * so itself as a dialog closes, but Safari focuses nothing while styles load:
+ * it is tried until they are here.
+ */
+export function focusAgain(e: Element | null, until = performance.now() + 5000): void {
+  if (!(e instanceof HTMLElement) || !e.isConnected || e === document.body) return;
+  if (document.activeElement && document.activeElement !== document.body) return;
+  e.focus();
+  if (document.activeElement !== e && performance.now() < until) requestAnimationFrame(() => focusAgain(e, until));
+}
+
 /** Gives the focus back to the button of a popover that closed with the focus in it. */
 export function useFocusBack(open: boolean): RefObject<HTMLButtonElement | null> {
   const button = useRef<HTMLButtonElement>(null);
