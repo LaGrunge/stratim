@@ -708,6 +708,32 @@ test('a run whose answer is lost is not known, and asked for again it starts onc
   expect(keys).toEqual([keys[0], keys[0]]);
 });
 
+test('a run after a change is another one, also where the answers to both were lost', async ({ page }) => {
+  const keys: (string | undefined)[] = [];
+  await page.route('**/api/repos/2/cron/106', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length > 1) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.goto(RELEASE);
+  await expect(answer(page)).toContainText('It will start 6 workflows');
+  await saveRun(page).click();
+  await expect(page.getByTestId('cron-failed')).toContainText('it is not known whether it started');
+  await page.route('**/api/v2/repos/2/crons/106', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByTestId('cron-time').fill('22:15');
+  await saveRun(page).click();
+  await expect(page).toHaveURL(/\/p\/4601$/);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBeTruthy();
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
 test('one that somebody deletes meanwhile keeps what was typed, and is made anew', async ({ page }) => {
   for (const at of ['save', 'variables', 'a minute later']) {
     await crons(page, 'many');

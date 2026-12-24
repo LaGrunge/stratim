@@ -64,19 +64,14 @@ export const setupQ = {
 };
 
 /** Makes a cron, or changes what is given of one. */
-export async function saveCron(
-  qc: QueryClient,
-  repo: number,
-  id: number | undefined,
-  req: CronRequest,
-): Promise<CronView> {
-  const saved = await withCsrf(qc, (csrf) =>
+export function saveCron(qc: QueryClient, repo: number, id: number | undefined, req: CronRequest): Promise<CronView> {
+  // it is another run from here on, also if the answer to this is lost
+  if (id !== undefined && Object.keys(req).length) forgetRun(id);
+  return withCsrf(qc, (csrf) =>
     id === undefined
       ? post<CronView>(path(repo), req, postHeaders(csrf))
       : post<CronView>(`${path(repo)}/${id}`, req, postHeaders(csrf), undefined, 'PATCH'),
   );
-  if (Object.keys(req).length) forgetRun(saved.id);
-  return saved;
 }
 
 /** Puts one that was saved among those read, till they are read again. */
