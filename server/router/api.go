@@ -298,6 +298,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			Board:     server.Config.Services.Board,
 			OldUI:     func() bool { return !links.NextServed() },
 		}
+		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
+			views.AgentWaits = scheduler
+		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
 		}

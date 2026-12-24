@@ -52,6 +52,7 @@ func (r *Runner) createTracer(ctxMeta, workflowCtx context.Context, logger zerol
 			Skipped:  state.CurrStepState.Skipped,
 
 			BuiltCommit: state.CurrStepState.BuiltCommit,
+			ImageDigest: state.CurrStepState.ImageDigest,
 		}
 		// a finalizer runs past the workflow's timeout: only its own
 		// timeout times it out, it is killed when anything else stops it

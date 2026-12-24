@@ -76,7 +76,8 @@ type HeadView struct {
 	// newer than that one.
 	State string `json:"state"`
 	// WaitingSince is since when the newest run waits for an agent, none of its
-	// workflows started yet.
+	// workflows started yet; not told while it waits for something else, as a
+	// concurrency limit or a paused queue.
 	WaitingSince string `json:"waiting_since,omitempty"`
 	// RedSince is the first red run of the red runs up to now, however far
 	// back; LastGreen the newest green run, told when the row is red.
@@ -238,8 +239,41 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 			list.Items = append(list.Items, v)
 		}
 	}
+	s.agentWaits(list.Items)
 	sortHeads(list.Items)
 	return list, nil
+}
+
+// agentWaits leaves WaitingSince to the rows whose newest run waits for an agent
+// now. The board has it of every run that has not started: why one waits changes
+// without an event.
+func (s *Service) agentWaits(rows []HeadView) {
+	newest := func(v *HeadView) int64 { return v.Runs[len(v.Runs)-1].ID }
+	var ids []int64
+	for i := range rows {
+		if rows[i].WaitingSince != "" {
+			ids = append(ids, newest(&rows[i]))
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var waits map[int64]time.Time
+	if s.AgentWaits != nil {
+		waits = s.AgentWaits.WaitingForAgent(ids)
+	}
+	for i := range rows {
+		v := &rows[i]
+		if v.WaitingSince == "" {
+			continue
+		}
+		switch since, ok := waits[newest(v)]; {
+		case !ok:
+			v.WaitingSince = ""
+		case !since.IsZero(): // it waited for something else first
+			v.WaitingSince = TimeAt(since.Unix())
+		}
+	}
 }
 
 // boardRows are the rows of a repo a list is made of; pulls only when asked for.

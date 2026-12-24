@@ -9655,7 +9655,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting_since": {
-                    "description": "WaitingSince is since when the newest run waits for an agent, none of its\nworkflows started yet.",
+                    "description": "WaitingSince is since when the newest run waits for an agent, none of its\nworkflows started yet; not told while it waits for something else, as a\nconcurrency limit or a paused queue.",
                     "type": "string"
                 }
             }
@@ -13032,6 +13032,10 @@ const docTemplate = `{
                 "ignored": {
                     "description": "Ignored marks a failed step whose failure does not fail its workflow.",
                     "type": "boolean"
+                },
+                "image_digest": {
+                    "description": "ImageDigest is the digest the image the step ran in has in its registry,\nas \"sha256:…\": that of the manifest for the platform it ran on or, where\nthe agent's Docker does not keep that one, of the index it was pulled by.\nOnly in the steps of a PipelineSummary, once the step ended; none if the\nagent does not know it for sure, as of an image built on its machine.",
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"

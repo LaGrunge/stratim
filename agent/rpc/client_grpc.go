@@ -463,6 +463,7 @@ func (c *client) Update(ctx context.Context, workflowID string, attempt int, sta
 			TimedOut: state.TimedOut,
 
 			BuiltCommit: state.BuiltCommit,
+			ImageDigest: state.ImageDigest,
 		},
 	}
 

@@ -19,6 +19,7 @@ package agent
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -249,6 +250,46 @@ func TestRunReportsBuiltCommit(t *testing.T) {
 			got := runOnDummy(t, workflow, 0, false).steps["step-uuid"]
 			assert.True(t, got.Exited)
 			assert.Equal(t, c.want, got.BuiltCommit)
+		})
+	}
+}
+
+// The digest of the image goes from the backend to the server with the end of
+// a step however it ended, and not with its start.
+func TestRunReportsImageDigest(t *testing.T) {
+	const digest = "sha256:abc"
+	for name, c := range map[string]struct {
+		timeout  int64
+		cancel   bool
+		stepTime time.Duration
+		sleep    string
+		detached bool
+		env      map[string]string
+		want     string
+	}{
+		"passed":             {want: digest},
+		"failed":             {env: map[string]string{dummy.EnvKeyStepExitCode: "1"}, want: digest},
+		"its own timeout":    {sleep: "10s", stepTime: 50 * time.Millisecond, want: digest},
+		"the workflow's":     {sleep: "10s", timeout: 1, want: digest},
+		"canceled":           {sleep: "10s", cancel: true, want: digest},
+		"a detached step":    {detached: true, want: digest},
+		"its wait failed":    {env: map[string]string{dummy.EnvKeyStepWaitFail: "true"}, want: digest},
+		"it never started":   {env: map[string]string{dummy.EnvKeyStepStartFail: "true"}},
+		"a digest not known": {env: map[string]string{dummy.EnvKeyStepImageDigest: ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workflow := sleepingWorkflow(c.timeout, 0)
+			step := workflow.Config.Stages[0].Steps[0]
+			step.Detached, step.Timeout = c.detached, c.stepTime
+			delete(step.Environment, dummy.EnvKeyStepSleep)
+			if c.sleep != "" {
+				step.Environment[dummy.EnvKeyStepSleep] = c.sleep
+			}
+			step.Environment[dummy.EnvKeyStepImageDigest] = digest
+			maps.Copy(step.Environment, c.env)
+			got := runOnDummy(t, workflow, 200*time.Millisecond, c.cancel).steps["step-uuid"]
+			assert.True(t, got.Exited || got.Canceled)
+			assert.Equal(t, c.want, got.ImageDigest)
 		})
 	}
 }

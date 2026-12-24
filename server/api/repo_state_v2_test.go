@@ -19,6 +19,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -70,6 +72,13 @@ func TestRepoStatesV2(t *testing.T) {
 	run(model.EventCron, model.StatusFailure)
 	want.CronsRed = 1
 	assert.Equal(t, want, state(), "red and not started")
+	nightly.MissedAt = nightly.NextExec
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly))
+	env.mine.IsActive = false
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	assert.Zero(t, state().CronsMissed, "a repo that is off starts no cron")
+	env.mine.IsActive = true
+	require.NoError(t, env.store.UpdateRepo(env.mine))
 	nightly.Enabled = false
 	require.NoError(t, env.store.CronUpdate(env.mine, nightly))
 	want.State, want.CronsMissed, want.CronsRed = view.HeadGreen, 0, 0
@@ -127,8 +136,21 @@ func TestRepoStatesV2Scope(t *testing.T) {
 			query += ",me/" + name
 		}
 	}
+	queries := datastore.CountQueries(t, env.store)
 	list := fetchJSON[view.RepoStateList](t, env, "/api/v2/repos/state"+query)
 	require.Len(t, list.Items, view.MaxStateRepos)
+	reads := make(map[string]int)
+	for _, sql := range queries.Take() {
+		for _, table := range []string{"repos", "perms"} {
+			if strings.Contains(sql, "FROM `"+table+"`") || strings.Contains(sql, `FROM "`+table+`"`) {
+				reads[table]++
+			}
+		}
+	}
+	assert.Equal(t, map[string]int{"repos": 1, "perms": 1}, reads, "read at once, however many are named")
+	ids := fetchJSON[view.RepoStateList](t, env, fmt.Sprintf("/api/v2/repos/state?repo=ME/r1,%d,me/r1", env.mine.ID))
+	require.Len(t, ids.Items, 2)
+	assert.Equal(t, []string{"me/r1", "me/mine"}, []string{ids.Items[0].Repo, ids.Items[1].Repo}, "by id, and in any case")
 	assert.Equal(t, []string{"me/mine", "me/r1"}, []string{list.Items[0].Repo, list.Items[1].Repo}, "in the order asked for")
 	assert.Len(t, fetchJSON[view.RepoStateList](t, env, "/api/v2/repos/state").Items, view.MaxStateRepos)
 
@@ -136,6 +158,8 @@ func TestRepoStatesV2Scope(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status, "too many")
 	status, _ = env.call(t, http.MethodGet, "/api/v2/repos/state?repo=me/r0", userAuth(t, env.user), nil)
 	assert.Equal(t, http.StatusNotFound, status, "not one to read")
+	status, _ = env.call(t, http.MethodGet, "/api/v2/repos/state?repo=me/mine,me/r0", userAuth(t, env.user), nil)
+	assert.Equal(t, http.StatusNotFound, status, "nor beside another")
 }
 
 // TestRepoStatesV2Gate: the states come from the rows kept, which a cron that is

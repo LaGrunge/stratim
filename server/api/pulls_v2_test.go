@@ -798,7 +798,21 @@ func TestHeadsV2Waiting(t *testing.T) {
 		return p, list.Items[0]
 	}
 	p, row := run(model.StatusPending, 0)
-	assert.Equal(t, []string{view.HeadRunning, view.TimeAt(p.Created)}, []string{row.State, row.WaitingSince})
+	assert.Equal(t, view.HeadRunning, row.State)
+	assert.Empty(t, row.WaitingSince, "no queue says that it waits for an agent")
+
+	waits := make(agentWaits)
+	env.views.AgentWaits = waits
+	_, row = run(model.StatusPending, 0)
+	assert.Empty(t, row.WaitingSince, "it waits for something else")
+	for id := p.ID; id < p.ID+10; id++ {
+		waits[id] = time.Time{}
+	}
+	p, row = run(model.StatusPending, 0)
+	assert.Equal(t, view.TimeAt(p.Created), row.WaitingSince)
+	waits[p.ID] = time.Unix(p.Created+60, 0)
+	row = fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items[0]
+	assert.Equal(t, view.TimeAt(p.Created+60), row.WaitingSince, "it waited for something else first")
 	approved := time.Now().Unix() + 600
 	_, row = run(model.StatusPending, approved)
 	assert.Equal(t, view.TimeAt(approved), row.WaitingSince)
@@ -806,6 +820,36 @@ func TestHeadsV2Waiting(t *testing.T) {
 		_, row = run(status, 0)
 		assert.Empty(t, row.WaitingSince, status)
 	}
+
+	nightly := &model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: time.Now().Add(time.Hour).Unix()}
+	require.NoError(t, env.store.CronCreate(nightly))
+	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main", Commit: "c", Status: model.StatusPending}, wf{"build", model.StatusPending})
+	cron := func() view.HeadView {
+		for _, h := range fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items {
+			if h.Kind == view.HeadCron {
+				return h
+			}
+		}
+		return view.HeadView{}
+	}
+	assert.NotEmpty(t, cron().WaitingSince)
+	nightly.Enabled = false
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly))
+	assert.True(t, cron().Disabled)
+	assert.Empty(t, cron().WaitingSince, "one that is off")
+}
+
+// agentWaits are the pipelines that wait for an agent, as the queue tells them.
+type agentWaits map[int64]time.Time
+
+func (w agentWaits) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
+	found := make(map[int64]time.Time)
+	for _, id := range pipelineIDs {
+		if since, ok := w[id]; ok {
+			found[id] = since
+		}
+	}
+	return found
 }
 
 // TestHeadsV2Break: the red rows tell how they are broken, the default branch and

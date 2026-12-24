@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/opencontainers/go-digest"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
@@ -85,6 +86,14 @@ func CalcStepStatus(step model.Step, state rpc.StepState) (_ *model.Step, cancel
 
 	default:
 		return nil, false, fmt.Errorf("step has state %s and does not expect rpc state updates", step.State)
+	}
+
+	if state.ImageDigest != "" {
+		if d, err := digest.Parse(state.ImageDigest); err == nil {
+			step.ImageDigest = d.String()
+		} else {
+			log.Warn().Err(err).Str("StepUUID", step.UUID).Msg("agent told no valid image digest: not stored")
+		}
 	}
 
 	// Handle cancellation across both cases: a step the workflow's timeout

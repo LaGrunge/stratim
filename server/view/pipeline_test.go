@@ -333,3 +333,14 @@ func TestRestartsTold(t *testing.T) {
 	r.err = errors.New("the store is away")
 	assert.Empty(t, restartsOf(r, p), "told without them")
 }
+
+// The digest of the image is told in the steps of a summary alone: a list and
+// a wait stay small.
+func TestSummaryImageDigest(t *testing.T) {
+	p := failingPipeline(1, "build")
+	p.Workflows[0].Children[0].ImageDigest = "sha256:abc"
+	sum := newSummary(&model.Repo{ID: 7}, p, pipelineInputs{now: time.Now()}, 1)
+	assert.Equal(t, "sha256:abc", sum.Workflows[0].Steps[0].ImageDigest)
+	require.NotEmpty(t, sum.FailedSteps)
+	assert.Empty(t, sum.FailedSteps[0].ImageDigest)
+}
