@@ -87,6 +87,8 @@ type Input struct {
 	// a log not read through here: a result may be at a line Lines do not
 	// have, and has no MessageLine.
 	TestsKept bool
+	// Gone tells that there are no lines as the log was deleted.
+	Gone bool
 }
 
 // report is that of the framework in the whole log, nil if it has none.

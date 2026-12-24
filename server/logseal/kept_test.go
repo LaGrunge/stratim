@@ -17,6 +17,7 @@ package logseal
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +31,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
@@ -351,7 +353,7 @@ func TestScan(t *testing.T) {
 	e := newEnv(t, "file")
 	q := queue{}
 	e.queue = &q
-	start := e.now
+	start := e.now.Add(scanFor + tellFor) // so long after the pipelines are created
 	scan := func() []string {
 		t.Helper()
 		q = nil
@@ -379,12 +381,12 @@ func TestScan(t *testing.T) {
 	}
 	key := func(step *model.Step, attempt int) string { return payload{Step: step.ID, Attempt: attempt}.key() }
 	e.now = start.Add(time.Hour)
-	add(model.StatusSuccess, 1, start.Add(-scanFor)) // too long ago, and not known to be left
+	add(model.StatusSuccess, 1, start.Add(-scanFor-tellFor)) // too long ago, and not known to be left
 	killed := add(model.StatusKilled, 2, start.Add(time.Minute))
 	running := add(model.StatusRunning, 1, time.Unix(0, 0))
 	stays := add(model.StatusSuccess, 1, start.Add(time.Minute))
 	fresh := add(model.StatusSuccess, 1, e.now.Add(-time.Minute))
-	e.left[key(stays, 1)] = true
+	e.left[key(stays, 1)] = leftToStay
 	assert.Equal(t, []string{key(killed, 1), key(killed, 2)}, scan())
 	assert.Equal(t, killed.ID-1, e.after)
 
@@ -502,6 +504,12 @@ func TestScanGoesOn(t *testing.T) {
 			assert.Empty(t, e.scanned())
 			assert.Equal(t, 1, e.count(outcomeLeft))
 			assert.Equal(t, e.step.ID, e.after, "it is let go")
+
+			// and deleted once it was kept for long enough
+			e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+			e.now = e.now.Add(e.opts.Keep + time.Minute)
+			require.NoError(t, e.Sweep(t.Context()))
+			assert.NoFileExists(t, filepath.Join(e.logsDir, fmt.Sprintf("%d.json", first)))
 		})
 	}
 }
@@ -551,6 +559,66 @@ func TestScanTriesAgain(t *testing.T) {
 	require.Equal(t, 1, e.count(outcomePartial))
 	assert.Empty(t, e.scanned())
 	e.restart()
+	assert.Equal(t, []string{e.key(1)}, e.scanned())
+}
+
+// The server restarts before a log is let go: the next one tells of it, once, and
+// it is deleted by its age. It does not look for long.
+func TestScanLetsGoAfterARestart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		after time.Duration
+		told  int
+	}{
+		"soon": {scanFor + time.Hour, 1},
+		"late": {scanFor + tellFor + time.Hour, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file") // it runs, and holds the position
+			e.step.State = model.StatusRunning
+			require.NoError(t, e.db.StepUpdate(e.step))
+			first, err := e.db.GetPipeline(e.step.PipelineID)
+			require.NoError(t, err)
+			first.Status = model.StatusRunning
+			require.NoError(t, e.db.UpdatePipeline(first))
+			e.addStep()
+			e.ended()
+			e.add(0, 10)
+			e.now = e.now.Add(time.Hour)
+			require.Equal(t, []string{e.key(1)}, e.scanned())
+			e.now = e.now.Add(tc.after - time.Hour)
+			e.restart()
+			for range 2 {
+				assert.Empty(t, e.scanned())
+				assert.Equal(t, tc.told, e.count(outcomeLeft))
+			}
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+			require.NoError(t, err)
+			assert.Len(t, rows, tc.told)
+			first.Status = model.StatusSuccess
+			require.NoError(t, e.db.UpdatePipeline(first))
+			assert.Empty(t, e.scanned())
+			assert.Equal(t, e.step.ID, e.after)
+			assert.Equal(t, tc.told, e.count(outcomeLeft))
+			assert.Empty(t, e.left)
+		})
+	}
+}
+
+// A step that ended without a time of its own, as one that never started, may have
+// lines: its log is found once the pipeline is over.
+func TestScanFindsAStepWithoutAnEnd(t *testing.T) {
+	e := newEnv(t, "file")
+	e.add(0, 10)
+	pipeline, err := e.db.GetPipeline(e.step.PipelineID)
+	require.NoError(t, err)
+	pipeline.Status = model.StatusRunning
+	require.NoError(t, e.db.UpdatePipeline(pipeline))
+	assert.Empty(t, e.scanned(), "it may get more lines")
+	e.now = time.Now()
+	pipeline.Status, pipeline.Finished = model.StatusKilled, e.now.Unix()
+	require.NoError(t, e.db.UpdatePipeline(pipeline))
+	assert.Empty(t, e.scanned())
+	e.now = e.now.Add(time.Hour)
 	assert.Equal(t, []string{e.key(1)}, e.scanned())
 }
 
@@ -621,3 +689,374 @@ func TestScanSeals(t *testing.T) {
 }
 
 func bytesOf(n int) io.Reader { return bytes.NewReader(make([]byte, n)) }
+
+// A log is deleted once it was kept for long enough, its row with its object, and
+// that of another attempt only when its own time is over.
+func TestExpire(t *testing.T) {
+	e := newEnv(t, "file")
+	e.step = &model.Step{UUID: "again", State: model.StatusFailure, Attempt: 2}
+	require.NoError(t, e.db.CreatePipeline(&model.Pipeline{RepoID: 1, Status: model.StatusFailure}, e.step))
+	start := e.now
+	seal := func(attempt int) {
+		t.Helper()
+		e.step.Attempt = attempt
+		e.add(0, 100)
+		require.NoError(t, e.run(0))
+	}
+	seal(1)
+	e.now = start.Add(time.Hour)
+	seal(2)
+	require.Len(t, e.keys(), 2)
+	var deleted []int
+	remove := e.forgetting()
+	e.opts.Delete = func(ctx context.Context, step *model.Step) error {
+		deleted = append(deleted, step.Attempt)
+		return remove(ctx, step)
+	}
+	sweepAt := func(at time.Duration) {
+		t.Helper()
+		e.now = start.Add(at)
+		require.NoError(t, e.Sweep(t.Context()))
+	}
+	const day = 24 * time.Hour
+	sweepAt(1000 * day)
+	assert.Len(t, e.keys(), 2, "they are kept for ever")
+
+	e.opts.Keep = 90 * day
+	sweepAt(90 * day)
+	assert.Len(t, e.keys(), 2)
+	e.opts.NoSweep = true
+	sweepAt(200 * day)
+	assert.Len(t, e.keys(), 2)
+	e.opts.NoSweep = false
+	sweepAt(90*day + time.Minute)
+	assert.Equal(t, []string{e.object().Key}, e.keys(), "the other attempt was sealed later")
+	assert.Equal(t, []int{1}, deleted)
+	assert.Equal(t, text(lines(e.step, 0, 100)), e.text(e.logs))
+	assert.False(t, e.loaded().LogDeleted, "it is that of the last attempt")
+	assert.Zero(t, e.loaded().LogExpired)
+	sweepAt(91 * day)
+	assert.Equal(t, []int{1, 2}, deleted)
+	assert.Empty(t, e.keys())
+	assert.Empty(t, e.text(e.logs))
+	assert.InDelta(t, 2, testutil.ToFloat64(e.expired), 0)
+	rows, err := e.db.LogObjectsDead(t.Context(), 0, 10)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "no row is left")
+	require.NoError(t, e.Sweep(t.Context()))
+
+	assert.True(t, e.loaded().LogDeleted)
+	assert.Equal(t, e.now.Unix(), e.loaded().LogExpired)
+}
+
+func (e *env) loaded() *model.Step {
+	e.t.Helper()
+	step, err := e.db.StepLoad(e.step.PipelineID, e.step.ID)
+	require.NoError(e.t, err)
+	return step
+}
+
+// forgetting deletes logs as the server does.
+func (e *env) forgetting() func(context.Context, *model.Step) error {
+	return explain.ForgetDeleted(e.logs, explain.New(e.logs, explain.Options{}), e.db).LogDelete
+}
+
+// The time a log is kept counts from the end of its step, also if it was let go
+// days later.
+func TestExpireCountsFromTheEnd(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, own := range []bool{true, false} { // the step has an end of its own
+		e := newEnv(t, "file")
+		e.opts.Keep, e.opts.Delete = 90*day, e.forgetting()
+		end := e.now
+		e.ended()
+		if !own {
+			e.step.Finished = 0
+			require.NoError(t, e.db.StepUpdate(e.step))
+		}
+		e.add(0, 10)
+		e.now = end.Add(scanFor + time.Hour)
+		assert.Empty(t, e.scanned())
+		require.Equal(t, 1, e.count(outcomeLeft))
+		e.now = end.Add(90*day - time.Minute)
+		require.NoError(t, e.Sweep(t.Context()))
+		assert.FileExists(t, e.file())
+		e.now = end.Add(90*day + time.Minute)
+		require.NoError(t, e.Sweep(t.Context()))
+		assert.NoFileExists(t, e.file())
+		gone := explain.GoneOf(e.loaded())
+		assert.Equal(t, e.now.UTC().Format(time.RFC3339), gone.ExpiredAt)
+		assert.Equal(t, 90, gone.KeptDays)
+	}
+}
+
+// endedAt has the step and the pipeline end at these times, as their agent tells.
+func (e *env) endedAt(step, pipeline int64) {
+	e.t.Helper()
+	now := e.now
+	e.now = time.Unix(pipeline, 0)
+	e.ended()
+	e.now = now
+	e.step.Finished = step
+	require.NoError(e.t, e.db.StepUpdate(e.step))
+}
+
+// An end that cannot be right, as the clock of the agent is wrong, is not what the
+// time a log is kept counts from, nor is it told.
+func TestExpireOfAWrongClock(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Now().Add(time.Hour)
+	past, future := int64(100), now.Add(1000*day).Unix()
+	step, pipeline := now.Add(-20*time.Minute).Unix(), now.Add(-10*time.Minute).Unix()
+	for name, tc := range map[string]struct{ step, pipeline, want int64 }{
+		"right":                   {step, pipeline, step},
+		"step behind":             {past, pipeline, pipeline},
+		"step ahead":              {future, pipeline, pipeline},
+		"both behind":             {past, past, now.Unix()},
+		"both ahead":              {future, future, now.Unix()},
+		"no end, pipeline behind": {0, past, now.Unix()},
+	} {
+		for _, left := range []bool{false, true} { // the log has no first lines, and stays
+			t.Run(fmt.Sprintf("%s, left: %t", name, left), func(t *testing.T) {
+				e := newEnv(t, "file")
+				e.now = now
+				e.opts.Keep, e.opts.Delete = 90*day, e.forgetting()
+				e.endedAt(tc.step, tc.pipeline)
+				from := 0
+				if left {
+					from = 5
+				}
+				e.add(from, 10)
+				require.NoError(t, e.run(0))
+				rows, err := e.db.LogObjectsOld(t.Context(), now.Unix()+1, 0, 10)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, tc.want, rows[0].Ended)
+
+				for _, after := range []time.Duration{time.Minute, 90*day - time.Minute} {
+					e.now = time.Unix(tc.want, 0).Add(after)
+					require.NoError(t, e.Sweep(t.Context()))
+					assert.NotEmpty(t, e.text(e.logs))
+				}
+				e.now = time.Unix(tc.want, 0).Add(90*day + time.Minute)
+				require.NoError(t, e.Sweep(t.Context()))
+				assert.Empty(t, e.text(e.logs))
+				assert.Equal(t, 90, explain.GoneOf(e.loaded()).KeptDays)
+			})
+		}
+	}
+}
+
+// The scan goes by when the server learned of the end of a pipeline: with a clock
+// that is far behind no log is let go early, with one that is far ahead none is
+// left for years.
+func TestScanWithAWrongClock(t *testing.T) {
+	for name, end := range map[string]int64{"behind": 100, "ahead": time.Now().Add(10000 * time.Hour).Unix()} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file")
+			e.endedAt(end, end)
+			e.add(0, 10)
+			e.now = time.Now()
+			assert.Empty(t, e.scanned(), "lines may still come")
+			assert.Less(t, e.after, e.step.ID)
+			e.now = time.Now().Add(time.Hour)
+			assert.Equal(t, []string{e.key(1)}, e.scanned())
+			assert.Zero(t, e.count(outcomeLeft))
+			assert.Less(t, e.after, e.step.ID)
+			e.now = time.Now().Add(scanFor + time.Hour)
+			assert.Empty(t, e.scanned())
+			assert.Equal(t, 1, e.count(outcomeLeft))
+			assert.Equal(t, e.step.ID, e.after)
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, e.now.Unix(), rows[0].Ended)
+		})
+	}
+}
+
+// Nor are missing lines given up early.
+func TestGapWithAWrongClock(t *testing.T) {
+	for name, end := range map[string]int64{"behind": 100, "ahead": time.Now().Add(10000 * time.Hour).Unix()} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file")
+			e.endedAt(end, end)
+			e.add(0, 10)
+			e.add(20, 10)
+			e.now = time.Now()
+			require.NoError(t, e.run(0))
+			assert.Equal(t, 1, e.count(outcomeGap))
+			assert.Nil(t, e.object())
+			e.now = time.Now().Add(time.Hour)
+			require.NoError(t, e.run(0))
+			assert.NotNil(t, e.object())
+		})
+	}
+}
+
+// A log that the scan lets go is kept from the end of its step on, not from that of
+// the pipeline.
+func TestScanKeepsTheEndOfTheStep(t *testing.T) {
+	e := newEnv(t, "file")
+	end := e.now.Unix()
+	e.now = e.now.Add(2 * time.Hour)
+	e.endedAt(end, e.now.Unix())
+	e.add(0, 10)
+	e.now = e.now.Add(scanFor + time.Hour)
+	assert.Empty(t, e.scanned())
+	rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix(), 0, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, end, rows[0].Ended)
+}
+
+// brokenLogs fail to delete the log of a step.
+type brokenLogs struct {
+	service_log.Service
+	step int64
+}
+
+func (l *brokenLogs) LogDelete(ctx context.Context, step *model.Step) error {
+	if step.ID == l.step {
+		return errors.New("not now")
+	}
+	return l.Service.LogDelete(ctx, step)
+}
+
+// A log that cannot be deleted holds up no other, and is deleted later: one that
+// was sealed, with later lines in the log store, and one that stayed there.
+func TestExpireFailsAndGoesOn(t *testing.T) {
+	for _, left := range []bool{false, true} {
+		t.Run(fmt.Sprintf("left: %t", left), func(t *testing.T) {
+			e := newEnv(t, "file")
+			broken := &brokenLogs{Service: e.inner, step: e.step.ID}
+			e.logs = chunked.New(broken, e.db, e.blobs)
+			e.restart()
+			e.batch = 1
+			from := 0
+			if left {
+				from = 5
+			}
+			e.ended()
+			e.add(from, 10)
+			require.NoError(t, e.run(0))
+			e.add(15, 5)
+			first := e.step
+			for range 2 {
+				e.addStep()
+				e.ended()
+				e.add(0, 10)
+				require.NoError(t, e.run(0))
+			}
+			e.opts.Keep, e.opts.Delete = time.Hour, e.forgetting()
+			e.now = e.now.Add(2 * time.Hour)
+			for range 2 {
+				require.ErrorContains(t, e.Sweep(t.Context()), "not now")
+				assert.Empty(t, e.text(e.logs))
+				assert.InDelta(t, 2, testutil.ToFloat64(e.expired), 0)
+			}
+			broken.step = 0
+			require.NoError(t, e.Sweep(t.Context()))
+			e.step = first
+			assert.NoFileExists(t, e.file())
+			assert.Empty(t, e.text(e.logs))
+			assert.Empty(t, e.keys())
+			assert.InDelta(t, 3, testutil.ToFloat64(e.expired), 0)
+		})
+	}
+}
+
+// Many old logs do not take the time to delete their objects: each sweep makes
+// room.
+func TestExpireLeavesTime(t *testing.T) {
+	e := newEnv(t, "file")
+	const count = 8
+	for i := range count {
+		if i > 0 {
+			e.addStep()
+		}
+		e.ended()
+		e.add(0, 10)
+		require.NoError(t, e.run(0))
+	}
+	remove := e.forgetting()
+	e.opts.Keep = time.Hour
+	e.opts.Delete = func(ctx context.Context, step *model.Step) error {
+		time.Sleep(400 * time.Millisecond)
+		return remove(ctx, step)
+	}
+	e.now = e.now.Add(2 * time.Hour)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	require.NoError(t, e.Sweep(ctx))
+	left := len(e.keys())
+	assert.Positive(t, left)
+	assert.Less(t, left, count)
+	assert.InDelta(t, count-left, testutil.ToFloat64(e.expired), 0, "the objects of those expired are deleted")
+	e.opts.Delete = remove
+	require.NoError(t, e.Sweep(t.Context()))
+	assert.Empty(t, e.keys())
+}
+
+// A log that is let go, but whose row cannot be written, is tried again, also after
+// the time in which it is looked for.
+func TestLeaveFails(t *testing.T) {
+	e := newEnv(t, "file")
+	e.ended()
+	e.add(0, 10)
+	e.now = e.now.Add(scanFor + time.Hour)
+	e.db.leaving = errors.New("away")
+	require.ErrorIs(t, e.Scan(t.Context()), e.db.leaving)
+	e.now = e.now.Add(2 * tellFor)
+	require.ErrorIs(t, e.Scan(t.Context()), e.db.leaving)
+	assert.Zero(t, e.count(outcomeLeft))
+	e.db.leaving = nil
+	require.NoError(t, e.Scan(t.Context()))
+	assert.Equal(t, 1, e.count(outcomeLeft))
+	assert.Equal(t, e.step.ID, e.after)
+
+	// nor is it lost of a log that cannot be sealed
+	e.addStep()
+	e.ended()
+	e.add(5, 10)
+	e.db.leaving = errors.New("away")
+	require.ErrorIs(t, e.run(0), e.db.leaving)
+}
+
+// A log without its first lines stays where it is, and is deleted there; one that
+// got them later is sealed, and deleted as others are.
+func TestExpirePartial(t *testing.T) {
+	for _, kind := range []string{"file", "database"} {
+		for _, completed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, completed: %t", kind, completed), func(t *testing.T) {
+				e := newEnv(t, kind)
+				e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+				e.add(5, 10)
+				e.ended()
+				require.NoError(t, e.run(0))
+				require.NoError(t, e.run(0))
+				require.Equal(t, 2, e.count(outcomePartial))
+				rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+				require.NoError(t, err)
+				require.Len(t, rows, 1, "told once")
+				require.Equal(t, model.LogObjectLeft, rows[0].State)
+				if completed {
+					e.now = e.now.Add(time.Hour)
+					require.NoError(t, e.inner.LogDelete(t.Context(), e.step))
+					e.add(0, 15)
+					require.NoError(t, e.run(0))
+					require.NotNil(t, e.object())
+					rows, err = e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+					require.NoError(t, err)
+					require.Len(t, rows, 1, "one row, that of the object")
+					require.Equal(t, model.LogObjectSealed, rows[0].State)
+				}
+				e.now = time.Unix(rows[0].Ended, 0).Add(e.opts.Keep + time.Minute)
+				require.NoError(t, e.Sweep(t.Context()))
+				assert.Empty(t, e.text(e.logs))
+				assert.Empty(t, e.text(e.inner))
+				assert.Empty(t, e.keys())
+			})
+		}
+	}
+}

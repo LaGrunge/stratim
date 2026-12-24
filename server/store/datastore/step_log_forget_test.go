@@ -154,6 +154,50 @@ func TestDeletedLogKeepsNoLines(t *testing.T) {
 	assert.Equal(t, []bool{true}, deletedLogs(t, s, steps[:1]))
 }
 
+// When a log was deleted by its age is kept for the attempt it is of, and by no
+// write of the step.
+func TestStepLogForgetExpired(t *testing.T) {
+	env := newOutputEnv(t)
+	require.NoError(t, env.engine.Sync(new(model.Task)))
+	id := env.step.ID
+	load := func() *model.Step {
+		t.Helper()
+		step, err := env.StepLoad(env.step.PipelineID, id)
+		require.NoError(t, err)
+		return step
+	}
+	_, err := env.engine.Insert(&model.StepCause{StepID: id, PipelineID: env.step.PipelineID, Kind: "k", Title: "t", Excerpt: []model.CauseLine{{N: 1, Text: "a line"}}})
+	require.NoError(t, err)
+	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 2, LogExpired: 7000, LogKeptDays: 90}))
+	assert.False(t, load().LogDeleted, "it is of another attempt")
+	assert.Zero(t, load().LogExpired)
+	assert.Zero(t, load().LogKeptDays)
+	causes, err := env.StepCausesOf([]int64{id}, true)
+	require.NoError(t, err)
+	assert.Len(t, causes[id].Excerpt, 1)
+
+	before := load()
+	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 1, LogExpired: 7000, LogKeptDays: 90}))
+	require.NoError(t, env.StepUpdate(before))
+	assert.True(t, load().LogDeleted)
+	assert.EqualValues(t, 7000, load().LogExpired)
+	assert.Equal(t, 90, load().LogKeptDays)
+	causes, err = env.StepCausesOf([]int64{id}, true)
+	require.NoError(t, err)
+	assert.Empty(t, causes[id].Excerpt)
+	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: 1 << 40, Attempt: 1}), "the step is gone")
+
+	workflow := new(model.Workflow)
+	_, err = env.engine.Where("pipeline_id = ?", env.step.PipelineID).Get(workflow)
+	require.NoError(t, err)
+	_, err = env.WorkflowAttemptEnd(workflow.ID, max(workflow.Attempt, 1), model.AttemptAgentLost)
+	require.NoError(t, err)
+	require.Equal(t, 2, load().Attempt)
+	assert.False(t, load().LogDeleted, "the next attempt has a log of its own")
+	assert.Zero(t, load().LogExpired)
+	assert.Zero(t, load().LogKeptDays)
+}
+
 // A log deleted by a server as another keeps the cause: whichever is first, no
 // line is left; nor does a write of the step as it was read before bring them
 // back.
@@ -173,7 +217,7 @@ func TestStepLogForgetConcurrent(t *testing.T) {
 		}
 		var wg sync.WaitGroup
 		wg.Go(func() { assert.NoError(t, errOf(servers[1].StepCauseSave(t.Context(), 1, cause(id)))) })
-		wg.Go(func() { assert.NoError(t, servers[0].StepLogForget(t.Context(), id)) })
+		wg.Go(func() { assert.NoError(t, servers[0].StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 1})) })
 		wg.Wait()
 	}
 	left := func() (lines int) {

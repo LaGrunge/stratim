@@ -23,6 +23,7 @@ import { api, HttpError, keys, q } from '../../lib/api/client';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, statusWord } from '../../lib/model/words';
+import { removedLog } from '../../lib/model/removedLog';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
 import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
@@ -323,6 +324,7 @@ function LogTab({
   const explain = useQuery({ ...q.explain(step.id), enabled: failed });
   const meta = useQuery(q.logMeta(step.id, running));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
+  const removed = removedLog(meta.data);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(
     () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
@@ -451,7 +453,8 @@ function LogTab({
           <Glyph kind="cause" size={16} />
           <div className="x">
             <div className="a">
-              <b>First cause</b> · {cause ? cause.title : 'looking for it in the log…'}
+              <b>First cause</b> ·{' '}
+              {cause ? cause.title : removed && !explain.isPending ? 'not known' : 'looking for it in the log…'}
             </div>
             <div className="s">
               <span>
@@ -480,64 +483,66 @@ function LogTab({
             <span>Steps</span>
           </button>
         )}
-        <label className={'grep' + (note?.bad ? ' bad' : '')}>
-          <Icon name="search" size={14} />
-          <input
-            ref={grepRef}
-            placeholder={regex ? 'regex (RE2)' : 'grep'}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              resetSearch();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                findIn(e.shiftKey ? -1 : 1);
-              }
-            }}
-            onFocus={() => setFinding(true)}
-            onBlur={() => setFinding(!!text)}
-            enterKeyHint="search"
-            aria-label="Find in the log"
-            aria-invalid={note?.bad || undefined}
-            spellCheck={false}
-            data-testid="grep"
-          />
-          <button
-            type="button"
-            className={'rx' + (regex ? ' on' : '')}
-            aria-pressed={regex}
-            title={regex ? 'Regular expression (RE2): on' : 'Regular expression (RE2): off'}
-            // the field keeps the focus, and the keyboard
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setRegex((r) => !r);
-              resetSearch();
-            }}
-            data-testid="regex-toggle"
-          >
-            .*
-          </button>
-          <kbd>/</kbd>
-          {phone && (
+        {!removed && (
+          <label className={'grep' + (note?.bad ? ' bad' : '')}>
+            <Icon name="search" size={14} />
+            <input
+              ref={grepRef}
+              placeholder={regex ? 'regex (RE2)' : 'grep'}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                resetSearch();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  findIn(e.shiftKey ? -1 : 1);
+                }
+              }}
+              onFocus={() => setFinding(true)}
+              onBlur={() => setFinding(!!text)}
+              enterKeyHint="search"
+              aria-label="Find in the log"
+              aria-invalid={note?.bad || undefined}
+              spellCheck={false}
+              data-testid="grep"
+            />
             <button
               type="button"
-              className="x"
-              aria-label="Close the search"
+              className={'rx' + (regex ? ' on' : '')}
+              aria-pressed={regex}
+              title={regex ? 'Regular expression (RE2): on' : 'Regular expression (RE2): off'}
+              // the field keeps the focus, and the keyboard
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                setText('');
+                setRegex((r) => !r);
                 resetSearch();
-                setActive(undefined);
-                setFinding(false);
-                grepRef.current?.blur();
               }}
+              data-testid="regex-toggle"
             >
-              <Icon name="x" />
+              .*
             </button>
-          )}
-        </label>
-        {(!phone || finding || active) && (
+            <kbd>/</kbd>
+            {phone && (
+              <button
+                type="button"
+                className="x"
+                aria-label="Close the search"
+                onClick={() => {
+                  setText('');
+                  resetSearch();
+                  setActive(undefined);
+                  setFinding(false);
+                  grepRef.current?.blur();
+                }}
+              >
+                <Icon name="x" />
+              </button>
+            )}
+          </label>
+        )}
+        {!removed && (!phone || finding || active) && (
           <div className="nav" role="group" aria-label="Matches">
             <button
               className="btn sm icon"
@@ -560,52 +565,54 @@ function LogTab({
             </button>
           </div>
         )}
-        <div className="seg" role="group" aria-label="Lines">
-          {!phone && (
+        {!removed && (
+          <div className="seg" role="group" aria-label="Lines">
+            {!phone && (
+              <button
+                className={mode === 'all' ? 'on' : undefined}
+                onClick={() => {
+                  setActive(undefined);
+                  resetSearch();
+                }}
+              >
+                All
+              </button>
+            )}
+            {(!phone || causeLine) && (
+              <button
+                className={mode === 'cause' ? 'on' : undefined}
+                disabled={!causeLine}
+                onClick={() => {
+                  if (!causeLine) return;
+                  setActive(undefined);
+                  resetSearch();
+                  setFollow(false);
+                  viewRef.current?.goTo(causeLine);
+                  anchor.current = causeLine;
+                  setL({ from: causeLine, to: causeLine });
+                }}
+              >
+                {phone ? 'Cause' : 'Around cause'}
+              </button>
+            )}
             <button
-              className={mode === 'all' ? 'on' : undefined}
+              className={mode === 'errors' ? 'on' : undefined}
+              title="Lines that look like errors: error, fatal, fail, panic, exception, assertion, abort, segfault. Enter or the arrows step through them."
+              aria-pressed={phone ? mode === 'errors' : undefined}
               onClick={() => {
-                setActive(undefined);
-                resetSearch();
+                if (stepping) {
+                  setActive(undefined);
+                  return resetSearch();
+                }
+                lastHit.current = mode === 'errors' ? lastHit.current : undefined;
+                void step_({ kind: 'errors' }, 1);
               }}
+              data-testid="errors"
             >
-              All
+              Errors
             </button>
-          )}
-          {(!phone || causeLine) && (
-            <button
-              className={mode === 'cause' ? 'on' : undefined}
-              disabled={!causeLine}
-              onClick={() => {
-                if (!causeLine) return;
-                setActive(undefined);
-                resetSearch();
-                setFollow(false);
-                viewRef.current?.goTo(causeLine);
-                anchor.current = causeLine;
-                setL({ from: causeLine, to: causeLine });
-              }}
-            >
-              {phone ? 'Cause' : 'Around cause'}
-            </button>
-          )}
-          <button
-            className={mode === 'errors' ? 'on' : undefined}
-            title="Lines that look like errors: error, fatal, fail, panic, exception, assertion, abort, segfault. Enter or the arrows step through them."
-            aria-pressed={phone ? mode === 'errors' : undefined}
-            onClick={() => {
-              if (stepping) {
-                setActive(undefined);
-                return resetSearch();
-              }
-              lastHit.current = mode === 'errors' ? lastHit.current : undefined;
-              void step_({ kind: 'errors' }, 1);
-            }}
-            data-testid="errors"
-          >
-            Errors
-          </button>
-        </div>
+          </div>
+        )}
         {running && (
           <button
             className={'btn sm mv follow' + (follow ? ' on' : '')}
@@ -621,7 +628,8 @@ function LogTab({
           </button>
         )}
         <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
-          {note?.text ??
+          {removed?.short ??
+            note?.text ??
             (lineCount !== undefined
               ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
               : meta.isError
@@ -694,7 +702,15 @@ function LogTab({
           </button>
         </div>
       )}
-      {lineCount ? (
+      {removed ? (
+        <div className="logw">
+          <p className="log-none">
+            <b>{removed.full}</b>
+            <br />
+            {removed.why} The result of the step stays.
+          </p>
+        </div>
+      ) : lineCount ? (
         <LogView
           ref={viewRef}
           stepId={step.id}

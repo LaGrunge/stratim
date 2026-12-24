@@ -530,6 +530,12 @@ var flags = append([]cli.Flag{
 		Usage:   "delete the logs in the blob store that are not used any more",
 		Value:   true,
 	},
+	&cli.DurationFlag{
+		Sources: cli.EnvVars("STRATIM_LOG_SEAL_KEEP"),
+		Name:    "log-seal-keep",
+		Usage:   "how long the logs are kept that were moved to the blob store, or could not be; 0 is for ever",
+		Value:   90 * 24 * time.Hour,
+	},
 	&cli.StringFlag{
 		Sources: cli.EnvVars("WOODPECKER_BLOB_STORE"),
 		Name:    "blob-store",

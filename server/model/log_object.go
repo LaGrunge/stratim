@@ -25,6 +25,9 @@ const (
 	LogObjectPending LogObjectState = "pending"
 	// LogObjectSealed: the object is there whole, and the log is read from it.
 	LogObjectSealed LogObjectState = "sealed"
+	// LogObjectLeft: the log was not sealed and stays in the log store. Nothing was
+	// written to the key; the row tells how long it is kept.
+	LogObjectLeft LogObjectState = "left"
 	// LogObjectDead: the log was deleted, or another object has it. Nothing
 	// reads the object any more, it is to be deleted, and the row after it.
 	LogObjectDead LogObjectState = "dead"
@@ -43,9 +46,12 @@ type LogObject struct {
 	// see blob.ID.
 	Key     string         `xorm:"NOT NULL VARCHAR(100) UNIQUE 'blob_key'"`
 	StoreID string         `xorm:"NOT NULL VARCHAR(64) 'store_id'"`
-	State   LogObjectState `xorm:"NOT NULL VARCHAR(10) INDEX(log_object_step) INDEX(log_object_week) INDEX(log_object_state) 'state'"`
+	State   LogObjectState `xorm:"NOT NULL VARCHAR(10) INDEX(log_object_step) INDEX(log_object_week) INDEX(log_object_state) INDEX(log_object_ended) 'state'"`
 	// Created is when the key was given out, in unix seconds.
 	Created int64 `xorm:"NOT NULL INDEX(log_object_state) 'created'"`
+	// Ended is when the step ended, in unix seconds, or when it was sealed or let go if
+	// that is not known: the log is kept from then on.
+	Ended int64 `xorm:"NOT NULL DEFAULT 0 INDEX(log_object_ended) 'ended'"`
 
 	// What follows is told as it is sealed.
 
@@ -77,9 +83,11 @@ type LogStep struct {
 	Attempt    int         `xorm:"'attempt'"`
 	Finished   int64       `xorm:"'finished'"`
 	LogDeleted bool        `xorm:"'log_deleted'"`
-	// PipelineStatus and PipelineFinished are those of its pipeline.
-	PipelineStatus   StatusValue `xorm:"'pipeline_status'"`
-	PipelineFinished int64       `xorm:"'pipeline_finished'"`
+	// What follows is of its pipeline. Created and Updated are by the clock of the
+	// server, Finished of the step is by that of its agent.
+	PipelineStatus  StatusValue `xorm:"'pipeline_status'"`
+	PipelineCreated int64       `xorm:"'pipeline_created'"`
+	PipelineUpdated int64       `xorm:"'pipeline_updated'"`
 }
 
 // LogWeek is the ISO week of the time in UTC, as 202652.

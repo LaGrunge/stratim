@@ -2859,6 +2859,12 @@ const docTemplate = `{
                                 "$ref": "#/definitions/LogEntry"
                             }
                         }
+                    },
+                    "410": {
+                        "description": "the log was deleted",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             },
@@ -2964,6 +2970,12 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "410": {
+                        "description": "the log was deleted",
                         "schema": {
                             "type": "string"
                         }
@@ -7328,7 +7340,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/log/meta": {
             "get": {
-                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read.",
+                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read. Of a log that is gone deleted is true. If the\nserver deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many\ndays it was kept; if not, somebody did.",
                 "produces": [
                     "application/json"
                 ],
@@ -9822,6 +9834,18 @@ const docTemplate = `{
                     "description": "Bytes are the bytes the log takes in the store; its text takes at\nmost as many.",
                     "type": "integer"
                 },
+                "deleted": {
+                    "description": "Deleted tells that the log was deleted: by the server, as it keeps logs for a\ntime only, if there is an expired_at, by somebody if not.",
+                    "type": "boolean"
+                },
+                "expired_at": {
+                    "description": "ExpiredAt is when the server deleted it, in RFC 3339.",
+                    "type": "string"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
+                    "type": "integer"
+                },
                 "last_line_t_s": {
                     "description": "LastLineTS is the time of its last line, in seconds since the step\nstarted.",
                     "type": "integer"
@@ -9846,9 +9870,21 @@ const docTemplate = `{
                     "description": "Around is the line the window is around, of a window asked around a\nline or the first cause; none of one around a cause asked of a step\nwith no cause at a line, which is the end of the log instead.",
                     "type": "integer"
                 },
+                "deleted": {
+                    "description": "Deleted tells that the log was deleted: by the server, as it keeps logs for a\ntime only, if there is an expired_at, by somebody if not.",
+                    "type": "boolean"
+                },
                 "eof": {
                     "description": "EOF tells the window ends at the end of the log, as it is now.",
                     "type": "boolean"
+                },
+                "expired_at": {
+                    "description": "ExpiredAt is when the server deleted it, in RFC 3339.",
+                    "type": "string"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
+                    "type": "integer"
                 },
                 "lines": {
                     "description": "Lines are the lines of the window, without escape sequences.",
@@ -13059,11 +13095,23 @@ const docTemplate = `{
                         "$ref": "#/definitions/ExplainCause"
                     }
                 },
+                "deleted": {
+                    "description": "Deleted tells that the log was deleted: by the server, as it keeps logs for a\ntime only, if there is an expired_at, by somebody if not.",
+                    "type": "boolean"
+                },
                 "exit_code": {
                     "description": "ExitCode is set once a step that started ended.",
                     "type": "integer"
                 },
+                "expired_at": {
+                    "description": "ExpiredAt is when the server deleted it, in RFC 3339.",
+                    "type": "string"
+                },
                 "from": {
+                    "type": "integer"
+                },
+                "kept_days": {
+                    "description": "KeptDays is for how many days it was kept.",
                     "type": "integer"
                 },
                 "line_count": {

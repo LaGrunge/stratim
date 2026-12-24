@@ -31,7 +31,7 @@ import (
 func (env *outputEnv) logObject(key string, attempt int) *model.LogObject {
 	env.t.Helper()
 	o := &model.LogObject{
-		StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000,
+		StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000, Ended: 1000,
 	}
 	require.NoError(env.t, env.LogObjectCreate(env.t.Context(), o))
 	require.NotZero(env.t, o.ID)
@@ -172,7 +172,7 @@ func TestLogObjectsOfADeletedLog(t *testing.T) {
 
 	// the step is told of as without a log before that: none is begun after
 	begun := env.logObject("logs/d", 2)
-	require.NoError(t, env.StepLogForget(t.Context(), env.step.ID))
+	require.NoError(t, env.StepLogForget(t.Context(), env.step))
 	require.False(t, env.seal(begun, 9))
 	require.ErrorIs(t, env.LogObjectCreate(t.Context(), &model.LogObject{StepID: env.step.ID, Attempt: 1, Key: "logs/e"}), types.ErrLogDeleted)
 	require.ErrorIs(t, env.LogObjectCreate(t.Context(), &model.LogObject{StepID: 999, Attempt: 1, Key: "logs/e"}), types.ErrRecordNotExist)
@@ -308,7 +308,7 @@ func TestLogSteps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &model.LogStep{
 		ID: steps[0].ID, PipelineID: pipeline.ID, State: steps[0].State, Attempt: steps[0].Attempt, Finished: steps[0].Finished,
-		PipelineStatus: pipeline.Status, PipelineFinished: pipeline.Finished,
+		PipelineStatus: pipeline.Status, PipelineCreated: pipeline.Created, PipelineUpdated: pipeline.Updated,
 	}, steps[0])
 	next, err := env.LogSteps(t.Context(), steps[0].ID, 1)
 	require.NoError(t, err)
@@ -334,6 +334,14 @@ func TestLogObjectsSwept(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	assert.Equal(t, fresh.ID, pending[0].ID)
+	for before, want := range map[int64]int{1000: 0, 1001: 1, 3000: 1} {
+		old, err := env.LogObjectsOld(t.Context(), before, 0, 10)
+		require.NoError(t, err)
+		require.Len(t, old, want, "only those sealed, before %d", before)
+	}
+	none, err := env.LogObjectsOld(t.Context(), 3000, sealed.ID, 10)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 	require.NoError(t, env.LogObjectDrop(t.Context(), sealed.ID))
 	assert.Equal(t, model.LogObjectSealed, env.logState(sealed), "only one that is pending")
 	require.NoError(t, env.LogObjectDrop(t.Context(), old.ID))
@@ -359,4 +367,42 @@ func TestLogObjectsSwept(t *testing.T) {
 	count, err := env.engine.Count(new(model.LogObject))
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, count)
+}
+
+// A log that stays in the log store has one row that tells so, until it is sealed.
+func TestLogObjectLeave(t *testing.T) {
+	env := newOutputEnv(t)
+	leave := func(key string, attempt int) {
+		t.Helper()
+		require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{
+			StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 5000, Ended: 1000,
+		}))
+	}
+	old := func() (keys []string) {
+		t.Helper()
+		rows, err := env.LogObjectsOld(t.Context(), 1001, 0, 10)
+		require.NoError(t, err)
+		for _, row := range rows {
+			keys = append(keys, row.Key)
+		}
+		return keys
+	}
+	leave("logs/a", 1)
+	leave("logs/b", 1)
+	leave("logs/c", 2)
+	assert.Equal(t, []string{"logs/a", "logs/c"}, old())
+	assert.Nil(t, env.logOf(1), "it is not read from there")
+
+	sealed := env.logObject("logs/d", 1)
+	require.True(t, env.seal(sealed, 5))
+	leave("logs/e", 1)
+	assert.Equal(t, []string{"logs/c", "logs/d"}, old())
+	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 2))
+	assert.Equal(t, []string{"logs/d"}, old())
+
+	require.NoError(t, env.StepLogForget(t.Context(), env.step))
+	leave("logs/f", 2)
+	assert.Equal(t, []string{"logs/d"}, old())
+	require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{StepID: 1 << 40, Attempt: 1, Key: "logs/g", Ended: 1000}))
+	assert.Equal(t, []string{"logs/d"}, old())
 }

@@ -97,6 +97,7 @@ export function buildBrief(
     const s = lead.steps[0]!;
     const cause = causes.get(s.id) ?? lead.cause;
     out.push('', '## Leading cause', '', `- ${causeLine(cause)}`, `- Step: ${where(s)}`);
+    if (cause?.gone) out.push(`- ${cause.gone}`);
     if (lead.steps.length > 1) out.push(`- Same cause in: ${lead.steps.slice(1).map(where).join('; ')}`);
     const ex = cause?.excerpt?.slice(0, MAX_EXCERPT);
     if (ex?.length) {

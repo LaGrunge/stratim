@@ -28,12 +28,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -398,4 +400,55 @@ func TestDownloadStepLogsStreams(t *testing.T) {
 	assert.GreaterOrEqual(t, w.writes, want/downloadBufferSize)
 	assert.LessOrEqual(t, w.maxWrite, downloadBufferSize)
 	assert.Greater(t, logStore.beforeLast, want-downloadBufferSize-100)
+}
+
+// The log of a step that was deleted is not taken for one without lines.
+func TestDeletedStepLogs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := func(step *model.Step) *gin.Engine {
+		e := gin.New()
+		e.Use(func(c *gin.Context) {
+			c.Set("repo", dlRepo)
+			c.Set("pipeline", dlPipeline)
+			c.Set("step", step)
+		})
+		e.GET("/download", DownloadStepLogs)
+		e.GET("/logs", GetStepLogs)
+		return e
+	}
+	deleted, expired := *dlStep, *dlStep
+	deleted.LogDeleted = true
+	expired.LogDeleted, expired.LogExpired = true, 1798106400
+	for _, tc := range []struct {
+		step *model.Step
+		logs []*model.LogEntry
+		code int
+		body string
+	}{
+		{dlStep, nil, http.StatusOK, ""},
+		{&deleted, nil, http.StatusGone, "somebody deleted the log"},
+		{&expired, nil, http.StatusGone, "the log was removed, on 2026-12-24: logs are kept for a time only"},
+		{&deleted, []*model.LogEntry{{Data: []byte("not deleted yet")}}, http.StatusOK, ""},
+	} {
+		logs := log_mocks.NewMockService(t)
+		logs.On("LogFind", mock.Anything, tc.step).Return(tc.logs, nil)
+		logs.On("LogStream", mock.Anything, tc.step, mock.Anything).Return(func(_ context.Context, _ *model.Step, fn func(*model.LogEntry) error) error {
+			for _, entry := range tc.logs {
+				if err := fn(entry); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		setDownloadLogStore(t, logs)
+		for _, url := range []string{"/download", "/logs"} {
+			w := httptest.NewRecorder()
+			router(tc.step).ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
+			assert.Equal(t, tc.code, w.Code)
+			if tc.code == http.StatusGone {
+				assert.Equal(t, tc.body, w.Body.String())
+				assert.Empty(t, w.Header().Get("Content-Disposition"))
+			}
+		}
+	}
 }

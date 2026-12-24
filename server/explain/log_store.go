@@ -35,6 +35,7 @@ type LogMeta struct {
 	// LastLineTS is the time of its last line, in seconds since the step
 	// started.
 	LastLineTS int64 `json:"last_line_t_s"`
+	Gone
 } //	@name	LogMeta
 
 // Meta tells what the step's log is.
@@ -43,12 +44,16 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}, nil
+	meta := &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}
+	if m.Lines == 0 {
+		meta.Gone = GoneOf(step)
+	}
+	return meta, nil
 }
 
 // Lines are the lines of logs kept beside the log store.
 type Lines interface {
-	StepLogForget(ctx context.Context, stepID int64) error
+	StepLogForget(ctx context.Context, step *model.Step) error
 }
 
 // ForgetDeleted wraps a log store so that deleting the log of a step drops
@@ -75,7 +80,7 @@ func (f forgetting) LogMeta(ctx context.Context, step *model.Step) (log.Meta, er
 
 func (f forgetting) LogDelete(ctx context.Context, step *model.Step) error {
 	// first: once the log is gone, nobody asks to delete it again
-	if err := f.kept.StepLogForget(ctx, step.ID); err != nil {
+	if err := f.kept.StepLogForget(ctx, step); err != nil {
 		return err
 	}
 	err := f.Service.LogDelete(ctx, step)
