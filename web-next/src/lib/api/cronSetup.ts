@@ -15,6 +15,7 @@
 // The crons of a repository as they are set up, what one would do, and the
 // change of one: for its form. Apart from crons.ts, which the list reads.
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { askAgain } from '../reason';
 import { get, post, postHeaders, withCsrf } from './client';
 import { forgetRun } from './cronActions';
 import { cronsKey } from './crons';
@@ -46,7 +47,7 @@ export const setupQ = {
       queryFn: ({ signal }) => preview(qc, repo, { ...req, schedule_only: true }, signal),
       staleTime: 30_000,
       gcTime: 60_000,
-      retry: false,
+      ...askAgain,
       placeholderData: (prev) => prev,
     }),
   /** What a run would start now. Another branch has no answer till its own is there. */
@@ -58,7 +59,7 @@ export const setupQ = {
       gcTime: 60_000,
       refetchInterval: MOVED_MS,
       refetchOnWindowFocus: true,
-      retry: false,
+      ...askAgain,
       placeholderData: (prev, was) => (was?.queryKey[2] === (req.branch ?? '') ? prev : undefined),
     }),
 };

@@ -19,7 +19,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, pullsAt, q } from '../../lib/api/client';
-import { NotKnown, restartPipeline } from '../../lib/api/restart';
+import { NotKnown } from '../../lib/api/kept';
+import { restartPipeline } from '../../lib/api/restart';
 import type { ApprovalList, PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useMe, useMyAvatar, useShortcuts } from '../../lib/hooks';

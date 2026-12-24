@@ -22,12 +22,14 @@ import {
   deleteCron,
   dropCron,
   enableCron,
+  forgetRun,
   isGone,
   isStale,
-  isRunLost,
   runCron,
+  useRunLost,
   type CronAction,
 } from '../../lib/api/cronActions';
+import { NotKnown } from '../../lib/api/kept';
 import { cronFormLink, newCronLink, runLink } from '../../lib/links';
 import {
   inWords,
@@ -89,7 +91,12 @@ export function CronItem({
   const qc = useQueryClient();
   const [unfolded, setUnfolded] = useState(led);
   const [busy, setBusy] = useState<CronAction>();
-  const [error, setError] = useState<string>();
+  const [failed, setError] = useState<string>();
+  const lost = useRunLost(cron?.id);
+  const error = failed ?? (busy ? undefined : lost);
+  useEffect(() => {
+    if (lost) setUnfolded(true);
+  }, [lost]);
   const [asking, setAsking] = useState(false);
   const [started, setStarted] = useState<number>();
   // of a trouble since the list was laid out, why is told when it is asked for
@@ -126,7 +133,7 @@ export function CronItem({
         await onChanged(`${name} is ${action === 'turn on' ? 'on' : 'off'}.`);
       }
     } catch (e) {
-      setError(cronError(action, repo, e));
+      if (!(e instanceof NotKnown)) setError(cronError(action, repo, e));
       if (isGone(e)) {
         dropCron(qc, h.repo_id, name);
         onGone(`${name} is gone: somebody has deleted it.`);
@@ -134,7 +141,7 @@ export function CronItem({
         setAsking(false);
         back();
       }
-      if (isStale(e) || (action === 'run' && isRunLost(e))) await onChanged();
+      if (isStale(e) || e instanceof NotKnown) await onChanged();
     } finally {
       setBusy(undefined);
     }
@@ -360,7 +367,11 @@ export function CronItem({
             <div className="ex" role="alert">
               <span>{error}</span>
               <span className="bs">
-                <button type="button" className="btn sm" onClick={() => (setError(undefined), back())}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={() => (failed || !cron ? setError(undefined) : forgetRun(cron.id), back())}
+                >
                   Close
                 </button>
               </span>

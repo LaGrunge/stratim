@@ -61,6 +61,7 @@ export function Answer({
   of = 'hand',
   folds = false,
   onRead,
+  onAnother,
 }: {
   boxRef: Ref<HTMLElement>;
   repo: string;
@@ -85,6 +86,8 @@ export function Answer({
   /** those left out are told when they are asked for */
   folds?: boolean;
   onRead: () => void;
+  /** starts one more than the one the answer to which was lost */
+  onAnother?: () => void;
 }) {
   const again = (
     <button type="button" className="btn" aria-busy={busy} onClick={onRead} data-testid="run-read">
@@ -106,6 +109,14 @@ export function Answer({
                 pipelines of {started.branch}
               </Link>{' '}
               first.
+            </>
+          )}
+          {onAnother && (
+            <>
+              {' '}
+              <button type="button" className="lnk" onClick={onAnother} data-testid="run-another">
+                Start another
+              </button>
             </>
           )}
         </div>

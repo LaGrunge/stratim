@@ -22,11 +22,13 @@ import {
   deleteCron,
   dropCron,
   enableCron,
-  isRunLost,
+  forgetRun,
   isStale,
   runCron,
+  useRunLost,
   type CronAction,
 } from '../../lib/api/cronActions';
+import { NotKnown } from '../../lib/api/kept';
 import { cronsKey } from '../../lib/api/crons';
 import type { RunRepo } from '../../lib/api/runRepo';
 import type { CronView } from '../../lib/api/types';
@@ -41,13 +43,16 @@ export function useCronDo(
   /** the page has something unsaved: a run does not leave it; the ref: it is left without a question */
   unsaved = false,
   free?: RefObject<boolean>,
+  /** the page tells by itself how a run went */
+  tells = false,
 ) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<CronAction>();
   const [error, setError] = useState<string>();
   /** it may have started, though no answer told */
-  const [lost, setLost] = useState(false);
+  const untold = useRunLost(cron?.id);
+  const lost = busy || tells || error ? undefined : untold;
   /** the run made from a page that is not left for it */
   const [started, setStarted] = useState<number>();
   const doing = useRef(false);
@@ -61,7 +66,6 @@ export function useCronDo(
     doing.current = true;
     setBusy(action);
     setError(undefined);
-    setLost(false);
     setStarted(undefined);
     try {
       if (action === 'run') {
@@ -81,14 +85,25 @@ export function useCronDo(
         await reread();
       }
     } catch (e) {
-      setError(cronError(action, repo.full_name, e));
-      const unsure = action === 'run' && isRunLost(e);
-      setLost(unsure);
+      const unsure = e instanceof NotKnown;
+      if (!unsure) setError(cronError(action, repo.full_name, e));
       if (unsure || isStale(e)) void reread();
     } finally {
       doing.current = false;
       setBusy(undefined);
     }
   };
-  return { act, busy, error, lost, started, reread, unsay: () => (setError(undefined), setStarted(undefined)) };
+  return {
+    act,
+    busy,
+    error: error ?? lost,
+    lost: !!lost,
+    started,
+    reread,
+    unsay: () => {
+      if (lost && cron) forgetRun(cron.id);
+      setError(undefined);
+      setStarted(undefined);
+    },
+  };
 }
