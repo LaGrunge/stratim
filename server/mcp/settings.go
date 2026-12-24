@@ -36,9 +36,9 @@ var settingsTool = &Tool{
 	Description: "Settings of a repo and who set each: reviews, trackers, timeout, config file, what starts and cancels pipelines.",
 	Props: []Prop{
 		propRepo,
-		{Name: "show", Type: "string", Desc: "schema: what can be set; history: who changed what, secrets, registries and crons too"},
+		{Name: "show", Type: "string", Desc: "schema: what can be set; secrets: who asks; registries; history: who changed any, or a cron"},
 		{Name: "key", Type: "string", Desc: "only this one"},
-		{Name: "cursor", Type: "string", Desc: "as the history told"},
+		{Name: "cursor", Type: "string", Desc: "of the history"},
 	},
 	ReadOnly: true,
 	Call:     callSettings,
@@ -57,6 +57,9 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 	if a.Cursor != "" && a.Show != "history" {
 		return "", view.InvalidError("cursor: is of show=history")
 	}
+	if a.Key != "" && (a.Show == "secrets" || a.Show == "registries") {
+		return "", view.Errorf(view.Invalid, "key: is of a setting, show=%s tells all", a.Show)
+	}
 	if a.Show == "schema" {
 		return env.settingsSchema(a.Key)
 	}
@@ -68,8 +71,12 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 		return env.settings(a.Repo, a.Key)
 	case "history":
 		return env.settingsHistory(a.Repo, a.Key, string(a.Cursor))
+	case "secrets":
+		return env.secrets(a.Repo)
+	case "registries":
+		return env.registries(a.Repo)
 	}
-	return "", view.InvalidError("show: want schema or history, or nothing for the settings that hold")
+	return "", view.InvalidError("show: want schema, history, secrets or registries, or nothing for the settings that hold")
 }
 
 func (env *Env) settings(repo, only string) (string, error) {

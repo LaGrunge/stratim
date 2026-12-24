@@ -108,7 +108,7 @@ func PostOrgSecret(c *gin.Context) {
 
 	secretService := server.Config.Services.Manager.SecretService()
 	if err := secretService.OrgSecretCreate(org.ID, secret, changedBy(c)); err != nil {
-		c.String(http.StatusInternalServerError, "Error inserting org %q secret %q. %s", org.ID, in.Name, err)
+		handleUpdateErrorf(c, err, "Error inserting org %q secret %q. %s", org.ID, in.Name, err)
 		return
 	}
 	c.JSON(http.StatusOK, secret.Copy())

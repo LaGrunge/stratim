@@ -252,6 +252,12 @@ func PreviewCronV2(previews *pipeline.Previewer) gin.HandlerFunc {
 // cronRepo is a repo whose crons the user of the request may see: one they may
 // push to. Ref is its id or name.
 func cronRepo(c *gin.Context, ref string) (*model.Repo, error) {
+	return pushedRepo(c, ref, "crons")
+}
+
+// pushedRepo is a repo the user of the request may push to, by its id or name: only
+// they see the what of it, as its crons.
+func pushedRepo(c *gin.Context, ref, what string) (*model.Repo, error) {
 	access := v2Access(c)
 	repo, err := access.FindRepo(ref)
 	if err != nil {
@@ -262,7 +268,7 @@ func cronRepo(c *gin.Context, ref string) (*model.Repo, error) {
 		return nil, err
 	}
 	if !perm.Push {
-		return nil, view.Errorf(view.Forbidden, "the crons of a repo need push access to it%s", whose(c, "", ", which the owner of the bot token does not have"))
+		return nil, view.Errorf(view.Forbidden, "the %s of a repo need push access to it%s", what, whose(c, "", ", which the owner of the bot token does not have"))
 	}
 	session.SetBotAuditRepo(c, repo.ID)
 	return repo, nil

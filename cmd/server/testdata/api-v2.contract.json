@@ -2421,6 +2421,104 @@
         }
       }
     },
+    "/v2/repos/{repo_id}/registries": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/RegistryList"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/repos/{repo_id}/secrets": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/SecretList"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos/{repo_id}/settings": {
       "get": {
         "produces": [
@@ -6686,6 +6784,63 @@
         }
       }
     },
+    "RegistryList": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "external": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RegistryView"
+          }
+        },
+        "repo": {
+          "type": "string"
+        }
+      }
+    },
+    "RegistryView": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "never_used": {
+          "type": "boolean"
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "org",
+              "server",
+              "server_file"
+            ]
+          }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "repo",
+            "org",
+            "server",
+            "server_file"
+          ]
+        },
+        "username": {
+          "type": "string"
+        },
+        "username_hidden": {
+          "type": "boolean"
+        }
+      }
+    },
     "RepoError": {
       "type": "object",
       "properties": {
@@ -7429,6 +7584,141 @@
         },
         "window_s": {
           "type": "number"
+        }
+      }
+    },
+    "SecretAskedBy": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "pipeline_at": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "SecretAsksUnsureView": {
+      "type": "object",
+      "properties": {
+        "branch": {
+          "type": "string"
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "not_read",
+            "variables",
+            "names",
+            "broken",
+            "extension",
+            "branches"
+          ]
+        }
+      }
+    },
+    "SecretList": {
+      "type": "object",
+      "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "configs_read": {
+          "type": "integer"
+        },
+        "default_branch": {
+          "type": "string"
+        },
+        "external": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SecretView"
+          }
+        },
+        "repo": {
+          "type": "string"
+        },
+        "unsure": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SecretAsksUnsureView"
+          }
+        }
+      }
+    },
+    "SecretView": {
+      "type": "object",
+      "properties": {
+        "asked": {
+          "type": "string",
+          "enum": [
+            "yes",
+            "no",
+            "unknown"
+          ]
+        },
+        "asked_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SecretAskedBy"
+          }
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WebhookEvent"
+          }
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "note_hidden": {
+          "type": "boolean"
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "org",
+              "server"
+            ]
+          }
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "repo",
+            "org",
+            "server"
+          ]
         }
       }
     },
@@ -8683,6 +8973,20 @@
           }
         }
       }
+    },
+    "WebhookEvent": {
+      "type": "string",
+      "enum": [
+        "push",
+        "pull_request",
+        "pull_request_closed",
+        "pull_request_metadata",
+        "tag",
+        "release",
+        "deployment",
+        "cron",
+        "manual"
+      ]
     },
     "Whoami": {
       "type": "object",

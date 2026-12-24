@@ -23,6 +23,9 @@ import (
 // Service defines a service for managing registries.
 type Service interface {
 	RegistryListPipeline(context.Context, *model.Repo, *model.Pipeline, *model.Netrc) ([]*model.Registry, error)
+	// RegistriesHeld are the registries that hold in the repo, without their passwords. No
+	// service outside is asked.
+	RegistriesHeld(*model.Repo) (*model.RegistriesHeld, error)
 	// Repository registries
 	RegistryFind(*model.Repo, string) (*model.Registry, error)
 	RegistryList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Registry, error)
@@ -45,6 +48,8 @@ type Service interface {
 
 // ReadOnlyService defines a service for managing registries.
 type ReadOnlyService interface {
+	// Addresses are those of its registries: no credential is asked for.
+	Addresses() ([]string, error)
 	GlobalRegistryFind(string) (*model.Registry, error)
 	GlobalRegistryList(*model.ListOptionsWithAll) ([]*model.Registry, error)
 }

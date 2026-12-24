@@ -343,6 +343,11 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				session.MustUser(), api.RepoSettingsV2(views))
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings/history", read(session.BotAuditSet),
 				middleware.Gzip, session.MustUser(), api.RepoSettingsHistoryV2(views))
+			// a token reads which secrets and registries hold, never what is in them
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/secrets", read(session.BotAuditSet),
+				middleware.Gzip, session.MustUser(), api.SecretsV2)
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/registries", read(session.BotAuditSet),
+				middleware.Gzip, session.MustUser(), api.RegistriesV2)
 			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))

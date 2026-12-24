@@ -44,31 +44,20 @@ func (d *db) SecretListPipeline(_ context.Context, repo *model.Repo, _ *model.Pi
 		return nil, err
 	}
 
-	// Return only secrets with unique name
-	// Priority order in case of duplicate names are repository, user/organization, global
-	secrets := make([]*model.Secret, 0, len(s))
-	uniq := make(map[string]struct{})
-	for _, condition := range []struct {
-		IsRepository   bool
-		IsOrganization bool
-		IsGlobal       bool
-	}{
-		{IsRepository: true},
-		{IsOrganization: true},
-		{IsGlobal: true},
-	} {
-		for _, secret := range s {
-			if secret.IsRepository() != condition.IsRepository || secret.IsOrganization() != condition.IsOrganization || secret.IsGlobal() != condition.IsGlobal {
-				continue
-			}
-			if _, ok := uniq[secret.Name]; ok {
-				continue
-			}
-			uniq[secret.Name] = struct{}{}
-			secrets = append(secrets, secret)
-		}
+	held := model.NearestSecrets(s)
+	secrets := make([]*model.Secret, 0, len(held))
+	for _, h := range held {
+		secrets = append(secrets, h.Is)
 	}
 	return secrets, nil
+}
+
+func (d *db) SecretsHeld(repo *model.Repo) (*model.SecretsHeld, error) {
+	all, err := d.store.SecretsAround(repo)
+	if err != nil {
+		return nil, err
+	}
+	return &model.SecretsHeld{Secrets: model.NearestSecrets(all)}, nil
 }
 
 func (d *db) SecretCreate(_ *model.Repo, in *model.Secret, by model.ChangedBy) error {

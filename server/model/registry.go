@@ -19,6 +19,8 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/utils"
 )
 
 var (
@@ -58,6 +60,9 @@ func (r Registry) IsOrganization() bool {
 func (r Registry) IsRepository() bool {
 	return r.RepoID != 0 && r.OrgID == 0
 }
+
+// Host is the host of the images it is for: registries of the same are the same.
+func (r *Registry) Host() string { return utils.RegistryHost(r.Address) }
 
 // Validate validates the registry information.
 func (r *Registry) Validate() error {

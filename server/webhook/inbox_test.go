@@ -360,6 +360,41 @@ func TestProcessPullHook(t *testing.T) {
 	assert.Equal(t, []string{skipped().Branch}, told.pushes)
 }
 
+type deletedForge struct {
+	*forge_mocks.MockForge
+	*forge_mocks.MockBranchDeletedHooker
+}
+
+// TestProcessBranchDeleted: which secrets the config of a branch asks for is forgotten
+// with it, though the webhook makes no pipeline.
+func TestProcessBranchDeleted(t *testing.T) {
+	fx := newFixture(t)
+	hooker := forge_mocks.NewMockBranchDeletedHooker(t)
+	m := manager_mocks.NewMockManager(t)
+	m.On("ForgeFromRepo", mock.Anything).Return(deletedForge{fx.forge, hooker}, nil)
+	server.Config.Services.Manager = m // the fixture puts back the one before
+	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(nil, nil, nil)
+	now := fx.clock.Now().Unix()
+	for branch, created := range map[string]int64{"gone": now - 1, "stays": now - 1, "again": now + 1} {
+		require.NoError(t, fx.store.SecretAsksPut(fx.repo, &model.SecretAsks{Branch: branch, PipelineID: 1, Created: created}))
+	}
+	for _, tt := range []struct {
+		of     model.ForgeRemoteID
+		branch string
+	}{{"10", "gone"}, {"10", "again"}, {"other", "stays"}, {"", ""}} {
+		hooker.EXPECT().BranchDeletedHook(mock.Anything).Return(tt.of, tt.branch, nil).Once()
+		fx.receive(t, "d-"+tt.branch)
+		fx.run(t)
+	}
+	asks, err := fx.store.SecretAsks(fx.repo)
+	require.NoError(t, err)
+	var kept []string
+	for _, a := range asks {
+		kept = append(kept, a.Branch)
+	}
+	assert.ElementsMatch(t, []string{"stays", "again"}, kept)
+}
+
 func TestProcessInactiveRepo(t *testing.T) {
 	fx := newFixture(t)
 	fx.receive(t, "g-1")

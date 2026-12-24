@@ -34,6 +34,10 @@ var registryListCmd = &cli.Command{
 	Flags: []cli.Flag{
 		common.RepoFlag,
 		common.FormatFlag(tmplRegistryList, true),
+		&cli.BoolFlag{
+			Name:  "all",
+			Usage: "list all registries that hold in the repository, those of its organization and the server too",
+		},
 	},
 }
 
@@ -48,6 +52,14 @@ func registryList(ctx context.Context, c *cli.Command) error {
 	repoID, err := parseTargetArgs(client, c)
 	if err != nil {
 		return err
+	}
+
+	if c.Bool("all") {
+		held, err := client.RegistriesHeld(repoID)
+		if err != nil {
+			return err
+		}
+		return showHeld(c.Root().Writer, held)
 	}
 
 	opt := woodpecker.RegistryListOptions{}

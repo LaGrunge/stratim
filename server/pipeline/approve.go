@@ -27,6 +27,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/line"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/config"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -89,7 +90,8 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 		return nil, err
 	}
 
-	items, parseErr := parsePipeline(ctx, _forge, store, &approved, owner, repo, is, yamls, nil)
+	asks := secretAsksToRead(&approved, nil)
+	items, parseErr := parsePipeline(ctx, _forge, store, &approved, owner, repo, is, yamls, nil, withSecretAsks(asks))
 	if away, ok := errors.AsType[*errUnavailable](parseErr); ok {
 		log.Error().Err(away).Str("repo", repo.FullName).Msg("cannot approve a pipeline")
 		return nil, away.toRequest()
@@ -111,6 +113,9 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 	}
 	if !won {
 		return decided(store, blocked)
+	}
+	if asks != nil {
+		keepSecretAsks(store, repo, &approved, asks, config.Extended(server.Config.Services.Manager.ConfigServiceOf(is)), false)
 	}
 	if broken {
 		if err := updatePipelineWithErr(ctx, store, &approved, repo, parseErr); err != nil {

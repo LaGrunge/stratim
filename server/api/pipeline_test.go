@@ -453,6 +453,7 @@ func TestCreatePipeline(t *testing.T) {
 		mockStore.On("ConfigPersist", mock.Anything).Return(&model.Config{ID: 1}, nil).Maybe()
 		mockStore.On("ConfigFindIdentical", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("PipelineConfigCreate", mock.Anything).Return(nil).Maybe()
+		mockStore.On("SecretAsksPut", mock.Anything, mock.Anything).Return(nil).Maybe()
 		mockStore.On("OrgGet", mock.Anything).Return(&model.Org{}, nil).Maybe()
 
 		w := httptest.NewRecorder()

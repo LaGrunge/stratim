@@ -15,13 +15,25 @@
 package datastore
 
 import (
+	"fmt"
+	"strings"
+
 	"xorm.io/builder"
 	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const orderSecretsBy = "name"
+
+// around selects the secrets or the registries of the repo, its organization and the
+// server.
+func around(repo *model.Repo) builder.Cond {
+	return builder.Eq{"repo_id": repo.ID}.
+		Or(builder.Eq{"org_id": repo.OrgID, "repo_id": 0}).
+		Or(builder.Eq{"org_id": 0, "repo_id": 0})
+}
 
 func (s storage) SecretFind(repo *model.Repo, name string) (*model.Secret, error) {
 	secret := new(model.Secret)
@@ -34,10 +46,14 @@ func (s storage) SecretList(repo *model.Repo, includeGlobalAndOrgSecrets bool, p
 	var secrets []*model.Secret
 	var cond builder.Cond = builder.Eq{"repo_id": repo.ID}
 	if includeGlobalAndOrgSecrets {
-		cond = cond.Or(builder.Eq{"org_id": repo.OrgID, "repo_id": 0}).
-			Or(builder.Eq{"org_id": 0, "repo_id": 0})
+		cond = around(repo)
 	}
 	return secrets, s.paginate(p).Where(cond).OrderBy(orderSecretsBy).Find(&secrets)
+}
+
+func (s storage) SecretsAround(repo *model.Repo) ([]*model.Secret, error) {
+	var all []*model.Secret
+	return all, s.engine.Omit("value").Where(around(repo)).OrderBy(orderSecretsBy).Find(&all)
 }
 
 func (s storage) SecretListAll() ([]*model.Secret, error) {
@@ -49,9 +65,27 @@ func (s storage) SecretCreate(secret *model.Secret, by model.ChangedBy) error {
 	id := secret.ID
 	return s.changeLogged(by, func(sess *xorm.Session) (model.SettingsOf, []*model.SettingsEntry, error) {
 		secret.ID = id // a try rolled back may have set another
+		if err := nameIsFree(sess, secret); err != nil {
+			return model.SettingsOf{}, nil, err
+		}
 		err := wrapInsert(sess.Insert(secret))
 		return ofLevel(secret.RepoID, secret.OrgID), []*model.SettingsEntry{model.SecretEntry(nil, secret)}, err
 	})
+}
+
+// nameIsFree refuses a secret whose name another of its level has but for the case: a
+// step asks for it in any. No collation is relied on.
+func nameIsFree(sess *xorm.Session, secret *model.Secret) error {
+	var level []*model.Secret
+	if err := sess.Cols("name").Where(builder.Eq{"repo_id": secret.RepoID, "org_id": secret.OrgID}).Find(&level); err != nil {
+		return err
+	}
+	for _, other := range level {
+		if strings.EqualFold(other.Name, secret.Name) {
+			return fmt.Errorf("%w: there is a secret %q already, and names are the same in upper and lower case", types.ErrInsertDuplicateDetected, other.Name)
+		}
+	}
+	return nil
 }
 
 // SecretUpdate has change change the secret as it is stored, which nobody else does

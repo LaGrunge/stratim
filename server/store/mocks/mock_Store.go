@@ -15731,6 +15731,68 @@ func (_c *MockStore_PushesChanges_Call) RunAndReturn(run func(repoID int64, numb
 	return _c
 }
 
+// RegistriesAround provides a mock function for the type MockStore
+func (_mock *MockStore) RegistriesAround(repo *model.Repo) ([]*model.Registry, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RegistriesAround")
+	}
+
+	var r0 []*model.Registry
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) ([]*model.Registry, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) []*model.Registry); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Registry)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RegistriesAround_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegistriesAround'
+type MockStore_RegistriesAround_Call struct {
+	*mock.Call
+}
+
+// RegistriesAround is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) RegistriesAround(repo any) *MockStore_RegistriesAround_Call {
+	return &MockStore_RegistriesAround_Call{Call: _e.mock.On("RegistriesAround", repo)}
+}
+
+func (_c *MockStore_RegistriesAround_Call) Run(run func(repo *model.Repo)) *MockStore_RegistriesAround_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RegistriesAround_Call) Return(registrys []*model.Registry, err error) *MockStore_RegistriesAround_Call {
+	_c.Call.Return(registrys, err)
+	return _c
+}
+
+func (_c *MockStore_RegistriesAround_Call) RunAndReturn(run func(repo *model.Repo) ([]*model.Registry, error)) *MockStore_RegistriesAround_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RegistryCreate provides a mock function for the type MockStore
 func (_mock *MockStore) RegistryCreate(registry *model.Registry, changedBy model.ChangedBy) error {
 	ret := _mock.Called(registry, changedBy)
@@ -16747,6 +16809,188 @@ func (_c *MockStore_RestartsTakingOver_Call) RunAndReturn(run func(repoID int64,
 	return _c
 }
 
+// SecretAsks provides a mock function for the type MockStore
+func (_mock *MockStore) SecretAsks(repo *model.Repo) ([]*model.SecretAsks, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretAsks")
+	}
+
+	var r0 []*model.SecretAsks
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) ([]*model.SecretAsks, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) []*model.SecretAsks); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.SecretAsks)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_SecretAsks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretAsks'
+type MockStore_SecretAsks_Call struct {
+	*mock.Call
+}
+
+// SecretAsks is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) SecretAsks(repo any) *MockStore_SecretAsks_Call {
+	return &MockStore_SecretAsks_Call{Call: _e.mock.On("SecretAsks", repo)}
+}
+
+func (_c *MockStore_SecretAsks_Call) Run(run func(repo *model.Repo)) *MockStore_SecretAsks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SecretAsks_Call) Return(secretAskss []*model.SecretAsks, err error) *MockStore_SecretAsks_Call {
+	_c.Call.Return(secretAskss, err)
+	return _c
+}
+
+func (_c *MockStore_SecretAsks_Call) RunAndReturn(run func(repo *model.Repo) ([]*model.SecretAsks, error)) *MockStore_SecretAsks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SecretAsksForget provides a mock function for the type MockStore
+func (_mock *MockStore) SecretAsksForget(repo *model.Repo, branch string, at int64) error {
+	ret := _mock.Called(repo, branch, at)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretAsksForget")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, string, int64) error); ok {
+		r0 = returnFunc(repo, branch, at)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_SecretAsksForget_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretAsksForget'
+type MockStore_SecretAsksForget_Call struct {
+	*mock.Call
+}
+
+// SecretAsksForget is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - branch string
+//   - at int64
+func (_e *MockStore_Expecter) SecretAsksForget(repo any, branch any, at any) *MockStore_SecretAsksForget_Call {
+	return &MockStore_SecretAsksForget_Call{Call: _e.mock.On("SecretAsksForget", repo, branch, at)}
+}
+
+func (_c *MockStore_SecretAsksForget_Call) Run(run func(repo *model.Repo, branch string, at int64)) *MockStore_SecretAsksForget_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SecretAsksForget_Call) Return(err error) *MockStore_SecretAsksForget_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_SecretAsksForget_Call) RunAndReturn(run func(repo *model.Repo, branch string, at int64) error) *MockStore_SecretAsksForget_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SecretAsksPut provides a mock function for the type MockStore
+func (_mock *MockStore) SecretAsksPut(repo *model.Repo, secretAsks *model.SecretAsks) error {
+	ret := _mock.Called(repo, secretAsks)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretAsksPut")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.SecretAsks) error); ok {
+		r0 = returnFunc(repo, secretAsks)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_SecretAsksPut_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretAsksPut'
+type MockStore_SecretAsksPut_Call struct {
+	*mock.Call
+}
+
+// SecretAsksPut is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - secretAsks *model.SecretAsks
+func (_e *MockStore_Expecter) SecretAsksPut(repo any, secretAsks any) *MockStore_SecretAsksPut_Call {
+	return &MockStore_SecretAsksPut_Call{Call: _e.mock.On("SecretAsksPut", repo, secretAsks)}
+}
+
+func (_c *MockStore_SecretAsksPut_Call) Run(run func(repo *model.Repo, secretAsks *model.SecretAsks)) *MockStore_SecretAsksPut_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 *model.SecretAsks
+		if args[1] != nil {
+			arg1 = args[1].(*model.SecretAsks)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SecretAsksPut_Call) Return(err error) *MockStore_SecretAsksPut_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_SecretAsksPut_Call) RunAndReturn(run func(repo *model.Repo, secretAsks *model.SecretAsks) error) *MockStore_SecretAsksPut_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SecretCreate provides a mock function for the type MockStore
 func (_mock *MockStore) SecretCreate(secret *model.Secret, changedBy model.ChangedBy) error {
 	ret := _mock.Called(secret, changedBy)
@@ -17117,6 +17361,68 @@ func (_c *MockStore_SecretUpdate_Call) Return(err error) *MockStore_SecretUpdate
 }
 
 func (_c *MockStore_SecretUpdate_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error) *MockStore_SecretUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SecretsAround provides a mock function for the type MockStore
+func (_mock *MockStore) SecretsAround(repo *model.Repo) ([]*model.Secret, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretsAround")
+	}
+
+	var r0 []*model.Secret
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) ([]*model.Secret, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) []*model.Secret); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Secret)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_SecretsAround_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretsAround'
+type MockStore_SecretsAround_Call struct {
+	*mock.Call
+}
+
+// SecretsAround is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) SecretsAround(repo any) *MockStore_SecretsAround_Call {
+	return &MockStore_SecretsAround_Call{Call: _e.mock.On("SecretsAround", repo)}
+}
+
+func (_c *MockStore_SecretsAround_Call) Run(run func(repo *model.Repo)) *MockStore_SecretsAround_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SecretsAround_Call) Return(secrets []*model.Secret, err error) *MockStore_SecretsAround_Call {
+	_c.Call.Return(secrets, err)
+	return _c
+}
+
+func (_c *MockStore_SecretsAround_Call) RunAndReturn(run func(repo *model.Repo) ([]*model.Secret, error)) *MockStore_SecretsAround_Call {
 	_c.Call.Return(run)
 	return _c
 }

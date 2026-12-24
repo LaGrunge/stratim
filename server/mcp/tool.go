@@ -69,6 +69,9 @@ type Backend interface {
 	Heads(repos []string) (*view.HeadList, error)
 	// Settings are those of a repo, with where each comes from.
 	Settings(repo string) (*view.SettingsView, error)
+	// Secrets and Registries are those that hold in a repo, for who may push to it.
+	Secrets(repo string) (*view.SecretList, error)
+	Registries(repo string) (*view.RegistryList, error)
 	// Crons are the crons of a repo, for who may push to it.
 	Crons(repo string) (*view.CronList, error)
 	// PreviewCron tells what a cron of a repo would do once changed, a new one

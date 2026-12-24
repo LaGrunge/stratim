@@ -59,6 +59,7 @@ func (b *PipelineBuilder) parseWorkflow(src *workflowSource, axis matrix.Axis, m
 	if err != nil {
 		return nil, err
 	}
+	b.SecretAsks.readWorkflow(src.file, parsed, axis)
 	// a step that set a parameter's name would see one value in its
 	// environment and the server's in its substituted commands
 	for _, list := range []yaml_types.ContainerList{parsed.Clone, parsed.Steps, parsed.Services} {

@@ -121,6 +121,7 @@ var allBeans = []any{
 	new(model.RequestKey),
 	new(model.PipelineNumber),
 	new(model.SettingsEntry),
+	new(model.SecretAsks),
 }
 
 // TODO: make xormigrate context aware

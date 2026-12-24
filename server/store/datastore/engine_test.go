@@ -50,6 +50,11 @@ func isRequestKeys(table any) bool {
 	return ok
 }
 
+func isSecretAsks(table any) bool {
+	_, ok := table.(*model.SecretAsks)
+	return ok
+}
+
 // newTestStore creates a new database connection for testing purposes.
 // The database driver and connection string are provided by
 // environment variables, with fallback to in-memory sqlite.
@@ -70,6 +75,9 @@ func newTestStore(t testing.TB, tables ...any) (store *storage, closer func()) {
 		}
 	}
 	tables = append(slices.Clone(tables), new(model.SettingsEntry)) // the journal of what is changed there
+	if !slices.ContainsFunc(tables, isSecretAsks) {
+		tables = append(tables, new(model.SecretAsks)) // deleted with a repo
+	}
 	for _, table := range tables {
 		if err := engine.Sync(table); err != nil {
 			t.Error(err)

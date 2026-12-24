@@ -193,6 +193,9 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 			const report = "This is a bug in Woodpecker, please report it at https://github.com/woodpecker-ci/woodpecker/issues"
 			log.Error().Str("repo", repo.FullName).Interface("recovered", r).Str("stack", string(debug.Stack())).
 				Msg("recovered panic while parsing pipeline config. " + report)
+			if b.SecretAsks != nil {
+				b.SecretAsks.Broken = true
+			}
 			items, err = nil, &pipeline_errors.PipelineError{
 				Type:    pipeline_errors.PipelineErrorTypeGeneric,
 				Message: fmt.Sprintf("unexpected internal error while parsing config: %v. %s", r, report),
@@ -207,6 +210,9 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	}
 
 	items, err = b.Build()
+	if b.SecretAsks != nil && pipeline_errors.HasBlockingErrors(err) {
+		b.ReadSecretAsks()
+	}
 	if !pipeline_errors.HasBlockingErrors(err) && len(items) == 0 && currentPipeline.Event == model.EventCron {
 		could := b
 		could.ListOnly, could.ListSteps = true, true
@@ -248,9 +254,9 @@ func handleParseErrors(pipeline *model.Pipeline, parseErr error) (blocking bool)
 // workflows) that always aborts the run.
 func createPipelineItems(ctx context.Context, forge forge.Forge, store store.Store,
 	currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, is model.SettingsInForce,
-	yamls []*forge_types.FileMeta, envs map[string]string,
+	yamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error,
 ) (pipeline *model.Pipeline, items []*builder.Item, parseErr, err error) {
-	pipelineItems, parseErr := parsePipeline(ctx, forge, store, currentPipeline, user, repo, is, yamls, envs)
+	pipelineItems, parseErr := parsePipeline(ctx, forge, store, currentPipeline, user, repo, is, yamls, envs, opts...)
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		return currentPipeline, nil, parseErr, nil
 	}

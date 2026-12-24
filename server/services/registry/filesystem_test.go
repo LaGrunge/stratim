@@ -68,6 +68,16 @@ func TestFilesystem(t *testing.T) {
 		assert.ErrorIs(t, err, types.ErrRecordNotExist)
 	})
 
+	t.Run("addresses, with those of helpers, which are not run", func(t *testing.T) {
+		addresses, err := NewFilesystem(writeDockerConfig(t, `{"auths":{"b.io":{},"a.io":{"auth":"not base64"}},"credHelpers":{"c.io":"there-is-none"}}`)).Addresses()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a.io", "b.io", "c.io"}, addresses)
+
+		addresses, err = NewFilesystem("").Addresses()
+		require.NoError(t, err)
+		assert.Empty(t, addresses)
+	})
+
 	t.Run("pagination", func(t *testing.T) {
 		fs := NewFilesystem(writeDockerConfig(t, `{"auths":{"a.io":{"username":"a"},"b.io":{"username":"b"},"c.io":{"username":"c"}}}`))
 

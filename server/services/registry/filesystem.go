@@ -15,10 +15,13 @@
 package registry
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/docker/cli/cli/config/configfile"
@@ -36,22 +39,26 @@ func NewFilesystem(path string) ReadOnlyService {
 	return &filesystem{path}
 }
 
-func parseDockerConfig(path string) ([]*model.Registry, error) {
-	if path == "" {
-		return nil, nil
-	}
-
+func readDockerConfig(path string) (*configfile.ConfigFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 
-	configFile := configfile.ConfigFile{
+	configFile := &configfile.ConfigFile{
 		AuthConfigs: make(map[string]types.AuthConfig),
 	}
+	return configFile, json.NewDecoder(f).Decode(configFile)
+}
 
-	if err := json.NewDecoder(f).Decode(&configFile); err != nil {
+func parseDockerConfig(path string) ([]*model.Registry, error) {
+	if path == "" {
+		return nil, nil
+	}
+
+	configFile, err := readDockerConfig(path)
+	if err != nil {
 		return nil, err
 	}
 
@@ -84,7 +91,27 @@ func parseDockerConfig(path string) ([]*model.Registry, error) {
 		})
 	}
 
+	slices.SortFunc(registries, func(a, b *model.Registry) int { return cmp.Compare(a.Address, b.Address) })
 	return registries, nil
+}
+
+// Addresses are those the file names; no credential helper is run.
+func (f *filesystem) Addresses() ([]string, error) {
+	if f.path == "" {
+		return nil, nil
+	}
+	configFile, err := readDockerConfig(f.path)
+	if err != nil {
+		return nil, err
+	}
+	addresses := make(map[string]bool)
+	for address := range configFile.AuthConfigs {
+		addresses[address] = true
+	}
+	for address := range configFile.CredentialHelpers {
+		addresses[address] = true
+	}
+	return slices.Sorted(maps.Keys(addresses)), nil
 }
 
 func (f *filesystem) GlobalRegistryFind(addr string) (*model.Registry, error) {

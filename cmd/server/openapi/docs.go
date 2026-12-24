@@ -7997,6 +7997,128 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/repos/{repo_id}/registries": {
+            "get": {
+                "description": "The registries whose credentials the pipelines of a repo have: its own, and those of its organization, the\nserver and a file of the server, by address, with what each overrides. Never a password. Needs push access to\nthe repo. The user name is told of a registry of the repo, and not to a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository registries"
+                ],
+                "summary": "Registries that hold in a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RegistryList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/{repo_id}/secrets": {
+            "get": {
+                "description": "The secrets of the repo and those it has of its organization and the server, by name: where each is set,\nwhich pipelines and plugins get it, what it overrides, and the workflows whose steps ask for it. Never a\nvalue. Who asks is read from the config of each branch when a pipeline is made; unsure tells why there may\nbe more. Needs push access to the repo. The note is told of a secret of the repo, and not to a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repository secrets"
+                ],
+                "summary": "Secrets that hold in a repo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the repo",
+                        "name": "repo_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SecretList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/repos/{repo_id}/settings": {
             "get": {
                 "description": "The settings that hold for a repo, by the keys of /v2/settings/schema, each with its value, the level it\ncomes from (repo, org, or default when none sets it), what the repo sets itself and what it inherits.\nWhoever may read the repo may read them, but those of the sections access and extensions: its admins.",
@@ -13818,6 +13940,68 @@ const docTemplate = `{
                 }
             }
         },
+        "RegistryList": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "type": "boolean"
+                },
+                "external": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "description": "Items are sorted by address.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RegistryView"
+                    }
+                },
+                "repo": {
+                    "type": "string"
+                }
+            }
+        },
+        "RegistryView": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "never_used": {
+                    "description": "NeverUsed: no image is of the address, as of one with a scheme or a path.",
+                    "type": "boolean"
+                },
+                "overrides": {
+                    "description": "Overrides is where others of the same host are set, the nearest first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "org",
+                            "server",
+                            "server_file"
+                        ]
+                    }
+                },
+                "source": {
+                    "description": "Source is where it is set: repo, org, server, or server_file for a file of the\nserver, which nobody changes here.",
+                    "type": "string",
+                    "enum": [
+                        "repo",
+                        "org",
+                        "server",
+                        "server_file"
+                    ]
+                },
+                "username": {
+                    "description": "Username is told of one of the repo, to people. UsernameHidden: it is not told\nwhether there is one.",
+                    "type": "string"
+                },
+                "username_hidden": {
+                    "type": "boolean"
+                }
+            }
+        },
         "Release": {
             "type": "object",
             "properties": {
@@ -15075,6 +15259,91 @@ const docTemplate = `{
                 }
             }
         },
+        "SecretAskedBy": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is the one whose config says so: the default one if that does, else the\none built last. Pipeline is the number of the pipeline that read it,\nPipelineAt when that was made. It has no number once deleted, as nothing in it was\nto run.",
+                    "type": "string"
+                },
+                "pipeline": {
+                    "type": "integer"
+                },
+                "pipeline_at": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "workflow": {
+                    "type": "string"
+                }
+            }
+        },
+        "SecretAsksUnsureView": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "description": "Branch is one whose config is the reason, the default one if that is, else the one\nbuilt last; empty for branches, which are many. Pipeline is the number of the\npipeline that read it, if there is one still.",
+                    "type": "string"
+                },
+                "pipeline": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "not_read",
+                        "variables",
+                        "names",
+                        "broken",
+                        "extension",
+                        "branches"
+                    ]
+                }
+            }
+        },
+        "SecretList": {
+            "type": "object",
+            "properties": {
+                "can_change": {
+                    "description": "CanChange: who asks may make, change and delete those of the repo.",
+                    "type": "boolean"
+                },
+                "configs_read": {
+                    "description": "ConfigsRead is of how many branches the config was read to tell who asks: the\nlast pipeline of each made by a push, a cron or by hand.",
+                    "type": "integer"
+                },
+                "default_branch": {
+                    "description": "DefaultBranch is the one whose config counts first for who asks.",
+                    "type": "string"
+                },
+                "external": {
+                    "description": "External: a service outside is asked for more when a pipeline is made. Those are\nnot told; one of the same name overrides what is told here.",
+                    "type": "boolean"
+                },
+                "items": {
+                    "description": "Items are sorted by name.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SecretView"
+                    }
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "unsure": {
+                    "description": "Unsure is why more steps may ask than are told.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SecretAsksUnsureView"
+                    }
+                }
+            }
+        },
         "SecretPatch": {
             "type": "object",
             "properties": {
@@ -15098,6 +15367,71 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "string"
+                }
+            }
+        },
+        "SecretView": {
+            "type": "object",
+            "properties": {
+                "asked": {
+                    "description": "Asked tells whether a step asks for it: yes, no, or unknown when none is known\nto but the list is unsure.",
+                    "type": "string",
+                    "enum": [
+                        "yes",
+                        "no",
+                        "unknown"
+                    ]
+                },
+                "asked_by": {
+                    "description": "AskedBy are the workflows that do, whether they ran or not.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SecretAskedBy"
+                    }
+                },
+                "events": {
+                    "description": "Events are those of the pipelines that get it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WebhookEvent"
+                    }
+                },
+                "images": {
+                    "description": "Images are the only plugins that get it; none for every step.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "description": "Note is told of one of the repo, to people. NoteHidden: it is not told whether\nthere is one.",
+                    "type": "string"
+                },
+                "note_hidden": {
+                    "type": "boolean"
+                },
+                "overrides": {
+                    "description": "Overrides is where others of the name are set, the nearest first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "org",
+                            "server"
+                        ]
+                    }
+                },
+                "source": {
+                    "description": "Source is where it is set: repo, org or server.",
+                    "type": "string",
+                    "enum": [
+                        "repo",
+                        "org",
+                        "server"
+                    ]
                 }
             }
         },

@@ -100,8 +100,20 @@ func MatchHostname(image, hostname string) bool {
 	if err != nil {
 		return false
 	}
-	if hostname == "index.docker.io" {
-		hostname = "docker.io"
+	return reference.Domain(named) == RegistryHost(hostname)
+}
+
+// RegistryHost is the host of the images that the address of a registry is for: Docker
+// Hub has two names.
+func RegistryHost(address string) string {
+	if address == "index.docker.io" {
+		return "docker.io"
 	}
-	return reference.Domain(named) == hostname
+	return address
+}
+
+// HasImages tells whether any image is of the registry at the address. None is of one
+// with a scheme or a path, as https://index.docker.io/v1/.
+func HasImages(address string) bool {
+	return MatchHostname(address+"/image", address)
 }

@@ -23,6 +23,9 @@ import (
 // Service defines a service for managing secrets.
 type Service interface {
 	SecretListPipeline(context.Context, *model.Repo, *model.Pipeline, *model.Netrc) ([]*model.Secret, error)
+	// SecretsHeld are the secrets that hold in the repo, without their values. No service
+	// outside is asked.
+	SecretsHeld(*model.Repo) (*model.SecretsHeld, error)
 	// Repository secrets
 	SecretFind(*model.Repo, string) (*model.Secret, error)
 	SecretList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Secret, error)

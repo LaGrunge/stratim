@@ -4553,6 +4553,68 @@ func (_c *MockClient_QueueInfo_Call) RunAndReturn(run func() (*woodpecker.Info, 
 	return _c
 }
 
+// RegistriesHeld provides a mock function for the type MockClient
+func (_mock *MockClient) RegistriesHeld(repoID int64) (*woodpecker.RegistriesHeld, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RegistriesHeld")
+	}
+
+	var r0 *woodpecker.RegistriesHeld
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.RegistriesHeld, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.RegistriesHeld); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.RegistriesHeld)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_RegistriesHeld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegistriesHeld'
+type MockClient_RegistriesHeld_Call struct {
+	*mock.Call
+}
+
+// RegistriesHeld is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockClient_Expecter) RegistriesHeld(repoID any) *MockClient_RegistriesHeld_Call {
+	return &MockClient_RegistriesHeld_Call{Call: _e.mock.On("RegistriesHeld", repoID)}
+}
+
+func (_c *MockClient_RegistriesHeld_Call) Run(run func(repoID int64)) *MockClient_RegistriesHeld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RegistriesHeld_Call) Return(registriesHeld *woodpecker.RegistriesHeld, err error) *MockClient_RegistriesHeld_Call {
+	_c.Call.Return(registriesHeld, err)
+	return _c
+}
+
+func (_c *MockClient_RegistriesHeld_Call) RunAndReturn(run func(repoID int64) (*woodpecker.RegistriesHeld, error)) *MockClient_RegistriesHeld_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Registry provides a mock function for the type MockClient
 func (_mock *MockClient) Registry(repoID int64, hostname string) (*woodpecker.Registry, error) {
 	ret := _mock.Called(repoID, hostname)
@@ -5936,6 +5998,68 @@ func (_c *MockClient_SecretUpdate_Call) Return(secret1 *woodpecker.Secret, err e
 }
 
 func (_c *MockClient_SecretUpdate_Call) RunAndReturn(run func(repoID int64, secret *woodpecker.Secret) (*woodpecker.Secret, error)) *MockClient_SecretUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SecretsHeld provides a mock function for the type MockClient
+func (_mock *MockClient) SecretsHeld(repoID int64) (*woodpecker.SecretsHeld, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretsHeld")
+	}
+
+	var r0 *woodpecker.SecretsHeld
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.SecretsHeld, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.SecretsHeld); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.SecretsHeld)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_SecretsHeld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretsHeld'
+type MockClient_SecretsHeld_Call struct {
+	*mock.Call
+}
+
+// SecretsHeld is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockClient_Expecter) SecretsHeld(repoID any) *MockClient_SecretsHeld_Call {
+	return &MockClient_SecretsHeld_Call{Call: _e.mock.On("SecretsHeld", repoID)}
+}
+
+func (_c *MockClient_SecretsHeld_Call) Run(run func(repoID int64)) *MockClient_SecretsHeld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_SecretsHeld_Call) Return(secretsHeld *woodpecker.SecretsHeld, err error) *MockClient_SecretsHeld_Call {
+	_c.Call.Return(secretsHeld, err)
+	return _c
+}
+
+func (_c *MockClient_SecretsHeld_Call) RunAndReturn(run func(repoID int64) (*woodpecker.SecretsHeld, error)) *MockClient_SecretsHeld_Call {
 	_c.Call.Return(run)
 	return _c
 }

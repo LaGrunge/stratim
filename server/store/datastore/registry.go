@@ -34,10 +34,14 @@ func (s storage) RegistryList(repo *model.Repo, includeGlobalAndOrg bool, p *mod
 	var regs []*model.Registry
 	var cond builder.Cond = builder.Eq{"repo_id": repo.ID}
 	if includeGlobalAndOrg {
-		cond = cond.Or(builder.Eq{"org_id": repo.OrgID, "repo_id": 0}).
-			Or(builder.Eq{"org_id": 0, "repo_id": 0})
+		cond = around(repo)
 	}
 	return regs, s.paginate(p).Where(cond).OrderBy(orderRegistriesBy).Find(&regs)
+}
+
+func (s storage) RegistriesAround(repo *model.Repo) ([]*model.Registry, error) {
+	var all []*model.Registry
+	return all, s.engine.Omit("password").Where(around(repo)).OrderBy(orderRegistriesBy).Find(&all)
 }
 
 func (s storage) RegistryListAll() ([]*model.Registry, error) {

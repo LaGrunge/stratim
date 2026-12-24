@@ -228,6 +228,16 @@ func TestPullReviewNotRequired(t *testing.T) {
 func TestPullWebhook(t *testing.T) {
 	env := setup.StartServer(t.Context(), t, nil)
 	repo := env.Fixtures.Repo
+	sub, _ := env.Events.Subscribe(events.Filter{RepoIDs: []int64{repo.ID}, MinSeverity: events.Debug}, events.Cursor{})
+	defer sub.Close()
+	next := func() events.Event {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		r, err := sub.Next(ctx)
+		require.NoError(t, err)
+		return r.Event
+	}
 	env.OpenPulls.Set(repo.ID, []*model.PullRequest{{Index: "7", Title: "Fix the join", Author: "anna", HeadSHA: "a7", UpdatedAt: 100}})
 	env.Pulls.Changed(model.PullAsk{RepoID: repo.ID, Number: 0})
 	require.Eventually(t, func() bool {
@@ -242,19 +252,13 @@ func TestPullWebhook(t *testing.T) {
 	require.Eventually(t, func() bool {
 		pull, err := env.Store.PullFind(repo.ID, 7)
 		return err == nil && pull.ReviewOf != 0
-	}, 10*time.Second, 50*time.Millisecond, "its review too, which is an event")
-
-	sub, _ := env.Events.Subscribe(events.Filter{RepoIDs: []int64{repo.ID}, MinSeverity: events.Debug}, events.Cursor{})
-	defer sub.Close()
-	calls := env.OpenPulls.Calls()
-	next := func() events.Event {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		r, err := sub.Next(ctx)
-		require.NoError(t, err)
-		return r.Event
+	}, 10*time.Second, 50*time.Millisecond, "its review too")
+	// a row is written before its event is told, so both are taken here
+	for range 2 {
+		require.Equal(t, events.PullUpdated, next().Type)
 	}
+
+	calls := env.OpenPulls.Calls()
 	row := func() *model.Pull {
 		t.Helper()
 		row, err := env.Store.PullFind(repo.ID, 7)

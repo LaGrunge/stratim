@@ -64,6 +64,19 @@ func TestCombinedRegistryListPipeline(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name:     "Docker Hub by its other name",
+			repoName: "hub",
+			dbRegs: []*model.Registry{
+				{ID: 1, Address: "docker.io", Username: "server"},
+				{ID: 2, RepoID: 1, Address: "index.docker.io", Username: "repo"},
+			},
+			expected: []*model.Registry{
+				{Address: "example.com", Username: "user", Password: "password-encoded", ReadOnly: true},
+				{ID: 2, RepoID: 1, Address: "index.docker.io", Username: "repo"},
+			},
+			wantErr: false,
+		},
 	}
 
 	tmpFile, err := os.CreateTemp(t.TempDir(), "registry-test-combined-*.json")
@@ -78,7 +91,6 @@ func TestCombinedRegistryListPipeline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mockStore := store_mocks.NewMockStore(t)
 			mockStore.On("RegistryList", mock.Anything, true, mock.Anything).Return(tt.dbRegs, nil)
-			mockStore.On("GlobalRegistryList", mock.Anything).Return(nil, nil)
 
 			combined := NewCombined(NewDB(mockStore), fsService)
 

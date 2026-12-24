@@ -16,6 +16,7 @@ package secret
 
 import (
 	"context"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -63,17 +64,16 @@ func (c *combined) SecretListPipeline(ctx context.Context, repo *model.Repo, pip
 	// Merge secrets, with extension secrets taking priority (no duplicates by name)
 	exists := make(map[string]struct{}, len(extensionSecrets))
 	for _, s := range extensionSecrets {
-		exists[s.Name] = struct{}{}
+		exists[strings.ToLower(s.Name)] = struct{}{}
 	}
 
 	merged := make([]*model.Secret, 0, len(baseSecrets)+len(extensionSecrets))
 	merged = append(merged, extensionSecrets...)
 
 	for _, s := range baseSecrets {
-		if _, ok := exists[s.Name]; ok {
+		if _, ok := exists[strings.ToLower(s.Name)]; ok {
 			continue
 		}
-		exists[s.Name] = struct{}{}
 		merged = append(merged, s)
 	}
 
@@ -81,6 +81,15 @@ func (c *combined) SecretListPipeline(ctx context.Context, repo *model.Repo, pip
 }
 
 // All other methods delegate to the base service.
+
+func (c *combined) SecretsHeld(repo *model.Repo) (*model.SecretsHeld, error) {
+	held, err := c.base.SecretsHeld(repo)
+	if err != nil {
+		return nil, err
+	}
+	held.External = true
+	return held, nil
+}
 
 func (c *combined) SecretFind(repo *model.Repo, name string) (*model.Secret, error) {
 	return c.base.SecretFind(repo, name)

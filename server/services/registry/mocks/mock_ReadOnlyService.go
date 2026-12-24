@@ -45,6 +45,61 @@ func (_m *MockReadOnlyService) EXPECT() *MockReadOnlyService_Expecter {
 	return &MockReadOnlyService_Expecter{mock: &_m.Mock}
 }
 
+// Addresses provides a mock function for the type MockReadOnlyService
+func (_mock *MockReadOnlyService) Addresses() ([]string, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Addresses")
+	}
+
+	var r0 []string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]string, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockReadOnlyService_Addresses_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Addresses'
+type MockReadOnlyService_Addresses_Call struct {
+	*mock.Call
+}
+
+// Addresses is a helper method to define mock.On call
+func (_e *MockReadOnlyService_Expecter) Addresses() *MockReadOnlyService_Addresses_Call {
+	return &MockReadOnlyService_Addresses_Call{Call: _e.mock.On("Addresses")}
+}
+
+func (_c *MockReadOnlyService_Addresses_Call) Run(run func()) *MockReadOnlyService_Addresses_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockReadOnlyService_Addresses_Call) Return(strings []string, err error) *MockReadOnlyService_Addresses_Call {
+	_c.Call.Return(strings, err)
+	return _c
+}
+
+func (_c *MockReadOnlyService_Addresses_Call) RunAndReturn(run func() ([]string, error)) *MockReadOnlyService_Addresses_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GlobalRegistryFind provides a mock function for the type MockReadOnlyService
 func (_mock *MockReadOnlyService) GlobalRegistryFind(s string) (*model.Registry, error) {
 	ret := _mock.Called(s)
