@@ -75,9 +75,12 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    /* of two lines, whatever it tells */
+    min-height: 65px;
     padding: 10px 12px 10px 20px;
     border-bottom: 1px solid var(--line);
     color: var(--ink2);
+    line-height: 20px;
   }
   .crons .cr-u span {
     flex: 1;
@@ -87,6 +90,9 @@
   }
   /* over the page, that nothing moves for it */
   .crons .cr-g {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     position: fixed;
     z-index: 5;
     right: 24px;
@@ -98,6 +104,9 @@
     border-radius: 10px;
     background: var(--s2);
     color: var(--ink);
+  }
+  .crons .cr-p {
+    visibility: hidden;
   }
   .crons [role='list']:focus-visible {
     outline-offset: -2px;

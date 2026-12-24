@@ -14,7 +14,16 @@
 
 // A cron of the list: when it runs, how it went, what is wrong with it, and
 // what may be done.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -30,13 +39,24 @@ import {
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
-import { inWords, lastDone, overNow, resultOf, weekTime, zoneName, type CronRow } from '../../lib/model/crons';
+import {
+  inWords,
+  lastDone,
+  overNow,
+  resultOf,
+  weekTime,
+  zoneName,
+  type CronRow,
+  type Trouble,
+} from '../../lib/model/crons';
 import { Icon } from '../glyphs';
 import { Strip } from '../heads/Strip';
 import { Pop } from '../Sheet';
 
 /** The runs of the strip. */
 const RUNS = 14;
+/** Where it is mended. */
+const MEND: Partial<Record<Trouble['kind'], string>> = { branch: 'Pick a branch', filtered: 'Edit' };
 /** A menu is about so high: with less under it, it opens upwards. */
 const MENU_PX = 200;
 
@@ -64,7 +84,7 @@ export function CronItem({
   phone: boolean;
   /** whether its zone is known, and what the reader may do */
   known: boolean;
-  /** what the reader may do is still asked for */
+  /** what the reader may do is not known, or was not when the list was laid out */
   waits: boolean;
   /** which layout of the list it stands in: its height is held in each */
   layout: object;
@@ -93,7 +113,7 @@ export function CronItem({
   const open = !folds || unfolded;
   const off = !!h.disabled;
   const zone = zoneName(r.zone);
-  const result = resultOf(r, now);
+  const result = resultOf(r, now, boxed);
   const newest = h.runs.at(-1);
 
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -158,7 +178,12 @@ export function CronItem({
     h.next_at && (
       <>
         {inWords(h.next_at, now)}
-        {open && <small>{known ? `${weekTime(h.next_at, r.zone)}${zone && ' ' + zone}` : '\u00a0'}</small>}
+        {open && (
+          <small className={known ? undefined : 'cr-p'}>
+            {weekTime(h.next_at, r.zone)}
+            {zone && ' ' + zone}
+          </small>
+        )}
       </>
     )
   );
@@ -183,7 +208,7 @@ export function CronItem({
   const told = !!trouble && !boxed && !why;
   const box = useRef<HTMLDivElement>(null);
   /** it is mended in its settings */
-  const mends = !file && (trouble?.kind === 'branch' || trouble?.kind === 'filtered');
+  const mends = !file && trouble && MEND[trouble.kind];
   const showWhy = () => {
     setWhy(true);
     requestAnimationFrame(() => box.current?.focus());
@@ -191,6 +216,13 @@ export function CronItem({
   const row = useRef<HTMLDivElement>(null);
   useHeld(row, [layout, open, why, asking, error, phone]);
   const red = lastDone(h);
+  const sub = starts ? undefined : result.run !== undefined ? (
+    <Link className="lnk run" {...runLink(repo, result.run)}>
+      {result.sub}
+    </Link>
+  ) : (
+    !told && result.sub
+  );
   const compare = h.break?.compare_url;
 
   return (
@@ -236,14 +268,16 @@ export function CronItem({
             ) : (
               <span className={result.tone}>{result.text}</span>
             )}
-            {told ? (
+            {(sub || told) && (
               <small>
-                <button type="button" className="lnk" onClick={showWhy}>
-                  Why
-                </button>
+                {sub}
+                {sub && told && ' · '}
+                {told && (
+                  <button type="button" className="lnk" onClick={showWhy}>
+                    Why
+                  </button>
+                )}
               </small>
-            ) : (
-              !starts && result.sub && <small>{result.sub}</small>
             )}
           </div>
           <div className="x">{next}</div>
@@ -294,7 +328,7 @@ export function CronItem({
                   overNow(r)
                 )}
               </span>
-              <span className={'bs' + (waits && mends ? ' wait' : '')}>
+              <span className="bs">
                 {trouble?.kind === 'red' && red && (
                   <Link className="btn sm" {...runLink(repo, red.number)}>
                     Open #{red.number}
@@ -305,10 +339,16 @@ export function CronItem({
                     What changed
                   </a>
                 )}
+                {waits && !cron && mends && (
+                  <>
+                    <Place>{mends}</Place>
+                    <Place>Delete</Place>
+                  </>
+                )}
                 {cron && mends && (
                   <>
                     <a className="btn sm" href={form}>
-                      {trouble?.kind === 'branch' ? 'Pick a branch' : 'Edit'}
+                      {mends}
                     </a>
                     <button
                       type="button"
@@ -344,6 +384,12 @@ export function CronItem({
 
 /** Holds a row as high as it was, so that nothing under it moves by an update: till one of these changes. */
 function useHeld(row: RefObject<HTMLElement | null>, till: readonly unknown[]): void {
+  // the width of a row is known to nobody until it is measured again
+  const [, measure] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
   const was = useRef<{ till: readonly unknown[]; h: number }>(undefined);
   useLayoutEffect(() => {
     const e = row.current;
@@ -357,6 +403,13 @@ function useHeld(row: RefObject<HTMLElement | null>, till: readonly unknown[]): 
     e.style.minHeight = h + 'px';
   });
 }
+
+/** Keeps the place of a button that may come. */
+export const Place = ({ children, kind = 'sm' }: { children: ReactNode; kind?: string }) => (
+  <span className={'btn cr-p ' + kind} aria-hidden="true">
+    {children}
+  </span>
+);
 
 /** `when` of a text, as code. */
 const Code = ({ text }: { text: string }) =>

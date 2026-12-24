@@ -36,7 +36,7 @@ import { NotFound } from '../notfound/NotFound';
 import { Segments } from '../Segments';
 import { Sign } from '../Sign';
 import { Unread } from '../Unread';
-import { CronItem } from './CronItem';
+import { CronItem, Place } from './CronItem';
 import narrow from './CronsPhone.css?url';
 import './CronsPage.css';
 
@@ -55,6 +55,9 @@ function useReturned(): number {
 
 /** The settings are waited for so long: then the rows are told without what may be done. */
 const SETTINGS_MS = 1000;
+
+/** What is told over the page goes after so long. */
+const LOST_MS = 10_000;
 
 /** True once it has been on for so long. */
 function useLasts(on: boolean, ms: number): boolean {
@@ -130,9 +133,12 @@ export function CronsPage() {
   // laid out anew in another view and when the reader comes back; an update leaves the rows where they are
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const held = useMemo(
-    () => (ready ? hold(latest.current ?? []) : undefined),
+    () => (ready ? { ...hold(latest.current ?? []), unknown: crons === undefined } : undefined),
     [repo, show, returned, reread, ready, fresh],
   );
+
+  // laid out without the settings, it has a line that tells what becomes of them: nothing else comes above the rows
+  const unknown = held ? held.unknown : crons === undefined;
 
   const { text, setText, wrote } = useUrlText(search.q);
   const typed = text.trim() || undefined;
@@ -206,6 +212,17 @@ export function CronsPage() {
     setSaid(what);
     setLost(true);
   }, []);
+  // it lies over the page: closed, after a while, and in another view it goes
+  const unsay = useCallback(() => {
+    setSaid('');
+    setLost(false);
+  }, []);
+  useEffect(() => {
+    if (!lost) return;
+    const t = setTimeout(unsay, LOST_MS);
+    return () => clearTimeout(t);
+  }, [lost, said, unsay]);
+  useEffect(() => unsay, [repo, show, typed, unsay]);
 
   // what had the focus is gone with what was read: the list has it then
   const focused = useRef<Element>(null);
@@ -255,14 +272,19 @@ export function CronsPage() {
             Pipelines that start by the clock.
             {rows?.length !== 0 &&
               ' The broken come first, then those that run, then by the next start. A time is in UTC unless a zone stands by it.'}
-            {crons === null && ' To run or change them you need push access.'}
+            {crons === null && !unknown && ' To run or change them you need push access.'}
           </p>
         </div>
-        {!!rows?.length && newCron}
+        {!!rows?.length && (newCron || (unknown && <Place kind="pri">New cron</Place>))}
       </div>
-      <p className={lost ? 'cr-g' : 'vh'} role="status">
-        {said}
-      </p>
+      <div className={lost ? 'cr-g' : 'vh'}>
+        <p role="status">{said}</p>
+        {lost && (
+          <button type="button" className="btn sm" onClick={unsay}>
+            Close
+          </button>
+        )}
+      </div>
       {headsQ.isError && !headsQ.data ? (
         <Unread title="The crons could not be read." error={headsQ.error} onRetry={() => void headsQ.refetch()} />
       ) : !hasRows || !rows ? (
@@ -293,19 +315,29 @@ export function CronsPage() {
               onChange={(s) => go({ show: s === 'all' ? undefined : s, q: typed })}
             />
           </div>
-          {!!unread.current && (
-            <div className="cr-u" role="alert">
-              <span>
-                <b>They cannot be run or changed from here now.</b> {reasonOf(unread.current)}
-              </span>
-              <button
-                type="button"
-                className="btn sm"
-                aria-disabled={cronsQ.isFetching}
-                onClick={() => void cronsQ.refetch({ cancelRefetch: false })}
-              >
-                Try again
-              </button>
+          {unknown && (
+            <div className="cr-u" role={unread.current ? 'alert' : undefined}>
+              {unread.current ? (
+                <>
+                  <span>
+                    <b>They cannot be run or changed from here now.</b> {reasonOf(unread.current)}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    aria-disabled={cronsQ.isFetching}
+                    onClick={() => void cronsQ.refetch({ cancelRefetch: false })}
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : crons ? (
+                'They can be run and changed now.'
+              ) : crons === null ? (
+                'To run or change them you need push access.'
+              ) : (
+                'Asking whether they can be run and changed…'
+              )}
             </div>
           )}
           <div role="list" aria-label="Crons" ref={list} tabIndex={-1} data-testid="crons">
@@ -318,7 +350,7 @@ export function CronsPage() {
                 now={now}
                 phone={phone}
                 known={mayPush}
-                waits={cronsQ.isPending}
+                waits={unknown}
                 layout={held}
                 boxed={held.boxed.has(r.name)}
                 calm={!held.open.has(r.name)}

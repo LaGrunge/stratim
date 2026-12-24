@@ -219,14 +219,23 @@ export interface Result {
   text: string;
   sub: string;
   tone: 'red' | 'run' | 'calm';
+  /** the run `sub` tells of */
+  run?: number;
 }
 
-/** What it did last, or does now. */
-export function resultOf(r: CronRow, now: number): Result {
+const GOING = { running: 'runs', queued: 'is queued', waits: 'waits' };
+
+/** What it did last, or does now; `boxed` when a box under it tells what is wrong. */
+export function resultOf(r: CronRow, now: number, boxed: boolean): Result {
   const { h, stand, going } = r;
   if (stand === 'missed') return { text: r.trouble!.word, sub: '', tone: 'red' };
   // no box tells that it is red
   if (stand === 'once') return { text: 'Red once', sub: newestWord(h, now) || 'not confirmed', tone: 'red' };
+  // that it runs again does not hide that it is red
+  if (going && r.trouble && !boxed) {
+    const run = h.runs.at(-1)!.number;
+    return { text: r.trouble.word, sub: `#${run} ${GOING[going]}`, tone: 'red', run };
+  }
   if (going === 'waits') return { text: 'Waits', sub: 'for an agent', tone: 'run' };
   if (going === 'queued') {
     const held = heldFor(h);

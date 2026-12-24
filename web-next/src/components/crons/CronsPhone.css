@@ -84,7 +84,14 @@
       padding: 0 2px;
       font-size: 14px;
     }
+    .crons .cr-u {
+      min-height: 105px;
+      padding: 12px 16px;
+    }
     @media (width < 360px) {
+      .crons .cr-u {
+        min-height: 125px;
+      }
       .crons .cr-r > .l .run ~ small {
         display: none;
       }
@@ -92,9 +99,6 @@
         border-width: 3px 0;
         font-size: 13px;
       }
-    }
-    .crons .cr-u {
-      padding: 12px 16px;
     }
     .crons .cr-r {
       grid-template-columns: minmax(0, 1fr) auto 36px;
@@ -150,10 +154,6 @@
     }
     .crons .bs:empty {
       display: none;
-    }
-    .crons .bs.wait {
-      display: flex;
-      min-height: 44px;
     }
 
     /* folded: its name and its next run; the whole of it opens it */

@@ -224,7 +224,7 @@ describe('a row', () => {
 
   it('says how it went, or how it goes', () => {
     const say = (h: HeadView) => {
-      const r = resultOf(row(h), NOW);
+      const r = resultOf(row(h), NOW, true);
       return [r.text, r.sub, r.tone];
     };
     expect(say(head('a', '..'))).toEqual(['Green', '10 min', 'calm']);
@@ -249,7 +249,7 @@ describe('a row', () => {
   it('counts only runs that passed or failed: not one canceled, declined or skipped', () => {
     const r = row(head('a', '.rrcds', { state: 'red' }));
     expect(r.trouble).toMatchObject({ word: 'Red 2 times' });
-    expect(resultOf(r, NOW).sub).toBe('10 min');
+    expect(resultOf(r, NOW, true).sub).toBe('10 min');
     expect(lastDone(r.h)?.number).toBe(102);
     expect(lastDone(head('a', '.k'))?.number).toBe(100);
     expect(overNow(row(head('a', '.rc')))).toBe('Red once, #101, not confirmed: it may be a flake.');
@@ -259,12 +259,17 @@ describe('a row', () => {
     const red_since = { id: 2, number: 101 };
     const r = row(head('a', '.rrrrru', { red_since }));
     expect(r.trouble).toMatchObject({ what: 'Red 5 times in a row.' });
-    expect(resultOf(r, NOW)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+    expect(resultOf(r, NOW, true)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+    // without a box that tells it, the red comes first
+    const again = (last: string) => resultOf(row(head('a', '.rrrrr' + last, { red_since })), NOW, false);
+    expect(again('u')).toEqual({ text: 'Red 5 times', sub: '#106 runs', tone: 'red', run: 106 });
+    expect(again('p')).toMatchObject({ text: 'Red 5 times', sub: '#106 is queued' });
+    expect(again('')).toMatchObject({ text: 'Red 5 times', sub: '10 min' });
   });
 
   it('tells the run that is on of one that is off too', () => {
     const r = row(head('a', '..u', { disabled: true, state: 'none' }));
-    expect(resultOf(r, NOW)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
+    expect(resultOf(r, NOW, true)).toMatchObject({ text: 'Runs, 12 min', tone: 'run' });
     expect(hold([r]).open).toContain('a');
     expect(sortCrons([r, row(head('b', '.'))]).map((x) => x.name)).toEqual(['b', 'a']);
   });
