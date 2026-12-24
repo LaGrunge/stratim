@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/rs/zerolog/log"
 
@@ -46,6 +48,10 @@ type logStore struct {
 	appends *[appendLocks]sync.Mutex
 	// write is how a file is written, for tests.
 	write func(file *os.File, data []byte) (int, error)
+	// lock is how a file is locked, for tests.
+	lock func(file *os.File) error
+	// unlockable is set once the file system told that it has no locks.
+	unlockable *atomic.Bool
 }
 
 // appendLocks are the locks the appends of all steps share.
@@ -61,7 +67,7 @@ func NewLogStore(base string) (service_log.Service, error) {
 			return nil, err
 		}
 	}
-	return logStore{base: base, appends: new([appendLocks]sync.Mutex), write: (*os.File).Write}, nil
+	return logStore{base: base, appends: new([appendLocks]sync.Mutex), write: (*os.File).Write, lock: lockFile, unlockable: new(atomic.Bool)}, nil
 }
 
 // filePath is the file of the log of the attempt of the step; that of a first
@@ -191,7 +197,7 @@ const recordChunk = 4096
 // tailChunk is how much of a file is read at a time from its end.
 const tailChunk = 64 * 1024
 
-var errRecordTooLong = fmt.Errorf("a record of the log is longer than %d bytes", maxLineLength)
+var errRecordTooLong = fmt.Errorf("a record of the log is longer than %d bytes: %w", maxLineLength, bufio.ErrTooLong)
 
 // lastLine reads back from the end of a file of records to its last whole
 // one: the part after the last newline is still being written.
@@ -372,7 +378,7 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 	lock.Lock()
 	defer lock.Unlock()
 
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	file, _, err := l.openLocked(path, os.O_APPEND|os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		log.Error().Err(err).Msgf("could not open log file %s", path)
 		return err
@@ -457,6 +463,123 @@ func (l logStore) LogDelete(_ context.Context, step *model.Step) error {
 		return nil
 	}
 	return err
+}
+
+// LogKept reads the whole file, but decodes only the first and the last record.
+func (l logStore) LogKept(ctx context.Context, step *model.Step) (service_log.Kept, error) {
+	file, size, err := l.open(step)
+	if file == nil || err != nil {
+		return service_log.Kept{First: -1, Last: -1}, err
+	}
+	defer file.Close()
+	return keptIn(ctx, file, size)
+}
+
+func keptIn(ctx context.Context, file io.ReaderAt, size int64) (service_log.Kept, error) {
+	none := service_log.Kept{First: -1, Last: -1}
+	_, first, ok, err := recordAfter(file, size, 0)
+	if err != nil || !ok {
+		return none, err
+	}
+	last, err := lastLine(file, size)
+	if err != nil {
+		return none, err
+	}
+	kept := service_log.Kept{First: first, Last: last}
+	s := bufio.NewScanner(io.NewSectionReader(file, 0, size))
+	s.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxLineLength)
+	s.Split(scanWrittenLines)
+	for s.Scan() {
+		if err := ctx.Err(); err != nil {
+			return none, err
+		}
+		if len(bytes.TrimSpace(s.Bytes())) > 0 {
+			kept.Count++
+		}
+	}
+	return kept, s.Err()
+}
+
+// CanErase tells whether files can be locked, as far as it is known: what appends
+// to a file without a lock may do so while it is deleted.
+func (l logStore) CanErase() bool { return !l.unlockable.Load() }
+
+// LogErase deletes the file if it has what is kept and nothing else, while
+// nobody appends to it. A file that ends within a record stays: what that was is
+// not known.
+func (l logStore) LogErase(ctx context.Context, step *model.Step, kept service_log.Kept) (bool, error) {
+	lock := &l.appends[uint64(step.ID)%appendLocks]
+	lock.Lock()
+	defer lock.Unlock()
+
+	path := l.filePath(step)
+	file, locked, err := l.openLocked(path, os.O_RDWR)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	if !locked {
+		return false, fmt.Errorf("files cannot be locked here: %w", errors.ErrUnsupported)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	size := info.Size()
+	if size > 0 {
+		var end [1]byte
+		if _, err := file.ReadAt(end[:], size-1); err != nil {
+			return false, err
+		}
+		if end[0] != '\n' {
+			return false, nil
+		}
+	}
+	if has, err := keptIn(ctx, file, size); err != nil || has != kept {
+		return false, err
+	}
+	err = os.Remove(path)
+	return err == nil, err
+}
+
+// openLocked opens the file, and locks it against other processes until it is
+// closed: a server may still run while the next one starts. The file is the one
+// at the path then: one that was deleted before the lock was got is not. Where the
+// file system has no locks it is not locked, and nobody deletes logs there but who
+// is asked to.
+func (l logStore) openLocked(path string, flag int) (_ *os.File, locked bool, _ error) {
+	for {
+		file, err := os.OpenFile(path, flag, 0o600)
+		if err != nil {
+			return nil, false, err
+		}
+		switch err := l.lock(file); {
+		case errors.Is(err, errors.ErrUnsupported) || errors.Is(err, syscall.ENOLCK):
+			if !l.unlockable.Swap(true) {
+				log.Warn().Err(err).Str("dir", l.base).Msg("the files of logs cannot be locked here: run one server only, and logs are not deleted here once they are sealed")
+			}
+			return file, false, nil
+		case err != nil:
+			file.Close()
+			return nil, false, fmt.Errorf("lock %s: %w", path, err)
+		}
+		opened, err := file.Stat()
+		if err != nil {
+			file.Close()
+			return nil, false, err
+		}
+		there, err := os.Stat(path)
+		if err == nil && os.SameFile(opened, there) {
+			return file, true, nil
+		}
+		file.Close()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, false, err
+		}
+	}
 }
 
 func (l logStore) StepFinished(_ context.Context, _ *model.Step) error { return nil }

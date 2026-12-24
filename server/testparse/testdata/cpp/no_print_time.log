@@ -1,0 +1,143 @@
+Running main() from /usr/src/googletest/googletest/src/gtest_main.cc
+[==========] Running 20 tests from 8 test suites.
+[----------] Global test environment set-up.
+[----------] 9 tests from Rows
+[ RUN      ] Rows.Passes
+[       OK ] Rows.Passes
+[ RUN      ] Rows.Fails
+/src/rows.cpp:6: Failure
+Expected equality of these values:
+  rows
+    Which is: 7
+  8
+rows of the group
+
+/src/rows.cpp:6: Failure
+Value of: false
+  Actual: false
+Expected: true
+
+[  FAILED  ] Rows.Fails
+[ RUN      ] Rows.Throws
+unknown file: Failure
+C++ exception with description "decimal overflow" thrown in the test body.
+
+[  FAILED  ] Rows.Throws
+[ RUN      ] Rows.Skips
+/src/rows.cpp:8: Skipped
+no cluster here
+
+[  SKIPPED ] Rows.Skips
+[ RUN      ] Rows.SkipsSilently
+/src/rows.cpp:9: Skipped
+
+
+[  SKIPPED ] Rows.SkipsSilently
+[ DISABLED ] Rows.DISABLED_Later
+[ RUN      ] Rows.PrintsWithoutEnd
+half a line[       OK ] Rows.PrintsWithoutEnd
+[ RUN      ] Rows.PrintsWithoutEndFails
+half a line/src/rows.cpp:12: Failure
+Failed
+why
+
+[  FAILED  ] Rows.PrintsWithoutEndFails
+[ RUN      ] Rows.FailedOnce
+/src/rows.cpp:13: Failure
+Expected: (n++) != (0), actual: 0 vs 0
+
+[  FAILED  ] Rows.FailedOnce
+[ RUN      ] Rows.Sleeps
+[       OK ] Rows.Sleeps
+[----------] 1 test from Typed/0, where TypeParam = int
+[ RUN      ] Typed/0.Wide
+[       OK ] Typed/0.Wide
+[----------] 1 test from Typed/1, where TypeParam = long
+[ RUN      ] Typed/1.Wide
+[       OK ] Typed/1.Wide
+[----------] 1 test from Typed/2, where TypeParam = char
+[ RUN      ] Typed/2.Wide
+/src/rows.cpp:25: Failure
+Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+
+[  FAILED  ] Typed/2.Wide, where TypeParam = char
+[----------] 1 test from SetUpFails
+/src/rows.cpp:28: Failure
+Failed
+no suite
+
+[ RUN      ] SetUpFails.One
+/src/rows.cpp:29: Skipped
+
+[  SKIPPED ] SetUpFails.One
+[----------] 3 tests from Numbers/Param
+[ RUN      ] Numbers/Param.Even/0
+[       OK ] Numbers/Param.Even/0
+[ RUN      ] Numbers/Param.Even/1
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3
+[ RUN      ] Numbers/Param.Even/2
+[       OK ] Numbers/Param.Even/2
+[----------] 2 tests from Named/Param
+[ RUN      ] Named/Param.Even/n2
+[       OK ] Named/Param.Even/n2
+[ RUN      ] Named/Param.Even/n5
+/src/rows.cpp:16: Failure
+Expected equality of these values:
+  GetParam() % 2
+    Which is: 1
+  0
+
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5
+[----------] 2 tests from S/Str
+[ RUN      ] S/Str.Empty/0
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "a (1 ms)"
+  ""
+
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)"
+[ RUN      ] S/Str.Empty/1
+/src/rows.cpp:20: Failure
+Expected equality of these values:
+  GetParam()
+    Which is: "b, where x\nnew"
+  ""
+With diff:
+@@ -1,2 +1,1 @@
+-b, where x
+-new
++""
+
+
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew"
+[----------] Global test environment tear-down
+[==========] 20 tests from 8 test suites ran.
+[  PASSED  ] 8 tests.
+[  SKIPPED ] 3 tests, listed below:
+[  SKIPPED ] Rows.Skips
+[  SKIPPED ] Rows.SkipsSilently
+[  SKIPPED ] SetUpFails.One
+[  FAILED  ] 9 tests, listed below:
+[  FAILED  ] Rows.Fails
+[  FAILED  ] Rows.Throws
+[  FAILED  ] Rows.PrintsWithoutEndFails
+[  FAILED  ] Rows.FailedOnce
+[  FAILED  ] Typed/2.Wide, where TypeParam = char
+[  FAILED  ] Numbers/Param.Even/1, where GetParam() = 3
+[  FAILED  ] Named/Param.Even/n5, where GetParam() = 5
+[  FAILED  ] S/Str.Empty/0, where GetParam() = "a (1 ms)"
+[  FAILED  ] S/Str.Empty/1, where GetParam() = "b, where x\nnew"
+
+ 9 FAILED TESTS
+[  FAILED  ] SetUpFails: SetUpTestSuite or TearDownTestSuite
+
+ 1 FAILED TEST SUITE
+  YOU HAVE 2 DISABLED TESTS
+

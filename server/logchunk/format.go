@@ -136,6 +136,10 @@ func maxPacked(n int) int { return n + n>>7 + packedExtra }
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
 
+// encoders is how many chunks are packed at a time: the buffers of an encoder
+// stay, so there are not as many as there are processors.
+const encoders = 2
+
 // The coders are shared: each has some MiB of buffers for as many calls as
 // may run at a time.
 var (
@@ -143,7 +147,7 @@ var (
 		// the checksum of a chunk is of what is packed, that of zstd is of what
 		// it was before
 		e, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBetterCompression),
-			zstd.WithEncoderCRC(true), zstd.WithLowerEncoderMem(true))
+			zstd.WithEncoderCRC(true), zstd.WithLowerEncoderMem(true), zstd.WithEncoderConcurrency(encoders))
 		if err != nil {
 			panic(err) //nolint:forbidigo // only wrong options do it, and they are constant
 		}

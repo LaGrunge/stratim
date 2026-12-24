@@ -161,7 +161,7 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 		results []*model.TestResult
 	)
 	for _, rep := range reports {
-		c := rep.Count()
+		c, again := rep.Count(), rep.CountRepeats()
 		durations := make(map[string]int64, c.Passed)
 		size := 0
 		names := newPassedNames(rep.Framework)
@@ -181,7 +181,7 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 			results = append(results, &model.TestResult{
 				StepID: step.ID, PipelineID: step.PipelineID, RepoID: pipeline.RepoID, Name: res.Name,
 				Status: status, Runs: res.Runs, DurationMS: res.DurationMS, Line: res.Line, Message: res.Message,
-				Framework: rep.Framework,
+				Framework: rep.Framework, Repeats: res.Repeats,
 			})
 		}
 		data, err := json.Marshal(durations)
@@ -193,6 +193,10 @@ func kept(reports []*testparse.Report, pipeline *model.Pipeline, step *model.Ste
 			Total: c.Total, Passed: c.Passed, Failed: c.Failed, Flaky: c.Flaky, Skipped: c.Skipped, Disabled: c.Disabled,
 			DurationMS: c.DurationMS, Durations: data, PassedNames: names.hashes, PassedNamesCut: names.cut, Truncated: rep.Truncated,
 			PassedUnlisted: rep.PassedUnlisted, Created: now,
+			Repeats: model.TestCounts{
+				Passed: again.Passed, Failed: again.Failed, Flaky: again.Flaky, Skipped: again.Skipped, Disabled: again.Disabled,
+				DurationMS: again.DurationMS,
+			},
 		})
 	}
 	return tests, results, nil

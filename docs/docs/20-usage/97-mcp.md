@@ -92,6 +92,8 @@ The server reads the tests of a step from its log a few seconds after the step e
 
 - **MTR** (`mtr`), the test runner of MariaDB and MySQL: every test, with its combination and its retries.
 - **`go test`** (`gotest`): its short output, `-v` and `-json`, with `-race` and `-cover` too, any number of runs in a step, also through `make`. Benchmarks, fuzzing and `gotestsum` are not read.
+- **GoogleTest** (`gtest`): the lines of its programs, whatever starts them, with `--gtest_repeat`, shards, `--gtest_brief` and `--gtest_color` too. Of a run by `ctest` they are in the log with `-V` or `--output-on-failure`.
+- **CTest** (`ctest`): every test `ctest` runs, with `-j`, `--repeat`, `--rerun-failed` and `-V` too.
 
 Of `go test`:
 
@@ -101,6 +103,15 @@ Of `go test`:
 - A panic, a `-timeout`, a data race and an exit of the process (`log.Fatal`, `os.Exit`) are told of the test they came in. The short output does not name the test that exited: it is told of the package.
 - The short output lists only the tests that failed. The answer then says that the log does not list the tests that passed or were skipped instead of telling a total, and the API marks it with `passed_unlisted`. With `-v` or `-json` every test is counted.
 - When several runs write to one log at the same time, their lines mix, and a test may be told of the wrong package. `-json` names the package on every line and has no such limit.
+
+Of GoogleTest and CTest:
+
+- A test is named as its tool takes it: `Numbers/Param.Even/1`, `Typed/2.Wide` and `Rows.DISABLED_Later` by `--gtest_filter`, the name `ctest -N` lists by `ctest -R` (which reads it as a regular expression).
+- A program of GoogleTest that `ctest` runs is a result of `ctest`, and each of its tests one of `gtest`: the two are counted apart. In the sum of a step, and in the list of its failed tests, a program whose own tests tell the same is left out.
+- A test that started and told no result, as its program crashed, was stopped or ran out of time, is failed: its message has what ctest says of the end and the line of the crash, or the last line printed.
+- A suite that failed out of its tests, in `SetUpTestSuite` or `TearDownTestSuite`, is a failed result named by its filter, `Rows.*`. So is a program that crashed there. A global environment that failed is one named `Global test environment set-up` or `Global test environment tear-down`, which no filter takes. With `--gtest_brief=1` the log does not tell which of these failed: it is `outside of tests`.
+- A test that failed and passed when run again is flaky: in the same log, by `--gtest_repeat`, `--repeat until-pass` or another run of `ctest`. `ctest` prints no output of a program that passed: the tests of it that failed before then passed too. A test of one program that `ctest` runs is not made flaky by one of the same name in another, nor a test of `ctest` by one of another build directory; and one that failed stays failed when the shell runs its program again, as in `./rows || ./rows`: the log does not tell it is the same one. A test that failed in a program `ctest` passed all the same stays failed, and its message says so: with `WILL_FAIL` a green step shows failed tests.
+- With `--gtest_brief=1`, and with `--output-on-failure` of the programs that passed, the log does not list the tests of GoogleTest that passed: the answer says so, as of the short output of `go test`.
 
 ## How agents fare
 

@@ -15,11 +15,14 @@
 package main
 
 import (
+	"errors"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/flakes"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -35,7 +38,7 @@ import (
 // kind's package registers it here, given what it needs, and its producers
 // are given the runner as a jobs.Enqueuer, never the runner itself, which
 // only the server starts and stops.
-func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, kept *outputs.Service, registerer prometheus.Registerer) (*jobs.Runner, error) {
+func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, kept *outputs.Service, seal *logseal.Sealer, registerer prometheus.Registerer) (*jobs.Runner, error) {
 	runner, err := jobs.New(s, jobs.Options{Registerer: registerer})
 	if err != nil {
 		return nil, err
@@ -53,6 +56,9 @@ func setupJobs(s store.Store, logs service_log.Service, pullSync *pulls.Reader, 
 		return nil, err
 	}
 	if err := kept.Register(runner, registerer); err != nil {
+		return nil, err
+	}
+	if err := seal.Register(runner, registerer); err != nil {
 		return nil, err
 	}
 	return runner, nil
@@ -84,20 +90,21 @@ func (j pipelineJobs) WorkflowEnded(pipelineID, workflowID int64) error {
 // step's end, so that the RPC server names none.
 type stepJobs struct {
 	queue jobs.Enqueuer
+	seal  *logseal.Sealer
 }
 
 // newStepJobs queues on runner; nil if there is none.
-func newStepJobs(runner *jobs.Runner) rpc.StepJobs {
+func newStepJobs(runner *jobs.Runner, seal *logseal.Sealer) rpc.StepJobs {
 	if runner == nil {
 		return nil
 	}
-	return stepJobs{queue: runner}
+	return stepJobs{queue: runner, seal: seal}
 }
 
 func (j stepJobs) Ended(step *model.Step) error {
-	return testresults.Enqueue(j.queue, step)
+	return errors.Join(testresults.Enqueue(j.queue, step), j.seal.Ended(j.queue, step))
 }
 
 func (j stepJobs) Logged(step *model.Step) error {
-	return testresults.EnqueueLate(j.queue, step)
+	return errors.Join(testresults.EnqueueLate(j.queue, step), j.seal.Logged(j.queue, step))
 }

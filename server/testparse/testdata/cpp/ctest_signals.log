@@ -1,0 +1,186 @@
+Test project /build
+      Start  1: env_setup
+      Start  2: env_teardown
+ 1/11 Test  #1: env_setup ........................***Failed    0.00 sec
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+/src/setup.cpp:2: Failure
+Failed
+no cluster
+
+[----------] 2 tests from Env
+[ RUN      ] Env.One
+/src/setup.cpp:3: Skipped
+
+[  SKIPPED ] Env.One (0 ms)
+[ RUN      ] Env.Two
+/src/setup.cpp:4: Skipped
+
+[  SKIPPED ] Env.Two (0 ms)
+[----------] 2 tests from Env (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 2 tests, listed below:
+[  SKIPPED ] Env.One
+[  SKIPPED ] Env.Two
+[  FAILED  ] 0 tests, listed below:
+
+ 0 FAILED TESTS
+
+      Start  3: dupbad
+ 2/11 Test  #2: env_teardown .....................***Failed    0.00 sec
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from Env
+[ RUN      ] Env.One
+[       OK ] Env.One (0 ms)
+[ RUN      ] Env.Two
+[       OK ] Env.Two (0 ms)
+[----------] 2 tests from Env (0 ms total)
+
+[----------] Global test environment tear-down
+/src/teardown.cpp:2: Failure
+Failed
+no cluster
+
+[==========] 2 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 0 tests, listed below:
+
+ 0 FAILED TESTS
+
+      Start  4: sig_ABRT
+ 3/11 Test  #3: dupbad ...........................***Failed    0.00 sec
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+/src/dup.cpp:2: Failure
+Failed
+bad
+
+[  FAILED  ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Dup.One
+
+ 1 FAILED TEST
+
+      Start  5: sig_KILL
+ 4/11 Test  #4: sig_ABRT .........................Subprocess aborted***Exception:   0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start  6: sig_TERM
+ 5/11 Test  #5: sig_KILL .........................Subprocess killed***Exception:   0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start  7: sig_FPE
+ 6/11 Test  #6: sig_TERM .........................Subprocess terminated***Exception:   0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start  8: sig_ILL
+ 7/11 Test  #7: sig_FPE ..........................***Exception: Numerical  0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start  9: sig_BUS
+ 8/11 Test  #8: sig_ILL ..........................***Exception: Illegal  0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start 10: sig_INT
+ 9/11 Test  #9: sig_BUS ..........................Bus error***Exception:   0.01 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+      Start 11: throws
+10/11 Test #10: sig_INT ..........................***Exception: Interrupt  0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+11/11 Test #11: throws ...........................Subprocess aborted***Exception:   0.00 sec
+[==========] Running 2 tests from 2 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from Dup
+[ RUN      ] Dup.One
+[       OK ] Dup.One (0 ms)
+[----------] 1 test from Dup (0 ms total)
+
+[----------] 1 test from Dies
+[ RUN      ] Dies.Now
+
+
+0% tests passed, 11 tests failed out of 11
+
+Total Test time (real) =   0.02 sec
+
+The following tests FAILED:
+	  1 - env_setup (Failed)
+	  2 - env_teardown (Failed)
+	  3 - dupbad (Failed)
+	  4 - sig_ABRT (Subprocess aborted)
+	  5 - sig_KILL (Subprocess killed)
+	  6 - sig_TERM (Subprocess terminated)
+	  7 - sig_FPE (NUMERICAL)
+	  8 - sig_ILL (ILLEGAL)
+	  9 - sig_BUS (Bus error)
+	 10 - sig_INT (INTERRUPT)
+	 11 - throws (Subprocess aborted)

@@ -1,0 +1,10 @@
+# want: cmake
+---
+[==========] Running 1 test from 1 test suite.
+[ RUN      ] Parser.ReadsLogs
+[  FAILED  ] Other.Test (3 ms)
+[       OK ] Parser.ReadsLogs (0 ms)
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+CMake Error at package.cmake:3 (message):
+  no package

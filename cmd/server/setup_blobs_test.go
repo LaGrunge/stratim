@@ -153,3 +153,12 @@ func TestBlobStoreFilePathDefault(t *testing.T) {
 	t.Setenv("WOODPECKER_IN_CONTAINER", "true")
 	assert.Equal(t, "/var/lib/woodpecker/blobs", blobStoreFilePathDefault())
 }
+
+func TestBlobStoreConfigured(t *testing.T) {
+	for _, args := range [][]string{nil, {"--blob-store-s3-bucket", "b"}, {"--blob-store", "file"}, {"--blob-store-file-path", "b"}} {
+		withBlobFlags(t, args, func(_ context.Context, c *cli.Command) {
+			want := len(args) > 0 && args[0] != "--blob-store-s3-bucket"
+			assert.Equal(t, want, blobStoreConfigured(c), "%v", args)
+		})
+	}
+}

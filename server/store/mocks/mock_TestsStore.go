@@ -324,8 +324,8 @@ func (_c *MockTestsStore_TestHistory_Call) RunAndReturn(run func(key model.TestH
 }
 
 // TestResultsFind provides a mock function for the type MockTestsStore
-func (_mock *MockTestsStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error) {
-	ret := _mock.Called(stepIDs, statuses, limit)
+func (_mock *MockTestsStore) TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error) {
+	ret := _mock.Called(stepIDs, statuses, repeats, limit)
 
 	if len(ret) == 0 {
 		panic("no return value specified for TestResultsFind")
@@ -333,18 +333,18 @@ func (_mock *MockTestsStore) TestResultsFind(stepIDs []int64, statuses []model.T
 
 	var r0 []*model.TestResult
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) ([]*model.TestResult, error)); ok {
-		return returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) ([]*model.TestResult, error)); ok {
+		return returnFunc(stepIDs, statuses, repeats, limit)
 	}
-	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, int) []*model.TestResult); ok {
-		r0 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(0).(func([]int64, []model.TestStatus, bool, int) []*model.TestResult); ok {
+		r0 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*model.TestResult)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, int) error); ok {
-		r1 = returnFunc(stepIDs, statuses, limit)
+	if returnFunc, ok := ret.Get(1).(func([]int64, []model.TestStatus, bool, int) error); ok {
+		r1 = returnFunc(stepIDs, statuses, repeats, limit)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -359,12 +359,13 @@ type MockTestsStore_TestResultsFind_Call struct {
 // TestResultsFind is a helper method to define mock.On call
 //   - stepIDs []int64
 //   - statuses []model.TestStatus
+//   - repeats bool
 //   - limit int
-func (_e *MockTestsStore_Expecter) TestResultsFind(stepIDs any, statuses any, limit any) *MockTestsStore_TestResultsFind_Call {
-	return &MockTestsStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, limit)}
+func (_e *MockTestsStore_Expecter) TestResultsFind(stepIDs any, statuses any, repeats any, limit any) *MockTestsStore_TestResultsFind_Call {
+	return &MockTestsStore_TestResultsFind_Call{Call: _e.mock.On("TestResultsFind", stepIDs, statuses, repeats, limit)}
 }
 
-func (_c *MockTestsStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, limit int)) *MockTestsStore_TestResultsFind_Call {
+func (_c *MockTestsStore_TestResultsFind_Call) Run(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int)) *MockTestsStore_TestResultsFind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 []int64
 		if args[0] != nil {
@@ -374,14 +375,19 @@ func (_c *MockTestsStore_TestResultsFind_Call) Run(run func(stepIDs []int64, sta
 		if args[1] != nil {
 			arg1 = args[1].([]model.TestStatus)
 		}
-		var arg2 int
+		var arg2 bool
 		if args[2] != nil {
-			arg2 = args[2].(int)
+			arg2 = args[2].(bool)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -392,7 +398,7 @@ func (_c *MockTestsStore_TestResultsFind_Call) Return(testResults []*model.TestR
 	return _c
 }
 
-func (_c *MockTestsStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)) *MockTestsStore_TestResultsFind_Call {
+func (_c *MockTestsStore_TestResultsFind_Call) RunAndReturn(run func(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error)) *MockTestsStore_TestResultsFind_Call {
 	_c.Call.Return(run)
 	return _c
 }

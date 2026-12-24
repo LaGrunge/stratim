@@ -1,0 +1,49 @@
+== gtest, unlisted: false
+6 passed runs 1, 0 ms: Rows.Passes
+20 failed runs 1, 0 ms: Rows.Fails
+	rows.cpp:6: Expected equality of these values: rows, Which is: 7, 8, rows of the group
+	at 8
+25 failed runs 1, 0 ms: Rows.Throws
+	C++ exception with description "decimal overflow" thrown in the test body.
+	at 22
+30 skipped runs 0, 0 ms: Rows.Skips
+	rows.cpp:8: no cluster here
+	at 27
+35 skipped runs 0, 0 ms: Rows.SkipsSilently
+	rows.cpp:9
+	at 32
+36 disabled runs 0, 0 ms: Rows.DISABLED_Later
+38 passed runs 1, 0 ms: Rows.PrintsWithoutEnd
+44 failed runs 1, 0 ms: Rows.PrintsWithoutEndFails
+	rows.cpp:12: Failed, why
+	at 40
+49 failed runs 1, 0 ms: Rows.FailedOnce
+	rows.cpp:13: Expected: (n++) != (0), actual: 0 vs 0
+	at 46
+51 passed runs 1, 0 ms: Rows.Sleeps
+54 passed runs 1, 0 ms: Typed/0.Wide
+57 passed runs 1, 0 ms: Typed/1.Wide
+63 failed runs 1, 0 ms: Typed/2.Wide
+	rows.cpp:25: Expected: (sizeof(TypeParam)) >= (4u), actual: 1 vs 4
+	at 60
+72 skipped runs 0, 0 ms: SetUpFails.One
+	rows.cpp:29
+	at 70
+75 passed runs 1, 0 ms: Numbers/Param.Even/0
+83 failed runs 1, 0 ms: Numbers/Param.Even/1
+	rows.cpp:16: Expected equality of these values: GetParam() % 2, Which is: 1, 0
+	at 77
+85 passed runs 1, 0 ms: Numbers/Param.Even/2
+88 passed runs 1, 0 ms: Named/Param.Even/n2
+96 failed runs 1, 0 ms: Named/Param.Even/n5
+	rows.cpp:16: Expected equality of these values: GetParam() % 2, Which is: 1, 0
+	at 90
+105 failed runs 1, 0 ms: S/Str.Empty/0
+	rows.cpp:20: Expected equality of these values: GetParam(), Which is: "a (1 ms)", ""
+	at 99
+119 failed runs 1, 0 ms: S/Str.Empty/1
+	rows.cpp:20: Expected equality of these values: GetParam(), Which is: "b, where x\nnew", "", With diff: @@ -1,2 +1,1 @@, -b, where x, -new
+	at 107
+139 failed runs 1, 0 ms: SetUpFails.*
+	rows.cpp:28: Failed, no suite
+	at 65

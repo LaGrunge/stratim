@@ -58,8 +58,26 @@ type StepTests struct {
 	// passed or were skipped, as go test without -v: the counts are of
 	// those it lists.
 	PassedUnlisted bool `xorm:"'passed_unlisted'"`
+	// Repeats counts those of the tests that a sum with the other frameworks of
+	// the step leaves out: see TestResult.Repeats.
+	Repeats TestCounts `xorm:"json TEXT 'repeats'"`
 	// Created is when they were read, unix seconds.
 	Created int64 `xorm:"'created'"`
+}
+
+// TestCounts are tests counted by status, and the sum of their durations.
+type TestCounts struct {
+	Passed     int   `json:"passed,omitempty"`
+	Failed     int   `json:"failed,omitempty"`
+	Flaky      int   `json:"flaky,omitempty"`
+	Skipped    int   `json:"skipped,omitempty"`
+	Disabled   int   `json:"disabled,omitempty"`
+	DurationMS int64 `json:"duration_ms,omitempty"`
+}
+
+// Total is how many tests were counted.
+func (c TestCounts) Total() int {
+	return c.Passed + c.Failed + c.Flaky + c.Skipped + c.Disabled
 }
 
 // TableName return database table name for xorm.
@@ -121,6 +139,9 @@ type TestResult struct {
 	Message string `xorm:"VARCHAR(255) 'message'"`
 	// Framework is that of the StepTests the result is of.
 	Framework string `xorm:"VARCHAR(20) 'framework'"`
+	// Repeats tells that the test of ctest is a program whose own tests, of
+	// gtest, tell the same.
+	Repeats bool `xorm:"NOT NULL DEFAULT false 'repeats'"`
 }
 
 // TableName return database table name for xorm.

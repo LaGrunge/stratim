@@ -1,0 +1,8 @@
+# want: gtest
+---
+[==========] Running 1 test from 1 test suite.
+[ RUN      ] T/a.B/x y
+/src/a.cpp:2: Failure
+bad
+[  FAILED  ] T/a.B/x y, where GetParam() = "x y" (0 ms)
+[==========] 1 test from 1 test suite ran. (0 ms total)
