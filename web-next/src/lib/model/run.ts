@@ -46,8 +46,8 @@ export const EMPTY: RunBase = { workflow: '', vars: {} };
 /** All workflows, where the pipeline repeated had one picked. */
 const ALL = '*';
 
-/** An address is seen by more people and programs than the page: what looks like a secret is not put there. */
-const SECRET = /token|passw|secret|credential|(^|[^a-z0-9])(api)?keys?([^a-z]|$)/i;
+/** An address is seen by more people and programs than the page: what looks like a secret is not put there, rather one too many: the form tells which. */
+const SECRET = /key|token|passw|pwd|secret|credential|auth|private|signature|cert/i;
 export const looksSecret = (name: string) => SECRET.test(name);
 
 let ids = 0;

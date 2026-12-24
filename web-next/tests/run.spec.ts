@@ -235,6 +235,54 @@ test('a variable of one’s own is added; one like a secret stays out of the add
   expect(page.url()).not.toMatch(/TOKEN|hush/);
 });
 
+test('what looks like a secret is in no address, history entry or link that is copied', async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    for (const how of ['pushState', 'replaceState'] as const) {
+      const was = history[how].bind(history);
+      history[how] = (state, title, url) => {
+        seen.push(JSON.stringify(state) + String(url));
+        was(state, title, url);
+      };
+    }
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => void seen.push('copied ' + text) },
+    });
+  });
+  const seen = async () => {
+    const hrefs = await page.locator('a').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
+    const all = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+    return [page.url(), ...hrefs, ...all].join('\n');
+  };
+  // one that came with the address leaves it
+  await page.goto(RUN + '?v.PLAIN=shown&v.privateKey=hush');
+  await told(page, 4);
+  await expect(page).toHaveURL(/run\?v\.PLAIN=shown$/);
+  for (const name of ['SSHKEY', 'accesskey', 'DB_PWD']) {
+    await page.getByTestId('run-add').click();
+    await expect(page.getByLabel('Name').last()).toBeFocused();
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('hush');
+    await expect(page.getByRole('group', { name: 'Variable ' + name })).toContainText('not in the address');
+  }
+  await page.waitForTimeout(500);
+  expect(await seen()).toContain('PLAIN=shown');
+  expect(await seen()).not.toContain('hush');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON().variables).toMatchObject({ privateKey: 'hush', SSHKEY: 'hush' });
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  await page.getByTestId('more').click();
+  await page.getByRole('menuitem', { name: 'Copy link' }).click();
+  await expect.poll(seen).toContain('copied http');
+  expect(await seen()).not.toContain('hush');
+  await page.goBack();
+  await expect(page).toHaveURL(/run\?v\.PLAIN=shown$/);
+  expect(await seen()).not.toContain('hush');
+});
+
 test('starts with the defaults while the files are still read', async ({ page }) => {
   await mode(page, 'slow');
   await page.goto(RUN);

@@ -80,9 +80,23 @@ describe('the address of the form', () => {
   });
 
   it('never has what looks like a secret, however it is set', () => {
-    for (const n of ['API_TOKEN', 'db_password', 'MY_SECRET', 'SSH_KEY', 'passwd']) expect(looksSecret(n)).toBe(true);
-    for (const n of ['KEY', 'KEY_ID', 'A_KEY_B', 'apiKey', 'ssh-key', 'KEY2']) expect(looksSecret(n), n).toBe(true);
-    for (const n of ['TIER', 'MONKEY', 'KEYBOARD', 'TURKEY_1']) expect(looksSecret(n), n).toBe(false);
+    const secret = ['API_TOKEN', 'db_password', 'MY_SECRET', 'SSH_KEY', 'passwd', 'KEY', 'SSHKEY', 'PRIVATEKEY'];
+    secret.push(
+      'privateKey',
+      'accessKey',
+      'AWS_ACCESSKEY',
+      'DB_PWD',
+      'BASIC_AUTH',
+      'Signature',
+      'TLS_CERT',
+      'credentials',
+    );
+    for (const n of secret.flatMap((x) => [x, x.toUpperCase(), x.toLowerCase()])) {
+      expect(looksSecret(n), n).toBe(true);
+      const typed = { ...formOf({}, EMPTY), vars: [newVariable(n, 'hush')] };
+      expect(JSON.stringify(searchOf(typed, EMPTY)), n).not.toContain('hush');
+    }
+    for (const n of ['TIER', 'SANITIZER', 'BUILD_TYPE']) expect(looksSecret(n), n).toBe(false);
     const f = { ...formOf({}, EMPTY), vars: [newVariable('API_TOKEN', 'x'), newVariable('A', '1')] };
     expect(searchOf(f, EMPTY)).toEqual({ 'v.A': '1' });
     const from: RunBase = { ...EMPTY, vars: { API_TOKEN: 'was' } };
