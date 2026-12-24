@@ -555,14 +555,19 @@ const gtestFailed = "[  FAILED  ] "
 // gtestDetailLines lines before the test's end.
 const gtestDetailLines = 200
 
-func gtest(in *Input) *Cause {
+func gtest(in *Input) *Cause { return gtestFailure(in, false) }
+
+// gtestFailure is the first test that failed; with less, of those too that
+// say less of why the step did: that passed later, or whose program ctest
+// passed all the same.
+func gtestFailure(in *Input, less bool) *Cause {
 	// a ctest run that ended with all tests passed, e.g. repeated until they
 	// did, makes the failures before it none
 	from := lastIndex(in, func(s string) bool { return strings.Contains(s, "% tests passed, 0 tests failed out of ") }) + 1
-	if in.fails(testparse.CTest) {
+	if !less && in.fails(testparse.CTest) {
 		from = 0 // that run was of other tests
 	}
-	statuses := in.statuses(testparse.GTest)
+	results, all := in.results(testparse.GTest)
 	var names []string
 	first := -1
 	for i := from; i < len(in.Lines); i++ {
@@ -579,11 +584,14 @@ func gtest(in *Input) *Cause {
 		if name == "" || (name[0] >= '0' && name[0] <= '9') { // "2 tests, listed below:"
 			continue
 		}
-		if suite, ok := strings.CutSuffix(name, ":"); ok {
-			name = suite + ".*" // a suite that failed out of its tests, as it is filtered by
-		}
-		if status, ok := statuses[name]; ok && status != testparse.Failed {
+		name, res := gtestResult(results, name, rest)
+		switch {
+		case res == nil && all:
+			continue // text a test printed
+		case res != nil && res.Status != testparse.Failed && (!less || res.Status != testparse.Flaky):
 			continue
+		case res != nil && ((res.PassedByCTest() && !less) || l.N < res.Line):
+			continue // the line is of another program that has the name, if not of this result
 		}
 		if !slices.Contains(names, name) {
 			names = append(names, name)
@@ -622,6 +630,21 @@ func gtest(in *Input) *Cause {
 	cause.Excerpt = append(cause.Excerpt, in.Lines[first])
 	cause.Title = title + more(len(names)-1)
 	return cause
+}
+
+// gtestResult finds the result a line tells, rest after its mark, and its name:
+// first is its first word, all of the name but of some with a parameter.
+func gtestResult(results map[string]*testparse.Result, first, rest string) (string, *testparse.Result) {
+	if suite, ok := strings.CutSuffix(first, ":"); ok {
+		// a suite that failed out of its tests, as it is filtered by
+		name := testparse.SuiteName(suite)
+		return name, results[name]
+	}
+	name := testparse.GTestName(rest)
+	if res := results[name]; res != nil {
+		return name, res
+	}
+	return first, results[first]
 }
 
 // crashMarks are what C and C++ runtimes, sanitizers and shells print on a

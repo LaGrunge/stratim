@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -447,7 +448,7 @@ func TestGTestFlaky(t *testing.T) {
 }
 
 // A test of ctest that passed though a test of GoogleTest failed in that run,
-// as WILL_FAIL asks: it is no failure, nor flaky.
+// by WILL_FAIL or as a script lost the exit code: that one failed.
 func TestCTestWillFail(t *testing.T) {
 	reports := cppReports(
 		"Test project /build",
@@ -456,7 +457,9 @@ func TestCTestWillFail(t *testing.T) {
 		"1: [  FAILED  ] A.One (1 ms)",
 		"1/1 Test #1: fails ............   Passed    0.05 sec",
 	)
-	assert.Equal(t, Skipped, onlyResult(t, reports[GTest]).Status)
+	res := onlyResult(t, reports[GTest])
+	assert.Equal(t, Failed, res.Status)
+	assert.True(t, res.PassedByCTest())
 	assert.Equal(t, Passed, onlyResult(t, reports[CTest]).Status)
 }
 
@@ -621,5 +624,194 @@ func TestGTestDuration(t *testing.T) {
 	for _, took := range []string{"", "x", "-1", "+1", strings.Repeat("1", 13)} {
 		reports := cppReports("Running main() from gtest_main.cc", "[  FAILED  ] A.One ("+took+" ms)")
 		assert.NotContains(t, reports, GTest, took)
+	}
+}
+
+// A program that crashed leaves its test as one that runs: the tests the next
+// one fails, which tells no starts, are not lost, each with its own message.
+func TestGTestBriefAfterCrash(t *testing.T) {
+	crashed := []string{
+		"[==========] Running 1 test from 1 test suite.",
+		"[----------] 1 test from Sig",
+		"[ RUN      ] Sig.K",
+		"/src/sig.cpp:3: Failure",
+		"own",
+		"Segmentation fault (core dumped)",
+	}
+	end := []string{"[==========] 2 tests from 1 test suite ran. (3 ms total)", "[  PASSED  ] 0 tests."}
+	brief := []string{
+		"/src/dup.cpp:7: Failure", "one", "[  FAILED  ] Dup.One (1 ms)",
+		"/src/dup.cpp:9: Failure", "two", "[  FAILED  ] Dup.Two (1 ms)",
+	}
+	for name, first := range map[string][]string{"message": crashed, "no message": append(slices.Clone(crashed[:3]), crashed[5])} {
+		t.Run(name, func(t *testing.T) {
+			results := byName(cppReports(slices.Concat(first, brief, end)...)[GTest])
+			require.Len(t, results, 3)
+			assert.Equal(t, "dup.cpp:7: one", results["Dup.One"].Message)
+			assert.Equal(t, "dup.cpp:9: two", results["Dup.Two"].Message)
+			assert.Equal(t, Failed, results["Dup.Two"].Status)
+			assert.NotContains(t, results["Sig.K"].Message, "dup.cpp")
+			assert.Equal(t, Failed, results["Sig.K"].Status)
+		})
+	}
+
+	// without a message it is kept too, once the test that ran did not end
+	const bare = "[  FAILED  ] Dup.One (1 ms)"
+	for name, log := range map[string][]string{
+		"ran": append([]string{"[ RUN      ] Sig.K", bare}, end...),
+		"cut": {"[ RUN      ] Sig.K", bare},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newCppTests()
+			for i, l := range log {
+				p.Line(i+1, []byte(l))
+			}
+			results := byName(gtestReport{p}.Report())
+			require.Len(t, results, 2)
+			assert.Equal(t, Failed, results["Dup.One"].Status)
+			assert.Zero(t, p.held)
+			assert.Zero(t, p.heldBytes)
+		})
+	}
+
+	// what a test that ends printed is none, though its program ends after
+	rep := cppReports(append([]string{"[ RUN      ] A.One", bare, "[       OK ] A.One (1 ms)"}, end...)...)[GTest]
+	assert.Equal(t, "A.One", onlyResult(t, rep).Name)
+}
+
+// Why ctest passed a program with a test that failed is not known: the test
+// failed, if it did not end too.
+func TestCTestPassedAllTheSame(t *testing.T) {
+	for name, tt := range map[string]struct {
+		log  []string
+		want string
+	}{
+		"exit code lost": {
+			[]string{"    Start 1: a", "1: [ RUN      ] A.One", "1: /src/a.cpp:2: Failure", "1: bad", "1: [  FAILED  ] A.One (1 ms)"},
+			passedByCTest + ": a.cpp:2: bad",
+		},
+		"exit in a test": {
+			[]string{"    Start 1: a", "1: [ RUN      ] A.One", "1: leaving"},
+			passedByCTest + ": did not end: leaving",
+		},
+		"start not told": {
+			[]string{"1: [ RUN      ] A.One", "1: [  FAILED  ] A.One (1 ms)"},
+			"",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := append([]string{"Test project /build"}, tt.log...)
+			reports := cppReports(append(log, "1/1 Test #1: a ................   Passed    0.05 sec")...)
+			res := onlyResult(t, reports[GTest])
+			assert.Equal(t, Failed, res.Status)
+			assert.Equal(t, tt.want, res.Message)
+			assert.False(t, onlyResult(t, reports[CTest]).Repeats)
+		})
+	}
+
+	r := NewReader()
+	for i, l := range []string{"Test project /build", "    Start 1: a", "1: [ RUN      ] A.One", "1/1 Test #1: a ................   Passed    0.05 sec"} {
+		r.Line(i+1, []byte(l))
+	}
+	assert.Equal(t, r.Reports(), r.Reports(), "told once")
+}
+
+// Long names that differ at their end only are of two tests, of ctest too.
+func TestCppLongNames(t *testing.T) {
+	long := "I/L.V/" + strings.Repeat("n", 600)
+	rep := cppReports(
+		"[ RUN      ] "+long+"1",
+		"[  FAILED  ] "+long+"1, where GetParam() = 1 (1 ms)",
+		"[ RUN      ] "+long+"2",
+		"[       OK ] "+long+"2 (1 ms)",
+	)[GTest]
+	require.Len(t, rep.Results, 2)
+	assert.Equal(t, []Status{Failed, Passed}, []Status{rep.Results[0].Status, rep.Results[1].Status})
+	assert.Equal(t, GTestName(long+"1, where GetParam() = 1 (1 ms)"), rep.Results[0].Name)
+
+	rep = cppReports("[ RUN      ] "+long+"1", "[ RUN      ] "+long+"2", "[  FAILED  ] "+long+"1 (1 ms)", "[       OK ] "+long+"2 (1 ms)")[GTest]
+	require.Len(t, rep.Results, 2)
+	assert.Equal(t, []Status{Failed, Passed}, []Status{rep.Results[0].Status, rep.Results[1].Status})
+
+	rep = cppReports("Test project /build", "    Start 1: "+long+"1", "    Start 2: "+long+"2")[CTest]
+	require.Len(t, rep.Results, 2, "that did not end")
+}
+
+// Of more programs at once than are read the rest is left out and told, not
+// taken for one program.
+func TestCTestManyAtOnce(t *testing.T) {
+	const programs, failed = cppMaxNames + 44, cppMaxNames + 20
+	for _, starts := range []bool{true, false} {
+		log := []string{"Test project /build"}
+		each := func(line func(i int) string) {
+			for i := range programs {
+				log = append(log, line(i))
+			}
+		}
+		if starts {
+			each(func(i int) string { return fmt.Sprintf("    Start %d: p%d", i, i) })
+		}
+		each(func(i int) string { return fmt.Sprintf("%d: [ RUN      ] Dup.One", i) })
+		each(func(i int) string {
+			if i == failed || i == 1 {
+				return fmt.Sprintf("%d: [  FAILED  ] Dup.One (1 ms)", i)
+			}
+			return fmt.Sprintf("%d: [       OK ] Dup.One (1 ms)", i)
+		})
+		each(func(i int) string {
+			if i == failed || i == 1 {
+				return fmt.Sprintf("1/300 Test #%d: p%d ............***Failed    0.05 sec", i, i)
+			}
+			return fmt.Sprintf("1/300 Test #%d: p%d ............   Passed    0.05 sec", i, i)
+		})
+		reports := cppReports(log...)
+		res := onlyResult(t, reports[GTest])
+		assert.Equal(t, Failed, res.Status)
+		assert.Equal(t, cppMaxNames, res.Runs, "of the programs read")
+		assert.True(t, reports[GTest].Truncated)
+		assert.True(t, reports[CTest].Truncated)
+		assert.Equal(t, 2, reports[CTest].Count().Failed)
+	}
+
+	// the room is free again: another program, of which the log told no start
+	p := newCppTests()
+	p.Line(1, []byte("7: [  FAILED  ] Dup.One (1 ms)"))
+	p.Line(2, []byte("7: [==========] 1 test from 1 test suite ran. (3 ms total)"))
+	p.Line(3, []byte("8: [ RUN      ] Dup.One"))
+	p.Line(4, []byte("8: [       OK ] Dup.One (1 ms)"))
+	assert.Equal(t, Failed, onlyResult(t, gtestReport{p}.Report()).Status)
+}
+
+func TestCTestManyStarted(t *testing.T) {
+	log := []string{"Test project /build"}
+	for i := range cppMaxNames + 1 {
+		log = append(log, fmt.Sprintf("    Start %d: p%d", i, i))
+	}
+	assert.False(t, cppReports(log[:len(log)-1]...)[CTest].Truncated)
+	assert.True(t, cppReports(log...)[CTest].Truncated, "one is not told that did not end")
+}
+
+// A run of ctest whose output does not tell the starts: the test failed in a
+// run before.
+func TestCTestRepeatWithoutStarts(t *testing.T) {
+	res := onlyResult(t, cppReports(
+		"Test project /build",
+		"1/1 Test #1: a ................***Failed    0.05 sec",
+		"[ RUN      ] A.One",
+		"[  FAILED  ] A.One (1 ms)",
+		"    Test #1: a ................   Passed    0.05 sec",
+	)[GTest])
+	assert.Equal(t, Flaky, res.Status)
+}
+
+// Of two programs with a test of one name that failed the one ctest did not
+// pass is told.
+func TestCTestPassedAndFailedOther(t *testing.T) {
+	passed := []string{"    Start 1: a", "1: [ RUN      ] A.One", "1: [  FAILED  ] A.One (1 ms)", "1/2 Test #1: a ................   Passed    0.05 sec"}
+	other := []string{"    Start 2: b", "2: [ RUN      ] A.One", "2: [  FAILED  ] A.One (1 ms)", "2/2 Test #2: b ................***Failed    0.05 sec"}
+	for _, log := range [][]string{slices.Concat(passed, other), slices.Concat(other, passed)} {
+		res := onlyResult(t, cppReports(append([]string{"Test project /build"}, log...)...)[GTest])
+		assert.False(t, res.PassedByCTest())
+		assert.Equal(t, 2, res.Runs)
 	}
 }

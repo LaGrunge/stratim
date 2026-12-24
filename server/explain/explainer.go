@@ -302,7 +302,7 @@ func (x *Explainer) keptTests(step *model.Step, in *Input) {
 		return
 	}
 	for _, st := range read {
-		rep := &testparse.Report{Framework: st.Framework}
+		rep := &testparse.Report{Framework: st.Framework, Truncated: st.Truncated || len(results) == maxKeptResults}
 		for _, r := range results {
 			if r.Framework == st.Framework {
 				rep.Results = append(rep.Results, testparse.Result{

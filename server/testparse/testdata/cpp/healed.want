@@ -5,8 +5,8 @@
 69 flaky runs 2, 0 ms: Late.*
 	late.cpp:4: Failed, still open
 	at 57
-103 skipped runs 1, 0 ms: Dup.One
-	failed, as ctest expects: expected.cpp:2: Failed, as expected
+103 failed runs 1, 0 ms: Dup.One
+	ctest passed its program all the same: expected.cpp:2: Failed, as expected
 	at 99
 == ctest, unlisted: false
 27 passed runs 1, 0 ms: Good.One

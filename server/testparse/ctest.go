@@ -58,9 +58,23 @@ const (
 
 // ctestStarted is a test of ctest that started.
 type ctestStarted struct {
-	text, program string
-	line          int
+	// text is what its lines start with, at most cppLineBytes of the name
+	text, name, program string
+	line                int
 }
+
+// passedByCTest starts the message of a test that failed in a program that
+// ctest passed.
+const passedByCTest = "ctest passed its program all the same"
+
+// PassedByCTest tells whether the result is of a program that ctest passed
+// though the test failed.
+func (res *Result) PassedByCTest() bool {
+	return res.Status == Failed && strings.HasPrefix(res.Message, passedByCTest)
+}
+
+// crowded tells that more programs run at once than are read.
+func (p *cppTests) crowded() { p.inner.truncated, p.outer.truncated = true, true }
 
 // ctestPassed are the lines a run that passed started and ended at.
 type ctestPassed struct{ from, to int }
@@ -119,7 +133,7 @@ func (s *testSet) merged() testSet {
 			continue
 		}
 		runs, repeats := old.Runs+t.Runs, old.Repeats && t.Repeats
-		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) {
+		if slices.Index(rank, t.Status) > slices.Index(rank, old.Status) || (t.Status == Failed && old.PassedByCTest()) {
 			*old = *t
 		}
 		old.Runs, old.Repeats = runs, repeats
@@ -151,6 +165,8 @@ type cppTests struct {
 	numbered map[int]*cppOutput
 	// held and heldBytes are the results the outputs hold
 	held, heldBytes int
+	// strays are the outputs whose start the log did not tell, counted
+	strays int
 	// ctest tells a run of ctest goes on, started its tests not ended, by
 	// number
 	ctest   bool
@@ -188,8 +204,16 @@ func (p *cppTests) Line(n int, text []byte) {
 	}
 	if number, rest, ok := ctestNumber(text); ok {
 		o := p.numbered[number]
-		if o == nil && gtestMark(rest) >= 0 && len(p.numbered) < cppMaxNames {
-			o = &cppOutput{}
+		if o == nil && len(p.numbered) >= cppMaxNames {
+			if gtestMark(rest) >= 0 {
+				p.crowded()
+			}
+			return // of a program there was no room for, not of the shared output
+		}
+		if o == nil && gtestMark(rest) >= 0 {
+			p.strays++
+			stray := "\t#" + strconv.Itoa(p.strays)
+			o = &cppOutput{stray: stray, part: stray, isGTest: p.outer.truncated}
 			p.numbered[number] = o
 		}
 		if o != nil {
@@ -244,11 +268,13 @@ func (p *cppTests) ctestLine(n int, text []byte) bool {
 		p.endOutput()
 		p.unended(k)
 		if len(p.started) == cppMaxNames {
+			p.crowded()
 			return true
 		}
 		start := &ctestStarted{
-			text: string(name[:min(len(name), cppLineBytes)]), program: p.programOf(goName(string(name))), line: n,
+			text: string(name[:min(len(name), cppLineBytes)]), name: goName(string(name)), line: n,
 		}
+		start.program = p.programOf(start.name)
 		p.started[k] = start
 		if o := p.numbered[k]; o != nil {
 			p.crashedAll(o)
@@ -343,6 +369,10 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	if start != nil {
 		program = start.program
 	}
+	from := n // with no start told, what its output told before is of a run before
+	if s := p.started[k]; s != nil {
+		from = s.line
+	}
 	before := p.output
 	p.endOutput()
 	p.ctest = true
@@ -352,16 +382,13 @@ func (p *cppTests) ctestEnded(n int, number, rest string) bool {
 	if o == nil {
 		o = &cppOutput{program: program, part: program, used: true}
 	}
+	o.program = program
 	o.reason = clip(how)
 	if res.Status == Passed {
 		o.reason = ""
 		p.outer.passed++
 		if len(p.passedAt) < MaxResults {
-			at := ctestPassed{from: n, to: n}
-			if start != nil {
-				at.from = start.line
-			}
-			p.passedAt[program] = at
+			p.passedAt[program] = ctestPassed{from: from, to: n}
 		}
 		p.silent = p.silent || !o.listed
 	} else if how == "Not Run" && before.lastLine > o.lastLine && before.program == "" {
@@ -448,7 +475,7 @@ func (p *cppTests) unended(k int) {
 		o = &cppOutput{program: start.program, part: start.program}
 	}
 	p.crashedAll(o)
-	p.keepCTest(o, &Result{Name: start.text, Status: Failed, Runs: 1, Line: start.line, Message: "did not end"})
+	p.keepCTest(o, &Result{Name: start.name, Status: Failed, Runs: 1, Line: start.line, Message: "did not end"})
 }
 
 // end ends what goes on as the log ends.
@@ -463,15 +490,19 @@ func (p *cppTests) end() {
 	for _, t := range p.inner.order {
 		passed, ok := p.passedAt[t.ofCTest()]
 		switch {
-		case t.Status != Failed || !ok || t.failedAt > passed.to:
+		case t.Status != Failed || !ok || t.failedAt > passed.to || t.PassedByCTest():
 		case t.failedAt < passed.from:
 			// ctest ran the program again, and prints no output of one that passed
 			t.Status = Flaky
 			t.Runs++
 		default:
-			// as WILL_FAIL asks: told, not a failure
-			t.Status = Skipped
-			t.Message = clip("failed, as ctest expects: " + t.Message)
+			// why the program passed is not known: WILL_FAIL, or a script lost
+			// its exit code
+			why := passedByCTest
+			if t.Message != "" {
+				why += ": " + t.Message
+			}
+			t.Message = clip(why)
 		}
 	}
 }

@@ -457,3 +457,36 @@ func TestExplainKeptTestsOfALogReadInPart(t *testing.T) {
 		assert.Equal(t, Medium, c.Confidence)
 	}
 }
+
+// A test a line tells failed that the report does not have is no cause, unless
+// the report may lack some.
+func TestGTestNotInReport(t *testing.T) {
+	in := func(rep *testparse.Report, read bool) *Input {
+		return &Input{
+			Lines: []Line{{N: 5, Text: "[  FAILED  ] Other.Test (3 ms)"}}, ExitCode: 1, TestsRead: read, Tests: []*testparse.Report{rep},
+		}
+	}
+	kind := func(in *Input) string {
+		causes, err := Analyze(t.Context(), in)
+		require.NoError(t, err)
+		return causes[0].Kind
+	}
+	assert.NotEqual(t, testparse.GTest, kind(in(&testparse.Report{Framework: testparse.GTest}, true)))
+	assert.Equal(t, testparse.GTest, kind(in(&testparse.Report{Framework: testparse.GTest, Truncated: true}, true)))
+	assert.Equal(t, testparse.GTest, kind(in(&testparse.Report{Framework: testparse.GTest}, false)))
+}
+
+func TestKeptTestsTruncated(t *testing.T) {
+	truncated := func(st *model.StepTests, results int) bool {
+		kept := keptTests{tests: []*model.StepTests{st}, results: make([]*model.TestResult, results)}
+		for i := range kept.results {
+			kept.results[i] = &model.TestResult{Framework: st.Framework, Status: model.TestFailed}
+		}
+		in := &Input{}
+		New(newFakeLogs(nil), Options{Tests: kept}).keptTests(failedStep(1), in)
+		return in.Tests[0].Truncated
+	}
+	assert.False(t, truncated(&model.StepTests{Framework: testparse.GTest}, 3))
+	assert.True(t, truncated(&model.StepTests{Framework: testparse.GTest, Truncated: true}, 3))
+	assert.True(t, truncated(&model.StepTests{Framework: testparse.GTest}, maxKeptResults))
+}
