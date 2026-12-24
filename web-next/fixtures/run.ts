@@ -163,7 +163,9 @@ export function runPreview(repo: string, defaultBranch: string, req: RunRequest)
 
 /** The newest cron run was given variables: to run it again. */
 export function givenVariables(pipelines: Iterable<PipelineSummary>): PipelineSummary | undefined {
-  const p = [...pipelines].filter((x) => x.trigger === 'cron' && x.repo_id === REPO_ID).sort((a, b) => b.number - a.number)[0];
+  const p = [...pipelines]
+    .filter((x) => x.trigger === 'cron' && x.repo_id === REPO_ID)
+    .sort((a, b) => b.number - a.number)[0];
   if (!p) return;
   p.variables = { TIER: 'full', SUITE: 'long', UPLOAD_TOKEN: 'abc' };
   p.variable_names = Object.keys(p.variables).sort();
