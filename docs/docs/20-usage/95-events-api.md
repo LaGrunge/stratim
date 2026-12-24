@@ -270,6 +270,8 @@ A restart of the failed workflows tells the ones it took over in `reused`, each 
 
 A failed step, in `failed_steps` of a page and of a summary and in the `steps` of a summary, has a `cause` once the server [found why it failed](#why-a-step-failed) in the background: the first cause, as its `step.explained` told it, without the excerpt. The server keeps it, so it is there after the events are gone and after a restart; its title without control characters. A cause the server could not keep within 5 seconds is still sent in its `step.explained`, and counted in the metric `woodpecker_explain_cause_save_failures_total`. A step whose cause is not found yet, or none was, has no `cause`; neither has the `pipeline` of the answer of a wait, which stays small. The whole explanation, with the lines of the log, is that of `/api/v2/steps/{step_id}/explain`.
 
+A step in the `steps` of a summary has an `image_digest` once it ended: the digest its image has in its registry, as `sha256:…`, so that `<repository>@<image_digest>` is the image it ran in though the tag moved. It is that of the manifest for the platform the step ran on, or, where the agent's Docker does not keep that one, of the index the image was pulled by. It is left out when the agent [does not know it for sure](../30-administration/10-configuration/11-backends/10-docker.md#image-digests), and for a step that did not run. While a workflow runs again after its agent was lost, its steps have none until they end again.
+
 ```json
 {
   "id": 9120,
@@ -561,6 +563,8 @@ The answer is as that of the `GET`. A setting there is not, or a value it cannot
   ]
 }
 ```
+
+A cron whose last run could not start has `missed`, until one starts: `at`, when it was due, `code` and `text`, why, and `retry_at` while it is still tried again. Its runs are those before. [When a cron cannot start](./45-cron.md#when-a-cron-cannot-start) has the codes; more may come.
 
 The runs of a branch are the pushes to it, never pull requests, crons or manual runs, without those a newer push stopped; the runs of a cron are those it made. `runs` are the oldest first. `state` is that of the newest run that ended green (`success`) or red (a failure, a timeout or an error), `running` while the newest run runs or waits (to start, or for an approval), `none` without one; killed runs tell nothing. `red_since` is the first run of the red streak up to now, however long ago it started, `last_green` the newest green run, `failed_steps` those of the newest red run, 3 at most, with their causes. A cron row has its `schedule` and `next_at`: the schedule and next run are given to those who may push (a bot token needs the `restart` scope as well); others get the row and its runs without them. The red rows come first, then the running ones, then by repository, the branch before its crons.
 

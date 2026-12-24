@@ -123,6 +123,7 @@ func (s *WoodpeckerServer) Update(c context.Context, req *proto.UpdateRequest) (
 		TimedOut: req.GetState().GetTimedOut(),
 
 		BuiltCommit: req.GetState().GetBuiltCommit(),
+		ImageDigest: req.GetState().GetImageDigest(),
 	}
 	res := new(proto.Empty)
 	err := s.peer.Update(c, req.GetId(), int(req.GetAttempt()), state)

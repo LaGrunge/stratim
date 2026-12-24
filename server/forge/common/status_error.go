@@ -15,6 +15,7 @@
 package common
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -39,6 +40,15 @@ func StatusError(code int, header http.Header, err error) error {
 	default:
 		return &types.StatusError{Err: err, Final: true}
 	}
+}
+
+// TokenRefused is the err of a call the forge answered with the HTTP status
+// code (0 if none), as types.ErrTokenRefused too of a 401 or 403.
+func TokenRefused(code int, err error) error {
+	if err != nil && (code == http.StatusUnauthorized || code == http.StatusForbidden) {
+		return errors.Join(types.ErrTokenRefused, err)
+	}
+	return err
 }
 
 // maxRetryAfter bounds the wait a forge may ask for.

@@ -176,6 +176,12 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	}()
 
 	items, err = b.Build()
+	if !pipeline_errors.HasBlockingErrors(err) && len(items) == 0 && currentPipeline.Event == model.EventCron {
+		could := b
+		could.ListOnly, could.ListSteps = true, true
+		listed, listErr := could.Build()
+		currentPipeline.NeverRuns = !pipeline_errors.HasBlockingErrors(listErr) && len(listed) == 0
+	}
 	// the revisions are the pipeline's from now on, whatever the config
 	// says of it: a restart takes them
 	if checkout.added && currentPipeline.ID != 0 {

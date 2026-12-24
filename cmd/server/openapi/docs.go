@@ -9375,6 +9375,27 @@ const docTemplate = `{
                 }
             }
         },
+        "HeadMissed": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "At is when it was due.",
+                    "type": "string"
+                },
+                "code": {
+                    "description": "Code is why: forge, token, repo, branch, owner, store, no_config, filtered,\nschedule, stopped, or late when the server has not tried yet. More may come.",
+                    "type": "string"
+                },
+                "retry_at": {
+                    "description": "RetryAt is when it is tried again; none when it is given up.",
+                    "type": "string"
+                },
+                "text": {
+                    "description": "Text says so in words.",
+                    "type": "string"
+                }
+            }
+        },
         "HeadView": {
             "type": "object",
             "properties": {
@@ -9394,6 +9415,14 @@ const docTemplate = `{
                 },
                 "last_green": {
                     "$ref": "#/definitions/PipelineRef"
+                },
+                "missed": {
+                    "description": "Missed is the last run of a cron that could not start, until one does.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/HeadMissed"
+                        }
+                    ]
                 },
                 "name": {
                     "description": "Name is the branch's or the cron's.",
@@ -12747,6 +12776,10 @@ const docTemplate = `{
                 "ignored": {
                     "description": "Ignored marks a failed step whose failure does not fail its workflow.",
                     "type": "boolean"
+                },
+                "image_digest": {
+                    "description": "ImageDigest is the digest the image the step ran in has in its registry,\nas \"sha256:…\": that of the manifest for the platform it ran on or, where\nthe agent's Docker does not keep that one, of the index it was pulled by.\nOnly in the steps of a PipelineSummary, once the step ended; none if the\nagent does not know it for sure, as of an image built on its machine.",
+                    "type": "string"
                 },
                 "name": {
                     "type": "string"

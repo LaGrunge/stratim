@@ -773,6 +773,10 @@ func (c *client) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
 		}
+		if resp != nil && resp.Response != nil && resp.StatusCode == http.StatusUnauthorized {
+			// a 403 may be a limit of the calls too
+			return nil, common.TokenRefused(resp.StatusCode, err)
+		}
 		return nil, rateLimited(resp, err)
 	}
 	return &model.Commit{
