@@ -8071,11 +8071,44 @@
     "Waiting": {
       "type": "object",
       "properties": {
+        "ahead": {
+          "type": "integer"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "message": {
           "type": "string"
         },
+        "org_agents_only": {
+          "type": "boolean"
+        },
+        "places": {
+          "type": "integer"
+        },
+        "places_taken": {
+          "type": "integer"
+        },
         "reason": {
           "type": "string"
+        },
+        "settings_of": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

@@ -183,12 +183,6 @@ export const LIST_PAGE = 40;
 /** How often a list with repositories still warming is asked again. */
 const WARMING_MS = 1000;
 
-/** How often a restart is read again while a workflow it took over runs. */
-const TAKEN_OVER_MS = 10_000;
-
-const awaitsOthers = (p?: PipelineSummary) =>
-  !!p?.reused?.some((r) => r.status === 'running' || r.status === 'pending');
-
 /** Whether the server still reads the pull requests of a repository of the list. */
 export function warming(list: PullList | undefined): boolean {
   return list?.errors?.some((e) => e.code === 'warming') ?? false;
@@ -435,8 +429,6 @@ export const q = {
     queryOptions({
       queryKey: keys.pipeline(id),
       queryFn: ({ signal }) => api.pipeline(id, signal),
-      // the events of a workflow it took over are of the pipeline that runs it
-      refetchInterval: (q) => (awaitsOthers(q.state.data) ? TAKEN_OVER_MS : false),
     }),
   explain: (stepId: number) =>
     queryOptions({

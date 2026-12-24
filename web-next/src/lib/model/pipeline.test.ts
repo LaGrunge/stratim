@@ -82,14 +82,16 @@ describe('workflowCounts', () => {
 
 describe('agentNote', () => {
   it('tells the agent, by its id once it is gone, and that it is stopping', () => {
-    expect(agentNote({})).toBe('');
-    expect(agentNote({ agent: { id: 4, name: 'amd64-1' } })).toBe('Agent amd64-1');
-    expect(agentNote({ agent: { id: 4 } })).toBe('Agent #4');
-    expect(agentNote({ agent: { id: 4 }, stopping: true })).toBe('Canceled: agent #4 is stopping it');
-    expect(agentNote({ stopping: true })).toBe('Canceled: waiting for it to stop');
-    expect(agentNote({ waiting: { reason: 'no_capable_agent', message: 'no agent with inputs' } })).toBe(
-      'Waits: no agent with inputs',
+    expect(agentNote({ status: 'pending' })).toBe('');
+    expect(agentNote({ status: 'running', agent: { id: 4, name: 'amd64-1' } })).toBe('Agent amd64-1');
+    expect(agentNote({ status: 'running', agent: { id: 4 } })).toBe('Agent #4');
+    expect(agentNote({ status: 'running', agent: { id: 4 }, stopping: true })).toBe(
+      'Canceled: agent #4 is stopping it',
     );
+    expect(agentNote({ status: 'pending', stopping: true })).toBe('Canceled: waiting for it to stop');
+    const waiting = { reason: 'agents_offline', title: 'No agent is at work.', message: 'box is silent.' };
+    expect(agentNote({ status: 'pending', waiting })).toBe('No agent is at work.');
+    expect(agentNote({ status: 'running', waiting }), 'it started since').toBe('');
   });
 });
 

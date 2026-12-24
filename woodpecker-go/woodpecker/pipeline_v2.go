@@ -193,7 +193,7 @@ type WorkflowView struct {
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
 	Error      string    `json:"error,omitempty"`
-	// Waiting tells why it does not start, if that is more than its turn.
+	// Waiting tells why it does not start.
 	Waiting *Waiting `json:"waiting,omitempty"`
 	// Agent is the agent that runs it or ran it, once one took it.
 	Agent *AgentView `json:"agent,omitempty"`
@@ -247,13 +247,35 @@ type CreditedStepView struct {
 	LogGone bool `json:"log_gone,omitempty"`
 }
 
-// Waiting is why a workflow does not start.
+// Waiting is why a workflow does not start, as of the answer: it changes without an
+// event.
 type Waiting struct {
-	// Reason is no_capable_agent if none of the agents connected is able to do
-	// what it needs. There may be more reasons later.
+	// Reason is no_matching_agent, org_agents_only, agents_offline, no_capable_agent,
+	// agent_starting, host, all_busy, concurrency_limit, workflow or queue_paused.
+	// There may be more later.
 	Reason string `json:"reason"`
-	// Message tells more, for people.
+	// Title tells it in a sentence, Message tells more, for people.
+	Title   string `json:"title"`
 	Message string `json:"message"`
+	// Since is when it began to wait for an agent, or for the limit.
+	Since time.Time `json:"since,omitzero"`
+	// Labels are those no agent has, as name=value, of no_matching_agent.
+	Labels []string `json:"labels,omitempty"`
+	// Places are how many workflows the agents it may run on take at once, and
+	// PlacesTaken how many of them are taken, of all_busy.
+	Places      int `json:"places,omitempty"`
+	PlacesTaken int `json:"places_taken,omitempty"`
+	// Ahead is how many workflows of other pipelines those agents get before it, of
+	// all_busy.
+	Ahead int `json:"ahead,omitempty"`
+	// Workflows are those that have to end first, of workflow.
+	Workflows []string `json:"workflows,omitempty"`
+	// OrgAgentsOnly: agents of the server could take it now, but its organization
+	// took none but its own when the run was made.
+	OrgAgentsOnly bool `json:"org_agents_only,omitempty"`
+	// SettingsOf is where the principal may change the agents, or the queue: org or
+	// server; left out for who may not.
+	SettingsOf string `json:"settings_of,omitempty"`
 }
 
 // ReusedView is a workflow a restart of the failed ones took over from the

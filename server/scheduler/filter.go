@@ -23,45 +23,46 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// createFilterFunc builds a FilterFn that matches queue tasks against the
-// labels an agent advertises in its poll filter, and whether it may run the
-// attempt they stand for.
+// createFilterFunc builds the FilterFn of an agent that polls.
 func createFilterFunc(agentID int64, agentFilter rpc.Filter) FilterFn {
 	return func(task *model.Task) (bool, int) {
-		// one to skip runs on no agent
-		if task.ShouldRun() && (!task.MayRun(agentID, agentFilter.Attempts) || len(model.Lacks(task.Requires, agentFilter.Capabilities)) > 0) {
-			return false, 0
-		}
-
-		return labelsFit(task, agentFilter.Labels)
+		return MayTake(task, agentID, agentFilter)
 	}
 }
 
-// LabelsFit tells whether a connected agent is given the task as far as its labels
-// and its organization tell. The host name an agent has as a label is not known
-// here: it is taken to be the one the task asks for.
-func LabelsFit(task *model.Task, agent *model.Agent) bool {
-	labels := maps.Clone(agent.CustomLabels)
-	if labels == nil {
-		labels = make(map[string]string)
+// MayTake tells whether an agent that polls with the filter is given the task once it is
+// its turn, by the labels, the capabilities and whether it may run the attempt the task
+// stands for, and how well its labels match.
+func MayTake(task *model.Task, agentID int64, agentFilter rpc.Filter) (bool, int) {
+	// one to skip runs on no agent
+	if task.ShouldRun() && (!task.MayRun(agentID, agentFilter.Attempts) || len(model.Lacks(task.Requires, agentFilter.Capabilities)) > 0) {
+		return false, 0
 	}
-	for name, value := range map[string]string{
-		pipeline.LabelFilterHostname: task.Labels[pipeline.LabelFilterHostname],
+	return labelsFit(task, agentFilter.Labels)
+}
+
+// LabelsFit tells whether the labels of an agent that polls with the filter fit the task.
+func LabelsFit(task *model.Task, agentFilter rpc.Filter) bool {
+	fit, _ := labelsFit(task, agentFilter.Labels)
+	return fit
+}
+
+// FilterOf is what the agent polls with, as far as it is known of one that does not poll
+// now. The host name it has as a label is not: it is any.
+func FilterOf(agent *model.Agent) (rpc.Filter, error) {
+	labels := map[string]string{
+		pipeline.LabelFilterHostname: "*",
 		pipeline.LabelFilterPlatform: agent.Platform,
 		pipeline.LabelFilterBackend:  agent.Backend,
 		pipeline.LabelFilterRepo:     "*",
-	} {
-		if _, custom := labels[name]; !custom {
-			labels[name] = value
-		}
 	}
+	maps.Copy(labels, agent.CustomLabels)
 	enforced, err := agent.GetServerLabels()
 	if err != nil {
-		return false
+		return rpc.Filter{}, err
 	}
 	maps.Copy(labels, enforced)
-	fit, _ := labelsFit(task, labels)
-	return fit
+	return rpc.Filter{Labels: labels, Capabilities: agent.Capabilities, Attempts: true}, nil
 }
 
 // labelsFit matches a task against the labels of an agent, and tells how well.

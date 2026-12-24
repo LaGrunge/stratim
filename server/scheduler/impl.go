@@ -70,6 +70,10 @@ func (p *impl) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 	return p.q.WaitingForAgent(pipelineIDs)
 }
 
+func (p *impl) Waits(pipelineID int64) *queue.Waits {
+	return p.q.Waits(pipelineID)
+}
+
 func (p *impl) KickAgentWorkers(agentID int64) {
 	p.q.KickAgentWorkers(agentID)
 }

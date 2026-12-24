@@ -162,16 +162,24 @@ func TestDeletePipelineDeletesItsInputs(t *testing.T) {
 	assert.Len(t, inputStates(t, env.storage, stays.ID), 1)
 }
 
-func TestAgentsConnected(t *testing.T) {
+func TestAgentsOf(t *testing.T) {
 	s, closer := newTestStore(t, new(model.Agent))
 	defer closer()
 	for _, a := range []*model.Agent{
-		{Name: "a", Token: "a", LastContact: 100, Capabilities: []string{"inputs"}}, {Name: "b", Token: "b", LastContact: 99}, {Name: "c", Token: "c", LastContact: 100, NoSchedule: true},
+		{Name: "a", Token: "a", OrgID: model.IDNotSet, LastContact: 99, NoSchedule: true},
+		{Name: "b", Token: "b", OrgID: 3, LastContact: 100, Capabilities: []string{"inputs"}, Capacity: 2},
+		{Name: "c", Token: "c", OrgID: 4, LastContact: 100},
 	} {
 		require.NoError(t, s.AgentCreate(a))
 	}
-	agents, err := s.AgentsConnected(100)
+	agents, err := s.AgentsOf(3)
 	require.NoError(t, err)
-	require.Len(t, agents, 1)
+	require.Len(t, agents, 2)
+	assert.Equal(t, "b", agents[0].Name)
 	assert.Equal(t, []string{"inputs"}, agents[0].Capabilities)
+	assert.EqualValues(t, 2, agents[0].Capacity)
+	assert.EqualValues(t, 100, agents[0].LastContact)
+	assert.NotZero(t, agents[0].Created)
+	assert.Empty(t, agents[0].Token)
+	assert.True(t, agents[1].NoSchedule)
 }

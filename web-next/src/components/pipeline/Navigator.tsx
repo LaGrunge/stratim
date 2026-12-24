@@ -232,6 +232,7 @@ export function Navigator({
                   y={it.start}
                   onToggle={toggle}
                   now={r.wf.status === 'running' ? now : 0}
+                  none={noAgent(r.wf, now)}
                 />
               );
             return (
@@ -310,12 +311,14 @@ const WorkflowNode = memo(function WorkflowNode({
   y,
   onToggle,
   now,
+  none,
 }: {
   r: Extract<TreeRow, { t: 'wf' }>;
   cur: boolean;
   y: number;
   onToggle: (id: number) => void;
   now: number;
+  none: boolean;
 }) {
   const { done, total } = workflowCounts(r.wf);
   const running = r.wf.status === 'running';
@@ -338,7 +341,7 @@ const WorkflowNode = memo(function WorkflowNode({
         {r.wf.variant && <span className="var"> {r.wf.variant}</span>}
       </span>
       {r.wf.stopping && <span className="tag">stopping</span>}
-      {noAgent(r.wf) && <span className="tag">no agent</span>}
+      {none && <span className="tag">no agent</span>}
       {r.wf.superseded_by && <span className="tag">restarted in #{r.wf.superseded_by}</span>}
       <span className="cnt">
         {done} of {total}

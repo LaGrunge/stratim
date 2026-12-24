@@ -30,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
@@ -47,9 +48,10 @@ type Stalls interface {
 	Stalled(pipelineID int64) bool
 }
 
-// AgentWaits tell which pipelines wait for an agent: the queue.
+// AgentWaits tell which pipelines wait for an agent, and what for: the queue.
 type AgentWaits interface {
 	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
+	Waits(pipelineID int64) *queue.Waits
 }
 
 // Service answers the operations of API v2. Its store and principal are
@@ -63,9 +65,11 @@ type Service struct {
 	// Stalls tell whether a step of a pipeline stalled now, for a wait for
 	// one; without them only a step.stalled ends it.
 	Stalls Stalls
-	// AgentWaits tell whether the newest run of a head waits for an agent;
-	// without them none is told to.
+	// AgentWaits tell whether the newest run of a head waits for an agent, and
+	// why a workflow does; without them nothing is told of it.
 	AgentWaits AgentWaits
+	// OrgAgents: the organizations may add agents of their own.
+	OrgAgents bool
 	// ForgeOf is the forge of a repo, which may tell the links of its
 	// commits (forge.Linker); none if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
@@ -353,7 +357,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
 	in.restarts = restartsOf(a.Store(), p)
-	in.waiting = waitingOf(a.Store(), p, in.now)
+	in.waiting = s.waitingOf(a, repo, p, in.now)
 	in.credited = creditedOf(a.Store(), p.Workflows)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	if a.CanPush(repo) {

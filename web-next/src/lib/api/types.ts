@@ -69,7 +69,11 @@ export type Step = Req<Omit<G.StepView, 'cause' | 'status'>, 'id' | 'name' | 'wo
   attempts?: number;
 };
 
-export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status' | 'agent'>, 'id' | 'name'> & {
+/** Why a workflow does not start, as of the answer. */
+export type Waiting = Req<G.Waiting, 'reason' | 'title' | 'message'>;
+
+export type Workflow = Req<Omit<G.WorkflowView, 'steps' | 'status' | 'agent' | 'waiting'>, 'id' | 'name'> & {
+  waiting?: Waiting;
   status: Status;
   steps: Step[];
   agent?: Req<G.AgentView, 'id'>;

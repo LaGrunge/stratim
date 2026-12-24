@@ -19,7 +19,7 @@
 // left instead of the overview. ?workflow=PID (the forge's commit
 // status links) opens that workflow's leading failed step.
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { logQ } from '../../lib/api/logs';
@@ -27,7 +27,7 @@ import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/
 import { removedLog } from '../../lib/model/removedLog';
 import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
 import type { PipelineSearch } from '../../lib/model/pipelineSearch';
-import { useNow, useOutputs } from '../../lib/pipelineHooks';
+import { useNow, useOutputs, usePipeline } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
 import { useLive } from '../../lib/live/useLive';
 import { useDecide } from './Approval';
@@ -88,7 +88,7 @@ export function PipelinePage() {
   const { owner, repo } = route.useParams();
   const search = route.useSearch();
   const live = useLive();
-  const { data: raw } = useQuery(q.pipeline(id));
+  const raw = usePipeline(id);
   const styled = useStyled(narrow);
   // steps in run order; the same summary object when the server's order is it
   const p = useMemo(() => raw && inRunOrderPipeline(raw), [raw]);

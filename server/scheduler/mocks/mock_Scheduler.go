@@ -1216,3 +1216,56 @@ func (_c *MockScheduler_WaitingForAgent_Call) RunAndReturn(run func(pipelineIDs 
 	_c.Call.Return(run)
 	return _c
 }
+
+// Waits provides a mock function for the type MockScheduler
+func (_mock *MockScheduler) Waits(pipelineID int64) *queue.Waits {
+	ret := _mock.Called(pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Waits")
+	}
+
+	var r0 *queue.Waits
+	if returnFunc, ok := ret.Get(0).(func(int64) *queue.Waits); ok {
+		r0 = returnFunc(pipelineID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*queue.Waits)
+		}
+	}
+	return r0
+}
+
+// MockScheduler_Waits_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Waits'
+type MockScheduler_Waits_Call struct {
+	*mock.Call
+}
+
+// Waits is a helper method to define mock.On call
+//   - pipelineID int64
+func (_e *MockScheduler_Expecter) Waits(pipelineID any) *MockScheduler_Waits_Call {
+	return &MockScheduler_Waits_Call{Call: _e.mock.On("Waits", pipelineID)}
+}
+
+func (_c *MockScheduler_Waits_Call) Run(run func(pipelineID int64)) *MockScheduler_Waits_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockScheduler_Waits_Call) Return(waits *queue.Waits) *MockScheduler_Waits_Call {
+	_c.Call.Return(waits)
+	return _c
+}
+
+func (_c *MockScheduler_Waits_Call) RunAndReturn(run func(pipelineID int64) *queue.Waits) *MockScheduler_Waits_Call {
+	_c.Call.Return(run)
+	return _c
+}

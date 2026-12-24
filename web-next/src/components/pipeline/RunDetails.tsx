@@ -17,7 +17,7 @@
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
-import { countSteps, runPhrase } from '../../lib/model/pipeline';
+import { countSteps, queuedAt, runPhrase } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
 import { human, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
@@ -62,16 +62,16 @@ function pathScope(s: NonNullable<PipelineSummary['path_scope']>, branch = 'the 
 /** What the API tells of the run: rows without data are left out. */
 export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   const c = countSteps(p);
-  const wait = spanSeconds(p.created_at, p.started_at, now);
+  const wait = spanSeconds(queuedAt(p), p.started_at, now);
   const ran = spanSeconds(p.started_at, p.finished_at, now);
   const timing = [
     ran !== undefined && (p.finished_at ? `ran ${human(ran)}` : `running ${human(ran)}`),
     !p.finished_at && p.eta_s !== undefined && `about ${human(p.eta_s)} to go`,
-    // for an approval, not for agents
-    wait !== undefined && p.status !== 'blocked' && p.status !== 'declined' && `waited ${human(wait)} for agents`,
+    // one not started yet: how long is told by since when
+    wait !== undefined && p.started_at && `waited ${human(wait)} for agents`,
     !p.started_at &&
       p.created_at &&
-      `${p.approval && p.status !== 'pending' ? 'made' : 'queued'} ${ago(p.created_at, now)}`,
+      `${p.approval && p.status !== 'pending' ? 'made' : 'queued'} ${ago(p.status === 'pending' ? queuedAt(p) : p.created_at, now)}`,
   ].filter(Boolean);
   const trigger = TRIGGER_WORD[p.trigger] ?? p.trigger;
   const rows: [string, React.ReactNode][] = [];

@@ -25,6 +25,8 @@
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/cut breaks the event streams off;
+// POST /__fixture/waits has #4524 wait for agents, with ?now=taken one takes its first workflow, with ?now=lost
+// that one ended and nothing runs;
 // POST /__fixture/pulls?crowd=190 opens as many more
 // pull requests (200 in all) until a reset; POST /__fixture/merge?number=
 // merges one, with its event, and POST /__fixture/touch?number= sends the
@@ -71,6 +73,7 @@ import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
+import { lose, queue, take } from './waits.ts';
 import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import {
@@ -1206,6 +1209,13 @@ createServer((req, res) => {
   }
   if (u.pathname.startsWith('/__fixture/avatar/')) {
     avatarSVG(res, u.pathname.slice('/__fixture/avatar/'.length));
+    return;
+  }
+  if (u.pathname === '/__fixture/waits' && req.method === 'POST') {
+    const p = [...pipelines.values()].find((x) => x.number === 4524)!;
+    const to = u.searchParams.get('now');
+    (to === 'taken' ? take : to === 'lost' ? lose : queue)(p, Date.now());
+    res.writeHead(204).end();
     return;
   }
   if (u.pathname === '/__fixture/cut' && req.method === 'POST') {

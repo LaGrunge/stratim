@@ -65,14 +65,17 @@ type forgeOfPulls struct {
 	*forge_mocks.MockForge
 	head  string
 	err   error
+	mu    sync.Mutex // of what is told of who asked, at once with others
 	asked int
 	// as is who asked last
 	as *model.User
 }
 
 func (f *forgeOfPulls) PullHead(ctx context.Context, u *model.User, _ *model.Repo, _ int64, _ model.WebhookEvent) (string, error) {
+	f.mu.Lock()
 	f.asked++
 	f.as = u
+	f.mu.Unlock()
 	if _, limited := ctx.Deadline(); !limited {
 		return "", errors.New("asked without a limit")
 	}

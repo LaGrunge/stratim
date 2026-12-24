@@ -60,6 +60,9 @@ type Scheduler interface {
 	// WaitingForAgent tells of the pipelines a workflow of which waits for an
 	// agent now (see queue.Queue.WaitingForAgent).
 	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
+	// Waits tells what the queued workflows of a pipeline wait for (see
+	// queue.Queue.Waits).
+	Waits(pipelineID int64) *queue.Waits
 	Pause()
 	Resume()
 	KickAgentWorkers(agentID int64)

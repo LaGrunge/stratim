@@ -22,7 +22,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
 import { logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
-import { stepKind, stepSeconds, type AttentionGroup } from '../../lib/model/pipeline';
+import { stepKind, stepSeconds, waitsWhy, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, statusWord } from '../../lib/model/words';
 import { removedLog } from '../../lib/model/removedLog';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
@@ -324,6 +324,7 @@ function LogTab({
   // did not fail is asked its log meta instead
   const explain = useQuery({ ...q.explain(step.id), enabled: failed });
   const meta = useQuery(logQ.meta(step.id, running));
+  const why = waitsWhy(p.workflows.find((w) => w.steps.some((s) => s.id === step.id)));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
   const removed = removedLog(meta.data);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
@@ -631,6 +632,7 @@ function LogTab({
         <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
           {removed?.short ??
             note?.text ??
+            (why && !lineCount ? 'not started' : undefined) ??
             (lineCount !== undefined
               ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
               : meta.isError
@@ -730,14 +732,22 @@ function LogTab({
         />
       ) : (
         <div className="logw">
-          {(lineCount === 0 || meta.isError) && (
-            <p className="log-none">
-              {lineCount === undefined
-                ? 'There is no log to show.'
-                : running
-                  ? 'No lines yet.'
-                  : 'The step wrote no lines.'}
+          {why ? (
+            <p className="log-none" data-testid="log-waits">
+              <b>{why.title}</b>
+              <br />
+              {why.message}
             </p>
+          ) : (
+            (lineCount === 0 || meta.isError) && (
+              <p className="log-none">
+                {lineCount === undefined
+                  ? 'There is no log to show.'
+                  : running
+                    ? 'No lines yet.'
+                    : 'The step wrote no lines.'}
+              </p>
+            )
           )}
         </div>
       )}

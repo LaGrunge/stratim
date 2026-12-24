@@ -265,3 +265,46 @@ func TestWaitingForAgentEarliest(t *testing.T) {
 	reason("last", sli.ReasonAgent)
 	assert.Equal(t, map[int64]time.Time{1: queued}, q.WaitingForAgent([]int64{1}))
 }
+
+// TestWaits: the tasks of a pipeline are told with those of others before and after
+// them, in the order they are given out, and how many each agent runs.
+func TestWaits(t *testing.T) {
+	ctx := t.Context()
+	q, _ := newWaitQueue(t)
+	assert.Nil(t, q.Waits(1))
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+		{ID: "a", PipelineID: 2, Created: 1, ConcurrencyGroup: "g", ConcurrencyLimit: 1},
+		{ID: "b", PipelineID: 1, Created: 2, ConcurrencyGroup: "g", ConcurrencyLimit: 1},
+		{ID: "c", PipelineID: 3, Created: 3, ConcurrencyGroup: "g", ConcurrencyLimit: 1},
+		{ID: "d", PipelineID: 1, Created: 2},
+		{ID: "e", PipelineID: 1, Created: 2, Dependencies: []string{"d"}, DepStatus: make(map[string]model.StatusValue)},
+	}))
+	_, err := q.Poll(ctx, 7, false, func(task *model.Task) (bool, int) { return task.ID == "a", 1 })
+	require.NoError(t, err)
+
+	told := func() (ids []string) {
+		for _, w := range q.Waits(1).Tasks {
+			id := w.Task.ID
+			if w.Limited {
+				id += " limited"
+			}
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	require.Eventually(t, func() bool { return assert.ObjectsAreEqual([]string{"b limited", "d"}, told()) }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, map[int64]int{7: 1}, q.Waits(1).Running)
+	assert.Nil(t, q.Waits(2), "it runs")
+	_, err = q.Poll(ctx, 7, false, func(task *model.Task) (bool, int) { return task.ID == "d", 1 })
+	require.NoError(t, err)
+	// one to skip is no wait for an agent
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+		{ID: "skip", PipelineID: 1, Created: 2, RunOn: []string{"failure"}, DepStatus: map[string]model.StatusValue{"d": model.StatusSuccess}},
+		{ID: "f", PipelineID: 1, Created: 9},
+	}))
+	require.Eventually(t, func() bool { return assert.ObjectsAreEqual([]string{"b limited", "f"}, told()) }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, map[int64]int{7: 2}, q.Waits(1).Running)
+	assert.False(t, q.Waits(1).Paused)
+	q.Pause()
+	assert.True(t, q.Waits(1).Paused)
+}
