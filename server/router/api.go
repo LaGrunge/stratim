@@ -131,7 +131,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					repo.GET("/pull_requests", api.GetRepoPullRequests)
 
 					repo.GET("/pipelines", api.GetPipelines)
-					repo.POST("/pipelines", session.MustPush, api.CreatePipeline)
+					repo.POST("/pipelines", session.MustPush, api.CreatePipeline(keys))
 					repo.GET("/workflows", session.MustPush, api.GetRepoWorkflows)
 					repo.DELETE("/pipelines/:pipeline_number", session.MustRepoAdmin(), session.SetPipeline(), api.DeletePipeline)
 					repo.GET("/pipelines/:pipeline_number", api.GetPipeline)
@@ -139,8 +139,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					repo.GET("/pipelines/:pipeline_number/metadata", session.MustPush, session.SetPipeline(), api.GetPipelineMetadata)
 
 					// requires push permissions
-					repo.POST("/pipelines/:pipeline_number", session.MustPush, session.SetPipeline(), api.PostPipeline)
-					repo.POST("/pipelines/:pipeline_number/restart-failed", session.MustPush, session.SetPipeline(), api.PostPipelineRestartFailed)
+					repo.POST("/pipelines/:pipeline_number", session.MustPush, session.SetPipeline(), api.PostPipeline(keys))
+					repo.POST("/pipelines/:pipeline_number/restart-failed", session.MustPush, session.SetPipeline(), api.PostPipelineRestartFailed(keys))
 					repo.POST("/pipelines/:pipeline_number/cancel", session.MustPush, session.SetPipeline(), api.CancelPipeline)
 					repo.POST("/pipelines/:pipeline_number/prioritize", session.MustAdmin(), session.SetPipeline(), api.PrioritizePipeline)
 					repo.POST("/pipelines/:pipeline_number/approve", session.MustPush, session.SetPipeline(), api.PostApproval)

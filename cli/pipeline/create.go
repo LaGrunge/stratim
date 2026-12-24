@@ -52,7 +52,7 @@ var pipelineCreateCmd = &cli.Command{
 
 func pipelineCreate(ctx context.Context, c *cli.Command) error {
 	repoIDOrFullName := c.Args().First()
-	client, err := internal.NewClient(ctx, c)
+	client, err := internal.NewClient(ctx, c, woodpecker.ReadsAgain())
 	if err != nil {
 		return err
 	}
@@ -79,8 +79,11 @@ func pipelineCreate(ctx context.Context, c *cli.Command) error {
 
 	pipeline, err := client.PipelineCreate(repoID, options)
 	if err != nil {
-		return err
+		return internal.StartError(err, repoIDOrFullName)
 	}
 
-	return pipelineOutput(c, []*woodpecker.Pipeline{pipeline})
+	if err := pipelineOutput(c, []*woodpecker.Pipeline{pipeline}); err != nil {
+		return err
+	}
+	return internal.NotStarted(pipeline, repoIDOrFullName)
 }

@@ -113,7 +113,7 @@ func RunCron(keys IdempotencyKeys) gin.HandlerFunc {
 		}
 		pl, err := _store.GetPipeline(made)
 		if err != nil {
-			handleDBError(c, err)
+			answerUnread(c, made, err)
 			return
 		}
 		c.JSON(http.StatusOK, pl)

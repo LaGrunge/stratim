@@ -514,7 +514,7 @@ func TestRestartOfABrokenConfigOnce(t *testing.T) {
 		c, w := newContext(t, env)
 		c.Set("repo", env.mine)
 		c.Set("pipeline", pl)
-		PostPipeline(c)
+		PostPipeline(NewIdempotencyKeys())(c)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Contains(t, w.Body.String(), fmt.Sprintf(`"id":%d,`, ended(t, env).ID))
 	})

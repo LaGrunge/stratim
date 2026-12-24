@@ -142,7 +142,7 @@ func (c *client) PipelineWaitContext(ctx context.Context, pipelineID int64, opt 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, waitMaxErrorBody))
-		return nil, newClientError(resp.StatusCode, body)
+		return nil, newClientError(resp, body)
 	}
 	out := new(PipelineWaitResult)
 	return out, json.NewDecoder(resp.Body).Decode(out)

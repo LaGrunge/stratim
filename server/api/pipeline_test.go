@@ -364,6 +364,31 @@ func TestCancelPipeline(t *testing.T) {
 	})
 }
 
+// keepsPipeline has the store keep the pipeline that is made, for the answer.
+func keepsPipeline(s *store_mocks.MockStore) {
+	var kept model.Pipeline
+	var workflows []*model.Workflow
+	s.On("CreatePipeline", mock.Anything).Run(func(args mock.Arguments) {
+		p, _ := args.Get(0).(*model.Pipeline)
+		p.ID = 1
+		kept = *p
+	}).Return(nil)
+	s.On("UpdatePipeline", mock.Anything).Run(func(args mock.Arguments) {
+		p, _ := args.Get(0).(*model.Pipeline)
+		kept = *p
+	}).Return(nil).Maybe()
+	s.On("WorkflowsCreate", mock.Anything).Run(func(args mock.Arguments) {
+		workflows, _ = args.Get(0).([]*model.Workflow)
+	}).Return(nil).Maybe()
+	s.EXPECT().GetPipeline(int64(1)).RunAndReturn(func(int64) (*model.Pipeline, error) {
+		p := kept
+		return &p, nil
+	}).Maybe()
+	s.EXPECT().WorkflowGetTree(mock.Anything).RunAndReturn(func(*model.Pipeline) ([]*model.Workflow, error) {
+		return workflows, nil
+	}).Maybe()
+}
+
 func TestCreatePipeline(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -412,13 +437,11 @@ func TestCreatePipeline(t *testing.T) {
 		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(configData, nil)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
-		mockStore.On("CreatePipeline", mock.Anything).Return(nil)
+		keepsPipeline(mockStore)
 		mockStore.On("GetPipelineLastBefore", fakeRepo, "main", mock.Anything).Return(nil, types.ErrRecordNotExist).Maybe()
 		mockStore.On("ConfigPersist", mock.Anything).Return(&model.Config{ID: 1}, nil).Maybe()
 		mockStore.On("ConfigFindIdentical", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("PipelineConfigCreate", mock.Anything).Return(nil).Maybe()
-		mockStore.On("WorkflowsCreate", mock.Anything).Return(nil)
-		mockStore.On("UpdatePipeline", mock.Anything).Return(nil).Maybe()
 		mockStore.On("OrgGet", mock.Anything).Return(&model.Org{}, nil).Maybe()
 
 		w := httptest.NewRecorder()
@@ -430,7 +453,7 @@ func TestCreatePipeline(t *testing.T) {
 		c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewBufferString(`{"branch": "main"}`)))
 		c.Request.Header.Set("Content-Type", "application/json")
 
-		CreatePipeline(c)
+		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service was called successfully (no error, returns config)
 		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
@@ -485,13 +508,11 @@ func TestCreatePipeline(t *testing.T) {
 		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(oldConfigData, http.ErrHandlerTimeout)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
-		mockStore.On("CreatePipeline", mock.Anything).Return(nil)
+		keepsPipeline(mockStore)
 		mockStore.On("GetPipelineLastBefore", fakeRepo, "main", mock.Anything).Return(&model.Pipeline{}, nil).Maybe()
 		mockStore.On("ConfigPersist", mock.Anything).Return(&model.Config{ID: 1}, nil).Maybe()
 		mockStore.On("ConfigFindIdentical", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("PipelineConfigCreate", mock.Anything).Return(nil).Maybe()
-		mockStore.On("WorkflowsCreate", mock.Anything).Return(nil)
-		mockStore.On("UpdatePipeline", mock.Anything).Return(nil).Maybe()
 		mockStore.On("OrgGet", mock.Anything).Return(&model.Org{}, nil).Maybe()
 
 		w := httptest.NewRecorder()
@@ -503,7 +524,7 @@ func TestCreatePipeline(t *testing.T) {
 		c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewBufferString(`{"branch": "main"}`)))
 		c.Request.Header.Set("Content-Type", "application/json")
 
-		CreatePipeline(c)
+		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service returned error + old config (fallback scenario)
 		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
@@ -535,8 +556,7 @@ func TestCreatePipeline(t *testing.T) {
 		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(nil, http.ErrHandlerTimeout)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
-		mockStore.On("CreatePipeline", mock.Anything).Return(nil)
-		mockStore.On("UpdatePipeline", mock.Anything).Return(nil)
+		keepsPipeline(mockStore)
 
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
@@ -547,7 +567,7 @@ func TestCreatePipeline(t *testing.T) {
 		c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewBufferString(`{"branch": "main"}`)))
 		c.Request.Header.Set("Content-Type", "application/json")
 
-		CreatePipeline(c)
+		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service returned error without any config data
 		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
@@ -614,14 +634,12 @@ func TestPostPipeline(t *testing.T) {
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		mockStore.On("ConfigsForPipeline", parent.ID).Return([]*model.Config{}, nil)
-		mockStore.On("CreatePipeline", mock.Anything).Return(nil)
+		keepsPipeline(mockStore)
 		mockStore.On("GetPipelineLastBefore", fakeRepo, "main", mock.Anything).Return(nil, types.ErrRecordNotExist).Maybe()
 		mockStore.On("GetActivePipelineList", fakeRepo).Return([]*model.Pipeline{}, nil).Maybe()
 		mockStore.On("ConfigPersist", mock.Anything).Return(&model.Config{ID: 1}, nil).Maybe()
 		mockStore.On("ConfigFindIdentical", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 		mockStore.On("PipelineConfigCreate", mock.Anything).Return(nil).Maybe()
-		mockStore.On("WorkflowsCreate", mock.Anything).Return(nil).Maybe()
-		mockStore.On("UpdatePipeline", mock.Anything).Return(nil).Maybe()
 		mockStore.On("OrgGet", mock.Anything).Return(&model.Org{}, nil).Maybe()
 
 		w := httptest.NewRecorder()
@@ -632,7 +650,7 @@ func TestPostPipeline(t *testing.T) {
 		c.Set("pipeline", parent)
 		c.Request, _ = http.NewRequest(http.MethodPost, target, nil)
 
-		PostPipeline(c)
+		PostPipeline(NewIdempotencyKeys())(c)
 		return w, mockStore
 	}
 
@@ -716,7 +734,7 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 		c.Set("pipeline", parent)
 		c.Request, _ = http.NewRequest(http.MethodPost, "", nil)
 
-		PostPipelineRestartFailed(c)
+		PostPipelineRestartFailed(NewIdempotencyKeys())(c)
 		return w
 	}
 
@@ -758,7 +776,7 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 			c, _ := gin.CreateTestContext(w)
 			c.Request, _ = http.NewRequest(http.MethodPost, "/?"+query, nil)
 
-			PostPipelineRestartFailed(c)
+			PostPipelineRestartFailed(NewIdempotencyKeys())(c)
 			assert.Equal(t, http.StatusBadRequest, w.Code, query)
 		}
 	})

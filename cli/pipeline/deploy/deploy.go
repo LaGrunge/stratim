@@ -62,7 +62,7 @@ var Command = &cli.Command{
 }
 
 func deploy(ctx context.Context, c *cli.Command) error {
-	client, err := internal.NewClient(ctx, c)
+	client, err := internal.NewClient(ctx, c, woodpecker.ReadsAgain())
 	if err != nil {
 		return err
 	}
@@ -131,14 +131,17 @@ func deploy(ctx context.Context, c *cli.Command) error {
 
 	deploy, err := client.Deploy(repoID, number, opt)
 	if err != nil {
-		return err
+		return internal.StartError(err, repo)
 	}
 
 	tmpl, err := template.New("_").Parse(c.String("format"))
 	if err != nil {
 		return err
 	}
-	return tmpl.Execute(os.Stdout, deploy)
+	if err := tmpl.Execute(os.Stdout, deploy); err != nil {
+		return err
+	}
+	return internal.NotStarted(deploy, repo)
 }
 
 // Template for deployment information.
