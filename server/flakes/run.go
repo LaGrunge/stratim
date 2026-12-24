@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/utils"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -271,10 +272,11 @@ func (c *configs) of(workflow string) config {
 	if c.parsed == nil {
 		c.parsed = make(map[string]config, len(c.stored))
 		for _, stored := range c.stored {
-			_, twice := c.parsed[stored.Name]
+			name := builder.SanitizePath(stored.Name)
+			_, twice := c.parsed[name]
 			parsed, err := yaml.ParseBytes(stored.Data)
 			if twice || err != nil {
-				c.parsed[stored.Name] = config{}
+				c.parsed[name] = config{}
 				continue
 			}
 			of := config{
@@ -284,7 +286,7 @@ func (c *configs) of(workflow string) config {
 			for _, s := range parsed.Steps.ContainerList {
 				of.steps[s.Name] = of.steps[s.Name] || s.Detached
 			}
-			c.parsed[stored.Name] = of
+			c.parsed[name] = of
 		}
 	}
 	return c.parsed[workflow]

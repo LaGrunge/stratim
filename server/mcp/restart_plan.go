@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,13 +57,27 @@ func restartPlanText(plan *view.RestartPlan) string {
 	if n := len(plan.Reused); n > 0 {
 		o.linef("taken over whole: %d workflows", n)
 	}
+	if takes := takesOf(plan.EstimateS, plan.WholeS); takes != "" && len(plan.Workflows) > 1 {
+		o.linef("in all: %s", takes)
+	}
+	if plan.WholePipelineS != nil {
+		o.linef("all from the start: ~%s", duration(time.Duration(*plan.WholePipelineS)*time.Second))
+	}
 	warnings := make([]string, 0, len(plan.Warnings))
 	for _, w := range plan.Warnings {
-		warnings = append(warnings, "warning: "+cleanLine(w)+"\n")
+		warnings = append(warnings, "| "+cleanLine(w)+"\n")
+	}
+	if len(warnings) > 0 {
+		// they may quote the config
+		o.linef("warnings (%s):", DataNote)
 	}
 	o.blocks(warnings, maxPlanWarningBytes, "warnings, "+see)
 	if plan.ConfigWarnings > 0 {
 		o.linef("config warnings: %d, listed on the pipeline's page", plan.ConfigWarnings)
+	}
+	if plan.Key == "" { // the plan of a reader
+		o.linef("%s", plan.Next)
+		return o.text()
 	}
 	next := fmt.Sprintf("next: ci_restart pipeline=%d", plan.PipelineID)
 	if len(plan.Run) > 0 {
@@ -74,6 +89,9 @@ func restartPlanText(plan *view.RestartPlan) string {
 	next += fmt.Sprintf(" plan_key=%s does this, or nothing if it changed", plan.Key)
 	if adds {
 		next += ", with the config they ran with; " + view.RestartPlanAdds
+	}
+	if slices.ContainsFunc(plan.Workflows, func(w view.RestartPlanWorkflow) bool { return w.Credited > 0 }) {
+		next += "; " + view.RestartPlanCredits
 	}
 	o.linef("%s", next)
 	return o.text()
@@ -114,16 +132,26 @@ func planRef(w *view.RestartPlanWorkflow) string {
 	return strings.TrimSpace(oneLine(w.Name) + " " + oneLine(w.Variant))
 }
 
+// takesOf tells about how long the steps that run take, and all of them if that is
+// longer; "" if it is not known.
+func takesOf(estimate, whole *int64) string {
+	if estimate == nil {
+		return ""
+	}
+	takes := "~" + duration(time.Duration(*estimate)*time.Second)
+	if whole != nil && *whole > *estimate {
+		takes += " of ~" + duration(time.Duration(*whole)*time.Second)
+	}
+	return takes
+}
+
 // planWorkflow tells the plan of a workflow.
 func planWorkflow(w *view.RestartPlanWorkflow) string {
 	var o out
 	name := planRef(w)
-	takes := ""
-	if w.EstimateS != nil {
-		takes = " · ~" + duration(time.Duration(*w.EstimateS)*time.Second)
-		if w.WholeS != nil && *w.WholeS > *w.EstimateS {
-			takes += " of ~" + duration(time.Duration(*w.WholeS)*time.Second)
-		}
+	takes := takesOf(w.EstimateS, w.WholeS)
+	if takes != "" {
+		takes = " · " + takes
 	}
 	switch {
 	case w.Whole != "":
@@ -179,13 +207,16 @@ func planWorkflow(w *view.RestartPlanWorkflow) string {
 // planNotes are the notes of the workflows, each once for all that have it, as the
 // variants of one do; adds tells whether one has lines for the config.
 func planNotes(workflows []view.RestartPlanWorkflow) (notes []string, adds bool) {
-	type key struct{ text, add string }
+	type key struct{ text, add, file string }
 	var order []key
 	of := make(map[key][]string)
 	for i := range workflows {
 		w := &workflows[i]
 		for _, m := range w.Mind {
-			k := key{m.Text, m.Add}
+			k := key{text: m.Text, add: m.Add}
+			if m.Add != "" {
+				k.file = w.File
+			}
 			if _, has := of[k]; !has {
 				order = append(order, k)
 			}
@@ -196,6 +227,9 @@ func planNotes(workflows []view.RestartPlanWorkflow) (notes []string, adds bool)
 	for _, k := range order {
 		var o out
 		o.linef("mind %s: %s", few(of[k], maxNoteWorkflows), cleanLine(k.text))
+		if k.file != "" {
+			o.linef("  in %s:", oneLine(k.file))
+		}
 		if k.add != "" {
 			for line := range strings.SplitSeq(k.add, "\n") {
 				o.linef("    %s", line)

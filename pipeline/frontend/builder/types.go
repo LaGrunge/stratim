@@ -56,6 +56,8 @@ type Workflow struct {
 	Name    string            `json:"name"`
 	Environ map[string]string `json:"environ,omitempty"`
 	AxisID  int               `json:"-"`
+	// File is the config file it is written in, see jsonnet.File.Config.
+	File string `json:"-"`
 }
 
 // YamlFile is a config file; jsonnet configs among them are expanded first.

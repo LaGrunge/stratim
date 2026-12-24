@@ -47,8 +47,9 @@ func OutputsReader(public bool) gin.HandlerFunc {
 //
 //	@Summary		Get the outputs of a pipeline
 //	@Description	The files its steps declare to keep, each output with what became of it: of every attempt
-//	@Description	of the steps, by step and attempt, in the order of the config. Those of the workflows that a restart of
-//	@Description	the failed ones took over are not among them: taken_over tells the pipelines that have them.
+//	@Description	of the steps, by step and attempt, in the order of the config. Those of the steps a restart credits
+//	@Description	come first, each with the pipeline_number of the run it passed in. Those of the workflows that a
+//	@Description	restart of the failed ones took over are not among them: taken_over tells the pipelines that have them.
 //	@Router			/v2/pipelines/{pipeline_id}/outputs [get]
 //	@Produce		json
 //	@Success		200	{object}	view.OutputsPage
@@ -70,17 +71,48 @@ func PipelineOutputsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	rows, err := store.FromContext(c).OutputsOfPipeline(id)
+	_store, now := store.FromContext(c), time.Now()
+	credited, err := creditedOutputs(_store, pipeline, now)
 	if err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	takenOver, err := takenOverFiles(store.FromContext(c), pipeline, time.Now())
+	rows, err := _store.OutputsOfPipeline(id)
 	if err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	writeOutputs(c, rows, takenOver)
+	takenOver, err := takenOverFiles(_store, pipeline, now)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	writeOutputs(c, view.OutputsPage{Outputs: append(credited, outputsAt(rows, now)...), TakenOver: takenOver})
+}
+
+// creditedOutputs are those of the steps the pipeline has of the runs they passed in.
+func creditedOutputs(s store.Store, pipeline *model.Pipeline, now time.Time) ([]view.OutputSummary, error) {
+	workflows, err := s.WorkflowList(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	numbers := make(map[int64]int64) // of their pipelines, by step
+	for _, w := range workflows {
+		for _, step := range w.ReusedSteps {
+			ids = append(ids, step.StepID)
+			numbers[step.StepID] = step.PipelineNumber
+		}
+	}
+	rows, err := s.OutputsOfSteps(ids)
+	if err != nil {
+		return nil, err
+	}
+	outputs := outputsAt(rows, now)
+	for i := range outputs {
+		outputs[i].PipelineNumber = numbers[outputs[i].StepID]
+	}
+	return outputs, nil
 }
 
 // takenOverFiles counts the files of the workflows the pipeline took over.
@@ -132,7 +164,7 @@ func StepOutputsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	writeOutputs(c, ofAttempt(rows, attempt), nil)
+	writeOutputs(c, view.OutputsPage{Outputs: outputsAt(ofAttempt(rows, attempt), time.Now())})
 }
 
 // StepOutputV2 tells of an output of a step and its files.
@@ -299,12 +331,15 @@ func wildcardOf(c *gin.Context) (string, error) {
 	return url.PathUnescape(rest)
 }
 
-func writeOutputs(c *gin.Context, rows []*model.StepOutput, takenOver []view.TakenOverFiles) {
-	now := time.Now()
-	page := view.OutputsPage{Outputs: []view.OutputSummary{}, TakenOver: takenOver}
-	for _, o := range rows {
-		page.Outputs = append(page.Outputs, view.OutputOf(o, now))
+func outputsAt(rows []*model.StepOutput, now time.Time) []view.OutputSummary {
+	outputs := make([]view.OutputSummary, len(rows))
+	for i, o := range rows {
+		outputs[i] = view.OutputOf(o, now)
 	}
+	return outputs
+}
+
+func writeOutputs(c *gin.Context, page view.OutputsPage) {
 	writeTagged(c, page, view.ETagOf(page))
 }
 

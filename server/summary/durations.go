@@ -66,8 +66,10 @@ func NewDurations(maxEntries int) *Durations {
 	return &Durations{entries: make(map[durationKey]durationEntry), max: maxEntries, now: time.Now}
 }
 
+// keyOf is what the pipeline is typical of, or looked up by: none of a restart of the
+// failed workflows, which runs what is left of one.
 func keyOf(repo *model.Repo, p *model.Pipeline) (durationKey, bool) {
-	if p.Branch == "" {
+	if p.Branch == "" || p.PartialRestart {
 		return durationKey{}, false
 	}
 	return durationKey{repoID: repo.ID, branch: p.Branch, event: p.Event}, true
@@ -103,6 +105,9 @@ func (d *Durations) put(key durationKey, entry durationEntry) {
 // false when it is not kept. A nil Durations keeps none, and knows there is
 // none.
 func (d *Durations) Cached(repo *model.Repo, p *model.Pipeline) (time.Duration, bool) {
+	if p.PartialRestart {
+		return time.Duration(p.EstimateS) * time.Second, true
+	}
 	key, ok := keyOf(repo, p)
 	if !ok || d == nil {
 		return 0, true
@@ -118,25 +123,20 @@ func (d *Durations) Cached(repo *model.Repo, p *model.Pipeline) (time.Duration, 
 
 // Typical is how long a typical run of the pipeline took: the latest
 // successful pipeline of the same repo, branch and event. It is 0 when there
-// is none, the pipeline has no branch, or it ended, and of a nil Durations.
+// is none, the pipeline has no branch, or ended, and of a nil Durations. A restart of
+// failed workflows runs a part: it takes what its plan told.
 func (d *Durations) Typical(s store.Store, repo *model.Repo, p *model.Pipeline) time.Duration {
-	if d == nil || p.Status.IsDone() {
+	if p.Status.IsDone() {
 		return 0
 	}
 	if typical, ok := d.Cached(repo, p); ok {
 		return typical
 	}
 	key, _ := keyOf(repo, p)
-	list, err := s.GetPipelineList(repo,
-		&model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}},
-		&model.PipelineFilter{Branch: p.Branch, Events: []model.WebhookEvent{p.Event}, Status: model.StatusSuccess})
+	entry, err := lastPassed(s, repo, &model.PipelineFilter{Branch: p.Branch, Events: []model.WebhookEvent{p.Event}})
 	if err != nil {
 		log.Error().Err(err).Int64("pipeline", p.ID).Msg("summary: cannot look up the pipelines before")
 		return 0
-	}
-	var entry durationEntry
-	if len(list) > 0 && list[0].Started > 0 && list[0].Finished > list[0].Started {
-		entry = durationEntry{number: list[0].Number, duration: time.Duration(list[0].Finished-list[0].Started) * time.Second}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -146,4 +146,23 @@ func (d *Durations) Typical(s store.Store, repo *model.Repo, p *model.Pipeline) 
 		entry = known
 	}
 	return entry.duration
+}
+
+// LastPassed is how long the last pipeline of the event took that passed in the repo and
+// ran whole, 0 if there is none.
+func LastPassed(s store.Store, repo *model.Repo, event model.WebhookEvent) (time.Duration, error) {
+	entry, err := lastPassed(s, repo, &model.PipelineFilter{Events: []model.WebhookEvent{event}})
+	return entry.duration, err
+}
+
+func lastPassed(s store.Store, repo *model.Repo, filter *model.PipelineFilter) (entry durationEntry, _ error) {
+	filter.Status, filter.Whole = model.StatusSuccess, true
+	list, err := s.GetPipelineList(repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, filter)
+	if err != nil {
+		return entry, err
+	}
+	if len(list) > 0 && list[0].Started > 0 && list[0].Finished > list[0].Started {
+		entry = durationEntry{number: list[0].Number, duration: time.Duration(list[0].Finished-list[0].Started) * time.Second}
+	}
+	return entry, nil
 }

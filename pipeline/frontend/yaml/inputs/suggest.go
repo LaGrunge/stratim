@@ -60,6 +60,9 @@ type Suggestion struct {
 	Add string
 	// Text tells of them, a clause.
 	Text string
+	// Without are the steps it comes right after that name no outputs, nor that they
+	// leave none.
+	Without []string
 }
 
 // maxEarly are the most outputs named that a step does not come right after.
@@ -120,6 +123,7 @@ func Suggest(steps []Step, i int) Suggestion {
 	}
 	if s.Kind == KindStep && len(without) > 0 {
 		told.Text += "; it comes after " + noOutputs(without)
+		told.Without = without
 	}
 	if n := len(early) - maxEarly; n > 0 {
 		early = append(early[:maxEarly], fmt.Sprintf("%d more", n))

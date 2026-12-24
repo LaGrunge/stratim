@@ -1168,6 +1168,34 @@ func TestPlanTakesTurnsToBuild(t *testing.T) {
 	}
 }
 
+// A plan made of what is stored asks no service of the repo nor its forge, and says so if
+// it takes them. What is wrong with the config it does not tell.
+func TestPlanOfWhatIsStored(t *testing.T) {
+	stored := func(p *planned) (*RestartPlan, error) {
+		return PlanRestartFailed(t.Context(), p.store, p.pipeline, &model.User{ID: 1}, p.repo, FailedRestart{Stored: true})
+	}
+	p := newPlanned(t)
+	want, err := p.plan(t, nil)
+	require.NoError(t, err)
+	got, err := stored(p)
+	require.NoError(t, err)
+	assert.Equal(t, toldPlan(want), toldPlan(got))
+	assert.Equal(t, want.Key, got.Key)
+
+	p = newPlannedAs(t, func(*model.Workflow) {}, "checkout: [{repo: o/other, path: other}]\n"+planConfig)
+	p.other = &model.Repo{FullName: "o/other", Branch: "main", Clone: "https://github.com/o/other.git"}
+	p.services(t)
+	p.asked = func(service string) { assert.NotEqual(t, "forge", service) }
+	_, err = stored(p)
+	assert.Equal(t, errOnlyByAsking, err)
+
+	p = newPlannedAs(t, func(*model.Workflow) {}, strings.Replace(planConfig, "inputs: []}", "inputs: [], environment: {T: {from_secret: tok}}}", 1))
+	p.services(t)
+	_, err = stored(p)
+	require.ErrorIs(t, err, &ErrConflict{})
+	assert.NotContains(t, err.Error(), "tok")
+}
+
 // Configs are compared by what they evaluate to only if the files are others, each in a
 // turn of its own. An evaluation that may do another time is not taken for a change.
 func TestPlanEvaluatesOtherConfigs(t *testing.T) {

@@ -67,7 +67,7 @@ func TestStartV1Once(t *testing.T) {
 	// a restart waits for its turn to build the config, and is told when to ask again
 	was := restartWait
 	restartWait = time.Millisecond
-	release, err := acquireConfigBuild(t.Context(), time.Minute)
+	release, err := acquireConfigBuild(t.Context(), configBuildsV2, time.Minute)
 	require.NoError(t, err)
 	refused := send(PostPipelineRestartFailed, "busy", "", "")
 	release()

@@ -175,6 +175,9 @@ func TestPipelineFindByPullRequestsCommitsCron(t *testing.T) {
 	assert.Equal(t, []int64{pr4.ID, pr3b.ID}, ids(model.PipelineQuery{PullRequests: []string{"3", "4"}, Commits: []string{"bbbb2222", "cccc3333"}}), "and commits")
 	assert.Empty(t, ids(model.PipelineQuery{Commits: []string{"bbbb"}}), "whole shas, not their start")
 	assert.Equal(t, []int64{nightly.ID}, ids(model.PipelineQuery{Cron: "nightly"}), "a cron")
+	again := create(&model.Pipeline{Event: model.EventPull, PullRequest: "4", Commit: "cccc3333", FirstNumber: pr4.Number, Parent: pr4.Number})
+	assert.Equal(t, []int64{again.ID, pr4.ID}, ids(model.PipelineQuery{First: pr4.Number}), "one and its restarts")
+	assert.Equal(t, []int64{pr4.ID}, ids(model.PipelineQuery{First: pr4.Number, Commits: []string{"cccc3333"}, Before: again.ID}))
 }
 
 // TestPipelineFindAuthorCase pins the author filter: an exact match of the

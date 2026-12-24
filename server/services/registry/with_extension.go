@@ -34,6 +34,13 @@ func NewWithExtension(base Service, extension *httpExtension) Service {
 	return &withExtension{base, extension}
 }
 
+// Extended tells whether an extension is asked for the registries of a pipeline, that of
+// the server or of a repo.
+func Extended(s Service) bool {
+	_, extended := s.(*withExtension)
+	return extended
+}
+
 func (w *withExtension) RegistryListPipeline(ctx context.Context, repo *model.Repo, pipeline *model.Pipeline, netrc *model.Netrc) ([]*model.Registry, error) {
 	// Get registries from base service
 	baseRegistries, err := w.base.RegistryListPipeline(ctx, repo, pipeline, netrc)

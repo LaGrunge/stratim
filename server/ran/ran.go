@@ -151,6 +151,8 @@ type Lack struct {
 	Why string
 	// Ran tells that the step did, Had that there may have been files once.
 	Ran, Had bool
+	// Expired is when they did, 0 if that is not why.
+	Expired int64
 }
 
 // Lack tells of the files of an output of a step of the workflow, which is of the
@@ -164,5 +166,9 @@ func (s *Steps) Lack(w *model.Workflow, number int64, name, output string) (Lack
 		return Lack{}, err
 	}
 	why := o.Lack(max(step.Finished, w.Finished), time.Now().Unix())
-	return Lack{Why: why, Ran: true, Had: o != nil && o.State == model.OutputKept}, nil
+	lack := Lack{Why: why, Ran: true, Had: o != nil && o.State == model.OutputKept}
+	if lack.Had && why != "" {
+		lack.Expired = o.Expires
+	}
+	return lack, nil
 }

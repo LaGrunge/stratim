@@ -167,7 +167,7 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 		case errors.Is(err, pipeline.ErrFiltered):
 			return 0, view.Errorf(view.Conflict, "the config of the pipeline selects none of its workflows any more")
 		case err != nil:
-			return 0, restartRefused(c, views, repo.ID, err)
+			return 0, restartRefused(c, views, repo, err)
 		}
 		return p.ID, nil
 	}
@@ -222,13 +222,13 @@ func (r *RestartRequest) check() error {
 
 // restartRefused is the error of a restart as API v2 tells it: with the plan of now, if
 // that is not the one the restart was to do.
-func restartRefused(c *gin.Context, views *view.Service, repoID int64, err error) error {
+func restartRefused(c *gin.Context, views *view.Service, repo *model.Repo, err error) error {
 	changed, ok := errors.AsType[*pipeline.ErrPlanChanged](err)
 	if !ok {
 		return restartError(err)
 	}
-	plan, timings := restartPlanView(changed.Plan)
-	if err := views.EstimateRestart(v2Access(c), repoID, plan, timings); err != nil {
+	plan, err := estimatedPlan(views, v2Access(c), repo, changed.Plan)
+	if err != nil {
 		return err
 	}
 	return &view.Error{Kind: view.Conflict, Msg: changed.Error(), Plan: plan}
@@ -248,21 +248,9 @@ func conflictError(err error) error {
 // by doing ("restarting"): not found when the user of the request may not
 // pull from the repo, forbidden when they may not push to it.
 func pipelineForPush(c *gin.Context, id int64, doing string) (*model.Pipeline, *model.Repo, error) {
-	_store := store.FromContext(c)
-	pl, err := _store.GetPipeline(id)
-	if err != nil {
-		return nil, nil, notFoundOr(err)
-	}
-	repo, err := _store.GetRepo(pl.RepoID)
-	if err != nil {
-		return nil, nil, notFoundOr(err)
-	}
-	perm, err := session.PrincipalOf(c).Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	pl, repo, perm, err := pipelineForPull(c, id)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !perm.Pull {
-		return nil, nil, errNotFound
 	}
 	if !perm.Push && session.PermNeedsSync(session.User(c), repo, perm, time.Now()) {
 		return nil, nil, awayError("%s needs push access to the repo, and its forge does not tell now whether you have it", doing)
@@ -271,6 +259,28 @@ func pipelineForPush(c *gin.Context, id int64, doing string) (*model.Pipeline, *
 		return nil, nil, view.Errorf(view.Forbidden, "%s needs push access to the repo", doing)
 	}
 	return pl, repo, nil
+}
+
+// pipelineForPull reads the pipeline with the id, its repo and what the user of the
+// request may do there: not found when they may not pull from it.
+func pipelineForPull(c *gin.Context, id int64) (*model.Pipeline, *model.Repo, *model.Perm, error) {
+	_store := store.FromContext(c)
+	pl, err := _store.GetPipeline(id)
+	if err != nil {
+		return nil, nil, nil, notFoundOr(err)
+	}
+	repo, err := _store.GetRepo(pl.RepoID)
+	if err != nil {
+		return nil, nil, nil, notFoundOr(err)
+	}
+	perm, err := session.PrincipalOf(c).Perm(c, _store, session.RepoForge(repo), repo, time.Now())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if !perm.Pull {
+		return nil, nil, nil, errNotFound
+	}
+	return pl, repo, perm, nil
 }
 
 // principalOf names the user and bot token of a request, whose idempotency

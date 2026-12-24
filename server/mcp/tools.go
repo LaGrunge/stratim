@@ -266,6 +266,7 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 		for _, line := range slices.Concat(agentLines(sum.Workflows, env.Now), restartLines(sum), waitingLines(sum.Workflows), inputLines(sum)) {
 			o.linef("%s", line)
 		}
+		writeTries(o, sum.Restart)
 	}
 	if p.Error != "" {
 		// the server's text, which may quote the config: told as data
@@ -1190,6 +1191,7 @@ func callRestart(ctx context.Context, env *Env, args json.RawMessage) (string, e
 	for _, line := range restartLines(sum) {
 		o.linef("%s", line)
 	}
+	writeTries(&o, sum.Restart)
 	o.linef("next: ci_wait pipeline=%d", sum.ID)
 	return o.text(), nil
 }

@@ -63,7 +63,7 @@ func itemNames(items []*builder.Item) []string {
 	return names
 }
 
-func reusedNames(plan *restartPlan) []string {
+func reusedNames(plan *workflowSelection) []string {
 	names := make([]string, 0, len(plan.reused))
 	for _, r := range plan.reused {
 		names = append(names, workflowKey(r.Name, r.Environ))
@@ -83,7 +83,7 @@ func TestWorkflowKey(t *testing.T) {
 		workflowKey("test", map[string]string{"A": "1", "B": "2"}))
 }
 
-func TestPlanRestart(t *testing.T) {
+func TestSelectWorkflows(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -272,7 +272,7 @@ func TestPlanRestart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			plan, err := planRestart(tt.old, tt.items)
+			plan, err := selectWorkflows(tt.old, tt.items)
 			require.NoError(t, err)
 			wantRerun := make([]string, 0, len(tt.rerun))
 			for _, r := range tt.rerun {
@@ -298,12 +298,12 @@ func TestPlanRestart(t *testing.T) {
 
 // One that runs on and has another config now is not taken for what the restart asks for:
 // it awaits a restart of its own, and is not named for its variables.
-func TestPlanRestartOfAChangedLiveWorkflow(t *testing.T) {
+func TestSelectWorkflowsOfAChangedLiveWorkflow(t *testing.T) {
 	lint := ranWorkflow{ID: 1, Name: "lint", State: model.StatusRunning, Live: true, Changed: true, OtherVariables: []string{"A"}}
 	unit := ranWorkflow{ID: 2, Name: "unit", State: model.StatusSuccess, OtherVariables: []string{"B"}}
 	slow := ranWorkflow{ID: 3, Name: "slow", State: model.StatusRunning, Live: true, OtherVariables: []string{"A", "B"}}
 	mtr := ranWorkflow{ID: 4, Name: "mtr", State: model.StatusFailure}
-	plan, err := planRestart([]ranWorkflow{lint, unit, slow, mtr}, []*builder.Item{item("lint", nil), item("unit", nil), item("slow", nil), item("mtr", nil)})
+	plan, err := selectWorkflows([]ranWorkflow{lint, unit, slow, mtr}, []*builder.Item{item("lint", nil), item("unit", nil), item("slow", nil), item("mtr", nil)})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]struct{}{workflowKey("mtr", nil): {}}, plan.rerun)
 	require.Len(t, plan.reused, 3)
@@ -314,7 +314,7 @@ func TestPlanRestartOfAChangedLiveWorkflow(t *testing.T) {
 	assert.Contains(t, plan.otherVariablesWarning().Message, "not run again: slow (A, B); unit (B). Restart")
 }
 
-func TestPlanRestartReusedAndDepStatus(t *testing.T) {
+func TestSelectWorkflowsReusedAndDepStatus(t *testing.T) {
 	t.Parallel()
 
 	oldWorkflows := []ranWorkflow{
@@ -335,7 +335,7 @@ func TestPlanRestartReusedAndDepStatus(t *testing.T) {
 	items[2].Workflow.AxisID = 1
 	items[3].Workflow.AxisID = 2
 
-	plan, err := planRestart(oldWorkflows, items)
+	plan, err := selectWorkflows(oldWorkflows, items)
 	require.NoError(t, err)
 
 	assert.Equal(t, []*model.ReusedWorkflow{
@@ -353,10 +353,10 @@ func TestPlanRestartReusedAndDepStatus(t *testing.T) {
 		"the variable names a matrix variant by its axis")
 }
 
-// TestPlanRestartReorderedMatrix restarts with a config whose matrix lists
+// TestSelectWorkflowsReorderedMatrix restarts with a config whose matrix lists
 // the variants in another order than the runs before: the reused variants
 // are named by their position in this config, so they stay apart.
-func TestPlanRestartReorderedMatrix(t *testing.T) {
+func TestSelectWorkflowsReorderedMatrix(t *testing.T) {
 	t.Parallel()
 
 	go125 := map[string]string{"GO": "1.25"}
@@ -374,7 +374,7 @@ func TestPlanRestartReorderedMatrix(t *testing.T) {
 		it.Workflow.AxisID = i + 1
 	}
 
-	plan, err := planRestart(oldWorkflows, items)
+	plan, err := selectWorkflows(oldWorkflows, items)
 	require.NoError(t, err)
 
 	numbers := (&model.Pipeline{ReusedWorkflows: plan.reused}).ReusedWorkflowNumbers()
@@ -382,11 +382,11 @@ func TestPlanRestartReorderedMatrix(t *testing.T) {
 	assert.Equal(t, []string{workflowKey("test", go127)}, itemNames(plan.filter(items)))
 }
 
-func TestPlanRestartRejectsDuplicateVariants(t *testing.T) {
+func TestSelectWorkflowsRejectsDuplicateVariants(t *testing.T) {
 	t.Parallel()
 
 	same := map[string]string{"GO": "1.26"}
-	_, err := planRestart(nil, []*builder.Item{item("test", same), item("test", same)})
+	_, err := selectWorkflows(nil, []*builder.Item{item("test", same), item("test", same)})
 	assert.ErrorContains(t, err, `workflow "test" twice`)
 }
 

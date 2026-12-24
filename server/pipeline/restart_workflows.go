@@ -222,9 +222,9 @@ func workflowKey(name string, environ map[string]string) string {
 	return key.String()
 }
 
-// restartPlan is what a partial restart does with each workflow, decided once
+// workflowSelection is what a partial restart does with each workflow, decided once
 // the config it runs with is parsed.
-type restartPlan struct {
+type workflowSelection struct {
 	// rerun holds the keys of the items that run again.
 	rerun map[string]struct{}
 	// reused are the workflows of the new config that are not run again,
@@ -238,7 +238,7 @@ type restartPlan struct {
 	awaiting []string
 }
 
-// planRestart decides which items of the parsed config a partial restart runs
+// selectWorkflows decides which items of the parsed config a partial restart runs
 // again, given the effective workflows of the pipeline it restarts:
 //   - the workflows that did not pass: failed, errored, timed out or killed
 //     ones, and skipped ones, as canceling a pipeline skips all workflows that
@@ -263,7 +263,7 @@ type restartPlan struct {
 // A workflow variant is identified by its name and matrix axis (workflowKey)
 // throughout: two items of the config with the same identity are an error, as
 // they could not be told apart in an earlier or a later pipeline.
-func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error) {
+func selectWorkflows(old []ranWorkflow, items []*builder.Item) (*workflowSelection, error) {
 	oldByKey := make(map[string]ranWorkflow, len(old))
 	for _, wf := range old {
 		oldByKey[wf.key()] = wf
@@ -279,7 +279,7 @@ func planRestart(old []ranWorkflow, items []*builder.Item) (*restartPlan, error)
 
 	skipDoomed(old, oldByKey, items)
 
-	plan := &restartPlan{
+	plan := &workflowSelection{
 		rerun:     make(map[string]struct{}),
 		depStatus: make(map[string]map[string]model.StatusValue),
 	}
@@ -430,7 +430,7 @@ func skipDoomed(old []ranWorkflow, byKey map[string]ranWorkflow, items []*builde
 
 // awaitingWarning tells the workflows that await a rerun of their own; nil
 // for none.
-func (p *restartPlan) awaitingWarning() *pipeline_errors.PipelineError {
+func (p *workflowSelection) awaitingWarning() *pipeline_errors.PipelineError {
 	if len(p.awaiting) == 0 {
 		return nil
 	}
@@ -445,7 +445,7 @@ func (p *restartPlan) awaitingWarning() *pipeline_errors.PipelineError {
 // otherVariablesWarning tells the workflows taken over that ran with other variables,
 // nil for none. Variables given with a restart are for what failed: what passed does not
 // run again for them.
-func (p *restartPlan) otherVariablesWarning() *pipeline_errors.PipelineError {
+func (p *workflowSelection) otherVariablesWarning() *pipeline_errors.PipelineError {
 	// those with the same names together
 	workflows := make(map[string][]string)
 	list := func(names []string, separator string) string {
@@ -493,7 +493,7 @@ func dependsOnAny(item *builder.Item, names map[string]struct{}) bool {
 // filter keeps the items that run again. The queue only links the tasks of
 // the kept items, so the dependencies on reused workflows are gated on
 // depStatus instead.
-func (p *restartPlan) filter(items []*builder.Item) []*builder.Item {
+func (p *workflowSelection) filter(items []*builder.Item) []*builder.Item {
 	return slices.DeleteFunc(slices.Clone(items), func(item *builder.Item) bool {
 		_, ok := p.rerun[workflowKey(item.Workflow.Name, item.Workflow.Environ)]
 		return !ok

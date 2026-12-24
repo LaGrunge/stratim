@@ -424,7 +424,7 @@ func TestRestartV2Refused(t *testing.T) {
 	assert.Zero(t, calls[0].PipelineID)
 }
 
-// The plan of a restart is for whom may restart.
+// The plan of a restart is for whom may read the repo.
 func TestRestartPlanV2Refused(t *testing.T) {
 	env := newEventsV2Env(t)
 	restarter := env.createBot(t, BotTokenRequest{Name: "restarter", Scopes: []model.BotScope{model.BotScopeRestart}})
@@ -439,9 +439,8 @@ func TestRestartPlanV2Refused(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"without the restart scope", botAuth(reader.Token), path(mine), http.StatusForbidden, `"code":"missing_scope"`},
-		{"an owner who may only pull", botAuth(restarter.Token), path(mine), http.StatusForbidden, "planning a restart"},
-		{"a user who may only pull", userAuth(t, env.user), path(mine), http.StatusForbidden, "push access"},
+		{"a reading bot whose owner may not pull", botAuth(reader.Token), path(theirs), http.StatusNotFound, "not found"},
+		{"an owner who may not pull", botAuth(restarter.Token), path(theirs), http.StatusNotFound, "not found"},
 		{"a user who may not pull", userAuth(t, env.user), path(theirs), http.StatusNotFound, "not found"},
 		{"a bad id", userAuth(t, env.user), "/api/v2/pipelines/abc/restart-plan", http.StatusBadRequest, `"param":"pipeline_id"`},
 		{"too many steps", userAuth(t, env.user), path(mine) + "?run=a" + strings.Repeat("&run=a", maxStepWishes), http.StatusBadRequest, "at most 100 steps"},

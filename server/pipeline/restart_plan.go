@@ -67,6 +67,10 @@ type PlannedWorkflow struct {
 	*continuation.Workflow
 	Name    string
 	Environ map[string]string
+	// File is the config file it is written in.
+	File string
+	// DependsOn are the names of the workflows it waits for, of those that run or not.
+	DependsOn []string
 	// Ran is where it ran before, nil if it did not.
 	Ran *WorkflowRun
 	// Refs name its steps in a request, see continuation.Refs.
@@ -105,6 +109,9 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	if err != nil {
 		return nil, err
 	}
+	if how.Stored {
+		forge = &storedForge{forge: forge}
+	}
 	if NeverApproved(asked) {
 		return nil, errNeverApproved(asked)
 	}
@@ -114,7 +121,7 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	}
 	order := &restartOrder{
 		forge: forge, store: store, user: user, repo: repo, asked: asked,
-		source: source, fromStart: how.FromStart, wishes: how.Run, turn: how.Turn, envs: how.Envs,
+		source: source, fromStart: how.FromStart, wishes: how.Run, turn: how.Turn, envs: how.Envs, stored: how.Stored,
 	}
 	made, err := order.prepare(ctx)
 	if err != nil {
@@ -246,7 +253,7 @@ const planKeyBytes = 8
 
 // restart is how the workflow is run again, as it is kept with it.
 func (w *PlannedWorkflow) restart() *model.WorkflowRestart {
-	r := &model.WorkflowRestart{FromStep: w.From}
+	r := &model.WorkflowRestart{FromStep: w.From, Starts: w.Starts}
 	if w.Whole != nil {
 		r.WholeReason, r.Whole, r.WholeOf = string(w.Whole.Code), w.Whole.Why(), w.Whole.Of
 	}
@@ -267,6 +274,7 @@ func (w *PlannedWorkflow) reusedSteps() []*model.ReusedStep {
 	for _, d := range w.Steps {
 		if d.Action != continuation.Run && d.Ran != nil {
 			step := d.Ran.ReusedStep
+			step.Stage = w.WholeStages[d.StepRef]
 			steps = append(steps, &step)
 		}
 	}
@@ -304,16 +312,15 @@ func otherVariables(a, b map[string]string) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// sameFiles tells whether the configs are the same, in whatever order. The name of
-// a file is that of its workflow: a stored one has lost the rest of its path.
+// sameFiles tells whether the configs are the same, in whatever order.
 func sameFiles(a, b []*forge_types.FileMeta) bool {
 	byName := func(files []*forge_types.FileMeta) []*forge_types.FileMeta {
 		return slices.SortedFunc(slices.Values(files), func(x, y *forge_types.FileMeta) int {
-			return strings.Compare(builder.SanitizePath(x.Name), builder.SanitizePath(y.Name))
+			return strings.Compare(configName(x.Name), configName(y.Name))
 		})
 	}
 	return slices.EqualFunc(byName(a), byName(b), func(x, y *forge_types.FileMeta) bool {
-		return builder.SanitizePath(x.Name) == builder.SanitizePath(y.Name) && bytes.Equal(x.Data, y.Data)
+		return configName(x.Name) == configName(y.Name) && bytes.Equal(x.Data, y.Data)
 	})
 }
 
@@ -619,8 +626,11 @@ func runsAfter(item *builder.Item, runs map[string]struct{}) *continuation.Whole
 }
 
 func newPlannedWorkflow(item *builder.Item) *PlannedWorkflow {
-	w := &PlannedWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, whole: item, steps: continuation.StepsOf(item, clonePlugins()...)}
+	w := &PlannedWorkflow{Name: item.Workflow.Name, Environ: item.Workflow.Environ, File: item.Workflow.File, whole: item, steps: continuation.StepsOf(item, clonePlugins()...)}
 	w.Refs = continuation.Refs(w.Name, w.Environ, w.steps)
+	for _, dep := range item.DependsOn {
+		w.DependsOn = append(w.DependsOn, dep.Name)
+	}
 	for _, s := range w.steps {
 		w.Daemons = append(w.Daemons, s.Role == continuation.RoleDaemon)
 	}

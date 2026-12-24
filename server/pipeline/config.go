@@ -15,16 +15,36 @@
 package pipeline
 
 import (
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
+	"strings"
+	"unicode/utf8"
+
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
+// maxConfigName is the most characters the column of a name holds.
+const maxConfigName = 255
+
+// configName is the name a config is stored with: its path, by which it can be opened,
+// and imported by others; the end of one too long, from a folder on. The workflow it
+// holds is always told by builder.SanitizePath.
+func configName(file string) string {
+	for utf8.RuneCountInString(file) > maxConfigName {
+		_, rest, cut := strings.Cut(file, "/")
+		if !cut {
+			runes := []rune(file)
+			return string(runes[len(runes)-maxConfigName:])
+		}
+		file = rest
+	}
+	return file
+}
+
 func findOrPersistPipelineConfig(store store.Store, currentPipeline *model.Pipeline, forgeYamlConfig *forge_types.FileMeta) (*model.Config, error) {
 	return store.ConfigPersist(&model.Config{
 		RepoID: currentPipeline.RepoID,
-		Name:   builder.SanitizePath(forgeYamlConfig.Name),
+		Name:   configName(forgeYamlConfig.Name),
 		Data:   forgeYamlConfig.Data,
 	})
 }

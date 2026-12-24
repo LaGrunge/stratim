@@ -586,7 +586,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 				return v
 			}
 			v.LastGreen = refOf(p)
-			v.FailedSteps, v.FailedStepsTotal = failedStepsOf(newestRed, causes)
+			v.FailedSteps, v.FailedStepsTotal = headFailedSteps(newestRed, causes)
 			return v
 		case summary.Failed(p.Status):
 			if newestRed == nil {
@@ -599,7 +599,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 		}
 	}
 	if newestRed != nil {
-		v.FailedSteps, v.FailedStepsTotal = failedStepsOf(newestRed, causes)
+		v.FailedSteps, v.FailedStepsTotal = headFailedSteps(newestRed, causes)
 	}
 	return v
 }
@@ -627,30 +627,33 @@ func runCell(p *model.Pipeline, causes Causes) RunCell {
 		c.DurationS = &d
 	}
 	if summary.Failed(p.Status) {
-		if steps, _ := failedStepsOf(p, causes); len(steps) > 0 && steps[0].Cause != nil {
+		if steps, _ := headFailedSteps(p, causes); len(steps) > 0 && steps[0].Cause != nil {
 			c.CauseTitle = steps[0].Cause.Title
 		}
 	}
 	return c
 }
 
-// failedStepsOf are the failed steps of a pipeline, their failure not
-// ignored, MaxHeadFailedSteps at most, with their causes, and how many it has.
-func failedStepsOf(p *model.Pipeline, causes Causes) (steps []StepView, total int) {
-	steps = []StepView{}
-	for _, w := range p.Workflows {
+// headFailedSteps are the failed steps of a pipeline, MaxHeadFailedSteps at most,
+// and how many it has.
+func headFailedSteps(p *model.Pipeline, causes Causes) (steps []StepView, total int) {
+	_, _, total = summary.StepCounts(p)
+	return append([]StepView{}, failedStepsOf(p.Workflows, causes, MaxHeadFailedSteps)...), total
+}
+
+// failedStepsOf are the first failed steps of the workflows, their failure not
+// ignored, most of them at most, with their causes, without their errors.
+func failedStepsOf(workflows []*model.Workflow, causes Causes, most int) (steps []StepView) {
+	for _, w := range workflows {
 		for _, s := range w.Children {
-			if !summary.StepFailed(s) {
-				continue
-			}
-			if total++; total <= MaxHeadFailedSteps {
+			if len(steps) < most && summary.StepFailed(s) {
 				step := newStepView(w, s, causes)
 				step.Error = ""
 				steps = append(steps, step)
 			}
 		}
 	}
-	return steps, total
+	return steps
 }
 
 // headRank puts the red rows first, also while a newer run of theirs runs, then the crons that did not start, then the

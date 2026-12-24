@@ -235,6 +235,12 @@ func TestPipelineListFilterTimeout(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pipelines, 1)
 	assert.Equal(t, timedOut.ID, pipelines[0].ID)
+
+	require.NoError(t, store.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Status: model.StatusSuccess, PartialRestart: true}))
+	pipelines, err = store.GetPipelineList(repo, nil, &model.PipelineFilter{Status: model.StatusSuccess, Whole: true})
+	require.NoError(t, err)
+	require.Len(t, pipelines, 1, "not the restart of failed workflows")
+	assert.Equal(t, succeeded.ID, pipelines[0].ID)
 }
 
 func TestPipelineIncrement(t *testing.T) {

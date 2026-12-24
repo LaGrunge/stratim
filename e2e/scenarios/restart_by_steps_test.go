@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,10 +36,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -138,13 +141,33 @@ func TestRestartBySteps(t *testing.T) {
 	assert.Equal(t, "goes on from test, 2 steps credited of #1", goes.Text)
 	require.Len(t, goes.Credited, 2)
 	assert.Equal(t, woodpecker.CreditedStepView{
-		StepID: build.ID, PipelineNumber: 1, Name: "build", Kind: "step", Status: "success", StartedAt: goes.Credited[0].StartedAt, FinishedAt: goes.Credited[0].FinishedAt,
+		StepID: build.ID, PipelineNumber: 1, PipelineID: first.ID, Name: "build", Kind: "step", Status: "success", StartedAt: goes.Credited[0].StartedAt, FinishedAt: goes.Credited[0].FinishedAt,
 	}, goes.Credited[0])
 	second := setup.WaitForPipeline(t, env.Store, summary.ID)
 	require.Equal(t, model.StatusFailure, second.Status)
 	assert.Equal(t, map[string]model.StatusValue{
 		"test": model.StatusFailure, "report": model.StatusSkipped, "logs": model.StatusSuccess,
 	}, stepStates(t, env, second))
+
+	// its page has what it goes on from, and the files of the step it credits
+	var page view.PipelineSummary
+	readAPI(t, env, fmt.Sprintf("/api/v2/pipelines/%d", second.ID), &page)
+	assert.True(t, page.MayRestart)
+	assert.Equal(t, 2, page.StepsCredited)
+	assert.Equal(t, first.ID, page.Workflows[0].Restart.Credited[0].PipelineID)
+	require.NotNil(t, page.Restart)
+	assert.Equal(t, []string{"test"}, page.Restart.FromSteps)
+	assert.Equal(t, 2, page.Restart.TriesTotal)
+	require.Len(t, page.Restart.Tries, 2)
+	assert.Equal(t, []int64{first.ID, second.ID}, []int64{page.Restart.Tries[0].ID, page.Restart.Tries[1].ID})
+	require.Len(t, page.Restart.Tries[0].FailedSteps, 1)
+	assert.Equal(t, "test", page.Restart.Tries[0].FailedSteps[0].Name)
+	var kept view.OutputsPage
+	readAPI(t, env, fmt.Sprintf("/api/v2/pipelines/%d/outputs", second.ID), &kept)
+	require.Len(t, kept.Outputs, 1)
+	assert.Equal(t, []any{"packages", build.ID, int64(1)}, []any{kept.Outputs[0].Name, kept.Outputs[0].StepID, kept.Outputs[0].PipelineNumber})
+	require.Len(t, plan.Workflows, 1)
+	assert.Equal(t, ".woodpecker/pkg.yaml", plan.Workflows[0].File)
 
 	// that plan is done: it is told what is to do now, and nothing is made
 	_, err = client.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{FailedOnly: true, PlanKey: plan.Key})
@@ -165,6 +188,7 @@ func TestRestartBySteps(t *testing.T) {
 	_, err = fmt.Sscanf(text, "restarted the failed workflows of pipeline %d as pipeline %d", &asked, &id)
 	require.NoError(t, err, text)
 	assert.Contains(t, text, "pkg goes on from test, 2 steps credited of #1")
+	assert.Contains(t, s.tool("ci_status", map[string]any{"pipeline": id}), "try 3, after #2 failure at test · #1 failure at test")
 	third := setup.WaitForPipeline(t, env.Store, id)
 	require.Equal(t, model.StatusSuccess, third.Status)
 	assert.Equal(t, map[string]model.StatusValue{
@@ -180,6 +204,186 @@ func TestRestartBySteps(t *testing.T) {
 	summary, err = client.PipelineSummary(third.ID)
 	require.NoError(t, err)
 	assert.True(t, summary.Workflows[0].Restart.Credited[0].LogGone)
+}
+
+// TestRestartOfTwoWorkflows: of two workflows with steps of the same names, that failed at
+// different ones, each goes on from its own in one restart; the one that passed is taken over.
+func TestRestartOfTwoWorkflows(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{
+		{Name: ".woodpecker/a.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - { name: prep, image: dummy, commands: [x], outputs: { data: out }, environment: { STEP_FILES: '[{"path": "out/a", "content": "of a"}]' } }
+  - { name: build, image: dummy, commands: [x], inputs: [prep/data] }
+  - { name: smoke, image: dummy, commands: [x], inputs: [prep/data], environment: { STEP_EXIT_CODE: '${CI_PIPELINE_NUMBER/2/0}' } }
+`)},
+		{Name: ".woodpecker/b.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - { name: prep, image: dummy, commands: [x], outputs: { data: out }, environment: { STEP_FILES: '[{"path": "out/a", "content": "of b"}]' } }
+  - { name: build, image: dummy, commands: [x], inputs: [prep/data], environment: { STEP_EXIT_CODE: '${CI_PIPELINE_NUMBER/2/0}' } }
+  - { name: smoke, image: dummy, commands: [x], inputs: [prep/data] }
+`)},
+		{Name: ".woodpecker/c.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - { name: prep, image: dummy, commands: [x], outputs: { data: out }, environment: { STEP_FILES: '[{"path": "out/a", "content": "of c"}]' } }
+  - { name: build, image: dummy, commands: [x], inputs: [prep/data] }
+  - { name: smoke, image: dummy, commands: [x], inputs: [prep/data] }
+`)},
+	})
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	require.Equal(t, model.StatusFailure, first.Status)
+	client := env.OwnerClient(t)
+	ran, err := client.PipelineSummary(first.ID)
+	require.NoError(t, err)
+	stepID := make(map[string]int64) // of the first run, by workflow/step
+	for _, w := range ran.Workflows {
+		for _, s := range w.Steps {
+			stepID[w.Name+"/"+s.Name] = s.ID
+		}
+	}
+
+	plan, err := client.RestartPlan(first.ID, woodpecker.RestartPlanOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, plan.EstimateS, "b/smoke never ran: how long it takes is not known")
+
+	made, err := client.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{FailedOnly: true})
+	require.NoError(t, err)
+	second := setup.WaitForPipeline(t, env.Store, made.ID)
+	assert.Equal(t, model.StatusSuccess, second.Status)
+	assert.EqualValues(t, 2, second.Number)
+
+	// a summary may be of a moment ago
+	var summary *woodpecker.PipelineSummary
+	require.Eventually(t, func() bool {
+		summary, err = client.PipelineSummary(second.ID)
+		return err == nil && summary.StepsOK == 3
+	}, 10*time.Second, 50*time.Millisecond)
+	type went struct {
+		from     string
+		credited []int64
+		steps    []string
+	}
+	got := make(map[string]went)
+	for _, w := range summary.Workflows {
+		require.NotNil(t, w.Restart, w.Name)
+		is := went{from: w.Restart.FromStep}
+		for _, s := range w.Restart.Credited {
+			is.credited = append(is.credited, s.StepID)
+		}
+		for _, s := range w.Steps {
+			is.steps = append(is.steps, s.Name)
+			// with the files of its own workflow, though step and output have one name in both
+			inputs := settledInputs(t, env, &model.Step{ID: s.ID})
+			require.Len(t, inputs, 1)
+			assert.Equal(t, model.InputDelivered, inputs[0].State)
+			assert.Equal(t, stepID[w.Name+"/prep"], inputs[0].FromStepID, "%s/%s", w.Name, s.Name)
+		}
+		got[w.Name] = is
+	}
+	assert.Equal(t, map[string]went{
+		"a": {"smoke", []int64{stepID["a/prep"], stepID["a/build"]}, []string{"smoke"}},
+		"b": {"build", []int64{stepID["b/prep"]}, []string{"build", "smoke"}},
+	}, got)
+	require.Len(t, summary.Reused, 1)
+	assert.Equal(t, "c", summary.Reused[0].Name)
+	require.NotNil(t, summary.Restart)
+	assert.ElementsMatch(t, []string{"build", "smoke"}, summary.Restart.FromSteps)
+	assert.Equal(t, 3, summary.StepsCredited)
+}
+
+// TestRestartSaves: what a restart saves is no more than the whole run took, though steps
+// ran at once.
+func TestRestartSaves(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - { name: build, image: dummy, commands: [x], environment: { SLEEP: 2s }, depends_on: [] }
+  - { name: lint, image: dummy, commands: [x], environment: { SLEEP: 2s }, depends_on: [] }
+  - { name: test, image: dummy, commands: [x], environment: { STEP_EXIT_CODE: '1' }, depends_on: [build, lint], inputs: [] }
+`)}})
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, first, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
+	require.NoError(t, err)
+	setup.WaitForPipeline(t, env.Store, restarted.ID)
+	summary, err := env.OwnerClient(t).PipelineSummary(restarted.ID)
+	require.NoError(t, err)
+	require.NotNil(t, summary.Restart)
+	assert.Equal(t, 2, summary.StepsCredited)
+	assert.Positive(t, summary.Restart.SavedS)
+	assert.LessOrEqual(t, summary.Restart.SavedS, first.Finished-first.Started)
+}
+
+// TestPlanOfAReader: who may only read gets the plan, without its key, and no restart.
+func TestPlanOfAReader(t *testing.T) {
+	env, created := startInputs(t, bySteps)
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	env.AllowOwner(t, false)
+	client := env.OwnerClient(t)
+	plan, err := client.RestartPlan(first.ID, woodpecker.RestartPlanOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, plan.Key)
+	assert.Equal(t, view.RestartPlanOfReader, plan.Next)
+	require.Len(t, plan.Workflows, 1)
+	assert.Equal(t, "test", plan.Workflows[0].FromStep)
+	assert.Equal(t, 2, plan.Workflows[0].Credited)
+	_, err = client.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{FailedOnly: true})
+	require.ErrorContains(t, err, "push access")
+}
+
+// TestPlanOfAReadingBot: a bot token that only reads gets the plan as a reader does, though
+// its owner may push.
+func TestPlanOfAReadingBot(t *testing.T) {
+	env, created := startInputs(t, bySteps)
+	first := setup.WaitForPipeline(t, env.Store, created.ID)
+	for scope, may := range map[string]bool{woodpecker.BotScopeRead: false, woodpecker.BotScopeRestart: true} {
+		bot, err := env.OwnerBrowserClient(t).BotTokenCreate(woodpecker.BotTokenCreateOptions{Name: scope, Scopes: []string{scope}})
+		require.NoError(t, err)
+		client := env.BotClient(t, bot.Token)
+		plan, err := client.RestartPlan(first.ID, woodpecker.RestartPlanOptions{})
+		require.NoError(t, err, scope)
+		require.Len(t, plan.Workflows, 1, scope)
+		assert.Equal(t, "test", plan.Workflows[0].FromStep, scope)
+		assert.Equal(t, may, plan.Key != "", scope)
+		assert.Equal(t, !may, plan.Next == view.RestartPlanOfReader, scope)
+		if !may {
+			_, err = client.PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{FailedOnly: true})
+			require.ErrorContains(t, err, "missing scope")
+		}
+	}
+}
+
+// TestStatusOfARestart: the forge is told where a workflow that went on failed, and from
+// where one passed.
+func TestStatusOfARestart(t *testing.T) {
+	env := setup.StartDescribedServer(t.Context(), t, bySteps, forge.Capabilities{StatusDescriptionMax: 140})
+	setup.WaitForAgentRegistered(t, env.Store, setup.StartAgent(t, env.GRPCAddr))
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	last := setup.WaitForPipeline(t, env.Store, created.ID)
+	for _, want := range []string{"Failed at test, 2 steps credited from #1", "Failed at test, 2 steps credited from #1", "Passed from test on, 2 steps credited from #1"} {
+		restarted, err := pipeline.RestartFailed(t.Context(), env.Store, last, env.Fixtures.Owner, env.Fixtures.Repo, pipeline.FailedRestart{})
+		require.NoError(t, err)
+		last = setup.WaitForPipeline(t, env.Store, restarted.ID)
+		workflows, err := env.Store.WorkflowList(last)
+		require.NoError(t, err)
+		assert.Eventually(t, func() bool { return slices.Contains(env.Statuses.Described(workflows[0].ID), want) },
+			10*time.Second, 20*time.Millisecond, "%q", want)
+	}
+}
+
+// readAPI reads what the API answers the owner.
+func readAPI(t *testing.T, env *setup.ServerEnv, path string, to any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.APIURL(t)+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+env.OwnerToken(t))
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(to))
 }
 
 // TestRestartByAKeyOverMCP: the key of a plan makes that restart or none, whoever made

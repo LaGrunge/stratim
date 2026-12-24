@@ -114,6 +114,7 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 				PID:     pidSequence,
 				Environ: axis,
 				Name:    SanitizePath(y.Name),
+				File:    y.Source(),
 			}
 			if len(axes) > 1 {
 				workflow.AxisID = i + 1

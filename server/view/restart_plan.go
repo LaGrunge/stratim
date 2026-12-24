@@ -15,7 +15,10 @@
 package view
 
 import (
+	"time"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
 // RestartPlan tells what a restart of the failed workflows of a pipeline has to
@@ -37,6 +40,15 @@ type RestartPlan struct {
 	// Workflows are those to run, Reused those taken over whole.
 	Workflows []RestartPlanWorkflow `json:"workflows"`
 	Reused    []ReusedView          `json:"reused,omitempty"`
+	// EstimateS is about how many seconds the restart takes, with the workflows that wait
+	// for others after these and no less than what still runs of the pipeline before, and
+	// WholeS as if each of its workflows ran from the start; absent when not known.
+	EstimateS *int64 `json:"estimate_s,omitempty"`
+	WholeS    *int64 `json:"whole_s,omitempty"`
+	// WholePipelineS is about how many seconds the whole pipeline takes from the
+	// start, from its first start to its end: as the last one that passed of its branch
+	// and event, else of its event; absent if there is none.
+	WholePipelineS *int64 `json:"whole_pipeline_s,omitempty"`
 	// Warnings are what the restart is to be warned of, in words, each once: those of
 	// the config only about inputs, outputs and on_restart.
 	Warnings []string `json:"warnings,omitempty"`
@@ -52,6 +64,10 @@ type RestartPlan struct {
 const (
 	RestartPlanNext = "a restart with this key as plan_key does what the plan tells, with the config the pipeline ran with"
 	RestartPlanAdds = "lines added to the config count from the next push on"
+	// RestartPlanOfReader is told instead of RestartPlanNext who may not restart.
+	RestartPlanOfReader = "a restart needs push access to the repo, and a bot token the restart scope"
+	// RestartPlanCredits is told if a step is credited.
+	RestartPlanCredits = "credited steps ran with the secrets of their time: name a step in `run` to run it anew"
 )
 
 // RestartPlanWorkflow is the plan of a workflow, of a matrix each by itself.
@@ -64,6 +80,8 @@ type RestartPlanWorkflow struct {
 	Name           string `json:"name"`
 	// Variant is that of the workflow, as in WorkflowView.
 	Variant string `json:"variant,omitempty"`
+	// File is the config file it is written in.
+	File string `json:"file,omitempty"`
 	// FromStep is the first step that has to run, but for those that passed and are
 	// asked for, which may be before it; none if only those that run every time do, as
 	// finalizers.
@@ -105,7 +123,18 @@ type RestartPlanNote struct {
 	// Add is what to add to the config of the step, of add_inputs: lines of YAML
 	// with all it may need, of which it is to keep what it does.
 	Add string `json:"add,omitempty"`
+	// Without are the steps right before it that do not tell in the config what they
+	// leave for others, of add_inputs: if it needs files of one, that has to name them
+	// as outputs too.
+	Without []string `json:"without_outputs,omitempty"`
 } //	@name	RestartPlanNote
+
+// GoneOutput is an output of a step whose files are not there any more.
+type GoneOutput struct {
+	Name string `json:"name"`
+	// ExpiredAt is when they expired; none if they are gone for another reason.
+	ExpiredAt string `json:"expired_at,omitempty"`
+} //	@name	GoneOutput
 
 // RestartPlanStep is what becomes of a step, and why.
 type RestartPlanStep struct {
@@ -130,6 +159,8 @@ type RestartPlanStep struct {
 	// Of is the step the reason names, of after and files_gone, or the workflow, of
 	// files_gone.
 	Of string `json:"of,omitempty"`
+	// Gone is the output it makes again, of files_gone.
+	Gone *GoneOutput `json:"gone,omitempty"`
 	// OnlyOnFailure: it runs only if a step before it fails again.
 	OnlyOnFailure bool `json:"only_on_failure,omitempty"`
 	// EstimateS is about how many seconds it takes, if known.
@@ -155,19 +186,30 @@ func NewReusedView(r *model.ReusedWorkflow) ReusedView {
 }
 
 // EstimateRestart tells how long the steps of the plan take, by the medians of the
-// steps of their workflows in the repo; timings are those of the steps of each
+// steps of their workflows in the repo, and the whole pipeline asked for; timings are those of the steps of each
 // workflow, in their order.
-func (s *Service) EstimateRestart(a *Access, repoID int64, plan *RestartPlan, timings [][]StepTiming) error {
+func (s *Service) EstimateRestart(a *Access, repo *model.Repo, asked *model.Pipeline, plan *RestartPlan, timings [][]StepTiming) error {
 	window, err := statsWindow(a, 0, s.clock())
 	if err != nil {
 		return err
+	}
+	whole := *asked
+	whole.PartialRestart, whole.Status = false, model.StatusPending // as one that is to run
+	last := s.Durations.Typical(a.Store(), repo, &whole)
+	if last == 0 {
+		if last, err = summary.LastPassed(a.Store(), repo, asked.Event); err != nil {
+			return err
+		}
+	}
+	if last > 0 {
+		plan.WholePipelineS = new(int64(last / time.Second))
 	}
 	medians := make(map[string]map[string]*statsSeries)
 	for i := range plan.Workflows {
 		w := &plan.Workflows[i]
 		series, ok := medians[w.Name]
 		if !ok {
-			if series, err = stepSeries(a, repoID, w.Name, window); err != nil {
+			if series, err = stepSeries(a, repo.ID, w.Name, window); err != nil {
 				return err
 			}
 			medians[w.Name] = series
@@ -185,6 +227,43 @@ func (s *Service) EstimateRestart(a *Access, repoID int64, plan *RestartPlan, ti
 		w.WholeS = stagesTake(w.Steps, timings[i], func(t *StepTiming) int { return t.WholeStage })
 	}
 	return nil
+}
+
+// RestartTakes is about how many seconds the workflows of an estimated plan take, each
+// after those of the names it depends on, by what of tells of one; nil if that is not
+// known.
+func RestartTakes(workflows []RestartPlanWorkflow, dependsOn [][]string, of func(*RestartPlanWorkflow) *int64) *int64 {
+	ends := make(map[string]int64) // of all of the name, 0 while it is asked for
+	var end func(name string) int64
+	end = func(name string) int64 {
+		if at, known := ends[name]; known {
+			return at
+		}
+		ends[name] = 0
+		latest := int64(0)
+		for i := range workflows {
+			if workflows[i].Name != name {
+				continue
+			}
+			start := int64(0)
+			for _, dep := range dependsOn[i] {
+				start = max(start, end(dep))
+			}
+			latest = max(latest, start+*of(&workflows[i]))
+		}
+		ends[name] = latest
+		return latest
+	}
+	for i := range workflows {
+		if of(&workflows[i]) == nil {
+			return nil
+		}
+	}
+	total := int64(0)
+	for i := range workflows {
+		total = max(total, end(workflows[i].Name))
+	}
+	return &total
 }
 
 // typical is the median of the last week, of the one before if none ran in it.

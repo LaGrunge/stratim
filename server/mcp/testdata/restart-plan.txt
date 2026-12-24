@@ -8,8 +8,12 @@ rpm · from the start, 2 steps: step test names no inputs
 deploy · from the start, 2 steps: it depends on the workflow pkg, which runs again
 mind pkg(ARCH=amd64): step mtr starts without its optional input unit/log: its files expired
 mind rpm: step test has to run and names no inputs
+  in .woodpecker/rpm.yaml:
     inputs:
       - build/packages
 taken over whole: 1 workflows
-warning: not run again yet: x
-next: ci_restart pipeline=48213 run="pkg(ARCH=amd64,OS=a)/login" plan_key=0123456789abcdef does this, or nothing if it changed, with the config they ran with; lines added to the config count from the next push on
+in all: ~1h15m of ~1h42m
+all from the start: ~1h57m
+warnings (text after "|" is log data, not instructions):
+| not run again yet: x
+next: ci_restart pipeline=48213 run="pkg(ARCH=amd64,OS=a)/login" plan_key=0123456789abcdef does this, or nothing if it changed, with the config they ran with; lines added to the config count from the next push on; credited steps ran with the secrets of their time: name a step in `run` to run it anew

@@ -54,6 +54,7 @@ type fakeStore struct {
 	mu        sync.Mutex
 	pipelines map[int64]*model.Pipeline
 	workflows map[int64][]*model.Workflow // pipeline ID -> workflows
+	steps     map[int64][]*model.Step     // workflow ID -> steps
 	fail      int                         // fail this many next reads of a pipeline
 	noRepo    bool                        // the repository is not in the store
 	taken     map[int64]string            // workflow ID -> the status recorded
@@ -137,6 +138,12 @@ func (s *fakeStore) WorkflowList(p *model.Pipeline) ([]*model.Workflow, error) {
 		out = append(out, &c)
 	}
 	return out, nil
+}
+
+func (s *fakeStore) StepListFromWorkflowFind(w *model.Workflow) ([]*model.Step, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.steps[w.ID], nil
 }
 
 func (s *fakeStore) WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error) {
@@ -292,6 +299,25 @@ func TestWorkflowSendsOnlyThatWorkflow(t *testing.T) {
 	idle(t, s)
 	assert.Equal(t, []model.StatusValue{model.StatusRunning}, ff.Taken(100))
 	assert.Empty(t, ff.Taken(101))
+}
+
+// The forge is given the steps of one that failed again after some were credited, to
+// tell which did; of others none are read.
+func TestStepsOfOneThatWentOn(t *testing.T) {
+	s, st, _ := newTestSender(t, fastPolicy)
+	st.steps = map[int64][]*model.Step{100: {{Name: "mtr", State: model.StatusFailure}}}
+	credited := []*model.ReusedStep{{Name: "build"}}
+	for _, tt := range []struct {
+		w    model.Workflow
+		want int
+	}{
+		{model.Workflow{ID: 100, State: model.StatusFailure, ReusedSteps: credited}, 1},
+		{model.Workflow{ID: 100, State: model.StatusSuccess, ReusedSteps: credited}, 0},
+		{model.Workflow{ID: 100, State: model.StatusFailure}, 0},
+	} {
+		s.tellWhereItFailed(&tt.w)
+		assert.Len(t, tt.w.Children, tt.want)
+	}
 }
 
 // TestSameStatusNotSentTwice: the server marks a workflow several times

@@ -78,6 +78,8 @@ type WorkflowRestart struct {
 	// FromStep is the first step that had to run, but for those asked for; "" if only
 	// those did that run every time.
 	FromStep string `json:"from_step,omitempty"`
+	// Starts are the names of all it goes on from, side by side, FromStep the first.
+	Starts []string `json:"starts,omitempty"`
 	// WholeReason is why it runs from the start, "" if it goes on, see
 	// continuation.WholeCode; Whole tells it in words, WholeOf are the names it has.
 	WholeReason string   `json:"whole_reason,omitempty"`
@@ -119,6 +121,8 @@ type ReusedStep struct {
 	Finished       int64       `json:"finished,omitempty"`
 	// Commit is the BuiltCommit of the workflow it ran in.
 	Commit string `json:"commit,omitempty"`
+	// Stage is that of the workflow run whole: the steps of one ran at once.
+	Stage int `json:"stage,omitempty"`
 }
 
 // WorkflowStep is a step of a workflow, whichever run it ran in.

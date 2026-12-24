@@ -92,6 +92,9 @@ type Step struct {
 	// Unknown tells of a clone that is not one by the settings of a clone plugin the
 	// server knows: what it does with the files is its own, whatever commit it leaves.
 	Unknown bool
+	// Machine tells that it can leave something on its machine: it is privileged, or has
+	// a socket of it.
+	Machine bool
 	// OnRestart is what its config says of it.
 	OnRestart yaml_types.OnRestart
 }
@@ -125,6 +128,10 @@ func StepsOf(item *builder.Item, clonePlugins ...string) []Step {
 				Declared:  s.InputsDeclared,
 				NoOutputs: s.NoOutputs,
 			}
+			step.Machine = s.Privileged || slices.ContainsFunc(s.Volumes, func(v string) bool {
+				source, _, _ := strings.Cut(v, ":")
+				return strings.HasSuffix(source, ".sock")
+			})
 			step.Merges = step.Role == RoleClone && mergesTarget(s.Environment)
 			step.Unknown = ref.Kind == compiler.StepKindClone && !s.Checkout &&
 				(len(s.Commands) > 0 || len(s.Entrypoint) > 0 || !utils.MatchImageDynamic(s.Image, clonePlugins...))
