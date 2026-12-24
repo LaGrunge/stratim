@@ -62,6 +62,8 @@ type PipelineView struct {
 	// AuthorAvatar is the URL of the author's picture.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Status       string `json:"status"`
+	// Approval tells why it waits until somebody approves it, or waited.
+	Approval *ApprovalView `json:"approval,omitempty"`
 	// SupersededBy is the number of the pipeline to go on with, SupersededByID
 	// its id: once this one ended, and restarts of failed workflows ran each
 	// again that did not pass, the newest of them.
@@ -242,7 +244,9 @@ type AgentView struct {
 // was after the event EventID: the events after it bring it up to date.
 type PipelineSummary struct {
 	PipelineView
-	EventID int64 `json:"event_id"`
+	// Rights are what the user, or the bot token, of the client may do on the repo.
+	Rights  RepoRights `json:"rights"`
+	EventID int64      `json:"event_id"`
 	// Errors are the errors and warnings of the pipeline itself, errors
 	// first, then warnings, at most 20 in all. ErrorsTotal are how many
 	// errors it has, Warnings how many warnings.
@@ -265,6 +269,32 @@ type PipelineSummary struct {
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
 	// Inputs are the outputs of other steps its steps have as input.
 	Inputs []StepInput `json:"inputs,omitempty"`
+}
+
+// ApprovalView tells why a pipeline does not run, or did not, until somebody who
+// may push to its repo approves it.
+type ApprovalView struct {
+	// RequiredFor are the pipelines that wait: forks, pull_requests or all_events.
+	RequiredFor string `json:"required_for"`
+	// Level is where that was set, repo or org, and SetBy the name of the repo or
+	// the organization.
+	Level string `json:"level"`
+	SetBy string `json:"set_by"`
+	// Reason is why this one waits, a sentence for people.
+	Reason string `json:"reason"`
+	// ChangesURL is the page of the forge with all that is approved; with
+	// LastCommitOnly of the last commit alone, and there may be more before it.
+	ChangesURL     string `json:"changes_url,omitempty"`
+	LastCommitOnly bool   `json:"last_commit_only,omitempty"`
+	// NewerPipeline is the number of one that took the place of a pipeline that
+	// waits, which cannot be approved then.
+	NewerPipeline int64 `json:"newer_pipeline,omitempty"`
+	// NewerCommit is the newest commit of the pull request, once the server knows
+	// that it is another than that of the pipeline, which cannot be approved then.
+	NewerCommit string `json:"newer_commit,omitempty"`
+	// By approved it, or declined it if its status is declined, at At.
+	By string `json:"by,omitempty"`
+	At string `json:"at,omitempty"`
 }
 
 // WaiterView is a pipeline that waits for workflows of another.

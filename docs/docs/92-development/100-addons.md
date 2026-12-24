@@ -53,6 +53,8 @@ type config struct {
 // `config` must implement `"go.woodpecker-ci.org/woodpecker/v3/server/forge".Forge`. You must directly use Woodpecker's packages - see imports above.
 ```
 
+A forge addon may implement `PullHeader` of the same package too, which tells the newest commit of a pull request. Without it, or `PullRequestReader`, no pipeline of a pull request that waits for an approval can be approved, only declined.
+
 ### Addon types
 
 | Type      | Addon package                                                  | Service interface                                                  |

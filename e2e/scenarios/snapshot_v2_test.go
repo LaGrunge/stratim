@@ -56,7 +56,7 @@ func (s statuses) apply(e events.Event) {
 		s[fmt.Sprintf("step %d", e.StepID)] = e.Status
 	case e.WorkflowID != 0:
 		s[fmt.Sprintf("workflow %d", e.WorkflowID)] = e.Status
-	case e.Type == events.PipelineCreated, e.Type == events.PipelineBlocked,
+	case e.Type == events.PipelineCreated, e.Type == events.PipelineBlocked, e.Type == events.PipelineApproved,
 		e.Type == events.PipelineStarted, e.Type == events.PipelineFinished:
 		s["pipeline"] = e.Status
 	}

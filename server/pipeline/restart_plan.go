@@ -87,6 +87,9 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	if err != nil {
 		return nil, err
 	}
+	if NeverApproved(asked) {
+		return nil, &ErrConflict{Msg: fmt.Sprintf("nobody approved #%d, so nothing of it ran: a restart waits for an approval, and all of it runs then", asked.Number)}
+	}
 	source, err := findRestartSource(store, repo, asked)
 	if err != nil {
 		return nil, err

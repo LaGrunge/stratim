@@ -351,3 +351,47 @@ func TestRPCHangs(t *testing.T) {
 		t.Error("it hangs")
 	}
 }
+
+// headForge is a forge that tells the newest commit of a pull request.
+type headForge struct {
+	forge.Forge
+	head   string
+	err    error
+	number int64
+	event  model.WebhookEvent
+}
+
+func (f *headForge) PullHead(_ context.Context, _ *model.User, _ *model.Repo, number int64, event model.WebhookEvent) (string, error) {
+	f.number, f.event = number, event
+	return f.head, f.err
+}
+
+func TestRPCPullHead(t *testing.T) {
+	impl := &headForge{Forge: forge_mocks.NewMockForge(t), head: "0a1b2c3d"}
+	f := newRPCForge(t, impl)
+	ask := func(f forge.Forge) (string, error) {
+		return forge.PullHead(t.Context(), f, testUser(), testRepo(), 7, model.EventPullClosed)
+	}
+	head, err := ask(f)
+	require.NoError(t, err)
+	assert.Equal(t, "0a1b2c3d", head)
+	assert.EqualValues(t, 7, impl.number)
+	assert.Equal(t, model.EventPullClosed, impl.event)
+
+	impl.head = ""
+	head, err = ask(f)
+	require.NoError(t, err, "one that can tell gave no answer")
+	assert.Empty(t, head)
+
+	impl.err = types.ErrPullRequestNotFound
+	_, err = ask(f)
+	require.ErrorIs(t, err, types.ErrPullRequestNotFound)
+
+	impl.err = errors.New("connection refused")
+	_, err = ask(f)
+	require.ErrorContains(t, err, "connection refused")
+	assert.NotErrorIs(t, err, types.ErrPullHeadUntold)
+
+	_, err = ask(newRPCForge(t, forge_mocks.NewMockForge(t)))
+	require.ErrorIs(t, err, types.ErrPullHeadUntold, "an addon that cannot tell")
+}

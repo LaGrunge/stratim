@@ -129,7 +129,7 @@ func TestEndedWholeWithError(t *testing.T) {
 			return updatePipelineWithErr(ctx, p.store, pl, p.repo, errors.New("no yaml"))
 		},
 		"a restart that fails": func(ctx context.Context, pl *model.Pipeline) error {
-			return failRestartedPipeline(ctx, p.store, pl, p.repo, errors.New("no queue"))
+			return failUnstartedPipeline(ctx, p.store, pl, p.repo, errors.New("no queue"))
 		},
 	} {
 		for _, ctx := range []context.Context{ctx, t.Context()} {

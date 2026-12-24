@@ -48,25 +48,9 @@ func TestUpdateToStatusRunning(t *testing.T) {
 func TestUpdateToStatusPending(t *testing.T) {
 	t.Parallel()
 
-	now := time.Now().Unix()
-
-	pipeline, _ := UpdateToStatusPending(mockStorePipeline(t), model.Pipeline{}, "Reviewer")
+	pipeline, _ := UpdateToStatusPending(mockStorePipeline(t), model.Pipeline{})
 
 	assert.Equal(t, model.StatusPending, pipeline.Status)
-	assert.Equal(t, "Reviewer", pipeline.Reviewer)
-	assert.LessOrEqual(t, now, pipeline.Reviewed)
-}
-
-func TestUpdateToStatusDeclined(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now().Unix()
-
-	pipeline, _ := UpdateToStatusDeclined(mockStorePipeline(t), model.Pipeline{}, "Reviewer")
-
-	assert.Equal(t, model.StatusDeclined, pipeline.Status)
-	assert.Equal(t, "Reviewer", pipeline.Reviewer)
-	assert.LessOrEqual(t, now, pipeline.Reviewed)
 }
 
 func TestUpdateToStatusToDone(t *testing.T) {

@@ -14,11 +14,11 @@
 
 // The header's actions on a pipeline: which ones it offers, and what their
 // failures say.
-import { HttpError } from '../api/client';
+import { HttpError, type Decision } from '../api/client';
 import type { PipelineSummary, Status } from '../api/types';
 import { kindOf } from './kind';
 
-export type Action = 'restart' | 'cancel';
+export type Action = 'restart' | 'cancel' | Decision;
 
 /**
  * What the server cancels: a running, pending or blocked pipeline. One that
@@ -83,7 +83,8 @@ const nameOf = (w: { name: string; variant?: string }): string => (w.variant ? `
 
 /** One line about a failed action, for the note under the header. */
 export function actionError(action: Action, repo: string, e: unknown): string {
-  const verb = action === 'restart' ? 'restart' : 'cancel';
+  const verb = action;
+  const deciding = action === 'approve' || action === 'decline';
   if (e instanceof HttpError) {
     switch (e.status) {
       case 401:
@@ -95,14 +96,21 @@ export function actionError(action: Action, repo: string, e: unknown): string {
           ? 'This server cannot cancel pipelines from here yet.'
           : 'The pipeline is gone.';
       case 409:
+        // the server tells what became of it: "the pipeline does not wait for an approval: anna declined it already"
+        if (deciding) return sentence(e.message || 'It does not wait for an approval any more');
         return action === 'cancel'
           ? 'It has already finished: nothing to cancel.'
           : `It cannot be restarted: ${e.message || 'conflict'}.`;
       case 429:
         return 'Too many requests: try again in a moment.';
       default:
+        // the forge, or what is asked for the secrets, is away: the pipeline waits on
+        if (deciding && e.status === 503)
+          return `It still waits: ${e.message || 'the forge does not answer'}. Try again in a moment.`;
         return `Could not ${verb} it: ${e.message || 'HTTP ' + e.status}.`;
     }
   }
   return `Could not reach the server to ${verb} it. Check the connection and try again.`;
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1) + '.';

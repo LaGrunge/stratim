@@ -67,8 +67,9 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   const timing = [
     ran !== undefined && (p.finished_at ? `ran ${human(ran)}` : `running ${human(ran)}`),
     !p.finished_at && p.eta_s !== undefined && `about ${human(p.eta_s)} to go`,
-    wait !== undefined && `waited ${human(wait)} for agents`,
-    !p.started_at && p.created_at && `queued ${ago(p.created_at, now)}`,
+    // for an approval, not for agents
+    wait !== undefined && p.status !== 'blocked' && p.status !== 'declined' && `waited ${human(wait)} for agents`,
+    !p.started_at && p.created_at && `${p.status === 'blocked' ? 'made' : 'queued'} ${ago(p.created_at, now)}`,
   ].filter(Boolean);
   const trigger = TRIGGER_WORD[p.trigger] ?? p.trigger;
   const rows: [string, React.ReactNode][] = [];
@@ -98,6 +99,11 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
       ? `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
       : `${trigger}${p.branch ? ` on ${p.branch}` : ''}`,
   ]);
+  if (p.approval?.by)
+    rows.push([
+      p.status === 'declined' ? 'Declined' : 'Approved',
+      `by ${p.approval.by}${p.approval.at ? ` · ${ago(p.approval.at, now)}` : ''}`,
+    ]);
   if (p.path_scope) rows.push(['Path filters', pathScope(p.path_scope, p.branch)]);
   rows.push([
     'Steps',

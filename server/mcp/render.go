@@ -209,6 +209,34 @@ func header(p *view.PipelineView, now time.Time) string {
 	return fmt.Sprintf("pipeline %d #%d %s · %s · %s · %s", p.ID, p.Number, p.Status, what(p), short(p.Commit), when(p, now))
 }
 
+// approvalLine tells why a pipeline waits for an approval, or who declined it:
+//
+//	waits for approval: it comes from a fork, and pipelines from forks wait (approval.required_for = forks, set by acme) — somebody who may push approves or declines it on its page, not an agent
+func approvalLine(p *view.PipelineView) string {
+	a := p.Approval
+	switch {
+	case a == nil:
+		return ""
+	case p.Status == string(model.StatusBlocked) && a.NewerPipeline != 0:
+		return fmt.Sprintf("waits for approval, and cannot get it any more: #%d is newer and takes its place", a.NewerPipeline)
+	case p.Status == string(model.StatusBlocked) && a.NewerCommit != "":
+		return fmt.Sprintf("waits for approval, and cannot get it any more: its pull request has a newer commit, %s", short(a.NewerCommit))
+	case p.Status == string(model.StatusBlocked):
+		return fmt.Sprintf("waits for approval: %s (approval.required_for = %s, set by %s) — somebody who may push approves or declines it on its page, not an agent",
+			lowerFirst(strings.TrimSuffix(a.Reason, ".")), a.RequiredFor, oneLine(a.SetBy))
+	case p.Status == string(model.StatusDeclined) && a.By != "":
+		return "declined by " + oneLine(a.By)
+	}
+	return ""
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
 // counts tells the steps of a pipeline.
 func counts(p *view.PipelineView) string {
 	s := fmt.Sprintf("steps %d: %d ok", p.StepsTotal, p.StepsOK)

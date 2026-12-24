@@ -327,15 +327,16 @@ func TestCancelPreviousPipelinesSkipsCanceled(t *testing.T) {
 }
 
 // A run of a cron cancels those before it of the same cron on the same branch,
-// not another cron's.
+// not another cron's, nor one made after it.
 func TestCancelPreviousPipelinesOfACron(t *testing.T) {
-	newer := &model.Pipeline{ID: 2, Event: model.EventCron, Cron: "nightly", Branch: "main"}
+	newer := &model.Pipeline{ID: 2, Number: 2, Event: model.EventCron, Cron: "nightly", Branch: "main"}
 	for _, tt := range []struct {
 		name   string
 		active model.Pipeline
 		want   bool
 	}{
 		{"the same", model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main"}, true},
+		{"made after it", model.Pipeline{Number: 3, Event: model.EventCron, Cron: "nightly", Branch: "main"}, false},
 		{"another cron", model.Pipeline{Event: model.EventCron, Cron: "hourly", Branch: "main"}, false},
 		{"another branch", model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "next"}, false},
 	} {
@@ -362,7 +363,7 @@ func TestCancelPreviousPipelinesOfACron(t *testing.T) {
 // A pipeline started by hand cancels those before it on the same branch with the
 // same choice of workflow, not all of the repo: none has a refspec.
 func TestCancelPreviousPipelinesByHand(t *testing.T) {
-	newer := &model.Pipeline{ID: 2, Event: model.EventManual, Branch: "next", SelectedWorkflow: "mtr"}
+	newer := &model.Pipeline{ID: 2, Number: 2, Event: model.EventManual, Branch: "next", SelectedWorkflow: "mtr"}
 	for _, tt := range []struct {
 		name   string
 		active model.Pipeline
@@ -460,8 +461,8 @@ func TestCancelPreviousOfDefaultBranch(t *testing.T) {
 				ID: 1, Branch: "main", CancelPreviousDefaultBranch: tt.asked,
 				CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush, model.EventPull},
 			}
-			active := &model.Pipeline{ID: 1, Number: 1, Event: tt.event, Branch: tt.branch, Refspec: "a:main", Status: model.StatusRunning}
-			newer := &model.Pipeline{ID: 2, Number: 2, Event: tt.event, Branch: tt.branch, Refspec: "a:main"}
+			active := &model.Pipeline{ID: 1, Number: 1, Event: tt.event, Branch: tt.branch, Ref: "refs/pull/7/head", Refspec: "a:main", Status: model.StatusRunning}
+			newer := &model.Pipeline{ID: 2, Number: 2, Event: tt.event, Branch: tt.branch, Ref: "refs/pull/7/head", Refspec: "a:main"}
 			s := store_mocks.NewMockStore(t)
 			if tt.cancel {
 				s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{active}, nil).Once()

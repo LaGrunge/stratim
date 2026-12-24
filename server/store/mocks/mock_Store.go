@@ -10580,6 +10580,72 @@ func (_c *MockStore_Ping_Call) RunAndReturn(run func() error) *MockStore_Ping_Ca
 	return _c
 }
 
+// PipelineApprove provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineApprove(pipeline *model.Pipeline, workflows []*model.Workflow) (bool, error) {
+	ret := _mock.Called(pipeline, workflows)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineApprove")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline, []*model.Workflow) (bool, error)); ok {
+		return returnFunc(pipeline, workflows)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline, []*model.Workflow) bool); ok {
+		r0 = returnFunc(pipeline, workflows)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline, []*model.Workflow) error); ok {
+		r1 = returnFunc(pipeline, workflows)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineApprove_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineApprove'
+type MockStore_PipelineApprove_Call struct {
+	*mock.Call
+}
+
+// PipelineApprove is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+//   - workflows []*model.Workflow
+func (_e *MockStore_Expecter) PipelineApprove(pipeline any, workflows any) *MockStore_PipelineApprove_Call {
+	return &MockStore_PipelineApprove_Call{Call: _e.mock.On("PipelineApprove", pipeline, workflows)}
+}
+
+func (_c *MockStore_PipelineApprove_Call) Run(run func(pipeline *model.Pipeline, workflows []*model.Workflow)) *MockStore_PipelineApprove_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		var arg1 []*model.Workflow
+		if args[1] != nil {
+			arg1 = args[1].([]*model.Workflow)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineApprove_Call) Return(b bool, err error) *MockStore_PipelineApprove_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineApprove_Call) RunAndReturn(run func(pipeline *model.Pipeline, workflows []*model.Workflow) (bool, error)) *MockStore_PipelineApprove_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineCancel provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
 	ret := _mock.Called(pipeline)
@@ -10860,6 +10926,66 @@ func (_c *MockStore_PipelineConfigCreate_Call) Return(err error) *MockStore_Pipe
 }
 
 func (_c *MockStore_PipelineConfigCreate_Call) RunAndReturn(run func(pipelineConfig *model.PipelineConfig) error) *MockStore_PipelineConfigCreate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PipelineDecline provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineDecline(pipeline *model.Pipeline) (bool, error) {
+	ret := _mock.Called(pipeline)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineDecline")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) (bool, error)); ok {
+		return returnFunc(pipeline)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline) bool); ok {
+		r0 = returnFunc(pipeline)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Pipeline) error); ok {
+		r1 = returnFunc(pipeline)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineDecline_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineDecline'
+type MockStore_PipelineDecline_Call struct {
+	*mock.Call
+}
+
+// PipelineDecline is a helper method to define mock.On call
+//   - pipeline *model.Pipeline
+func (_e *MockStore_Expecter) PipelineDecline(pipeline any) *MockStore_PipelineDecline_Call {
+	return &MockStore_PipelineDecline_Call{Call: _e.mock.On("PipelineDecline", pipeline)}
+}
+
+func (_c *MockStore_PipelineDecline_Call) Run(run func(pipeline *model.Pipeline)) *MockStore_PipelineDecline_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Pipeline
+		if args[0] != nil {
+			arg0 = args[0].(*model.Pipeline)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineDecline_Call) Return(b bool, err error) *MockStore_PipelineDecline_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineDecline_Call) RunAndReturn(run func(pipeline *model.Pipeline) (bool, error)) *MockStore_PipelineDecline_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -20916,63 +21042,6 @@ func (_c *MockStore_WorkflowsLeftInCanceledPipelines_Call) Return(workflows []*m
 }
 
 func (_c *MockStore_WorkflowsLeftInCanceledPipelines_Call) RunAndReturn(run func(canceledBefore int64, limit int) ([]*model.Workflow, error)) *MockStore_WorkflowsLeftInCanceledPipelines_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// WorkflowsReplace provides a mock function for the type MockStore
-func (_mock *MockStore) WorkflowsReplace(pipeline *model.Pipeline, workflows []*model.Workflow) error {
-	ret := _mock.Called(pipeline, workflows)
-
-	if len(ret) == 0 {
-		panic("no return value specified for WorkflowsReplace")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Pipeline, []*model.Workflow) error); ok {
-		r0 = returnFunc(pipeline, workflows)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_WorkflowsReplace_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WorkflowsReplace'
-type MockStore_WorkflowsReplace_Call struct {
-	*mock.Call
-}
-
-// WorkflowsReplace is a helper method to define mock.On call
-//   - pipeline *model.Pipeline
-//   - workflows []*model.Workflow
-func (_e *MockStore_Expecter) WorkflowsReplace(pipeline any, workflows any) *MockStore_WorkflowsReplace_Call {
-	return &MockStore_WorkflowsReplace_Call{Call: _e.mock.On("WorkflowsReplace", pipeline, workflows)}
-}
-
-func (_c *MockStore_WorkflowsReplace_Call) Run(run func(pipeline *model.Pipeline, workflows []*model.Workflow)) *MockStore_WorkflowsReplace_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Pipeline
-		if args[0] != nil {
-			arg0 = args[0].(*model.Pipeline)
-		}
-		var arg1 []*model.Workflow
-		if args[1] != nil {
-			arg1 = args[1].([]*model.Workflow)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_WorkflowsReplace_Call) Return(err error) *MockStore_WorkflowsReplace_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_WorkflowsReplace_Call) RunAndReturn(run func(pipeline *model.Pipeline, workflows []*model.Workflow) error) *MockStore_WorkflowsReplace_Call {
 	_c.Call.Return(run)
 	return _c
 }

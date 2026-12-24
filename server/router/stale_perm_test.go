@@ -73,7 +73,7 @@ func TestStalePermActs(t *testing.T) {
 		return func(t *testing.T, env *botRouterEnv, auth http.Header) bool {
 			path := strings.NewReplacer("{repo}", fmt.Sprint(env.mine.ID), "{pipeline}", fmt.Sprint(env.pipelines[env.mine.ID].ID)).Replace(path)
 			switch w := env.doBody(method, path, body, auth); w.Code {
-			case http.StatusForbidden, http.StatusNotFound:
+			case http.StatusForbidden, http.StatusNotFound, http.StatusServiceUnavailable:
 				return false
 			default: // past the guard, however far without a queue
 				return true
@@ -103,6 +103,8 @@ func TestStalePermActs(t *testing.T) {
 		"v2, a cancel":                  {does: cancel},
 		"v2, a cancel with a bot token": {does: bot(cancel)},
 		"v2, a restart":                 {does: served(http.MethodPost, "/api/v2/pipelines/{pipeline}/restart", `{"failed_only":true}`)},
+		"v2, an approval":               {does: served(http.MethodPost, "/api/v2/pipelines/{pipeline}/approve", "")},
+		"v2, a decline":                 {does: served(http.MethodPost, "/api/v2/pipelines/{pipeline}/decline", "")},
 		"mcp, a restart with a bot token": {does: func(t *testing.T, env *botRouterEnv, _ http.Header) bool {
 			text, _ := env.mcpTool(t, "/api/v2/mcp", env.token(t, allScopes, env.mine.ID), "ci_restart",
 				fmt.Sprintf(`{"pipeline":%d,"failed_only":true}`, env.pipelines[env.mine.ID].ID))

@@ -468,6 +468,12 @@
     align-items: center;
     gap: 6px;
   }
+  .act .act-foot .k a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
   .act .act-foot .k i {
     width: 8px;
     height: 8px;

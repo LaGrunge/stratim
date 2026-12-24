@@ -626,3 +626,47 @@ func TestSweepLeavesWhatIsBeingCreated(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, creating.ids)
 }
+
+// One that waits for an approval, or is being approved, is left alone, however long the
+// forge takes; once approved and not queued it ends as any other.
+func TestSweepBesideAnApproval(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusBlocked, nil, model.StatusBlocked)
+	u.run(3)
+	release := hold(p.ID)
+	p.Status, p.Reviewer, p.Reviewed = model.StatusPending, "anna", 1
+	won, err := u.store.PipelineApprove(p, []*model.Workflow{{PID: 1, Name: "w", State: model.StatusPending}})
+	require.NoError(t, err)
+	require.True(t, won)
+	u.run(3)
+	assert.Equal(t, model.StatusPending, u.load(p.ID).Status)
+	release()
+	u.run(2)
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusError, now.Status)
+	assert.Equal(t, "anna", now.Reviewer)
+}
+
+// An approved pipeline that could not start ends as one the sweep finds does, but for
+// the reason, and the sweep has nothing to add.
+func TestFailedStartEndsAsTheSweepDoes(t *testing.T) {
+	u := newUnstarted(t)
+	const pending = model.StatusPending
+	failed, swept := u.add(pending, []int{0}, pending, pending), u.add(pending, nil, pending, pending)
+	require.NoError(t, failUnstartedPipeline(InjectWorkflowEnd(t.Context(), u.end), u.store, failed, u.repo, errors.New("no queue")))
+	was := u.load(failed.ID)
+	u.run(2)
+	now, other := u.load(failed.ID), u.load(swept.ID)
+	assert.Equal(t, was, now)
+	assert.Equal(t, other.Status, now.Status)
+	assert.NotZero(t, now.Started)
+	assert.NotZero(t, now.Finished)
+	require.Len(t, now.Errors, 1)
+	assert.Equal(t, "no queue", now.Errors[0].Message)
+	for i, w := range now.Workflows {
+		assert.Equal(t, other.Workflows[i].State, w.State)
+		assert.Equal(t, other.Workflows[i].Children[0].State, w.Children[0].State)
+	}
+	_, err := u.store.TaskGet(fmt.Sprint(failed.Workflows[0].ID))
+	assert.Error(t, err, "its task is gone")
+}

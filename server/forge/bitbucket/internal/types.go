@@ -285,8 +285,18 @@ type PullRequestResp struct {
 }
 
 type PullRequest struct {
-	ID          uint   `json:"id"`
-	Title       string `json:"title"`
+	ID    uint   `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	// MergeCommit is what a merged one made on its destination
+	MergeCommit struct {
+		Hash string `json:"hash"`
+	} `json:"merge_commit"`
+	Source struct {
+		Commit struct {
+			Hash string `json:"hash"`
+		} `json:"commit"`
+	} `json:"source"`
 	Destination struct {
 		Repository struct {
 			UUID string `json:"uuid"`

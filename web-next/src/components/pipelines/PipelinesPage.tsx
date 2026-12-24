@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The pipelines list (mockup H): live counts, the filters (all in the URL),
-// then Running and Queued and a card a day, newest first, loading older
+// then Running, Waiting for approval and Queued and a card a day, newest first, loading older
 // pages as it scrolls. Virtualised; j/k move, Enter opens, f filters.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -112,8 +112,9 @@ export function PipelinesPage() {
         <ScreenTitle icon="pipes">Pipelines</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
-            <span className="run">{counts.running} running</span> · {counts.queued} queued ·{' '}
-            <b>{counts.finishedToday}</b> finished today{counts.redToday ? `, ${counts.redToday} red` : ''}
+            <span className="run">{counts.running} running</span> · {counts.held > 0 && `${counts.held} to approve · `}
+            {counts.queued} queued · <b>{counts.finishedToday}</b> finished today
+            {counts.redToday ? `, ${counts.redToday} red` : ''}
           </p>
         )}
         <div className="keys" aria-hidden="true">

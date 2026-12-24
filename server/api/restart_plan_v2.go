@@ -221,7 +221,7 @@ func restartError(err error) error {
 // as API v2 tells it; another stays as it is.
 func outageError(err error, doing string) error {
 	if away, ok := errors.AsType[*pipeline.ErrUnavailable](err); ok {
-		return &view.Error{Kind: view.Unavailable, Msg: away.Msg, RetryAfter: away.RetryAfter}
+		return unavailable(away)
 	}
 	// a request canceled has nobody who reads it
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

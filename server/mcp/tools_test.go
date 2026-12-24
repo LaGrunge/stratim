@@ -709,6 +709,33 @@ func TestCancel(t *testing.T) {
 	assert.True(t, strings.HasPrefix(h.ok("ci_cancel", map[string]any{"pipeline": 48190}), "canceled pipeline 48190 #1203"))
 }
 
+// Why a pipeline waits for an approval is told, by ci_status and ci_wait, as is
+// who declined it.
+func TestStatusOfApproval(t *testing.T) {
+	h := newHarness(t)
+	p := &h.backend.pipelines[1]
+	p.Status, p.Approval = "blocked", &view.ApprovalView{
+		RequiredFor: "forks", Level: "repo", SetBy: "lagrunge/stratim", Reason: "It comes from a fork, and pipelines from forks wait.",
+	}
+	const want = "waits for approval: it comes from a fork, and pipelines from forks wait (approval.required_for = forks, set by lagrunge/stratim) — somebody who may push approves or declines it on its page, not an agent"
+	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "\n"+want)
+
+	p.Approval.NewerCommit = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+	text := h.ok("ci_status", map[string]any{"pipeline": p.ID})
+	assert.Contains(t, text, "\nwaits for approval, and cannot get it any more: its pull request has a newer commit, 0a1b2c3")
+	assert.NotContains(t, text, "somebody who may push")
+
+	p.Approval.NewerPipeline = 7
+	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "\nwaits for approval, and cannot get it any more: #7 is newer and takes its place")
+
+	p.Status, p.Approval.By = "declined", "anna"
+	text = h.ok("ci_status", map[string]any{"pipeline": p.ID})
+	assert.Contains(t, text, "\ndeclined by anna")
+	assert.NotContains(t, text, "waits for approval")
+	p.Status = "success"
+	assert.NotContains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "anna")
+}
+
 func TestRepos(t *testing.T) {
 	h := newHarness(t)
 	golden(t, "repos", h.ok("ci_repos", nil), 60)

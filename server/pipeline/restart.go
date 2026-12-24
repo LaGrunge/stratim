@@ -32,7 +32,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// Restart a pipeline by creating a new one out of the old and start it.
+// Restart a pipeline by creating a new one out of the old and start it. One made
+// out of a pipeline that nobody approved waits for the approval in its turn.
 func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	return restart(ctx, store, lastPipeline, user, repo, envs, false)
 }
@@ -48,6 +49,8 @@ func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 // If its failed workflows were restarted before, the new pipeline is made out
 // of that restart (findRestartSource): it runs what failed since, and takes over
 // what was restarted, never run twice.
+//
+// Of a pipeline that nobody approved nothing ran: all of it is restarted.
 func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	return restart(ctx, store, lastPipeline, user, repo, envs, true)
 }
@@ -58,6 +61,9 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		return nil, err
 	}
 
+	if NeverApproved(lastPipeline) {
+		failedOnly = false // nothing of it ran
+	}
 	order := &restartOrder{forge: forge, store: store, user: user, repo: repo, asked: lastPipeline, envs: envs}
 	if failedOnly {
 		source, release, err := claimRestartSource(store, repo, lastPipeline)
@@ -99,7 +105,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	// fail ends the new pipeline with the cause as its error; set up fails
 	// with msg unless msg is empty, then the ended pipeline is returned.
 	fail := func(cause error, msg string) (*model.Pipeline, error) {
-		if fErr := failRestartedPipeline(ctx, store, newPipeline, repo, cause); fErr != nil {
+		if fErr := failUnstartedPipeline(ctx, store, newPipeline, repo, cause); fErr != nil {
 			return nil, fmt.Errorf("cannot end pipeline %s#%d: %w", repo.FullName, newPipeline.Number, fErr)
 		}
 		if msg != "" {
@@ -134,7 +140,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 
 	createItems := func() (*model.Pipeline, []*builder.Item, map[string]map[string]model.StatusValue, error, error) {
-		pl, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, pipelineFiles, envs, false)
+		pl, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, pipelineFiles, envs)
 		return pl, items, nil, parseErr, err
 	}
 	if failedOnly {
@@ -177,6 +183,9 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 
 	publishPipeline(ctx, newPipeline, repo)
+	if newPipeline.Status == model.StatusBlocked {
+		return newPipeline, nil
+	}
 
 	startedPipeline, err := startWithDepStatus(ctx, forge, store, newPipeline, user, repo, pipelineItems, depStatus)
 	if err != nil {
@@ -211,15 +220,15 @@ func rerunRows(old []ranWorkflow, later map[string][]*model.Workflow, items []*b
 	return rows
 }
 
-// failRestartedPipeline ends a restarted pipeline that could not be set up
-// after it was created, so no pipeline is left pending that will never run:
+// failUnstartedPipeline ends a pipeline that could not be set up after it was
+// created by a restart, or approved, so no pipeline is left pending that will never run:
 // the queue tasks of its workflows are removed (starting it may have queued
 // some of them), its unfinished workflows and the pipeline get the error
 // status, the steps of those workflows end (canceled if they did not start,
 // killed if they did), and the change is published. Only the status columns of the
 // pipeline are written, so a pipeline row that can't be written as a whole
 // is still ended. It fails if the pipeline's status can't be written.
-func failRestartedPipeline(ctx context.Context, store store.Store, pl *model.Pipeline, repo *model.Repo, cause error) error {
+func failUnstartedPipeline(ctx context.Context, store store.Store, pl *model.Pipeline, repo *model.Repo, cause error) error {
 	workflows, err := store.WorkflowList(pl)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot list the workflows of pipeline %s#%d to end them", repo.FullName, pl.Number)
@@ -321,6 +330,11 @@ func createNewOutOfOld(old *model.Pipeline) *model.Pipeline {
 	newPipeline.Errors = nil
 	newPipeline.Reviewer = ""
 	newPipeline.Reviewed = 0
+	newPipeline.Approval = nil
+	if NeverApproved(old) {
+		newPipeline.Status = model.StatusBlocked
+		newPipeline.Approval = old.Approval
+	}
 	// a fresh run: the cancel of the old one is not its (the cancel of
 	// previous pipelines skips a pipeline canceled already), nor are its
 	// workflows

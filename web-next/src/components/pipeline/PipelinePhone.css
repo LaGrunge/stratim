@@ -362,9 +362,21 @@
       flex-wrap: wrap;
       gap: 8px;
     }
-    .ppl .acts-bar :is([data-testid='restart'], [data-testid='cancel']) {
+    .ppl
+      .acts-bar
+      :is([data-testid='restart'], [data-testid='cancel'], [data-testid='approve'], [data-testid='decline']) {
       flex: 1 0 auto;
       max-width: 100%;
+    }
+    .ppl .wy small {
+      display: block;
+      margin: 2px 0 0;
+    }
+    .ppl .wb {
+      padding: 14px 18px;
+    }
+    .ppl .wb .lnk {
+      padding-block: 12px;
     }
     .ppl .acts-bar .pop-anchor {
       margin-left: auto;

@@ -16,7 +16,7 @@
 // cause, the steps running now, what else needs attention, the workflows, run
 // details and the runs of its pull request or branch.
 import { Link } from '@tanstack/react-router';
-import { memo, useEffect, useRef } from 'react';
+import { lazy, memo, Suspense, useEffect, useRef } from 'react';
 import type { Cause, PipelineSummary, Reused, Step, Workflow } from '../../lib/api/types';
 import {
   agentNote,
@@ -34,10 +34,13 @@ import { hasPipelineErrors } from '../../lib/model/pipelineErrors';
 import type { PipelineOutputs } from '../../lib/model/outputs';
 import { useRuns } from '../../lib/pipelineHooks';
 import { Glyph, Icon } from '../glyphs';
+import type { Deciding } from './Approval';
 import { CauseCard } from './CauseCard';
 import { PipelineErrors } from './PipelineErrors';
 import { RunDetails, Runs } from './RunDetails';
 import './Overview.css';
+
+const WhyItWaits = lazy(() => import('./WhyItWaits'));
 
 export function Overview({
   p,
@@ -50,6 +53,7 @@ export function Overview({
   now,
   highlight,
   showWarnings,
+  deciding,
 }: {
   p: PipelineSummary;
   groups: AttentionGroup[];
@@ -62,6 +66,7 @@ export function Overview({
   highlight?: number;
   /** the header's warnings chip was opened: the warnings of the config come first */
   showWarnings?: boolean;
+  deciding: Deciding;
 }) {
   const first = groups[0]?.first ? groups[0] : undefined;
   const rest = groups.filter((g) => g !== first);
@@ -99,6 +104,11 @@ export function Overview({
   return (
     <div className="cols">
       <div className="colL">
+        {p.status === 'blocked' && (
+          <Suspense fallback={null}>
+            <WhyItWaits key={p.id} p={p} deciding={deciding} />
+          </Suspense>
+        )}
         {showWarnings && !errors && <PipelineErrors p={p} warningsOnly />}
         {calm ? (
           workflows

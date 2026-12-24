@@ -368,6 +368,41 @@ func (g *GitLab) Repos(ctx context.Context, user *model.User, p *model.ListOptio
 	return repos, nil
 }
 
+// CommitURL is the page of a commit of the repo on GitLab (forge.Linker).
+func (g *GitLab) CommitURL(repo *model.Repo, sha string) string {
+	return common.PageURL(repo.ForgeURL, "-/commit", sha)
+}
+
+// PullURL is the page of a pull request of the repo on GitLab (forge.PullLinker).
+func (g *GitLab) PullURL(repo *model.Repo, number int64) string {
+	return common.PageURL(repo.ForgeURL, "-/merge_requests", strconv.FormatInt(number, 10))
+}
+
+// CompareURL is the page of what to has since it left from on GitLab (forge.Comparer).
+func (g *GitLab) CompareURL(repo *model.Repo, from, to string) string {
+	return common.PageURL(repo.ForgeURL, "-/compare", from+"..."+to)
+}
+
+// PullHead is the newest commit of a pull request (forge.PullHeader).
+func (g *GitLab) PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, _ model.WebhookEvent) (string, error) {
+	client, err := newClient(g.url, common.UserToken(ctx, r, u), g.skipVerify)
+	if err != nil {
+		return "", err
+	}
+	project, err := g.getProject(ctx, client, r.ForgeRemoteID, r.Owner, r.Name)
+	if err != nil {
+		return "", err
+	}
+	mr, resp, err := client.MergeRequests.GetMergeRequest(project.ID, number, nil, gitlab.WithContext(ctx))
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %w", forge_types.ErrPullRequestNotFound, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return mr.SHA, nil
+}
+
 func (g *GitLab) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
 	pulls, _, err := g.PullRequestPage(ctx, u, r, p)
 	if err != nil {

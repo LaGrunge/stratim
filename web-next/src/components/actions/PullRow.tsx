@@ -18,7 +18,6 @@
 import { memo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PullView } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
 import { human, STATUS_WORD } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
 import { causeLink } from '../../lib/causeLink';
@@ -285,15 +284,11 @@ function Move({
         </Link>
       );
     case 'approve':
+      // its page tells why it waits, and has the buttons
       return (
-        <a
-          {...move}
-          href={`${APP_BASE}legacy/repos/${p.repo_id}/pipeline/${head?.number ?? ''}`}
-          title="Approve in the old UI"
-        >
+        <Link {...move} {...runLink(p.repo, head!.number)} data-testid="open-approval">
           {m.label}
-          <Icon name="ext" size={13} />
-        </a>
+        </Link>
       );
     default:
       if (isReady(p))

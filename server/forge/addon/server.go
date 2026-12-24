@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/hashicorp/go-plugin"
@@ -207,6 +208,27 @@ func (s *RPCServer) PullRequests(args []byte, resp *[]byte) error {
 		return err
 	}
 	*resp, err = json.Marshal(prs)
+	return err
+}
+
+func (s *RPCServer) PullHead(args []byte, resp *[]byte) error {
+	var a argumentsPullHead
+	err := json.Unmarshal(args, &a)
+	if err != nil {
+		return err
+	}
+	var answer responsePullHead
+	answer.Head, err = forge.PullHead(mkCtx(), s.Impl, a.U.asModel(), a.R.asModel(), a.Number, a.Event)
+	for refused, is := range pullHeadRefusals {
+		if errors.Is(err, is) {
+			answer, err = responsePullHead{Refused: refused, Error: err.Error()}, nil
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	*resp, err = json.Marshal(&answer)
 	return err
 }
 

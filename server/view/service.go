@@ -362,6 +362,8 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		in.variables = true
 	}
 	sum := newSummary(repo, p, in, eventID)
+	sum.Rights = a.Rights(repo)
+	sum.Approval.outdated(a.Store(), repo, p)
 	sum.Inputs = summaryInputs(a.Store(), p)
 	sum.Tickets = ticketsOf(a.Store(), namedBy(p))[0]
 	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
@@ -485,6 +487,9 @@ func (s *Service) links(repo *model.Repo) repoLinks {
 	}
 	if comparer, ok := f.(forge.Comparer); ok {
 		l.compareURL = comparer.CompareURL
+	}
+	if linker, ok := f.(forge.PullLinker); ok {
+		l.pullURL = linker.PullURL
 	}
 	return l
 }

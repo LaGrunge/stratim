@@ -14,12 +14,12 @@
 
 // The header of the pipeline page: where it is, its title and status, and
 // what can be done with it: restart or cancel, its pull request or commit on
-// the forge, and a menu of the rest. Restart and cancel are shown to everyone
-// (the summary does not say who may act); a refusal says why under the header.
+// the forge, and a menu of the rest. Restart and cancel are shown to everyone; a
+// refusal says why under the header.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { cancelPipeline, keys, restartPipeline } from '../../lib/api/client';
+import { cancelPipeline, keepAnswer, keys, restartPipeline } from '../../lib/api/client';
 import type { PipelineSummary } from '../../lib/api/types';
 import {
   actionError,
@@ -38,7 +38,6 @@ import { hhmm } from '../../lib/model/days';
 import { repoParams } from '../../lib/model/pipelines';
 import { usePopover, useShortcuts } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
-import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { startLink } from '../../lib/links';
 import { useLayout } from '../../lib/layout';
@@ -48,6 +47,7 @@ import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
+import { DecideButtons, type Deciding } from './Approval';
 import './Header.css';
 
 /** The links of a pipeline on its forge: the PR, the commit, and (on GitHub) its branch. */
@@ -67,11 +67,6 @@ function forgeLinks(p: PipelineSummary): { label: string; href: string; mono?: s
   return out;
 }
 
-/** The pipeline's page in the old UI, which the server serves at {root}/legacy/. */
-export function oldUiUrl(p: { repo_id: number; number: number }): string {
-  return `${APP_BASE}legacy/repos/${p.repo_id}/pipeline/${p.number}`;
-}
-
 function openExternal(href: string) {
   window.open(href, '_blank', 'noopener,noreferrer');
 }
@@ -83,6 +78,7 @@ export const Header = memo(function Header({
   now,
   counts,
   compact = false,
+  deciding,
   warningsOpen = false,
   onWarnings,
 }: {
@@ -93,6 +89,7 @@ export const Header = memo(function Header({
   counts: Counts;
   /** a step is open: one line, so that the tree and the log get the height */
   compact?: boolean;
+  deciding: Deciding;
   /** the warnings of the config are shown on the page */
   warningsOpen?: boolean;
   onWarnings?: () => void;
@@ -104,10 +101,13 @@ export const Header = memo(function Header({
   const [error, setError] = useState<string | undefined>();
   const [confirming, setConfirming] = useState(false);
   const offer = restartOffer(p.status, counts.fail + counts.killed, p.workflows.length, restartableWorkflows(p));
-  const cancelable = canCancel(p.status);
+  // one that waits for an approval is declined
+  const cancelable = canCancel(p.status) && p.status !== 'blocked';
   const links = forgeLinks(p);
   const primary = links[0];
   const phone = useLayout() === 'phone';
+  // a phone has the buttons of the card in the bar, and nothing beside them
+  const decides = phone && p.status === 'blocked' && p.rights.push === true;
 
   // a new pipeline page starts without the note of the one before
   useEffect(() => {
@@ -147,8 +147,7 @@ export const Header = memo(function Header({
     setBusy('cancel');
     setError(undefined);
     try {
-      const s = await cancelPipeline(qc, p.id);
-      qc.setQueryData(keys.pipeline(p.id), s);
+      keepAnswer(qc, await cancelPipeline(qc, p.id));
     } catch (e) {
       setError(actionError('cancel', p.repo, e));
     } finally {
@@ -231,11 +230,16 @@ export const Header = memo(function Header({
       <MoreMenu p={p} links={phone ? links : []} />
     </>
   );
-  const refused = error && (
+  const told = error ?? deciding.error;
+  const refused = told && (
     <div className="act-note" role="alert" data-testid="action-error">
       <Glyph kind="fail" size={12} />
-      <span>{error}</span>
-      <button className="btn sm icon quiet" aria-label="Dismiss" onClick={() => setError(undefined)}>
+      <span>{told}</span>
+      <button
+        className="btn sm icon quiet"
+        aria-label="Dismiss"
+        onClick={() => (error ? setError(undefined) : deciding.dismiss())}
+      >
         <Icon name="x" size={14} />
       </button>
     </div>
@@ -275,7 +279,14 @@ export const Header = memo(function Header({
             {question || (
               <>
                 <Back up={() => (pr ? toPull() : void navigate({ to: '/pipelines' }))} />
-                {actions}
+                {decides ? (
+                  <>
+                    <DecideButtons deciding={deciding} />
+                    <MoreMenu p={p} links={links} />
+                  </>
+                ) : (
+                  actions
+                )}
               </>
             )}
           </div>
@@ -332,7 +343,9 @@ function HeaderMeta({
   const warnings = hasPipelineErrors(p) ? 0 : pipelineWarnings(p);
   return (
     <div className="meta">
-      <span className={'state s-' + kind}>{statusWord(p.status, kind)}</span>
+      <span className={'state s-' + kind} tabIndex={-1}>
+        {statusWord(p.status, kind)}
+      </span>
       {(p.source_branch || p.branch) && (
         <>
           <span className="dot">·</span>
@@ -392,6 +405,8 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
     const ran = spanSeconds(p.started_at, p.finished_at, now);
     if (ran !== undefined) parts.push('ran ' + human(ran));
     parts.push('finished ' + ago(p.finished_at, now));
+  } else if (p.status === 'declined') {
+    if (p.approval?.by) parts.push('by ' + p.approval.by);
   } else if (p.started_at) {
     parts.push(`started ${hhmm(p.started_at)}, running ${clock(spanSeconds(p.started_at, undefined, now))}`);
     if (p.eta_s !== undefined) {
@@ -546,12 +561,6 @@ function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
             </span>
             {state('id') === 'copied' && <Icon name="check" size={14} />}
           </button>
-          {p.repo_id && (
-            <a role="menuitem" className="pop-i" href={oldUiUrl(p)} onClick={() => setOpen(false)}>
-              <span className="pop-t">Open in the old UI</span>
-              <Icon name="ext" size={14} />
-            </a>
-          )}
         </Pop>
       )}
     </div>

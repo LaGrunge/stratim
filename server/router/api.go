@@ -411,6 +411,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 				session.MustUser(), api.CancelPipelineV2(views))
 
+			// an approval is a person's: not with a bot token
+			v2.POST("/pipelines/:pipeline_id/approve", session.MustUser(), api.ApprovePipelineV2(views))
+			v2.POST("/pipelines/:pipeline_id/decline", session.MustUser(), api.DeclinePipelineV2(views))
+
 			// MCP: a tool that restarts checks the restart scope itself
 			mcpServer := &mcp.Server{Name: "stratim", Version: version.String(), Tools: mcp.Tools(), Friction: server.Config.Services.MCP}
 			mcpDeps := api.MCPDeps{

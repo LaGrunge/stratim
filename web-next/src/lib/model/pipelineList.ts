@@ -60,7 +60,8 @@ export function noneText(s: ListSearch): string {
 }
 
 // ---------- sections ----------
-export type Section = 'running' | 'queued' | 'day';
+/** held: those that wait for an approval */
+export type Section = 'running' | 'held' | 'queued' | 'day';
 
 export type ListRow =
   | {
@@ -94,8 +95,8 @@ export function uniqueItems(pages: readonly { items: readonly Pipeline[] }[]): P
 }
 
 /**
- * The rows of the list: Running and Queued in the first card, then a card a
- * day, newest first. Queued pipelines know their place in line (the oldest
+ * The rows of the list: Running, those that wait for an approval, and Queued in the
+ * first card, then a card a day, newest first. Queued pipelines know their place in line (the oldest
  * goes first).
  */
 export function listRows(
@@ -104,11 +105,13 @@ export function listRows(
   more: { hasMore: boolean; loading: boolean },
 ): ListRow[] {
   const running: Pipeline[] = [];
+  const held: Pipeline[] = [];
   const queued: Pipeline[] = [];
   const days = new Map<number, Pipeline[]>();
   for (const p of items) {
     const k = kindOf(p.status);
     if (k === 'run') running.push(p);
+    else if (p.status === 'blocked') held.push(p);
     else if (k === 'pend') queued.push(p);
     else {
       const d = dayOf(p);
@@ -133,6 +136,19 @@ export function listRows(
       first: true,
     });
     pipes(running, 'running');
+    if (held.length || queued.length) (rows[rows.length - 1] as { last: boolean }).last = false;
+  }
+  if (held.length) {
+    rows.push({
+      t: 'head',
+      key: 'h-held',
+      section: 'held',
+      label: 'Waiting for approval',
+      count: held.length,
+      note: 'waiting for a person',
+      first: !running.length,
+    });
+    pipes(held, 'held');
     if (queued.length) (rows[rows.length - 1] as { last: boolean }).last = false;
   }
   if (queued.length) {
@@ -145,7 +161,7 @@ export function listRows(
       label: 'Queued',
       count: queued.length,
       note: 'waiting for agents',
-      first: !running.length,
+      first: !running.length && !held.length,
     });
     pipes(queued, 'queued', inLine);
   }
@@ -170,6 +186,7 @@ export function listRows(
 
 export interface ListCounts {
   running: number;
+  held: number;
   queued: number;
   finishedToday: number;
   redToday: number;
@@ -179,10 +196,11 @@ export interface ListCounts {
 
 export function listCounts(items: readonly Pipeline[], now: number, me?: string): ListCounts {
   const today = dayStart(now);
-  const c: ListCounts = { running: 0, queued: 0, finishedToday: 0, redToday: 0, mine: 0, failedToday: 0 };
+  const c: ListCounts = { running: 0, held: 0, queued: 0, finishedToday: 0, redToday: 0, mine: 0, failedToday: 0 };
   for (const p of items) {
     const k = kindOf(p.status);
     if (k === 'run') c.running++;
+    else if (p.status === 'blocked') c.held++;
     else if (k === 'pend') c.queued++;
     else if (dayStart(Date.parse(p.finished_at ?? p.created_at ?? '')) === today) {
       c.finishedToday++;

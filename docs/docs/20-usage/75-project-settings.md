@@ -33,6 +33,8 @@ Otherwise, these users will be able to steal secrets that are only available for
 
 To prevent malicious pipelines from extracting secrets or running harmful commands or to prevent accidental pipeline runs, you can require approval for an additional review process. Depending on the enabled option, a pipeline will be put on hold after creation and will only continue after approval. The default restrictive setting is `Approvals for forked repositories`.
 
+The page of such a pipeline tells why it waits, as the setting was when the pipeline was made, and has the changes and the buttons **Approve and run** and **Decline** for everybody who may push to the repository. Others see who can. The changes shown are those of the commit that will run, and once its pull request has a newer one it can only be declined. Once somebody decided, or the pipeline was canceled, a second answer is refused and told what became of it. Where a newer pipeline of the same pull request or branch [cancels the previous ones](#cancel-previous-pipelines), only the newest can be approved. A restart of one that was declined, or canceled while it waited, waits again.
+
 Also see [security boundaries](./17-security-boundaries.md#approval-of-pipelines).
 
 ## Review before merge

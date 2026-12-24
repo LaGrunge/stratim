@@ -16,10 +16,12 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
@@ -54,6 +56,7 @@ type Pipeline struct {
 	ForgeURL             string                  `json:"forge_url"                  xorm:"forge_url"`
 	Reviewer             string                  `json:"reviewed_by"                xorm:"reviewer"`
 	Reviewed             int64                   `json:"reviewed"                   xorm:"reviewed"`
+	Approval             *PipelineApproval       `json:"approval,omitempty"         xorm:"json 'approval'"` // the setting it waits, or waited, for an approval by; nil for one that never did
 	CancelInfo           *CancelInfo             `json:"cancel_info,omitempty"      xorm:"json 'cancel_info'"`
 	Workflows            []*Workflow             `json:"workflows,omitempty"        xorm:"-"`
 	ChangedFiles         []string                `json:"changed_files,omitempty"    xorm:"LONGTEXT 'changed_files'"`
@@ -119,6 +122,16 @@ type Pipeline struct {
 	Sender    string `json:"sender"       xorm:"sender"` // uses reported user for webhooks and name of cron for cron pipelines
 	Email     string `json:"author_email" xorm:"varchar(500) email"`
 }
+
+// PipelineApproval is the setting that holds a pipeline until it is approved. It is
+// kept with the pipeline, as the setting may change before that.
+type PipelineApproval struct {
+	// RequiredFor are the pipelines the setting holds: forks, pull_requests or
+	// all_events.
+	RequiredFor ApprovalMode `json:"required_for" swaggertype:"string"`
+	// Level is where it was set.
+	Level SettingsLevel `json:"level" swaggertype:"string"`
+} //	@name	PipelineApproval
 
 // APIPipeline TODO remove deprecated properties in next major.
 type APIPipeline struct {
@@ -391,8 +404,8 @@ type CancelInfo struct {
 
 // pullRequestNumber is the number of a pull request in the ref of its
 // pipeline, as every forge writes it (refs/pull/7/head,
-// refs/merge-requests/7/head, refs/pull-requests/7/from): its first digits.
-var pullRequestNumber = regexp.MustCompile(`\d+`)
+// refs/merge-requests/7/head, refs/pull-requests/7/from).
+var pullRequestNumber = regexp.MustCompile(`^refs/(?:pull|merge-requests|pull-requests)/(\d+)/`)
 
 // PullRequestBranches are the branch a pipeline of the event and refspec
 // is from and the one it goes into: of a pull request, the branches of its
@@ -414,12 +427,30 @@ func SourceBranchOf(event WebhookEvent, refspec string) string {
 }
 
 // PullRequestOf is the number of the pull request of a pipeline of the
-// event and ref; "" if the event is not of a pull request.
+// event and ref; "" if the event is not of a pull request, or its ref is of a
+// branch, as Bitbucket has it of a merged one.
 func PullRequestOf(event WebhookEvent, ref string) string {
 	if !metadata.Event(event).IsPull() {
 		return ""
 	}
-	return pullRequestNumber.FindString(ref)
+	if found := pullRequestNumber.FindStringSubmatch(ref); found != nil {
+		return found[1]
+	}
+	return ""
+}
+
+// minSHA are the fewest digits a forge shortens the sha of a commit to.
+const minSHA = 7
+
+// IsCommit tells whether the pipeline is of the commit; some forges tell a shorter
+// sha in one place than in another. Of a sha that is not told it is: nothing says it
+// is not.
+func (p *Pipeline) IsCommit(sha string) bool {
+	if sha == "" || p.Commit == "" {
+		return true
+	}
+	n := min(len(sha), len(p.Commit))
+	return n >= minSHA && strings.EqualFold(sha[:n], p.Commit[:n])
 }
 
 // PullNumber is the number of the pull request whose commits the pipeline runs
@@ -428,7 +459,20 @@ func (p *Pipeline) PullNumber() int64 {
 	if !slices.Contains(PullHeadEvents, p.Event) {
 		return 0
 	}
-	number, err := strconv.ParseInt(p.PullRequest, 10, 64)
+	return p.AnyPullNumber()
+}
+
+// OfPull tells whether the commit of the pipeline is one of a pull request: also of a
+// deployment made out of the pipeline of one, which has its branches still.
+func (p *Pipeline) OfPull() bool {
+	_, target := metadata.SourceTargetBranches(p.Refspec)
+	return p.IsPullRequest() || target != "" || p.AnyPullNumber() != 0
+}
+
+// AnyPullNumber is the number of the pull request the commit of the pipeline is of,
+// see OfPull, whatever the event: 0 for one of none, and when it is not known.
+func (p *Pipeline) AnyPullNumber() int64 {
+	number, err := strconv.ParseInt(cmp.Or(p.PullRequest, PullRequestOf(EventPull, p.Ref)), 10, 64)
 	if err != nil {
 		return 0
 	}

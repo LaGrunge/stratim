@@ -65,6 +65,13 @@ type argumentsBranchHead struct {
 	Branch string     `json:"branch"`
 }
 
+type argumentsPullHead struct {
+	U      *modelUser         `json:"u"`
+	R      *modelRepo         `json:"r"`
+	Number int64              `json:"number"`
+	Event  model.WebhookEvent `json:"event"`
+}
+
 type argumentsOrgMembershipOrg struct {
 	U   *modelUser `json:"u"`
 	Org string     `json:"org"`
@@ -110,6 +117,18 @@ func responseRepoOf(repo *model.Repo, err error) (*responseRepo, error) {
 
 func (r *responseRepo) refusal() error {
 	return errors.Join(errors.New(r.Error), repoRefusals[r.Refused])
+}
+
+// responsePullHead is the newest commit of a pull request, or why there is none.
+type responsePullHead struct {
+	Head    string `json:"head,omitempty"`
+	Refused string `json:"refused,omitempty"` // a key of pullHeadRefusals
+	Error   string `json:"error,omitempty"`
+}
+
+var pullHeadRefusals = map[string]error{
+	"not_found": types.ErrPullRequestNotFound,
+	"untold":    types.ErrPullHeadUntold,
 }
 
 type responseLogin struct {

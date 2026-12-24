@@ -60,15 +60,24 @@
     flex: 0 1 230px;
     width: auto;
   }
+  .act .act-foot .k a {
+    line-height: 44px;
+  }
   @media (max-height: 500px) {
     .act .act-foot {
       display: none;
     }
   }
 
+  /* of the counts a phone has the one that leads somewhere */
   @media (width < 700px) {
-    .act .act-foot {
+    .act .act-foot:not(:has(.approve)),
+    .act .act-foot > :not(.approve) {
       display: none;
+    }
+    .act .act-foot {
+      margin-inline: 0;
+      padding-inline: 0;
     }
     .act .bk {
       flex-wrap: wrap;

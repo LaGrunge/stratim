@@ -17,7 +17,7 @@
 // latest pipelines beside them. The rows tell of CI only.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, pullsAt, q, restartPipeline } from '../../lib/api/client';
 import type { PullList, PullView } from '../../lib/api/types';
 import { askedRepos, checkKeptLogin, useKeep } from '../../lib/routeData';
@@ -316,9 +316,17 @@ function Footer({ list, now, at }: { list: PullList; now: number; at: number }) 
         ))}
       </span>
       {parts.map((b) => (
-        <span key={b} className="k">
+        <span key={b} className={'k ' + b}>
           <i style={{ background: TONE[b] }} />
-          <b>{c[b]}</b> {FOOT_LABEL[b]}
+          {b === 'approve' ? (
+            <Link to="/pulls" search={{ state: 'approve' }} data-testid="to-approve">
+              <b>{c[b]}</b> {FOOT_LABEL[b]}
+            </Link>
+          ) : (
+            <>
+              <b>{c[b]}</b> {FOOT_LABEL[b]}
+            </>
+          )}
         </span>
       ))}
       <span className="r">

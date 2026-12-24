@@ -27,7 +27,13 @@ export interface Applied {
 }
 
 /** Events that change what only a new read of the pipeline tells (its workflows, approval, the steps of a workflow that runs again). */
-const REREAD = new Set(['pipeline.created', 'pipeline.blocked', 'pipeline.started', 'workflow.requeued']);
+const REREAD = new Set([
+  'pipeline.created',
+  'pipeline.blocked',
+  'pipeline.approved',
+  'pipeline.started',
+  'workflow.requeued',
+]);
 
 /**
  * Applies events in id order to a summary, returning a new one that shares
@@ -49,7 +55,8 @@ export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): 
 const unended = (w: Workflow) => w.status === 'running' || w.status === 'pending';
 
 function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | undefined {
-  if (REREAD.has(ev.type)) return undefined;
+  // a decline is of each workflow, and no event tells who declined it
+  if (REREAD.has(ev.type) || (ev.type === 'pipeline.finished' && ev.status === 'declined')) return undefined;
   const out: PipelineSummary = { ...p, event_id: ev.id };
   if (ev.type.startsWith('pipeline.')) {
     out.status = ev.status;

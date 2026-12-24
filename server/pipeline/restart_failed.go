@@ -486,7 +486,7 @@ func createPartialRestartItems(ctx context.Context, order *restartOrder, pipelin
 	if err := order.store.UpdatePipeline(pipeline); err != nil {
 		return pipeline, nil, nil, parseErr, fmt.Errorf("save the reused workflows: %w", err)
 	}
-	saved, err := persistPipelineItems(order.store, pipeline, order.repo, plan.items, false)
+	saved, err := persistPipelineItems(order.store, pipeline, order.repo, plan.items)
 	if err != nil {
 		return pipeline, nil, nil, parseErr, err
 	}

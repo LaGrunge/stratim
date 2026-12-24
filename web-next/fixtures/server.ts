@@ -34,7 +34,9 @@
 // sends the events of what changed;
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
-// POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode). whoami
+// POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
+// POST /__fixture/rights?mode= what the user may do: push, pull, asking (told once the summary was read twice) or
+// away (the forge does not tell). whoami
 // tells a CSRF token, as for a session cookie: a POST without it is refused
 // (403).
 import { createHash } from 'node:crypto';
@@ -94,6 +96,9 @@ const CSRF = 'fixture-csrf-token';
 let statsMode: StatsMode = 'whole';
 /** The outputs cannot be read: POST /__fixture/outputs?fail=1. */
 let outputsFail = false;
+/** What the user may do in the repositories: POST /__fixture/rights?mode=push|pull|asking|away, all until then. */
+let rightsMode = 'admin';
+let rightsAsked = 0;
 /** What the flakes tell (FlakesMode): POST /__fixture/flakes?mode=, whole until then. */
 let flakesMode: FlakesMode = 'whole';
 /** The time they are told at: that of the reset, so that the runs of today stay where they are. */
@@ -114,6 +119,8 @@ function init() {
   setHeads('whole');
   setRun('whole');
   outputsFail = false;
+  rightsMode = 'admin';
+  rightsAsked = 0;
   flakesMode = 'whole';
   flakesNow = Date.now();
   for (const shape of SHAPES) pipelines.set(shape.id, buildPipeline(shape, now));
@@ -402,8 +409,14 @@ function stepById(id: number): Step | undefined {
   return undefined;
 }
 
+function rights(): PipelineSummary['rights'] {
+  const told = rightsMode === 'asking' ? rightsAsked++ > 0 : rightsMode !== 'away';
+  if (!told) return { pull: true, push: false, admin: false, state: 'stale', told_at: iso(Date.now() - 3600_000) };
+  return { pull: true, push: rightsMode !== 'pull', admin: rightsMode === 'admin', state: 'fresh' };
+}
+
 function summary(of: PipelineSummary): PipelineSummary {
-  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch) };
+  const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch), rights: rights() };
   if (!NO_CAUSE) return p;
   return {
     ...p,
@@ -413,7 +426,7 @@ function summary(of: PipelineSummary): PipelineSummary {
 
 function view(p: PipelineSummary) {
   // a list row tells error and warnings, not the errors
-  const { workflows: _w, event_id: _e, errors: _x, errors_total: _t, ...rest } = p;
+  const { workflows: _w, event_id: _e, rights: _r, errors: _x, errors_total: _t, ...rest } = p;
   const all = p.workflows.flatMap((w) => w.steps);
   const failed = all.filter((s) => s.status === 'failure');
   return {
@@ -774,6 +787,42 @@ async function restart(req: IncomingMessage, res: ServerResponse, src: PipelineS
   return send(req, res, 201, { ...summary(p), event_id: nextId - 1 });
 }
 
+/** Approve: the steps wait for agents, and run a second later; decline: nothing runs. The user is ME. */
+function decide(req: IncomingMessage, res: ServerResponse, p: PipelineSummary, approve: boolean) {
+  if (refused(req, res)) return;
+  if (rightsMode === 'pull')
+    return send(req, res, 403, { error: { code: 'forbidden', message: 'needs push access to the repo' } });
+  const by = p.approval?.by;
+  if (p.status !== 'blocked')
+    return send(req, res, 409, {
+      error: {
+        code: 'conflict',
+        message: `the pipeline does not wait for an approval: ${by ? `${by} ${p.status === 'declined' ? 'declined' : 'approved'} it already` : `it is ${p.status}`}`,
+      },
+    });
+  p.status = approve ? 'pending' : 'declined';
+  if (p.approval) p.approval = { ...p.approval, by: ME, at: iso(Date.now()) };
+  for (const w of p.workflows) {
+    w.status = p.status;
+    for (const s of w.steps) s.status = p.status;
+  }
+  if (!approve) {
+    emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} declined`);
+    return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
+  }
+  emit(p, 'pipeline.approved', 'notice', { status: p.status }, `#${p.number} approved`);
+  setTimeout(() => {
+    if (pipelines.get(p.id) !== p) return; // reset since
+    p.status = 'running';
+    p.started_at = iso(Date.now());
+    const w = p.workflows[0]!;
+    w.status = w.steps[0]!.status = 'running';
+    w.started_at = w.steps[0]!.started_at = p.started_at;
+    emit(p, 'pipeline.started', 'notice', { status: p.status }, `#${p.number} started`);
+  }, 1000);
+  return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
+}
+
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
 function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   if (refused(req, res)) return;
@@ -834,9 +883,10 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
-  if (req.method === 'POST' && (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel)$/.exec(path))) {
+  if (req.method === 'POST' && (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
+    if (m[2] === 'approve' || m[2] === 'decline') return decide(req, res, p, m[2] === 'approve');
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
   if ((m = /^\/api\/v2\/repos\/(\d+)\/(branches|pipelines|pipelines\/preview)$/.exec(path)))
@@ -1145,6 +1195,11 @@ createServer((req, res) => {
   }
   if (u.pathname === '/__fixture/run' && req.method === 'POST') {
     setRun((u.searchParams.get('mode') ?? 'whole') as RunMode);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/rights' && req.method === 'POST') {
+    rightsMode = u.searchParams.get('mode') ?? 'admin';
     res.writeHead(204).end();
     return;
   }

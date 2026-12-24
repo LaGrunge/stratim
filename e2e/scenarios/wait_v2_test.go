@@ -113,8 +113,14 @@ func TestWaitV2GatedPipeline(t *testing.T) {
 		Warnings: 2,
 		// the first push to the default branch
 		PathScope: &view.PathScopeView{Everything: "none_passed"},
+		Approval: &view.ApprovalView{
+			RequiredFor: "all_events", Level: "repo", SetBy: env.Fixtures.Repo.FullName, By: result.Pipeline.Approval.By, At: result.Pipeline.Approval.At,
+			Reason: "All pipelines wait here but those of crons and those started by hand.",
+		},
 	}, result.Pipeline)
 	assert.NotEmpty(t, result.Pipeline.FinishedAt)
+	assert.NotEmpty(t, result.Pipeline.Approval.By)
+	assert.NotEmpty(t, result.Pipeline.Approval.At)
 	assert.Contains(t, result.Pipeline.URL, fmt.Sprintf("/r/%s/%s/p/1", env.Fixtures.Repo.Owner, env.Fixtures.Repo.Name))
 	require.NotNil(t, result.Event)
 	e := *result.Event

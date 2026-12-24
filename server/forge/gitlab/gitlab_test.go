@@ -130,6 +130,14 @@ func TestGitLab(t *testing.T) {
 		assert.Equal(t, []string{"woodpecker", "eve/woodpecker"}, logins)
 	})
 
+	t.Run("the head of a merge request", func(t *testing.T) {
+		head, err := client.PullHead(ctx, &user, &repo, 7, model.EventPull)
+		assert.NoError(t, err)
+		assert.Equal(t, "0a1b2c3d4e", head)
+		_, err = client.PullHead(ctx, &user, &repo, 8, model.EventPull)
+		assert.ErrorIs(t, err, types.ErrPullRequestNotFound)
+	})
+
 	// Test pull requests method
 	t.Run("pull request list", func(t *testing.T) {
 		prs, err := client.PullRequests(ctx, &user, &repo, &model.ListOptions{Page: 1, PerPage: 10})
@@ -1299,4 +1307,11 @@ func TestPushFilesUnknown(t *testing.T) {
 		assert.Equal(t, tt.want, p.FilesUnknown, tt.name)
 		assert.Equal(t, tt.before, p.Before, tt.name)
 	}
+}
+
+func TestLinks(t *testing.T) {
+	c, repo := &GitLab{}, &model.Repo{ForgeURL: "https://forge.example.test/g/s/r"}
+	assert.Equal(t, "https://forge.example.test/g/s/r/-/commit/a1", c.CommitURL(repo, "a1"))
+	assert.Equal(t, "https://forge.example.test/g/s/r/-/merge_requests/7", c.PullURL(repo, 7))
+	assert.Equal(t, "https://forge.example.test/g/s/r/-/compare/next/%23x...a1", c.CompareURL(repo, "next/#x", "a1"))
 }

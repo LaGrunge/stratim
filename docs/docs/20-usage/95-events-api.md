@@ -79,6 +79,7 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | ------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `pipeline.created`  | a pipeline is created                  | info                                                                                                      |
 | `pipeline.blocked`  | a pipeline waits for approval          | warning                                                                                                   |
+| `pipeline.approved` | somebody approved one that waited      | notice                                                                                                    |
 | `pipeline.started`  | its first workflow starts              | notice                                                                                                    |
 | `pipeline.finished` | it ended                               | notice on success; error on failure, error or timeout; warning when killed, canceled or declined          |
 | `workflow.started`  | a workflow starts                      | info                                                                                                      |
@@ -942,19 +943,19 @@ Every answer of API v2 that is not a success has the same JSON body:
 | `retryable`     | whether the same request may succeed when sent again                                  |
 | `retry_after_s` | how many seconds to wait before that, if known; the `Retry-After` header tells it too |
 
-| Code              | Status | Retryable | Meaning                                                                                                                   |
-| ----------------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_request` | 400    | no        | the request cannot be answered as it is                                                                                   |
-| `unauthorized`    | 401    | no        | no login, a user that is gone, or a bot token that is not active                                                          |
-| `forbidden`       | 403    | no        | what the user may not do, e.g. restart without push access                                                                |
-| `missing_scope`   | 403    | no        | what the bot token may not do                                                                                             |
-| `not_found`       | 404    | no        | what is not there, or what the user may not read                                                                          |
-| `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request; with `retry_after_s`, retry after it          |
-| `overloaded`      | 429    | yes       | the server is too busy for the request now                                                                                |
-| `timeout`         | 504    | yes       | the answer was not found in time                                                                                          |
-| `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta`; with `retry_after_s` it is retryable |
-| `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back                                             |
-| `internal`        | 500    | yes       | a failure of the server                                                                                                   |
+| Code              | Status | Retryable | Meaning                                                                                                                                              |
+| ----------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_request` | 400    | no        | the request cannot be answered as it is                                                                                                              |
+| `unauthorized`    | 401    | no        | no login, a user that is gone, or a bot token that is not active                                                                                     |
+| `forbidden`       | 403    | no        | what the user may not do, e.g. restart without push access                                                                                           |
+| `missing_scope`   | 403    | no        | what the bot token may not do                                                                                                                        |
+| `not_found`       | 404    | no        | what is not there, or what the user may not read                                                                                                     |
+| `conflict`        | 409    | no        | e.g. too many bot tokens, or an `Idempotency-Key` used for another request; with `retry_after_s`, retry after it                                     |
+| `overloaded`      | 429    | yes       | the server is too busy for the request now                                                                                                           |
+| `timeout`         | 504    | yes       | the answer was not found in time                                                                                                                     |
+| `unavailable`     | 503    | no        | the server does not offer it, as it is configured: see `features` of `/api/v2/meta`; with `retry_after_s` it is retryable, as when the forge is away |
+| `server_stopping` | 503    | yes       | the server stops: ask again, of another server or of this one once it is back                                                                        |
+| `internal`        | 500    | yes       | a failure of the server                                                                                                                              |
 
 The codes are open: take a code you do not know as the class of its status. A proxy in front of the server, e.g. while the server restarts, may answer 502 or 503 without this body.
 
@@ -1036,6 +1037,25 @@ With `failed_only`, a pipeline whose failed workflows were restarted before [is 
 | `optional_gone` | the step starts without the files of an `optional` input, which are not kept any more                                                                   |
 
 More reasons and codes may come.
+
+### Approving
+
+A pipeline that is `blocked` waits until somebody who may push to its repository lets it run. `approval` tells why, as the [setting](75-project-settings.md#require-approval-for) was when the pipeline was made, whatever it is now:
+
+```json
+"approval": {
+  "required_for": "forks",
+  "level": "repo",
+  "set_by": "acme/engine",
+  "reason": "It comes from a fork, and pipelines from forks wait."
+}
+```
+
+`required_for` is `forks`, `pull_requests` or `all_events`, `level` where it was set, `repo` or `org`, and `set_by` the name of that. Once it is decided, `by` and `at` tell who approved it, or declined it when its status is `declined`, and when. `changes_url` is the page of the forge with all it changes against the branch it goes into, or its pull request; with `last_commit_only` it is of the last commit alone, and there may be more before it. Read by itself, one that waits has `newer_pipeline`, the number of the one that took its place, or `newer_commit`, the newest commit of its pull request when that is another, as far as the server knows: it can only be declined then. `rights` of a pipeline read by itself are what you may do on its repository, as [a repository tells them](#how-far-rights-are-known): `push` to approve. Of a blocked one that are not `fresh` the forge is asked beside the answer: read it again a moment later.
+
+`POST /api/v2/pipelines/{pipeline_id}/approve` lets it run and `POST /api/v2/pipelines/{pipeline_id}/decline` ends it; both answer 200 with the pipeline, take no body and are not open to bot tokens. Both are safe to send again: of several at once one wins, and the others answer 409 `conflict` with what became of the pipeline (`anna declined it already`, `carl canceled it`, `#12 took its place`), unless you did the same before. An older pipeline of a pull request or a branch is not approved while a newer one waits or runs, where the repository [cancels the previous ones](75-project-settings.md#cancel-previous-pipelines): 409 names the newer. One of a pull request is approved only while its commit is the newest: the forge is asked for that, and 409 tells of another, or that this forge cannot be asked. A restart of an older one does not take the place of the newest. When the forge, or a service that is asked for the secrets, does not answer, the answer is 503 `unavailable` with `retry_after_s`, and the pipeline waits on.
+
+A restart of a pipeline that nobody approved, as it was declined or canceled while it waited, makes one that waits for the approval again, for the same reason; with a bot token it is refused with 403 `forbidden`. One that was approved restarts without another.
 
 ### Canceling
 

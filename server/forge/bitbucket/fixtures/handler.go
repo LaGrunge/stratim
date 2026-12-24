@@ -41,8 +41,20 @@ func Handler() http.Handler {
 	e.GET("/2.0/user/workspaces/:workspace/permissions/repositories", getPermissions)
 	e.GET("/2.0/repositories/:owner/:name/commits/:commit", getBranchHead)
 	e.GET("/2.0/repositories/:owner/:name/pullrequests", getPullRequests)
+	e.GET("/2.0/repositories/:owner/:name/pullrequests/:number", getPullRequest)
 	e.GET("/2.0/repositories/:owner/:name/diffstat/:commit", getCommitDiffstat)
 	return e
+}
+
+func getPullRequest(c *gin.Context) {
+	switch c.Param("number") {
+	case "123":
+		c.String(http.StatusOK, `{"id": 123, "state": "OPEN", "source": {"commit": {"hash": "0a1b2c3d4e5f"}}}`)
+	case "125":
+		c.String(http.StatusOK, `{"id": 125, "state": "MERGED", "merge_commit": {"hash": "ffff2c3d4e5f"}, "source": {"commit": {"hash": "0a1b2c3d4e5f"}}}`)
+	default:
+		c.String(http.StatusNotFound, "{}")
+	}
 }
 
 func getCommitDiffstat(c *gin.Context) {

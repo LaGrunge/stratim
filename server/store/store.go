@@ -303,7 +303,6 @@ type Store interface {
 	WorkflowTrees(pipelineIDs ...int64) (map[int64][]*model.Workflow, error)
 	WorkflowList(*model.Pipeline) ([]*model.Workflow, error)
 	WorkflowsCreate([]*model.Workflow) error
-	WorkflowsReplace(*model.Pipeline, []*model.Workflow) error
 	WorkflowLoad(int64) (*model.Workflow, error)
 	WorkflowByStep(*model.Step) (*model.Workflow, error)
 	// WorkflowUpdate writes a workflow whole but for superseded_by and
@@ -390,6 +389,14 @@ type Store interface {
 	// cancel_info) if it still is pending, running or blocked: of two
 	// cancels, or a cancel and an end, one wins.
 	PipelineCancel(*model.Pipeline) (bool, error)
+	// PipelineApprove writes that a pipeline is approved (status, reviewer,
+	// reviewed, errors) if it still is blocked, with its workflows in place of
+	// those it had, unless nil: of an approval, a decline and a cancel at once, one
+	// wins.
+	PipelineApprove(*model.Pipeline, []*model.Workflow) (bool, error)
+	// PipelineDecline writes that a pipeline is declined (status, reviewer,
+	// reviewed), its workflows and their steps too, if it still is blocked.
+	PipelineDecline(*model.Pipeline) (bool, error)
 	// PipelineCanceledKilled writes a canceled pipeline killed (status) if
 	// it still is canceled.
 	PipelineCanceledKilled(*model.Pipeline) (bool, error)

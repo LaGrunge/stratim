@@ -835,3 +835,29 @@ func TestActivate(t *testing.T) {
 	assert.Contains(t, created.Events, bitbucket.EventKeyRepoRefsChanged)
 	assert.Contains(t, created.Events, bitbucket.EventKeyPullRequestOpened)
 }
+
+func TestLinks(t *testing.T) {
+	c, repo := &client{}, &model.Repo{ForgeURL: "https://forge.example.test/projects/P/repos/r/browse"}
+	assert.Equal(t, "https://forge.example.test/projects/P/repos/r/commits/a1", c.CommitURL(repo, "a1"))
+	assert.Equal(t, "https://forge.example.test/projects/P/repos/r/pull-requests/7", c.PullURL(repo, 7))
+}
+
+func TestPullHead(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !strings.HasSuffix(r.URL.Path, "/projects/PRJ/repos/repo-slug/pull-requests/7") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id": 7, "fromRef": {"latestCommit": "0a1b2c3d4e"}}`))
+	}))
+	t.Cleanup(s.Close)
+	c := &client{urlAPI: s.URL}
+	repo, user := &model.Repo{Owner: "PRJ", Name: "repo-slug"}, &model.User{AccessToken: "t"}
+	head, err := c.PullHead(t.Context(), user, repo, 7, model.EventPull)
+	require.NoError(t, err)
+	assert.Equal(t, "0a1b2c3d4e", head)
+	_, err = c.PullHead(t.Context(), user, repo, 8, model.EventPull)
+	assert.ErrorIs(t, err, forge_types.ErrPullRequestNotFound)
+}

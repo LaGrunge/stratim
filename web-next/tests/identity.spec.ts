@@ -417,8 +417,8 @@ test.describe('Pipelines: the first cell of a row', () => {
 
   test('one that waits for days: for how long, not a time of no day', async ({ page }) => {
     const when = await cell(page, 'blocked', { created: day(20, 9, 5) });
-    await expect(when).toHaveText(/^queued 2d#\d+ in line$/);
-    await expect(when).toHaveAttribute('title', 'queued 09:05, 2d ago');
+    await expect(when).toHaveText(/^waits 2d ?for approval$/);
+    await expect(when).toHaveAttribute('title', 'waits since 09:05, 2d ago');
   });
 
   test('one that waits since yesterday, though not for a day', async ({ page }) => {

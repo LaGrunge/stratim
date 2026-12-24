@@ -32,6 +32,10 @@ var (
 	// ErrPullRequestNotFound is a repository without the pull request asked
 	// for, or one that does not tell of it.
 	ErrPullRequestNotFound = errors.New("pull request not found")
+
+	// ErrPullHeadUntold is a forge that cannot be asked for the newest commit of a
+	// pull request, now or later.
+	ErrPullHeadUntold = errors.New("the forge does not tell the newest commit of a pull request")
 	// ErrHookNotFound is a repository without a webhook to the server.
 	ErrHookNotFound = errors.New("webhook not found")
 	// ErrHookForbidden: the user may not change the webhooks of the repo.

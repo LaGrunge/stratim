@@ -17,7 +17,7 @@
 // data.ts, so that the list has days to scroll through and filters to try.
 // Runs under plain Node (type stripping): erasable TypeScript only.
 import type { Cause, PipelineSummary, Step, Workflow } from '../src/lib/api/types.ts';
-import { hash, logs, logSpec, ME, MTR_CAUSE_TITLE, GTEST_CAUSE_TITLE, REPO, REPO_ID, SHAPES } from './data.ts';
+import { hash, logs, logSpec, ME, MTR_CAUSE_TITLE, GTEST_CAUSE_TITLE, REPO, REPO_ID, RIGHTS, SHAPES } from './data.ts';
 
 export const STR_REPO = 'LaGrunge/stratim';
 export const STR_REPO_ID = 5;
@@ -504,6 +504,8 @@ export function buildLight(l: Light, now: number): PipelineSummary {
   });
   const all = workflows.flatMap((w) => w.steps);
   const failed = all.filter((s) => s.status === 'failure');
+  const commit =
+    l.commit ?? (hash(l.id) * 2654435761).toString(16).padStart(8, '0').slice(0, 8) + 'c0ffee' + String(l.number);
   return {
     id: l.id,
     repo_id: repoId,
@@ -514,12 +516,21 @@ export function buildLight(l: Light, now: number): PipelineSummary {
     source_branch: l.source,
     from_fork: l.fork,
     target_branch: l.trigger === 'pull_request' ? l.branch : undefined,
-    commit:
-      l.commit ?? (hash(l.id) * 2654435761).toString(16).padStart(8, '0').slice(0, 8) + 'c0ffee' + String(l.number),
+    commit,
     pull_request: l.pr,
     title: l.title,
     author: l.author,
     status: l.status,
+    approval:
+      l.status === 'blocked'
+        ? {
+            required_for: 'forks',
+            level: 'repo',
+            set_by: l.repo,
+            reason: 'It comes from a fork, and pipelines from forks wait.',
+            changes_url: `https://github.com/${l.repo}/compare/${l.branch}...${commit}`,
+          }
+        : undefined,
     created_at: iso(created),
     started_at: waiting ? undefined : iso(started),
     finished_at: finished === undefined ? undefined : iso(finished),
@@ -531,6 +542,7 @@ export function buildLight(l: Light, now: number): PipelineSummary {
     commit_url: `https://github.com/${l.repo}/commit/${l.id}`,
     pull_request_url: l.pr ? `https://github.com/${l.repo}/pull/${l.pr}` : undefined,
     event_id: 0,
+    rights: RIGHTS,
     workflows,
   };
 }

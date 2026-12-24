@@ -242,7 +242,7 @@ func (c *commitAsks) firstAsked(repoID int64, commit string, now time.Time) time
 // commitTypes are the types of the events a wait for the pipelines of a
 // commit is woken by: a pipeline of the repo that appears, and what may
 // change the condition.
-var commitTypes = []events.Type{events.PipelineCreated, events.PipelineBlocked, events.PipelineStarted, events.PipelineFinished}
+var commitTypes = []events.Type{events.PipelineCreated, events.PipelineBlocked, events.PipelineApproved, events.PipelineStarted, events.PipelineFinished}
 
 // commitWaiter is one wait for the pipelines of a commit.
 type commitWaiter struct {

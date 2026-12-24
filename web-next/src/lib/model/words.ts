@@ -36,6 +36,7 @@ export const KIND_WORD = wordsOf('said');
 
 /** The word for a status: an unknown one is shown as the server names it. */
 export function statusWord(status: Status, kind: Kind): string {
+  if (status === 'declined') return 'Declined';
   return kind === 'unknown' ? status : STATUS_WORD[kind];
 }
 

@@ -6,6 +6,19 @@ export interface AgentView {
   name?: string;
 }
 
+export interface ApprovalView {
+  at?: string;
+  by?: string;
+  changes_url?: string;
+  last_commit_only?: boolean;
+  level?: string;
+  newer_commit?: string;
+  newer_pipeline?: number;
+  reason?: string;
+  required_for?: string;
+  set_by?: string;
+}
+
 export interface BotToken {
   created_at?: string;
   expires_at?: string;
@@ -716,6 +729,7 @@ export interface PipelineRef {
 }
 
 export interface PipelineSummary {
+  approval?: ApprovalView;
   author?: string;
   author_avatar?: string;
   branch?: string;
@@ -742,6 +756,7 @@ export interface PipelineSummary {
   repo?: string;
   repo_id?: number;
   reused?: ReusedView[];
+  rights?: RepoRights;
   source_branch?: string;
   started_at?: string;
   status?: string;
@@ -763,6 +778,7 @@ export interface PipelineSummary {
 }
 
 export interface PipelineView {
+  approval?: ApprovalView;
   author?: string;
   author_avatar?: string;
   branch?: string;
@@ -1729,12 +1745,30 @@ export interface Paths {
       response: PipelineSummary;
     };
   };
+  '/v2/pipelines/{pipeline_id}/approve': {
+    post: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: PipelineSummary;
+    };
+  };
   '/v2/pipelines/{pipeline_id}/cancel': {
     post: {
       path: { pipeline_id: number };
       query: never;
       header: never;
       body: CancelRequest;
+      response: PipelineSummary;
+    };
+  };
+  '/v2/pipelines/{pipeline_id}/decline': {
+    post: {
+      path: { pipeline_id: number };
+      query: never;
+      header: never;
+      body: never;
       response: PipelineSummary;
     };
   };

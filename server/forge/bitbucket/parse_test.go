@@ -75,6 +75,7 @@ func TestParseHook(t *testing.T) {
 		assert.Equal(t, "anbraten/test-2", r.FullName)
 		assert.Equal(t, model.EventPullClosed, b.Event)
 		assert.Equal(t, "006704dbeab2", b.Commit)
+		assert.EqualValues(t, pr.PullRequest.ID, b.AnyPullNumber(), "its ref does not tell it")
 	})
 
 	t.Run("pull-request closed", func(t *testing.T) {

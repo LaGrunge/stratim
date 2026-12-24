@@ -208,6 +208,35 @@ describe('sections', () => {
     expect(lasts).toEqual([51, 40, 30, 20]);
   });
 
+  it('has those that wait for a person in a group of their own, with no place in line', () => {
+    const run = pipe({ status: 'running', number: 50 });
+    const held = pipe({ status: 'blocked', number: 53, created_at: at(1, 16) });
+    const queued = pipe({ status: 'pending', number: 52, created_at: at(1, 17) });
+    const all = listRows([held, queued, run], NOW, { hasMore: false, loading: false });
+    expect(shape(all)).toEqual([
+      '[Running]',
+      50,
+      '[Waiting for approval (same card)]',
+      53,
+      '[Queued (same card)]',
+      52,
+      'end',
+    ]);
+    expect(all.flatMap((r) => (r.t === 'pipe' ? [[r.p.number, r.section, r.inLine, r.last]] : []))).toEqual([
+      [50, 'running', undefined, false],
+      [53, 'held', undefined, false],
+      [52, 'queued', 1, true],
+    ]);
+    expect(shape(listRows([held, queued], NOW, { hasMore: false, loading: false }))).toEqual([
+      '[Waiting for approval]',
+      53,
+      '[Queued (same card)]',
+      52,
+      'end',
+    ]);
+    expect(listCounts([held, queued, run], NOW)).toMatchObject({ running: 1, held: 1, queued: 1, finishedToday: 0 });
+  });
+
   it('says why it is empty, and when it has all', () => {
     expect(shape(listRows([], NOW, { hasMore: false, loading: true }))).toEqual(['loading']);
     expect(shape(listRows([], NOW, { hasMore: false, loading: false }))).toEqual(['empty']);
@@ -236,7 +265,7 @@ describe('sections', () => {
       NOW,
       'me',
     );
-    expect(c).toEqual({ running: 1, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
+    expect(c).toEqual({ running: 1, held: 0, queued: 1, finishedToday: 2, redToday: 1, mine: 2, failedToday: 1 });
   });
 });
 

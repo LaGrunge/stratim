@@ -31,8 +31,10 @@ const EventsSchemaVersion = 1
 type PipelineEventType string
 
 const (
-	PipelineCreated  PipelineEventType = "pipeline.created"
-	PipelineBlocked  PipelineEventType = "pipeline.blocked"
+	PipelineCreated PipelineEventType = "pipeline.created"
+	PipelineBlocked PipelineEventType = "pipeline.blocked"
+	// PipelineApproved is a blocked pipeline that somebody approved: it is to run.
+	PipelineApproved PipelineEventType = "pipeline.approved"
 	PipelineStarted  PipelineEventType = "pipeline.started"
 	PipelineFinished PipelineEventType = "pipeline.finished"
 	WorkflowStarted  PipelineEventType = "workflow.started"
@@ -61,7 +63,7 @@ const (
 // PipelineEventTypes are all pipeline event types, in the order they are
 // documented.
 var PipelineEventTypes = []PipelineEventType{
-	PipelineCreated, PipelineBlocked, PipelineStarted, PipelineFinished,
+	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
 	StepStarted, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,
