@@ -355,6 +355,138 @@ test('two change the variables of one cron: both changes stay, and one value of 
   await expect(other).toHaveURL(/cron=release-11.4$/);
 });
 
+test('variables whose values are told only at the save stay', async ({ page }) => {
+  // the files of this branch have the parameter
+  await page.goto(RELEASE);
+  await pickBranch(page, 'develop');
+  await page.locator('#param-BUILD_TYPE').selectOption('Debug');
+  await save(page).click();
+  await expect(page).toHaveURL(/cron=release-11.4$/);
+
+  await page.route('**/api/v2/repos/2/crons', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    for (const c of body.items) if (c.id === 106) [c.variables, c.variable_names] = [undefined, ['BUILD_TYPE']];
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(RELEASE);
+  await expect(page.locator('.cnf')).toContainText('Its variables BUILD_TYPE stay as they are');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await name(page).fill('release-lts');
+  const request = sent(page);
+  await save(page).click();
+  expect((await request).postDataJSON()).toEqual({ name: 'release-lts' });
+  await expect(page).toHaveURL(/cron=release-lts$/);
+  await page.goto(RELEASE);
+  await expect(page.locator('#param-BUILD_TYPE')).toHaveValue('Debug');
+});
+
+test('a change whose answer is lost: what is typed after it is what is saved', async ({ page }) => {
+  const time = page.getByTestId('cron-time');
+  let offline = false;
+  await page.route('**/api/v2/repos/2/crons', (route) => (offline ? route.abort() : route.continue()));
+  await page.route('**/api/v2/repos/2/crons/106', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  // the crons tell that it came through
+  await page.goto(RELEASE);
+  await expect(says(page)).toContainText('Next run');
+  await time.fill('03:00');
+  await save(page).click();
+  await expect(page).toHaveURL(/cron=release-11.4$/);
+
+  // nor do they answer
+  await page.goto(RELEASE);
+  await expect(time).toHaveValue('03:00');
+  await expect(says(page)).toContainText('Next run');
+  await time.fill('04:00');
+  const lost = page.waitForRequest((r) => r.method() === 'PATCH');
+  // read before it is saved, and not after
+  await page.route('**/api/v2/repos/2/crons/106', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue();
+    await route.fetch();
+    offline = true;
+    await route.abort();
+  });
+  await save(page).click();
+  await lost;
+  await expect(page.getByTestId('cron-failed')).toContainText('It is not known whether it was saved');
+  offline = false;
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await time.fill('03:00');
+  const request = sent(page);
+  await save(page).click();
+  expect((await request).postDataJSON()).toEqual({ schedule: '0 3 * * *' });
+  await expect(page).toHaveURL(/cron=release-11.4$/);
+  await page.goto(RELEASE);
+  await expect(time).toHaveValue('03:00');
+});
+
+test('what somebody else changed to the same is no reason to drop what is typed next', async ({ page, context }) => {
+  const other = await context.newPage();
+  const time = (p: Page) => p.getByTestId('cron-time');
+  await page.goto(RELEASE);
+  await expect(time(page)).toHaveValue('22:00');
+  await time(page).fill('03:00');
+  await other.goto(RELEASE);
+  await time(other).fill('03:00');
+  await save(other).click();
+  await expect(other).toHaveURL(/cron=release-11.4$/);
+  const read = page.waitForResponse((r) => /\/repos\/2\/crons$/.test(r.url()));
+  await page.evaluate(() => void window.dispatchEvent(new Event('visibilitychange')));
+  await read;
+  await expect(page.getByTestId('cron-met')).toHaveCount(0);
+  await time(page).fill('22:00');
+  const request = sent(page);
+  await save(page).click();
+  expect((await request).postDataJSON()).toEqual({ schedule: '0 22 * * *' });
+  await expect(page).toHaveURL(/cron=release-11.4$/);
+});
+
+test('why it was not saved is told till the form is changed', async ({ page }) => {
+  await page.goto(RELEASE);
+  await expect(says(page)).toContainText('Next run');
+  await page.route('**/api/v2/repos/2/crons/106', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, json: { error: { code: 'timeout', message: 'It took too long' } } })
+      : route.continue(),
+  );
+  await name(page).fill('release-lts');
+  await save(page).click();
+  await expect(page.getByTestId('cron-failed')).toContainText('It was not saved');
+  await expect(says(page)).toContainText('It was not saved');
+  await name(page).fill('release-lt');
+  await expect(page.getByTestId('cron-failed')).toHaveCount(0);
+  await expect(says(page)).toContainText('Next run');
+});
+
+test('an answer to what the form had before tells nothing of what it has', async ({ page }) => {
+  await page.goto(RELEASE);
+  await expect(says(page)).toContainText('at 22:00');
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route('**/crons/preview', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const time = page.getByTestId('cron-time');
+  await time.fill('22:15');
+  await expect(says(page)).toContainText('Reading');
+  await expect(says(page)).not.toContainText('22:00');
+  go();
+  await expect(says(page)).toContainText('at 22:15');
+
+  // nor does a mistake that is repaired keep it from being saved
+  await expression(page).fill('0 25 * * *');
+  await expect(save(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/crons/preview', () => undefined);
+  await expression(page).fill('0 5 * * *');
+  await expect(save(page)).not.toHaveAttribute('aria-disabled');
+});
+
 test('what somebody else changed meanwhile is told, and chosen where it was changed here too', async ({
   page,
   context,

@@ -29,14 +29,18 @@ import { cronFormLink, cronLink, runLink } from '../../lib/links';
 import {
   blocks,
   formOf,
+  holds,
   lets,
+  maybeSent,
   meet,
   ownZone,
   runRequest,
   saveRequest,
   scheduleRequest,
+  settled as settledWith,
   startsNothing,
   take,
+  touch,
   usualZone,
   valuesHidden,
   waited as waitedFor,
@@ -124,12 +128,16 @@ export function CronForm({
   const [met, setMet] = useState<Met[]>([]);
   const [saving, setSaving] = useState<'save' | 'run'>();
   const sending = useRef(false);
-  const update: typeof change = (to, typed) => {
+  /** what was sent without an answer: the cron may have it */
+  const ours = useRef<CronRequest>(undefined);
+  const put: typeof change = (to, typed) => {
     // what is typed while it is saved would not be in it
     if (sending.current) return;
     setFailed(undefined);
     change(to, typed);
   };
+  /** each input of a person: what it changes is theirs from then on */
+  const update: typeof change = (to, typed) => put((f) => touch(f, to(f), was), typed);
   const usual = useMemo(() => usualZone(crons), [crons]);
   const zone = form.timezone ?? usual ?? own;
   const hidden = valuesHidden(was);
@@ -168,8 +176,11 @@ export function CronForm({
   const workflowProblem = current ? p?.problems.find((x) => x.field === 'workflow') : undefined;
   /** what is not saved is lost with the page */
   const first = useRef(form).current;
-  const asSent = (f: Form) => JSON.stringify(saveRequest(f, f.timezone ?? '', was));
-  const unsaved = gone || asSent(form) !== asSent(was ? formOf(was) : first);
+  const asSent = (f: Form) => JSON.stringify(saveRequest(f, f.timezone ?? ''));
+  const unsaved =
+    gone ||
+    !!ours.current ||
+    (was ? !holds(was, saveRequest(form, form.timezone ?? zone, was)) : asSent(form) !== asSent(first));
   const free = useRef(false);
   const kept = useRef(unsaved);
   useEffect(() => void (kept.current = unsaved));
@@ -191,28 +202,38 @@ export function CronForm({
 
   /** Brings what others changed into the form: what was changed here stays, and both are told. */
   const bring = (now: CronView): { form: Form; met: Met[] } => {
-    const got = meet(form, was, now);
-    change(() => got.form);
+    const got = meet(form, was, now, ours.current);
+    if (got.form !== form) change(() => got.form);
     setOpened(now);
     const keys = new Set(got.met.map((m) => m.key));
     setMet((before) => [...before.filter((m) => !keys.has(m.key)), ...got.met]);
     return got;
   };
   useEffect(() => {
-    if (listed && was && !saving && meet(form, was, listed).met.length) bring(listed);
+    if (listed && was && !saving && listed !== was) bring(listed);
     // once for each reading of the crons
   }, [listed, saving]);
 
   const box = useRef<HTMLDivElement>(null);
   const answer = useRef<HTMLElement>(null);
   const [asks, setAsks] = useState(false);
-  /** Saves it. A new one whose answer is lost is looked for among the crons. */
+  /** Saves it. Where the answer is lost, the crons are read: they tell whether it came through. */
   const send = async (req: CronRequest): Promise<CronView> => {
     try {
       return await saveCron(qc, repo.id, was?.id, req);
     } catch (e) {
-      if (was || !isLost(e) || !list) throw e;
+      if (!isLost(e) || !list) throw e;
+      if (was) {
+        ours.current = req;
+        change((f) => maybeSent(f, req));
+      }
       const now = await qc.fetchQuery({ ...setupQ.list(repo.id), staleTime: 0 }).catch(() => undefined);
+      if (was) {
+        const is = now?.items.find((c) => c.id === was.id);
+        if (now && !is) throw new HttpError(404, 'not_found', 'It is no more there');
+        if (!is || !holds(is, req)) throw e;
+        return is;
+      }
       const made = now?.items.find((c) => c.name === req.name && !crons.some((x) => x.id === c.id));
       if (!made) throw now ? new HttpError(503, 'lost', 'No answer came, and it is not among the crons') : e;
       return made;
@@ -254,8 +275,9 @@ export function CronForm({
       saved = await send(req);
       keepCron(qc, repo.id, saved);
       setOpened(saved);
+      ours.current = undefined;
       const is = saved;
-      change((f) => meet(f, base, is).form);
+      change((f) => settledWith(f, is));
       setMet([]);
       void does.reread();
       const number = run ? await runCron(qc, repo.id, saved.id) : undefined;
@@ -398,7 +420,7 @@ export function CronForm({
       <Meanwhile
         met={met}
         onTake={(key) => {
-          update((f) => take(f, opened!, key));
+          put((f) => take(f, opened!, key));
           setMet(met.filter((m) => m.key !== key));
         }}
       />

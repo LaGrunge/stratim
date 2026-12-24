@@ -35,12 +35,25 @@ export interface CronForm {
   /** '': all that run on crons */
   workflow: string;
   vars: Variable[];
+  /** what was put in by hand: a field, the id of a variable, or =NAME of one that was taken out */
+  mine: ReadonlySet<string | number>;
 }
+
+const NONE: ReadonlySet<string | number> = new Set();
 
 /** A new cron, one that is there, or a copy of it. */
 export function formOf(c?: CronView, copy = false): CronForm {
   if (!c)
-    return { name: '', words: USUAL, said: true, schedule: expressionOf(USUAL)!, branch: '', workflow: '', vars: [] };
+    return {
+      name: '',
+      words: USUAL,
+      said: true,
+      schedule: expressionOf(USUAL)!,
+      branch: '',
+      workflow: '',
+      vars: [],
+      mine: NONE,
+    };
   const words = wordsOf(c.schedule);
   return {
     // the name of one of a file has the workflow before it: here none has a slash
@@ -52,6 +65,7 @@ export function formOf(c?: CronView, copy = false): CronForm {
     branch: c.branch,
     workflow: c.workflow,
     vars: Object.entries(c.variables ?? {}).map(([n, v]) => newVariable(n, v)),
+    mine: NONE,
   };
 }
 
@@ -97,19 +111,15 @@ export const runRequest = (f: CronForm, was?: CronView): CronPreviewRequest => (
   ...varsTo(f, was),
 });
 
-/** The variables that were added or changed, and null for those removed: others may change the rest meanwhile. */
-function changed(f: CronForm, was: CronView): Record<string, string | null> {
+/** The variables put in by hand, and null for those taken out: others may change the rest meanwhile. */
+function ownVars(f: CronForm): Record<string, string | null> {
   const out: Record<string, string | null> = {};
-  if (valuesHidden(was)) return out;
-  const [now, before] = [varsOf(f), was.variables ?? {}];
-  for (const [n, v] of Object.entries(now)) if (before[n] !== v) out[n] = v;
-  for (const n of Object.keys(before)) if (!(n in now)) out[n] = null;
-  return out;
+  for (const k of f.mine) if (typeof k === 'string' && k.startsWith('=')) out[k.slice(1)] = null;
+  return { ...out, ...varsOf({ ...f, vars: f.vars.filter((v) => f.mine.has(v.id)) }) };
 }
 const varsTo = (f: CronForm, was?: CronView): Pick<CronRequest, 'variables'> => {
-  if (!was) return { variables: varsOf(f) };
-  const variables = changed(f, was);
-  return Object.keys(variables).length ? { variables } : {};
+  const variables = was ? ownVars(f) : varsOf(f);
+  return !was || Object.keys(variables).length ? { variables } : {};
 };
 
 const FIELDS = {
@@ -128,6 +138,34 @@ const fieldsOf = (f: CronForm): Record<Field, string | undefined> => ({
   workflow: f.workflow,
 });
 
+const named = (f: CronForm, name: string) => f.vars.some((v) => v.name === name);
+
+/** The form after an input: what that changed is of the person from now on, whatever value it gets. */
+export function touch(before: CronForm, after: CronForm, was?: CronView): CronForm {
+  const mine = new Set(after.mine);
+  const [a, b] = [fieldsOf(before), fieldsOf(after)];
+  for (const k of Object.keys(FIELDS) as Field[]) if (a[k] !== b[k]) mine.add(k);
+  // a time that is half typed is no other schedule yet
+  if (before.words !== after.words) mine.add('schedule');
+  const vars = new Map(before.vars.map((v) => [v.id, v]));
+  for (const v of after.vars) {
+    const x = vars.get(v.id);
+    if (x?.name !== v.name || x.value !== v.value) mine.add(v.id);
+  }
+  // a name that is being typed goes through others, which the cron does not have
+  for (const { name } of before.vars) if (!named(after, name) && name in (was?.variables ?? {})) mine.add('=' + name);
+  return { ...after, mine };
+}
+
+/** The cron may have what was sent, though it is not told: a variable that is taken out now has to be removed there. */
+export const maybeSent = (f: CronForm, req: CronRequest): CronForm => ({
+  ...f,
+  mine: new Set([...f.mine, ...Object.keys(req.variables ?? {}).map((n) => '=' + n)]),
+});
+
+/** The form of a cron that was saved: nothing in it waits to be. */
+export const settled = (f: CronForm, saved: CronView): CronForm => meet({ ...f, mine: NONE }, undefined, saved).form;
+
 /** What somebody else changed since the form had it: in words, and what the form has of its own instead. */
 export interface Met {
   /** a field, or a variable as =NAME */
@@ -143,56 +181,69 @@ function fieldWords(k: Field, v: string): string {
   return v || (k === 'branch' ? 'the default one' : k === 'workflow' ? 'all that run on crons' : 'UTC');
 }
 
-/** The form over the cron as it is now: what was not changed here is as others have it, and that is told. */
-export function meet(f: CronForm, was: CronView | undefined, now: CronView): { form: CronForm; met: Met[] } {
-  if (!was) return { form: { ...f, timezone: f.timezone ?? now.timezone }, met: [] };
+/**
+ * The form over the cron as it is now: what was not put in here is as others
+ * have it, and what they changed since is told. ours: what was sent from here
+ * without an answer, which nobody else has changed.
+ */
+export function meet(
+  f: CronForm,
+  was: CronView | undefined,
+  now: CronView,
+  ours?: CronRequest,
+): { form: CronForm; met: Met[] } {
   const met: Met[] = [];
   let form = f;
-  const mine = fieldsOf(f);
+  const own = fieldsOf(f);
   for (const k of Object.keys(FIELDS) as Field[]) {
-    if (now[k] === was[k] || now[k] === mine[k]) continue;
-    const touched = mine[k] !== was[k];
-    met.push({
-      key: k,
-      label: FIELDS[k],
-      now: fieldWords(k, now[k]),
-      mine: touched ? fieldWords(k, mine[k]!) : undefined,
-    });
-    if (!touched) form = take(form, now, k);
+    const mine = f.mine.has(k);
+    if (!mine && own[k] !== now[k]) form = take(form, now, k);
+    if (!was || now[k] === was[k] || (mine && (now[k] === own[k] || now[k] === ours?.[k]))) continue;
+    met.push({ key: k, label: FIELDS[k], now: fieldWords(k, now[k]), mine: mine ? fieldWords(k, own[k]!) : undefined });
   }
-  if (valuesHidden(was) || valuesHidden(now)) return { form, met };
-  const [before, is, own] = [was.variables ?? {}, now.variables ?? {}, changed(f, was)];
-  for (const n of new Set([...Object.keys(before), ...Object.keys(is)])) {
-    if (is[n] === before[n] || (n in own && own[n] === (is[n] ?? null))) continue;
-    const key = '=' + n;
-    met.push({ key, label: n, now: valueWords(is[n]), mine: n in own ? valueWords(own[n]) : undefined });
-    if (!(n in own)) form = take(form, now, key);
+  if (valuesHidden(now)) return { form, met };
+  const [is, has, put, sent] = [now.variables ?? {}, varsOf(f), ownVars(f), ours?.variables ?? {}];
+  // of values that were not told it is not known whether they changed
+  const before = was && !valuesHidden(was) ? (was.variables ?? {}) : is;
+  for (const n of new Set([...Object.keys(before), ...Object.keys(is), ...Object.keys(has)])) {
+    const mine = n in put;
+    if (!mine && n && has[n] !== is[n]) form = take(form, now, '=' + n);
+    const theirs = is[n] ?? null;
+    if (is[n] === before[n] || (mine && (theirs === put[n] || theirs === sent[n]))) continue;
+    met.push({ key: '=' + n, label: n, now: valueWords(theirs), mine: mine ? valueWords(put[n]) : undefined });
   }
   return { form, met };
 }
 
 /** The form with what the cron has now of a field, or of a variable. */
 export function take(f: CronForm, now: CronView, key: string): CronForm {
-  if (key === 'schedule') return withSchedule(f, now.schedule);
-  if (!key.startsWith('=')) return { ...f, [key]: now[key as Field] };
+  const mine = new Set(f.mine);
+  mine.delete(key);
+  if (key === 'schedule') return { ...withSchedule(f, now.schedule), mine };
+  if (!key.startsWith('=')) return { ...f, [key]: now[key as Field], mine };
   const name = key.slice(1);
+  for (const v of f.vars) if (v.name === name) mine.delete(v.id);
   const value = now.variables?.[name];
-  if (value === undefined) return { ...f, vars: f.vars.filter((v) => v.name !== name) };
-  const there = f.vars.some((v) => v.name === name);
-  return {
-    ...f,
-    vars: there ? f.vars.map((v) => (v.name === name ? { ...v, value } : v)) : [...f.vars, newVariable(name, value)],
-  };
+  if (value === undefined) return { ...f, vars: f.vars.filter((v) => v.name !== name), mine };
+  const vars = named(f, name)
+    ? f.vars.map((v) => (v.name === name ? { ...v, value } : v))
+    : [...f.vars, newVariable(name, value)];
+  return { ...f, vars, mine };
 }
 
-/** What is saved: all of a new one, of one that is there only what differs, so that what others change stays. */
+/** What is saved: all of a new one, of one that is there only what was put in by hand, so that what others change stays. */
 export function saveRequest(f: CronForm, timezone: string, was?: CronView): CronRequest {
   const now = { ...fieldsOf(f), timezone };
   if (!was) return { ...now, ...varsTo(f) };
   const out: CronRequest = varsTo(f, was);
-  for (const k of Object.keys(now) as Field[]) if (now[k] !== was[k]) out[k] = now[k];
+  for (const k of Object.keys(now) as Field[]) if (f.mine.has(k)) out[k] = now[k];
   return out;
 }
+
+/** The cron is as it was asked to be. */
+export const holds = (c: CronView, req: CronRequest): boolean =>
+  (Object.keys(FIELDS) as Field[]).every((k) => req[k] === undefined || req[k] === c[k]) &&
+  Object.entries(req.variables ?? {}).every(([n, v]) => !valuesHidden(c) && (c.variables?.[n] ?? null) === v);
 
 /** The zone most crons of the repository have; undefined with none. */
 export function usualZone(crons: readonly CronView[]): string | undefined {

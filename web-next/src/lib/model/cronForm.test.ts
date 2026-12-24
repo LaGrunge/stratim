@@ -13,12 +13,14 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import type { CronPreview, CronView, RunPreview } from '../api/types';
+import type { CronPreview, CronRequest, CronView, RunPreview } from '../api/types';
 import { newVariable } from './run';
 import {
   blocks,
   byNight,
   formOf,
+  holds,
+  maybeSent,
   meet,
   near,
   nextRuns,
@@ -26,8 +28,10 @@ import {
   sameClock,
   saveRequest,
   scheduleRequest,
+  settled,
   startsNothing,
   take,
+  touch,
   usualZone,
   valuesHidden,
   waited,
@@ -51,6 +55,17 @@ const cron = (c: Partial<CronView> = {}): CronView => ({
   workflow: '',
   ...c,
 });
+
+/** The form of a cron with these inputs of a person. */
+const put = (was: CronView, ...inputs: ((f: CronForm) => CronForm)[]) =>
+  inputs.reduce((f, input) => touch(f, input(f), was), formOf(was));
+const set = (name: string, value: string) => (f: CronForm) => ({
+  ...f,
+  vars: f.vars.some((v) => v.name === name)
+    ? f.vars.map((v) => (v.name === name ? { ...v, value } : v))
+    : [...f.vars, newVariable(name, value)],
+});
+const out = (name: string) => (f: CronForm) => ({ ...f, vars: f.vars.filter((v) => v.name !== name) });
 
 describe('the form', () => {
   it('begins a copy with another name, without a slash', () => {
@@ -89,29 +104,54 @@ describe('what is sent', () => {
       variables: {},
     }));
 
-  it('is what differs of one that is there', () => {
+  it('is what was put in of one that is there, also where that is what it was', () => {
     const was = cron({ branch: '10.6', variables: { A: '1' } });
-    const f = formOf(was);
-    expect(saveRequest(f, 'UTC', was)).toEqual({});
-    expect(saveRequest({ ...f, branch: '', vars: [] }, 'UTC', was)).toEqual({ branch: '', variables: { A: null } });
+    expect(saveRequest(formOf(was), 'UTC', was)).toEqual({});
+    const f = put(was, (f) => ({ ...f, branch: '' }), out('A'));
+    expect(saveRequest(f, 'UTC', was)).toEqual({ branch: '', variables: { A: null } });
+    const back = put(was, set('A', '2'), set('A', '1'), (f) =>
+      withWords(withWords(f, { time: '3' }), { time: '02:30' }),
+    );
+    expect(saveRequest(back, 'UTC', was)).toEqual({ schedule: '30 2 * * *', variables: { A: '1' } });
+    expect(holds(was, saveRequest(back, 'UTC', was))).toBe(true);
+    expect(holds(was, saveRequest(f, 'UTC', was))).toBe(false);
   });
 
   it('is of the variables those added, changed and removed', () => {
     const was = cron({ variables: { A: '1', B: '2', C: '3' } });
-    const f = {
-      ...formOf(was),
-      vars: [newVariable('B', '2'), newVariable('C', ''), newVariable('D', '4'), newVariable()],
-    };
+    const f = put(was, out('A'), set('C', ''), set('D', '4'), (f) => ({ ...f, vars: [...f.vars, newVariable()] }));
     const variables = { A: null, C: '', D: '4' };
     expect(saveRequest(f, 'UTC', was)).toEqual({ variables });
     expect(runRequest(f, was)).toMatchObject({ id: was.id, variables });
     expect(runRequest(formOf(was), was)).not.toHaveProperty('variables');
   });
 
+  it('is of a name that is typed the whole one only, and of a renamed variable both', () => {
+    const was = cron({ variables: { TIER: 'full', OLD: '1' } });
+    const row = newVariable('', '', true);
+    const typed = ['T', 'TIER', 'TIERS'].map((name) => (f: CronForm) => ({
+      ...f,
+      vars: [...f.vars.filter((v) => v.id !== row.id), { ...row, name }],
+    }));
+    expect(saveRequest(put(was, ...typed), 'UTC', was)).toEqual({ variables: { TIERS: '' } });
+    const rename = (from: string, name: string) => (f: CronForm) => ({
+      ...f,
+      vars: f.vars.map((v) => (v.name === from ? { ...v, name } : v)),
+    });
+    const f = put(was, rename('OLD', 'OLDE'), rename('OLDE', 'NEW'));
+    expect(saveRequest(f, 'UTC', was)).toEqual({ variables: { OLD: null, NEW: '1' } });
+  });
+
   it('leaves variables alone whose values are not told', () => {
     const was = cron({ variable_names: ['TOKEN'] });
     expect(valuesHidden(was)).toBe(true);
-    expect(saveRequest({ ...formOf(was), name: 'b' }, 'UTC', was)).toEqual({ name: 'b' });
+    expect(
+      saveRequest(
+        put(was, (f) => ({ ...f, name: 'b' })),
+        'UTC',
+        was,
+      ),
+    ).toEqual({ name: 'b' });
     expect(runRequest(formOf(was), was)).not.toHaveProperty('variables');
   });
 
@@ -129,9 +169,8 @@ describe('what is sent', () => {
 
 describe('what others change meanwhile', () => {
   const was = cron({ schedule: '0 3 * * *', branch: '10.6', variables: { A: '1', B: '2', C: '3', D: '4' } });
-  const vars = (...v: [string, string][]) => v.map(([n, x]) => newVariable(n, x));
   // B is changed here, C removed, E added
-  const f = { ...formOf(was), workflow: 'mtr', vars: vars(['A', '1'], ['B', 'mine'], ['D', '4'], ['E', '5']) };
+  const f = put(was, (f) => ({ ...f, workflow: 'mtr' }), set('B', 'mine'), out('C'), set('E', '5'));
   const values = (x: CronForm) => Object.fromEntries(x.vars.map((v) => [v.name, v.value]));
 
   it('is asked about only where it was changed here too, to another value', () => {
@@ -181,8 +220,73 @@ describe('what others change meanwhile', () => {
   it('is nothing for a form that was saved, and of values that are not told', () => {
     const saved = cron({ ...was, workflow: 'mtr', variables: { A: '1', B: 'mine', D: '4', E: '5' } });
     expect(meet(f, was, saved)).toEqual({ form: f, met: [] });
+    expect(saveRequest(settled(f, saved), 'UTC', saved)).toEqual({});
     expect(meet(f, was, { ...was, variables: undefined, variable_names: ['A'] })).toEqual({ form: f, met: [] });
-    expect(meet(formOf(), undefined, cron({ timezone: 'Europe/Berlin' })).form.timezone).toBe('Europe/Berlin');
+    expect(settled(formOf(), cron({ timezone: 'Europe/Berlin' })).timezone).toBe('Europe/Berlin');
+  });
+
+  it('is no loss of variables whose values are told only now', () => {
+    const hidden = cron({ variable_names: ['A', 'B'] });
+    const now = cron({ variables: { A: '1', B: '2' } });
+    const { form, met } = meet(
+      put(hidden, (f) => ({ ...f, name: 'b' })),
+      hidden,
+      now,
+    );
+    expect(met).toEqual([]);
+    expect(values(form)).toEqual({ A: '1', B: '2' });
+    expect(saveRequest(form, 'UTC', now)).toEqual({ name: 'b' });
+  });
+
+  it('is not what was sent from here without an answer', () => {
+    const was = cron({ schedule: '0 22 * * *' });
+    const at = (time: string) => (f: CronForm) => withWords(f, { time });
+    const f = put(was, at('03:00'), set('X', '1'));
+    const req = saveRequest(f, 'UTC', was);
+    const now = cron({ schedule: '0 3 * * *', variables: { X: '1' } });
+    const later = [at('22:00'), out('X')].reduce((f, input) => touch(f, input(f), was), maybeSent(f, req));
+    const { form, met } = meet(later, was, now, req);
+    expect(met).toEqual([]);
+    expect(saveRequest(form, 'UTC', now)).toEqual({ schedule: '0 22 * * *', variables: { X: null } });
+    expect(meet(later, was, now).met).toHaveLength(2);
+  });
+
+  // what is stored in the end, for each pair of what is put in here and what others made of it
+  const [OLD, OTHER, THIRD] = ['0 22 * * *', '0 3 * * *', '0 5 * * *'];
+  const stored = (now: CronView, req: CronRequest) => ({ ...now, ...req, variables: apply(now, req) });
+  const apply = (now: CronView, req: CronRequest) =>
+    Object.fromEntries(
+      Object.entries({ ...now.variables, ...req.variables }).filter((e): e is [string, string] => e[1] !== null),
+    );
+  const typed: [string, string[]][] = [
+    ['nothing', []],
+    ['another', [OTHER]],
+    ['back to the old one', [OTHER, OLD]],
+  ];
+  for (const [what, steps] of typed)
+    for (const theirs of [OLD, OTHER, THIRD])
+      for (const early of [false, true])
+        it(`keeps what is put in: ${what}, theirs ${theirs}${early ? ', read while it is typed' : ''}`, () => {
+          const was = cron({ schedule: OLD, variables: { V: OLD } });
+          const now = cron({ schedule: theirs, variables: { V: theirs } });
+          const type = (to: string) => (f: CronForm) => set('V', to)(withSchedule(f, to));
+          const go = (f: CronForm, by: CronView, some: string[]) =>
+            some.reduce((f, to) => touch(f, type(to)(f), by), f);
+          const f = early
+            ? go(meet(go(formOf(was), was, steps.slice(0, 1)), was, now).form, now, steps.slice(1))
+            : meet(go(formOf(was), was, steps), was, now).form;
+          const want = steps.at(-1) ?? theirs;
+          expect(stored(now, saveRequest(f, 'UTC', now))).toMatchObject({ schedule: want, variables: { V: want } });
+        });
+  it('removes and adds a variable whatever others made of it', () => {
+    const was = cron({ variables: { V: '1' } });
+    for (const variables of [{}, { V: '1' }, { V: '2' }] as Record<string, string>[]) {
+      const now = cron({ variables });
+      const gone = meet(put(was, out('V')), was, now).form;
+      expect(apply(now, saveRequest(gone, 'UTC', now))).toEqual({});
+      const again = meet(put(was, out('V'), set('V', '1')), was, now).form;
+      expect(apply(now, saveRequest(again, 'UTC', now))).toEqual({ V: '1' });
+    }
   });
 });
 
