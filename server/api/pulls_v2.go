@@ -150,7 +150,10 @@ func PeopleV2(views *view.Service) gin.HandlerFunc {
 //	@Description	One row for the default branch of each repo given, or of the user's repos (20 at most), and one for
 //	@Description	each of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or
 //	@Description	the runs of the cron, without those a newer push stopped. state is that of the newest run that
-//	@Description	ended green or red, running while the newest runs or waits. The red rows come first, then the running.
+//	@Description	ended green or red, running while the newest runs or waits. The red rows come first, then the running,
+//	@Description	each with how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last
+//	@Description	green one failed the same step, and the pushes since then. A restart is as old as the run it restarts,
+//	@Description	only newer than that one: that of an old push tells nothing of what is on the branch now.
 //	@Description	With If-None-Match and the ETag of a list that did not change, 304.
 //	@Router			/v2/heads [get]
 //	@Produce		json

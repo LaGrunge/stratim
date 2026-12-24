@@ -8250,6 +8250,68 @@ func (_c *MockStore_LogStreamFrom_Call) RunAndReturn(run func(context1 context.C
 	return _c
 }
 
+// MainBreaks provides a mock function for the type MockStore
+func (_mock *MockStore) MainBreaks(repoID int64) ([]*model.MainBreak, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for MainBreaks")
+	}
+
+	var r0 []*model.MainBreak
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) ([]*model.MainBreak, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) []*model.MainBreak); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.MainBreak)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_MainBreaks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MainBreaks'
+type MockStore_MainBreaks_Call struct {
+	*mock.Call
+}
+
+// MainBreaks is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockStore_Expecter) MainBreaks(repoID any) *MockStore_MainBreaks_Call {
+	return &MockStore_MainBreaks_Call{Call: _e.mock.On("MainBreaks", repoID)}
+}
+
+func (_c *MockStore_MainBreaks_Call) Run(run func(repoID int64)) *MockStore_MainBreaks_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_MainBreaks_Call) Return(mainBreaks []*model.MainBreak, err error) *MockStore_MainBreaks_Call {
+	_c.Call.Return(mainBreaks, err)
+	return _c
+}
+
+func (_c *MockStore_MainBreaks_Call) RunAndReturn(run func(repoID int64) ([]*model.MainBreak, error)) *MockStore_MainBreaks_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Migrate provides a mock function for the type MockStore
 func (_mock *MockStore) Migrate(context1 context.Context, b bool) error {
 	ret := _mock.Called(context1, b)
@@ -10339,6 +10401,74 @@ func (_c *MockStore_PipelineGroups_Call) RunAndReturn(run func(repoID int64, q *
 	return _c
 }
 
+// PipelineOrigins provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineOrigins(repoID int64, runs []*model.Pipeline) (map[int64]int64, error) {
+	ret := _mock.Called(repoID, runs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineOrigins")
+	}
+
+	var r0 map[int64]int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, []*model.Pipeline) (map[int64]int64, error)); ok {
+		return returnFunc(repoID, runs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, []*model.Pipeline) map[int64]int64); ok {
+		r0 = returnFunc(repoID, runs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, []*model.Pipeline) error); ok {
+		r1 = returnFunc(repoID, runs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineOrigins_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineOrigins'
+type MockStore_PipelineOrigins_Call struct {
+	*mock.Call
+}
+
+// PipelineOrigins is a helper method to define mock.On call
+//   - repoID int64
+//   - runs []*model.Pipeline
+func (_e *MockStore_Expecter) PipelineOrigins(repoID any, runs any) *MockStore_PipelineOrigins_Call {
+	return &MockStore_PipelineOrigins_Call{Call: _e.mock.On("PipelineOrigins", repoID, runs)}
+}
+
+func (_c *MockStore_PipelineOrigins_Call) Run(run func(repoID int64, runs []*model.Pipeline)) *MockStore_PipelineOrigins_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 []*model.Pipeline
+		if args[1] != nil {
+			arg1 = args[1].([]*model.Pipeline)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineOrigins_Call) Return(int64ToInt64 map[int64]int64, err error) *MockStore_PipelineOrigins_Call {
+	_c.Call.Return(int64ToInt64, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineOrigins_Call) RunAndReturn(run func(repoID int64, runs []*model.Pipeline) (map[int64]int64, error)) *MockStore_PipelineOrigins_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelinePathScopeUpdate provides a mock function for the type MockStore
 func (_mock *MockStore) PipelinePathScopeUpdate(p *model.Pipeline) error {
 	ret := _mock.Called(p)
@@ -12169,6 +12299,63 @@ func (_c *MockStore_PullMainJudge_Call) Return(mainBreak *model.MainBreak, err e
 }
 
 func (_c *MockStore_PullMainJudge_Call) RunAndReturn(run func(repo *model.Repo) (*model.MainBreak, error)) *MockStore_PullMainJudge_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullMainJudgeOf provides a mock function for the type MockStore
+func (_mock *MockStore) PullMainJudgeOf(repo *model.Repo, run *model.Pipeline) error {
+	ret := _mock.Called(repo, run)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullMainJudgeOf")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, *model.Pipeline) error); ok {
+		r0 = returnFunc(repo, run)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_PullMainJudgeOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullMainJudgeOf'
+type MockStore_PullMainJudgeOf_Call struct {
+	*mock.Call
+}
+
+// PullMainJudgeOf is a helper method to define mock.On call
+//   - repo *model.Repo
+//   - run *model.Pipeline
+func (_e *MockStore_Expecter) PullMainJudgeOf(repo any, run any) *MockStore_PullMainJudgeOf_Call {
+	return &MockStore_PullMainJudgeOf_Call{Call: _e.mock.On("PullMainJudgeOf", repo, run)}
+}
+
+func (_c *MockStore_PullMainJudgeOf_Call) Run(run func(repo *model.Repo, run *model.Pipeline)) *MockStore_PullMainJudgeOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		var arg1 *model.Pipeline
+		if args[1] != nil {
+			arg1 = args[1].(*model.Pipeline)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullMainJudgeOf_Call) Return(err error) *MockStore_PullMainJudgeOf_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_PullMainJudgeOf_Call) RunAndReturn(run func(repo *model.Repo, run *model.Pipeline) error) *MockStore_PullMainJudgeOf_Call {
 	_c.Call.Return(run)
 	return _c
 }
