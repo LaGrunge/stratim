@@ -17,6 +17,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -43,6 +45,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
+	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -51,17 +54,30 @@ type outputsV2Env struct {
 	*stepsV2Env
 	// blobs fail with away, if it is set.
 	blobs *awayStore
+	// contents are those of files, by path, that are not their name.
+	contents map[string]string
 }
 
 // awayStore is a store that can be away, or gone in the middle of a file.
 type awayStore struct {
 	blob.Store
 	away, midway error
+	// stall is waited for by each read, or for its context.
+	stall   chan struct{}
+	waiting atomic.Int32
 }
 
 func (s *awayStore) Get(ctx context.Context, key string, rng blob.Range) (io.ReadCloser, blob.Info, error) {
 	if s.away != nil {
 		return nil, blob.Info{}, s.away
+	}
+	if s.stall != nil {
+		s.waiting.Add(1)
+		select {
+		case <-s.stall:
+		case <-ctx.Done():
+			return nil, blob.Info{}, ctx.Err()
+		}
 	}
 	r, info, err := s.Store.Get(ctx, key, rng)
 	if err == nil && s.midway != nil {
@@ -95,6 +111,7 @@ func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
 	e.GET("/api/v2/steps/:step_id/inputs", session.MustUser(), StepInputsV2)
 	e.GET("/api/v2/steps/:step_id/outputs/:output", reader, StepOutputV2)
 	e.GET("/api/v2/steps/:step_id/outputs/:output/files/*path", OutputFileReader(public), StepOutputFileV2(kept))
+	e.GET("/api/v2/steps/:step_id/outputs/:output/text/*path", reader, StepOutputTextV2(textfile.New(kept, textfile.Options{Timeout: 2 * time.Second})))
 	env.srv = httptest.NewServer(e)
 	t.Cleanup(env.srv.Close)
 	return env
@@ -115,7 +132,8 @@ func (env *outputsV2Env) keep(t *testing.T, step *model.Step, name string, keep 
 	r := &model.OutputResult{Name: name, State: model.OutputKept, Digest: "d"}
 	for _, p := range paths {
 		key := fmt.Sprintf("outputs/%d-%d-%x", step.ID, step.Attempt, name+p)
-		written, err := env.blobs.Put(t.Context(), key, strings.NewReader(p), int64(len(p)), blob.PutOptions{})
+		content := cmp.Or(env.contents[p], p)
+		written, err := env.blobs.Put(t.Context(), key, strings.NewReader(content), int64(len(content)), blob.PutOptions{})
 		require.NoError(t, err)
 		require.NoError(t, env.store.BlobsCreate([]*model.Blob{{
 			Key: key, SHA256: written.SHA256, Size: written.Size, RepoID: 1, StoreID: id, StepID: step.ID, Attempt: step.Attempt, State: model.BlobStored,
@@ -170,7 +188,7 @@ func TestOutputsV2(t *testing.T) {
 	assert.Contains(t, body, "expired at")
 	status, body = env.get(t, output+"waiting/files/a.log", true)
 	assert.Equal(t, http.StatusNotFound, status)
-	assert.Contains(t, body, "it is pending")
+	assert.Contains(t, body, "not all sent yet")
 
 	for path, want := range map[string]int{
 		output + "logs/files/A.log":           http.StatusNotFound,
@@ -242,6 +260,96 @@ func TestOutputFileV2Ranges(t *testing.T) {
 	assert.Equal(t, http.StatusRequestedRangeNotSatisfiable, status)
 }
 
+// A text file is read in windows, as JSON whatever is in it.
+func TestOutputTextV2(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.contents = map[string]string{"a b/x+y.html": "<script>\n\x1b[31mred\x1b[0m\nlast\n", "core.1": "\x7fELF\x00"}
+	env.keep(t, env.mine, "logs", time.Hour, "a b/x+y.html", "core.1")
+	env.keep(t, env.mine, "old", -time.Hour, "core.1")
+	of := fmt.Sprintf("steps/%d/outputs/", env.mine.ID)
+	text := of + "logs/text/a%20b/x+y.html"
+	read := func(query string) (w view.OutputText) {
+		status, body := env.get(t, text+"?"+query, true)
+		require.Equal(t, http.StatusOK, status, body)
+		require.NoError(t, json.Unmarshal([]byte(body), &w))
+		return w
+	}
+	three := 3
+	assert.Equal(t, view.OutputText{
+		StepID: env.mine.ID, Attempt: 1, Output: "logs", Path: "a b/x+y.html", Size: 27,
+		Kind: "text", LineCount: &three, Untrusted: true, NextFrom: 3, StoppedBy: "lines",
+		Lines: []textfile.Line{{N: 1, Text: "<script>"}, {N: 2, Text: "red"}},
+	}, read("lines=2"))
+	assert.Equal(t, []textfile.Line{{N: 3, Text: "last"}}, read("from=-1").Lines)
+	assert.Equal(t, []textfile.Line{{N: 2, Text: "red", Match: true}}, read("regex=^R&ignore_case=true").Lines)
+	assert.Equal(t, 2, read("around=line:-2").Around)
+
+	status, body, header := env.getWith(t, text, nil)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, header.Get("Content-Type"), "application/json")
+	assert.NotContains(t, body, "<script>")
+	status, _, _ = env.getWith(t, text, http.Header{"If-None-Match": {header.Get("ETag")}})
+	assert.Equal(t, http.StatusNotModified, status)
+	_, body = env.get(t, of+"logs/text/core.1", true)
+	assert.Contains(t, body, `"kind":"binary"`)
+
+	for path, want := range map[string]string{
+		"logs/text/a%20b/x+y.html?around=cause":  "400 around: want line:N",
+		"logs/text/a%20b/x+y.html?around=line:0": "400 around: want line:N",
+		"logs/text/a%20b/x+y.html?lines=501":     "400 lines: want a number from 1 to 500",
+		"logs/text/a%20b/x+y.html?attempt=x":     "400 attempt: want",
+		"logs/text/none":                         "404 not found",
+		"none/text/a":                            "404 the step declares no output of the name",
+		"old/text/core.1":                        "404 the output expired at",
+	} {
+		status, body := env.get(t, of+path, true)
+		code, msg, _ := strings.Cut(want, " ")
+		assert.Equal(t, code, fmt.Sprint(status), path)
+		assert.Contains(t, body, msg, path)
+	}
+
+	env.blobs.away = fmt.Errorf("%w: at s3.example.com", blob.ErrTemporary)
+	status, body = env.get(t, text+"?from=2", true)
+	assert.Equal(t, http.StatusServiceUnavailable, status)
+	assert.NotContains(t, body, "example.com")
+	env.blobs.away = blob.ErrNotFound
+	status, body = env.get(t, text+"?from=2", true)
+	assert.Equal(t, http.StatusNotFound, status)
+	assert.Contains(t, body, "not in the blob store any more")
+
+	// a store that does not answer: the slots of a user are taken, and then it
+	// took too long
+	env.blobs.away, env.blobs.stall = nil, make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range textfile.ReadsOfOne {
+		wg.Go(func() {
+			status, body := env.get(t, fmt.Sprintf("%s?from=2&lines=%d&regex=x", text, i+1), true)
+			assert.Equal(t, http.StatusGatewayTimeout, status)
+			assert.Contains(t, body, `"code":"timeout"`)
+			assert.Contains(t, body, "a simpler regex is faster")
+		})
+	}
+	assert.Eventually(t, func() bool { return env.blobs.waiting.Load() == textfile.ReadsOfOne }, 2*time.Second, time.Millisecond)
+	status, body, header = env.getWith(t, text+"?from=3", nil)
+	assert.Equal(t, http.StatusTooManyRequests, status)
+	assert.Contains(t, body, `"code":"overloaded"`)
+	assert.Equal(t, "1", header.Get("Retry-After"))
+	wg.Wait()
+}
+
+// The files of an output that is on its way are asked for again.
+func TestOutputPendingV2(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.keep(t, env.mine, "late", time.Hour)
+	for _, as := range []string{"files", "text"} {
+		status, body := env.get(t, fmt.Sprintf("steps/%d/outputs/late/%s/a.log", env.mine.ID, as), true)
+		assert.Equal(t, http.StatusNotFound, status)
+		assert.Contains(t, body, "not all sent yet")
+		assert.Contains(t, body, `"retryable":true`)
+		assert.Contains(t, body, `"retry_after_s":10`)
+	}
+}
+
 func TestOutputsV2Access(t *testing.T) {
 	for _, public := range []bool{false, true} {
 		env := newOutputsV2Env(t, public)
@@ -259,6 +367,7 @@ func TestOutputsV2Access(t *testing.T) {
 			for _, path := range []string{
 				fmt.Sprintf("pipelines/%d/outputs", c.step.PipelineID), fmt.Sprintf("steps/%d/outputs", c.step.ID),
 				fmt.Sprintf("steps/%d/outputs/logs", c.step.ID), fmt.Sprintf("steps/%d/outputs/logs/files/a.log", c.step.ID),
+				fmt.Sprintf("steps/%d/outputs/logs/text/a.log", c.step.ID),
 			} {
 				status, _ := env.get(t, path, true)
 				assert.Equal(t, c.user, status, "%s of a user, public %t", path, public)

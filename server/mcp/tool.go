@@ -52,8 +52,13 @@ type Backend interface {
 	LogMeta(ctx context.Context, stepID int64) (*explain.LogMeta, error)
 	// Tests are the tests of a pipeline or a step, as their logs told.
 	Tests(q view.TestsQuery) (*view.TestsPage, error)
-	// Outputs are the outputs of the current attempt of a step.
-	Outputs(ctx context.Context, stepID int64) ([]view.OutputSummary, error)
+	// Outputs are the outputs of all attempts of a step, and its current attempt.
+	Outputs(ctx context.Context, stepID int64) (all []view.OutputSummary, attempt int, err error)
+	// OutputFiles are the files of one of them, by path, whose paths start with
+	// dir and match the grep or regex of the query, and how many files it has.
+	OutputFiles(ctx context.Context, of OutputOf, dir string, q explain.WindowQuery) (found []view.OutputFile, all int, err error)
+	// OutputText is a window of a text file of one, or ErrNoFile.
+	OutputText(ctx context.Context, of OutputOf, path string, q explain.WindowQuery) (*view.OutputText, error)
 	// Flakes are the steps of repos that flaked, FlakyStepBrief all of one.
 	Flakes(q view.FlakesQuery) (*view.FlakesReport, error)
 	FlakyStepBrief(id int64, days int, manual bool) (*view.FlakyStepBrief, error)

@@ -15,7 +15,7 @@
 package explain
 
 import (
-	"bytes"
+	"context"
 	"unicode"
 	"unicode/utf8"
 
@@ -38,6 +38,9 @@ type windowFiller struct {
 	used   int
 	// match, if set, tells the lines kept.
 	match func([]byte) bool
+	// ctx bounds the time; once it is done no line is added, and err tells.
+	ctx context.Context //nolint:containedctx // of the one window it is for
+	err error
 	// context are the lines kept before and after a match; before holds
 	// the last of the lines before the next match as a ring from start, and
 	// after counts the lines still kept after the last one.
@@ -47,7 +50,6 @@ type windowFiller struct {
 	after       int
 	full        bool
 	buf         []byte
-	lower       []byte
 }
 
 // contextLine is a line of the ring of a filler, its text reused.
@@ -57,26 +59,13 @@ type contextLine struct {
 	text []byte
 }
 
-func newWindowFiller(step *model.Step, q WindowQuery) *windowFiller {
+func newWindowFiller(ctx context.Context, step *model.Step, q WindowQuery) *windowFiller {
 	f := &windowFiller{
+		ctx:    ctx,
 		window: &Window{StepID: step.ID, Lines: []WindowLine{}, Untrusted: true},
 		limit:  q.Lines,
 		budget: q.MaxBytes,
-	}
-	switch {
-	case q.Regex != nil:
-		f.match = q.Regex.Match
-	case q.Grep != "":
-		grep := []byte(q.Grep)
-		if !q.IgnoreCase {
-			f.match = func(text []byte) bool { return bytes.Contains(text, grep) }
-			break
-		}
-		grep = appendLower(nil, grep)
-		f.match = func(text []byte) bool {
-			f.lower = appendLower(f.lower[:0], text)
-			return bytes.Contains(f.lower, grep)
-		}
+		match:  q.Matcher(ctx),
 	}
 	if f.match != nil {
 		f.context = q.Context
@@ -87,11 +76,21 @@ func newWindowFiller(step *model.Step, q WindowQuery) *windowFiller {
 
 // windowLine is the line n at time t of a window, its text cut.
 func windowLine(n int, t int64, text []byte, match bool) WindowLine {
-	return WindowLine{N: n, TS: t, Text: truncateBytes(string(text), MaxWindowLineBytes), Match: match}
+	l := WindowLine{N: n, TS: t, Text: string(text), Match: match}
+	l.cut(MaxWindowLineBytes)
+	return l
+}
+
+// cut cuts the text to at most n bytes.
+func (l *WindowLine) cut(n int) {
+	if len(l.Text) > n {
+		l.Text, l.Cut = truncateBytes(l.Text, n), true
+	}
 }
 
 // add adds the line n at time t to the window if it is kept; false, with
-// the window's next line set, once the window is full.
+// the window's next line set, once the window is full, or with err set once
+// there is no more time.
 func (f *windowFiller) add(n int, t int64, data []byte) bool {
 	if f.full {
 		return false
@@ -100,7 +99,11 @@ func (f *windowFiller) add(n int, t int64, data []byte) bool {
 	if f.match == nil {
 		return f.put(windowLine(n, t, f.buf, false))
 	}
-	if f.match(f.buf) {
+	matches := f.match(f.buf)
+	if f.err = f.ctx.Err(); f.err != nil {
+		return false
+	}
+	if matches {
 		return f.matched(windowLine(n, t, f.buf, true))
 	}
 	switch {
@@ -160,12 +163,27 @@ func (f *windowFiller) put(l WindowLine) bool {
 		if len(f.window.Lines) > 0 {
 			return f.stop(l.N, StoppedByBytes)
 		}
-		l.Text = truncateBytes(l.Text, f.budget-WindowLineBytes)
+		l.cut(f.budget - WindowLineBytes)
 		cost = lineCost(l.Text)
 	}
 	f.window.Lines = append(f.window.Lines, l)
 	f.used += cost
 	return true
+}
+
+// lastOf are the last of the lines that fit in as many bytes: the very last
+// always, cut if it is longer.
+func lastOf(lines []WindowLine, most int) []WindowLine {
+	first, used := len(lines), 0
+	for first > 0 && used+lineCost(lines[first-1].Text) <= most {
+		first--
+		used += lineCost(lines[first].Text)
+	}
+	if first == len(lines) && first > 0 {
+		first--
+		lines[first].cut(most - WindowLineBytes)
+	}
+	return lines[first:]
 }
 
 func (f *windowFiller) stop(next int, by string) bool {

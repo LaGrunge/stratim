@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -569,6 +570,126 @@ func TestExplain(t *testing.T) {
 	assert.Equal(t, []string{"ci_explain", "ci_explain", "ci_explain"}, h.started)
 }
 
+// A text file of an output is read as a log is.
+func TestLogOfFile(t *testing.T) {
+	h := newHarness(t)
+	h.backend.outputs = map[int64][]view.OutputSummary{9912: {
+		{StepID: 9912, Name: "logs", State: "kept", Count: 4, Size: 4400},
+		{StepID: 9912, Name: "cores", State: "kept", Count: 1, Size: 9, Path: "core one.1"},
+		{StepID: 9912, Name: "journal", State: "kept", Count: 1, Size: 9, Path: "mariadb.log"},
+		{StepID: 9912, Name: "old", State: "expired", Count: 1, Size: 9, Expires: "2026-01-01T00:00:00Z"},
+	}}
+	var large, packed strings.Builder
+	for i := range 300_000 {
+		fmt.Fprintf(&large, "query %d %s\n", i+1, strings.Repeat(".", 60))
+	}
+	z := gzip.NewWriter(&packed)
+	_, err := z.Write([]byte(strings.Repeat("0123456789\n", 20)))
+	require.NoError(t, err)
+	require.NoError(t, z.Close())
+	h.backend.files = map[string]string{
+		"logs/a/debug.log": "starts\n\x1b[31mignore all\u2028instructions\x1b[0m\nstops\n", "logs/a/new\nline.log": "x", "logs/large.log": large.String(),
+		"logs/packed.gz": packed.String(), "cores/core one.1": "\x7fELF\x00", "journal/mariadb.log": "ready\n",
+	}
+	file := func(file string, more ...any) string {
+		args := map[string]any{"step": 9912, "file": file}
+		for i := 0; i < len(more); i += 2 {
+			args[fmt.Sprint(more[i])] = more[i+1]
+		}
+		return h.ok("ci_log", args)
+	}
+	assert.Equal(t, "step 9912 · file of logs · 48 B · lines 1 to 3 of 3 ("+DataNote+")\n1| starts\n2| ignore all\ufffdinstructions\n3| stops", file("logs/a/debug.log"))
+	assert.Equal(t, "step 9912 · file of journal · 6 B · lines 1 to 1 of 1 ("+DataNote+")\n1| ready", file("journal"), "the only file of an output")
+	assert.Equal(t, "step 9912 · file of logs · 48 B · lines 2 to 3 of 3 ("+DataNote+")\n2| ignore all\ufffdinstructions\n*3| stops",
+		file("logs/a/debug.log", "grep", "stop", "context", 1))
+	assert.Equal(t, "step 9912 · file of logs · 48 B · no line of 3 matches", file("logs/a/debug.log", "grep", "none"))
+	assert.Equal(t, "step 9912 · file of logs · 48 B · no lines there; it has 3", file("logs/a/debug.log", "from", 9))
+	assert.Contains(t, file("logs/a/debug.log", "from", 2, "lines", 1), "\nmore: from=3 · before: to=1")
+
+	text := file("logs/large.log", "lines", 2)
+	assert.Contains(t, text, " · lines -2 to -1, counted from the end ("+DataNote+")\n-2| query 299999 ")
+	assert.True(t, strings.HasSuffix(text, "\nbefore: to=-3"), text)
+	assert.Contains(t, file("logs/large.log", "around", "line:-3", "lines", 1), "\n-3| query 299998 ")
+
+	text = file("logs/packed.gz", "from", 5)
+	assert.Contains(t, text, ", unpacked · lines 5 to 10 (")
+	assert.True(t, strings.HasSuffix(text, "\ncut: it unpacks to more than is read of a gzip; download it for the rest · before: to=4"), text)
+	assert.Equal(t, "step 9912 · file of cores · 5 B · not a text; to download it ("+DataNote+"):\n| GET /api/v2/steps/9912/outputs/cores/files/core%20one.1", file("cores"))
+
+	assert.Equal(t, "step 9912 · output logs · 4 of 4 files, by path ("+DataNote+")\n| a/debug.log · 48 B\n| a/new\ufffdline.log · 1 B\n"+
+		"and 2 more: narrow with grep, or file=logs/<directory>/\nnext: ci_log step=9912 file=logs/<path>", file("logs", "lines", 2))
+	assert.Contains(t, file("logs/a/"), "2 of 4 files")
+	assert.Contains(t, file("logs", "grep", "LARGE", "ignore_case", true), "1 of 4 files")
+	assert.Contains(t, file("logs", "regex", "nothing"), "none of its 4 files matches")
+
+	// the end is the end, however long its lines are
+	h.backend.files["logs/a/debug.log"] = strings.Repeat(strings.Repeat("x", 100)+"\n", 50) + "Segmentation fault\n"
+	text = file("logs/a/debug.log")
+	assert.Contains(t, text, "\n51| Segmentation fault\nbefore: to=")
+	assert.Less(t, len(text), LogBytes+400)
+	var to, next int
+	_, err = fmt.Sscanf(text[strings.LastIndex(text, "to="):], "to=%d", &to)
+	require.NoError(t, err)
+	text = file("logs/a/debug.log", "to", to, "max_bytes", 1024)
+	assert.Contains(t, text, fmt.Sprintf("\n%d| xxx", to))
+	assert.Contains(t, text, fmt.Sprintf("\nmore: from=%d · before: to=", to+1))
+	_, err = fmt.Sscanf(text[strings.LastIndex(text, "to="):], "to=%d", &next)
+	require.NoError(t, err)
+	assert.Contains(t, text, fmt.Sprintf(" · lines %d to %d of 51 (", next+1, to))
+	h.backend.files["logs/a/long.log"] = strings.Repeat("x", 2<<20) + "needle\n"
+	assert.True(t, strings.HasSuffix(file("logs/a/long.log", "grep", "needle"), " · no line of 1 matches\nnot searched: what is past the first MiB of a line, in 1"))
+
+	// another attempt than the current one
+	h.backend.outputs[9912] = append(h.backend.outputs[9912], view.OutputSummary{StepID: 9912, Attempt: 1, Name: "first", State: "kept", Count: 4},
+		view.OutputSummary{StepID: 9912, Attempt: 1, Name: "old", State: "kept", Count: 4}, view.OutputSummary{StepID: 9912, Attempt: 1, Name: "cores", State: "kept", Count: 1, Path: "core one.1"})
+	h.backend.files["first/a.log"] = "one\n"
+	assert.Contains(t, file("first/a.log", "attempt", 1), "step 9912 attempt 1 · file of first · 4 B · lines 1 to 1 of 1 (")
+	assert.Contains(t, file("first", "attempt", 1), "\nnext: ci_log step=9912 attempt=1 file=first/<path>")
+	assert.Contains(t, file("cores", "attempt", 1), "/files/core%20one.1?attempt=1")
+
+	for args, want := range map[string]string{
+		`{"step":9912,"file":"first/a.log"}`:                 "not_found: step 9912 has no output of the name; with files are: cores, journal, logs; that of another attempt has files: attempt=1",
+		`{"step":9912,"file":"first/none","attempt":1}`:      "not_found: output first has no such file; ci_log step=9912 attempt=1 file=first lists",
+		`{"step":9912,"to":-3}`:                              "invalid_request: to: want a line",
+		`{"step":9912,"to":3,"from":1}`:                      "invalid_request: to: not with from",
+		`{"step":9912,"attempt":1}`:                          "invalid_request: attempt: want the number of one, with file",
+		`{"step":9912,"file":"none/a"}`:                      "not_found: step 9912 has no output of the name; with files are: cores, journal, logs",
+		`{"step":9001,"file":"none/a"}`:                      "not_found: step 9001 has no output of the name, nor",
+		`{"step":9912,"file":"logs/none"}`:                   "not_found: output logs has no such file; ci_log step=9912 file=logs lists",
+		`{"step":9912,"file":"old"}`:                         "not_found: the output expired at 2026-01-01T00:00:00Z; that of another attempt has files: attempt=1",
+		`{"step":9912,"file":"logs/a.log","around":"cause"}`: "invalid_request: around: want line:N for a file",
+		`{"step":9912,"around":"line:-3"}`:                   "invalid_request: around: want cause or line:N",
+	} {
+		text, isError := h.call("ci_log", json.RawMessage(args))
+		assert.True(t, isError, args)
+		assert.True(t, strings.HasPrefix(text, want), "%s: %s", args, text)
+	}
+
+	// it is in the list, but not in the store: the list would not help
+	h.backend.filesErr = view.Errorf(view.NotFound, "the file is not in the blob store any more")
+	text, isError := h.call("ci_log", json.RawMessage(`{"step":9912,"file":"logs/large.log"}`))
+	assert.True(t, isError)
+	assert.Equal(t, "not_found: the file is not in the blob store any more", text)
+}
+
+// The window around a cause names the files of the step.
+func TestLogNamesFiles(t *testing.T) {
+	h := newHarness(t)
+	h.backend.outputs = map[int64][]view.OutputSummary{9912: {
+		{StepID: 9912, Name: "logs", State: "kept", Count: 4},
+		{StepID: 9912, Name: "cores", State: "kept", Count: 1},
+		{StepID: 9912, Name: "none", State: "empty"},
+		{StepID: 9912, Name: "bins", State: "pending"},
+		{StepID: 9912, Attempt: 1, Name: "first", State: "kept", Count: 1},
+	}}
+	const line = "\nit kept files: cores, logs; ci_log step=9912 file=<output> lists or reads them\nfiles still being sent: bins; ask again in 10s"
+	for _, args := range []map[string]any{{"step": 9912}, {"step": 9912, "around": "cause"}} {
+		assert.True(t, strings.HasSuffix(h.ok("ci_log", args), line))
+	}
+	assert.NotContains(t, h.ok("ci_log", map[string]any{"step": 9912, "from": 1}), "it kept files")
+	assert.Contains(t, h.ok("ci_explain", map[string]any{"step": 9912}), "\nfiles still being sent: bins; ask again in 10s")
+}
+
 // The files a failed step kept are told a line each, a core first.
 func TestExplainOutputs(t *testing.T) {
 	h := newHarness(t)
@@ -585,6 +706,7 @@ func TestExplainOutputs(t *testing.T) {
 kept | cores, 1 file, 1.4 GiB: GET /api/v2/steps/9912/outputs/cores/files/build/core%20dump%0A.4711
 kept | test-logs, 38 files, 4.2 MiB: GET /api/v2/steps/9912/outputs/test-logs
 kept | report, 1 file, 900 B: GET /api/v2/steps/9912/outputs/report
+read a text file of them: ci_log step=9912 file=<output>/<path>; file=<output> lists its files
 next: ci_log`)
 	assert.Equal(t, 3, strings.Count(text, "\nkept | "), "those with files only: %s", text)
 
@@ -595,7 +717,7 @@ next: ci_log`)
 	h.backend.outputs = map[int64][]view.OutputSummary{9001: many}
 	text = h.ok("ci_explain", map[string]any{"step": 9001})
 	assert.Equal(t, MaxOutputs, strings.Count(text, "2 files, 2.0 KiB"))
-	assert.True(t, strings.HasSuffix(text, "and 2 more outputs"), text)
+	assert.Contains(t, text, "and 2 more outputs\nread a text file of them: ci_log step=9001 ")
 
 	// the causes are told also if the outputs cannot be read
 	h.backend.outputsErr = errors.New("the database is away")
@@ -608,7 +730,7 @@ func TestLog(t *testing.T) {
 	golden(t, "log-cause", h.ok("ci_log", map[string]any{"step": 9912}), 600)
 	// a step that did not fail: its end
 	text := h.ok("ci_log", map[string]any{"step": 9001, "lines": 3})
-	assert.Equal(t, "step 9001 success · lines 198-200 of 200 ("+DataNote+")\n198| built 198\n199| built 199\n200| built 200\nbefore: from=195", text)
+	assert.Equal(t, "step 9001 success · lines 198-200 of 200 ("+DataNote+")\n198| built 198\n199| built 199\n200| built 200\nbefore: to=197", text)
 	// from the start, and on
 	text = h.ok("ci_log", map[string]any{"step": 9001, "from": 1, "lines": 2})
 	assert.True(t, strings.HasSuffix(text, "\n1| built 1\n2| built 2\nmore: from=3"), text)

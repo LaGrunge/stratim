@@ -15,6 +15,7 @@
 package explain
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -441,4 +442,34 @@ func TestExplainALogNotDeletedYet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, r.Causes[0].Line)
 	assert.False(t, r.Deleted)
+}
+
+// Of an end too long for the bytes the last lines are given.
+func TestWindowKeepsTheEnd(t *testing.T) {
+	var lines []*model.LogEntry
+	for i := range 100 {
+		lines = append(lines, &model.LogEntry{Line: i, Data: []byte(fmt.Sprintf("%-100d", i+1))})
+	}
+	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: lines}), nil)
+	read := func(q WindowQuery) *Window {
+		got, err := w.Window(t.Context(), &model.Step{ID: 1}, q)
+		require.NoError(t, err)
+		return got
+	}
+	got := read(WindowQuery{From: -50, Lines: 50, MaxBytes: 10 * (100 + WindowLineBytes), KeepEnd: true})
+	assert.Equal(t, []int{91, 92, 93, 94, 95, 96, 97, 98, 99, 100}, numbers(got))
+	assert.Empty(t, got.StoppedBy)
+	assert.Zero(t, got.NextFrom)
+	got = read(WindowQuery{To: 90, Lines: 50, MaxBytes: 10 * (100 + WindowLineBytes)})
+	assert.Equal(t, []int{81, 82, 83, 84, 85, 86, 87, 88, 89, 90}, numbers(got))
+	assert.Equal(t, 91, got.NextFrom)
+	assert.Equal(t, []int{1, 2, 3}, numbers(read(WindowQuery{To: 3, Lines: 50, MaxBytes: MaxWindowBytes})))
+	assert.Len(t, read(WindowQuery{From: -50, Lines: 50, MaxBytes: MaxWindowBytes, KeepEnd: true}).Lines, 50)
+	assert.Equal(t, 51, read(WindowQuery{From: -50, Lines: 50, MaxBytes: 300}).Lines[0].N)
+
+	lines[99].Data = bytes.Repeat([]byte("x"), 9000)
+	got = read(WindowQuery{From: -50, Lines: 50, MaxBytes: 1000, KeepEnd: true})
+	assert.Equal(t, []int{100}, numbers(got))
+	assert.True(t, got.Lines[0].Cut)
+	assert.LessOrEqual(t, len(got.Lines[0].Text), 1000-WindowLineBytes)
 }

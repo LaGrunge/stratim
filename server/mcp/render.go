@@ -58,10 +58,10 @@ func (o *out) linef(format string, args ...any) {
 func (o *out) text() string { return strings.TrimRight(o.String(), "\n") }
 
 // dataLine writes a line of a log: its number, if any, and its text after
-// "|", cut to MaxLineRunes, on one line.
+// "|", cut to MaxLineRunes, on one line. A negative number counts from the end.
 func (o *out) dataLine(prefix string, n int, text string) {
 	o.WriteString(prefix)
-	if n > 0 {
+	if n != 0 {
 		o.WriteString(strconv.Itoa(n))
 	}
 	o.WriteString("| ")

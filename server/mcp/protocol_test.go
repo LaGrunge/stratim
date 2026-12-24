@@ -78,12 +78,12 @@ func toolNames(t *testing.T, h *harness) []string {
 }
 
 // What the tools cost before the first call: the whole listing, its
-// schemas too, of about 2250 tokens at most, for fourteen tools.
+// schemas too, of about 2750 tokens at most, for sixteen tools.
 func TestToolsList(t *testing.T) {
 	h := newHarness(t)
 	w := h.rpc(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	assert.LessOrEqual(t, len(w.Body.Bytes()), 10900, "tools/list takes %d bytes", len(w.Body.Bytes()))
-	golden(t, "tools-list", w.Body.String(), 2700)
+	assert.LessOrEqual(t, len(w.Body.Bytes()), 11000, "tools/list takes %d bytes", len(w.Body.Bytes()))
+	golden(t, "tools-list", w.Body.String(), 2750)
 	assert.Equal(t, []string{"ci_status", "ci_pipelines", "ci_wait", "ci_explain", "ci_tests", "ci_flakes", "ci_pulls", "ci_main", "ci_crons", "ci_settings", "ci_log", "ci_restart", "ci_cancel", "ci_cron_set", "ci_repos", "ci_health"}, toolNames(t, h))
 
 	// repo becomes optional once the checkout tells it

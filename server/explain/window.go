@@ -19,7 +19,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -99,14 +98,21 @@ type WindowLine struct {
 	// Match marks, of a window filtered by grep or regex, the lines that
 	// match, as opposed to the lines of context around them.
 	Match bool `json:"match,omitempty"`
+	// Cut tells that the text is not all of the line.
+	Cut bool `json:"-"`
 } //	@name	LogWindowLine
 
 // WindowQuery is what a window is asked for.
 type WindowQuery struct {
 	// From is the first line, from 1; a negative one counts from the end.
 	From int
+	// To, if set, is the last line, instead of From: of the lines up to it the
+	// last that fit. One below 1 has none before it.
+	To int
 	// Lines are the most lines, at most MaxWindowLines.
 	Lines int
+	// KeepEnd gives of those lines the last that fit MaxBytes, not the first.
+	KeepEnd bool
 	// MaxBytes are the most bytes, DefaultWindowBytes if 0.
 	MaxBytes int
 	// Grep, if set, keeps only the lines that contain it.
@@ -122,17 +128,6 @@ type WindowQuery struct {
 	// explainer finds at a line.
 	AroundLine  int
 	AroundCause bool
-}
-
-// CompileRegex compiles a regular expression a window is filtered by.
-func CompileRegex(expr string, ignoreCase bool) (*regexp.Regexp, error) {
-	if len(expr) > MaxGrepBytes {
-		return nil, fmt.Errorf("at most %d bytes", MaxGrepBytes)
-	}
-	if ignoreCase {
-		expr = "(?i)" + expr
-	}
-	return regexp.Compile(expr)
 }
 
 // Windows gives windows of the steps' logs.
@@ -176,6 +171,11 @@ func (w *Windows) window(ctx context.Context, step *model.Step, q WindowQuery) (
 	q.MaxBytes = min(max(cmp.Or(q.MaxBytes, DefaultWindowBytes), MinWindowBytes), MaxWindowBytes)
 	q.Context = min(max(q.Context, 0), MaxWindowContext)
 	switch {
+	case q.To < 0:
+		return newWindowFiller(ctx, step, q).window, nil
+	case q.To > 0:
+		q.From, q.KeepEnd = max(q.To-q.Lines+1, 1), true
+		q.Lines = q.To - q.From + 1
 	case q.AroundLine > 0:
 		return w.around(ctx, step, q, q.AroundLine)
 	case q.AroundCause:
@@ -186,8 +186,32 @@ func (w *Windows) window(ctx context.Context, step *model.Step, q WindowQuery) (
 		if line > 0 {
 			return w.around(ctx, step, q, line)
 		}
-		q.From = -q.Lines // no cause at a line: the end of the log
+		q.From, q.KeepEnd = -q.Lines, true // no cause at a line: the end of the log
 	}
+	if !q.KeepEnd {
+		return w.read(ctx, step, q)
+	}
+	most := q.MaxBytes
+	q.MaxBytes = q.Lines * (MaxWindowLineBytes + WindowLineBytes) // all of them
+	window, err := w.read(ctx, step, q)
+	if err != nil {
+		return nil, err
+	}
+	if q.To > 0 {
+		// a file numbered from its end begins at a line that is found, not known
+		for i, l := range window.Lines {
+			if l.N > q.To {
+				window.Lines, window.NextFrom, window.StoppedBy = window.Lines[:i], l.N, StoppedByLines
+				break
+			}
+		}
+	}
+	window.Lines = lastOf(window.Lines, most)
+	return window, nil
+}
+
+// read reads a window from a line on, or from the end.
+func (w *Windows) read(ctx context.Context, step *model.Step, q WindowQuery) (*Window, error) {
 	if q.From < 0 && log.ReadsWhole(w.logs) {
 		return w.windowFromEnd(ctx, step, q)
 	}
@@ -199,14 +223,18 @@ func (w *Windows) window(ctx context.Context, step *model.Step, q WindowQuery) (
 		}
 		from = max(last+1+q.From+1, 1)
 	}
-	f := newWindowFiller(step, q)
+	f := newWindowFiller(ctx, step, q)
 	scanned := 0 // the last line looked at
 	err := w.logs.LogStreamFrom(ctx, step, from-1, func(entry *model.LogEntry) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		n := entry.Line + 1
-		if !f.add(n, entry.Time, entry.Data) {
+		more := f.add(n, entry.Time, entry.Data)
+		if err := f.err; err != nil {
+			return err
+		}
+		if !more {
 			return errWindowFull
 		}
 		scanned = n
@@ -247,11 +275,18 @@ func (w *Windows) windowFromEnd(ctx context.Context, step *model.Step, q WindowQ
 	if err != nil {
 		return nil, err
 	}
-	f := newWindowFiller(step, q)
-	for _, entry := range ring {
-		if !f.add(entry.Line+1, entry.Time, entry.Data) {
-			break
+	f := newWindowFiller(ctx, step, q)
+	for i, entry := range ring {
+		if f.add(entry.Line+1, entry.Time, entry.Data) {
+			continue
 		}
+		if f.err != nil {
+			if i == 0 {
+				return nil, f.err
+			}
+			f.window.NextFrom, f.window.StoppedBy = entry.Line+1, StoppedByTime
+		}
+		break
 	}
 	return f.window, nil
 }

@@ -72,6 +72,13 @@ func lost(err error) error {
 	return err
 }
 
+// ReadRange reads length bytes of the file from the offset on, all to its end if
+// length is 0. It gives ErrLost if there is no such object.
+func (s *Service) ReadRange(ctx context.Context, file *model.StoredFile, offset, length int64) (io.ReadCloser, error) {
+	r, _, err := s.blobs.Get(ctx, file.Key, blob.Range{Offset: offset, Length: length})
+	return r, lost(err)
+}
+
 // File reads a file, from where it is sought to. It may be closed while it is
 // read: http.ServeContent reads several ranges in a goroutine that can outlive
 // it.

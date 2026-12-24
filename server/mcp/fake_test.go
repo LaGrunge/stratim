@@ -15,8 +15,11 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +31,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
+	"go.woodpecker-ci.org/woodpecker/v3/server/textfile"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -63,7 +67,10 @@ type fakeBackend struct {
 	tests map[int64]*view.TestsPage
 	// outputs are the outputs of each step
 	outputs    map[int64][]view.OutputSummary
+	filesErr   error
 	outputsErr error
+	// files are those of outputs, by output and path
+	files map[string]string
 	// flakes are the flaky steps told, and flakesQuery what was asked last
 	flakes      *view.FlakesReport
 	flakesQuery view.FlakesQuery
@@ -332,8 +339,48 @@ func (b *fakeBackend) FlakyStepBrief(id int64, days int, manual bool) (*view.Fla
 	return &view.FlakyStepBrief{Text: fmt.Sprintf("# Flaky CI step %d, %d days, %v\n", id, days, manual), Untrusted: true, FlakyStepID: id, StepID: b.flakedStep}, nil
 }
 
-func (b *fakeBackend) Outputs(_ context.Context, stepID int64) ([]view.OutputSummary, error) {
-	return slices.Clone(b.outputs[stepID]), b.outputsErr
+func (b *fakeBackend) Outputs(_ context.Context, stepID int64) ([]view.OutputSummary, int, error) {
+	all := slices.Clone(b.outputs[stepID])
+	for i := range all {
+		all[i].Attempt = cmp.Or(all[i].Attempt, 2)
+	}
+	return all, 2, b.outputsErr
+}
+
+func (b *fakeBackend) OutputFiles(ctx context.Context, of OutputOf, dir string, q explain.WindowQuery) (files []view.OutputFile, all int, err error) {
+	match := q.Matcher(ctx)
+	for _, name := range slices.Sorted(maps.Keys(b.files)) {
+		if path, is := strings.CutPrefix(name, of.Name+"/"); is {
+			all++
+			if strings.HasPrefix(path, dir) && (match == nil || match([]byte(path))) {
+				files = append(files, view.OutputFile{Path: path, Size: int64(len(b.files[name]))})
+			}
+		}
+	}
+	return files, all, nil
+}
+
+// ReadRange implements textfile.Source.
+func (b *fakeBackend) ReadRange(_ context.Context, f *model.StoredFile, offset, length int64) (io.ReadCloser, error) {
+	r := strings.NewReader(b.files[f.Key])
+	return io.NopCloser(io.NewSectionReader(r, offset, cmp.Or(length, r.Size()))), nil
+}
+
+func (b *fakeBackend) OutputText(ctx context.Context, of OutputOf, path string, q explain.WindowQuery) (*view.OutputText, error) {
+	key := of.Name + "/" + path
+	content, found := b.files[key]
+	if !found {
+		return nil, ErrNoFile
+	}
+	if b.filesErr != nil {
+		return nil, b.filesErr
+	}
+	size := int64(len(content))
+	w, err := textfile.New(b, textfile.Options{Unpack: 100}).Window(ctx, "", &model.StoredFile{Key: key, SHA256: key, Size: size}, q)
+	if err != nil {
+		return nil, err
+	}
+	return &view.OutputText{StepID: of.StepID, Attempt: of.Attempt, Output: of.Name, Path: path, Size: size, Window: *w}, nil
 }
 
 func (b *fakeBackend) Tests(q view.TestsQuery) (*view.TestsPage, error) {
@@ -404,6 +451,9 @@ func (b *fakeBackend) Window(_ context.Context, stepID int64, q explain.WindowQu
 	w := &explain.Window{StepID: stepID, StepStatus: b.statuses[stepID], Lines: []explain.WindowLine{}, Untrusted: true}
 	from := q.From
 	switch {
+	case q.To > 0:
+		from = max(q.To-q.Lines+1, 1)
+		q.Lines = q.To - from + 1
 	case q.AroundCause:
 		w.Around = b.causes[stepID].Causes[0].Line
 		from = max(w.Around-(q.Lines-1)/2, 1)

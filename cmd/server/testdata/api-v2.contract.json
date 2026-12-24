@@ -3192,6 +3192,127 @@
         }
       }
     },
+    "/v2/steps/{step_id}/outputs/{output}/text/{path}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "output",
+            "in": "path",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "type": "string",
+            "required": true
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "type": "integer",
+            "default": 1
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "type": "integer",
+            "default": 100
+          },
+          {
+            "name": "max_bytes",
+            "in": "query",
+            "type": "integer",
+            "default": 8192
+          },
+          {
+            "name": "grep",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "regex",
+            "in": "query",
+            "type": "string"
+          },
+          {
+            "name": "ignore_case",
+            "in": "query",
+            "type": "boolean"
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "type": "integer",
+            "default": 0
+          },
+          {
+            "name": "around",
+            "in": "query",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/OutputText"
+            }
+          },
+          "304": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "504": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/steps/{step_id}/tests": {
       "get": {
         "produces": [
@@ -5728,6 +5849,59 @@
         },
         "when": {
           "type": "string"
+        }
+      }
+    },
+    "OutputText": {
+      "type": "object",
+      "properties": {
+        "around": {
+          "type": "integer"
+        },
+        "attempt": {
+          "type": "integer"
+        },
+        "eof": {
+          "type": "boolean"
+        },
+        "gzip": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line_count": {
+          "type": "integer"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextLine"
+          }
+        },
+        "next_from": {
+          "type": "integer"
+        },
+        "not_searched": {
+          "type": "integer"
+        },
+        "output": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "step_id": {
+          "type": "integer"
+        },
+        "stopped_by": {
+          "type": "string"
+        },
+        "untrusted": {
+          "type": "boolean"
         }
       }
     },
@@ -8352,6 +8526,23 @@
               "$ref": "#/definitions/TestCounts"
             }
           ]
+        }
+      }
+    },
+    "TextLine": {
+      "type": "object",
+      "properties": {
+        "cut": {
+          "type": "boolean"
+        },
+        "match": {
+          "type": "boolean"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
         }
       }
     },
