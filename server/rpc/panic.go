@@ -16,11 +16,13 @@ package rpc
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"runtime/debug"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -39,7 +41,7 @@ var panics = promauto.NewCounterVec(prometheus.CounterOpts{
 func recoverUnary(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (_ any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = answerBroken(info.FullMethod, p)
+			err = answerBroken(log.Logger, info.FullMethod, p)
 		}
 	}()
 	return handler(ctx, req)
@@ -49,16 +51,16 @@ func recoverUnary(ctx context.Context, req any, info *grpc.UnaryServerInfo, hand
 func recoverStream(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = answerBroken(info.FullMethod, p)
+			err = answerBroken(log.Logger, info.FullMethod, p)
 		}
 	}()
 	return handler(srv, stream)
 }
 
 // answerBroken tells of a panic in the log, and gives what the agent is told.
-func answerBroken(fullMethod string, p any) error {
+func answerBroken(logger zerolog.Logger, fullMethod string, p any) error {
 	method := path.Base(fullMethod)
 	panics.WithLabelValues(method).Inc()
-	log.Error().Str("method", method).Interface("recovered", p).Str("stack", string(debug.Stack())).Msg("the handler of an agent's call panicked")
+	logger.Error().Str("method", method).Str("recovered", fmt.Sprint(p)).Str("stack", string(debug.Stack())).Msg("the handler of an agent's call panicked")
 	return status.Error(codes.Internal, "internal error")
 }

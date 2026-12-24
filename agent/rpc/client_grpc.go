@@ -58,8 +58,8 @@ const (
 	maxLogFlushWait = 30 * time.Second
 
 	// The ends of the steps of a workflow wait maxLogRefusedWait in all for lines
-	// that the server, though it answers, cannot store, as when its disk is full:
-	// the build goes on then, and the lines are sent once there is room.
+	// that the server, though it answers, cannot store, as when its disk is full, or
+	// fails on: the build goes on then, and the lines are sent once there is room.
 	maxLogRefusedWait = 2 * time.Minute
 	// The waits between the tries to send lines.
 	minLogRetryWait = 10 * time.Millisecond
@@ -701,7 +701,7 @@ func (c *client) sendLogs(ctx context.Context, spool *logSpool, entries []*proto
 		_, err := c.client.Log(ctx, req)
 		err = internal.limit(classifyRPCErr(ctx, err))
 		notStored, _ := proto.IsLogNotStored(err)
-		tired := spool.answered(time.Now(), err == nil, notStored)
+		tired := spool.answered(time.Now(), err == nil, notStored || status.Code(err) == codes.Internal)
 		if err == nil || ctx.Err() != nil || errors.Is(err, backoff.ErrPermanent) {
 			return err
 		}

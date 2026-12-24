@@ -15,12 +15,14 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -115,4 +117,16 @@ func TestPanicOfAHandler(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server does not stop")
 	}
+}
+
+// The log tells what the panic was, also one of the runtime.
+func TestPanicIsLogged(t *testing.T) {
+	var logged bytes.Buffer
+	func() {
+		defer func() { _ = answerBroken(zerolog.New(&logged), "/a/Logged", recover()) }()
+		var none []int
+		_ = none[logged.Len()]
+	}()
+	assert.Contains(t, logged.String(), "index out of range [0] with length 0")
+	assert.Contains(t, logged.String(), "TestPanicIsLogged", "its stack")
 }

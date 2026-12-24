@@ -82,6 +82,9 @@ type logFlush struct {
 	gone  <-chan struct{}
 	since time.Time
 	run   string
+	// refused is how long it waited for lines the server could not store, others
+	// stored in between or not.
+	refused time.Duration
 }
 
 // spoolItem is one batch of log entries to send, or a flush.
@@ -223,21 +226,26 @@ func (s *logSpool) answered(now time.Time, stored, notStored bool) (tired time.D
 			if !before.IsZero() {
 				d = min(now.Sub(before), now.Sub(flush.since))
 			}
+			flush.refused += d
 			waited[flush.run] = max(waited[flush.run], d)
 		}
 	}
 	for run, d := range waited {
 		s.spent[run] += d
-		if left := maxLogRefusedWait - s.spent[run]; left > 0 && (tired == 0 || left < tired) {
-			tired = left
-		}
 	}
 	s.items = slices.DeleteFunc(s.items, func(item *spoolItem) bool {
-		if item.flush == nil || s.spent[item.flush.run] < maxLogRefusedWait {
+		if item.flush == nil {
 			return false
 		}
-		close(item.flush.over)
-		return true
+		left := maxLogRefusedWait - max(s.spent[item.flush.run], item.flush.refused)
+		if left <= 0 {
+			close(item.flush.over)
+			return true
+		}
+		if !isDone(item.flush.gone) && (tired == 0 || left < tired) {
+			tired = left
+		}
+		return false
 	})
 	return tired
 }
