@@ -29,6 +29,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // Create must return ErrFiltered unwrapped so callers can use errors.Is.
@@ -36,6 +37,7 @@ func TestCreateSkipCommitMessageReturnsErrFiltered(t *testing.T) {
 	t.Parallel()
 
 	mockStore := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, mockStore)
 	mockStore.On("CronApplyConfig", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe() // crons of the config, on a push to the default branch
 	repo := &model.Repo{ID: 10, UserID: 1, FullName: "octocat/hello-world"}
 	mockStore.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
@@ -52,12 +54,13 @@ func TestCreateSkipCommitMessageReturnsErrFiltered(t *testing.T) {
 
 // The `when` filter path persists the pipeline first, then deletes it.
 func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
-	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world", Config: ".woodpecker.yaml"}
+	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world"}
 
 	// A push webhook against a tag-only workflow leaves nothing to run.
 	yaml := []byte("when:\n  - event: tag\n\nsteps:\n  - name: test\n    image: alpine\n    commands:\n      - echo hi\n")
 
 	mockStore := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, mockStore)
 	mockStore.On("CronApplyConfig", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe() // crons of the config, on a push to the default branch
 	mockStore.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
 	mockStore.On("CreatePipeline", mock.Anything, mock.Anything).Return(nil)
@@ -76,17 +79,17 @@ func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
 	mockManager.On("ForgeFromRepo", mock.Anything).Return(mockForge, nil)
 
 	configService := config_service_mocks.NewMockService(t)
-	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return([]*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: yaml}}, nil)
-	mockManager.On("ConfigServiceFromRepo", mock.Anything).Return(configService)
+	mockManager.On("ConfigServiceOf", mock.Anything).Return(configService)
 
 	secretService := secret_service_mocks.NewMockService(t)
 	secretService.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Secret{}, nil)
-	mockManager.On("SecretServiceFromRepo", mock.Anything).Return(secretService, nil)
+	mockManager.On("SecretServiceOf", mock.Anything).Return(secretService, nil)
 
 	registryService := registry_service_mocks.NewMockService(t)
 	registryService.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Registry{}, nil)
-	mockManager.On("RegistryServiceFromRepo", mock.Anything).Return(registryService, nil)
+	mockManager.On("RegistryServiceOf", mock.Anything).Return(registryService, nil)
 
 	mockManager.On("EnvironmentService").Return(nil, nil)
 
@@ -106,6 +109,7 @@ func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
 func TestCreateKeepsUnrunPushFirst(t *testing.T) {
 	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world", Branch: "main"}
 	s := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, s)
 	s.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
 	s.On("CreatePipeline", mock.Anything, mock.Anything).Return(nil)
 	s.On("PushesBefore", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -119,9 +123,9 @@ func TestCreateKeepsUnrunPushFirst(t *testing.T) {
 	mockManager := manager_mocks.NewMockManager(t)
 	mockManager.On("ForgeFromRepo", mock.Anything).Return(forge_mocks.NewMockForge(t), nil)
 	configService := config_service_mocks.NewMockService(t)
-	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(nil, &forge_types.ErrConfigNotFound{})
-	mockManager.On("ConfigServiceFromRepo", mock.Anything).Return(configService)
+	mockManager.On("ConfigServiceOf", mock.Anything).Return(configService)
 	server.Config.Services.Manager = mockManager
 
 	_, err := Create(t.Context(), s, repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "b", Before: "a"})

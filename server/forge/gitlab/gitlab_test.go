@@ -629,6 +629,22 @@ func TestGitLab(t *testing.T) {
 	})
 }
 
+// Who sees a project is told by the API and by the webhooks that say so.
+func TestVisibilityOfTheForge(t *testing.T) {
+	for visibility, want := range map[gitlab.VisibilityValue]model.RepoVisibility{
+		gitlab.PublicVisibility: model.VisibilityPublic, gitlab.InternalVisibility: model.VisibilityInternal, gitlab.PrivateVisibility: model.VisibilityPrivate,
+	} {
+		repo, err := new(GitLab).convertGitLabRepo(&gitlab.Project{PathWithNamespace: "a/b", Visibility: visibility}, nil)
+		require.NoError(t, err)
+		assert.Equal(t, want, repo.Visibility())
+		hook := new(gitlab.PushEvent)
+		hook.Project.PathWithNamespace, hook.Project.Visibility = "a/b", visibility
+		pushed, _, err := convertPushHook(hook)
+		require.NoError(t, err)
+		assert.Equal(t, want, pushed.ForgeVisibility)
+	}
+}
+
 func TestExtractFromPath(t *testing.T) {
 	type testCase struct {
 		name        string

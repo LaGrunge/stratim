@@ -16,6 +16,7 @@ package view
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
@@ -137,9 +138,13 @@ func heldOf(st store.Store, repos map[int64]*model.Repo, ids []int64) ([]*model.
 	for _, p := range active {
 		of[p.RepoID] = append(of[p.RepoID], p)
 	}
+	settings, err := st.RepoSettings(slices.Collect(maps.Keys(of))...)
+	if err != nil {
+		return nil, err
+	}
 	var held []*model.Pipeline
 	for id, active := range of {
-		outdated := line.Outdated(repos[id], active)
+		outdated := line.Outdated(repos[id], settings[id], active)
 		for _, p := range active {
 			if p.Status == model.StatusBlocked && !outdated[p.ID] {
 				held = append(held, p)

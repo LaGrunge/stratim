@@ -208,9 +208,9 @@ func TestReadRepos(t *testing.T) {
 		"mine": {active: true, pull: true}, "denied": {active: true}, "off": {pull: true}, "public": {active: true, public: true},
 	} {
 		repo := repoNamed(t, s, name)
-		repo.IsActive, repo.Visibility = is.active, model.VisibilityPrivate
+		repo.IsActive, repo.ForgeVisibility = is.active, model.VisibilityPrivate
 		if is.public {
-			repo.Visibility = model.VisibilityPublic
+			repo.ForgeVisibility = model.VisibilityPublic
 		}
 		require.NoError(t, s.UpdateRepo(repo))
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: is.pull, Synced: 1}))

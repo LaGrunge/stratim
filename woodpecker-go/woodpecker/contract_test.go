@@ -64,10 +64,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"WhoamiToken":      reflect.TypeFor[WhoamiToken](),
 		"WhoamiBot":        reflect.TypeFor[WhoamiBot](),
 		"SettingsView":     reflect.TypeFor[SettingsView](),
-		"SettingsValues":   reflect.TypeFor[SettingsValues](),
+		"SettingsChange":   reflect.TypeFor[SettingsChange](),
 		"SettingValue":     reflect.TypeFor[SettingValue](),
-		"TrackerSetting":   reflect.TypeFor[TrackerSetting](),
-		"Tracker":          reflect.TypeFor[Tracker](),
 		"Ticket":           reflect.TypeFor[Ticket](),
 		"RepoList":         reflect.TypeFor[RepoViewList](),
 		"WaitResult":       reflect.TypeFor[PipelineWaitResult](),
@@ -128,7 +126,7 @@ func TestTypesFollowTheContract(t *testing.T) {
 // jsonNames are the sorted JSON names of the fields of a struct.
 func jsonNames(ty reflect.Type) []string {
 	var out []string
-	for f := range ty.Fields() {
+	for _, f := range reflect.VisibleFields(ty) {
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name != "-" && name != "" {
 			out = append(out, name)

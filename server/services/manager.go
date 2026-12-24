@@ -38,11 +38,11 @@ type SetupForge func(forge *model.Forge) (forge.Forge, error)
 
 type Manager interface {
 	SignaturePublicKey() crypto.PublicKey
-	SecretServiceFromRepo(repo *model.Repo) secret.Service
+	SecretServiceOf(is model.SettingsInForce) secret.Service
 	SecretService() secret.Service
-	RegistryServiceFromRepo(repo *model.Repo) registry.Service
+	RegistryServiceOf(is model.SettingsInForce) registry.Service
 	RegistryService() registry.Service
-	ConfigServiceFromRepo(repo *model.Repo) config.Service
+	ConfigServiceOf(is model.SettingsInForce) config.Service
 	EnvironmentService() environment.Service
 	ForgeFromRepo(repo *model.Repo) (forge.Forge, error)
 	ForgeFromUser(user *model.User) (forge.Forge, error)
@@ -101,9 +101,9 @@ func (m *manager) SignaturePublicKey() crypto.PublicKey {
 	return m.signaturePublicKey
 }
 
-func (m *manager) SecretServiceFromRepo(repo *model.Repo) secret.Service {
-	if repo.SecretExtensionEndpoint != "" {
-		return secret.NewCombined(m.secret, secret.NewHTTP(strings.TrimRight(repo.SecretExtensionEndpoint, "/"), m.client, repo.SecretExtensionNetrc))
+func (m *manager) SecretServiceOf(is model.SettingsInForce) secret.Service {
+	if url := model.SecretExtensionURL.In(is); url != "" {
+		return secret.NewCombined(m.secret, secret.NewHTTP(strings.TrimRight(url, "/"), m.client, model.SecretExtensionNetrc.In(is)))
 	}
 
 	return m.SecretService()
@@ -113,9 +113,9 @@ func (m *manager) SecretService() secret.Service {
 	return m.secret
 }
 
-func (m *manager) RegistryServiceFromRepo(repo *model.Repo) registry.Service {
-	if repo.RegistryExtensionEndpoint != "" {
-		return registry.NewWithExtension(m.registry, registry.NewHTTP(strings.TrimRight(repo.RegistryExtensionEndpoint, "/"), m.client, repo.RegistryExtensionNetrc))
+func (m *manager) RegistryServiceOf(is model.SettingsInForce) registry.Service {
+	if url := model.RegistryExtensionURL.In(is); url != "" {
+		return registry.NewWithExtension(m.registry, registry.NewHTTP(strings.TrimRight(url, "/"), m.client, model.RegistryExtensionNetrc.In(is)))
 	}
 	return m.RegistryService()
 }
@@ -124,12 +124,12 @@ func (m *manager) RegistryService() registry.Service {
 	return m.registry
 }
 
-func (m *manager) ConfigServiceFromRepo(repo *model.Repo) config.Service {
-	if repo.ConfigExtensionEndpoint != "" {
-		if repo.ConfigExtensionExclusive {
-			return config.NewHTTP(strings.TrimRight(repo.ConfigExtensionEndpoint, "/"), m.client, repo.ConfigExtensionNetrc)
+func (m *manager) ConfigServiceOf(is model.SettingsInForce) config.Service {
+	if url := model.ConfigExtensionURL.In(is); url != "" {
+		if model.ConfigExtensionOnly.In(is) {
+			return config.NewHTTP(strings.TrimRight(url, "/"), m.client, model.ConfigExtensionNetrc.In(is))
 		}
-		return config.NewCombined(m.config, config.NewHTTP(strings.TrimRight(repo.ConfigExtensionEndpoint, "/"), m.client, repo.ConfigExtensionNetrc))
+		return config.NewCombined(m.config, config.NewHTTP(strings.TrimRight(url, "/"), m.client, model.ConfigExtensionNetrc.In(is)))
 	}
 
 	return m.config

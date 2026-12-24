@@ -42,6 +42,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/sli"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -80,7 +81,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, s.CreateUser(user))
 	repo := &model.Repo{
 		ForgeID: 1, ForgeRemoteID: "10", Owner: "owner", Name: "repo", FullName: "owner/repo",
-		IsActive: true, UserID: user.ID, AllowPull: true, WebhookSecret: "secret",
+		IsActive: true, UserID: user.ID, WebhookSecret: "secret",
 	}
 	require.NoError(t, s.CreateRepo(repo))
 
@@ -259,8 +260,7 @@ func TestProcessSettles(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fx.repo.AllowPull = tc.p != pull
-			require.NoError(t, fx.store.UpdateRepo(fx.repo))
+			storetest.SetSettings(t, fx.store, fx.repo, model.AcceptPulls.Patch(tc.p != pull))
 			fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(tc.repo, tc.p, tc.err).Once()
 			fx.receive(t, tc.name)
 			fx.run(t)
@@ -280,8 +280,7 @@ func TestProcessTellsPullChanges(t *testing.T) {
 	fx.inbox.pulls = told
 	other := &model.Repo{ForgeRemoteID: "other", FullName: "owner/other"}
 	closed := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head", PullUpdatedAt: 70}
-	fx.repo.AllowPull = false
-	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	storetest.SetSettings(t, fx.store, fx.repo, model.AcceptPulls.Patch(false))
 	for _, tc := range []struct {
 		guid string
 		repo *model.Repo
@@ -330,8 +329,7 @@ func TestProcessPullHook(t *testing.T) {
 	m := manager_mocks.NewMockManager(t)
 	m.On("ForgeFromRepo", mock.Anything).Return(hookerForge{fx.forge, hooker}, nil)
 	server.Config.Services.Manager = m // the fixture puts back the one before
-	fx.repo.AllowPull = false
-	require.NoError(t, fx.store.UpdateRepo(fx.repo))
+	storetest.SetSettings(t, fx.store, fx.repo, model.AcceptPulls.Patch(false))
 	changed := &types.PullRequestHook{Number: 412, Pull: &types.PullRequest{State: model.PullOpen}}
 	of := &model.Pipeline{Event: model.EventPullClosed, Branch: "main", Ref: "refs/pull/412/head", PullUpdatedAt: 70}
 
@@ -428,8 +426,8 @@ func TestProcessCreateFails(t *testing.T) {
 	fx := newFixture(t)
 	fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(fx.repo, &model.Pipeline{Event: model.EventPush, Branch: "main", Ref: "refs/heads/main"}, nil)
 	configs := config_service_mocks.NewMockService(t)
-	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
-		func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, p *model.Pipeline, _ []*types.FileMeta, _ bool) ([]*types.FileMeta, error) {
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ string, p *model.Pipeline, _ []*types.FileMeta, _ bool) ([]*types.FileMeta, error) {
 			w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "build", State: model.StatusPending}
 			require.NoError(t, fx.store.WorkflowsCreate([]*model.Workflow{w}))
 			require.NoError(t, fx.store.TaskInsert(&model.Task{ID: strconv.FormatInt(w.ID, 10), PipelineID: p.ID}))
@@ -438,7 +436,7 @@ func TestProcessCreateFails(t *testing.T) {
 	)
 	manager, ok := server.Config.Services.Manager.(*manager_mocks.MockManager)
 	require.True(t, ok)
-	manager.EXPECT().ConfigServiceFromRepo(mock.Anything).Return(configs)
+	manager.EXPECT().ConfigServiceOf(mock.Anything).Return(configs)
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil)
 	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)

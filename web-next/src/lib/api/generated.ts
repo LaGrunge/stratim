@@ -1204,8 +1204,10 @@ export interface SettingOption {
 export interface SettingSpec {
   about?: string;
   default?: unknown;
+  holds?: string;
   key?: string;
   levels?: SettingsAt[];
+  max?: number;
   options?: SettingOption[];
   section?: string;
   title?: string;
@@ -1214,12 +1216,14 @@ export interface SettingSpec {
 }
 
 export interface SettingValue {
+  can_change?: boolean;
+  entries?: Record<string, SettingValue>;
   from?: string;
   from_id?: number;
   from_name?: string;
-  inherited?: string;
-  own?: string;
-  value?: string;
+  inherited?: unknown;
+  own?: unknown;
+  value?: unknown;
 }
 
 export interface SettingsAt {
@@ -1228,9 +1232,8 @@ export interface SettingsAt {
   see?: string;
 }
 
-export interface SettingsPatch {
-  review_before_merge?: string | null;
-  trackers?: Record<string, Tracker> | null;
+export interface SettingsChange {
+  settings?: Record<string, unknown>;
 }
 
 export interface SettingsSchema {
@@ -1246,17 +1249,13 @@ export interface SettingsSection {
   words?: string[];
 }
 
-export interface SettingsValues {
-  review_before_merge?: SettingValue;
-  trackers?: Record<string, TrackerSetting>;
-}
-
 export interface SettingsView {
   can_change?: boolean;
   id?: number;
   level?: string;
   name?: string;
-  settings?: SettingsValues;
+  rights_state?: string;
+  settings?: Record<string, SettingValue>;
 }
 
 export interface StatsArch {
@@ -1522,20 +1521,6 @@ export interface Ticket {
   url?: string;
 }
 
-export interface Tracker {
-  off?: boolean;
-  url?: string;
-}
-
-export interface TrackerSetting {
-  from?: string;
-  from_id?: number;
-  from_name?: string;
-  inherited?: Tracker;
-  own?: Tracker;
-  value?: Tracker;
-}
-
 export interface WaitResult {
   done?: boolean;
   event?: Event;
@@ -1788,7 +1773,7 @@ export interface Paths {
       path: { org_id: number };
       query: never;
       header: never;
-      body: SettingsPatch;
+      body: SettingsChange;
       response: SettingsView;
     };
   };
@@ -2020,7 +2005,7 @@ export interface Paths {
       path: { repo_id: number };
       query: never;
       header: never;
-      body: SettingsPatch;
+      body: SettingsChange;
       response: SettingsView;
     };
   };

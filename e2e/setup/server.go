@@ -291,9 +291,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 
 	server.Config.Pipeline.DefaultClonePlugin = "docker.io/woodpeckerci/plugin-git:latest"
 	server.Config.Pipeline.TrustedClonePlugins = []string{"docker.io/woodpeckerci/plugin-git:latest"}
-	server.Config.Pipeline.DefaultApprovalMode = model.RequireApprovalNone
-	server.Config.Pipeline.DefaultTimeout = 60
-	server.Config.Pipeline.MaxTimeout = 60
+	server.Config.Pipeline.Settings = testSettings()
 
 	server.Config.Permissions.Open = true
 	server.Config.Permissions.Admins = permissions.NewAdmins([]string{})

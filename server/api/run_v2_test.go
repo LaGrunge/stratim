@@ -45,6 +45,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -115,8 +116,8 @@ func newRunEnv(t *testing.T) *runEnv {
 		}).Maybe()
 
 	configs := config_service_mocks.NewMockService(t)
-	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(context.Context, forge.Forge, *model.User, *model.Repo, *model.Pipeline, []*forge_types.FileMeta, bool) ([]*forge_types.FileMeta, error) {
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(context.Context, forge.Forge, *model.User, *model.Repo, string, *model.Pipeline, []*forge_types.FileMeta, bool) ([]*forge_types.FileMeta, error) {
 			env.fetched++
 			if env.fetchErr != nil {
 				return nil, env.fetchErr
@@ -135,9 +136,9 @@ func newRunEnv(t *testing.T) *runEnv {
 	manager := manager_mocks.NewMockManager(t)
 	manager.On("ForgeFromRepo", mock.Anything).Return(forgeMock, nil).Maybe()
 	manager.On("ForgeFromUser", mock.Anything).Return(forgeMock, nil).Maybe()
-	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
-	manager.On("SecretServiceFromRepo", mock.Anything).Return(secrets).Maybe()
-	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
+	manager.On("ConfigServiceOf", mock.Anything).Return(configs).Maybe()
+	manager.On("SecretServiceOf", mock.Anything).Return(secrets).Maybe()
+	manager.On("RegistryServiceOf", mock.Anything).Return(registries).Maybe()
 	manager.On("EnvironmentService").Return(nil).Maybe()
 	server.Config.Services.Manager = manager
 
@@ -311,8 +312,7 @@ func TestPreviewRunV2Config(t *testing.T) {
 // What a start would cancel is told: of the same branch and choice only.
 func TestPreviewRunV2Cancels(t *testing.T) {
 	env := newRunEnv(t)
-	env.mine.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventManual}
-	require.NoError(t, env.store.UpdateRepo(env.mine))
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventManual}))
 	for i, p := range []*model.Pipeline{
 		{Branch: "main"}, {Branch: "next"}, {Branch: "main", SelectedWorkflow: ".woodpecker/build.yaml"},
 	} {

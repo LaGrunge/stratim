@@ -43,6 +43,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -59,6 +60,7 @@ func TestGetPipelines(t *testing.T) {
 		pipelines := []*model.Pipeline{fakePipeline}
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetPipelineList", mock.Anything, mock.Anything, mock.Anything).Return(pipelines, nil)
 
 		w := httptest.NewRecorder()
@@ -84,6 +86,7 @@ func TestGetPipelines(t *testing.T) {
 		pipelines := []*model.Pipeline{fakePipeline}
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetPipelineList", mock.Anything, mock.Anything, mock.Anything).Return(pipelines, nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -99,6 +102,7 @@ func TestGetPipelines(t *testing.T) {
 		pipelines := []*model.Pipeline{fakePipeline}
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetPipelineList", mock.Anything, mock.Anything, mock.Anything).Return(pipelines, nil)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -113,6 +117,7 @@ func TestGetPipelines(t *testing.T) {
 	t.Run("should filter pipelines by events", func(t *testing.T) {
 		pipelines := []*model.Pipeline{fakePipeline}
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetPipelineList", mock.Anything, mock.Anything, mock.Anything).Return(pipelines, nil)
 
 		w := httptest.NewRecorder()
@@ -205,6 +210,7 @@ func TestDeletePipeline(t *testing.T) {
 
 	t.Run("should delete pipeline", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("StepList", fakePipeline.ID).Return(steps, nil)
 		mockStore.On("DeletePipeline", mock.Anything).Return(nil)
 
@@ -226,6 +232,7 @@ func TestDeletePipeline(t *testing.T) {
 
 	t.Run("should keep the pipeline if its logs cannot be deleted", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("StepList", fakePipeline.ID).Return(steps, nil)
 
 		mockLogStore := setLogStore(t)
@@ -248,6 +255,7 @@ func TestDeletePipeline(t *testing.T) {
 		fakePipeline.Status = model.StatusPending
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
@@ -281,6 +289,7 @@ func TestGetPipelineMetadata(t *testing.T) {
 	server.Config.Services.Manager = mockManager
 
 	mockStore := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, mockStore)
 	mockStore.On("GetPipelineLastBefore", mock.Anything, mock.Anything, int64(2)).Return(prevPipeline, nil)
 
 	t.Run("PipelineMetadata", func(t *testing.T) {
@@ -341,6 +350,7 @@ func TestCancelPipeline(t *testing.T) {
 
 		mockForge := forge_mocks.NewMockForge(t)
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{}, nil)
 		mockStore.On("PipelineCancel", mock.Anything).Return(true, nil)
 
@@ -395,6 +405,7 @@ func TestCreatePipeline(t *testing.T) {
 	// 1. normal: config fetch succeeds (no error, returns config) -> success
 	t.Run("normal workflow - config can be read", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockConfigService := config_service_mocks.NewMockService(t)
 		mockSecretService := secret_service_mocks.NewMockService(t)
 		mockRegistryService := registry_service_mocks.NewMockService(t)
@@ -419,9 +430,9 @@ func TestCreatePipeline(t *testing.T) {
 
 		mockManager := manager_mocks.NewMockManager(t)
 		mockManager.On("ForgeFromRepo", fakeRepo).Return(mockForge, nil)
-		mockManager.On("ConfigServiceFromRepo", fakeRepo).Return(mockConfigService)
-		mockManager.On("SecretServiceFromRepo", fakeRepo).Return(mockSecretService).Maybe()
-		mockManager.On("RegistryServiceFromRepo", fakeRepo).Return(mockRegistryService).Maybe()
+		mockManager.On("ConfigServiceOf", mock.Anything).Return(mockConfigService)
+		mockManager.On("SecretServiceOf", mock.Anything).Return(mockSecretService).Maybe()
+		mockManager.On("RegistryServiceOf", mock.Anything).Return(mockRegistryService).Maybe()
 		mockManager.On("EnvironmentService").Return(nil).Maybe()
 		server.Config.Services.Manager = mockManager
 
@@ -434,7 +445,7 @@ func TestCreatePipeline(t *testing.T) {
 		configData := []*forge_types.FileMeta{
 			{Name: ".woodpecker.yml", Data: []byte("when:\n  event: manual\nsteps:\n  test:\n    image: alpine:latest\n    commands:\n      - echo test")},
 		}
-		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(configData, nil)
+		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false).Return(configData, nil)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		keepsPipeline(mockStore)
@@ -456,7 +467,7 @@ func TestCreatePipeline(t *testing.T) {
 		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service was called successfully (no error, returns config)
-		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
+		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false)
 		mockForge.AssertCalled(t, "BranchHead", mock.Anything, fakeUser, fakeRepo, "main")
 		mockStore.AssertCalled(t, "GetUser", int64(1))
 		mockStore.AssertCalled(t, "CreatePipeline", mock.Anything)
@@ -465,6 +476,7 @@ func TestCreatePipeline(t *testing.T) {
 	// 2. abnormal with oldconfig: config fetch fails but returns config data (error + non-nil config) -> continues with fallback
 	t.Run("abnormal workflow - cannot read config but has oldconfig", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockConfigService := config_service_mocks.NewMockService(t)
 		mockSecretService := secret_service_mocks.NewMockService(t)
 		mockRegistryService := registry_service_mocks.NewMockService(t)
@@ -490,9 +502,9 @@ func TestCreatePipeline(t *testing.T) {
 
 		mockManager := manager_mocks.NewMockManager(t)
 		mockManager.On("ForgeFromRepo", fakeRepo).Return(mockForge, nil)
-		mockManager.On("ConfigServiceFromRepo", fakeRepo).Return(mockConfigService)
-		mockManager.On("SecretServiceFromRepo", fakeRepo).Return(mockSecretService).Maybe()
-		mockManager.On("RegistryServiceFromRepo", fakeRepo).Return(mockRegistryService).Maybe()
+		mockManager.On("ConfigServiceOf", mock.Anything).Return(mockConfigService)
+		mockManager.On("SecretServiceOf", mock.Anything).Return(mockSecretService).Maybe()
+		mockManager.On("RegistryServiceOf", mock.Anything).Return(mockRegistryService).Maybe()
 		mockManager.On("EnvironmentService").Return(nil).Maybe()
 		server.Config.Services.Manager = mockManager
 
@@ -505,7 +517,7 @@ func TestCreatePipeline(t *testing.T) {
 		oldConfigData := []*forge_types.FileMeta{
 			{Name: ".woodpecker.yml", Data: []byte("when:\n  event: manual\nsteps:\n  test:\n    image: alpine:latest\n    commands:\n      - echo test")},
 		}
-		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(oldConfigData, http.ErrHandlerTimeout)
+		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false).Return(oldConfigData, http.ErrHandlerTimeout)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		keepsPipeline(mockStore)
@@ -527,7 +539,7 @@ func TestCreatePipeline(t *testing.T) {
 		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service returned error + old config (fallback scenario)
-		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
+		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false)
 		mockStore.AssertCalled(t, "GetUser", int64(1))
 		mockStore.AssertCalled(t, "CreatePipeline", mock.Anything)
 	})
@@ -535,6 +547,7 @@ func TestCreatePipeline(t *testing.T) {
 	// 3. abnormal without oldconfig: config fetch fails without config data (error + nil config) -> fails immediately
 	t.Run("abnormal workflow - cannot read config and no oldconfig", func(t *testing.T) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockConfigService := config_service_mocks.NewMockService(t)
 
 		fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
@@ -548,12 +561,12 @@ func TestCreatePipeline(t *testing.T) {
 
 		mockManager := manager_mocks.NewMockManager(t)
 		mockManager.On("ForgeFromRepo", fakeRepo).Return(mockForge, nil)
-		mockManager.On("ConfigServiceFromRepo", fakeRepo).Return(mockConfigService)
+		mockManager.On("ConfigServiceOf", mock.Anything).Return(mockConfigService)
 		server.Config.Services.Manager = mockManager
 		server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), mockStore, nil, memory.New())
 
 		// return nil config with error
-		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(nil, http.ErrHandlerTimeout)
+		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false).Return(nil, http.ErrHandlerTimeout)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		keepsPipeline(mockStore)
@@ -570,7 +583,7 @@ func TestCreatePipeline(t *testing.T) {
 		CreatePipeline(NewIdempotencyKeys())(c)
 
 		// verify the config service returned error without any config data
-		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false)
+		mockConfigService.AssertCalled(t, "Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false)
 		mockStore.AssertCalled(t, "GetUser", int64(1))
 		mockStore.AssertCalled(t, "CreatePipeline", mock.Anything)
 		mockStore.AssertCalled(t, "UpdatePipeline", mock.Anything)
@@ -592,7 +605,7 @@ func TestPostPipeline(t *testing.T) {
 		}
 	}
 
-	fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo", CancelPreviousPipelineEvents: []model.WebhookEvent{}}
+	fakeRepo := &model.Repo{ID: 1, UserID: 1, FullName: "test/repo"}
 	fakeUser := &model.User{ID: 1, Login: "testuser", Email: "test@example.com", Avatar: "avatar.png", Hash: "hash123"}
 	// The event must match the parent's, or the workflow is filtered out.
 	validConfig := []*forge_types.FileMeta{
@@ -603,6 +616,7 @@ func TestPostPipeline(t *testing.T) {
 	// returned so callers can assert which persist calls ran.
 	setupPost := func(t *testing.T, parent *model.Pipeline, fetchResult []*forge_types.FileMeta, target string, sessionUser *model.User) (*httptest.ResponseRecorder, *store_mocks.MockStore) {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore, model.AcceptDeployments.Patch(true))
 		mockConfigService := config_service_mocks.NewMockService(t)
 		mockSecretService := secret_service_mocks.NewMockService(t)
 		mockRegistryService := registry_service_mocks.NewMockService(t)
@@ -619,9 +633,9 @@ func TestPostPipeline(t *testing.T) {
 		mockManager := manager_mocks.NewMockManager(t)
 		mockManager.On("ForgeFromRepo", fakeRepo).Return(mockForge, nil)
 		mockManager.On("ForgeFromUser", fakeUser).Return(mockForge, nil).Maybe()
-		mockManager.On("ConfigServiceFromRepo", fakeRepo).Return(mockConfigService)
-		mockManager.On("SecretServiceFromRepo", fakeRepo).Return(mockSecretService).Maybe()
-		mockManager.On("RegistryServiceFromRepo", fakeRepo).Return(mockRegistryService).Maybe()
+		mockManager.On("ConfigServiceOf", mock.Anything).Return(mockConfigService)
+		mockManager.On("SecretServiceOf", mock.Anything).Return(mockSecretService).Maybe()
+		mockManager.On("RegistryServiceOf", mock.Anything).Return(mockRegistryService).Maybe()
 		mockManager.On("EnvironmentService").Return(nil).Maybe()
 		server.Config.Services.Manager = mockManager
 
@@ -630,7 +644,7 @@ func TestPostPipeline(t *testing.T) {
 		mockQueue.On("PushAtOnce", mock.Anything, mock.Anything).Return(nil).Maybe()
 		server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), mockStore, mockQueue, memory.New())
 
-		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, true).Return(fetchResult, nil)
+		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, true).Return(fetchResult, nil)
 
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		mockStore.On("ConfigsForPipeline", parent.ID).Return([]*model.Config{}, nil)
@@ -685,9 +699,6 @@ func TestPostPipeline(t *testing.T) {
 	})
 
 	t.Run("deployment is attributed to the session user, not the original author or repo owner", func(t *testing.T) {
-		fakeRepo.AllowDeploy = true
-		t.Cleanup(func() { fakeRepo.AllowDeploy = false })
-
 		parent := newErroredParent()
 		parent.Author, parent.Avatar, parent.Email, parent.Sender = "orig", "orig.png", "orig@example.com", "orig"
 		deployer := &model.User{ID: 2, Login: "deployer", Email: "deployer@example.com", Avatar: "deployer.png"}
@@ -708,6 +719,24 @@ func TestPostPipeline(t *testing.T) {
 	})
 }
 
+// A deployment is made only where the repo accepts them, which none does by default.
+func TestPostPipelineDeployment(t *testing.T) {
+	for _, settings := range [][]model.SettingsPatch{nil, {model.AcceptDeployments.Patch(false)}} {
+		s := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, s, settings...)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("store", s)
+		c.Set("repo", &model.Repo{ID: 1})
+		c.Set("user", &model.User{ID: 1})
+		c.Set("pipeline", &model.Pipeline{ID: 2, Number: 2, Status: model.StatusSuccess})
+		c.Request, _ = http.NewRequest(http.MethodPost, "?event=deployment", nil)
+		PostPipeline(NewIdempotencyKeys())(c)
+		c.Writer.WriteHeaderNow()
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	}
+}
+
 func TestPostPipelineRestartFailed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -722,6 +751,7 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 		server.Config.Services.Manager = mockManager
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		mockStore.On("WorkflowList", parent).Return(workflows, nil).Maybe()
 		mockStore.On("PipelineFind", mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -790,6 +820,7 @@ func TestDeletePipelineLogs(t *testing.T) {
 
 	run := func(t *testing.T, firstErr, secondErr error) int {
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("StepList", pipeline.ID).Return(steps, nil)
 
 		mockLogStore := log_mocks.NewMockService(t)
@@ -851,15 +882,16 @@ func TestGetRepoWorkflows(t *testing.T) {
 		mockForge.On("BranchHead", mock.Anything, fakeUser, fakeRepo, mock.Anything).Return(fakeCommit, nil)
 
 		mockConfigService := config_service_mocks.NewMockService(t)
-		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, mock.Anything, mock.Anything, false).Return(configs, fetchErr)
+		mockConfigService.On("Fetch", mock.Anything, mockForge, fakeUser, fakeRepo, "", mock.Anything, mock.Anything, false).Return(configs, fetchErr)
 
 		mockManager := manager_mocks.NewMockManager(t)
 		mockManager.On("ForgeFromRepo", fakeRepo).Return(mockForge, nil)
-		mockManager.On("ConfigServiceFromRepo", fakeRepo).Return(mockConfigService)
+		mockManager.On("ConfigServiceOf", mock.Anything).Return(mockConfigService)
 		mockManager.On("EnvironmentService").Return(nil).Maybe()
 		server.Config.Services.Manager = mockManager
 
 		mockStore := store_mocks.NewMockStore(t)
+		storetest.MockSettings(t, mockStore)
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 
 		w := httptest.NewRecorder()

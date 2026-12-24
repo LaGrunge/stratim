@@ -36,7 +36,7 @@ func toRepo(from *gitea.Repository) *model.Repo {
 		from.HTMLURL,
 		from.Owner.AvatarURL,
 	)
-	return &model.Repo{
+	repo := &model.Repo{
 		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(from.ID)),
 		Name:          name,
 		Owner:         from.Owner.UserName,
@@ -50,6 +50,11 @@ func toRepo(from *gitea.Repository) *model.Repo {
 		Perm:          toPerm(from.Permissions),
 		PREnabled:     from.HasPullRequests,
 	}
+	// a webhook may not tell that of the owner: then it is not known
+	if from.Private || from.Owner.Visibility != "" {
+		repo.ForgeVisibility = model.VisibilityOfPrivate(repo.IsSCMPrivate)
+	}
+	return repo
 }
 
 // toPerm converts a Gitea permission to a Woodpecker permission.

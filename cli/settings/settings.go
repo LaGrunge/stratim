@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,22 +41,25 @@ const inherit = "inherit"
 var (
 	errNoTarget   = errors.New("tell which one, by its id or name")
 	errNoSettings = errors.New("give the settings to change as <setting>=<value>, or <setting>:=<json>, with the value " + inherit + " to inherit one again")
+	errValues     = errors.New("a list is given as <setting>:='[\"a\"]', and <setting>=" + inherit + " has one inherited again")
 	errNoArgs     = errors.New("no argument is taken")
 )
 
 // target is whose settings the commands are of.
 type target struct {
 	// name is what the usage calls its argument
-	name  string
+	name string
+	// what it is in words
+	what  string
 	find  func(woodpecker.Client, string) (int64, error)
 	get   func(woodpecker.Client, int64) (*woodpecker.SettingsView, error)
-	patch func(woodpecker.Client, int64, woodpecker.SettingsPatch) (*woodpecker.SettingsView, error)
+	patch func(woodpecker.Client, int64, woodpecker.SettingsChange) (*woodpecker.SettingsView, error)
 }
 
 // RepoCommand is the settings command of repos.
 func RepoCommand() *cli.Command {
 	return command("the settings of a repository", target{
-		name: "<repo-id|repo-full-name>", find: internal.ParseRepo,
+		name: "<repo-id|repo-full-name>", what: "repository", find: internal.ParseRepo,
 		get:   woodpecker.Client.RepoSettings,
 		patch: woodpecker.Client.RepoSettingsPatch,
 	})
@@ -64,7 +68,7 @@ func RepoCommand() *cli.Command {
 // OrgCommand is the settings command of organizations.
 func OrgCommand() *cli.Command {
 	return command("the settings of an organization, for its repositories that do not set them", target{
-		name: "<org-id|org-name>", find: findOrg,
+		name: "<org-id|org-name>", what: "organization", find: findOrg,
 		get:   woodpecker.Client.OrgSettings,
 		patch: woodpecker.Client.OrgSettingsPatch,
 	})
@@ -79,25 +83,29 @@ func command(usage string, t target) *cli.Command {
 				Name:      "get",
 				Usage:     "show the settings that hold, and where each comes from",
 				ArgsUsage: t.name,
-				Action:    withClient(t.runGet),
+				Action: withClient(func(_ *cli.Command, w io.Writer, client woodpecker.Client, args []string) error {
+					return t.runGet(w, client, args)
+				}),
 			},
 			{
 				Name:      "set",
 				Usage:     "change settings, by a word or, with :=, by JSON; the value " + inherit + " has one inherited again",
 				ArgsUsage: t.name + " <setting>=<value>...",
-				Action:    withClient(t.runSet),
+				Action: withClient(func(_ *cli.Command, w io.Writer, client woodpecker.Client, args []string) error {
+					return t.runSet(w, client, args)
+				}),
 			},
 		},
 	}
 }
 
-func withClient(run func(io.Writer, woodpecker.Client, []string) error) cli.ActionFunc {
+func withClient(run func(*cli.Command, io.Writer, woodpecker.Client, []string) error) cli.ActionFunc {
 	return func(ctx context.Context, c *cli.Command) error {
 		client, err := internal.NewClient(ctx, c)
 		if err != nil {
 			return err
 		}
-		return run(c.Root().Writer, client, c.Args().Slice())
+		return run(c, c.Root().Writer, client, c.Args().Slice())
 	}
 }
 
@@ -107,7 +115,19 @@ func (t *target) of(client woodpecker.Client, args []string) (int64, []string, e
 		return 0, nil, errNoTarget
 	}
 	id, err := t.find(client, args[0])
-	return id, args[1:], err
+	return id, args[1:], t.explained(err, args[0])
+}
+
+// explained is an answer of the server in the words of who asked.
+func (t *target) explained(err error, asked string) error {
+	refused, ok := errors.AsType[*woodpecker.ClientError](err)
+	switch {
+	case ok && refused.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("there is no %s %q, or you may not see it", t.what, asked)
+	case ok && refused.StatusCode == http.StatusBadRequest:
+		return fmt.Errorf("%w\n%w", err, errValues)
+	}
+	return err
 }
 
 func (t *target) runGet(w io.Writer, client woodpecker.Client, args []string) error {
@@ -120,11 +140,13 @@ func (t *target) runGet(w io.Writer, client woodpecker.Client, args []string) er
 	}
 	settings, err := t.get(client, id)
 	if err != nil {
-		return err
+		return t.explained(err, args[0])
 	}
 	return show(w, settings)
 }
 
+// runSet makes the change of the settings the arguments tell, and shows those that
+// hold then.
 func (t *target) runSet(w io.Writer, client woodpecker.Client, args []string) error {
 	id, rest, err := t.of(client, args)
 	if err != nil {
@@ -134,14 +156,15 @@ func (t *target) runSet(w io.Writer, client woodpecker.Client, args []string) er
 	if err != nil {
 		return err
 	}
-	settings, err := t.patch(client, id, patch)
+	settings, err := t.patch(client, id, woodpecker.SettingsChange{Settings: patch})
 	if err != nil {
-		return err
+		return t.explained(err, args[0])
 	}
 	return show(w, settings)
 }
 
-// parsePatch reads <setting>=<value> of each argument, or <setting>:=<json>. What settings there are,
+// parsePatch reads <setting>=<value> of each argument, no value being the empty text, or
+// <setting>:=<json>. What settings there are,
 // and their values, is for the server to tell.
 func parsePatch(args []string) (woodpecker.SettingsPatch, error) {
 	if len(args) == 0 {
@@ -150,7 +173,7 @@ func parsePatch(args []string) (woodpecker.SettingsPatch, error) {
 	patch := make(woodpecker.SettingsPatch, len(args))
 	for _, arg := range args {
 		key, value, ok := strings.Cut(arg, "=")
-		if !ok || key == "" || value == "" {
+		if !ok || key == "" {
 			return nil, fmt.Errorf("%q: %w", arg, errNoSettings)
 		}
 		key, isJSON := strings.CutSuffix(key, ":")
@@ -168,59 +191,58 @@ func parsePatch(args []string) (woodpecker.SettingsPatch, error) {
 		case value == inherit:
 			patch[key] = nil
 		default:
-			patch[key] = value
+			patch[key] = typed(value)
 		}
 	}
 	return patch, nil
 }
 
-// show lists the settings as the server told them, those this client does not know
-// too.
+// typed is what a word is meant as: true, false, a whole number or a text. A text that
+// looks like one of the others is given as JSON.
+func typed(value string) any {
+	if value == "true" || value == "false" {
+		return value == "true"
+	}
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil && strconv.FormatInt(n, 10) == value {
+		return n
+	}
+	return value
+}
+
+// show lists the settings as the server told them, those this client does not know too.
 func show(w io.Writer, settings *woodpecker.SettingsView) error {
-	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0) //nolint:mnd
+	table := newTable(w)
 	fmt.Fprintln(table, "SETTING\tVALUE\tFROM")
-	for _, key := range slices.Sorted(maps.Keys(settings.Settings.All)) {
-		told := settings.Settings.All[key]
-		var list map[string]json.RawMessage
-		if v := readValue(told); v != nil {
-			v.write(table, key)
-		} else if json.Unmarshal(told, &list) == nil {
-			for _, entry := range slices.Sorted(maps.Keys(list)) {
-				if v := readValue(list[entry]); v != nil {
-					v.write(table, key+" "+entry)
-				} else {
-					fmt.Fprintf(table, "%s %s\t%s\t\n", key, entry, list[entry])
-				}
-			}
-		} else {
-			fmt.Fprintf(table, "%s\t%s\t\n", key, told)
+	row := func(name string, v woodpecker.SettingValue) {
+		fmt.Fprintf(table, "%s\t%s\t%s\n", name, word(v.Value), strings.TrimSpace(v.From+" "+v.FromName))
+	}
+	for _, key := range slices.Sorted(maps.Keys(settings.Settings)) {
+		v := settings.Settings[key]
+		if v.Value != nil || v.From != "" {
+			row(key, v)
+		}
+		for _, entry := range slices.Sorted(maps.Keys(v.Entries)) {
+			row(key+" "+entry, v.Entries[entry])
 		}
 	}
-	return table.Flush()
-}
-
-// value is a setting, or an entry of one that is a list.
-type value struct {
-	Value    json.RawMessage `json:"value"`
-	From     string          `json:"from"`
-	FromName string          `json:"from_name"`
-}
-
-// readValue is nil for what is told in another way.
-func readValue(told json.RawMessage) *value {
-	v := new(value)
-	if json.Unmarshal(told, v) != nil || v.Value == nil || v.From == "" {
-		return nil
+	if err := table.Flush(); err != nil || settings.RightsState != "stale" {
+		return err
 	}
-	return v
+	_, err := fmt.Fprintln(w, "There may be more: the forge is asked again what you may see, repeat it in a few seconds.")
+	return err
 }
 
-func (v *value) write(w io.Writer, key string) {
-	var word string
-	if json.Unmarshal(v.Value, &word) != nil {
-		word = string(v.Value)
+func newTable(w io.Writer) *tabwriter.Writer {
+	return tabwriter.NewWriter(w, 0, 0, 2, ' ', 0) //nolint:mnd
+}
+
+// word is a value as it is shown: a text as it is, but an empty one, else its JSON.
+func word(value json.RawMessage) string {
+	var text string
+	if json.Unmarshal(value, &text) != nil || text == "" {
+		return string(value)
 	}
-	fmt.Fprintf(w, "%s\t%s\t%s\n", key, word, strings.TrimSpace(v.From+" "+v.FromName))
+	return text
 }
 
 func findOrg(client woodpecker.Client, idOrName string) (int64, error) {

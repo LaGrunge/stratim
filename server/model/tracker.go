@@ -52,6 +52,23 @@ type Tracker struct {
 	Off bool `json:"off,omitempty"`
 }
 
+// trackersInForce are the trackers as All tells them: one that is off by default is
+// inherited of nobody.
+func trackersInForce(in SettingsInForce) map[string]SettingInForce[any] {
+	all := make(map[string]SettingInForce[any], len(in.Trackers))
+	for prefix, is := range in.Trackers {
+		told := SettingInForce[any]{Value: is.Value, From: is.From}
+		if is.Own != nil {
+			told.Own = new(any(*is.Own))
+		}
+		if !is.Inherited.Off {
+			told.Inherited = is.Inherited
+		}
+		all[prefix] = told
+	}
+	return all
+}
+
 // Ticket is a ticket a title or the name of a branch names.
 type Ticket struct {
 	Key string `json:"key"`
@@ -59,14 +76,15 @@ type Ticket struct {
 }
 
 // trackersSetting is the list of the trackers, by the prefix of their tickets.
-func trackersSetting() setting {
-	return setting{
+func trackersSetting() *setting {
+	return &setting{
 		spec: SettingSpec{
-			Key: SettingTrackers, Section: sectionPulls, Title: "Task links", Type: SettingMap, Levels: ofPulls,
+			Key: SettingTrackers, Section: sectionPulls, Title: "Task links", Type: SettingMap, Levels: ofPulls, Holds: HoldsAtOnce,
 			About: "A ticket named in the title or the branch of a pull request becomes a link: the address of the tracker by the prefix of its keys.",
 			Words: []string{"tracker", "jira", "ticket", "issue", "link"},
 		},
-		judges: true,
+		judges:  true,
+		entries: trackersInForce,
 		validate: func(value json.RawMessage) error {
 			entries, err := trackerEntries(value)
 			if err != nil {

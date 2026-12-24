@@ -32,9 +32,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
 
@@ -122,26 +124,9 @@ func PostRepo(c *gin.Context) {
 		repo.Update(from)
 	} else {
 		repo = from
-		repo.RequireApproval = server.Config.Pipeline.DefaultApprovalMode
-		repo.AllowPull = server.Config.Pipeline.DefaultAllowPullRequests
-		repo.AllowDeploy = false
-		repo.CancelPreviousPipelineEvents = server.Config.Pipeline.DefaultCancelPreviousPipelineEvents
 	}
 	repo.IsActive = true
 	repo.UserID = user.ID
-
-	if repo.Visibility == "" {
-		repo.Visibility = model.VisibilityPublic
-		if repo.IsSCMPrivate {
-			repo.Visibility = model.VisibilityPrivate
-		}
-	}
-
-	if repo.Timeout == 0 {
-		repo.Timeout = server.Config.Pipeline.DefaultTimeout
-	} else if repo.Timeout > server.Config.Pipeline.MaxTimeout {
-		repo.Timeout = server.Config.Pipeline.MaxTimeout
-	}
 
 	if repo.WebhookSecret == "" {
 		repo.WebhookSecret = base32.StdEncoding.EncodeToString(
@@ -215,23 +200,22 @@ func PostRepo(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, repo)
+	answerRepo(c, repo)
 }
 
 // PatchRepo
 //
-//	@Summary	Update a repository
-//	@Router		/repos/{repo_id} [patch]
-//	@Produce	json
-//	@Success	200	{object}	Repo
-//	@Tags		Repositories
-//	@Param		Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		repo_id			path	int			true	"the repository id"
-//	@Param		repo			body	RepoPatch	true	"the repository's information"
+//	@Summary		Update a repository
+//	@Description	Send only the fields to change: each that is sent is set for the repository, though it held already.
+//	@Router			/repos/{repo_id} [patch]
+//	@Produce		json
+//	@Success		200	{object}	Repo
+//	@Tags			Repositories
+//	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo_id			path	int			true	"the repository id"
+//	@Param			repo			body	RepoPatch	true	"the repository's information"
 func PatchRepo(c *gin.Context) {
-	_store := store.FromContext(c)
 	repo := session.Repo(c)
-	user := session.User(c)
 
 	in := new(model.RepoPatch)
 	if err := c.Bind(in); err != nil {
@@ -239,110 +223,22 @@ func PatchRepo(c *gin.Context) {
 		return
 	}
 
-	if in.Timeout != nil && *in.Timeout > server.Config.Pipeline.MaxTimeout && !user.Admin {
-		c.String(http.StatusForbidden, fmt.Sprintf("Timeout is not allowed to be higher than max timeout (%d min)", server.Config.Pipeline.MaxTimeout))
+	// only an admin of the repo comes here
+	after, err := changeSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName, in.Changes())
+	if refused, ok := errors.AsType[*view.Error](err); ok {
+		msg := refused.Msg
+		if refused.Kind == view.Forbidden {
+			msg += ". Send only the fields to change"
+		}
+		c.String(apiv2.StatusOf(refused.Kind), msg)
 		return
 	}
-
-	if in.Trusted != nil {
-		// if user is not admin
-		if !user.Admin &&
-			// and some trusted settings got changed
-			((in.Trusted.Network != nil && *in.Trusted.Network != repo.Trusted.Network) ||
-				(in.Trusted.Volumes != nil && *in.Trusted.Volumes != repo.Trusted.Volumes) ||
-				(in.Trusted.Security != nil && *in.Trusted.Security != repo.Trusted.Security)) {
-			log.Trace().Msgf("user '%s' wants to change trusted without being an instance admin", user.Login)
-			// return error
-			c.String(http.StatusForbidden, "Insufficient privileges")
-			return
-		}
-
-		if in.Trusted.Network != nil {
-			repo.Trusted.Network = *in.Trusted.Network
-		}
-		if in.Trusted.Security != nil {
-			repo.Trusted.Security = *in.Trusted.Security
-		}
-		if in.Trusted.Volumes != nil {
-			repo.Trusted.Volumes = *in.Trusted.Volumes
-		}
-	}
-
-	if in.AllowPull != nil {
-		repo.AllowPull = *in.AllowPull
-	}
-	if in.AllowDeploy != nil {
-		repo.AllowDeploy = *in.AllowDeploy
-	}
-
-	if in.RequireApproval != nil {
-		if mode := model.ApprovalMode(*in.RequireApproval); mode.Valid() {
-			repo.RequireApproval = mode
-		} else {
-			c.String(http.StatusBadRequest, "Invalid require-approval setting")
-			return
-		}
-	}
-	if in.ApprovalAllowedUsers != nil {
-		repo.ApprovalAllowedUsers = *in.ApprovalAllowedUsers
-	}
-	if in.Timeout != nil {
-		repo.Timeout = *in.Timeout
-		if repo.Timeout < 1 {
-			c.String(http.StatusBadRequest, "Timeout must be at least 1 minute")
-			return
-		}
-	}
-	if in.Config != nil {
-		repo.Config = *in.Config
-	}
-	if in.CancelPreviousPipelineEvents != nil {
-		repo.CancelPreviousPipelineEvents = *in.CancelPreviousPipelineEvents
-	}
-	if in.CancelPreviousDefaultBranch != nil {
-		repo.CancelPreviousDefaultBranch = *in.CancelPreviousDefaultBranch
-	}
-	if in.NetrcTrusted != nil {
-		repo.NetrcTrustedPlugins = *in.NetrcTrusted
-	}
-	if in.Visibility != nil {
-		switch *in.Visibility {
-		case string(model.VisibilityInternal), string(model.VisibilityPrivate), string(model.VisibilityPublic):
-			repo.Visibility = model.RepoVisibility(*in.Visibility)
-		default:
-			c.String(http.StatusBadRequest, "Invalid visibility type")
-			return
-		}
-	}
-	if in.ConfigExtensionEndpoint != nil {
-		repo.ConfigExtensionEndpoint = *in.ConfigExtensionEndpoint
-	}
-	if in.ConfigExtensionExclusive != nil {
-		repo.ConfigExtensionExclusive = *in.ConfigExtensionExclusive
-	}
-	if in.ConfigExtensionNetrc != nil {
-		repo.ConfigExtensionNetrc = *in.ConfigExtensionNetrc
-	}
-	if in.RegistryExtensionEndpoint != nil {
-		repo.RegistryExtensionEndpoint = *in.RegistryExtensionEndpoint
-	}
-	if in.RegistryExtensionNetrc != nil {
-		repo.RegistryExtensionNetrc = *in.RegistryExtensionNetrc
-	}
-	if in.SecretExtensionEndpoint != nil {
-		repo.SecretExtensionEndpoint = *in.SecretExtensionEndpoint
-	}
-	if in.SecretExtensionNetrc != nil {
-		repo.SecretExtensionNetrc = *in.SecretExtensionNetrc
-	}
-
-	err := _store.UpdateRepo(repo)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, repo)
+	c.JSON(http.StatusOK, model.NewAPIRepo(repo, model.ResolveSettings(after), settingRight(session.User(c), true)))
 }
 
 // ChownRepo
@@ -365,7 +261,7 @@ func ChownRepo(c *gin.Context) {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
-	c.JSON(http.StatusOK, repo)
+	answerRepo(c, repo)
 }
 
 // LookupRepo
@@ -378,7 +274,7 @@ func ChownRepo(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_full_name	path	string	true	"the repository full name / slug"
 func LookupRepo(c *gin.Context) {
-	c.JSON(http.StatusOK, session.Repo(c))
+	answerRepo(c, session.Repo(c))
 }
 
 // GetRepo
@@ -391,7 +287,7 @@ func LookupRepo(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_id			path	int		true	"the repository id"
 func GetRepo(c *gin.Context) {
-	c.JSON(http.StatusOK, session.Repo(c))
+	answerRepo(c, session.Repo(c))
 }
 
 // GetRepoPermissions
@@ -549,7 +445,7 @@ func DeleteRepo(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, repo)
+	answerRepo(c, repo)
 }
 
 // deleteStoredRepoLogs deletes the logs of every step of a repo from the log store,
@@ -732,7 +628,7 @@ func GetAllRepos(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, repos)
+	answerRepos(c, repos)
 }
 
 // RepairAllRepos
@@ -909,4 +805,47 @@ func repairRepoUser(c *gin.Context, repo *model.Repo, _store store.Store) (*mode
 	}
 
 	return repoUser, nil
+}
+
+// apiRepos are the repos as API v1 tells of them, with those of their settings the
+// user may see. The settings, and the rights, are read at once. One that is only on the forge has none of its own.
+func apiRepos(c *gin.Context, repos ...*model.Repo) ([]*model.APIRepo, error) {
+	var ids []int64
+	for _, repo := range repos {
+		if repo.ID != 0 {
+			ids = append(ids, repo.ID)
+		}
+	}
+	settings, err := store.FromContext(c).RepoSettings(ids...)
+	if err != nil {
+		return nil, err
+	}
+	rights := v2Access(c).SettingRights(repos)
+	all := make([]*model.APIRepo, len(repos))
+	for i, repo := range repos {
+		is, ok := settings[repo.ID]
+		if !ok {
+			is = model.ResolveSettings(server.Config.Pipeline.Settings.Below(nil, repo))
+		}
+		all[i] = model.NewAPIRepo(repo, is, rights[i])
+	}
+	return all, nil
+}
+
+func answerRepo(c *gin.Context, repo *model.Repo) {
+	repos, err := apiRepos(c, repo)
+	if err != nil {
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, repos[0])
+}
+
+func answerRepos(c *gin.Context, repos []*model.Repo) {
+	all, err := apiRepos(c, repos...)
+	if err != nil {
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, all)
 }

@@ -195,6 +195,8 @@ type modelRepo struct {
 	UserID        int64       `json:"user_id"`
 	WebhookSecret string      `json:"hash"`
 	Perm          *model.Perm `json:"perm"`
+	// ForgeVisibility is who sees it on the forge: public, internal or private.
+	ForgeVisibility model.RepoVisibility `json:"visibility"`
 }
 
 func (m *modelRepo) asModel() *model.Repo {
@@ -204,6 +206,7 @@ func (m *modelRepo) asModel() *model.Repo {
 	m.Repo.UserID = m.UserID
 	m.Repo.WebhookSecret = m.WebhookSecret
 	m.Repo.Perm = m.Perm
+	m.Repo.ForgeVisibility = m.ForgeVisibility
 	return m.Repo
 }
 
@@ -212,9 +215,10 @@ func modelRepoFromModel(r *model.Repo) *modelRepo {
 		return nil
 	}
 	return &modelRepo{
-		Repo:          r,
-		UserID:        r.UserID,
-		WebhookSecret: r.WebhookSecret,
-		Perm:          r.Perm,
+		Repo:            r,
+		UserID:          r.UserID,
+		WebhookSecret:   r.WebhookSecret,
+		Perm:            r.Perm,
+		ForgeVisibility: r.ForgeVisibility,
 	}
 }

@@ -30,6 +30,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 var cronWorkflows = []*forge_types.FileMeta{
@@ -135,7 +136,7 @@ func TestCronFromConfigNeedsApproval(t *testing.T) {
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	repo := env.Fixtures.Repo
 	repo.Branch = "main"
-	repo.RequireApproval = model.RequireApprovalAllEvents
+	storetest.SetSettings(t, env.Store, repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
 	require.NoError(t, env.Store.UpdateRepo(repo))
 
 	blocked, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))

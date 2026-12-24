@@ -21,12 +21,14 @@ import (
 	"xorm.io/xorm"
 	xlog "xorm.io/xorm/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/migration"
 )
 
 type storage struct {
 	engine *xorm.Engine
+	server model.ServerSettings
 }
 
 const perPage = 50
@@ -52,6 +54,7 @@ func NewEngine(opts *store.Opts) (store.Store, error) {
 
 	return &storage{
 		engine: engine,
+		server: opts.Settings,
 	}, nil
 }
 

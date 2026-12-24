@@ -91,7 +91,7 @@ func TestQueuePipelineConcurrency(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tasks, err := pipelineTasks(repo, nil, activePipeline, []*builder.Item{tt.item}, nil)
+			tasks, err := pipelineTasks(repo, 0, nil, activePipeline, []*builder.Item{tt.item}, nil)
 			require.NoError(t, err)
 			require.Len(t, tasks, 1)
 
@@ -114,11 +114,11 @@ func TestFinalizeTimeout(t *testing.T) {
 // The task carries the finalizers' time, bounded by the workflow's, and so
 // does the config the agent gets.
 func TestQueuePipelineFinalizeTimeout(t *testing.T) {
-	repo := &model.Repo{ID: 7, Timeout: 5}
+	repo := &model.Repo{ID: 7}
 	item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "build"}}
 	// the server does not name the backend types: the compiled config, as JSON
 	require.NoError(t, json.Unmarshal([]byte(`{"finalize_timeout": 600000000000}`), &item.Config), "10 minutes")
-	tasks, err := pipelineTasks(repo, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
+	tasks, err := pipelineTasks(repo, 5, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
 	assert.Equal(t, int64(5*60), tasks[0].FinalizeTimeout)
@@ -135,7 +135,7 @@ func TestQueuePipelineRequires(t *testing.T) {
 	} {
 		item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "test"}}
 		require.NoError(t, json.Unmarshal([]byte(config), &item.Config))
-		tasks, err := pipelineTasks(&model.Repo{ID: 7}, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
+		tasks, err := pipelineTasks(&model.Repo{ID: 7}, 0, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
 		require.NoError(t, err)
 		require.Len(t, tasks, 1)
 		assert.Equal(t, want, tasks[0].Requires, config)
@@ -154,7 +154,7 @@ func TestQueuePipelinePriority(t *testing.T) {
 		{-100, -10},
 	} {
 		item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "build"}, Priority: tt.priority}
-		tasks, err := pipelineTasks(&model.Repo{ID: 7}, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
+		tasks, err := pipelineTasks(&model.Repo{ID: 7}, 0, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
 		require.NoError(t, err)
 		require.Len(t, tasks, 1)
 		assert.Equal(t, tt.want, tasks[0].Priority, "priority %d", tt.priority)
@@ -167,7 +167,7 @@ func TestQueuePipelineCreated(t *testing.T) {
 
 	runOnce := func(t *testing.T, pipeline *model.Pipeline) *model.Task {
 		t.Helper()
-		tasks, err := pipelineTasks(repo, nil, pipeline, []*builder.Item{item}, nil)
+		tasks, err := pipelineTasks(repo, 0, nil, pipeline, []*builder.Item{item}, nil)
 		require.NoError(t, err)
 		require.Len(t, tasks, 1)
 		return tasks[0]
@@ -208,7 +208,7 @@ func TestQueuePipelineOrgAgentsOnly(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tasks, err := pipelineTasks(repo, tt.org, activePipeline, []*builder.Item{newItem()}, nil)
+			tasks, err := pipelineTasks(repo, 0, tt.org, activePipeline, []*builder.Item{newItem()}, nil)
 			require.NoError(t, err)
 			require.Len(t, tasks, 1)
 

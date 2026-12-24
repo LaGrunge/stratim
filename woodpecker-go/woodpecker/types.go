@@ -56,46 +56,28 @@ type (
 
 	// Repo represents a repository.
 	Repo struct {
-		ID                           int64                `json:"id,omitempty"`
-		ForgeRemoteID                string               `json:"forge_remote_id"`
-		Owner                        string               `json:"owner"`
-		Name                         string               `json:"name"`
-		FullName                     string               `json:"full_name"`
-		Avatar                       string               `json:"avatar_url,omitempty"`
-		ForgeURL                     string               `json:"forge_url,omitempty"`
-		Clone                        string               `json:"clone_url,omitempty"`
-		Branch                       string               `json:"default_branch,omitempty"`
-		SCMKind                      string               `json:"scm,omitempty"`
-		Timeout                      int64                `json:"timeout,omitempty"`
-		Visibility                   string               `json:"visibility"`
-		IsSCMPrivate                 bool                 `json:"private"`
-		Trusted                      TrustedConfiguration `json:"trusted"`
-		RequireApproval              ApprovalMode         `json:"require_approval"`
-		IsActive                     bool                 `json:"active"`
-		AllowPull                    bool                 `json:"allow_pr"`
-		Config                       string               `json:"config_file"`
-		CancelPreviousPipelineEvents []string             `json:"cancel_previous_pipeline_events"`
-		CancelPreviousDefaultBranch  bool                 `json:"cancel_previous_default_branch"`
-		NetrcTrustedPlugins          []string             `json:"netrc_trusted"`
-	}
-
-	TrustedConfigurationPatch struct {
-		Network  *bool `json:"network"`
-		Volumes  *bool `json:"volumes"`
-		Security *bool `json:"security"`
-	}
-
-	// RepoPatch defines a repository patch request.
-	RepoPatch struct {
-		Config *string `json:"config_file,omitempty"`
-		// Deprecated: use Trusted (broken - only exists for backwards compatibility)
-		IsTrusted       *bool                      `json:"-"`
-		Trusted         *TrustedConfigurationPatch `json:"trusted,omitempty"`
-		RequireApproval *ApprovalMode              `json:"require_approval,omitempty"`
-		Timeout         *int64                     `json:"timeout,omitempty"`
-		Visibility      *string                    `json:"visibility"`
-		AllowPull       *bool                      `json:"allow_pr,omitempty"`
-		PipelineCounter *int                       `json:"pipeline_counter,omitempty"`
+		ID            int64  `json:"id,omitempty"`
+		ForgeRemoteID string `json:"forge_remote_id"`
+		Owner         string `json:"owner"`
+		Name          string `json:"name"`
+		FullName      string `json:"full_name"`
+		Avatar        string `json:"avatar_url,omitempty"`
+		ForgeURL      string `json:"forge_url,omitempty"`
+		Clone         string `json:"clone_url,omitempty"`
+		Branch        string `json:"default_branch,omitempty"`
+		SCMKind       string `json:"scm,omitempty"`
+		// The settings that hold; nil for one the user may not see.
+		Timeout                      *int64                `json:"timeout,omitempty"`
+		Visibility                   *string               `json:"visibility,omitempty"`
+		IsSCMPrivate                 bool                  `json:"private"`
+		Trusted                      *TrustedConfiguration `json:"trusted,omitempty"`
+		RequireApproval              *ApprovalMode         `json:"require_approval,omitempty"`
+		IsActive                     bool                  `json:"active"`
+		AllowPull                    *bool                 `json:"allow_pr,omitempty"`
+		Config                       *string               `json:"config_file,omitempty"`
+		CancelPreviousPipelineEvents *[]string             `json:"cancel_previous_pipeline_events,omitempty"`
+		CancelPreviousDefaultBranch  *bool                 `json:"cancel_previous_default_branch,omitempty"`
+		NetrcTrustedPlugins          *[]string             `json:"netrc_trusted,omitempty"`
 	}
 
 	PipelineError struct {

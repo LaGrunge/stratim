@@ -120,7 +120,7 @@ func nilIfEmpty(s []int64) []int64 {
 
 func TestHubFilters(t *testing.T) {
 	h := newTestHub(100)
-	other := &model.Repo{ID: 8, FullName: "LaGrunge/other", Visibility: model.VisibilityPrivate}
+	other := &model.Repo{ID: 8, FullName: "LaGrunge/other", ForgeVisibility: model.VisibilityPrivate}
 	steps := []*model.Pipeline{
 		pl(model.StatusPending, -1, -1, wf(1, "build", model.StatusPending, -1, -1, st(11, "test", model.StatusPending))),
 		pl(model.StatusRunning, 5, -1, wf(1, "build", model.StatusRunning, 5, -1, st(11, "test", model.StatusRunning, times(6, -1)))),

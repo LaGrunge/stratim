@@ -38,7 +38,7 @@ func GetRegistry(c *gin.Context) {
 	repo := session.Repo(c)
 	addr := c.Param("registry")
 
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryService()
 	registry, err := registryService.RegistryFind(repo, addr)
 	if err != nil {
 		handleDBError(c, err)
@@ -76,7 +76,7 @@ func PostRegistry(c *gin.Context) {
 		return
 	}
 
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryService()
 	if err := registryService.RegistryCreate(repo, registry); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting registry %q. %s", in.Address, err)
 		return
@@ -106,7 +106,7 @@ func PatchRegistry(c *gin.Context) {
 		return
 	}
 
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryService()
 	registry, err := registryService.RegistryFind(repo, addr)
 	if err != nil {
 		handleDBError(c, err)
@@ -143,7 +143,7 @@ func PatchRegistry(c *gin.Context) {
 //	@Param		perPage			query	int		false	"for response pagination, max items per page"	default(50)
 func GetRegistryList(c *gin.Context) {
 	repo := session.Repo(c)
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryService()
 	list, err := registryService.RegistryList(repo, session.Pagination(c).All())
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error getting registry list. %s", err)
@@ -171,7 +171,7 @@ func DeleteRegistry(c *gin.Context) {
 	repo := session.Repo(c)
 	addr := c.Param("registry")
 
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryService()
 	err := registryService.RegistryDelete(repo, addr)
 	if err != nil {
 		handleDBError(c, err)

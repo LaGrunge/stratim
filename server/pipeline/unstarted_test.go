@@ -588,8 +588,8 @@ func TestSweepLeavesWhatIsBeingCreated(t *testing.T) {
 	}
 	configs := config_service_mocks.NewMockService(t)
 	files := []*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte("steps: []")}}
-	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(files, nil)
-	manager.EXPECT().ConfigServiceFromRepo(mock.Anything).Return(configs)
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(files, nil)
+	manager.EXPECT().ConfigServiceOf(mock.Anything).Return(configs)
 	approving := false
 	manager.EXPECT().ForgeFromRepo(mock.Anything).RunAndReturn(func(*model.Repo) (forge.Forge, error) {
 		if approving {

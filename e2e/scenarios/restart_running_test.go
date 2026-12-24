@@ -30,6 +30,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // flaky fails at once unless the run gets FLAKY_EXIT=0; slow runs on for
@@ -75,8 +76,8 @@ func failedWhileRunning(t *testing.T, vars map[string]string, extra ...*forge_ty
 	env := setup.StartServer(t.Context(), t, append(append([]*forge_types.FileMeta{}, restartRunningFiles...), extra...))
 	agent := setup.StartAgent(t, env.GRPCAddr, setup.WithCapacity(4))
 	setup.WaitForAgentRegistered(t, env.Store, agent)
-	env.Fixtures.Repo.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventPush}
-	env.Fixtures.Repo.CancelPreviousDefaultBranch = true
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.CancelPreviousMain.Patch(true))
 	require.NoError(t, env.Store.UpdateRepo(env.Fixtures.Repo))
 
 	draft := env.DummyPipeline(model.EventPush)

@@ -65,7 +65,7 @@ func benchPulls(b *testing.B, st store.Store, repos, open int) *model.User {
 		name := fmt.Sprintf("r%d", r)
 		repo := &model.Repo{
 			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "me", Name: name, FullName: "me/" + name,
-			IsActive: true, Visibility: model.VisibilityPrivate,
+			IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 		}
 		require.NoError(b, st.CreateRepo(repo))
 		require.NoError(b, st.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: now}))
@@ -217,7 +217,7 @@ func BenchmarkHeads(b *testing.B) {
 		name := fmt.Sprintf("r%d", r)
 		repo := &model.Repo{
 			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "me", Name: name, FullName: "me/" + name,
-			IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+			IsActive: true, ForgeVisibility: model.VisibilityPrivate, Branch: "main",
 		}
 		require.NoError(b, st.CreateRepo(repo))
 		require.NoError(b, st.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: now}))

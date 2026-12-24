@@ -224,9 +224,10 @@ func cancelPreviousPipelines(
 	_store store.Store,
 	pipeline *model.Pipeline,
 	repo *model.Repo,
+	is model.SettingsInForce,
 	user *model.User,
 ) error {
-	previous, err := previousToCancel(_store, repo, pipeline)
+	previous, err := previousToCancel(_store, repo, is, pipeline)
 	if err != nil {
 		return err
 	}
@@ -254,8 +255,8 @@ func cancelPreviousPipelines(
 
 // previousToCancel are the pipelines to cancel once the pipeline starts: those
 // before it of the same event and context, if the repo asks for it.
-func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (previous []*model.Pipeline, _ error) {
-	if !line.Cancels(repo, pipeline) {
+func previousToCancel(_store store.Store, repo *model.Repo, is model.SettingsInForce, pipeline *model.Pipeline) (previous []*model.Pipeline, _ error) {
+	if !line.Cancels(repo, is, pipeline) {
 		return nil, nil
 	}
 

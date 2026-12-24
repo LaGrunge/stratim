@@ -128,7 +128,7 @@ func TestRepoStatesV2Scope(t *testing.T) {
 		name := fmt.Sprintf("r%d", i)
 		repo := &model.Repo{
 			UserID: env.user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "me", Name: name, FullName: "me/" + name,
-			IsActive: true, Visibility: model.VisibilityPrivate,
+			IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 		}
 		require.NoError(t, env.store.CreateRepo(repo))
 		env.perm(t, repo, i > 0)

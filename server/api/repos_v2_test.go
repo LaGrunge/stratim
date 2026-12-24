@@ -45,7 +45,7 @@ func reposEnv(t *testing.T) (*eventsV2Env, *model.Repo) {
 	repo := func(name, owner string, active bool) *model.Repo {
 		r := &model.Repo{
 			UserID: env.user.ID, ForgeRemoteID: model.ForgeRemoteID("r-" + name), Owner: owner, Name: name,
-			FullName: owner + "/" + name, IsActive: active, Visibility: model.VisibilityPrivate, IsSCMPrivate: true,
+			FullName: owner + "/" + name, IsActive: active, ForgeVisibility: model.VisibilityPrivate, IsSCMPrivate: true,
 			Branch: "trunk", ForgeURL: "https://forge.example.test/" + owner + "/" + name,
 		}
 		require.NoError(t, env.store.CreateRepo(r))
@@ -69,7 +69,7 @@ func TestReposV2(t *testing.T) {
 		"the newest pipeline first, without one last; neither a repo the user may not read, nor one without a permission, nor one not active")
 	assert.Equal(t, view.RepoView{
 		ID: shared.ID, FullName: "other/shared", Owner: "other", Name: "shared", DefaultBranch: "trunk",
-		ForgeURL: "https://forge.example.test/other/shared", Private: true, Active: true,
+		ForgeURL: "https://forge.example.test/other/shared", Private: true, Active: true, TimeoutMinutes: 60,
 		Rights: view.RepoRights{Pull: true, State: perm.Fresh, At: list.Items[0].Rights.At},
 	}, list.Items[0])
 

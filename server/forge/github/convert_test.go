@@ -122,6 +122,14 @@ func TestConvertRepo(t *testing.T) {
 	assert.Equal(t, "https://github.com/octocat/hello-world", to.ForgeURL)
 }
 
+// Who sees a repo is told by the API and by each webhook.
+func TestVisibilityOfTheForge(t *testing.T) {
+	for private, want := range map[bool]model.RepoVisibility{true: model.VisibilityPrivate, false: model.VisibilityPublic} {
+		assert.Equal(t, want, convertRepo(&github.Repository{Private: new(private)}).Visibility())
+		assert.Equal(t, want, convertRepoHook(&github.PushEventRepository{Private: new(private)}).ForgeVisibility)
+	}
+}
+
 func TestConvertPerm(t *testing.T) {
 	from := &github.Repository{
 		Permissions: &github.RepositoryPermissions{

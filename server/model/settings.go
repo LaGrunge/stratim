@@ -51,17 +51,27 @@ const (
 	ReviewNotRequired ReviewRule = "not_required"
 )
 
-// Settings are what one level sets: nil is not set, and inherited. What a value
-// means, even an empty one, is never that it is inherited.
+// Settings are what one level sets; one it does not set is inherited. What a value
+// means, even an empty one, is never that it is inherited. Setting reads and sets
+// one of a single value.
 type Settings struct {
-	ReviewBeforeMerge *ReviewRule
+	// values are by key, each of the type of its Setting
+	values map[string]any
 	// Trackers are by the prefix of their tickets.
 	Trackers map[string]Tracker
 }
 
-// SettingsInForce are the settings that hold, by ResolveSettings.
+func (s *Settings) set(key string, value any) {
+	if s.values == nil {
+		s.values = make(map[string]any)
+	}
+	s.values[key] = value
+}
+
+// SettingsInForce are the settings that hold, by ResolveSettings: those of a single
+// value are read by their Setting.
 type SettingsInForce struct {
-	ReviewBeforeMerge SettingInForce[ReviewRule]
+	values map[string]SettingInForce[any]
 	// Trackers are by the prefix of their tickets, one that a level turned off too.
 	Trackers map[string]SettingInForce[Tracker]
 }
@@ -75,6 +85,62 @@ type SettingInForce[T any] struct {
 	Own       *T
 	Inherited T
 }
+
+// Setting is a setting of a single value, of the type T.
+type Setting[T any] struct{ *setting }
+
+// Is is the setting as it holds, and from where. Of settings nobody resolved it is
+// what holds when nobody sets it.
+func (s Setting[T]) Is(in SettingsInForce) SettingInForce[T] {
+	is, ok := in.values[s.spec.Key]
+	if !ok {
+		value, _ := s.byDefault.(T)
+		return SettingInForce[T]{Value: value, From: SettingsSource{Level: SettingsDefault}, Inherited: value}
+	}
+	typed := SettingInForce[T]{From: is.From}
+	typed.Value, _ = is.Value.(T)
+	typed.Inherited, _ = is.Inherited.(T)
+	if is.Own != nil {
+		own, _ := (*is.Own).(T)
+		typed.Own = &own
+	}
+	return typed
+}
+
+// In is the value that holds.
+func (s Setting[T]) In(in SettingsInForce) T { return s.Is(in).Value }
+
+// Told is the value that holds for a repo, nil for somebody with the right given on it
+// who may not see the setting.
+func (s Setting[T]) Told(in SettingsInForce, right SettingRight) *T {
+	if !s.spec.Sees(SettingsRepo, right) {
+		return nil
+	}
+	return new(s.In(in))
+}
+
+// Own is what a level sets itself, nil for nothing.
+func (s Setting[T]) Own(level *Settings) *T {
+	if own, ok := level.values[s.spec.Key].(T); ok {
+		return &own
+	}
+	return nil
+}
+
+// Set has the level set it.
+func (s Setting[T]) Set(level *Settings, value T) { level.set(s.spec.Key, value) }
+
+// Patch is the change that sets it.
+func (s Setting[T]) Patch(value T) SettingsPatch {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err) //nolint:forbidigo // no setting is of a type that has no JSON
+	}
+	return SettingsPatch{s.spec.Key: raw}
+}
+
+// Key names the setting.
+func (s Setting[T]) Key() string { return s.spec.Key }
 
 // SettingsSource is a repo or an organization that sets settings.
 type SettingsSource struct {
@@ -92,10 +158,43 @@ type LevelSettings struct {
 // ResolveSettings are the settings that hold of levels, the nearest first. It is
 // the only place that knows which level wins, and what holds when none sets one.
 func ResolveSettings(levels []LevelSettings) SettingsInForce {
-	return SettingsInForce{
-		ReviewBeforeMerge: nearest(levels, reviewByDefault, func(s *Settings) *ReviewRule { return s.ReviewBeforeMerge }),
-		Trackers:          nearestEntries(levels, Tracker{Off: true}, func(s *Settings) map[string]Tracker { return s.Trackers }),
+	is := SettingsInForce{
+		values:   make(map[string]SettingInForce[any], len(settings)),
+		Trackers: nearestEntries(levels, Tracker{Off: true}, func(s *Settings) map[string]Tracker { return s.Trackers }),
 	}
+	for _, of := range settings {
+		if of.entries != nil {
+			continue
+		}
+		key := of.spec.Key
+		is.values[key] = nearest(levels, of.byDefault, func(s *Settings) *any {
+			if value, ok := s.values[key]; ok {
+				return &value
+			}
+			return nil
+		})
+	}
+	return is
+}
+
+// HeldSetting is a setting as it holds, whatever the type of its value.
+type HeldSetting struct {
+	Spec *SettingSpec
+	SettingInForce[any]
+	// Entries are those of one of the type SettingMap, by key; it has no value itself.
+	Entries map[string]SettingInForce[any]
+}
+
+// All are the settings as they hold, in the order they are shown.
+func (s SettingsInForce) All() []HeldSetting {
+	all := make([]HeldSetting, len(settings))
+	for i, of := range settings {
+		all[i] = HeldSetting{Spec: &of.spec, SettingInForce: s.values[of.spec.Key]}
+		if of.entries != nil {
+			all[i].Entries = of.entries(s)
+		}
+	}
+	return all
 }
 
 // nearestEntries is a setting that is a list: each entry is that of the nearest
@@ -133,12 +232,8 @@ func nearest[T any](levels []LevelSettings, byDefault T, of func(*Settings) *T) 
 	return is
 }
 
-const (
-	// SettingReviewBeforeMerge is the key of Settings.ReviewBeforeMerge.
-	SettingReviewBeforeMerge = "review_before_merge"
-	// SettingTrackers is the key of Settings.Trackers.
-	SettingTrackers = "trackers"
-)
+// SettingTrackers is the key of Settings.Trackers.
+const SettingTrackers = "trackers"
 
 // maxStoredSettings are the most bytes of the settings of a level: what a TEXT
 // column holds in every database.
@@ -169,58 +264,56 @@ type setting struct {
 	merge func(stored, change json.RawMessage) (json.RawMessage, error)
 	// judges: what the open pull requests wait for follows from it
 	judges bool
+	// hides: its values may hold a password, and are not logged
+	hides bool
+	// unread is what is set where the value stored cannot be read: the strictest there
+	// is, nil for as if it were not set
+	unread any
+	// entries are those in force of a setting that is a list, nil for another
+	entries func(SettingsInForce) map[string]SettingInForce[any]
+	// most is what others than the admins of the server set at most, nil for no such
+	// limit
+	most func(*ServerSettings) int64
+	// byDefault is what holds when nobody sets it, of the type of the Setting
+	byDefault any
+	// needs is who may set the value given, where not everybody may who changes the
+	// setting
+	needs func(value any, server *ServerSettings) (SettingRight, error)
 }
 
-var settings = []setting{
-	oneOf(SettingSpec{
-		Key: SettingReviewBeforeMerge, Section: sectionPulls, Title: "Review before merge", Levels: ofPulls, Default: reviewByDefault,
-		About: "Whether a pull request nobody was asked to review waits for a reviewer.",
-		Words: []string{"approve", "reviewer", "merge", "required"},
-		Options: []SettingOption{
-			{Value: string(ReviewRequired), Title: "Required", About: "somebody is asked, and approves"},
-			{Value: string(ReviewNotRequired), Title: "Not required", About: "its author may merge it"},
-		},
-	}, true, func(s *Settings) **ReviewRule { return &s.ReviewBeforeMerge }),
-	trackersSetting(),
-}
-
-// reviewByDefault is the rule nobody set.
-const reviewByDefault = ReviewRequired
-
-// oneOf is a setting of one of the options of the spec.
-func oneOf[T ~string](spec SettingSpec, judges bool, field func(*Settings) **T) setting {
-	spec.Type = SettingOneOf
-	values := make([]string, len(spec.Options))
-	for i := range spec.Options {
-		values[i] = spec.Options[i].Value
-	}
-	parse := func(value json.RawMessage) (T, bool) {
-		var is string
-		err := json.Unmarshal(value, &is)
-		return T(is), err == nil && slices.Contains(values, is)
-	}
-	return setting{
-		spec: spec,
+// single is a setting of a single value, which read tells of the JSON of a change,
+// or what is wrong with it.
+func single[T any](spec SettingSpec, byDefault T, read func(json.RawMessage) (T, error)) Setting[T] {
+	return Setting[T]{register(&setting{
+		spec:      spec,
+		byDefault: byDefault,
 		validate: func(value json.RawMessage) error {
-			if _, ok := parse(value); !ok {
-				return fmt.Errorf("want one of %q, or null to inherit it", values)
-			}
-			return nil
+			_, err := read(value)
+			return err
 		},
 		load: func(s *Settings, value json.RawMessage) error {
-			is, ok := parse(value)
-			if !ok {
-				return fmt.Errorf("not a value this server knows: %.100s", value)
+			is, err := read(value)
+			if err != nil {
+				return fmt.Errorf("not a value this server knows: %w", err)
 			}
-			*field(s) = &is
+			s.set(spec.Key, is)
 			return nil
 		},
-		merge:  replace,
-		judges: judges,
-	}
+		// stored as it is read, not as it was written: it is of one version then
+		merge: func(_, change json.RawMessage) (json.RawMessage, error) {
+			if isNull(change) {
+				return nil, nil
+			}
+			is, err := read(change)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(is)
+		},
+	})}
 }
 
-// replace is the merge of a setting of a single value.
+// replace is the merge of a setting this server does not know.
 func replace(_, change json.RawMessage) (json.RawMessage, error) {
 	if isNull(change) {
 		return nil, nil
@@ -270,11 +363,11 @@ type PullAround struct {
 }
 
 func settingOf(key string) *setting {
-	i := slices.IndexFunc(settings, func(s setting) bool { return s.spec.Key == key })
+	i := slices.IndexFunc(settings, func(s *setting) bool { return s.spec.Key == key })
 	if i < 0 {
 		return nil
 	}
-	return &settings[i]
+	return settings[i]
 }
 
 // SettingKeys are the keys of the settings there are.
@@ -287,20 +380,30 @@ func SettingKeys() []string {
 }
 
 // ReadSettings are the settings a level stores, as JSON. One whose value cannot be
-// read, as that of a newer server, is not set, and the error tells of it; a key
-// this server does not know is passed over.
-func ReadSettings(stored string) (Settings, error) {
+// read, as that of a newer server, is not set, or as strict as it can be, and the error
+// tells of it; a key this server does not know is passed over.
+func ReadSettings(level SettingsLevel, stored string) (Settings, error) {
 	var s Settings
 	values, err := storedSettings(stored)
 	errs := []error{err}
-	for i := range settings {
-		if value := values[settings[i].spec.Key]; !isNull(value) {
-			if err := settings[i].load(&s, value); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", settings[i].spec.Key, err))
+	for _, of := range settings {
+		if err != nil {
+			of.setUnread(&s, level)
+		} else if value := values[of.spec.Key]; !isNull(value) {
+			if err := of.load(&s, value); err != nil {
+				of.setUnread(&s, level)
+				errs = append(errs, fmt.Errorf("%s: %w", of.spec.Key, err))
 			}
 		}
 	}
 	return s, errors.Join(errs...)
+}
+
+// setUnread sets it as it is where it is set and cannot be read.
+func (of *setting) setUnread(s *Settings, level SettingsLevel) {
+	if of.unread != nil && of.spec.at(level) != nil {
+		s.set(of.spec.Key, of.unread)
+	}
 }
 
 func storedSettings(stored string) (map[string]json.RawMessage, error) {
@@ -322,18 +425,20 @@ type SettingsPatch map[string]json.RawMessage
 var ErrSettingRight = errors.New("you may not change it")
 
 // Validate tells what is wrong with the first, by key, that cannot be taken at the
-// level from somebody with the right there.
-func (p SettingsPatch) Validate(level SettingsLevel, right SettingRight) error {
+// level of the server from somebody with the right there.
+func (p SettingsPatch) Validate(level SettingsLevel, right SettingRight, server *ServerSettings) error {
 	for _, key := range sortedKeys(p) {
 		of := settingOf(key)
 		if of == nil {
 			return fmt.Errorf("%.100q: no such setting, there are: %s", key, strings.Join(SettingKeys(), ", "))
 		}
-		at := slices.IndexFunc(of.spec.Levels, func(l SettingsAt) bool { return l.Level == level })
+		at := of.spec.at(level)
 		switch {
-		case at < 0:
+		case at == nil && level == SettingsOrg:
+			return fmt.Errorf("%s: is set for each repository, not for an organization", key)
+		case at == nil:
 			return fmt.Errorf("%s: is not set of %s", key, level)
-		case !of.spec.Levels[at].Change.Within(right):
+		case !at.Change.Within(right):
 			return fmt.Errorf("%s: %w", key, ErrSettingRight)
 		case isNull(p[key]):
 			continue
@@ -341,8 +446,30 @@ func (p SettingsPatch) Validate(level SettingsLevel, right SettingRight) error {
 		if err := of.validate(p[key]); err != nil {
 			return fmt.Errorf("%s: %w", key, err)
 		}
+		if of.needs == nil {
+			continue
+		}
+		var is Settings
+		if err := of.load(&is, p[key]); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		if needed, err := of.needs(is.values[key], server); !needed.Within(right) {
+			return fmt.Errorf("%s: %w", key, err)
+		}
 	}
 	return nil
+}
+
+// Told is the patch as it may be logged.
+func (p SettingsPatch) Told() map[string]string {
+	told := make(map[string]string, len(p))
+	for key, value := range p {
+		told[key] = string(value)
+		if of := settingOf(key); of != nil && of.hides && !isNull(value) {
+			told[key] = "(not told)"
+		}
+	}
+	return told
 }
 
 // Judges tells whether what the open pull requests wait for may be another with
@@ -357,9 +484,13 @@ func (p SettingsPatch) Judges() bool {
 }
 
 // Apply gives what a level stores with the patch in it, "" for nothing. What a
-// newer server stored there stays.
+// newer server stored there stays. Where what is stored cannot be read nothing is
+// changed: the other settings there would be lost.
 func (p SettingsPatch) Apply(stored string) (string, error) {
-	values, _ := storedSettings(stored) // what is no object holds nothing to keep
+	values, err := storedSettings(stored)
+	if err != nil {
+		return "", &SettingError{fmt.Errorf("the settings stored cannot be read, and changing one would lose the others: %w", err)}
+	}
 	if values == nil {
 		values = make(map[string]json.RawMessage, len(p))
 	}

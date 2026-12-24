@@ -22,12 +22,14 @@ import (
 	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 var settingsTool = &Tool{
 	Name:        "ci_settings",
 	Title:       "Repo settings",
-	Description: "Settings of a repo, as whether a PR needs a review, its trackers, and the level that sets each.",
+	Description: "Settings of a repo: reviews, trackers, timeout, config file, what starts and cancels pipelines, and the level that sets each.",
 	Props:       []Prop{{Name: "repo", Type: "string", Desc: "owner/name", Required: true, Default: repoDefault}},
 	ReadOnly:    true,
 	Call:        callSettings,
@@ -49,18 +51,42 @@ func callSettings(_ context.Context, env *Env, args json.RawMessage) (string, er
 	}
 	var o out
 	o.linef("%s · settings", oneLine(settings.Name))
-	settingLine(&o, model.SettingReviewBeforeMerge, settings.Settings.ReviewBeforeMerge.Value, settings.Settings.ReviewBeforeMerge.From)
-	trackers := settings.Settings.Trackers
-	for _, prefix := range slices.Sorted(maps.Keys(trackers)) {
-		settingLine(&o, model.SettingTrackers+" "+prefix, cmp.Or(trackers[prefix].Value.URL, "off"), trackers[prefix].From)
+	for _, key := range model.SettingKeys() {
+		is, ok := settings.Settings[key]
+		if !ok {
+			continue // not for the user to see
+		}
+		if is.From != "" {
+			settingLine(&o, key, is)
+		}
+		for _, entry := range slices.Sorted(maps.Keys(is.Entries)) {
+			settingLine(&o, key+" "+entry, is.Entries[entry])
+		}
+	}
+	if settings.RightsState == perm.Stale {
+		o.linef("there may be more: the forge is asked again what you may see, call again in a few seconds")
 	}
 	return o.text(), nil
 }
 
-func settingLine(o *out, key, value, from string) {
-	if from == string(model.SettingsDefault) {
-		o.linef("%s: %s · the default", key, value)
+func settingLine(o *out, key string, is view.SettingValue) {
+	value, err := json.Marshal(is.Value)
+	if err != nil { // of what was read as JSON
+		value = []byte(err.Error())
+	}
+	told := oneLine(string(value))
+	switch v := is.Value.(type) {
+	case model.Tracker:
+		told = oneLine(cmp.Or(v.URL, "off"))
+	default:
+		var word string
+		if json.Unmarshal(value, &word) == nil && word != "" {
+			told = oneLine(word)
+		}
+	}
+	if is.From == string(model.SettingsDefault) {
+		o.linef("%s: %s · the default", key, told)
 		return
 	}
-	o.linef("%s: %s · set by the %s", key, value, from)
+	o.linef("%s: %s · set by the %s", key, told, is.From)
 }

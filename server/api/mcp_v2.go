@@ -290,7 +290,7 @@ func (b *mcpBackend) Flakes(q view.FlakesQuery) (*view.FlakesReport, error) {
 }
 
 func (b *mcpBackend) Settings(repo string) (*view.SettingsView, error) {
-	settings, err := b.deps.Views.RepoSettings(b.access, repo)
+	settings, err := b.deps.Views.RepoSettings(b.access, repo, peopleOnly(b.c, "settings") == nil)
 	if err == nil {
 		session.SetBotAuditRepo(b.c, settings.ID)
 	}

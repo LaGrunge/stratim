@@ -36,7 +36,7 @@ func TestTests(t *testing.T) {
 	repo := func(name string, pull bool) *model.Repo {
 		r := &model.Repo{
 			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "o", Name: name, FullName: "o/" + name,
-			IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+			IsActive: true, ForgeVisibility: model.VisibilityPrivate, Branch: "main",
 		}
 		require.NoError(t, s.CreateRepo(r))
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: pull, Synced: time.Now().Unix()}))
@@ -132,7 +132,7 @@ func TestTestHistory(t *testing.T) {
 	require.NoError(t, s.CreateUser(user))
 	r := &model.Repo{
 		UserID: user.ID, ForgeRemoteID: "r", Owner: "o", Name: "r", FullName: "o/r",
-		IsActive: true, Visibility: model.VisibilityPrivate, Branch: "main",
+		IsActive: true, ForgeVisibility: model.VisibilityPrivate, Branch: "main",
 	}
 	require.NoError(t, s.CreateRepo(r))
 	require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: true, Synced: time.Now().Unix()}))

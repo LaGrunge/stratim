@@ -87,6 +87,9 @@ func (o *Table) AddAllowedFields(obj any) (*Table, error) {
 	t := v.Type()
 	for i := 0; i < v.NumField(); i++ {
 		k := t.Field(i).Type.Kind()
+		if k == reflect.Pointer { // of a value that may not be known
+			k = t.Field(i).Type.Elem().Kind()
+		}
 		if k != reflect.Bool &&
 			k != reflect.Float32 &&
 			k != reflect.Float64 &&
@@ -164,6 +167,12 @@ func (o *Table) Write(columns []string, obj any) error {
 			continue
 		}
 		if value, ok := dataL[strings.ReplaceAll(colName, "_", "")]; ok {
+			if v := reflect.ValueOf(value); v.Kind() == reflect.Pointer {
+				value = nil
+				if !v.IsNil() {
+					value = v.Elem().Interface()
+				}
+			}
 			if value == nil {
 				out = append(out, NA(""))
 				continue

@@ -877,7 +877,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/SettingsPatch"
+              "$ref": "#/definitions/SettingsChange"
             }
           }
         ],
@@ -2392,7 +2392,7 @@
             "in": "body",
             "required": true,
             "schema": {
-              "$ref": "#/definitions/SettingsPatch"
+              "$ref": "#/definitions/SettingsChange"
             }
           }
         ],
@@ -6850,6 +6850,9 @@
           "type": "string"
         },
         "default": {},
+        "holds": {
+          "type": "string"
+        },
         "key": {
           "type": "string"
         },
@@ -6858,6 +6861,9 @@
           "items": {
             "$ref": "#/definitions/SettingsAt"
           }
+        },
+        "max": {
+          "type": "integer"
         },
         "options": {
           "type": "array",
@@ -6885,6 +6891,15 @@
     "SettingValue": {
       "type": "object",
       "properties": {
+        "can_change": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingValue"
+          }
+        },
         "from": {
           "type": "string"
         },
@@ -6894,15 +6909,9 @@
         "from_name": {
           "type": "string"
         },
-        "inherited": {
-          "type": "string"
-        },
-        "own": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        }
+        "inherited": {},
+        "own": {},
+        "value": {}
       }
     },
     "SettingsAt": {
@@ -6919,19 +6928,11 @@
         }
       }
     },
-    "SettingsPatch": {
+    "SettingsChange": {
       "type": "object",
       "properties": {
-        "review_before_merge": {
-          "type": "string",
-          "x-nullable": true
-        },
-        "trackers": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/Tracker"
-          },
-          "x-nullable": true
+        "settings": {
+          "type": "object"
         }
       }
     },
@@ -6978,24 +6979,6 @@
         }
       }
     },
-    "SettingsValues": {
-      "type": "object",
-      "properties": {
-        "review_before_merge": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/SettingValue"
-            }
-          ]
-        },
-        "trackers": {
-          "type": "object",
-          "additionalProperties": {
-            "$ref": "#/definitions/TrackerSetting"
-          }
-        }
-      }
-    },
     "SettingsView": {
       "type": "object",
       "properties": {
@@ -7011,8 +6994,14 @@
         "name": {
           "type": "string"
         },
+        "rights_state": {
+          "type": "string"
+        },
         "settings": {
-          "$ref": "#/definitions/SettingsValues"
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingValue"
+          }
         }
       }
     },
@@ -7805,48 +7794,6 @@
         },
         "url": {
           "type": "string"
-        }
-      }
-    },
-    "Tracker": {
-      "type": "object",
-      "properties": {
-        "off": {
-          "type": "boolean"
-        },
-        "url": {
-          "type": "string"
-        }
-      }
-    },
-    "TrackerSetting": {
-      "type": "object",
-      "properties": {
-        "from": {
-          "type": "string"
-        },
-        "from_id": {
-          "type": "integer"
-        },
-        "from_name": {
-          "type": "string"
-        },
-        "inherited": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/Tracker"
-            }
-          ]
-        },
-        "own": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/Tracker"
-            }
-          ]
-        },
-        "value": {
-          "$ref": "#/definitions/Tracker"
         }
       }
     },

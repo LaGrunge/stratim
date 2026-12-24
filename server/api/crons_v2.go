@@ -332,8 +332,12 @@ func previewCron(c *gin.Context, previews *pipeline.Previewer, repo *model.Repo,
 			cron.Variables = nil
 		}
 	}
+	is, err := store.SettingsOf(_store, repo)
+	if err != nil {
+		return nil, err
+	}
 	name, branch := cron.Name, cron.Branch
-	preview := &view.CronPreview{Problems: view.CronRepoProblems(repo), Next: []string{}, VariablesHidden: hidden, CancelsLast: line.Cancels(repo, &model.Pipeline{Event: model.EventCron})}
+	preview := &view.CronPreview{Problems: view.CronRepoProblems(repo), Next: []string{}, VariablesHidden: hidden, CancelsLast: line.Cancels(repo, is, &model.Pipeline{Event: model.EventCron})}
 	problem := func(field, part, message string, blocks bool) {
 		preview.Problems = append(preview.Problems, view.CronProblem{Field: field, Part: part, Message: message, Blocks: blocks})
 	}

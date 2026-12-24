@@ -186,9 +186,9 @@ func (r *checkoutResolver) resolve(ctx context.Context, c *model.CheckoutRepo) e
 }
 
 // private tells a repository the steps could not clone without
-// credentials: a forge sets IsSCMPrivate; Visibility only some do.
+// credentials: a forge sets IsSCMPrivate; ForgeVisibility only some do.
 func private(repo *model.Repo) bool {
-	return repo.IsSCMPrivate || (repo.Visibility != "" && repo.Visibility != model.VisibilityPublic)
+	return repo.IsSCMPrivate || (repo.ForgeVisibility != "" && repo.ForgeVisibility != model.VisibilityPublic)
 }
 
 // retryForge calls the forge again once if it fails other than with an

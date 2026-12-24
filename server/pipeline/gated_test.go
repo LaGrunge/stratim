@@ -18,8 +18,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 func TestSetGatedState(t *testing.T) {
@@ -27,15 +29,13 @@ func TestSetGatedState(t *testing.T) {
 
 	testCases := []struct {
 		name          string
-		repo          *model.Repo
+		set           []model.SettingsPatch
 		pipeline      *model.Pipeline
 		expectBlocked bool
 	}{
 		{
 			name: "by-pass for cron",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalAllEvents,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents)},
 			pipeline: &model.Pipeline{
 				Event: model.EventCron,
 			},
@@ -43,9 +43,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "by-pass for manual pipeline",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalAllEvents,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents)},
 			pipeline: &model.Pipeline{
 				Event: model.EventManual,
 			},
@@ -53,9 +51,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "require approval for fork PRs",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalForks,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalForks)},
 			pipeline: &model.Pipeline{
 				Event:    model.EventPull,
 				FromFork: true,
@@ -64,9 +60,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "require approval for PRs",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalPullRequests,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalPullRequests)},
 			pipeline: &model.Pipeline{
 				Event:    model.EventPull,
 				FromFork: false,
@@ -75,9 +69,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "require approval for edited PRs",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalPullRequests,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalPullRequests)},
 			pipeline: &model.Pipeline{
 				Event:    model.EventPullMetadata,
 				FromFork: false,
@@ -86,9 +78,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "require approval for everything",
-			repo: &model.Repo{
-				RequireApproval: model.RequireApprovalAllEvents,
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents)},
 			pipeline: &model.Pipeline{
 				Event: model.EventPush,
 			},
@@ -96,10 +86,7 @@ func TestSetGatedState(t *testing.T) {
 		},
 		{
 			name: "require approval for everything with allowed user",
-			repo: &model.Repo{
-				RequireApproval:      model.RequireApprovalAllEvents,
-				ApprovalAllowedUsers: []string{"user"},
-			},
+			set:  []model.SettingsPatch{model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents), model.ApprovalNeverFor.Patch([]string{"user"})},
 			pipeline: &model.Pipeline{
 				Event:  model.EventPush,
 				Author: "user",
@@ -109,12 +96,36 @@ func TestSetGatedState(t *testing.T) {
 	}
 
 	for _, tt := range testCases {
-		setApprovalState(tt.repo, tt.pipeline)
+		is := storetest.InForce(t, tt.set...)
+		setApprovalState(is, tt.pipeline)
 		assert.Equal(t, tt.expectBlocked, tt.pipeline.Status == model.StatusBlocked)
 		if tt.expectBlocked {
-			assert.Equal(t, &model.PipelineApproval{RequiredFor: tt.repo.RequireApproval, Level: model.SettingsRepo}, tt.pipeline.Approval, tt.name)
+			assert.Equal(t, &model.PipelineApproval{RequiredFor: model.ApprovalRequiredFor.In(is), Level: model.SettingsRepo}, tt.pipeline.Approval, tt.name)
 		} else {
 			assert.Nil(t, tt.pipeline.Approval, tt.name)
 		}
+	}
+}
+
+// TestApprovalLevel: a pipeline that waits tells which level had it wait.
+func TestApprovalLevel(t *testing.T) {
+	stored, err := model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents).Apply("")
+	require.NoError(t, err)
+	for _, level := range []model.SettingsLevel{model.SettingsRepo, model.SettingsOrg, model.SettingsDefault} {
+		levels := []model.LevelSettings{
+			{Level: model.SettingsRepo, ID: 1},
+			{Level: model.SettingsOrg, ID: 2},
+		}
+		for i := range levels {
+			if levels[i].Level == level {
+				levels[i].Settings, err = model.ReadSettings(level, stored)
+				require.NoError(t, err)
+			}
+		}
+		// by default those from forks wait
+		p := &model.Pipeline{Event: model.EventPull, FromFork: true}
+		setApprovalState(model.ResolveSettings(levels), p)
+		require.NotNil(t, p.Approval, level)
+		assert.Equal(t, level, p.Approval.Level)
 	}
 }

@@ -35,7 +35,7 @@ var update = flag.Bool("update", false, "rewrite the golden files of the differ"
 // t0 is when the pipelines of the tests are created.
 const t0 = int64(1793934000)
 
-var testRepo = &model.Repo{ID: 7, FullName: "LaGrunge/stratim", Visibility: model.VisibilityPublic}
+var testRepo = &model.Repo{ID: 7, FullName: "LaGrunge/stratim", ForgeVisibility: model.VisibilityPublic}
 
 // stepOpt changes a step of a snapshot.
 type stepOpt func(*model.Step)

@@ -27,6 +27,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // TestStepTimeout: a step that runs past its own timeout ends as timeout,
@@ -162,7 +163,7 @@ steps:
 `)},
 	})
 	repo := env.Fixtures.Repo
-	repo.Timeout = 60
+	storetest.SetSettings(t, env.Store, repo, model.TimeoutMinutes.Patch(60))
 	require.NoError(t, env.Store.UpdateRepo(repo), "set repository timeout")
 
 	agent := setup.StartAgent(t, env.GRPCAddr, setup.WithTimeoutUnit(time.Second))

@@ -20,14 +20,15 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-func setApprovalState(repo *model.Repo, pipeline *model.Pipeline) {
-	if !needsApproval(repo, pipeline) {
+func setApprovalState(is model.SettingsInForce, pipeline *model.Pipeline) {
+	if !needsApproval(is, pipeline) {
 		return
 	}
 
 	// set pipeline status to blocked and require approval
 	pipeline.Status = model.StatusBlocked
-	pipeline.Approval = &model.PipelineApproval{RequiredFor: repo.RequireApproval, Level: model.SettingsRepo}
+	rule := model.ApprovalRequiredFor.Is(is)
+	pipeline.Approval = &model.PipelineApproval{RequiredFor: rule.Value, Level: rule.From.Level}
 }
 
 // NeverApproved tells whether the pipeline was held for an approval nobody gave:
@@ -36,7 +37,7 @@ func NeverApproved(p *model.Pipeline) bool {
 	return p.Approval != nil && (p.Reviewer == "" || p.Status == model.StatusDeclined)
 }
 
-func needsApproval(repo *model.Repo, pipeline *model.Pipeline) bool {
+func needsApproval(is model.SettingsInForce, pipeline *model.Pipeline) bool {
 	// skip events created by woodpecker itself
 	if pipeline.Event == model.EventCron || pipeline.Event == model.EventManual {
 		return false
@@ -44,11 +45,11 @@ func needsApproval(repo *model.Repo, pipeline *model.Pipeline) bool {
 
 	// skip if user is allowed
 	// It's enough to check the username as the repo matches the forge of the pipeline already (no username clashes from different forges possible)
-	if slices.Contains(repo.ApprovalAllowedUsers, pipeline.Author) {
+	if slices.Contains(model.ApprovalNeverFor.In(is), pipeline.Author) {
 		return false
 	}
 
-	switch repo.RequireApproval {
+	switch model.ApprovalRequiredFor.In(is) {
 	// repository allows all events without approval
 	case model.RequireApprovalNone:
 		return false

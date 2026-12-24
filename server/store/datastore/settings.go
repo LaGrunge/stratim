@@ -31,18 +31,19 @@ import (
 func (s storage) Settings(of model.SettingsOf) ([]model.LevelSettings, error) {
 	sess := s.engine.NewSession()
 	defer sess.Close()
-	return settingsOf(sess, of)
+	return s.settingsOf(sess, of)
 }
 
-func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings, error) {
+func (s storage) settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings, error) {
 	var levels []model.LevelSettings
 	add := func(source model.SettingsSource, stored string) {
 		levels = append(levels, levelOf(source, stored))
 	}
 	orgID := of.ID
+	var repo *model.Repo
 	if of.Level == model.SettingsRepo {
-		repo := new(model.Repo)
-		if err := wrapGet(sess.Cols("org_id", "full_name", "settings").ID(of.ID).Get(repo)); err != nil {
+		repo = new(model.Repo)
+		if err := wrapGet(sess.Cols(repoSettingsCols...).ID(of.ID).Get(repo)); err != nil {
 			return nil, err
 		}
 		add(model.SettingsSource{Level: model.SettingsRepo, ID: of.ID, Name: repo.FullName}, repo.Settings)
@@ -57,8 +58,11 @@ func settingsOf(sess *xorm.Session, of model.SettingsOf) ([]model.LevelSettings,
 		return nil, err
 	}
 	add(model.SettingsSource{Level: model.SettingsOrg, ID: orgID, Name: org.Name}, org.Settings) // none of a repo without one
-	return levels, nil
+	return s.server.Below(levels, repo), nil
 }
+
+// repoSettingsCols are what the settings of a repo are read of.
+var repoSettingsCols = []string{"id", "org_id", "full_name", "settings", "private", "forge_visibility"}
 
 // RepoSettings are the settings that hold for the repos, by id, in two reads: a
 // repo there is not is left out.
@@ -67,7 +71,7 @@ func (s storage) RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce
 		return nil, nil
 	}
 	var repos []*model.Repo
-	if err := s.engine.Cols("id", "org_id", "full_name", "settings").In("id", repoIDs).Find(&repos); err != nil {
+	if err := s.engine.Cols(repoSettingsCols...).In("id", repoIDs).Find(&repos); err != nil {
 		return nil, err
 	}
 	orgIDs := make([]int64, len(repos))
@@ -84,14 +88,14 @@ func (s storage) RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce
 		if org := orgs[repo.OrgID]; org != nil {
 			levels = append(levels, levelOf(model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: org.Name}, org.Settings))
 		}
-		all[repo.ID] = model.ResolveSettings(levels)
+		all[repo.ID] = model.ResolveSettings(s.server.Below(levels, repo))
 	}
 	return all, nil
 }
 
 // levelOf reads what a level stores.
 func levelOf(source model.SettingsSource, stored string) model.LevelSettings {
-	is, err := model.ReadSettings(stored)
+	is, err := model.ReadSettings(source.Level, stored)
 	if err != nil {
 		tellSkipped(source, err)
 	}
@@ -105,7 +109,7 @@ var skippedSettings sync.Map
 func tellSkipped(source model.SettingsSource, err error) {
 	if _, told := skippedSettings.LoadOrStore(fmt.Sprintf("%s %d %s", source.Level, source.ID, err), true); !told {
 		log.Warn().Err(err).Str("level", string(source.Level)).Int64("id", source.ID).Str("name", source.Name).
-			Msg("settings are stored that cannot be read: they are as if not set")
+			Msg("settings are stored that cannot be read: they are as if not set, or as strict as can be")
 	}
 }
 
@@ -115,15 +119,15 @@ func tellSkipped(source model.SettingsSource, err error) {
 func (s storage) PullSettings(repo *model.Repo) (is model.SettingsInForce, err error) {
 	err = retryWrite(func() error {
 		return s.ofRepo(repo.ID, "", func(sess *xorm.Session) (err error) {
-			is, err = pullSettings(sess, repo.ID)
+			is, err = s.pullSettings(sess, repo.ID)
 			return lockErr(err)
 		})
 	})
 	return is, err
 }
 
-func pullSettings(sess *xorm.Session, repoID int64) (model.SettingsInForce, error) {
-	levels, err := settingsOf(sess, model.SettingsOf{Level: model.SettingsRepo, ID: repoID})
+func (s storage) pullSettings(sess *xorm.Session, repoID int64) (model.SettingsInForce, error) {
+	levels, err := s.settingsOf(sess, model.SettingsOf{Level: model.SettingsRepo, ID: repoID})
 	if err != nil {
 		return model.SettingsInForce{}, err
 	}

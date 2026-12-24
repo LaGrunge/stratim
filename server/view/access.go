@@ -76,7 +76,11 @@ type Principal struct {
 }
 
 func NewAccess(s store.Store, p Principal) *Access {
-	return &Access{store: s, user: p.User, hash: p.User.Hash, bot: p.Bot, repos: make(map[int64]accessEntry), perms: make(map[int64]*model.Perm), checked: time.Now()}
+	a := &Access{store: s, user: p.User, bot: p.Bot, repos: make(map[int64]accessEntry), perms: make(map[int64]*model.Perm), checked: time.Now()}
+	if p.User != nil {
+		a.hash = p.User.Hash
+	}
+	return a
 }
 
 // Store is the store the access looks things up in.
@@ -218,16 +222,27 @@ func (a *Access) primePerms(repos []*model.Repo) {
 // the restart scope, its owner's permission counting. One too old to act by is
 // none, and is told by Due; an error is none.
 func (a *Access) CanPush(repo *model.Repo) bool {
+	is, _ := a.toActBy(repo)
+	return is.Push
+}
+
+// toActBy is what the principal may do on the repo, but read it, by a permission that
+// is not too old, with how far the one stored can be relied on. One that is not fresh
+// is told by Due.
+func (a *Access) toActBy(repo *model.Repo) (*model.Perm, perm.State) {
+	state := perm.Fresh
 	if a.bot != nil && !a.bot.HasScope(model.BotScopeRestart) {
-		return false // whatever the forge tells
+		return new(model.Perm), state // whatever the forge tells
 	}
-	return a.effective(repo, func(stored *model.Perm) *model.Perm {
+	is := a.effective(repo, func(stored *model.Perm) *model.Perm {
 		now := time.Now()
-		if perm.StateOf(a.user, repo, stored, now) != perm.Fresh && !slices.Contains(a.due, repo.ID) {
+		state = perm.StateOf(a.user, repo, stored, now)
+		if state != perm.Fresh && !slices.Contains(a.due, repo.ID) {
 			a.due = append(a.due, repo.ID)
 		}
 		return perm.ToActBy(a.user, repo, stored, now)
-	}).Push
+	})
+	return is, state
 }
 
 // Due are the repos whose rights the answer needed, and the forge is to be asked

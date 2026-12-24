@@ -88,7 +88,7 @@ func newStepsV2Env(t *testing.T) *stepsV2Env {
 	failedStep := func(name string, owner *model.User, visibility model.RepoVisibility, log []string) (*model.Step, *model.Repo) {
 		r := &model.Repo{
 			UserID: owner.ID, ForgeRemoteID: model.ForgeRemoteID("r-" + name), Owner: owner.Login, Name: name,
-			FullName: owner.Login + "/" + name, IsActive: true, Visibility: visibility,
+			FullName: owner.Login + "/" + name, IsActive: true, ForgeVisibility: visibility,
 		}
 		require.NoError(t, s.CreateRepo(r))
 		p := &model.Pipeline{RepoID: r.ID, Number: 1, Status: model.StatusFailure}

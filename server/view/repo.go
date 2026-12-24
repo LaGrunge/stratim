@@ -58,11 +58,11 @@ type RepoList struct {
 // ETag tells whether the list changed.
 func (l *RepoList) ETag() string { return ETagOf(l) }
 
-func newRepoView(a *Access, repo *model.Repo) RepoView {
+func newRepoView(a *Access, repo *model.Repo, is model.SettingsInForce) RepoView {
 	return RepoView{
 		ID: repo.ID, FullName: repo.FullName, Owner: repo.Owner, Name: repo.Name,
 		DefaultBranch: repo.Branch, ForgeURL: repo.ForgeURL, Private: repo.IsSCMPrivate,
-		OrgID: repo.OrgID, Active: repo.IsActive, TimeoutMinutes: repo.Timeout, Rights: a.Rights(repo),
+		OrgID: repo.OrgID, Active: repo.IsActive, TimeoutMinutes: model.TimeoutMinutes.In(is), Rights: a.Rights(repo),
 	}
 }
 
@@ -70,8 +70,9 @@ func newRepoView(a *Access, repo *model.Repo) RepoView {
 // as their forge told it, that they may read; with a bot token, only those
 // it is restricted to. The repo of the newest pipeline comes first, the
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
-// when 0. Its reads are three, one more for each latestChunk repos past the
-// first ones: the repos, their newest pipelines and the permissions.
+// when 0. Its reads are five, one more for each latestChunk repos past the
+// first ones: the repos, their newest pipelines, the permissions and the two of the
+// settings.
 func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
@@ -89,9 +90,17 @@ func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) 
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]int64, len(repos))
+	for i, repo := range repos {
+		ids[i] = repo.ID
+	}
+	settings, err := a.Store().RepoSettings(ids...)
+	if err != nil {
+		return nil, err
+	}
 	list := &RepoList{Items: make([]RepoView, 0, len(repos))}
 	for _, repo := range repos {
-		list.Items = append(list.Items, newRepoView(a, repo))
+		list.Items = append(list.Items, newRepoView(a, repo, settings[repo.ID]))
 	}
 	return list, nil
 }

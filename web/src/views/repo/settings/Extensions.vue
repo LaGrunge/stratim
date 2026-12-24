@@ -67,6 +67,7 @@ import useApiClient from '~/compositions/useApiClient';
 import { useAsyncAction } from '~/compositions/useAsyncAction';
 import useNotifications from '~/compositions/useNotifications';
 import type { ExtensionSettings, Repo } from '~/lib/api/types';
+import { changedFields, deepClone } from '~/lib/utils';
 
 const i18n = useI18n();
 
@@ -93,9 +94,11 @@ const extensions = ref<ExtensionSettings>({
   secret_extension_endpoint: repo.value.secret_extension_endpoint,
   secret_extension_netrc: repo.value.secret_extension_netrc,
 });
+let loaded = deepClone(extensions.value);
 
 const { doSubmit: saveExtensions, isLoading: isSaving } = useAsyncAction(async () => {
-  await apiClient.updateRepo(repo.value.id, extensions.value);
+  await apiClient.updateRepo(repo.value.id, changedFields(loaded, extensions.value));
+  loaded = deepClone(extensions.value);
 
   // await loadRepo();
   notifications.notify({ title: i18n.t('extensions_configuration_saved'), type: 'success' });

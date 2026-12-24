@@ -61,9 +61,6 @@ type Client interface {
 	// RepoPost activates a repository.
 	RepoPost(opt RepoPostOptions) (*Repo, error)
 
-	// RepoPatch updates a repository.
-	RepoPatch(repoID int64, repo *RepoPatch) (*Repo, error)
-
 	// RepoMove moves the repository
 	RepoMove(repoID int64, opt RepoMoveOptions) error
 
@@ -133,13 +130,13 @@ type Client interface {
 	RepoSettings(repoID int64) (*SettingsView, error)
 
 	// RepoSettingsPatch changes the settings of a repo, over API v2.
-	RepoSettingsPatch(repoID int64, in SettingsPatch) (*SettingsView, error)
+	RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsView, error)
 
 	// OrgSettings returns the settings of an organization, from API v2.
 	OrgSettings(orgID int64) (*SettingsView, error)
 
 	// OrgSettingsPatch changes the settings of an organization, over API v2.
-	OrgSettingsPatch(orgID int64, in SettingsPatch) (*SettingsView, error)
+	OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsView, error)
 
 	// PipelineSummary returns a pipeline with its workflows and their steps,
 	// from API v2.

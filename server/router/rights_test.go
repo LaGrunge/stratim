@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,6 +43,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
@@ -111,8 +113,9 @@ func TestWhoami(t *testing.T) {
 func TestRepoRightsAreThoseGuarded(t *testing.T) {
 	env := newBotRouterEnv(t)
 	now := time.Now().Unix()
-	env.mine.IsActive, env.mine.Timeout, env.mine.OrgID = false, 90, 7
+	env.mine.IsActive, env.mine.OrgID = false, 7
 	require.NoError(t, env.store.UpdateRepo(env.mine))
+	storetest.SetSettings(t, env.store, env.mine, model.TimeoutMinutes.Patch(90))
 	byID, byName := fmt.Sprintf("/api/v2/repos?repo=%d", env.mine.ID), "/api/v2/repos?repo=owner/mine"
 	v1, settings := fmt.Sprintf("/api/repos/%d", env.mine.ID), fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID)
 
@@ -149,7 +152,7 @@ func TestRepoRightsAreThoseGuarded(t *testing.T) {
 			}
 			assert.Equal(t, told.Pull, env.do(http.MethodGet, v1, auth).Code == http.StatusOK, "pull")
 			assert.Equal(t, told.Push, env.do(http.MethodGet, v1+"/cron", auth).Code == http.StatusOK, "push")
-			assert.Equal(t, told.Admin, env.doBody(http.MethodPatch, settings, "{}", auth).Code == http.StatusOK, "admin")
+			assert.Equal(t, told.Admin, env.doBody(http.MethodPatch, settings, `{"settings":{}}`, auth).Code == http.StatusOK, "admin")
 			assert.Empty(t, tell[view.RepoList](t, env, "/api/v2/repos", auth).Items, "turned off, it is not listed")
 		})
 	}
@@ -169,7 +172,7 @@ func TestRepoRightsAreThoseGuarded(t *testing.T) {
 // known, and asked of the forge beside the answer, once.
 func TestRepoRightsRenewed(t *testing.T) {
 	env := newBotRouterEnv(t)
-	env.mine.Visibility = model.VisibilityPublic
+	env.mine.ForgeVisibility = model.VisibilityPublic
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	old := time.Now().Add(-3 * time.Hour)
 	stale := personalAuth(t, env.person(t, "stale", false, &model.Perm{Synced: old.Unix(), Pull: true}))
@@ -322,7 +325,7 @@ func TestReposAsked(t *testing.T) {
 // user may read is meant, whichever came first, by one name and by more.
 func TestReposOfOneName(t *testing.T) {
 	env := newBotRouterEnv(t)
-	double := &model.Repo{ForgeID: 7, UserID: 99, ForgeRemoteID: "double", Owner: "owner", Name: "mine", FullName: "owner/mine", IsActive: true, Visibility: model.VisibilityPrivate}
+	double := &model.Repo{ForgeID: 7, UserID: 99, ForgeRemoteID: "double", Owner: "owner", Name: "mine", FullName: "owner/mine", IsActive: true, ForgeVisibility: model.VisibilityPrivate}
 	require.NoError(t, env.store.CreateRepo(double))
 	now := time.Now().Unix()
 	of := env.person(t, "of mine", false, &model.Perm{Pull: true, Synced: now})
@@ -376,7 +379,7 @@ func TestOrgs(t *testing.T) {
 				}
 			}, 5*time.Second, 5*time.Millisecond)
 			assert.Equal(t, own, list.Items[0])
-			code := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/orgs/%d/settings", acme.ID), "{}", auth).Code
+			code := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/orgs/%d/settings", acme.ID), `{"settings":{}}`, auth).Code
 			if !is.Member {
 				assert.Len(t, list.Items, 1, "not a member")
 				assert.Equal(t, http.StatusNotFound, code)
@@ -422,9 +425,9 @@ func TestSettingsSchema(t *testing.T) {
 				RunAndReturn(func(_ context.Context, u *model.User, _ string) (*model.OrgPerm, error) { return members[u.Login], nil }).Maybe()
 			manager, ok := server.Config.Services.Manager.(*manager_mocks.MockManager)
 			require.True(t, ok)
-			manager.EXPECT().SecretServiceFromRepo(mock.Anything).Return(secret.NewDB(env.store)).Maybe()
 			manager.EXPECT().SecretService().Return(secret.NewDB(env.store)).Maybe()
-			manager.EXPECT().RegistryServiceFromRepo(mock.Anything).Return(registry.NewDB(env.store)).Maybe()
+			manager.EXPECT().SecretService().Return(secret.NewDB(env.store)).Maybe()
+			manager.EXPECT().RegistryService().Return(registry.NewDB(env.store)).Maybe()
 			manager.EXPECT().RegistryService().Return(registry.NewDB(env.store)).Maybe()
 
 			now := time.Now().Unix()
@@ -472,7 +475,7 @@ func TestSettingsSchema(t *testing.T) {
 						model.SettingsRepo: fmt.Sprintf("/api/repos/%d", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/orgs/%d", acme.ID), model.SettingsServer: "/api",
 					}[at.Level]+"/"+map[string]string{"crons": "cron"}[section.Key], http.MethodPost
 					switch section.Key {
-					case "pull_requests":
+					case "pull_requests", "builds", "access", "extensions":
 						of = map[model.SettingsLevel]string{
 							model.SettingsRepo: fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), model.SettingsOrg: fmt.Sprintf("/api/v2/orgs/%d/settings", acme.ID),
 						}[at.Level]
@@ -484,7 +487,13 @@ func TestSettingsSchema(t *testing.T) {
 					for _, who := range people {
 						right, some := who.rights[at.Level]
 						name := fmt.Sprintf("%s of %s, %q", section.Key, at.Level, right)
-						assert.Equal(t, some && at.See.Within(right), allowed(http.MethodGet, of, who.auth), "see %s: %s", name, of)
+						sees := allowed(http.MethodGet, of, who.auth)
+						if i := slices.IndexFunc(schema.Settings, func(s model.SettingSpec) bool {
+							return s.Section == section.Key && s.Sees(at.Level, model.SettingForServerAdmins)
+						}); i >= 0 {
+							sees = strings.Contains(env.do(http.MethodGet, of, who.auth).Body.String(), `"`+schema.Settings[i].Key+`"`)
+						}
+						assert.Equal(t, some && at.See.Within(right), sees, "see %s: %s", name, of)
 						assert.Equal(t, some && at.Change.Within(right), allowed(change, of, who.auth), "change %s: %s", name, of)
 					}
 				}

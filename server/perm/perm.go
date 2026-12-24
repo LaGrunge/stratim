@@ -115,7 +115,7 @@ func EffectivePerm(user *model.User, repo *model.Repo, perm *model.Perm) *model.
 		effective.Push = true
 		effective.Admin = true
 	}
-	if repo.Visibility == model.VisibilityPublic || (repo.Visibility == model.VisibilityInternal && user != nil) {
+	if is := repo.Visibility(); is == model.VisibilityPublic || (is == model.VisibilityInternal && user != nil) {
 		effective.Pull = true
 	}
 	return effective

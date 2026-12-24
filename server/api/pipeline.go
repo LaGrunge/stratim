@@ -560,7 +560,13 @@ func GetPipelineMetadata(c *gin.Context) {
 		return
 	}
 
-	m := metadata.NewServerMetadata(forge, repo, currentPipeline, prevPipeline, server.Config.Server.Host).GetWorkflowMetadata(nil)
+	is, err := store.SettingsOf(_store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+
+	m := metadata.NewServerMetadata(forge, repo, is.Trusted(), currentPipeline, prevPipeline, server.Config.Server.Host).GetWorkflowMetadata(nil)
 	c.JSON(http.StatusOK, m)
 }
 
@@ -716,7 +722,12 @@ func postPipeline(c *gin.Context, keys IdempotencyKeys) {
 			_ = c.AbortWithError(http.StatusBadRequest, model.ErrInvalidWebhookEvent)
 			return
 		}
-		if !session.Repo(c).AllowDeploy {
+		is, err := store.SettingsOf(store.FromContext(c), session.Repo(c))
+		if err != nil {
+			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		}
+		if !model.AcceptDeployments.In(is) {
 			_ = c.AbortWithError(http.StatusForbidden, fmt.Errorf("repo does not allow deployments"))
 			return
 		}

@@ -48,7 +48,7 @@ func NewForge(timeout time.Duration, retries uint, configPaths, configExtensions
 	}
 }
 
-func (f *forgeFetcher) Fetch(ctx context.Context, forge forge.Forge, user *model.User, repo *model.Repo, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) (files []*types.FileMeta, err error) {
+func (f *forgeFetcher) Fetch(ctx context.Context, forge forge.Forge, user *model.User, repo *model.Repo, path string, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) (files []*types.FileMeta, err error) {
 	// skip fetching if we are restarting and have the old config
 	if restart && len(oldConfigData) > 0 {
 		return oldConfigData, nil
@@ -73,7 +73,7 @@ func (f *forgeFetcher) Fetch(ctx context.Context, forge forge.Forge, user *model
 			case <-time.After(retryDelay(f.retryBase, i)):
 			}
 		}
-		files, err = ffc.fetch(ctx, strings.TrimSpace(repo.Config))
+		files, err = ffc.fetch(ctx, path)
 		if err != nil {
 			log.Trace().Err(err).Msgf("Fetching config files: Attempt #%d failed", i+1)
 		} else {

@@ -43,7 +43,7 @@ func TestGetCCWebURL(t *testing.T) {
 		server.Config.Server.Host = host
 		links.SetNextServed(true)
 	})
-	repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", Visibility: model.VisibilityPublic}
+	repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", ForgeVisibility: model.VisibilityPublic}
 	for _, tc := range []struct {
 		name   string
 		host   string
@@ -100,7 +100,7 @@ func TestBadgeVisibility(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", Visibility: tc.visibility}
+			repo := &model.Repo{ID: 7, Owner: "o", Name: "r", FullName: "o/r", ForgeVisibility: tc.visibility}
 			for _, handler := range []struct {
 				path string
 				fn   gin.HandlerFunc

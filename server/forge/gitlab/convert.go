@@ -63,17 +63,17 @@ func (g *GitLab) convertGitLabRepo(_repo *gitlab.Project, projectMember *gitlab.
 	owner := strings.Join(parts[:len(parts)-1], "/")
 	name := parts[len(parts)-1]
 	repo := &model.Repo{
-		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(_repo.ID)),
-		Owner:         owner,
-		Name:          name,
-		FullName:      _repo.PathWithNamespace,
-		Avatar:        _repo.AvatarURL,
-		ForgeURL:      _repo.WebURL,
-		Clone:         _repo.HTTPURLToRepo,
-		CloneSSH:      _repo.SSHURLToRepo,
-		Branch:        _repo.DefaultBranch,
-		Visibility:    model.RepoVisibility(_repo.Visibility),
-		IsSCMPrivate:  _repo.Visibility == gitlab.InternalVisibility || _repo.Visibility == gitlab.PrivateVisibility,
+		ForgeRemoteID:   model.ForgeRemoteID(fmt.Sprint(_repo.ID)),
+		Owner:           owner,
+		Name:            name,
+		FullName:        _repo.PathWithNamespace,
+		Avatar:          _repo.AvatarURL,
+		ForgeURL:        _repo.WebURL,
+		Clone:           _repo.HTTPURLToRepo,
+		CloneSSH:        _repo.SSHURLToRepo,
+		Branch:          _repo.DefaultBranch,
+		ForgeVisibility: model.RepoVisibility(_repo.Visibility),
+		IsSCMPrivate:    _repo.Visibility == gitlab.InternalVisibility || _repo.Visibility == gitlab.PrivateVisibility,
 		Perm: &model.Perm{
 			Pull:  isRead(_repo, projectMember),
 			Push:  isWrite(_repo, projectMember),
@@ -267,13 +267,13 @@ func convertPushHook(hook *gitlab.PushEvent) (*model.Repo, *model.Pipeline, erro
 	// overwriting the value previously synced via the forge API.
 	switch hook.Project.Visibility {
 	case gitlab.PrivateVisibility:
-		repo.Visibility = model.VisibilityPrivate
+		repo.ForgeVisibility = model.VisibilityPrivate
 		repo.IsSCMPrivate = true
 	case gitlab.InternalVisibility:
-		repo.Visibility = model.VisibilityInternal
+		repo.ForgeVisibility = model.VisibilityInternal
 		repo.IsSCMPrivate = true
 	case gitlab.PublicVisibility:
-		repo.Visibility = model.VisibilityPublic
+		repo.ForgeVisibility = model.VisibilityPublic
 		repo.IsSCMPrivate = false
 	}
 
@@ -334,13 +334,13 @@ func convertTagHook(hook *gitlab.TagEvent) (*model.Repo, *model.Pipeline, string
 	// `project.visibility`, so this switch typically does nothing.
 	switch hook.Project.Visibility {
 	case gitlab.PrivateVisibility:
-		repo.Visibility = model.VisibilityPrivate
+		repo.ForgeVisibility = model.VisibilityPrivate
 		repo.IsSCMPrivate = true
 	case gitlab.InternalVisibility:
-		repo.Visibility = model.VisibilityInternal
+		repo.ForgeVisibility = model.VisibilityInternal
 		repo.IsSCMPrivate = true
 	case gitlab.PublicVisibility:
-		repo.Visibility = model.VisibilityPublic
+		repo.ForgeVisibility = model.VisibilityPublic
 		repo.IsSCMPrivate = false
 	}
 
@@ -395,13 +395,13 @@ func convertReleaseHook(hook *gitlab.ReleaseEvent) (*model.Repo, *model.Pipeline
 	// and IsSCMPrivate so model.Repo.Update() will propagate the value.
 	switch hook.Project.VisibilityLevel {
 	case visibilityLevelPrivate:
-		repo.Visibility = model.VisibilityPrivate
+		repo.ForgeVisibility = model.VisibilityPrivate
 		repo.IsSCMPrivate = true
 	case visibilityLevelInternal:
-		repo.Visibility = model.VisibilityInternal
+		repo.ForgeVisibility = model.VisibilityInternal
 		repo.IsSCMPrivate = true
 	case visibilityLevelPublic:
-		repo.Visibility = model.VisibilityPublic
+		repo.ForgeVisibility = model.VisibilityPublic
 		repo.IsSCMPrivate = false
 	}
 

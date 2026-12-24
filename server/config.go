@@ -120,19 +120,16 @@ var Config = struct {
 		AuthToken string
 	}
 	Pipeline struct {
-		AuthenticatePublicRepos             bool
-		DefaultAllowPullRequests            bool
-		DefaultCancelPreviousPipelineEvents []model.WebhookEvent
-		DefaultApprovalMode                 model.ApprovalMode
-		DefaultWorkflowLabels               map[string]string
-		DefaultClonePlugin                  string
-		TrustedClonePlugins                 []string
-		Volumes                             []string
-		Networks                            []string
-		PrivilegedPlugins                   []string
-		DefaultTimeout                      int64
-		MaxTimeout                          int64
-		Proxy                               struct {
+		// Settings are those of the server for the repos and organizations.
+		Settings                model.ServerSettings
+		AuthenticatePublicRepos bool
+		DefaultWorkflowLabels   map[string]string
+		DefaultClonePlugin      string
+		TrustedClonePlugins     []string
+		Volumes                 []string
+		Networks                []string
+		PrivilegedPlugins       []string
+		Proxy                   struct {
 			No    string
 			HTTP  string
 			HTTPS string

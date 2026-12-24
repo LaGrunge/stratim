@@ -27,6 +27,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // supersedeStart starts the server with a long-running pipeline that
@@ -40,7 +41,8 @@ func supersedeStart(t *testing.T, events []model.WebhookEvent, first func(env *s
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	repo := env.Fixtures.Repo
 	repo.Branch = "main"
-	repo.CancelPreviousPipelineEvents, repo.CancelPreviousDefaultBranch = events, true
+	storetest.SetSettings(t, env.Store, repo, model.CancelPreviousEvents.Patch(events))
+	storetest.SetSettings(t, env.Store, repo, model.CancelPreviousMain.Patch(true))
 	require.NoError(t, env.Store.UpdateRepo(repo))
 
 	running := first(env)

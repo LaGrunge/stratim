@@ -31,6 +31,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // TestConfigPersistedBeforeParsing verifies that pipeline configs are persisted
@@ -40,6 +41,7 @@ func TestConfigPersistedBeforeParsing(t *testing.T) {
 	t.Parallel()
 
 	mockStore := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, mockStore)
 	mockStore.On("CronApplyConfig", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe() // crons of the config, on a push to the default branch
 
 	pipeline := &model.Pipeline{ID: 1, RepoID: 10}
@@ -77,10 +79,11 @@ func TestConfigPersistedBeforeParsing(t *testing.T) {
 // as an error. Create runs in a bare goroutine for webhooks and crons, so a
 // panic here would crash the whole server.
 func TestCreateWorkflowSaveErrorReturnsError(t *testing.T) {
-	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world", Config: ".woodpecker.yaml"}
+	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world"}
 	yaml := []byte("when:\n  - event: push\n\nsteps:\n  - name: test\n    image: alpine\n    commands:\n      - echo hi\n")
 
 	mockStore := store_mocks.NewMockStore(t)
+	storetest.MockSettings(t, mockStore)
 	mockStore.On("CronApplyConfig", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe() // crons of the config, on a push to the default branch
 	mockStore.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
 	mockStore.On("CreatePipeline", mock.Anything, mock.Anything).Return(nil)
@@ -98,17 +101,17 @@ func TestCreateWorkflowSaveErrorReturnsError(t *testing.T) {
 	mockManager.On("ForgeFromRepo", mock.Anything).Return(mockForge, nil)
 
 	configService := config_service_mocks.NewMockService(t)
-	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	configService.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return([]*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: yaml}}, nil)
-	mockManager.On("ConfigServiceFromRepo", mock.Anything).Return(configService)
+	mockManager.On("ConfigServiceOf", mock.Anything).Return(configService)
 
 	secretService := secret_service_mocks.NewMockService(t)
 	secretService.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Secret{}, nil)
-	mockManager.On("SecretServiceFromRepo", mock.Anything).Return(secretService, nil)
+	mockManager.On("SecretServiceOf", mock.Anything).Return(secretService, nil)
 
 	registryService := registry_service_mocks.NewMockService(t)
 	registryService.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Registry{}, nil)
-	mockManager.On("RegistryServiceFromRepo", mock.Anything).Return(registryService, nil)
+	mockManager.On("RegistryServiceOf", mock.Anything).Return(registryService, nil)
 
 	mockManager.On("EnvironmentService").Return(nil, nil)
 

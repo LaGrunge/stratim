@@ -35,7 +35,7 @@ func TestRepos(t *testing.T) {
 	repo := func(name string, visibility model.RepoVisibility, pull bool) *model.Repo {
 		r := &model.Repo{
 			UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "o", Name: name, FullName: "o/" + name,
-			IsActive: true, Visibility: visibility, Branch: "main",
+			IsActive: true, ForgeVisibility: visibility, Branch: "main",
 		}
 		require.NoError(t, s.CreateRepo(r))
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: r.ID, Pull: pull, Synced: time.Now().Unix()}))
@@ -60,7 +60,7 @@ func TestRepos(t *testing.T) {
 	queries := datastore.CountQueries(t, s)
 	list, err := svc.Repos(NewAccess(s, Principal{User: user}), nil, 0)
 	require.NoError(t, err)
-	assert.Len(t, queries.Take(), 4, "the repos, two for their newest pipelines, and the permissions, however many repos")
+	assert.Len(t, queries.Take(), 6, "the repos, two for their settings, two for their newest pipelines, and the permissions, however many repos")
 	assert.Equal(t, []string{"o/b", "o/a", "o/public"}, names(list), "a repo the user may not read left out")
 	assert.Equal(t, "main", list.Items[0].DefaultBranch)
 

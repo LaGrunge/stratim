@@ -15,29 +15,18 @@
 package api
 
 import (
-	"reflect"
-	"slices"
-	"strings"
-	"testing"
+	"github.com/gin-gonic/gin"
 
-	"github.com/stretchr/testify/assert"
-
-	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// TestSettingsTold: every setting there is is in the answer and in the documented
-// body of a change, and nothing else is.
-func TestSettingsTold(t *testing.T) {
-	want := model.SettingKeys()
-	slices.Sort(want)
-	for _, of := range []reflect.Type{reflect.TypeFor[view.SettingsValues](), reflect.TypeFor[SettingsPatch]()} {
-		var keys []string
-		for f := range of.Fields() {
-			key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-			keys = append(keys, key)
-		}
-		slices.Sort(keys)
-		assert.Equal(t, want, keys, of)
+// peopleOnly tells whether the login of the request may change what is named, as
+// settings, at all, and why not: no scope of a bot token covers it. Every such
+// change asks here.
+func peopleOnly(c *gin.Context, what string) error { //nolint:unparam // settings are the first of what it is asked for
+	if session.Bot(c) != nil {
+		return view.Errorf(view.Forbidden, "a bot token changes no %s: use the login of a person", what)
 	}
+	return nil
 }

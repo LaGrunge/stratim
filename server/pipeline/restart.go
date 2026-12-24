@@ -141,7 +141,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 
 	createItems := func() (*model.Pipeline, []*builder.Item, map[string]map[string]model.StatusValue, error, error) {
-		pl, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, pipelineFiles, envs)
+		pl, items, parseErr, err := createPipelineItems(ctx, forge, store, newPipeline, user, repo, order.is, pipelineFiles, envs)
 		return pl, items, nil, parseErr, err
 	}
 	if failedOnly {
@@ -182,7 +182,7 @@ func restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 		return newPipeline, nil
 	}
 
-	startedPipeline, err := startWithDepStatus(ctx, forge, store, newPipeline, user, repo, pipelineItems, depStatus)
+	startedPipeline, err := startWithDepStatus(ctx, forge, store, newPipeline, user, repo, order.is, pipelineItems, depStatus)
 	if err != nil {
 		if sErr := store.WorkflowsSupersedeUndo(superseded, newPipeline.Number); sErr != nil {
 			log.Error().Err(sErr).Msgf("cannot give the workflows of %s#%d their statuses back", repo.FullName, lastPipeline.Number)

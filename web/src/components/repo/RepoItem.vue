@@ -8,7 +8,7 @@
       <div class="text-wp-text-100 text-lg">{{ `${repo.owner} / ${repo.name}` }}</div>
       <div class="text-wp-text-100 ml-auto">
         <div
-          v-if="repo.visibility === RepoVisibility.Private"
+          v-if="repo.visibility === RepoVisibility.Private || (!repo.visibility && repo.private)"
           :title="`${$t('repo.visibility.visibility')}: ${$t(`repo.visibility.private.private`)}`"
         >
           <Icon name="visibility-private" />

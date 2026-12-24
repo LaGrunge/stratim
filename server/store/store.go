@@ -242,7 +242,8 @@ type Store interface {
 	ServerConfigSet(string, string) error
 	ServerConfigDelete(string) error
 
-	// Settings are those the levels of what is asked for store, the nearest
+	// Settings are those the levels of what is asked for store, and below them
+	// what holds when none sets it, the nearest
 	// first: of a repo its own and those of its organization.
 	Settings(of model.SettingsOf) ([]model.LevelSettings, error)
 	// RepoSettings are the settings that hold for the repos, by id, in two reads.

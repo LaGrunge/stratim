@@ -188,7 +188,7 @@ func TestFetch(t *testing.T) {
 		},
 		{
 			name:       "Default config - Empty Folder",
-			repoConfig: " ",
+			repoConfig: "",
 			files: []file{{
 				name: ".woodpecker/.keep",
 				data: dummyData,
@@ -284,7 +284,7 @@ func TestFetch(t *testing.T) {
 
 	for _, tt := range testTable {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &model.Repo{Owner: "laszlocph", Name: "multipipeline", Config: tt.repoConfig}
+			repo := &model.Repo{Owner: "laszlocph", Name: "multipipeline"}
 
 			f := new(mocks.MockForge)
 			dirs := make(map[string][]*forge_types.FileMeta)
@@ -319,6 +319,7 @@ func TestFetch(t *testing.T) {
 				f,
 				&model.User{AccessToken: "xxx"},
 				repo,
+				tt.repoConfig,
 				&model.Pipeline{Commit: "89ab7b2d6bfb347144ac7c557e638ab402848fee"},
 				nil,
 				false,
@@ -348,7 +349,7 @@ func TestFetchRetriesWithBackoff(t *testing.T) {
 	const base = 20 * time.Millisecond
 	fetcher := config.NewForgeRetryingAfter(base, time.Second, 3, constant.DefaultConfigOrder, []string{".yaml", ".yml"})
 	start := time.Now()
-	files, err := fetcher.Fetch(t.Context(), f, &model.User{}, &model.Repo{Config: ".woodpecker.yaml"}, &model.Pipeline{}, nil, false)
+	files, err := fetcher.Fetch(t.Context(), f, &model.User{}, &model.Repo{}, ".woodpecker.yaml", &model.Pipeline{}, nil, false)
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 	assert.GreaterOrEqual(t, time.Since(start), 3*base, "waited base, then twice base")
@@ -363,7 +364,7 @@ func TestFetchStopsWaitingWithContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	fetcher := config.NewForgeRetryingAfter(time.Hour, time.Second, 3, constant.DefaultConfigOrder, []string{".yaml", ".yml"})
-	_, err := fetcher.Fetch(ctx, f, &model.User{}, &model.Repo{Config: ".woodpecker.yaml"}, &model.Pipeline{}, nil, false)
+	_, err := fetcher.Fetch(ctx, f, &model.User{}, &model.Repo{}, ".woodpecker.yaml", &model.Pipeline{}, nil, false)
 	assert.ErrorContains(t, err, "forge unavailable", "the last failure, not a wait of an hour")
 }
 

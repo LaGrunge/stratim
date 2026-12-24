@@ -16,7 +16,9 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -58,31 +60,16 @@ type Repo struct {
 	CloneSSH      string        `json:"clone_url_ssh"            xorm:"varchar(1000) 'clone_ssh'"`
 	Branch        string        `json:"default_branch,omitempty" xorm:"varchar(500) 'branch'"`
 	PREnabled     bool          `json:"pr_enabled"               xorm:"DEFAULT TRUE 'pr_enabled'"`
-	Timeout       int64         `json:"timeout,omitempty"        xorm:"timeout"`
 	// CronsFrom is the ID of the pipeline whose config the managed crons were
 	// last made from: an older one's config is not applied over it. An ID,
 	// not the number: numbers come back after a pipeline is dropped.
-	CronsFrom                    int64                `json:"-"                               xorm:"crons_from"`
-	Visibility                   RepoVisibility       `json:"visibility"                      xorm:"varchar(10) 'visibility'"`
-	IsSCMPrivate                 bool                 `json:"private"                         xorm:"private"`
-	Trusted                      TrustedConfiguration `json:"trusted"                         xorm:"json 'trusted'"`
-	RequireApproval              ApprovalMode         `json:"require_approval"                xorm:"varchar(50) require_approval"`
-	ApprovalAllowedUsers         []string             `json:"approval_allowed_users"          xorm:"json approval_allowed_users"`
-	IsActive                     bool                 `json:"active"                          xorm:"active"`
-	AllowPull                    bool                 `json:"allow_pr"                        xorm:"allow_pr"`
-	AllowDeploy                  bool                 `json:"allow_deploy"                    xorm:"allow_deploy"`
-	Config                       string               `json:"config_file"                     xorm:"varchar(500) 'config_path'"`
-	WebhookSecret                string               `json:"-"                               xorm:"varchar(500) 'hash'"`
-	CancelPreviousPipelineEvents []WebhookEvent       `json:"cancel_previous_pipeline_events" xorm:"json 'cancel_previous_pipeline_events'"`
-	CancelPreviousDefaultBranch  bool                 `json:"cancel_previous_default_branch"  xorm:"NOT NULL DEFAULT FALSE 'cancel_previous_default_branch'"` // a push cancels those of the default branch too
-	NetrcTrustedPlugins          []string             `json:"netrc_trusted"                   xorm:"json 'netrc_trusted'"`
-	ConfigExtensionEndpoint      string               `json:"config_extension_endpoint"       xorm:"varchar(500) 'config_extension_endpoint'"`
-	ConfigExtensionExclusive     bool                 `json:"config_extension_exclusive"      xorm:"DEFAULT FALSE 'config_extension_exclusive'"`
-	ConfigExtensionNetrc         bool                 `json:"config_extension_netrc"          xorm:"DEFAULT FALSE 'config_extension_netrc'"`
-	RegistryExtensionEndpoint    string               `json:"registry_extension_endpoint"     xorm:"varchar(500) 'registry_extension_endpoint'"`
-	RegistryExtensionNetrc       bool                 `json:"registry_extension_netrc"        xorm:"DEFAULT FALSE 'registry_extension_netrc'"`
-	SecretExtensionEndpoint      string               `json:"secret_extension_endpoint"       xorm:"varchar(500) 'secret_extension_endpoint'"`
-	SecretExtensionNetrc         bool                 `json:"secret_extension_netrc"          xorm:"DEFAULT FALSE 'secret_extension_netrc'"`
+	CronsFrom int64 `json:"-" xorm:"crons_from"`
+	// ForgeVisibility is who sees the repo on its forge, if the forge told: see
+	// Visibility.
+	ForgeVisibility RepoVisibility `json:"-"       xorm:"varchar(10) 'forge_visibility'"`
+	IsSCMPrivate    bool           `json:"private" xorm:"private"`
+	IsActive        bool           `json:"active"  xorm:"active"`
+	WebhookSecret   string         `json:"-"       xorm:"varchar(500) 'hash'"`
 
 	// Settings are those of the repo itself, as JSON: see ReadSettings. Only
 	// SettingsPatch of the store writes them.
@@ -99,7 +86,7 @@ type Repo struct {
 	// internal usage
 
 	Perm *Perm `json:"-" xorm:"-"`
-} //	@name	Repo
+}
 
 // TableName return database table name for xorm.
 func (Repo) TableName() string {
@@ -110,11 +97,36 @@ type RepoFilter struct {
 	Name string
 }
 
-func (r *Repo) ResetVisibility() {
-	r.Visibility = VisibilityPublic
-	if r.IsSCMPrivate {
-		r.Visibility = VisibilityPrivate
+// Visibility is who sees the pipelines of the repo: as it is set, else as on the
+// forge. One that cannot be read may have been set private; whether another setting can
+// be read is nothing to it. It is that of ReadSettings, without reading them all, as it
+// is asked of each repo of a list.
+func (r *Repo) Visibility() RepoVisibility {
+	stored, err := storedSettings(r.Settings)
+	if err != nil {
+		return VisibilityPrivate
 	}
+	value := stored[Visibility.Key()]
+	if isNull(value) {
+		return r.visibilityOnForge()
+	}
+	var own Settings
+	if err := Visibility.load(&own, value); err != nil {
+		return VisibilityPrivate
+	}
+	return *Visibility.Own(&own)
+}
+
+// VisibilityOfPrivate is that of a repo a forge tells only to be private or not.
+func VisibilityOfPrivate(private bool) RepoVisibility {
+	if private {
+		return VisibilityPrivate
+	}
+	return VisibilityPublic
+}
+
+func (r *Repo) visibilityOnForge() RepoVisibility {
+	return cmp.Or(r.ForgeVisibility, VisibilityOfPrivate(r.IsSCMPrivate))
 }
 
 // ParseRepo parses the repository owner and name from a string.
@@ -149,12 +161,12 @@ func (r *Repo) Update(from *Repo) {
 	r.Branch = from.Branch
 	// Only propagate visibility when the source supplies it. Some webhook
 	// payloads (notably GitLab push/tag/merge events) do not include project
-	// visibility, leaving from.Visibility empty and from.IsSCMPrivate at the
+	// visibility, leaving from.ForgeVisibility empty and from.IsSCMPrivate at the
 	// zero value. Updating the stored fields from those payloads would
 	// overwrite the authoritative value previously synced from the forge API
 	// during activation or repair, breaking netrc-protected clones.
-	if from.Visibility != "" {
-		r.Visibility = from.Visibility
+	if from.ForgeVisibility != "" {
+		r.ForgeVisibility = from.ForgeVisibility
 		r.IsSCMPrivate = from.IsSCMPrivate
 	}
 }
@@ -199,8 +211,93 @@ type TrustedConfigurationPatch struct {
 	Security *bool `json:"security"`
 }
 
+// APIRepo is a repo as API v1 tells of it: with the settings that hold for it
+// and that who asks may see; another is absent.
+type APIRepo struct {
+	*Repo
+	Timeout                      *int64                `json:"timeout,omitempty"`
+	Visibility                   *RepoVisibility       `json:"visibility,omitempty"`
+	Trusted                      *TrustedConfiguration `json:"trusted,omitempty"`
+	RequireApproval              *ApprovalMode         `json:"require_approval,omitempty"`
+	ApprovalAllowedUsers         *[]string             `json:"approval_allowed_users,omitempty"`
+	AllowPull                    *bool                 `json:"allow_pr,omitempty"`
+	AllowDeploy                  *bool                 `json:"allow_deploy,omitempty"`
+	Config                       *string               `json:"config_file,omitempty"`
+	CancelPreviousPipelineEvents *[]WebhookEvent       `json:"cancel_previous_pipeline_events,omitempty"`
+	CancelPreviousDefaultBranch  *bool                 `json:"cancel_previous_default_branch,omitempty"`
+	NetrcTrustedPlugins          *[]string             `json:"netrc_trusted,omitempty"`
+	ConfigExtensionEndpoint      *string               `json:"config_extension_endpoint,omitempty"`
+	ConfigExtensionExclusive     *bool                 `json:"config_extension_exclusive,omitempty"`
+	ConfigExtensionNetrc         *bool                 `json:"config_extension_netrc,omitempty"`
+	RegistryExtensionEndpoint    *string               `json:"registry_extension_endpoint,omitempty"`
+	RegistryExtensionNetrc       *bool                 `json:"registry_extension_netrc,omitempty"`
+	SecretExtensionEndpoint      *string               `json:"secret_extension_endpoint,omitempty"`
+	SecretExtensionNetrc         *bool                 `json:"secret_extension_netrc,omitempty"`
+} //	@name	Repo
+
+// NewAPIRepo tells of the repo with the settings that hold for it, to somebody with
+// the right on it.
+func NewAPIRepo(repo *Repo, is SettingsInForce, right SettingRight) *APIRepo {
+	return &APIRepo{
+		Repo:                         repo,
+		Timeout:                      TimeoutMinutes.Told(is, right),
+		Visibility:                   Visibility.Told(is, right),
+		Trusted:                      is.trustedTold(right),
+		RequireApproval:              ApprovalRequiredFor.Told(is, right),
+		ApprovalAllowedUsers:         ApprovalNeverFor.Told(is, right),
+		AllowPull:                    AcceptPulls.Told(is, right),
+		AllowDeploy:                  AcceptDeployments.Told(is, right),
+		Config:                       ConfigFile.Told(is, right),
+		CancelPreviousPipelineEvents: CancelPreviousEvents.Told(is, right),
+		CancelPreviousDefaultBranch:  CancelPreviousMain.Told(is, right),
+		NetrcTrustedPlugins:          GitCredentialsFor.Told(is, right),
+		ConfigExtensionEndpoint:      ConfigExtensionURL.Told(is, right),
+		ConfigExtensionExclusive:     ConfigExtensionOnly.Told(is, right),
+		ConfigExtensionNetrc:         ConfigExtensionNetrc.Told(is, right),
+		RegistryExtensionEndpoint:    RegistryExtensionURL.Told(is, right),
+		RegistryExtensionNetrc:       RegistryExtensionNetrc.Told(is, right),
+		SecretExtensionEndpoint:      SecretExtensionURL.Told(is, right),
+		SecretExtensionNetrc:         SecretExtensionNetrc.Told(is, right),
+	}
+}
+
+// Changes are those of the patch as settings: a field that is sent is a choice, and is
+// set also where the same holds already. A form is to send what was changed in it alone.
+func (p *RepoPatch) Changes() SettingsPatch {
+	changes := make(SettingsPatch)
+	sent(changes, ConfigFile, p.Config)
+	sent(changes, ApprovalRequiredFor, (*ApprovalMode)(p.RequireApproval))
+	sent(changes, ApprovalNeverFor, p.ApprovalAllowedUsers)
+	sent(changes, TimeoutMinutes, p.Timeout)
+	sent(changes, Visibility, (*RepoVisibility)(p.Visibility))
+	sent(changes, AcceptPulls, p.AllowPull)
+	sent(changes, AcceptDeployments, p.AllowDeploy)
+	sent(changes, CancelPreviousEvents, p.CancelPreviousPipelineEvents)
+	sent(changes, CancelPreviousMain, p.CancelPreviousDefaultBranch)
+	sent(changes, GitCredentialsFor, p.NetrcTrusted)
+	if p.Trusted != nil {
+		sent(changes, TrustedNetwork, p.Trusted.Network)
+		sent(changes, TrustedVolumes, p.Trusted.Volumes)
+		sent(changes, TrustedSecurity, p.Trusted.Security)
+	}
+	sent(changes, ConfigExtensionURL, p.ConfigExtensionEndpoint)
+	sent(changes, ConfigExtensionOnly, p.ConfigExtensionExclusive)
+	sent(changes, ConfigExtensionNetrc, p.ConfigExtensionNetrc)
+	sent(changes, RegistryExtensionURL, p.RegistryExtensionEndpoint)
+	sent(changes, RegistryExtensionNetrc, p.RegistryExtensionNetrc)
+	sent(changes, SecretExtensionURL, p.SecretExtensionEndpoint)
+	sent(changes, SecretExtensionNetrc, p.SecretExtensionNetrc)
+	return changes
+}
+
+func sent[T any](changes SettingsPatch, of Setting[T], to *T) {
+	if to != nil {
+		maps.Copy(changes, of.Patch(*to))
+	}
+}
+
 // RepoLastPipeline represents a repository with last pipeline execution information.
 type RepoLastPipeline struct {
-	*Repo
+	*APIRepo
 	LastPipeline *APIPipeline `json:"last_pipeline,omitempty"`
 } //	@name	RepoLastPipeline

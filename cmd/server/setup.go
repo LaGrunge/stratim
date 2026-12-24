@@ -20,6 +20,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -68,7 +69,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-func setupStore(ctx context.Context, c *cli.Command) (store.Store, error) {
+func setupStore(ctx context.Context, c *cli.Command, settings model.ServerSettings) (store.Store, error) {
 	datasource := c.String("db-datasource")
 	driver := c.String("db-driver")
 	xorm := store.XORM{
@@ -99,9 +100,10 @@ func setupStore(ctx context.Context, c *cli.Command) (store.Store, error) {
 	}
 
 	opts := &store.Opts{
-		Driver: driver,
-		Config: datasource,
-		XORM:   xorm,
+		Driver:   driver,
+		Config:   datasource,
+		XORM:     xorm,
+		Settings: settings,
 	}
 	log.Debug().Str("driver", driver).Any("xorm", xorm).Msg("setting up datastore")
 	store, err := datastore.NewEngine(opts)
@@ -118,6 +120,40 @@ func setupStore(ctx context.Context, c *cli.Command) (store.Store, error) {
 	}
 
 	return store, nil
+}
+
+// serverSettings are what the server is set to for its repos and organizations.
+func serverSettings(c *cli.Command) (model.ServerSettings, error) {
+	is := model.ServerSettings{MaxTimeoutMinutes: c.Int64("max-pipeline-timeout")}
+	timeout := c.Int64("default-pipeline-timeout")
+	if is.MaxTimeoutMinutes > 0 {
+		timeout = min(timeout, is.MaxTimeoutMinutes)
+	}
+	events := make([]model.WebhookEvent, 0)
+	for _, event := range c.StringSlice("default-cancel-previous-pipeline-events") {
+		events = append(events, model.WebhookEvent(event))
+	}
+	defaults := make(model.SettingsPatch)
+	for _, flag := range []struct {
+		name  string
+		patch model.SettingsPatch
+	}{
+		{"default-pipeline-timeout", model.TimeoutMinutes.Patch(timeout)},
+		{"default-allow-pull-requests", model.AcceptPulls.Patch(c.Bool("default-allow-pull-requests"))},
+		{"default-approval-mode", model.ApprovalRequiredFor.Patch(model.ApprovalMode(c.String("default-approval-mode")))},
+		{"default-cancel-previous-pipeline-events", model.CancelPreviousEvents.Patch(events)},
+	} {
+		if err := flag.patch.Validate(model.SettingsOrg, model.SettingForServerAdmins, &is); err != nil {
+			return is, fmt.Errorf("%s: %w", flag.name, err)
+		}
+		maps.Copy(defaults, flag.patch)
+	}
+	stored, err := defaults.Apply("")
+	if err != nil {
+		return is, err
+	}
+	is.Defaults, err = model.ReadSettings(model.SettingsDefault, stored)
+	return is, err
 }
 
 func checkSqliteFileExist(path string) error {
@@ -327,34 +363,10 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		return fmt.Errorf("trusted-proxies: %w", err)
 	}
 
-	// Pull requests
-	server.Config.Pipeline.DefaultAllowPullRequests = c.Bool("default-allow-pull-requests")
-
-	// Approval mode
-	approvalMode := model.ApprovalMode(c.String("default-approval-mode"))
-	if !approvalMode.Valid() {
-		return fmt.Errorf("approval mode %s is not valid", approvalMode)
-	}
-	server.Config.Pipeline.DefaultApprovalMode = approvalMode
-
 	// Cloning
 	server.Config.Pipeline.DefaultClonePlugin = c.String("default-clone-plugin")
 	server.Config.Pipeline.TrustedClonePlugins = c.StringSlice("plugins-trusted-clone")
 	server.Config.Pipeline.TrustedClonePlugins = append(server.Config.Pipeline.TrustedClonePlugins, server.Config.Pipeline.DefaultClonePlugin)
-
-	// Execution
-	_events := c.StringSlice("default-cancel-previous-pipeline-events")
-	events := make([]model.WebhookEvent, 0, len(_events))
-	for _, v := range _events {
-		e := model.WebhookEvent(v)
-		if err := e.Validate(); err != nil {
-			return err
-		}
-		events = append(events, e)
-	}
-	server.Config.Pipeline.DefaultCancelPreviousPipelineEvents = events
-	server.Config.Pipeline.DefaultTimeout = c.Int64("default-pipeline-timeout")
-	server.Config.Pipeline.MaxTimeout = c.Int64("max-pipeline-timeout")
 
 	_labels := c.StringSlice("default-workflow-labels")
 	labels := make(map[string]string, len(_labels))

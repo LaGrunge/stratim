@@ -28,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // withScheduler sets the scheduler for the test.
@@ -316,14 +317,15 @@ func TestCancelEndedPipeline(t *testing.T) {
 // The cancel of previous pipelines never cancels one canceled already: that
 // would stop its finalizers.
 func TestCancelPreviousPipelinesSkipsCanceled(t *testing.T) {
-	repo := &model.Repo{ID: 1, CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush}}
+	repo := &model.Repo{ID: 1}
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
 	canceled := &model.Pipeline{ID: 1, Event: model.EventPush, Branch: "main", Status: model.StatusRunning, CancelInfo: &model.CancelInfo{SupersededBy: 2}}
 	newer := &model.Pipeline{ID: 2, Event: model.EventPush, Branch: "main"}
 
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{canceled}, nil).Once()
 
-	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 }
 
 // A run of a cron cancels those before it of the same cron on the same branch,
@@ -341,7 +343,8 @@ func TestCancelPreviousPipelinesOfACron(t *testing.T) {
 		{"another branch", model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "next"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &model.Repo{ID: 1, CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventCron}}
+			repo := &model.Repo{ID: 1}
+			is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventCron}))
 			tt.active.ID, tt.active.Status = 1, model.StatusRunning
 			s := store_mocks.NewMockStore(t)
 			s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{&tt.active}, nil).Once()
@@ -354,7 +357,7 @@ func TestCancelPreviousPipelinesOfACron(t *testing.T) {
 				}).Once()
 			}
 			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
-			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 			assert.Equal(t, tt.want, canceled)
 		})
 	}
@@ -377,7 +380,8 @@ func TestCancelPreviousPipelinesByHand(t *testing.T) {
 		{"a push", model.Pipeline{Event: model.EventPush, Branch: "next"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &model.Repo{ID: 1, Branch: "main", CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventManual, model.EventPush}}
+			repo := &model.Repo{ID: 1, Branch: "main"}
+			is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventManual, model.EventPush}))
 			tt.active.ID, tt.active.Status = 1, model.StatusRunning
 			s := store_mocks.NewMockStore(t)
 			s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{&tt.active}, nil).Once()
@@ -388,7 +392,7 @@ func TestCancelPreviousPipelinesByHand(t *testing.T) {
 				return nil, assert.AnError
 			}).Maybe()
 			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
-			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 			assert.Equal(t, tt.want, canceled)
 		})
 	}
@@ -411,7 +415,8 @@ func TestCancelPreviousPipelinesByARestart(t *testing.T) {
 		{"the head again", pull(3, 2, model.StatusPending), []*model.Pipeline{pull(2, 0, model.StatusRunning), pull(1, 0, model.StatusRunning)}, []int64{2, 1}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &model.Repo{ID: 1, Branch: "main", CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPull}}
+			repo := &model.Repo{ID: 1, Branch: "main"}
+			is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPull}))
 			s := store_mocks.NewMockStore(t)
 			s.EXPECT().GetActivePipelineList(repo).Return(tt.active, nil).Once()
 			var canceled []int64
@@ -421,7 +426,7 @@ func TestCancelPreviousPipelinesByARestart(t *testing.T) {
 				return nil, assert.AnError
 			}).Maybe()
 			end := WorkflowEnd{Store: s, Publisher: scheduler_mocks.NewMockScheduler(t)}
-			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, tt.restart, repo, &model.User{ID: 1}))
+			assert.NoError(t, cancelPreviousPipelines(InjectWorkflowEnd(t.Context(), end), forge_mocks.NewMockForge(t), s, tt.restart, repo, is, &model.User{ID: 1}))
 			assert.Equal(t, tt.want, canceled)
 		})
 	}
@@ -449,7 +454,8 @@ func TestRestartOfCanceledPipelineIsSuperseded(t *testing.T) {
 	assert.NotNil(t, old.CancelInfo, "the old one keeps its cancel")
 	restarted.ID, restarted.Number, restarted.Status = 3, 2, model.StatusRunning
 
-	repo := &model.Repo{ID: 1, CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush}}
+	repo := &model.Repo{ID: 1}
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
 	newer := &model.Pipeline{ID: 4, Number: 3, Event: model.EventPush, Branch: "main"}
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{restarted}, nil).Once()
@@ -459,19 +465,20 @@ func TestRestartOfCanceledPipelineIsSuperseded(t *testing.T) {
 	})).Return(false, nil).Once()
 
 	ctx := InjectWorkflowEnd(t.Context(), testEnd(s))
-	assert.NoError(t, cancelPreviousPipelines(ctx, forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+	assert.NoError(t, cancelPreviousPipelines(ctx, forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 }
 
 // Without the server's end the cancel of previous pipelines cancels none,
 // and says so.
 func TestCancelPreviousPipelinesWithoutWorkflowEnd(t *testing.T) {
-	repo := &model.Repo{ID: 1, CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush}}
+	repo := &model.Repo{ID: 1}
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
 	active := &model.Pipeline{ID: 1, Number: 1, Event: model.EventPush, Branch: "main", Status: model.StatusRunning}
 	newer := &model.Pipeline{ID: 2, Number: 2, Event: model.EventPush, Branch: "main"}
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().GetActivePipelineList(repo).Return([]*model.Pipeline{active}, nil).Once()
 
-	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+	assert.NoError(t, cancelPreviousPipelines(t.Context(), forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 	s.AssertNotCalled(t, "PipelineCancel", mock.Anything)
 }
 
@@ -490,10 +497,8 @@ func TestCancelPreviousOfDefaultBranch(t *testing.T) {
 		"a pull request into it":        {model.EventPull, "main", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			repo := &model.Repo{
-				ID: 1, Branch: "main", CancelPreviousDefaultBranch: tt.asked,
-				CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush, model.EventPull},
-			}
+			repo := &model.Repo{ID: 1, Branch: "main"}
+			is := storetest.InForce(t, model.CancelPreviousMain.Patch(tt.asked), model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush, model.EventPull}))
 			active := &model.Pipeline{ID: 1, Number: 1, Event: tt.event, Branch: tt.branch, Ref: "refs/pull/7/head", Refspec: "a:main", Status: model.StatusRunning}
 			newer := &model.Pipeline{ID: 2, Number: 2, Event: tt.event, Branch: tt.branch, Ref: "refs/pull/7/head", Refspec: "a:main"}
 			s := store_mocks.NewMockStore(t)
@@ -503,7 +508,7 @@ func TestCancelPreviousOfDefaultBranch(t *testing.T) {
 				s.EXPECT().PipelineCancel(mock.MatchedBy(func(p *model.Pipeline) bool { return p.ID == 1 })).Return(false, nil).Once()
 			}
 			ctx := InjectWorkflowEnd(t.Context(), testEnd(s))
-			assert.NoError(t, cancelPreviousPipelines(ctx, forge_mocks.NewMockForge(t), s, newer, repo, &model.User{ID: 1}))
+			assert.NoError(t, cancelPreviousPipelines(ctx, forge_mocks.NewMockForge(t), s, newer, repo, is, &model.User{ID: 1}))
 		})
 	}
 }

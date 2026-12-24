@@ -202,7 +202,7 @@ func TestReposV2PermissionsAtOnce(t *testing.T) {
 		name := "private-" + string(rune('a'+i))
 		r := &model.Repo{
 			UserID: env.user.ID, ForgeRemoteID: model.ForgeRemoteID("r-" + name), Owner: env.user.Login, Name: name,
-			FullName: env.user.Login + "/" + name, IsActive: true, Visibility: model.VisibilityPrivate,
+			FullName: env.user.Login + "/" + name, IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 		}
 		require.NoError(t, env.store.CreateRepo(r))
 		env.perm(t, r, true)

@@ -932,7 +932,7 @@ When enabled users will immediately be redirected to the Woodpecker homepage, bu
 - Name: `WOODPECKER_DEFAULT_ALLOW_PULL_REQUESTS`
 - Default: `true`
 
-The default setting for allowing pull requests on a repo.
+Whether pull requests start pipelines, for the repositories that do not set it, themselves or by their organization. A change holds for all of them at once.
 
 ---
 
@@ -941,7 +941,7 @@ The default setting for allowing pull requests on a repo.
 - Name: `WOODPECKER_DEFAULT_APPROVAL_MODE`
 - Default: `forks`
 
-The default setting for the approval mode on a repo. Possible values: `none`, `forks`, `pull_requests` or `all_events`.
+Whose pipelines wait for an approval, for the repositories that do not set it, themselves or by their organization. A change holds for all of them at once. Possible values: `none`, `forks`, `pull_requests` or `all_events`.
 
 Also see [security boundaries](../../20-usage/17-security-boundaries.md#approval-of-pipelines).
 
@@ -952,7 +952,7 @@ Also see [security boundaries](../../20-usage/17-security-boundaries.md#approval
 - Name: `WOODPECKER_DEFAULT_CANCEL_PREVIOUS_PIPELINE_EVENTS`
 - Default: `pull_request, push`
 
-List of event names that will be canceled when a new pipeline for the same context (tag, branch) is created. `push` cancels none of the default branch, unless [the repository asks for it](../../20-usage/75-project-settings.md#cancel-previous-pipelines).
+List of event names that will be canceled when a new pipeline for the same context (tag, branch) is created, for the repositories that do not set it, themselves or by their organization. A change holds for all of them at once. `push` cancels none of the default branch, unless [the repository asks for it](../../20-usage/75-project-settings.md#cancel-previous-pipelines).
 
 ---
 
@@ -979,7 +979,7 @@ Example: `platform=linux/amd64,backend=docker`
 - Name: `WOODPECKER_DEFAULT_PIPELINE_TIMEOUT`
 - Default: 60
 
-The default time for a repo in minutes before a pipeline times out
+The time in minutes before a pipeline times out, for the repositories that do not set it, themselves or by their organization. A change holds for all of them at once.
 
 ### MAX_PIPELINE_TIMEOUT
 

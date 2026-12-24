@@ -28,6 +28,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 func (fx *fixture) group(t *testing.T) model.PullGroup {
@@ -531,8 +532,7 @@ func TestTurnIsKept(t *testing.T) {
 			}
 		}
 		reviews := r.IntN(4) > 0
-		var settings model.SettingsInForce
-		settings.ReviewBeforeMerge.Value = pick(r, model.ReviewRequired, model.ReviewNotRequired)
+		settings := storetest.InForce(t, model.ReviewBeforeMerge.Patch(pick(r, model.ReviewRequired, model.ReviewNotRequired)))
 		row.PullTurn = turnOf(row, settings, reviews, time.Unix(now, 0))
 		require.NotEmpty(t, row.Group)
 		until := row.FlipAt - 1

@@ -40,14 +40,14 @@ func (e *errNoTurn) Error() string { return e.cause.Error() }
 func (e *errNoTurn) Unwrap() error { return e.cause }
 
 // parseInTurn is parsePipeline whose build waits for its turn, unless that is nil.
-func parseInTurn(ctx context.Context, take Turn, forge forge.Forge, store store.Store, pipeline *model.Pipeline, user *model.User, repo *model.Repo, files []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
+func parseInTurn(ctx context.Context, take Turn, forge forge.Forge, store store.Store, pipeline *model.Pipeline, user *model.User, repo *model.Repo, is model.SettingsInForce, files []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
 	if take != nil {
 		turn := &buildTurn{ctx: ctx, take: take}
 		defer turn.leave()
 		// first: the others may read the config too
 		opts = append([]func(*builder.PipelineBuilder) error{turn.begin}, opts...)
 	}
-	return parsePipeline(ctx, forge, store, pipeline, user, repo, files, envs, opts...)
+	return parsePipeline(ctx, forge, store, pipeline, user, repo, is, files, envs, opts...)
 }
 
 // notBuilt is why a request gets no answer about the config, from what parseInTurn

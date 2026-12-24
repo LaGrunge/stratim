@@ -176,7 +176,7 @@ func GetRepos(c *gin.Context) {
 			repos = append(repos, staleRepo)
 		}
 
-		c.JSON(http.StatusOK, repos)
+		answerRepos(c, repos)
 		return
 	}
 
@@ -202,8 +202,13 @@ func GetRepos(c *gin.Context) {
 		latestPipelines[pipeline.RepoID] = pipeline
 	}
 
-	repos := make([]*model.RepoLastPipeline, len(activeRepos))
-	for i, repo := range activeRepos {
+	told, err := apiRepos(c, activeRepos...)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "Error fetching repository list. %s", err)
+		return
+	}
+	repos := make([]*model.RepoLastPipeline, len(told))
+	for i, repo := range told {
 		var lastAPIPipeline *model.APIPipeline
 		lastPipeline, ok := latestPipelines[repo.ID]
 		if ok {
@@ -211,7 +216,7 @@ func GetRepos(c *gin.Context) {
 		}
 
 		repos[i] = &model.RepoLastPipeline{
-			Repo:         repo,
+			APIRepo:      repo,
 			LastPipeline: lastAPIPipeline,
 		}
 	}

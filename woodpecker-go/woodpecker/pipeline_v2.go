@@ -276,10 +276,11 @@ type PipelineSummary struct {
 type ApprovalView struct {
 	// RequiredFor are the pipelines that wait: forks, pull_requests or all_events.
 	RequiredFor string `json:"required_for"`
-	// Level is where that was set, repo or org, and SetBy the name of the repo or
+	// Level is where that was set, repo, org, or default when nobody set it and the
+	// server decides, and SetBy the name of the repo or
 	// the organization.
 	Level string `json:"level"`
-	SetBy string `json:"set_by"`
+	SetBy string `json:"set_by,omitempty"`
 	// Reason is why this one waits, a sentence for people.
 	Reason string `json:"reason"`
 	// ChangesURL is the page of the forge with all that is approved; with

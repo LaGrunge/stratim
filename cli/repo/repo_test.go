@@ -72,10 +72,10 @@ func TestRepoOutput(t *testing.T) {
 			FullName:   "org/repo1",
 			ForgeURL:   "git.example.com",
 			Branch:     "main",
-			Visibility: "public",
+			Visibility: new("public"),
 			IsActive:   true,
-			AllowPull:  true,
-			Trusted: woodpecker.TrustedConfiguration{
+			AllowPull:  new(true),
+			Trusted: &woodpecker.TrustedConfiguration{
 				Network: true,
 			},
 		},

@@ -15,6 +15,7 @@
 package mcp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -27,11 +28,16 @@ import (
 func TestSettings(t *testing.T) {
 	h := newHarness(t)
 	h.backend.settings = []model.LevelSettings{{Level: model.SettingsRepo, Name: "lagrunge/stratim"}, {Level: model.SettingsOrg}}
-	assert.Equal(t, "lagrunge/stratim · settings\nreview_before_merge: required · the default", h.ok("ci_settings", map[string]any{"repo": "lagrunge/stratim"}))
+	assert.Equal(t, strings.Join([]string{
+		"lagrunge/stratim · settings", "review_before_merge: required · the default",
+		"timeout_minutes: 60 · the default", `config_file: "" · the default`,
+		"accept.pull_requests: true · the default", "accept.deployments: false · the default",
+		`cancel_previous.events: ["push","pull_request"] · the default`, "cancel_previous.default_branch: false · the default",
+	}, "\n"), h.ok("ci_settings", map[string]any{"repo": "lagrunge/stratim"}))
 
-	h.backend.settings[1].ReviewBeforeMerge = new(model.ReviewNotRequired)
+	model.ReviewBeforeMerge.Set(&h.backend.settings[1].Settings, model.ReviewNotRequired)
 	h.defaults = Defaults{Repo: "lagrunge/stratim"}
-	assert.Equal(t, "lagrunge/stratim · settings\nreview_before_merge: not_required · set by the org", h.ok("ci_settings", nil))
+	assert.Contains(t, h.ok("ci_settings", nil), "lagrunge/stratim · settings\nreview_before_merge: not_required · set by the org\n")
 
 	text, isError := h.call("ci_settings", map[string]any{"repo": "a/b"})
 	assert.True(t, isError)

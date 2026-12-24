@@ -80,11 +80,12 @@ func TestModelRepoRoundTrip(t *testing.T) {
 		t.Parallel()
 		perm := &model.Perm{Pull: true, Push: true, Admin: true}
 		orig := &model.Repo{
-			ID:            9,
-			FullName:      "octocat/hello",
-			UserID:        42,
-			WebhookSecret: "repo-hash",
-			Perm:          perm,
+			ID:              9,
+			FullName:        "octocat/hello",
+			UserID:          42,
+			WebhookSecret:   "repo-hash",
+			ForgeVisibility: model.VisibilityInternal,
+			Perm:            perm,
 		}
 
 		wrapped := modelRepoFromModel(orig)
@@ -101,5 +102,6 @@ func TestModelRepoRoundTrip(t *testing.T) {
 		require.NotNil(t, got.Perm)
 		assert.True(t, got.Perm.Admin)
 		assert.Equal(t, "octocat/hello", got.FullName)
+		assert.Equal(t, model.VisibilityInternal, got.ForgeVisibility)
 	})
 }

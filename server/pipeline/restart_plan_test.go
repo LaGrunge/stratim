@@ -42,6 +42,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 const planConfig = `
@@ -83,8 +84,9 @@ func newPlanned(t *testing.T, more ...*forge_types.FileMeta) *planned {
 func newPlannedAs(t *testing.T, as func(*model.Workflow), pkg string, more ...*forge_types.FileMeta) *planned {
 	t.Helper()
 	s := newMigratedStore(t)
-	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r", Trusted: model.TrustedConfiguration{Volumes: true}}}
+	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
+	storetest.SetSettings(t, s, p.repo, model.TrustedVolumes.Patch(true))
 	p.pipeline = &model.Pipeline{RepoID: p.repo.ID, Event: model.EventPush, Status: model.StatusFailure}
 	require.NoError(t, s.CreatePipeline(p.pipeline))
 	var configs []*model.Config
@@ -137,7 +139,9 @@ func (p *planned) order(t *testing.T) (*restartOrder, *model.Pipeline) {
 	require.NoError(t, err)
 	source, err := findRestartSource(p.store, p.repo, p.pipeline)
 	require.NoError(t, err)
-	order := &restartOrder{forge: forge, store: p.store, user: &model.User{ID: 1}, repo: p.repo, asked: p.pipeline, source: source}
+	is, err := store.SettingsOf(p.store, p.repo)
+	require.NoError(t, err)
+	order := &restartOrder{is: is, forge: forge, store: p.store, user: &model.User{ID: 1}, repo: p.repo, asked: p.pipeline, source: source}
 	made, err := order.prepare(t.Context())
 	require.NoError(t, err)
 	return order, made
@@ -168,8 +172,8 @@ func (p *planned) services(t *testing.T) {
 	registries := registry_service_mocks.NewMockService(t)
 	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("registries")).Return(nil, nil).Maybe()
 	configs := config_service_mocks.NewMockService(t)
-	configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ *model.Pipeline, old []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
+	configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ string, _ *model.Pipeline, old []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
 			ask("config")(nil)
 			if p.configErr != nil {
 				return nil, p.configErr
@@ -180,9 +184,9 @@ func (p *planned) services(t *testing.T) {
 			return old, nil
 		}).Maybe()
 	manager.On("ForgeFromRepo", mock.Anything).Return(github, nil).Maybe()
-	manager.On("SecretServiceFromRepo", mock.Anything).Return(secrets).Maybe()
-	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
-	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
+	manager.On("SecretServiceOf", mock.Anything).Return(secrets).Maybe()
+	manager.On("RegistryServiceOf", mock.Anything).Return(registries).Maybe()
+	manager.On("ConfigServiceOf", mock.Anything).Return(configs).Maybe()
 	manager.On("EnvironmentService").Return(nil).Maybe()
 }
 
@@ -293,7 +297,7 @@ func TestPlanRestartFailed(t *testing.T) {
 
 	t.Run("a config that does not run now", func(t *testing.T) {
 		p := newPlanned(t)
-		p.repo.Trusted.Volumes = false
+		storetest.SetSettings(t, p.store, p.repo, model.TrustedVolumes.Patch(false))
 		_, err := p.plan(t, nil)
 		require.ErrorIs(t, err, &ErrConflict{})
 		assert.EqualError(t, err, "the config of the pipeline does not run now: Insufficient trust level to use `volumes`")

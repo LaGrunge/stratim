@@ -44,6 +44,7 @@ import (
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -97,7 +98,7 @@ func newApprovals(t *testing.T) *approvals {
 	org, err := env.store.OrgFindByName(env.user.Login, env.mine.ForgeID)
 	require.NoError(t, err)
 	env.mine.OrgID = org.ID
-	env.mine.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventPull}
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPull}))
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 
 	env.forge.On("Netrc", mock.Anything, mock.Anything).Return(new(model.Netrc), nil).Maybe()
@@ -111,17 +112,17 @@ func newApprovals(t *testing.T) *approvals {
 		RunAndReturn(func(_ context.Context, _ *model.Repo, _ *model.Pipeline, _ *model.Netrc) ([]*model.Secret, error) {
 			return nil, env.secretsAway
 		}).Maybe()
-	manager.On("SecretServiceFromRepo", mock.Anything).Return(secrets).Maybe()
+	manager.On("SecretServiceOf", mock.Anything).Return(secrets).Maybe()
 	registries := registry_service_mocks.NewMockService(t)
 	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
-	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
+	manager.On("RegistryServiceOf", mock.Anything).Return(registries).Maybe()
 	manager.On("ForgeFromUser", mock.Anything).Return(env.forge, nil).Maybe()
 	configs := config_service_mocks.NewMockService(t)
-	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, true).
-		RunAndReturn(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ *model.Pipeline, stored []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
+	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, true).
+		RunAndReturn(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ string, _ *model.Pipeline, stored []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
 			return stored, nil
 		}).Maybe()
-	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
+	manager.On("ConfigServiceOf", mock.Anything).Return(configs).Maybe()
 	manager.On("EnvironmentService").Return(nil).Maybe()
 	server.Config.Services.Manager = manager // newEventsV2Env puts back the one before
 
@@ -199,7 +200,7 @@ func TestApproveV2(t *testing.T) {
 	p := env.held(t, 1, heldConfig)
 
 	// why it waits, as it was when it was made
-	env.mine.RequireApproval = model.RequireApprovalNone
+	storetest.SetSettings(t, env.store, env.mine, model.ApprovalRequiredFor.Patch(model.RequireApprovalNone))
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	waits := env.summary(t, p)
 	assert.Equal(t, &view.ApprovalView{
@@ -352,7 +353,7 @@ func TestApproveV2Superseded(t *testing.T) {
 	assert.Zero(t, env.summary(t, older).Approval.NewerPipeline, "it does not wait")
 
 	// both, where the repository keeps the older ones
-	env.mine.CancelPreviousPipelineEvents = nil
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{}))
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	older = env.held(t, 3, heldConfig)
 	env.held(t, 4, heldConfig)
@@ -467,7 +468,7 @@ func TestRestartV2OfUnapproved(t *testing.T) {
 				p := env.held(t, 1, heldConfig)
 				status, body := env.decide(t, p, ends)
 				require.Equal(t, http.StatusOK, status, body)
-				env.mine.RequireApproval = model.RequireApprovalNone // not what counts: the first was held
+				storetest.SetSettings(t, env.store, env.mine, model.ApprovalRequiredFor.Patch(model.RequireApprovalNone)) // not what counts: the first was held
 				require.NoError(t, env.store.UpdateRepo(env.mine))
 
 				bot := env.createBot(t, BotTokenRequest{Name: "bot", Scopes: []model.BotScope{model.BotScopeRestart}})
@@ -556,7 +557,7 @@ func TestApproveV2OfTheHeadOfEachEvent(t *testing.T) {
 	for _, event := range []model.WebhookEvent{model.EventPull, model.EventPullClosed, model.EventPullMetadata, model.EventDeploy} {
 		t.Run(string(event), func(t *testing.T) {
 			env := newApprovals(t)
-			env.mine.CancelPreviousPipelineEvents = nil
+			storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{}))
 			require.NoError(t, env.store.UpdateRepo(env.mine))
 			config := strings.Replace(heldConfig, "[pull_request, push]", "["+string(event)+"]", 1)
 			held := func(number int64, change func(p *model.Pipeline)) *model.Pipeline {
@@ -729,7 +730,7 @@ func TestApproveV2AsTheOwner(t *testing.T) {
 	env := newApprovals(t)
 	bert := env.bert(t)
 	p, q := env.held(t, 1, heldConfig), env.held(t, 2, heldConfig)
-	env.mine.CancelPreviousPipelineEvents = nil
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{}))
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 
 	status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/approve", p.ID), userAuth(t, bert), nil)
@@ -831,8 +832,7 @@ func TestApprovalsV2(t *testing.T) {
 	assert.Equal(t, 1, told.Total)
 	assert.Equal(t, "forks", told.Items[0].Approval.RequiredFor)
 	assert.NotEmpty(t, told.Items[0].CreatedAt)
-	env.mine.CancelPreviousPipelineEvents = nil
-	require.NoError(t, env.store.UpdateRepo(env.mine))
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{}))
 	assert.Equal(t, []string{"me/mine#1", "me/mine#2"}, numbers(list("")))
 
 	// one repo more costs no read more
@@ -845,7 +845,7 @@ func TestApprovalsV2(t *testing.T) {
 	for i := range 5 {
 		repo := &model.Repo{
 			UserID: env.user.ID, ForgeID: env.mine.ForgeID, OrgID: env.mine.OrgID, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint("more", i)),
-			Owner: "me", Name: fmt.Sprint("more", i), FullName: fmt.Sprint("me/more", i), IsActive: true, Visibility: model.VisibilityPrivate,
+			Owner: "me", Name: fmt.Sprint("more", i), FullName: fmt.Sprint("me/more", i), IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 		}
 		require.NoError(t, env.store.CreateRepo(repo))
 		env.pushTo(t, repo)
@@ -1006,7 +1006,7 @@ func TestApprovalsV2OfManyRepos(t *testing.T) {
 		name := fmt.Sprint("many", i)
 		repo := &model.Repo{
 			UserID: env.user.ID, ForgeID: env.mine.ForgeID, OrgID: env.mine.OrgID, ForgeRemoteID: model.ForgeRemoteID(name),
-			Owner: "me", Name: name, FullName: "me/" + name, IsActive: true, Visibility: model.VisibilityPrivate,
+			Owner: "me", Name: name, FullName: "me/" + name, IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 		}
 		require.NoError(t, env.store.CreateRepo(repo))
 		env.pushTo(t, repo)

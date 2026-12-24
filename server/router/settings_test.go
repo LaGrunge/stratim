@@ -19,17 +19,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -42,6 +48,12 @@ func (p orgPerms) Get(_ context.Context, _ forge.Forge, u *model.User, _ string)
 
 func (p orgPerms) Known(u *model.User, _ string) (*model.OrgPerm, time.Time, bool) {
 	return p[u.Login], time.Now(), true
+}
+
+func told(t *testing.T, w *httptest.ResponseRecorder) (got view.SettingsView) {
+	t.Helper()
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+	return got
 }
 
 // TestSettingsRights: who reads and who changes the settings of each level. What
@@ -96,9 +108,10 @@ func TestSettingsRights(t *testing.T) {
 			w := env.do(http.MethodGet, path, headers[name])
 			assert.Equal(t, want.get, w.Code, "%s reads %s: %s", name, path, w.Body)
 			if w.Code == http.StatusOK {
-				assert.Contains(t, w.Body.String(), fmt.Sprintf(`"can_change":%t`, want.patch == http.StatusOK), "%s of %s", name, path)
+				got := told(t, w)
+				assert.Equal(t, want.patch == http.StatusOK, got.CanChange, "%s of %s", name, path)
 			}
-			w = env.doBody(http.MethodPatch, path, `{"review_before_merge":"required"}`, headers[name])
+			w = env.doBody(http.MethodPatch, path, `{"settings":{"review_before_merge":"required"}}`, headers[name])
 			assert.Equal(t, want.patch, w.Code, "%s changes %s: %s", name, path, w.Body)
 		}
 	}
@@ -126,46 +139,53 @@ func TestSettingsAPI(t *testing.T) {
 		t.Helper()
 		w := env.doBody(method, path, body, auth)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		var got view.SettingsView
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
-		return got
+		return told(t, w)
 	}
-	setting := func(value, inherited string, own *string, from model.SettingsSource) view.SettingsValues {
-		return view.SettingsValues{ReviewBeforeMerge: view.SettingValue{
-			Value: value, From: string(from.Level), FromID: from.ID, FromName: from.Name, Own: own, Inherited: inherited,
-		}}
+	setting := func(value, inherited string, own any, from model.SettingsSource) view.SettingValue {
+		return view.SettingValue{Value: value, From: string(from.Level), FromID: from.ID, FromName: from.Name, Own: own, Inherited: inherited, CanChange: true}
 	}
 	ofDefault := model.SettingsSource{Level: model.SettingsDefault}
 	byOrg := model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "acme"}
 	byRepo := model.SettingsSource{Level: model.SettingsRepo, ID: env.mine.ID, Name: "owner/mine"}
-	const free, asks = `{"review_before_merge":"not_required"}`, `{"review_before_merge":"required"}`
+	const free, asks = `{"settings":{"review_before_merge":"not_required"}}`, `{"settings":{"review_before_merge":"required"}}`
+	const key = "review_before_merge"
 
-	assert.Equal(t, view.SettingsView{
-		Level: "repo", ID: env.mine.ID, Name: "owner/mine", CanChange: true, Settings: setting("required", "required", nil, ofDefault),
-	}, call(http.MethodGet, repo, ""))
-	assert.Equal(t, view.SettingsView{
-		Level: "org", ID: org.ID, Name: "acme", CanChange: true, Settings: setting("not_required", "required", new("not_required"), byOrg),
-	}, call(http.MethodPatch, ofOrg, free))
-	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings)
-	own := setting("required", "not_required", new("required"), byRepo)
-	assert.Equal(t, own, call(http.MethodPatch, repo, asks).Settings)
-	assert.Equal(t, own, call(http.MethodPatch, repo, `{}`).Settings, "what is not given stays")
+	got := call(http.MethodGet, repo, "")
+	assert.Equal(t, []any{"repo", env.mine.ID, "owner/mine", true}, []any{got.Level, got.ID, got.Name, got.CanChange})
+	assert.Equal(t, setting("required", "required", nil, ofDefault), got.Settings[key])
+	got = call(http.MethodPatch, ofOrg, free)
+	assert.Equal(t, []any{"org", org.ID, "acme", true}, []any{got.Level, got.ID, got.Name, got.CanChange})
+	assert.Equal(t, setting("not_required", "required", "not_required", byOrg), got.Settings[key])
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodGet, repo, "").Settings[key])
+	own := setting("required", "not_required", "required", byRepo)
+	got = call(http.MethodPatch, repo, asks)
+	assert.Equal(t, own, got.Settings[key])
+	got = call(http.MethodPatch, repo, `{"settings":{}}`)
+	assert.Equal(t, own, got.Settings[key], "what is not given stays")
 
-	for _, body := range []string{
-		"", "null", "[]", "{", `"x"`, `{"review_before_merge":"never"}`, `{"review_before_merge":true}`,
-		`{"reviews":"required"}`, `{"review_before_merge":"required","reviews":1}`,
-		`{"review_before_merge":"required","x":"` + strings.Repeat("x", 70<<10) + `"}`,
+	for body, says := range map[string]string{
+		"": "", "null": "settings", "[]": "", "{": "", `"x"`: "", `{}`: "settings",
+		`{"review_before_merge":"required"}`:                                                        "settings",
+		`{"settings":{"review_before_merge":"never"}}`:                                              "review_before_merge",
+		`{"settings":{"review_before_merge":true}}`:                                                 "review_before_merge",
+		`{"settings":{"reviews":"required"}}`:                                                       "reviews",
+		`{"settings":{"review_before_merge":"not_required","reviews":1}}`:                           "reviews",
+		`{"settings":{"review_before_merge":"required","x":"` + strings.Repeat("x", 70<<10) + `"}}`: "",
 	} {
 		w := env.doBody(http.MethodPatch, repo, body, auth)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "%.60s", body)
 		assert.Contains(t, w.Body.String(), `"code":"invalid_request"`)
+		assert.Contains(t, w.Body.String(), says, "%.60s", body)
 	}
-	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings, "nothing of what was refused")
-	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), call(http.MethodPatch, repo, `{"review_before_merge":null}`).Settings)
+	assert.Equal(t, own, call(http.MethodGet, repo, "").Settings[key], "nothing of what was refused")
+
+	got = call(http.MethodPatch, repo, `{"settings":{"review_before_merge":null}}`)
+	assert.Equal(t, setting("not_required", "not_required", nil, byOrg), got.Settings[key])
 
 	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
 	assert.False(t, isError, text)
-	assert.Equal(t, "owner/mine · settings\nreview_before_merge: not_required · set by the org", strings.TrimSpace(text))
+	assert.Contains(t, text, "owner/mine · settings\n")
+	assert.Contains(t, text, "\nreview_before_merge: not_required · set by the org")
 }
 
 // TestTrackersAPI: a tracker of the organization makes links wherever a title or a
@@ -212,7 +232,7 @@ func TestTrackersAPI(t *testing.T) {
 		assert.NotContains(t, call(http.MethodGet, path, "", http.StatusOK), "tickets", path)
 	}
 
-	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
+	call(http.MethodPatch, ofOrg, `{"settings":{"trackers":{"ABC":`+tracker+`}}}`, http.StatusOK)
 	// the list tells what was found as the pull request was written
 	_, _, err = env.store.PullApply(env.mine, 6, 0, func(row *model.Pull) bool {
 		row.State, row.Title, row.HeadSHA = model.PullOpen, "Sort", "d"
@@ -235,27 +255,262 @@ func TestTrackersAPI(t *testing.T) {
 	assert.Contains(t, text, "\ntrackers ABC: https://jira.example.com/browse/{key} · set by the org")
 
 	from := fmt.Sprintf(`"from":"org","from_id":%d,"from_name":"acme"`, org.ID)
-	assert.Contains(t, call(http.MethodGet, repo, "", http.StatusOK), `"trackers":{"ABC":{"value":`+tracker+`,`+from+`,"inherited":`+tracker+`}}`)
-	own := fmt.Sprintf(`"trackers":{"ABC":{"value":{"off":true},"from":"repo","from_id":%d,"from_name":"owner/mine","own":{"off":true},"inherited":%s}}`, env.mine.ID, tracker)
-	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK), own)
+	assert.Contains(t, call(http.MethodGet, repo, "", http.StatusOK), `"trackers":{"can_change":true,"entries":{"ABC":{"value":`+tracker+`,`+from+`,"inherited":`+tracker+`,"can_change":true}}}`)
+	own := fmt.Sprintf(`"trackers":{"can_change":true,"entries":{"ABC":{"value":{"off":true},"from":"repo","from_id":%d,"from_name":"owner/mine","own":{"off":true},"inherited":%s,"can_change":true}}}`, env.mine.ID, tracker)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"settings":{"trackers":{"ABC":{"off":true}}}}`, http.StatusOK), own)
 	for _, path := range places {
 		assert.NotContains(t, call(http.MethodGet, path, "", http.StatusOK), "tickets", path)
 	}
 	text, _ = env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
 	assert.Contains(t, text, "\ntrackers ABC: off · set by the repo")
 
-	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK)
-	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":null}}`, http.StatusOK), `"trackers":{"ABC":{"value":{"off":true},`+from+`}}`, "off is no tracker to inherit")
-	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"ABC":{"off":true}}}`, http.StatusOK), `"own":{"off":true}}}`)
-	call(http.MethodPatch, ofOrg, `{"trackers":{"ABC":`+tracker+`}}`, http.StatusOK)
+	call(http.MethodPatch, ofOrg, `{"settings":{"trackers":{"ABC":{"off":true}}}}`, http.StatusOK)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"settings":{"trackers":{"ABC":null}}}`, http.StatusOK), `"trackers":{"can_change":true,"entries":{"ABC":{"value":{"off":true},`+from+`,"can_change":true}}}`, "off is no tracker to inherit")
+	assert.Contains(t, call(http.MethodPatch, repo, `{"settings":{"trackers":{"ABC":{"off":true}}}}`, http.StatusOK), `"own":{"off":true},"can_change":true}}`)
+	call(http.MethodPatch, ofOrg, `{"settings":{"trackers":{"ABC":`+tracker+`}}}`, http.StatusOK)
 
 	many := make(map[string]any)
 	for i := range model.MaxTrackers {
 		many[fmt.Sprintf("P%d", i)] = map[string]bool{"off": true}
 	}
-	body, err := json.Marshal(map[string]any{"trackers": many})
+	body, err := json.Marshal(map[string]any{"settings": map[string]any{"trackers": many}})
 	require.NoError(t, err)
 	assert.Contains(t, call(http.MethodPatch, repo, string(body), http.StatusBadRequest), "trackers: want 50 at most", "with the one there")
-	assert.Contains(t, call(http.MethodPatch, repo, `{"trackers":{"DOC":{"url":"javascript:{key}"}}}`, http.StatusBadRequest), `"code":"invalid_request"`)
+	assert.Contains(t, call(http.MethodPatch, repo, `{"settings":{"trackers":{"DOC":{"url":"javascript:{key}"}}}}`, http.StatusBadRequest), `"code":"invalid_request"`)
 	assert.Contains(t, call(http.MethodGet, repo, "", http.StatusOK), own, "nothing of what was refused")
+}
+
+// TestSettingsOfSections: what is told of each setting, and who changes it, is as the
+// schema says: of access and extensions only the admins know there is something.
+func TestSettingsOfSections(t *testing.T) {
+	env := newBotRouterEnv(t)
+	now := time.Now().Unix()
+	const address = "https://u:p@ext.example.com/v1"
+	path := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID)
+	schema := model.NewSettingsSchema(new(model.ServerSettings), true)
+
+	pusher, admin := &model.Perm{Synced: now, Pull: true, Push: true}, &model.Perm{Synced: now, Pull: true, Push: true, Admin: true}
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: now}))
+	for name, who := range map[string]struct {
+		auth    http.Header
+		right   model.SettingRight
+		changes bool
+	}{
+		"writer": {personalAuth(t, env.person(t, "writer", false, pusher)), model.SettingForPushers, true},
+		"admin":  {personalAuth(t, env.person(t, "admin", false, admin)), model.SettingForAdmins, true},
+		"root":   {personalAuth(t, env.person(t, "root", true, nil)), model.SettingForServerAdmins, true},
+		"bot":    {http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}, model.SettingForReaders, false},
+	} {
+		storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch(address))
+		w := env.do(http.MethodGet, path, who.auth)
+		require.Equal(t, http.StatusOK, w.Code, name)
+		got := told(t, w).Settings
+		assert.Equal(t, model.SettingForAdmins.Within(who.right), strings.Contains(w.Body.String(), "ext.example.com"), name)
+		for _, spec := range schema.Settings {
+			is, there := got[spec.Key]
+			assert.Equal(t, spec.Sees(model.SettingsRepo, who.right), there, "%s sees %s", name, spec.Key)
+			assert.Equal(t, who.changes && spec.Changes(model.SettingsRepo, who.right), is.CanChange, "%s changes %s", name, spec.Key)
+
+			body := fmt.Sprintf(`{"settings":{%q:null}}`, spec.Key)
+			want := http.StatusForbidden
+			if is.CanChange {
+				want = http.StatusOK
+			}
+			assert.Equal(t, want, env.doBody(http.MethodPatch, path, body, who.auth).Code, "%s changes %s", name, spec.Key)
+		}
+	}
+	storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch(address))
+	text, isError := env.mcpTool(t, "/api/v2/mcp/readonly", env.token(t, allScopes, env.mine.ID), "ci_settings", `{"repo":"owner/mine"}`)
+	assert.False(t, isError, text)
+	assert.NotContains(t, text, "extensions")
+	assert.NotContains(t, text, "example.com")
+}
+
+// TestSettingsToldByRight: wherever something of a repo is told, a setting makes a
+// difference only to those who may see it. That holds for each setting there is.
+func TestSettingsToldByRight(t *testing.T) {
+	env := newBotRouterEnv(t)
+	env.forge(t).EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, "owner", "mine").Return(nil, errForgeDown).Maybe()
+	env.mine.ForgeVisibility, env.mine.IsActive, env.mine.Branch = model.VisibilityPublic, true, "main"
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	require.NoError(t, env.store.CreatePipeline(&model.Pipeline{RepoID: env.mine.ID, Status: model.StatusSuccess, Event: model.EventPush, Branch: "main", Commit: "c", Title: "Sort"}))
+	perm := func(push, admin bool) *model.Perm {
+		return &model.Perm{Synced: time.Now().Unix(), Pull: true, Push: push, Admin: admin}
+	}
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix()}))
+	token := env.token(t, allScopes, env.mine.ID)
+	id := env.mine.ID
+	ways := []string{
+		fmt.Sprintf("/api/repos/%d", id), "/api/repos/lookup/owner/mine", "/api/user/repos", "/api/repos", fmt.Sprintf("/api/repos/%d/pipelines", id),
+		fmt.Sprintf("/api/v2/repos/%d/settings", id), "/api/v2/repos", "/api/v2/repos/state?repo=owner/mine", "/api/v2/heads", "/api/v2/pipelines?repo=owner/mine", "/api/v2/settings/schema",
+	}
+	told := func(auth http.Header) (all []string) {
+		for _, way := range ways {
+			w := env.do(http.MethodGet, way, auth)
+			all = append(all, fmt.Sprint(way, " ", w.Code, " ", w.Body))
+		}
+		if auth.Get(bottoken.Header) != "" {
+			text, _ := env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)
+			all = append(all, "ci_settings "+text)
+		}
+		return all
+	}
+	people := []struct {
+		name  string
+		auth  http.Header
+		right model.SettingRight
+	}{
+		{"nobody", nil, model.SettingForReaders},
+		{"bot", http.Header{bottoken.Header: {token}}, model.SettingForReaders},
+		{"reader", personalAuth(t, env.person(t, "reader", false, perm(false, false))), model.SettingForReaders},
+		{"writer", personalAuth(t, env.person(t, "writer", false, perm(true, false))), model.SettingForPushers},
+		{"admin", personalAuth(t, env.person(t, "admin", false, perm(true, true))), model.SettingForAdmins},
+		{"stale admin", personalAuth(t, env.person(t, "stale", false, &model.Perm{Synced: 1, Pull: true, Push: true, Admin: true})), model.SettingForReaders},
+		{"root", personalAuth(t, env.person(t, "root", true, perm(true, true))), model.SettingForServerAdmins},
+	}
+	for _, way := range ways { // to the last of them, all there is
+		w := env.do(http.MethodGet, way, people[len(people)-1].auth)
+		require.Equal(t, http.StatusOK, w.Code, way)
+		require.NotRegexp(t, `^\[\]|"items":\[\]`, w.Body.String(), way)
+	}
+	for _, spec := range model.NewSettingsSchema(new(model.ServerSettings), true).Settings {
+		values := map[model.SettingType][2]string{
+			model.SettingBool: {"true", "false"}, model.SettingSomeOf: {`["push"]`, `["tag"]`}, model.SettingMinutes: {"7", "8"},
+			model.SettingText: {`"https://a.example"`, `"https://b.example"`}, model.SettingList: {`["ann"]`, `["bob"]`},
+			model.SettingMap: {`{"ABC":{"url":"https://a.example/{key}"}}`, `{"ABC":{"url":"https://b.example/{key}"}}`},
+		}[spec.Type]
+		if spec.Type == model.SettingOneOf { // the last two: a repo that is public or not is told by who may read it
+			n := len(spec.Options)
+			values = [2]string{strconv.Quote(spec.Options[n-1].Value), strconv.Quote(spec.Options[n-2].Value)}
+		}
+		require.NotEmpty(t, values[0], "values of the type %s", spec.Type)
+		tells := make([][2][]string, len(people))
+		for i, value := range values {
+			storetest.SetSettings(t, env.store, env.mine, model.SettingsPatch{spec.Key: json.RawMessage(value)})
+			for j, who := range people {
+				tells[j][i] = told(who.auth)
+			}
+		}
+		storetest.SetSettings(t, env.store, env.mine, model.SettingsPatch{spec.Key: json.RawMessage("null")})
+		for j, who := range people {
+			var differ []string
+			for i := range tells[j][0] {
+				if tells[j][0][i] != tells[j][1][i] {
+					differ = append(differ, ways[min(i, len(ways)-1)])
+				}
+			}
+			switch {
+			case who.name == "nobody" && spec.Key == model.Visibility.Key(): // reads the repo or not
+			case who.name == "nobody" && len(differ) == 0: // API v2 is for users
+			case spec.Sees(model.SettingsRepo, who.right):
+				assert.NotEmpty(t, differ, "%s is told %s", who.name, spec.Key)
+			default:
+				assert.Empty(t, differ, "%s is told %s", who.name, spec.Key)
+			}
+		}
+	}
+}
+
+// TestSettingsOverV1: API v1 tells the repo with what holds, and sets what it is sent:
+// a field that is not stays inherited, and follows its organization.
+func TestSettingsOverV1(t *testing.T) {
+	env := newBotRouterEnv(t)
+	auth := personalAuth(t, env.person(t, "root", true, nil))
+	org := &model.Org{Name: "owner", ForgeID: 1}
+	require.NoError(t, env.store.OrgCreate(org))
+	env.mine.OrgID = org.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	path := fmt.Sprintf("/api/repos/%d", env.mine.ID)
+	patch := func(body, stored string) {
+		t.Helper()
+		w := env.doBody(http.MethodPatch, path, body, auth)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		repo, err := env.store.GetRepo(env.mine.ID)
+		require.NoError(t, err)
+		if stored == "" {
+			assert.Empty(t, repo.Settings)
+			return
+		}
+		assert.JSONEq(t, stored, repo.Settings)
+	}
+	patch(`{}`, "")
+	patch(`{"timeout":7,"allow_pr":true}`, `{"timeout_minutes":7,"accept.pull_requests":true}`)
+
+	w := env.doBody(http.MethodPatch, fmt.Sprintf("/api/v2/orgs/%d/settings", env.mine.OrgID), `{"settings":{"approval.required_for":"all_events"}}`, auth)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, env.do(http.MethodGet, path, auth).Body.String(), `"require_approval":"all_events"`)
+	patch(`{"require_approval":"all_events"}`, `{"timeout_minutes":7,"accept.pull_requests":true,"approval.required_for":"all_events"}`)
+}
+
+// TestSettingsOverV1ByRight: each way API v1 tells of a repo has all the settings the user
+// may see.
+func TestSettingsOverV1ByRight(t *testing.T) {
+	env := newBotRouterEnv(t)
+	env.mine.IsActive = true // the lists tell of no other
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	storetest.SetSettings(t, env.store, env.mine, model.SecretExtensionURL.Patch("https://a.example"))
+	perm := &model.Perm{Synced: time.Now().Unix(), Pull: true}
+	admin := *perm
+	admin.Push, admin.Admin = true, true
+	forReaders := []string{`"timeout":`, `"allow_pr":`, `"config_file":`}
+	forAdmins := []string{`"visibility":`, `"trusted":`, `"require_approval":`, `"secret_extension_endpoint":"https://a.example"`}
+	for _, who := range []struct {
+		auth         http.Header
+		told, untold []string
+	}{
+		{personalAuth(t, env.person(t, "reader", false, perm)), forReaders, forAdmins},
+		{personalAuth(t, env.person(t, "admin", false, &admin)), append(forReaders, forAdmins...), nil},
+	} {
+		paths := []string{fmt.Sprintf("/api/repos/%d", env.mine.ID), "/api/repos/lookup/owner/mine"}
+		if who.untold == nil { // the list is of the repos one may push to
+			paths = append(paths, "/api/user/repos")
+		}
+		for _, path := range paths {
+			w := env.do(http.MethodGet, path, who.auth)
+			require.Equal(t, http.StatusOK, w.Code, path)
+			for _, field := range who.told {
+				assert.Contains(t, w.Body.String(), field, path)
+			}
+			for _, field := range who.untold {
+				assert.NotContains(t, w.Body.String(), field, path)
+			}
+		}
+	}
+}
+
+// TestSettingsOfManyRepos: the lists of repos read the settings of all at once.
+func TestSettingsOfManyRepos(t *testing.T) {
+	env := newBotRouterEnv(t)
+	org := &model.Org{Name: "acme"}
+	require.NoError(t, env.store.OrgCreate(org))
+	root := env.person(t, "root", true, nil)
+	auth := personalAuth(t, root)
+	queries := datastore.CountQueries(t, env.store)
+	add := func(name string) {
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "acme", Name: name, FullName: "acme/" + name, OrgID: org.ID, UserID: root.ID, IsActive: true}
+		require.NoError(t, env.store.CreateRepo(repo))
+		require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: root.ID, RepoID: repo.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix()}))
+	}
+	asked := func() map[string]int {
+		n := make(map[string]int)
+		for _, path := range []string{"/api/v2/repos", "/api/v2/heads", "/api/user/repos", "/api/repos"} {
+			env.do(http.MethodGet, path, auth) // what is kept of the user is there then
+			queries.Take()
+			w := env.do(http.MethodGet, path, auth)
+			require.Equal(t, http.StatusOK, w.Code, "%s: %s", path, w.Body)
+			asks := queries.Take()
+			if path == "/api/v2/heads" { // it asks more of each repo, but not its settings
+				asks = slices.DeleteFunc(asks, func(sql string) bool { return !strings.Contains(sql, "`settings`") })
+			}
+			n[path] = len(asks)
+		}
+		return n
+	}
+	add("one")
+	add("two")
+	few := asked()
+	for i := range 6 {
+		add(fmt.Sprint("more", i))
+	}
+	assert.Equal(t, few, asked())
 }

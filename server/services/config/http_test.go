@@ -52,7 +52,7 @@ func TestHTTPFetchSendsRestart(t *testing.T) {
 	fetcher := config.NewHTTP(ts.URL, client, false)
 
 	for _, restart := range []bool{false, true} {
-		_, err := fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, &model.Pipeline{Number: 1}, nil, restart)
+		_, err := fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, "", &model.Pipeline{Number: 1}, nil, restart)
 		require.NoError(t, err)
 		require.NotNil(t, got.Restart, "request body has no restart field")
 		assert.Equal(t, restart, *got.Restart)
@@ -79,12 +79,12 @@ func TestHTTPFetchSendsOpenPushes(t *testing.T) {
 	fetcher := config.NewHTTP(ts.URL, client, false)
 
 	p := &model.Pipeline{Number: 1, ChangedFiles: []string{"b"}}
-	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, p, nil, false)
+	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, "", p, nil, false)
 	require.NoError(t, err)
 	assert.NotContains(t, got, "open_pushes")
 
 	p.OpenPushes = &model.OpenPushes{ChangedFiles: []string{"a"}, NoFiles: true, Messages: []string{"feat: a"}}
-	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, p, nil, false)
+	_, err = fetcher.Fetch(t.Context(), nil, &model.User{}, &model.Repo{FullName: "owner/repo"}, "", p, nil, false)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"changed_files": ["a"], "no_files": true}`, string(got["open_pushes"]))
 	var sent model.Pipeline

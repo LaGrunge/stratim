@@ -63,7 +63,7 @@ func flakesBenchStore(b *testing.B) (*storage, *model.User, []int64) {
 		ran, steps, failures = nil, nil, nil
 	}
 	for r := range repoCount {
-		repo := &model.Repo{UserID: 1, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(r)), Owner: "o", Name: fmt.Sprint(r), FullName: fmt.Sprint("o/", r), Branch: "main", IsActive: true, Visibility: model.VisibilityPrivate}
+		repo := &model.Repo{UserID: 1, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(r)), Owner: "o", Name: fmt.Sprint(r), FullName: fmt.Sprint("o/", r), Branch: "main", IsActive: true, ForgeVisibility: model.VisibilityPrivate}
 		require.NoError(b, s.CreateRepo(repo))
 		require.NoError(b, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true}))
 		repoIDs = append(repoIDs, repo.ID)
