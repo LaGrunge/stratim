@@ -26,12 +26,12 @@ import { Avatar } from '../avatar';
 import { useLive } from '../../lib/live/useLive';
 import { actionError } from '../../lib/model/actions';
 import { kindOf } from '../../lib/model/kind';
-import { splitTicket } from '../../lib/model/words';
 import { agoLong } from '../../lib/model/days';
 import { repoParams } from '../../lib/model/pipelines';
 import { blockerLine, buildMatrix, causeGroups, type Matrix } from '../../lib/model/pulls';
 import { shortAge } from '../../lib/time';
 import { Began } from '../Began';
+import { Tickets, Title } from '../PullTitle';
 import { Glyph, Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
@@ -77,7 +77,6 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
   const navigate = useNavigate();
   const matrix = useMemo(() => buildMatrix(d), [d]);
   const latest = latestOf(d);
-  const [key, title] = splitTicket(p.title);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const failed = latest && ['fail', 'killed'].includes(kindOf(latest.status));
@@ -134,8 +133,8 @@ function Pull({ d, owner, repo }: { d: PullDetail; owner: string; repo: string }
       <div className="head">
         <Glyph kind={kind} size={22} label={latest?.status ?? 'no run'} />
         <h1>
-          {key && <span className="k">{key} </span>}
-          {title}
+          <Tickets of={p.tickets} />
+          <Title p={p} />
           <span className="n"> #{p.number}</span>
         </h1>
         {failed && (

@@ -14638,6 +14638,77 @@ func (_c *MockStore_RepoListLatest_Call) RunAndReturn(run func(user *model.User)
 	return _c
 }
 
+// RepoSettings provides a mock function for the type MockStore
+func (_mock *MockStore) RepoSettings(repoIDs ...int64) (map[int64]model.SettingsInForce, error) {
+	var tmpRet mock.Arguments
+	if len(repoIDs) > 0 {
+		tmpRet = _mock.Called(repoIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoSettings")
+	}
+
+	var r0 map[int64]model.SettingsInForce
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]model.SettingsInForce, error)); ok {
+		return returnFunc(repoIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]model.SettingsInForce); ok {
+		r0 = returnFunc(repoIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]model.SettingsInForce)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(repoIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RepoSettings_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoSettings'
+type MockStore_RepoSettings_Call struct {
+	*mock.Call
+}
+
+// RepoSettings is a helper method to define mock.On call
+//   - repoIDs ...int64
+func (_e *MockStore_Expecter) RepoSettings(repoIDs ...any) *MockStore_RepoSettings_Call {
+	return &MockStore_RepoSettings_Call{Call: _e.mock.On("RepoSettings",
+		append([]any{}, repoIDs...)...)}
+}
+
+func (_c *MockStore_RepoSettings_Call) Run(run func(repoIDs ...int64)) *MockStore_RepoSettings_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoSettings_Call) Return(int64ToSettingsInForce map[int64]model.SettingsInForce, err error) *MockStore_RepoSettings_Call {
+	_c.Call.Return(int64ToSettingsInForce, err)
+	return _c
+}
+
+func (_c *MockStore_RepoSettings_Call) RunAndReturn(run func(repoIDs ...int64) (map[int64]model.SettingsInForce, error)) *MockStore_RepoSettings_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RestartsTakingOver provides a mock function for the type MockStore
 func (_mock *MockStore) RestartsTakingOver(repoID int64, afterID int64) ([]*model.Pipeline, error) {
 	ret := _mock.Called(repoID, afterID)

@@ -154,10 +154,14 @@
   .act .pr .t {
     min-width: 0;
   }
+  /* one line more, when the title is under its tickets */
+  .act .pr .t:has(.tks) {
+    padding-block: 6px;
+  }
   .act .pr .a {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 0 8px;
     font: 600 14px/20px var(--sans);
     white-space: nowrap;
     min-width: 0;

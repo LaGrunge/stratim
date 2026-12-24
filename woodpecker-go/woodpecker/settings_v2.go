@@ -34,6 +34,36 @@ const (
 // SettingsPatch.
 const SettingReviewBeforeMerge = "review_before_merge"
 
+// SettingTrackers is the key of SettingsValues.Trackers in a SettingsPatch: a
+// map[string]*Tracker by prefix, nil for one to be inherited again.
+const SettingTrackers = "trackers"
+
+// TrackerSetting is an entry of SettingsValues.Trackers, as SettingValue is of a
+// single value.
+type TrackerSetting struct {
+	Value     Tracker  `json:"value"`
+	From      string   `json:"from"`
+	FromID    int64    `json:"from_id,omitempty"`
+	FromName  string   `json:"from_name,omitempty"`
+	Own       *Tracker `json:"own,omitempty"`
+	Inherited *Tracker `json:"inherited,omitempty"`
+}
+
+// Tracker is where the tickets of a prefix are.
+type Tracker struct {
+	// URL is an address with {key} for the key of the ticket, or {number} for its
+	// number.
+	URL string `json:"url,omitempty"`
+	// Off: the prefix is of no tracker, whatever is inherited.
+	Off bool `json:"off,omitempty"`
+}
+
+// Ticket is a ticket a title or a branch names.
+type Ticket struct {
+	Key string `json:"key"`
+	URL string `json:"url"`
+}
+
 // SettingsView are the settings that hold at a level: of a repo or an
 // organization.
 type SettingsView struct {
@@ -51,6 +81,9 @@ type SettingsView struct {
 type SettingsValues struct {
 	// ReviewBeforeMerge is ReviewRequired or ReviewNotRequired.
 	ReviewBeforeMerge SettingValue `json:"review_before_merge"`
+	// Trackers are where the tickets are that titles and branches name, by the
+	// prefix of their keys.
+	Trackers map[string]TrackerSetting `json:"trackers,omitempty"`
 	// All are the settings as the server told them, those this client does not know
 	// too.
 	All map[string]json.RawMessage `json:"-"`

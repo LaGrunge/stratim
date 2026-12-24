@@ -63,7 +63,7 @@ func TestLogging(t *testing.T) {
 	wg.Add(4)
 	go func() {
 		assert.NoError(t, logger.Write(ctx, testStepID, []*model.LogEntry{testEntry}))
-		assert.NoError(t, logger.Write(ctx, testStepID, []*model.LogEntry{testEntry}))
+		assert.NoError(t, logger.Write(ctx, testStepID, []*model.LogEntry{{Line: testEntry.Line + 1, Data: testEntry.Data}}))
 	}()
 
 	wg.Wait()
@@ -133,4 +133,31 @@ func TestLogStartsOverWithAttempt(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"second"}, got)
+}
+
+// Lines sent again are shown once, whatever order they come in.
+func TestLinesAreShownOnce(t *testing.T) {
+	logger := New()
+	entries := func(lines ...int) []*model.LogEntry {
+		var entries []*model.LogEntry
+		for _, line := range lines {
+			entries = append(entries, &model.LogEntry{StepID: 1, Line: line})
+		}
+		return entries
+	}
+	for range 20 {
+		require.NoError(t, logger.Write(t.Context(), 1, entries(0, 1)))
+	}
+	require.NoError(t, logger.Write(t.Context(), 1, entries(5, 6)))
+	require.NoError(t, logger.Write(t.Context(), 1, entries(1, 2, 4)))
+	require.NoError(t, logger.Write(t.Context(), 1, entries(3, 4, 7)))
+	receiver := make(LogChan, 1)
+	ctx, stop := context.WithCancelCause(t.Context())
+	defer stop(nil)
+	go func() { _ = logger.Tail(ctx, 1, receiver) }()
+	var got []int
+	for _, entry := range <-receiver {
+		got = append(got, entry.Line)
+	}
+	assert.Equal(t, []int{0, 1, 5, 6, 2, 4, 3, 7}, got)
 }

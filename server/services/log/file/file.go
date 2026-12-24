@@ -44,6 +44,8 @@ type logStore struct {
 	base string
 	// appends orders the appends to a step's log, by its id.
 	appends *[appendLocks]sync.Mutex
+	// write is how a file is written, for tests.
+	write func(file *os.File, data []byte) (int, error)
 }
 
 // appendLocks are the locks the appends of all steps share.
@@ -59,7 +61,7 @@ func NewLogStore(base string) (service_log.Service, error) {
 			return nil, err
 		}
 	}
-	return logStore{base: base, appends: new([appendLocks]sync.Mutex)}, nil
+	return logStore{base: base, appends: new([appendLocks]sync.Mutex), write: (*os.File).Write}, nil
 }
 
 // filePath is the file of the log of the attempt of the step; that of a first
@@ -236,7 +238,13 @@ func lastRecord(r io.ReaderAt, size int64) (recordLine, error) {
 		n := min(int64(tailChunk), pos)
 		pos -= n
 		chunk := make([]byte, n, int(n)+len(tail))
-		if _, err := r.ReadAt(chunk, pos); err != nil {
+		read, err := r.ReadAt(chunk, pos)
+		if errors.Is(err, io.EOF) {
+			// what an append left was cut off meanwhile: the end is here
+			tail, end = chunk[:read], -1
+			continue
+		}
+		if err != nil {
 			return recordLine{}, err
 		}
 		if end >= 0 {
@@ -277,6 +285,9 @@ func recordAfter(r io.ReaderAt, size, off int64) (int64, int, bool, error) {
 	if off > 0 {
 		var prev [1]byte
 		if _, err := r.ReadAt(prev[:], off-1); err != nil {
+			if errors.Is(err, io.EOF) { // cut off meanwhile, see lastRecord
+				err = nil
+			}
 			return 0, 0, false, err
 		}
 		if prev[0] != '\n' { // within a record: skip its rest
@@ -352,6 +363,9 @@ func scanWrittenLines(data []byte, atEOF bool) (int, []byte, error) {
 // LogLastLine read it by. An entry whose line is not after the last line of
 // the file is dropped, as the database refuses a line it has: a batch sent
 // again, or the output of a workflow run again from line 0, adds nothing.
+//
+// Of a write that fails, as on a disk that is full, nothing is left, and the
+// error is told: the entries can be sent again.
 func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*model.LogEntry) error {
 	path := l.filePath(step)
 	lock := &l.appends[uint64(step.ID)%appendLocks]
@@ -363,12 +377,12 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 		log.Error().Err(err).Msgf("could not open log file %s", path)
 		return err
 	}
-	info, err := file.Stat()
+	size, err := wholeRecords(file)
 	if err != nil {
 		file.Close()
 		return err
 	}
-	last, err := lastLine(file, info.Size())
+	last, err := lastLine(file, size)
 	if err != nil {
 		// a log whose end cannot be read still gets what comes
 		log.Warn().Err(err).Int64("step", step.ID).Msg("could not read the last line of a log file")
@@ -397,11 +411,43 @@ func (l logStore) LogAppend(_ context.Context, step *model.Step, logEntries []*m
 		log.Debug().Int64("step", step.ID).Int("dropped", dropped).Msg("log entries of lines the log has are dropped")
 	}
 
-	if _, err = file.Write(data); err != nil {
-		log.Error().Err(err).Msg("could not write out log entries")
+	if len(data) == 0 {
+		return file.Close()
 	}
-
+	if _, err := l.write(file, data); err != nil {
+		if undo := file.Truncate(size); undo != nil {
+			// what is left of a record is cut off by the next append
+			err = errors.Join(err, undo)
+		}
+		return errors.Join(fmt.Errorf("could not write out log entries: %w", err), file.Close())
+	}
 	return file.Close()
+}
+
+// wholeRecords cuts off what the file has after its last newline, and gives its
+// size then. It is of an append that did not end, of which nobody was told that
+// it did: with others after it, it would make a record that cannot be read.
+func wholeRecords(file *os.File) (int64, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	chunk := make([]byte, recordChunk)
+	for end := info.Size(); ; {
+		start := max(end-recordChunk, 0)
+		part := chunk[:end-start]
+		if _, err := file.ReadAt(part, start); err != nil {
+			return 0, err
+		}
+		end = start + int64(bytes.LastIndexByte(part, '\n')) + 1
+		if end > start || start == 0 {
+			if end == info.Size() {
+				return end, nil
+			}
+			log.Warn().Str("file", file.Name()).Int64("bytes", info.Size()-end).Msg("a log ended within a record, which is cut off")
+			return end, file.Truncate(end)
+		}
+	}
 }
 
 func (l logStore) LogDelete(_ context.Context, step *model.Step) error {
