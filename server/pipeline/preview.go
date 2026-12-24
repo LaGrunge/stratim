@@ -17,7 +17,6 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -46,13 +45,6 @@ type Preview struct {
 	NoConfig bool
 	// Cancels are the pipelines it would cancel, as those before it.
 	Cancels []*model.Pipeline
-}
-
-// Unavailable tells an error of what a config needs and did not get, as from
-// the forge: asked again, the same may succeed.
-func Unavailable(err error) bool {
-	_, ok := errors.AsType[*errUnavailable](err)
-	return ok
 }
 
 // Previewer tells what a pipeline would run. It keeps the configs it read for
@@ -91,9 +83,10 @@ func newPreviewer(now func() time.Time) *Previewer {
 }
 
 // Preview builds the workflows of the pipeline as Create does, and stores
-// nothing. The error is one of reading what it needs; what is wrong with the
-// config is told in the preview.
-func (p *Previewer) Preview(ctx context.Context, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*Preview, error) {
+// nothing; it builds in its turn, unless that is nil. The error is one of reading
+// what it needs, an *ErrUnavailable if that may succeed another time; what is
+// wrong with the config is told in the preview.
+func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*Preview, error) {
 	pl.RepoID = repo.ID
 	last, err := _store.GetPipelineList(repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, nil)
 	if err != nil {
@@ -111,19 +104,23 @@ func (p *Previewer) Preview(ctx context.Context, _forge forge.Forge, _store stor
 	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
 		return &Preview{NoConfig: true}, nil
 	case err != nil:
-		return nil, &errUnavailable{cause: fmt.Errorf("could not load the config: %w", err)}
+		if out := ctx.Err(); out != nil {
+			return nil, out
+		}
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot get the config of a preview")
+		return nil, configUnavailable(repo, err)
 	}
 
 	pl.Checkout = config.checkout
 	preview := &Preview{}
 	var outlineErr error
-	items, err := parsePipeline(ctx, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) error {
+	items, err := parseInTurn(ctx, turn, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) error {
 		preview.Outlines, outlineErr = b.Outline()
 		return nil
 	})
 	p.keepCheckout(key, pl.Checkout)
-	if Unavailable(err) {
-		return nil, err
+	if out := notBuilt(ctx, repo, err); out != nil {
+		return nil, out
 	}
 	preview.Items = items
 	preview.Errors = previewErrors(preview.Outlines, pl.SelectedWorkflow, outlineErr, err)
@@ -188,7 +185,7 @@ func (p *Previewer) config(ctx context.Context, key previewKey, _forge forge.For
 	}
 	files, err := server.Config.Services.Manager.ConfigServiceFromRepo(repo).Fetch(ctx, _forge, owner, repo, pl, nil, false)
 	if err != nil {
-		if files == nil {
+		if files == nil || ctx.Err() != nil {
 			return previewConfig{}, err
 		}
 		// as Create goes on with it

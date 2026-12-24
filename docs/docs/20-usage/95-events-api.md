@@ -993,7 +993,7 @@ All fields may be left out: the branch is then the default one, and all workflow
 
 `GET /api/v2/repos/{repo_id}/branches` lists the branches, the default one first. `more` tells that there are others: those can be started on too.
 
-A forge that does not answer is told as 504 `timeout`: the same request may succeed later.
+A forge or a service that does not answer is told as 503 `unavailable`, or 504 `timeout` when no time is left. A preview builds the configuration, and the server builds these one after another, those of the [plans of restarts](#restarting-safely) too: 429 `overloaded` when too many wait. Each is to be asked again after `retry_after_s`; no pipeline was made.
 
 ### Restarting safely
 

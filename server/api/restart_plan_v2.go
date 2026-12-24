@@ -38,27 +38,33 @@ const maxStepWishes = 100
 const (
 	// How long a plan may take: it builds the config a few times.
 	restartPlanTimeout = 30 * time.Second
-	// How long a request waits for the plan of another.
-	restartPlanWait = 5 * time.Second
 	// When to ask again then.
 	restartPlanRetry = 5 * time.Second
 )
 
-// restartPlansV2 are the plans whose config is built at a time: a large one keeps a
-// processor busy for seconds.
-var restartPlansV2 = make(chan struct{}, 1)
+// configBuildsV2 are the configs built at a time to answer requests, for the plans of
+// restarts and the previews of pipelines: a large one keeps a processor busy for
+// seconds.
+var configBuildsV2 = make(chan struct{}, 1)
 
-// acquireRestartPlan waits for its turn to plan, at most wait, and refuses as
-// overloaded then.
-func acquireRestartPlan(ctx context.Context, wait time.Duration) (release func(), _ error) {
+// configBuildWait is how long a request waits for the config of another to be built.
+var configBuildWait = 5 * time.Second
+
+// acquireConfigBuild waits for its turn to build a config, at most wait, and refuses
+// as overloaded then.
+func acquireConfigBuild(ctx context.Context, wait time.Duration) (release func(), _ error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	select {
-	case restartPlansV2 <- struct{}{}:
-		return func() { <-restartPlansV2 }, nil
+	case configBuildsV2 <- struct{}{}:
+		return func() { <-configBuildsV2 }, nil
 	case <-ctx.Done():
-		return nil, &view.Error{Kind: view.Overloaded, Msg: "other restarts are being planned, try again", RetryAfter: restartPlanRetry}
+		return nil, &view.Error{Kind: view.Overloaded, Msg: "other configs are being built, try again", RetryAfter: restartPlanRetry}
 	}
+}
+
+func configBuildTurn(ctx context.Context) (func(), error) {
+	return acquireConfigBuild(ctx, configBuildWait)
 }
 
 // RestartPlanV2
@@ -123,9 +129,7 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, wishes pipelin
 	ctx := store.InjectToContext(c.Request.Context(), _store)
 	ctx, cancel := context.WithTimeout(ctx, restartPlanTimeout)
 	defer cancel()
-	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, wishes, func(ctx context.Context) (func(), error) {
-		return acquireRestartPlan(ctx, restartPlanWait)
-	})
+	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, wishes, configBuildTurn)
 	if err != nil {
 		return nil, restartError(err)
 	}
@@ -210,11 +214,18 @@ func restartError(err error) error {
 	case errors.Is(err, &pipeline.ErrNotFound{}):
 		return view.Errorf(view.NotFound, "%s", err)
 	}
+	return outageError(err, "planning the restart")
+}
+
+// outageError is the error of what a request needs and did not get, or not in time,
+// as API v2 tells it; another stays as it is.
+func outageError(err error, doing string) error {
 	if away, ok := errors.AsType[*pipeline.ErrUnavailable](err); ok {
 		return &view.Error{Kind: view.Unavailable, Msg: away.Msg, RetryAfter: away.RetryAfter}
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return &view.Error{Kind: view.Timeout, Msg: "planning the restart took too long, try again", RetryAfter: restartPlanRetry}
+	// a request canceled has nobody who reads it
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return &view.Error{Kind: view.Timeout, Msg: doing + " took too long, try again", RetryAfter: restartPlanRetry}
 	}
 	return err
 }

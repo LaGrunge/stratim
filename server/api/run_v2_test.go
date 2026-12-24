@@ -24,6 +24,7 @@ import (
 	"maps"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -435,10 +436,10 @@ func TestRunV2Refused(t *testing.T) {
 		{"a field misspelled, preview", http.MethodPost, preview, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
 		{"a field misspelled", http.MethodPost, start, userAuth(t, env.user), map[string]any{"vars": 1}, nil, http.StatusBadRequest, `"param":"vars"`},
 		{"no such branch", http.MethodPost, preview, userAuth(t, env.user), RunRequest{Branch: "gone"}, nil, http.StatusBadRequest, `"param":"branch"`},
-		{"the forge is away", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusGatewayTimeout, `"retryable":true`},
-		{"the forge is away, a start", http.MethodPost, start, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusGatewayTimeout, `"code":"timeout"`},
-		{"the forge is away, branches", http.MethodGet, env.path("branches"), userAuth(t, env.user), nil, errors.New("502"), http.StatusGatewayTimeout, ""},
-		{"the forge limits", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, forge_types.ErrRateLimited, http.StatusTooManyRequests, `"code":"overloaded"`},
+		{"the forge is away", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusServiceUnavailable, `"retryable":true`},
+		{"the forge is away, a start", http.MethodPost, start, userAuth(t, env.user), RunRequest{}, errors.New("502"), http.StatusServiceUnavailable, `"code":"unavailable"`},
+		{"the forge is away, branches", http.MethodGet, env.path("branches"), userAuth(t, env.user), nil, errors.New("502"), http.StatusServiceUnavailable, "the forge did not answer as it should"},
+		{"the forge limits", http.MethodPost, preview, userAuth(t, env.user), RunRequest{}, &forge_types.RateLimitError{Reset: time.Now().Add(time.Hour)}, http.StatusServiceUnavailable, `"message":"the forge limits the calls until `},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			env.headErr = tt.headErr
@@ -451,8 +452,21 @@ func TestRunV2Refused(t *testing.T) {
 
 	t.Run("the files cannot be read", func(t *testing.T) {
 		env.fetchErr = errors.New("502")
-		status, _ := env.call(t, http.MethodPost, preview, userAuth(t, env.user), RunRequest{})
-		assert.Equal(t, http.StatusGatewayTimeout, status)
+		status, body := env.call(t, http.MethodPost, preview, userAuth(t, env.user), RunRequest{})
+		assert.Equal(t, http.StatusServiceUnavailable, status)
+		assert.Contains(t, string(body), "the service of the config did not answer: try again")
+		env.fetchErr = nil
+	})
+	t.Run("other configs are being built", func(t *testing.T) {
+		release, err := acquireConfigBuild(t.Context(), time.Minute)
+		require.NoError(t, err)
+		defer release()
+		was := configBuildWait
+		configBuildWait = time.Millisecond
+		defer func() { configBuildWait = was }()
+		status, body := env.call(t, http.MethodPost, preview, userAuth(t, env.user), RunRequest{})
+		assert.Equal(t, http.StatusTooManyRequests, status, string(body))
+		assert.Contains(t, string(body), `"code":"overloaded"`)
 	})
 	t.Run("a repo turned off", func(t *testing.T) {
 		env.mine.IsActive = false

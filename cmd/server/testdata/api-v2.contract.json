@@ -1674,6 +1674,11 @@
               "$ref": "#/definitions/Error"
             }
           },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
           "504": {
             "schema": {
               "$ref": "#/definitions/Error"
@@ -1746,6 +1751,11 @@
               "$ref": "#/definitions/Error"
             }
           },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
           "504": {
             "schema": {
               "$ref": "#/definitions/Error"
@@ -1804,6 +1814,16 @@
             }
           },
           "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "429": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
             "schema": {
               "$ref": "#/definitions/Error"
             }

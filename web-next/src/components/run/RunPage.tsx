@@ -203,17 +203,17 @@ const lostFault = (lost: Lost, same: boolean): StartFault => ({
       }),
 });
 
-/** The server itself tells of a forge that is silent with this code; any other 5xx may come after it was made. */
-const isUnknown = (e: unknown) => !(e instanceof HttpError) || (e.status >= 500 && e.code !== 'timeout');
+/** The server itself tells of a forge that is silent with these codes; any other 5xx may come after it was made. */
+const isUnknown = (e: unknown) =>
+  !(e instanceof HttpError) || (e.status >= 500 && !['unavailable', 'timeout'].includes(e.code));
 /** Refused before the key is looked at: of a start sent before with it this tells nothing. */
 const BEFORE_KEY = [401, 403, 404, 429];
 
 /** Why nothing started. */
-function startError(e: HttpError, repo: string, forge: string): StartFault {
+function startError(e: HttpError, repo: string): StartFault {
   const title = 'It did not start';
   const short = title;
   if (e.status === 403) return { title, short, why: `To start it you need push access to ${repo}.` };
-  if (e.status === 504) return { title, short, why: `${forge} did not answer. Try again in a moment.` };
   return { title, short, why: reasonOf(new Error(e.message.replace(/^branch: /, ''))) };
 }
 
@@ -337,7 +337,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       else if (refusal) {
         // of another one sent before nothing more is known
         if (again) setLost(undefined);
-        setFailed(startError(refusal, repo.full_name, forge));
+        setFailed(startError(refusal, repo.full_name));
       }
       if (refusal && refusal.status < 500) void preview.refetch();
       requestAnimationFrame(() => answer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));

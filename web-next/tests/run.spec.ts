@@ -331,7 +331,7 @@ test('starts with the defaults while the files are still read', async ({ page })
 test('the forge down is no error of the files: Start stays', async ({ page }) => {
   await mode(page, 'down');
   await page.goto(RUN);
-  await expect(answer(page)).toContainText('GitHub did not answer');
+  await expect(answer(page)).toContainText('The forge did not answer as it should: try again.');
   await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
   await mode(page, 'whole');
   await page.getByTestId('run-read').click();
@@ -440,6 +440,20 @@ test('a refusal before it is looked at says nothing of the start without an answ
   await start(page).click();
   await expect(page).toHaveURL(/\/p\/\d+$/);
   expect(new Set(seen).size).toBe(1);
+});
+
+test('the forge silent at a start: nothing was made, and why', async ({ page }) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  await mode(page, 'down');
+  await start(page).click();
+  const why = page.getByTestId('run-error');
+  await expect(why).toContainText('It did not start');
+  await expect(why).toContainText('The forge did not answer as it should: try again.');
+  await expect(why).not.toContainText('it starts once');
+  await mode(page, 'whole');
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
 });
 
 test('sent again after the files were read, it is the same start', async ({ page }) => {

@@ -17,7 +17,6 @@
 import type { ReactNode, Ref } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { RunPreview } from '../../lib/api/types';
-import { HttpError } from '../../lib/api/client';
 import { runLink } from '../../lib/links';
 import { count, errorsOf, fileUrl, leftOut, pickedFault, running, verdict } from '../../lib/model/run';
 import { hiddenErrors } from '../../lib/model/pipelineErrors';
@@ -102,7 +101,7 @@ export function Answer({
       {noBranch ? (
         <p>Choose a branch of the repository: what will start is told then.</p>
       ) : error && !p ? (
-        <Unanswered error={error} forge={forge} refused={refused}>
+        <Unanswered error={error} refused={refused}>
           {again}
         </Unanswered>
       ) : !p ? (
@@ -139,31 +138,12 @@ export function Answer({
 }
 
 /** Not an error of the files: they were not read, and a start may work, unless it is refused too. */
-function Unanswered({
-  error,
-  forge,
-  refused,
-  children,
-}: {
-  error: Error;
-  forge: string;
-  refused: boolean;
-  children: ReactNode;
-}) {
-  const status = error instanceof HttpError ? error.status : 0;
-  const title =
-    status === 504
-      ? `${forge} did not answer`
-      : status === 429
-        ? `${forge} takes no more requests for a while`
-        : refused
-          ? 'It cannot be started now'
-          : 'What would start could not be read';
+function Unanswered({ error, refused, children }: { error: Error; refused: boolean; children: ReactNode }) {
   return (
     <div role="alert">
-      <h2>{title}</h2>
+      <h2>{refused ? 'It cannot be started now' : 'What would start could not be read'}</h2>
       <p>
-        {status === 504 || status === 429 ? '' : reasonOf(error) + ' '}
+        {reasonOf(error) + ' '}
         {!refused && 'So it is not known what would start. You can start it all the same: the files are read then.'}
       </p>
       <div className="acts">{children}</div>

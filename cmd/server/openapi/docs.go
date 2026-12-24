@@ -7036,6 +7036,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/Error"
                         }
                     },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
                     "504": {
                         "description": "Gateway Timeout",
                         "schema": {
@@ -7127,6 +7133,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/Error"
                         }
                     },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
                     "504": {
                         "description": "Gateway Timeout",
                         "schema": {
@@ -7138,7 +7150,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/pipelines/preview": {
             "post": {
-                "description": "Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why\nthe others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the\nconfig. Nothing is started or stored. Needs push access to the repo.",
+                "description": "Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why\nthe others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the\nconfig. Nothing is started or stored. Needs push access to the repo. 429, 503 and 504 are to be asked again:\ntoo many configs at once, the forge or a service did not answer, no time was left.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7202,6 +7214,18 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }

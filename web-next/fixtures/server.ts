@@ -813,7 +813,7 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
   const mode = runMode();
   if (mode === 'denied') return error(403, 'forbidden', 'starting a pipeline needs push access to the repo');
   if (mode === 'slow') await new Promise((done) => setTimeout(done, 5000));
-  if (mode === 'down') return error(504, 'timeout', 'the forge did not answer');
+  if (mode === 'down') return error(503, 'unavailable', 'the forge did not answer as it should: try again');
   if (what === 'branches') return send(req, res, 200, branchList(defaultBranch));
   const p = runPreview(repo, defaultBranch, asked);
   if (!p) return error(400, 'invalid_request', `branch: there is no ${String(asked.branch)}`);

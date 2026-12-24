@@ -15,6 +15,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -76,6 +77,7 @@ type RunRequest struct {
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Failure		504	{object}	apiv2.Error
 //	@Tags			Repositories
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
@@ -99,7 +101,8 @@ func RepoBranchesV2(c *gin.Context) {
 //	@Summary		Preview a pipeline started by hand
 //	@Description	Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why
 //	@Description	the others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the
-//	@Description	config. Nothing is started or stored. Needs push access to the repo.
+//	@Description	config. Nothing is started or stored. Needs push access to the repo. 429, 503 and 504 are to be asked again:
+//	@Description	too many configs at once, the forge or a service did not answer, no time was left.
 //	@Router			/v2/repos/{repo_id}/pipelines/preview [post]
 //	@Accept			json
 //	@Produce		json
@@ -108,6 +111,8 @@ func RepoBranchesV2(c *gin.Context) {
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		429	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
@@ -133,16 +138,15 @@ func previewRunV2(c *gin.Context, previews *pipeline.Previewer) (*view.RunPrevie
 	if err != nil {
 		return nil, err
 	}
-	pl, err := run.at(c, req)
+	ctx, cancel := forgeContext(c)
+	defer cancel()
+	pl, err := run.at(ctx, session.User(c), req)
 	if err != nil {
 		return nil, err
 	}
-	got, err := previews.Preview(c, run.forge, store.FromContext(c), run.owner, run.repo, pl)
-	switch {
-	case pipeline.Unavailable(err):
-		return nil, forgeV2Error(err)
-	case err != nil:
-		return nil, err
+	got, err := previews.Preview(ctx, configBuildTurn, run.forge, store.FromContext(c), run.owner, run.repo, pl)
+	if err != nil {
+		return nil, outageError(err, "the preview")
 	}
 	preview := view.NewRunPreview(pl.SelectedWorkflow, got.Items, got.Outlines, got.Errors)
 	preview.Branch, preview.Commit, preview.CommitURL, preview.NoConfig = pl.Branch, pl.Commit, pl.ForgeURL, got.NoConfig
@@ -168,6 +172,7 @@ func previewRunV2(c *gin.Context, previews *pipeline.Previewer) (*view.RunPrevie
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
 //	@Failure		409	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
 //	@Failure		504	{object}	apiv2.Error
 //	@Tags			Pipelines
 //	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
@@ -199,7 +204,9 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 		return nil, err
 	}
 	start := func() (int64, error) {
-		tmp, err := run.at(c, req)
+		ctx, cancel := forgeContext(c)
+		tmp, err := run.at(ctx, session.User(c), req)
+		cancel()
 		if err != nil {
 			return 0, err
 		}
@@ -300,21 +307,23 @@ func (r *manualRun) request(c *gin.Context) (*RunRequest, error) {
 }
 
 // at is the pipeline on the newest commit of the branch, not stored.
-func (r *manualRun) at(c *gin.Context, req *RunRequest) (*model.Pipeline, error) {
-	head, err := r.forge.BranchHead(c, r.owner, r.repo, req.Branch)
+func (r *manualRun) at(ctx context.Context, user *model.User, req *RunRequest) (*model.Pipeline, error) {
+	head, err := r.forge.BranchHead(ctx, r.owner, r.repo, req.Branch)
 	if errors.Is(err, forge_types.ErrBranchNotFound) {
 		return nil, badRequest("branch: there is no %s, or the login of the repo may not read it", req.Branch)
 	}
 	if err != nil {
-		return nil, forgeV2Error(err)
+		return nil, r.forgeError(ctx, err)
 	}
-	return createTmpPipeline(model.EventManual, head, session.User(c), &model.PipelineOptions{
+	return createTmpPipeline(model.EventManual, head, user, &model.PipelineOptions{
 		Message: req.Message, Branch: req.Branch, Variables: req.Variables, Workflow: builder.SanitizePath(req.Workflow),
 	}), nil
 }
 
 // branches are those of the repo, its default one first.
 func (r *manualRun) branches(c *gin.Context) (*view.BranchList, error) {
+	ctx, cancel := forgeContext(c)
+	defer cancel()
 	list := &view.BranchList{Items: []string{}}
 	seen := make(map[string]bool)
 	add := func(branch string) bool {
@@ -327,13 +336,13 @@ func (r *manualRun) branches(c *gin.Context) (*view.BranchList, error) {
 	}
 	add(r.repo.Branch)
 	for page := 1; page <= branchPages; page++ {
-		branches, err := r.forge.Branches(c, r.owner, r.repo, &model.ListOptions{Page: page, PerPage: branchesPerPage})
+		branches, err := r.forge.Branches(ctx, r.owner, r.repo, &model.ListOptions{Page: page, PerPage: branchesPerPage})
 		if errors.Is(err, forge_types.ErrNotImplemented) {
 			// it tells none: one can still be asked for
 			break
 		}
 		if err != nil {
-			return nil, forgeV2Error(err)
+			return nil, r.forgeError(ctx, err)
 		}
 		added := false
 		for _, branch := range branches {
@@ -359,12 +368,23 @@ func (r *manualRun) fingerprint(req *RunRequest) string {
 	return b.String()
 }
 
-// forgeV2Error tells that the forge did not answer: the same request may
-// succeed later.
-func forgeV2Error(err error) error {
-	log.Warn().Err(err).Msg("could not read from the forge what a start by hand needs")
-	if errors.Is(err, forge_types.ErrRateLimited) {
-		return view.Errorf(view.Overloaded, "the forge takes no more requests for a while")
+// forgeAnswerTime is how long a request waits for all the forge is asked for it.
+const forgeAnswerTime = 30 * time.Second
+
+// forgeContext is the context of what the forge is asked for a request: it ends
+// with the request, and after forgeAnswerTime.
+func forgeContext(c *gin.Context) (context.Context, context.CancelFunc) {
+	// not the context of gin, which another request gets once this one is answered;
+	// the forge looks for the store in it
+	return context.WithTimeout(store.InjectToContext(c.Request.Context(), store.FromContext(c)), forgeAnswerTime)
+}
+
+// forgeError tells that the forge did not answer: the same request may succeed
+// later.
+func (r *manualRun) forgeError(ctx context.Context, err error) error {
+	log.Warn().Err(err).Str("repo", r.repo.FullName).Msg("could not read from the forge what a start by hand needs")
+	if out := ctx.Err(); out != nil {
+		return outageError(out, "asking the forge")
 	}
-	return view.Errorf(view.Timeout, "the forge did not answer as it should: %s", err)
+	return outageError(pipeline.ForgeUnavailable(r.repo, err), "asking the forge")
 }

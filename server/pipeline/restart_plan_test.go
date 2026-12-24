@@ -168,7 +168,7 @@ func (p *planned) services(t *testing.T) {
 	registries := registry_service_mocks.NewMockService(t)
 	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(ask("registries")).Return(nil, nil).Maybe()
 	configs := config_service_mocks.NewMockService(t)
-	configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, true).
+	configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ *model.Pipeline, old []*forge_types.FileMeta, _ bool) ([]*forge_types.FileMeta, error) {
 			ask("config")(nil)
 			if p.configErr != nil {
