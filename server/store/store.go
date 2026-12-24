@@ -128,8 +128,15 @@ type Store interface {
 	GetPipelineQueue() ([]*model.Feed, error)
 	// GetPipelineCount gets a count of all pipelines in the system.
 	GetPipelineCount() (int64, error)
-	// CreatePipeline creates a new pipeline and steps.
+	// CreatePipeline creates a new pipeline and steps, and stores its Request, if any,
+	// with it: types.ErrRequestMade if that made one already.
 	CreatePipeline(*model.Pipeline, ...*model.Step) error
+	// RequestKeyFind gets the request with the hash, which made a pipeline.
+	RequestKeyFind(hash string) (*model.RequestKey, error)
+	// RequestKeyDelete forgets the request with the hash, if it made the pipeline.
+	RequestKeyDelete(hash string, pipelineID int64) error
+	// RequestKeysDeleteBefore forgets the requests stored before the unix time.
+	RequestKeysDeleteBefore(created int64) error
 	// UpdatePipeline updates a pipeline.
 	UpdatePipeline(*model.Pipeline) error
 	// UpdatePipelineStatus updates only the status, errors, started and

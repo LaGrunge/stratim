@@ -458,6 +458,9 @@ func TestRunCronOnce(t *testing.T) {
 		assert.Equal(t, p.ID, made(again).ID)
 		assert.Equal(t, "true", again.Header().Get("Idempotent-Replayed"))
 		assert.Equal(t, 1, env.started)
+		keys = NewIdempotencyKeys() // as of a server just started
+		assert.Equal(t, p.ID, made(run(cron.ID, "k1")).ID)
+		assert.Equal(t, 1, env.started)
 
 		assert.NotEqual(t, p.ID, made(run(cron.ID, "k2")).ID)
 		assert.NotEqual(t, made(run(cron.ID, "")).ID, made(run(cron.ID, "")).ID)

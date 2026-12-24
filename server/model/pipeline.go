@@ -108,6 +108,10 @@ type Pipeline struct {
 	// is not stored.
 	NeverRuns bool `json:"-" xorm:"-"`
 
+	// Request is the request with an idempotency key that makes the pipeline, or a
+	// restart of it: it is stored with the one made. It is not read back.
+	Request *RequestKey `json:"-" xorm:"-"`
+
 	SelectedWorkflow string `json:"selected_workflow,omitempty" xorm:"selected_workflow"` // only run this workflow and its hard dependencies
 	Version          string `json:"version"                     xorm:"'version'"`
 

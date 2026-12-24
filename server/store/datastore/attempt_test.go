@@ -34,7 +34,7 @@ func attemptServers(t *testing.T) [2]*storage {
 		new(model.WorkflowAttempt), new(model.LogEntry), new(model.LogEntryRetried),
 		new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus),
 		new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput),
-		new(model.PipelineConfig), new(model.Config))
+		new(model.PipelineConfig), new(model.Config), new(model.RequestKey))
 }
 
 // attemptGiven creates a workflow with steps, given to agent 7 and running,

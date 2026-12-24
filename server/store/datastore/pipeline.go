@@ -691,6 +691,9 @@ func (s storage) CreatePipeline(pipeline *model.Pipeline, stepList ...*model.Ste
 		if err := wrapInsert(sess.Insert(pipeline)); err != nil {
 			return err
 		}
+		if err := insertRequestKey(sess, pipeline); err != nil {
+			return err
+		}
 
 		for i := range stepList {
 			stepList[i].PipelineID = pipeline.ID
@@ -750,6 +753,10 @@ func (s storage) deletePipeline(sess *xorm.Session, pipelineID int64) error {
 	}
 
 	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.PipelineConfig)); err != nil {
+		return err
+	}
+	// a request whose pipeline did not stay makes another when sent again
+	if _, err := sess.Where("pipeline_id = ?", pipelineID).Delete(new(model.RequestKey)); err != nil {
 		return err
 	}
 	return wrapDelete(sess.ID(pipelineID).Delete(new(model.Pipeline)))

@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,6 +131,7 @@ func newRunEnv(t *testing.T) *runEnv {
 
 	manager := manager_mocks.NewMockManager(t)
 	manager.On("ForgeFromRepo", mock.Anything).Return(forgeMock, nil).Maybe()
+	manager.On("ForgeFromUser", mock.Anything).Return(forgeMock, nil).Maybe()
 	manager.On("ConfigServiceFromRepo", mock.Anything).Return(configs).Maybe()
 	manager.On("SecretServiceFromRepo", mock.Anything).Return(secrets).Maybe()
 	manager.On("RegistryServiceFromRepo", mock.Anything).Return(registries).Maybe()
@@ -401,6 +404,139 @@ func TestStartRunV2NotQueued(t *testing.T) {
 		ids[i] = p.ID
 	}
 	assert.Equal(t, ids[0], ids[1])
+}
+
+// What failed is restarted, fails again, and is restarted of the first pipeline once
+// more: made out of the restart, the new pipeline has the key of its own request.
+func TestRestartFailedAgainOnce(t *testing.T) {
+	env := newRunEnv(t)
+	send := func(path string, req any, key string) (int64, bool) {
+		t.Helper()
+		auth := userAuth(t, env.user)
+		auth.Set(IdempotencyKeyHeader, key)
+		status, body, header := env.callHeader(t, http.MethodPost, path, auth, req)
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		return p.ID, header.Get("Idempotent-Replayed") == "true"
+	}
+	fail := func(id int64) {
+		t.Helper()
+		p, err := env.store.GetPipeline(id)
+		require.NoError(t, err)
+		workflows, err := env.store.WorkflowGetTree(p)
+		require.NoError(t, err)
+		workflows[0].State = model.StatusFailure
+		require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+	}
+	first, _ := send(env.path("pipelines"), RunRequest{}, "start")
+	restart := fmt.Sprintf("/api/v2/pipelines/%d/restart", first)
+	fail(first)
+	second, _ := send(restart, RestartRequest{FailedOnly: true}, "k1")
+	fail(second)
+	third, replayed := send(restart, RestartRequest{FailedOnly: true}, "k2")
+	assert.False(t, replayed)
+	assert.NotContains(t, []int64{first, second}, third)
+	for range 2 {
+		again, replayed := send(restart, RestartRequest{FailedOnly: true}, "k2")
+		assert.True(t, replayed)
+		assert.Equal(t, third, again)
+		env.anotherServer()
+	}
+	again, _ := send(restart, RestartRequest{FailedOnly: true}, "k1")
+	assert.Equal(t, second, again)
+	count, err := env.store.GetPipelineCount()
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, count)
+}
+
+// A start and a restart at once with one key: one runs, the other is refused.
+func TestRunV2OneKeyOfTwoRoutes(t *testing.T) {
+	env := newRunEnv(t)
+	auth := userAuth(t, env.user)
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, RunRequest{})
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var p view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &p))
+
+	auth.Set(IdempotencyKeyHeader, "k")
+	paths := []string{env.path("pipelines"), fmt.Sprintf("/api/v2/pipelines/%d/restart", p.ID)}
+	got := make([]int, len(paths))
+	made := make([]view.PipelineSummary, len(paths))
+	send := func(i int) http.Header {
+		status, body, header := env.callHeader(t, http.MethodPost, paths[i], auth, struct{}{})
+		got[i] = status
+		_ = json.Unmarshal(body, &made[i]) // a refusal has no id
+		return header
+	}
+	var wg sync.WaitGroup
+	for i := range paths {
+		wg.Go(func() { send(i) })
+	}
+	wg.Wait()
+	assert.ElementsMatch(t, []int{http.StatusCreated, http.StatusConflict}, got)
+	won := slices.Index(got, http.StatusCreated)
+	id := made[won].ID
+	assert.Equal(t, "true", send(won).Get("Idempotent-Replayed"))
+	assert.Equal(t, id, made[won].ID)
+	count, err := env.store.GetPipelineCount()
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, count)
+}
+
+// The server that made it stopped before it answered: another one answers with it, for a
+// start and for a restart of all of it or of what failed.
+func TestRunV2OnceOverServers(t *testing.T) {
+	env := newRunEnv(t)
+	send := func(path string, req any, key string) (int64, http.Header) {
+		t.Helper()
+		auth := userAuth(t, env.user)
+		auth.Set(IdempotencyKeyHeader, key)
+		status, body, header := env.callHeader(t, http.MethodPost, path, auth, req)
+		require.Equal(t, http.StatusCreated, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		return p.ID, header
+	}
+	first, _ := send(env.path("pipelines"), RunRequest{}, "start")
+	pl, err := env.store.GetPipeline(first)
+	require.NoError(t, err)
+	restart := fmt.Sprintf("/api/v2/pipelines/%d/restart", first)
+
+	for name, tt := range map[string]struct {
+		path  string
+		req   any
+		other any
+	}{
+		"start":       {env.path("pipelines"), RunRequest{}, RunRequest{Message: "another"}},
+		"restart":     {restart, RestartRequest{}, RestartRequest{FailedOnly: true}},
+		"what failed": {restart, RestartRequest{FailedOnly: true}, RestartRequest{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "what failed" {
+				workflows, err := env.store.WorkflowGetTree(pl)
+				require.NoError(t, err)
+				workflows[0].State = model.StatusFailure
+				require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+			}
+			made, header := send(tt.path, tt.req, name)
+			if name != "start" {
+				assert.Empty(t, header.Get("Idempotent-Replayed"))
+			}
+			env.anotherServer()
+			again, header := send(tt.path, tt.req, name)
+			assert.Equal(t, made, again)
+			assert.Equal(t, "true", header.Get("Idempotent-Replayed"))
+
+			auth := userAuth(t, env.user)
+			auth.Set(IdempotencyKeyHeader, name)
+			status, _ := env.call(t, http.MethodPost, tt.path, auth, tt.other)
+			assert.Equal(t, http.StatusConflict, status, "the key is of another request")
+		})
+	}
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 3, "one of each")
 }
 
 // Any other field makes it another request, which the key of the first is not for.

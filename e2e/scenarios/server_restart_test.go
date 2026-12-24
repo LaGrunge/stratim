@@ -30,6 +30,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
 var restartBuildYAML = []byte(`
@@ -177,4 +178,32 @@ func TestServerRestartEndsWhatIsNotQueued(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A client that lost the answer of a restart, as on a deploy, sends it again with its
+// key: the restarted server answers with the pipeline the first request made.
+func TestServerRestartKeepsIdempotencyKeys(t *testing.T) {
+	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
+		{Name: ".woodpecker.yaml", Data: simpleSuccessYAML},
+	})
+	agent := setup.StartAgent(t, env.GRPCAddr)
+	setup.WaitForAgentRegistered(t, env.Store, agent)
+	env.AllowOwner(t, true)
+	first, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err, "create pipeline")
+	setup.WaitForPipeline(t, env.Store, first.ID)
+
+	again := func() int64 {
+		t.Helper()
+		p, err := env.OwnerClient(t).PipelineRestart(first.ID, woodpecker.PipelineRestartOptions{IdempotencyKey: "e2e"})
+		require.NoError(t, err)
+		return p.ID
+	}
+	made := again()
+	setup.WaitForPipeline(t, env.Store, made)
+	env.RestartServer(t)
+	assert.Equal(t, made, again())
+	count, err := env.Store.GetPipelineCount()
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, count)
 }

@@ -118,6 +118,7 @@ var allBeans = []any{
 	new(model.LogEntryRetried),
 	new(model.LogObject),
 	new(model.UnrunPush),
+	new(model.RequestKey),
 }
 
 // TODO: make xormigrate context aware

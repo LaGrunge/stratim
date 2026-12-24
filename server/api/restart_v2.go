@@ -50,7 +50,7 @@ type RestartRequest struct {
 //	@Description	them, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the
 //	@Description	repo among those it may use. The body is optional. A request sent again with the same Idempotency-Key
 //	@Description	within an hour answers with the pipeline the first one made instead of making another; the key is kept
-//	@Description	by the server process, per user and bot token. A pipeline whose config selects none of its workflows
+//	@Description	with the pipeline, per user and bot token. A pipeline whose config selects none of its workflows
 //	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
 //	@Description	failed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline
 //	@Description	that waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and
@@ -137,7 +137,8 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	_store := store.FromContext(c)
 	principal := session.PrincipalOf(c)
 
-	restarted := func() (int64, error) {
+	restarted := func(request *model.RequestKey) (int64, error) {
+		pl.Request = request
 		owner, err := _store.GetUser(repo.UserID)
 		if err != nil {
 			return 0, err
@@ -159,10 +160,10 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	case newID != 0:
 		replayed = true
 	case key == "":
-		newID, err = restarted()
+		newID, err = restarted(nil)
 	default:
 		fingerprint := fmt.Sprintf("%d/%t", pl.ID, req.FailedOnly)
-		newID, replayed, err = keys.DoWithin(c.Request.Context(), principalOf(principal), key, fingerprint, ttl, restarted)
+		newID, replayed, err = keys.DoWithin(c.Request.Context(), _store, principalOf(principal), key, fingerprint, ttl, restarted)
 	}
 	if err != nil {
 		return nil, replayed, err

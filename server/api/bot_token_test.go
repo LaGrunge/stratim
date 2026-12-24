@@ -69,6 +69,13 @@ func botAuth(secret string) http.Header {
 // call makes a request of the test server and gives its status and body.
 func (env *eventsV2Env) call(t *testing.T, method, path string, header http.Header, body any) (int, []byte) {
 	t.Helper()
+	status, out, _ := env.callHeader(t, method, path, header, body)
+	return status, out
+}
+
+// callHeader is call with the headers of the answer.
+func (env *eventsV2Env) callHeader(t *testing.T, method, path string, header http.Header, body any) (int, []byte, http.Header) {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -88,7 +95,7 @@ func (env *eventsV2Env) call(t *testing.T, method, path string, header http.Head
 	defer resp.Body.Close()
 	out, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
-	return resp.StatusCode, out
+	return resp.StatusCode, out, resp.Header
 }
 
 // createBot creates a bot token of the user through the API.

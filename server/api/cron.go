@@ -90,11 +90,11 @@ func RunCron(keys IdempotencyKeys) gin.HandlerFunc {
 
 		var made int64
 		if key == "" {
-			made, err = startCron(c, cron)
+			made, err = startCron(c, cron, nil)
 		} else {
 			var replayed bool
-			made, replayed, err = keys.Do(c.Request.Context(), principalOf(session.PrincipalOf(c)), key, fmt.Sprintf("cron/%d", cron.ID),
-				func() (int64, error) { return startCron(c, cron) })
+			made, replayed, err = keys.Do(c.Request.Context(), _store, principalOf(session.PrincipalOf(c)), key, fmt.Sprintf("cron/%d", cron.ID),
+				func(request *model.RequestKey) (int64, error) { return startCron(c, cron, request) })
 			if replayed {
 				c.Header("Idempotent-Replayed", "true")
 			}
@@ -124,13 +124,13 @@ func RunCron(keys IdempotencyKeys) gin.HandlerFunc {
 type cronStartError struct{ error }
 
 // startCron makes the pipeline of a cron and tells its id.
-func startCron(c *gin.Context, cron *model.Cron) (int64, error) {
+func startCron(c *gin.Context, cron *model.Cron, request *model.RequestKey) (int64, error) {
 	_store := store.FromContext(c)
 	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
 	if err != nil {
 		return 0, cronStartError{err}
 	}
-	id, err := createPipelineOnce(c, repo, newPipeline)
+	id, err := createPipelineOnce(c, repo, newPipeline, request)
 	if err != nil {
 		return 0, err
 	}

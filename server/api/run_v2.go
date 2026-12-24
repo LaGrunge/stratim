@@ -208,14 +208,14 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 	if err != nil {
 		return nil, err
 	}
-	start := func() (int64, error) {
+	start := func(request *model.RequestKey) (int64, error) {
 		ctx, cancel := forgeContext(c)
 		tmp, err := run.at(ctx, session.User(c), req)
 		cancel()
 		if err != nil {
 			return 0, err
 		}
-		id, err := createPipelineOnce(c, run.repo, tmp)
+		id, err := createPipelineOnce(c, run.repo, tmp, request)
 		if errors.Is(err, pipeline.ErrFiltered) {
 			return 0, view.Errorf(view.Conflict, "no workflow of %s would run", tmp.Branch)
 		}
@@ -223,10 +223,10 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 	}
 	var id int64
 	if key == "" {
-		id, err = start()
+		id, err = start(nil)
 	} else {
 		var replayed bool
-		id, replayed, err = keys.Do(c.Request.Context(), principalOf(session.PrincipalOf(c)), key, run.fingerprint(req), start)
+		id, replayed, err = keys.Do(c.Request.Context(), store.FromContext(c), principalOf(session.PrincipalOf(c)), key, run.fingerprint(req), start)
 		if replayed {
 			c.Header("Idempotent-Replayed", "true")
 		}
@@ -237,10 +237,12 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 	return views.Pipeline(v2Access(c), id)
 }
 
-// createPipelineOnce makes a pipeline and tells its id. One that is stored and could not
+// createPipelineOnce makes a pipeline and tells its id. The request that has an
+// idempotency key is stored with it, nil is one without. One that is stored and could not
 // be started is made too: it is ended, and tells what is wrong, so that the request
 // sent again makes no second one.
-func createPipelineOnce(c *gin.Context, repo *model.Repo, tmp *model.Pipeline) (int64, error) {
+func createPipelineOnce(c *gin.Context, repo *model.Repo, tmp *model.Pipeline, request *model.RequestKey) (int64, error) {
+	tmp.Request = request
 	var stored int64
 	_, err := pipeline.Create(c, store.FromContext(c), repo, tmp, pipeline.OnStored(func(p *model.Pipeline) { stored = p.ID }))
 	if errors.Is(err, pipeline.ErrFiltered) {
