@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,6 +158,71 @@ func TestRestoreDepStatusSkipsUnloadableDependency(t *testing.T) {
 	restoreDepStatus(s, task)
 
 	assert.Equal(t, map[string]model.StatusValue{"2": model.StatusFailure}, task.DepStatus)
+}
+
+// A task restored whose dependency never reached the queue is not given out until
+// the queue is told what became of that, and by that it runs or not.
+func TestWithTaskStoreHoldsForMissingDependency(t *testing.T) {
+	for _, end := range []model.StatusValue{model.StatusKilled, model.StatusSuccess} {
+		t.Run(string(end), func(t *testing.T) {
+			s := newSQLiteStore(t)
+			dep, gate := createDepAndGate(t, s, nil)
+			require.NoError(t, s.TaskInsert(gate))
+			ctx, q, _ := startServerQueue(t, s, 0)
+			require.Nil(t, pollOne(ctx, q, 1, 5*processTimeInterval), "its dependency did not run")
+
+			if end == model.StatusKilled {
+				_, err := q.CancelAtOnce(ctx, []string{dep.ID}, false)
+				require.ErrorIs(t, err, ErrNotFound)
+			} else {
+				require.ErrorIs(t, q.Done(ctx, dep.ID, end), ErrNotFound)
+			}
+			got := pollOne(ctx, q, 1, 5*time.Second)
+			require.NotNil(t, got)
+			assert.Equal(t, gate.ID, got.ID)
+			assert.Equal(t, end == model.StatusSuccess, got.ShouldRun())
+		})
+	}
+}
+
+// One whose dependency was deleted, or whose dependency runs though no task of it
+// was stored, does not wait for ever.
+func TestWithTaskStoreMissingDependencyEnds(t *testing.T) {
+	s := newSQLiteStore(t)
+	_, gate := createDepAndGate(t, s, nil)
+	gate.Dependencies = []string{"1000"}
+	require.NoError(t, s.TaskInsert(gate))
+	ctx, q, stop := startServerQueue(t, s, 0)
+	got := pollOne(ctx, q, 1, 5*time.Second)
+	require.NotNil(t, got)
+	assert.False(t, got.ShouldRun())
+	stop()
+
+	s = newSQLiteStore(t)
+	dep, gate := createDepAndGate(t, s, nil)
+	require.NoError(t, s.TaskInsert(gate))
+	setWorkflowRunningOn(t, s, dep.ID, 7)
+	ctx, q, _ = startServerQueue(t, s, 0)
+	require.Nil(t, pollOne(ctx, q, 1, 5*processTimeInterval))
+	setWorkflowState(t, s, dep.ID, model.StatusSuccess)
+	require.NoError(t, q.Done(ctx, dep.ID, model.StatusSuccess))
+	got = pollOne(ctx, q, 1, 5*time.Second)
+	require.NotNil(t, got)
+	assert.True(t, got.ShouldRun())
+}
+
+// The tasks of a pipeline are stored all or none: a server that stops meanwhile
+// leaves none without those it depends on.
+func TestPushStoresAllOrNone(t *testing.T) {
+	s := newSQLiteStore(t)
+	dep, gate := createDepAndGate(t, s, nil)
+	require.NoError(t, s.TaskInsert(&model.Task{ID: "taken"}))
+	ctx, q, _ := startServerQueue(t, s, 0)
+	require.Error(t, q.PushAtOnce(ctx, []*model.Task{gate, {ID: "taken"}, dep}))
+	tasks, err := s.TaskList()
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	assert.Equal(t, "taken", tasks[0].ID)
 }
 
 // createDepAndGate stores a pending dependency workflow and a pending gate

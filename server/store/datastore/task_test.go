@@ -49,6 +49,18 @@ func TestTaskList(t *testing.T) {
 	assert.Len(t, list, 0, "Want empty task list after delete")
 }
 
+func TestTasksInsert(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Task))
+	defer closer()
+
+	assert.NoError(t, store.TasksInsert(nil))
+	assert.NoError(t, store.TasksInsert([]*model.Task{{ID: "a"}, {ID: "b"}}))
+	assert.Error(t, store.TasksInsert([]*model.Task{{ID: "c"}, {ID: "a"}, {ID: "d"}}))
+	list, err := store.TaskList()
+	assert.NoError(t, err)
+	assert.Len(t, list, 2, "all or none")
+}
+
 // TaskSetBoost writes the boost of the stored tasks only, and only a higher
 // one: a deleted task stays deleted, a later move is not undone.
 func TestTaskSetBoost(t *testing.T) {

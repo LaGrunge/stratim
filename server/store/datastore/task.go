@@ -33,6 +33,22 @@ func (s storage) TaskInsert(task *model.Task) error {
 	return wrapInsert(s.engine.Insert(task))
 }
 
+func (s storage) TasksInsert(tasks []*model.Task) error {
+	return retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		for _, task := range tasks {
+			if err := wrapInsert(sess.Insert(task)); err != nil {
+				return err
+			}
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
 // TaskSetBoost sets the boost of the stored tasks of ids that have a lower
 // one: a task already handed out or canceled (deleted) stays deleted, and a
 // later move of the same task, written first, is not undone.
