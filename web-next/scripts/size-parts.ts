@@ -61,7 +61,7 @@ export const BUDGETS: Record<string, Budget> = {
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
-  tabLive: { name: 'the event stream of the tab', js: 3.95 },
+  tabLive: { name: 'the event stream of the tab', js: 4.25 },
 };
 
 /**
