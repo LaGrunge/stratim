@@ -251,9 +251,9 @@ test('what looks like a secret is in no address, history entry or link that is c
     });
   });
   const seen = async () => {
-    const hrefs = await page.locator('a').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
+    const links = await page.locator('a').evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
     const all = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-    return [page.url(), ...hrefs, ...all].join('\n');
+    return [page.url(), ...links, ...all].join('\n');
   };
   // one that came with the address leaves it
   await page.goto(RUN + '?v.PLAIN=shown&v.privateKey=hush');
