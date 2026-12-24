@@ -533,7 +533,7 @@ var flags = append([]cli.Flag{
 	&cli.DurationFlag{
 		Sources: cli.EnvVars("STRATIM_LOG_SEAL_KEEP"),
 		Name:    "log-seal-keep",
-		Usage:   "how long the logs in the blob store are kept; 0 is for ever",
+		Usage:   "how long the logs are kept that were moved to the blob store, or could not be; 0 is for ever",
 		Value:   90 * 24 * time.Hour,
 	},
 	&cli.StringFlag{

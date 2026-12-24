@@ -448,6 +448,24 @@ func TestStays(t *testing.T) {
 			dead, err := e.db.LogObjectsDead(t.Context(), 0, 10)
 			require.NoError(t, err)
 			assert.Empty(t, dead)
+
+			// a log that stays for good is deleted once it was kept for long enough
+			e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+			e.now = e.now.Add(e.opts.Keep - time.Hour)
+			require.NoError(t, e.Sweep(t.Context()))
+			assert.FileExists(t, e.file())
+			e.now = e.now.Add(time.Hour)
+			require.NoError(t, e.Sweep(t.Context()))
+			if tc.outcome == outcomeRetry {
+				assert.FileExists(t, e.file(), "its job goes on")
+				return
+			}
+			assert.NoFileExists(t, e.file())
+			e.now = e.now.Add(writtenFor)
+			require.NoError(t, e.Sweep(t.Context()))
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix(), 0, 10)
+			require.NoError(t, err)
+			assert.Empty(t, rows)
 		})
 	}
 }

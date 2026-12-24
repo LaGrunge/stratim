@@ -1484,7 +1484,7 @@ Delete the logs in the blob store that are not used any more, also if [`STRATIM_
 - Name: `STRATIM_LOG_SEAL_KEEP`
 - Default: `2160h` (90 days)
 
-How long the logs in the blob store are kept, from when they were moved there. `0` keeps them for ever. Then a log is deleted as if somebody deleted it: with the lines of it that the server keeps to explain why the step failed. The step and its results stay. A job looks every 10 minutes for what is to be deleted, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. Logs that stayed in the log store are not deleted.
+How long logs are kept, from when they were moved to the blob store. This is also for the logs that were to be moved but stayed in the log store as something is wrong with them: from when that was found. `0` keeps them for ever. Then a log is deleted as if somebody deleted it: with the lines of it that the server keeps to explain why the step failed. The step and its results stay. A job looks every 10 minutes for what is to be deleted, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. Logs of steps that ended while it was off stay where they are, and are not deleted.
 
 Do not delete these objects by a lifecycle rule of the bucket: the server would still look for them. Prometheus gets the metric `stratim_logs_expired_total`.
 

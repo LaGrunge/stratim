@@ -25,6 +25,9 @@ const (
 	LogObjectPending LogObjectState = "pending"
 	// LogObjectSealed: the object is there whole, and the log is read from it.
 	LogObjectSealed LogObjectState = "sealed"
+	// LogObjectLeft: the log was not sealed and stays in the log store. Nothing was
+	// written to the key; the row tells since when it is kept.
+	LogObjectLeft LogObjectState = "left"
 	// LogObjectDead: the log was deleted, or another object has it. Nothing
 	// reads the object any more, it is to be deleted, and the row after it.
 	LogObjectDead LogObjectState = "dead"

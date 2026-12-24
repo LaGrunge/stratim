@@ -298,6 +298,63 @@ func (_c *MockLogObjectStore_LogObjectForget_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
+// LogObjectLeave provides a mock function for the type MockLogObjectStore
+func (_mock *MockLogObjectStore) LogObjectLeave(ctx context.Context, object *model.LogObject) error {
+	ret := _mock.Called(ctx, object)
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogObjectLeave")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.LogObject) error); ok {
+		r0 = returnFunc(ctx, object)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockLogObjectStore_LogObjectLeave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogObjectLeave'
+type MockLogObjectStore_LogObjectLeave_Call struct {
+	*mock.Call
+}
+
+// LogObjectLeave is a helper method to define mock.On call
+//   - ctx context.Context
+//   - object *model.LogObject
+func (_e *MockLogObjectStore_Expecter) LogObjectLeave(ctx any, object any) *MockLogObjectStore_LogObjectLeave_Call {
+	return &MockLogObjectStore_LogObjectLeave_Call{Call: _e.mock.On("LogObjectLeave", ctx, object)}
+}
+
+func (_c *MockLogObjectStore_LogObjectLeave_Call) Run(run func(ctx context.Context, object *model.LogObject)) *MockLogObjectStore_LogObjectLeave_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.LogObject
+		if args[1] != nil {
+			arg1 = args[1].(*model.LogObject)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockLogObjectStore_LogObjectLeave_Call) Return(err error) *MockLogObjectStore_LogObjectLeave_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockLogObjectStore_LogObjectLeave_Call) RunAndReturn(run func(ctx context.Context, object *model.LogObject) error) *MockLogObjectStore_LogObjectLeave_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LogObjectSeal provides a mock function for the type MockLogObjectStore
 func (_mock *MockLogObjectStore) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error) {
 	ret := _mock.Called(ctx, object, from)

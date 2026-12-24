@@ -694,3 +694,40 @@ func TestExpireFailsAndGoesOn(t *testing.T) {
 	require.NoError(t, e.Sweep(t.Context()))
 	assert.Empty(t, e.keys())
 }
+
+// A log without its first lines stays where it is, and is deleted there; one that
+// got them later is sealed and kept from then on.
+func TestExpirePartial(t *testing.T) {
+	for _, kind := range []string{"file", "database"} {
+		for _, completed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, completed: %t", kind, completed), func(t *testing.T) {
+				e := newEnv(t, kind)
+				e.opts.Keep, e.opts.Delete = 90*24*time.Hour, e.logs.LogDelete
+				e.add(5, 10)
+				e.ended()
+				require.NoError(t, e.run(0))
+				require.NoError(t, e.run(0))
+				require.Equal(t, 2, e.count(outcomePartial))
+				rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+				require.NoError(t, err)
+				require.Len(t, rows, 1, "told once")
+				require.Equal(t, model.LogObjectLeft, rows[0].State)
+				if completed {
+					e.now = e.now.Add(time.Hour)
+					require.NoError(t, e.inner.LogDelete(t.Context(), e.step))
+					e.add(0, 15)
+					require.NoError(t, e.run(0))
+					require.NotNil(t, e.object())
+				}
+				e.now = time.Unix(rows[0].Created, 0).Add(e.opts.Keep + time.Minute)
+				require.NoError(t, e.Sweep(t.Context()))
+				if completed {
+					assert.Equal(t, text(lines(e.step, 0, 15)), e.text(e.logs))
+					return
+				}
+				assert.Empty(t, e.text(e.logs))
+				assert.Empty(t, e.text(e.inner))
+			})
+		}
+	}
+}

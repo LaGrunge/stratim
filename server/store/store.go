@@ -841,6 +841,9 @@ type LogObjectStore interface {
 	// LogObjectFind gives the sealed object of a log, nil if it has none; its
 	// Catalog only if asked for.
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
+	// LogObjectLeave keeps an object of a log that is not sealed, but stays in the
+	// log store, unless the log has one already, or was deleted.
+	LogObjectLeave(ctx context.Context, object *model.LogObject) error
 	// LogObjectsDelete marks those of a log dead, also those pending.
 	LogObjectsDelete(ctx context.Context, stepID int64, attempt int) error
 	// LogObjectDrop marks dead one that is pending: it was not written.
@@ -848,7 +851,7 @@ type LogObjectStore interface {
 	// LogObjectsPending gives at most limit that are pending since before then, in
 	// unix seconds, with an ID after that, by ID.
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
-	// LogObjectsOld gives at most limit that are sealed and were created before
+	// LogObjectsOld gives at most limit that are sealed or left and were created before
 	// then, in unix seconds, with an ID after that, by ID.
 	LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
 	// LogObjectsDead gives at most limit dead ones with an ID after that, by ID:

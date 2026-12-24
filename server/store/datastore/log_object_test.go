@@ -368,3 +368,41 @@ func TestLogObjectsSwept(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, count)
 }
+
+// A log that stays in the log store has one row that tells so, until it is sealed.
+func TestLogObjectLeave(t *testing.T) {
+	env := newOutputEnv(t)
+	leave := func(key string, attempt int) {
+		t.Helper()
+		require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{
+			StepID: env.step.ID, Attempt: attempt, RepoID: 1, PipelineID: env.step.PipelineID, Key: key, StoreID: "s", Created: 1000,
+		}))
+	}
+	old := func() (keys []string) {
+		t.Helper()
+		rows, err := env.LogObjectsOld(t.Context(), 1001, 0, 10)
+		require.NoError(t, err)
+		for _, row := range rows {
+			keys = append(keys, row.Key)
+		}
+		return keys
+	}
+	leave("logs/a", 1)
+	leave("logs/b", 1)
+	leave("logs/c", 2)
+	assert.Equal(t, []string{"logs/a", "logs/c"}, old())
+	assert.Nil(t, env.logOf(1), "it is not read from there")
+
+	sealed := env.logObject("logs/d", 1)
+	require.True(t, env.seal(sealed, 5))
+	leave("logs/e", 1)
+	assert.Equal(t, []string{"logs/c", "logs/d"}, old())
+	require.NoError(t, env.LogObjectsDelete(t.Context(), env.step.ID, 2))
+	assert.Equal(t, []string{"logs/d"}, old())
+
+	require.NoError(t, env.StepLogForget(t.Context(), env.step.ID))
+	leave("logs/f", 2)
+	assert.Equal(t, []string{"logs/d"}, old())
+	require.NoError(t, env.LogObjectLeave(t.Context(), &model.LogObject{StepID: 1 << 40, Attempt: 1, Key: "logs/g", Created: 1000}))
+	assert.Equal(t, []string{"logs/d"}, old())
+}

@@ -92,8 +92,8 @@ func (s *Sealer) Sweep(ctx context.Context) error {
 	return errors.Join(s.sweepPending(ctx, storeID), s.expire(ctx), s.sweepDead(ctx, storeID))
 }
 
-// expire deletes the logs that were sealed longer ago than they are kept. Their
-// objects are dead then, and deleted with the others.
+// expire deletes the logs that were sealed, or left in the log store, longer ago
+// than they are kept. Their objects are dead then, and deleted with the others.
 func (s *Sealer) expire(ctx context.Context) error {
 	if s.opts.Keep <= 0 || s.opts.Delete == nil {
 		return nil

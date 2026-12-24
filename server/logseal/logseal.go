@@ -103,6 +103,7 @@ type Store interface {
 	GetPipeline(id int64) (*model.Pipeline, error)
 	LogObjectCreate(ctx context.Context, object *model.LogObject) error
 	LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (bool, error)
+	LogObjectLeave(ctx context.Context, object *model.LogObject) error
 	LogObjectFind(ctx context.Context, stepID int64, attempt int, catalog bool) (*model.LogObject, error)
 	LogObjectDrop(ctx context.Context, id int64) error
 	LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error)
@@ -131,7 +132,8 @@ type Options struct {
 	Enabled bool
 	// NoSweep keeps the objects that are dead, or were given up.
 	NoSweep bool
-	// Keep is how long the logs sealed are kept, for ever if 0.
+	// Keep is how long the logs are kept that were sealed, or found not to be fit
+	// for it, for ever if 0.
 	Keep time.Duration
 	// Delete deletes the log of a step, and what is kept of it elsewhere.
 	Delete func(ctx context.Context, step *model.Step) error
@@ -320,6 +322,12 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 	if why != nil && (err == nil || outcome == outcomeGivenUp) {
 		log.Warn().Err(why).Int64("step", step.ID).Int("attempt", step.Attempt).Msg("logseal: the log is not sealed, it stays in the log store")
 	}
+	switch outcome {
+	case outcomeUnreadable, outcomeMismatch, outcomePartial, outcomeGivenUp:
+		if leaveErr := s.leave(ctx, step); leaveErr != nil {
+			err = errors.Join(err, fmt.Errorf("keep since when the log is kept: %w", leaveErr))
+		}
+	}
 	if outcome != "" {
 		s.seals.WithLabelValues(outcome).Inc()
 	}
@@ -337,6 +345,35 @@ func (s *Sealer) handle(ctx context.Context, job jobs.Job) error {
 		s.left[p.key()] = false
 	}
 	return err
+}
+
+// leave keeps since when a log is kept that stays in the log store.
+func (s *Sealer) leave(ctx context.Context, step *model.Step) error {
+	pipeline, err := s.store.GetPipeline(step.PipelineID)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	object, err := s.newObject(ctx, pipeline, step)
+	if err != nil {
+		return err
+	}
+	return s.store.LogObjectLeave(ctx, object)
+}
+
+func (s *Sealer) newObject(ctx context.Context, pipeline *model.Pipeline, step *model.Step) (*model.LogObject, error) {
+	storeID, err := blob.ID(ctx, s.blobs)
+	if err != nil {
+		return nil, err
+	}
+	return &model.LogObject{
+		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
+		// the name tells of what it is, also if its row is lost
+		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
+		StoreID: storeID, Created: s.opts.Now().Unix(),
+	}, nil
 }
 
 // mismatched counts an object of the log that read back wrong.
@@ -501,17 +538,11 @@ func (s *Sealer) write(ctx context.Context, step *model.Step, failed bool, befor
 	if err != nil {
 		return false, err
 	}
-	storeID, err := blob.ID(ctx, s.blobs)
-	if err != nil {
-		return false, err
-	}
 	// told before the log is read
 	settled := s.settled(pipeline, step)
-	object := &model.LogObject{
-		StepID: step.ID, Attempt: step.Attempt, RepoID: pipeline.RepoID, PipelineID: step.PipelineID,
-		// the name tells of what it is, also if its row is lost
-		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
-		StoreID: storeID, Created: s.opts.Now().Unix(),
+	object, err := s.newObject(ctx, pipeline, step)
+	if err != nil {
+		return false, err
 	}
 	err = s.store.LogObjectCreate(ctx, object)
 	if errors.Is(err, types.ErrRecordNotExist) || errors.Is(err, types.ErrLogDeleted) {

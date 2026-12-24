@@ -68,6 +68,23 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 	})
 }
 
+func (s storage) LogObjectLeave(ctx context.Context, object *model.LogObject) error {
+	object.Attempt = max(object.Attempt, 1)
+	return s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
+		if step == nil || step.LogDeleted {
+			return nil
+		}
+		has, err := sess.Where("step_id = ? AND attempt = ?", object.StepID, object.Attempt).
+			In("state", model.LogObjectSealed, model.LogObjectLeft).Exist(new(model.LogObject))
+		if err != nil || has {
+			return err
+		}
+		object.ID, object.State = 0, model.LogObjectLeft
+		_, err = sess.Insert(object)
+		return err
+	})
+}
+
 func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject, from int64) (sealed bool, _ error) {
 	object.Attempt = max(object.Attempt, 1)
 	err := s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
@@ -93,6 +110,9 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject, fro
 			if err := logObjectsDie(sess, "id = ?", rows[before].ID); err != nil {
 				return err
 			}
+		}
+		if err := logObjectsDie(sess, "step_id = ? AND attempt = ? AND state = 'left'", object.StepID, object.Attempt); err != nil {
+			return err
 		}
 		object.State = model.LogObjectSealed
 		_, err := sess.ID(object.ID).Cols("state", "week", "failed", "size", "raw_size", "line_count", "last_line", "last_time", "catalog").
@@ -138,17 +158,17 @@ func (s storage) LogObjectDrop(ctx context.Context, id int64) error {
 }
 
 func (s storage) LogObjectsPending(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
-	return s.logObjectsBefore(ctx, model.LogObjectPending, before, after, limit)
+	return s.logObjectsBefore(ctx, before, after, limit, model.LogObjectPending)
 }
 
 func (s storage) LogObjectsOld(ctx context.Context, before, after int64, limit int) ([]*model.LogObject, error) {
-	return s.logObjectsBefore(ctx, model.LogObjectSealed, before, after, limit)
+	return s.logObjectsBefore(ctx, before, after, limit, model.LogObjectSealed, model.LogObjectLeft)
 }
 
-func (s storage) logObjectsBefore(ctx context.Context, state model.LogObjectState, before, after int64, limit int) ([]*model.LogObject, error) {
+func (s storage) logObjectsBefore(ctx context.Context, before, after int64, limit int, states ...model.LogObjectState) ([]*model.LogObject, error) {
 	var rows []*model.LogObject
 	err := s.engine.Context(ctx).Omit("catalog").
-		Where("state = ? AND created < ? AND id > ?", state, before, after).Asc("id").Limit(limit).Find(&rows)
+		In("state", states).And("created < ? AND id > ?", before, after).Asc("id").Limit(limit).Find(&rows)
 	return rows, err
 }
 
