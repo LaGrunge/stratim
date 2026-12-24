@@ -91,7 +91,11 @@ func TestRunReportsCancelWithoutError(t *testing.T) {
 	counter := &State{Metadata: make(map[string]Info)}
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, counter, engine)
 
-	assert.NoError(t, runner.Run(t.Context()))
+	ran, err := runner.Run(t.Context())
+
+	assert.NoError(t, err)
+
+	assert.True(t, ran)
 
 	assert.True(t, done.Canceled, "the workflow must be reported as canceled")
 	assert.Empty(t, done.Error, "a cancellation is not a workflow error")

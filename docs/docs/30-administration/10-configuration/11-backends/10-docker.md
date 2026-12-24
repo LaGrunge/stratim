@@ -55,7 +55,7 @@ The following commands **are destructive** and **irreversible** it is highly rec
   docker image rm $(docker images --filter "dangling=true" -q --no-trunc)
   ```
 
-- Remove Woodpecker volumes
+- Remove Woodpecker volumes, only while the agent is stopped: see [Volumes in use](#volumes-in-use)
 
   ```bash
   docker volume rm $(docker volume ls --filter name=^wp_* --filter dangling=true  -q)
@@ -63,7 +63,7 @@ The following commands **are destructive** and **irreversible** it is highly rec
 
 ### Volumes in use
 
-Do not run `docker volume prune -a`, nor `docker system prune -a --volumes`, on a machine whose agent is at work: between two steps nothing uses the volumes of a workflow. A plain `docker container prune` or `docker volume prune` does no harm.
+Clean up no containers and no volumes on a machine while its agent works, not even during a step: neither by the command above nor by `docker container prune`, `docker volume prune` or `docker system prune`. Stop the agent first. What keeps the volumes of a workflow is often only a container that does not run: once that one is removed, the volumes count as unused, and the checkout and the files of a step at work are deleted with them.
 
 ### Image digests
 

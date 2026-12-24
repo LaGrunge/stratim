@@ -508,8 +508,8 @@ func (_c *MockScheduler_Pause_Call) RunAndReturn(run func()) *MockScheduler_Paus
 }
 
 // Poll provides a mock function for the type MockScheduler
-func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
-	ret := _mock.Called(c, agentID, agentFilter, markSkipped)
+func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, stillTakes func() bool, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
+	ret := _mock.Called(c, agentID, agentFilter, stillTakes, markSkipped)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Poll")
@@ -517,18 +517,18 @@ func (_mock *MockScheduler) Poll(c context.Context, agentID int64, agentFilter r
 
 	var r0 *rpc.Workflow
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) (*rpc.Workflow, error)); ok {
-		return returnFunc(c, agentID, agentFilter, markSkipped)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func() bool, func(task *model.Task) error) (*rpc.Workflow, error)); ok {
+		return returnFunc(c, agentID, agentFilter, stillTakes, markSkipped)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) *rpc.Workflow); ok {
-		r0 = returnFunc(c, agentID, agentFilter, markSkipped)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, rpc.Filter, func() bool, func(task *model.Task) error) *rpc.Workflow); ok {
+		r0 = returnFunc(c, agentID, agentFilter, stillTakes, markSkipped)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*rpc.Workflow)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, rpc.Filter, func(task *model.Task) error) error); ok {
-		r1 = returnFunc(c, agentID, agentFilter, markSkipped)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, rpc.Filter, func() bool, func(task *model.Task) error) error); ok {
+		r1 = returnFunc(c, agentID, agentFilter, stillTakes, markSkipped)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -544,12 +544,13 @@ type MockScheduler_Poll_Call struct {
 //   - c context.Context
 //   - agentID int64
 //   - agentFilter rpc.Filter
+//   - stillTakes func() bool
 //   - markSkipped func(task *model.Task) error
-func (_e *MockScheduler_Expecter) Poll(c any, agentID any, agentFilter any, markSkipped any) *MockScheduler_Poll_Call {
-	return &MockScheduler_Poll_Call{Call: _e.mock.On("Poll", c, agentID, agentFilter, markSkipped)}
+func (_e *MockScheduler_Expecter) Poll(c any, agentID any, agentFilter any, stillTakes any, markSkipped any) *MockScheduler_Poll_Call {
+	return &MockScheduler_Poll_Call{Call: _e.mock.On("Poll", c, agentID, agentFilter, stillTakes, markSkipped)}
 }
 
-func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error)) *MockScheduler_Poll_Call {
+func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64, agentFilter rpc.Filter, stillTakes func() bool, markSkipped func(task *model.Task) error)) *MockScheduler_Poll_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -563,15 +564,20 @@ func (_c *MockScheduler_Poll_Call) Run(run func(c context.Context, agentID int64
 		if args[2] != nil {
 			arg2 = args[2].(rpc.Filter)
 		}
-		var arg3 func(task *model.Task) error
+		var arg3 func() bool
 		if args[3] != nil {
-			arg3 = args[3].(func(task *model.Task) error)
+			arg3 = args[3].(func() bool)
+		}
+		var arg4 func(task *model.Task) error
+		if args[4] != nil {
+			arg4 = args[4].(func(task *model.Task) error)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -582,7 +588,7 @@ func (_c *MockScheduler_Poll_Call) Return(workflow *rpc.Workflow, err error) *Mo
 	return _c
 }
 
-func (_c *MockScheduler_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)) *MockScheduler_Poll_Call {
+func (_c *MockScheduler_Poll_Call) RunAndReturn(run func(c context.Context, agentID int64, agentFilter rpc.Filter, stillTakes func() bool, markSkipped func(task *model.Task) error) (*rpc.Workflow, error)) *MockScheduler_Poll_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -261,8 +261,8 @@ func (q *persistentQueue) PushAtOnce(c context.Context, tasks []*model.Task) err
 
 // Poll retrieves a task head of this queue, and stores the agent it is
 // handed out to with it: the task stays stored until its Done.
-func (q *persistentQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int)) (*model.Task, error) {
-	task, err := q.Queue.Poll(c, agentID, namesAttempt, f)
+func (q *persistentQueue) Poll(c context.Context, agentID int64, namesAttempt bool, f func(*model.Task) (bool, int), stillTakes ...func() bool) (*model.Task, error) {
+	task, err := q.Queue.Poll(c, agentID, namesAttempt, f, stillTakes...)
 	if task != nil && task.PipelineID != 0 {
 		// Its pipeline canceled (or ended) after the task was stored and
 		// before the cancel evicted it, as when the server stopped in

@@ -154,7 +154,7 @@ func TestRPCNext(t *testing.T) {
 		store := store_mocks.NewMockStore(t)
 		store.On("AgentFind", agent.ID).Once().Return(agent, nil)
 		sched := scheduler_mocks.NewMockScheduler(t)
-		sched.On("Poll", mock.Anything, agent.ID, rpc.Filter{Labels: serverLabels}, mock.Anything).Once().Return(nil, nil)
+		sched.On("Poll", mock.Anything, agent.ID, rpc.Filter{Labels: serverLabels}, mock.Anything, mock.Anything).Once().Return(nil, nil)
 		grpc := RPC{
 			store:     store,
 			scheduler: sched,

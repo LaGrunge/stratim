@@ -41,6 +41,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
+// runnerPause is how long an agent waits to poll again after an error.
+const runnerPause = 500 * time.Millisecond
+
 const (
 	AgentMaxWorkflows     = 4
 	agentAuthRefreshEvery = 30 * time.Minute
@@ -53,9 +56,15 @@ type AgentEnv struct {
 	// Valid only after WaitForAgentRegistered returns.
 	AgentID int64
 
+	// ended is closed once the agent of WithSingleWorkflow has run its workflow.
+	ended chan struct{}
+
 	// name is used for logging and as the hostname label.
 	name string
 }
+
+// Ended is closed once an agent of WithSingleWorkflow polls no more.
+func (e *AgentEnv) Ended() <-chan struct{} { return e.ended }
 
 // AgentOption configures an agent before it registers with the server.
 type AgentOption func(*agentConfig)
@@ -85,6 +94,9 @@ type agentConfig struct {
 	// capacity is the number of workflows the agent runs in parallel
 	// (advertised to the server and number of runner goroutines).
 	capacity int
+
+	// single ends the agent after one workflow. See WithSingleWorkflow.
+	single bool
 
 	// hold keeps the steps from ending until it is closed. See WithHold.
 	hold <-chan struct{}
@@ -190,6 +202,12 @@ func WithCapacity(n int) AgentOption {
 	return func(c *agentConfig) { c.capacity = n }
 }
 
+// WithSingleWorkflow has the agent run one workflow and end then, as with
+// WOODPECKER_AGENT_SINGLE_WORKFLOW: see AgentEnv.Ended.
+func WithSingleWorkflow() AgentOption {
+	return func(c *agentConfig) { c.capacity, c.single = 1, true }
+}
+
 // WithHold keeps every step the agent runs from ending until hold is closed,
 // or the step is stopped: a pipeline stays running for as long as a test needs.
 func WithHold(hold <-chan struct{}) AgentOption {
@@ -268,7 +286,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		cfg.capacity = AgentMaxWorkflows
 	}
 
-	env := &AgentEnv{name: cfg.hostname}
+	env := &AgentEnv{name: cfg.hostname, ended: make(chan struct{})}
 
 	agentCtx, agentCancel := context.WithCancelCause(t.Context())
 	t.Cleanup(func() { agentCancel(nil) })
@@ -381,21 +399,11 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 			runner := agent.NewRunner(peer, filter, cfg.hostname, env.AgentID, counter, backend).
 				WithTimeoutUnit(cfg.timeoutUnit).WithOutputs(keeper)
 			log.Debug().Int("slot", slot).Str("hostname", cfg.hostname).Msg("test agent: runner started")
-			for {
-				if agentCtx.Err() != nil {
-					return
-				}
-				if err := runner.Run(agentCtx); err != nil {
-					if agentCtx.Err() != nil {
-						return
-					}
-					log.Error().Err(err).Int("slot", slot).Str("hostname", cfg.hostname).Msg("test agent: runner error, retrying")
-					select {
-					case <-agentCtx.Done():
-						return
-					case <-time.After(500 * time.Millisecond):
-					}
-				}
+			if err := runner.Take(agentCtx, cfg.single, runnerPause); err != nil && agentCtx.Err() == nil {
+				log.Error().Err(err).Int("slot", slot).Str("hostname", cfg.hostname).Msg("test agent: runner ended")
+			}
+			if cfg.single {
+				close(env.ended)
 			}
 		}(i)
 	}

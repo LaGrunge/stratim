@@ -162,7 +162,9 @@ func runOnDummyWith(t *testing.T, workflow *rpc.Workflow, run dummyRun) *reporte
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, counter, dummy.New()).
 		WithTimeoutUnit(run.unit).
 		WithFinalizeLeaseGrace(run.leaseGrace)
-	require.NoError(t, runner.Run(t.Context()))
+	ran, err := runner.Run(t.Context())
+	require.NoError(t, err)
+	assert.True(t, ran)
 	return got
 }
 

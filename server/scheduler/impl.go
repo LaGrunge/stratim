@@ -80,12 +80,12 @@ func (p *impl) Pause() {
 
 // Poll gives the agent its next workflow. One that is not to run no agent
 // gets: markSkipped ends it.
-func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
+func (p *impl) Poll(c context.Context, agentID int64, agentFilter rpc.Filter, stillTakes func() bool, markSkipped func(task *model.Task) error) (*rpc.Workflow, error) {
 	filter := createFilterFunc(agentID, agentFilter)
 
 	for {
 		// poll blocks until a task is available or the context is canceled / worker is kicked
-		task, err := p.q.Poll(c, agentID, agentFilter.Attempts, filter)
+		task, err := p.q.Poll(c, agentID, agentFilter.Attempts, filter, stillTakes)
 		if err != nil || task == nil {
 			return nil, err
 		}

@@ -302,43 +302,13 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine).WithOutputs(keeper)
 			log.Debug().Msgf("created new runner %d", i)
 
-			for {
-				if agentCtx.Err() != nil {
-					return
-				}
-
-				log.Debug().Msg("polling new workflow")
-				if err := runner.Run(agentCtx); err != nil {
-					if errors.Is(err, agent_rpc.ErrConnectionLost) {
-						log.Error().Err(err).Msg("connection to server lost, shutting down agent")
-						ctxCancel(err)
-						return
-					}
-					if singleWorkflow {
-						log.Error().Err(err).Msg("runner done with error")
-						ctxCancel(nil)
-						return
-					}
-					log.Error().Err(err).Msg("runner error, retrying...")
-					// Check if context is canceled
-					if agentCtx.Err() != nil {
-						return
-					}
-					// Wait a bit before retrying to avoid hammering the server
-					select {
-					case <-agentCtx.Done():
-						return
-					case <-time.After(time.Second * 5):
-						// Continue to next iteration
-					}
-				}
-
-				if singleWorkflow {
-					keeper.Wait() // nothing else is sent once the agent ended
-					log.Info().Msg("shutdown single workflow runner")
-					ctxCancel(nil)
-					return
-				}
+			if err := runner.Take(agentCtx, singleWorkflow, runnerPause); err != nil {
+				log.Error().Err(err).Msg("connection to server lost, shutting down agent")
+				ctxCancel(err)
+			} else if singleWorkflow && agentCtx.Err() == nil {
+				keeper.Wait() // nothing else is sent once the agent ended
+				log.Info().Msg("shutdown single workflow runner")
+				ctxCancel(nil)
 			}
 		})
 	}
@@ -361,6 +331,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	<-wound
 	return err
 }
+
+// runnerPause is how long a runner waits after an error.
+const runnerPause = 5 * time.Second
 
 // windUpTime is how long an agent that stops stays registered for its server
 // to be told all: less than the ten seconds many give a container to stop.

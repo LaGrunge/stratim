@@ -122,7 +122,9 @@ func TestRunRemovesEarlierAttempts(t *testing.T) {
 	peer.EXPECT().Done(mock.Anything, "1", 3, mock.MatchedBy(func(s rpc.WorkflowState) bool { return s.Error == "" })).Return(nil).Once()
 	backend := &destroyed{Backend: dummy.New()}
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, &State{Metadata: make(map[string]Info)}, backend)
-	require.NoError(t, runner.Run(t.Context()))
+	ran, err := runner.Run(t.Context())
+	require.NoError(t, err)
+	assert.True(t, ran)
 	first := []string{"step 1 step-uuid", "destroy 1 vol net step-uuid"}
 	second := []string{"step 1-2 step-uuid-2", "destroy 1-2 vol-2 net-2 step-uuid-2"}
 	require.Len(t, backend.calls, 7)
@@ -238,7 +240,9 @@ func TestRunStopsWhenAttemptIsOver(t *testing.T) {
 			state := &State{Metadata: make(map[string]Info)}
 			runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, state, dummy.New())
 			start := time.Now()
-			require.NoError(t, runner.Run(t.Context()))
+			ran, err := runner.Run(t.Context())
+			require.NoError(t, err)
+			assert.True(t, ran)
 			assert.Less(t, time.Since(start), 5*time.Second, "neither the step's 30s nor the finalizer's")
 			peer.AssertNotCalled(t, "Done", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			assert.Empty(t, state.Metadata)
@@ -271,7 +275,9 @@ func TestRunExtendsUntilDoneIsTaken(t *testing.T) {
 		return nil
 	}).Once()
 	runner := NewRunner(peer, rpc.Filter{}, "test-agent", 1, &State{Metadata: make(map[string]Info)}, dummy.New())
-	require.NoError(t, runner.Run(t.Context()))
+	ran, err := runner.Run(t.Context())
+	require.NoError(t, err)
+	assert.True(t, ran)
 	assert.GreaterOrEqual(t, extended.Load(), int32(3), "while its end is sent")
 	// one that was under way when the end was taken may still arrive
 	time.Sleep(constant.TaskTimeout)

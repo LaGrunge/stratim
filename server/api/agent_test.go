@@ -16,6 +16,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -319,4 +321,47 @@ func TestPostOrgAgent(t *testing.T) {
 		// Ensure an agent was created
 		mockStore.AssertCalled(t, "AgentCreate", mock.AnythingOfType("*model.Agent"))
 	})
+}
+
+// TestAgentKickedOnceStored: the workers of an agent ask again at once when they are
+// kicked, so they are only after the change is stored, and not if it is not.
+func TestAgentKickedOnceStored(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const orgID = 7
+	for name, change := range map[string]struct {
+		do   gin.HandlerFunc
+		call string
+		body string
+	}{
+		"patch":      {do: PatchAgent, call: "AgentUpdate", body: `{"name":"agent","no_schedule":true}`},
+		"patch org":  {do: PatchOrgAgent, call: "AgentUpdate", body: `{"name":"agent","no_schedule":true}`},
+		"delete":     {do: DeleteAgent, call: "AgentDelete"},
+		"delete org": {do: DeleteOrgAgent, call: "AgentDelete"},
+	} {
+		for _, storeErr := range []error{nil, errors.New("the database is down")} {
+			t.Run(fmt.Sprint(name, " ", storeErr), func(t *testing.T) {
+				mockStore := store_mocks.NewMockStore(t)
+				mockStore.On("AgentFind", int64(1)).Return(&model.Agent{ID: 1, Name: "agent", OrgID: orgID}, nil)
+				stored := mockStore.On(change.call, mock.Anything).Return(storeErr)
+
+				mockQueue := queue_mocks.NewMockQueue(t)
+				mockQueue.On("Info", mock.Anything).Return(queue.InfoT{}).Maybe()
+				if storeErr == nil {
+					mockQueue.On("KickAgentWorkers", int64(1)).Return().NotBefore(stored)
+				}
+				server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), mockStore, mockQueue, memory.New())
+
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Set("store", mockStore)
+				c.Set("org", &model.Org{ID: orgID})
+				c.Params = gin.Params{{Key: "agent_id", Value: "1"}}
+				c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/", strings.NewReader(change.body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				change.do(c)
+				c.Writer.WriteHeaderNow()
+				assert.Equal(t, storeErr == nil, w.Code < http.StatusBadRequest, w.Code)
+			})
+		}
+	}
 }
