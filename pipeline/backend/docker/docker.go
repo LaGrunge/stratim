@@ -456,8 +456,20 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 		log.Error().Err(err).Msgf("could not destroy all containers")
 	}
 
+	if conf.Volume != "" {
+		e.removeVolume(ctx, conf.Volume)
+	}
+
+	if _, err := e.client.NetworkRemove(ctx, conf.Network, client.NetworkRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
+		log.Error().Err(err).Msgf("could not remove network '%s'", conf.Network)
+	}
+	return nil
+}
+
+// removeVolume removes the volume once no container uses it any more.
+func (e *docker) removeVolume(ctx context.Context, name string) {
 	_, err := backoff.Retry(ctx, func() (any, error) {
-		_, err := e.client.VolumeRemove(ctx, conf.Volume, client.VolumeRemoveOptions{
+		_, err := e.client.VolumeRemove(ctx, name, client.VolumeRemoveOptions{
 			Force: true,
 		})
 		if err == nil || !isErrVolumeInUse(err) {
@@ -470,13 +482,8 @@ func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config
 		Multiplier:      2, //nolint:mnd
 	}))
 	if err != nil {
-		log.Error().Err(err).Msgf("could not remove volume '%s'", conf.Volume)
+		log.Error().Err(err).Msgf("could not remove volume '%s'", name)
 	}
-
-	if _, err := e.client.NetworkRemove(ctx, conf.Network, client.NetworkRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
-		log.Error().Err(err).Msgf("could not remove network '%s'", conf.Network)
-	}
-	return nil
 }
 
 var removeOpts = client.ContainerRemoveOptions{

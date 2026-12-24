@@ -25,7 +25,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 	"golang.org/x/sync/errgroup"
 
@@ -100,7 +99,7 @@ func (c *comparing) directory(ctx context.Context, files []placement) {
 func (c *comparing) read(ctx context.Context, dir string, files []placement) (left []placement) {
 	// with the dot a link to a directory is that
 	res, err := c.client.CopyFromContainer(ctx, toContainerName(c.step), client.CopyFromContainerOptions{SourcePath: path.Join(c.base, dir) + "/."})
-	if errdefs.IsNotFound(err) {
+	if notThere(err) {
 		return nil
 	}
 	if err != nil {
@@ -150,7 +149,7 @@ func (c *comparing) read(ctx context.Context, dir string, files []placement) (le
 // file compares one by a request of its own.
 func (c *comparing) file(ctx context.Context, f placement) error {
 	res, err := c.client.CopyFromContainer(ctx, toContainerName(c.step), client.CopyFromContainerOptions{SourcePath: path.Join(c.base, f.Path)})
-	if errdefs.IsNotFound(err) {
+	if notThere(err) {
 		return nil
 	}
 	same := false

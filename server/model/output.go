@@ -14,7 +14,12 @@
 
 package model
 
-import "go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
+import (
+	"fmt"
+	"time"
+
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
+)
 
 // BlobState is where a blob is in its life: it only goes forward.
 type BlobState string
@@ -153,6 +158,50 @@ type StepOutput struct {
 
 // TableName return database table name for xorm.
 func (StepOutput) TableName() string { return "step_outputs" }
+
+// OutputOf is the output of the name that the attempt of a step made, nil if there
+// is none.
+func OutputOf(outputs []*StepOutput, name string, attempt int) *StepOutput {
+	for _, o := range outputs {
+		if o.Name == name && o.Attempt == attempt {
+			return o
+		}
+	}
+	return nil
+}
+
+// OutputWait is how long after the end of its step the files of an output are
+// waited for.
+const OutputWait = proto.InputWait
+
+// OnItsWay tells whether its agent may still send the files of the output at now;
+// ended is when its step did, or its workflow if that was later, 0 for not yet.
+func (o *StepOutput) OnItsWay(ended, now int64) bool {
+	return o != nil && o.State == OutputPending && (ended == 0 || now < ended+int64(OutputWait/time.Second))
+}
+
+// Lack tells why there are no files of the output at now, in words; "" if there
+// are, or if they are on their way. All who need the files ask here: a step that has
+// them as input, and the plan of a restart. For ended see OnItsWay.
+func (o *StepOutput) Lack(ended, now int64) string {
+	switch {
+	case o == nil:
+		return "the server was not told of it"
+	case o.OnItsWay(ended, now):
+		return ""
+	case o.State == OutputPending:
+		return fmt.Sprintf("the agent of the step did not send its files within %d minutes", int(OutputWait.Minutes()))
+	case o.State == OutputEmpty:
+		return "the step left no files for it"
+	case o.State == OutputSkipped:
+		return "it is not kept after the outcome the step had"
+	case o.State != OutputKept:
+		return "its files could not be kept: " + o.Reason
+	case o.Expires <= now:
+		return "its files expired on " + time.Unix(o.Expires, 0).UTC().Format("2006-01-02 15:04 UTC")
+	}
+	return ""
+}
 
 // WorkflowFiles are the files kept of the outputs of a workflow, counted.
 type WorkflowFiles struct {

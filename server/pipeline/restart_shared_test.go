@@ -328,7 +328,10 @@ func TestFindRestartSource(t *testing.T) {
 		assert.Equal(t, p.original.ID, source.pipeline.ID)
 		require.NotNil(t, source.unplaced)
 		assert.Equal(t, newest.ID, source.unplaced.ID)
-		_, _, err := claimRestartSource(p.store, p.repo, p.get(t, p.original))
+		claimed, release, err := claimRestartSource(p.store, p.repo, p.get(t, p.original))
+		require.NoError(t, err)
+		release()
+		err = claimed.refusal(p.original)
 		require.ErrorIs(t, err, &ErrConflict{})
 		require.ErrorContains(t, err, "may be a restart of this one")
 		newest.Status = model.StatusFailure

@@ -1,0 +1,12 @@
+# want: gtest
+---
+[==========] Running 1 test from 1 test suite.
+[----------] 1 test from Own
+[ RUN      ] Own.SigK
+/src/t.cc:8: Failure
+own
+Segmentation fault (core dumped)
+/src/t.cc:5: Failure
+bad
+[  FAILED  ] Dup.One (0 ms)
+[==========] 1 test from 1 test suite ran. (0 ms total)

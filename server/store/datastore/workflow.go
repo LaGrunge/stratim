@@ -212,7 +212,7 @@ func (s storage) WorkflowUpdate(workflow *model.Workflow) error {
 	return retryWrite(func() error {
 		// these have their own writers: a copy read before must not clear them
 		return wrapUpdate(s.engine.ID(workflow.ID).AllCols().
-			Omit("superseded_by", "built_commit", "attempt", "requeue_reason", "agent_id", "names_attempt", "platform").Update(workflow))
+			Omit("superseded_by", "built_commit", "attempt", "requeue_reason", "agent_id", "names_attempt", "platform", "backend").Update(workflow))
 	})
 }
 

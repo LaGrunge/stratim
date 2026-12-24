@@ -46,6 +46,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/ran"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -165,7 +166,7 @@ type Service struct {
 type Steps interface {
 	WorkflowList(pipeline *model.Pipeline) ([]*model.Workflow, error)
 	WorkflowLoad(id int64) (*model.Workflow, error)
-	StepListFromWorkflowFind(workflow *model.Workflow) ([]*model.Step, error)
+	ran.Store
 }
 
 // New makes the service; Run is to be run for it.

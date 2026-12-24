@@ -177,3 +177,26 @@ func TestWorkflowBuiltCommit(t *testing.T) {
 	assert.NoError(t, store.WorkflowUpdate(wf))
 	assert.Equal(t, a, stored(wf.ID))
 }
+
+// What a workflow took over of its run before is stored with it.
+func TestWorkflowReusedSteps(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Step), new(model.Pipeline), new(model.Workflow))
+	defer closer()
+
+	plain := &model.Workflow{PipelineID: 1, PID: 1, Name: "lint"}
+	went := &model.Workflow{PipelineID: 1, PID: 2, Name: "pkg", WorkspaceKey: "wp_01jf", WorkspaceKept: true, ReusedSteps: []*model.ReusedStep{
+		{Kind: "clone", Name: "clone", StepID: 7, PipelineNumber: 3, State: model.StatusSuccess, Started: 10, Finished: 20},
+		{Kind: "step", Name: "сборка", N: 1, StepID: 8, PipelineNumber: 3, State: model.StatusSkipped},
+	}}
+	assert.NoError(t, store.WorkflowsCreate([]*model.Workflow{plain, went}))
+	stored, err := store.WorkflowLoad(went.ID)
+	assert.NoError(t, err)
+	assert.Equal(t, "wp_01jf", stored.WorkspaceKey)
+	assert.True(t, stored.WorkspaceKept)
+	assert.Equal(t, went.ReusedSteps, stored.ReusedSteps)
+	stored, err = store.WorkflowLoad(plain.ID)
+	assert.NoError(t, err)
+	assert.Empty(t, stored.WorkspaceKey)
+	assert.False(t, stored.WorkspaceKept)
+	assert.Empty(t, stored.ReusedSteps)
+}

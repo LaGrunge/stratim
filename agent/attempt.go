@@ -17,7 +17,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	"github.com/rs/zerolog"
 	"golang.org/x/sync/errgroup"
 
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 )
@@ -75,13 +75,16 @@ func newAttemptRun(workflow *rpc.Workflow) attemptRun {
 		return attemptRun{id: workflow.ID}
 	}
 
-	suffix := attemptSuffix(attempt)
+	suffix := pipeline.AttemptSuffix(attempt)
 	run := attemptRun{id: workflow.ID + suffix, reported: make(map[string]string)}
 	for n := 1; n < attempt; n++ {
 		run.before = append(run.before, attemptBefore(workflow, n))
 	}
 	volume, network := config.Volume, config.Network
-	config.Volume, config.Network = withSuffix(volume, suffix), withSuffix(network, suffix)
+	config.Network = withSuffix(network, suffix)
+	if !config.VolumeKept {
+		config.Volume = withSuffix(volume, suffix)
+	}
 	for _, stage := range config.Stages {
 		for _, step := range stage.Steps {
 			here := step.UUID + suffix
@@ -102,21 +105,17 @@ func newAttemptRun(workflow *rpc.Workflow) attemptRun {
 	return run
 }
 
-// attemptSuffix is what the names of the attempt end with: those of the first
-// have none.
-func attemptSuffix(attempt int) string {
-	if attempt == 1 {
-		return ""
-	}
-	return fmt.Sprintf("-%d", attempt)
-}
-
 // attemptBefore is the attempt n of the workflow, as much of it as its removal
 // asks for. The workflow is as it came, not renamed yet.
 func attemptBefore(workflow *rpc.Workflow, n int) earlierAttempt {
-	suffix := attemptSuffix(n)
+	suffix := pipeline.AttemptSuffix(n)
 	config := *workflow.Config
-	config.Volume, config.Network = withSuffix(config.Volume, suffix), withSuffix(config.Network, suffix)
+	config.Network = withSuffix(config.Network, suffix)
+	if config.VolumeKept {
+		config.Volume = "" // all attempts have the one, and this one needs it
+	} else {
+		config.Volume = withSuffix(config.Volume, suffix)
+	}
 	config.Stages = make([]*types.Stage, 0, len(workflow.Config.Stages))
 	for _, stage := range workflow.Config.Stages {
 		steps := make([]*types.Step, 0, len(stage.Steps))

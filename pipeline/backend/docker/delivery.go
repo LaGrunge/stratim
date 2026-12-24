@@ -236,13 +236,12 @@ func (p *placer) follow(ctx context.Context, name string, real map[string]string
 		return "", err
 	}
 	at = path.Join(at, path.Base(name))
-	stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: at})
-	switch {
-	case errdefs.IsNotFound(err): // nor is what is in it
-	case err != nil:
+	stat, _, err := p.look(ctx, at) // if it is not there, nor is what is in it
+	if err != nil {
 		return "", fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(at), err)
-	case stat.Stat.LinkTarget != "":
-		at = path.Clean(strings.ReplaceAll(stat.Stat.LinkTarget, `\`, "/")) // where it leads in the end
+	}
+	if stat.LinkTarget != "" {
+		at = path.Clean(strings.ReplaceAll(stat.LinkTarget, `\`, "/")) // where it leads in the end
 	}
 	real[name] = at
 	return at, nil
@@ -327,15 +326,22 @@ func (p *placer) explain(ctx context.Context, files []placement, err error) erro
 	for _, f := range of {
 		for dir := path.Dir(f.Path); dir != "."; dir = path.Dir(dir) {
 			at := path.Join(p.base, dir)
-			stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: at})
-			switch {
-			case err != nil: // it is not there, which is no harm
-			case stat.Stat.LinkTarget != "":
-				if _, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: at + "/."}); errdefs.IsNotFound(err) {
+			stat, there, err := p.look(ctx, at)
+			if err != nil || !there {
+				continue // which is no harm
+			}
+			is := " is a file"
+			if stat.LinkTarget != "" {
+				is = " is a link to a file"
+				if stat, there, err = p.look(ctx, stat.LinkTarget); err != nil {
+					continue
+				}
+				if !there {
 					return f.Refused(snapshot.Text(dir)+" is a link to a place that is not there", delivery.OtherPath)
 				}
-			case !stat.Stat.Mode.IsDir():
-				return f.Refused(snapshot.Text(dir)+" is a file, and has to be a directory", delivery.OtherPath)
+			}
+			if !stat.Mode.IsDir() {
+				return f.Refused(snapshot.Text(dir)+is+", and has to be a directory", delivery.OtherPath)
 			}
 		}
 	}
@@ -437,20 +443,52 @@ func (p *placer) user(ctx context.Context) (uid int, known bool, err error) {
 	return 0, false, nil
 }
 
-// found tells that the step finds the file at its place, as it was put there.
-func (p *placer) found(ctx context.Context, f placement) (bool, error) {
-	stat, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: path.Join(p.base, f.Path)})
+// look tells of a path of the container of the step, and whether it is there. That a file is
+// where a directory on the way would be the daemon gives as an error without a reason.
+func (p *placer) look(ctx context.Context, name string) (stat container.PathStat, there bool, err error) {
+	is, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: name})
+	if err == nil {
+		return is.Stat, true, nil
+	}
 	if errdefs.IsNotFound(err) {
-		return false, nil
+		return stat, false, nil
 	}
+	parent := path.Dir(name)
+	if parent == name || parent == "." || ctx.Err() != nil {
+		return stat, false, err
+	}
+	in, there, inErr := p.look(ctx, parent)
+	if inErr == nil && there && in.LinkTarget != "" {
+		is, inErr = p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: in.LinkTarget})
+		in = is.Stat
+	}
+	if inErr == nil && (!there || !in.Mode.IsDir()) {
+		return stat, false, nil
+	}
+	return stat, false, err
+}
+
+// notThere tells that the daemon found nothing at a path: also if a file is where a
+// directory on the way would be. Of a look it gives no reason, see there.
+func notThere(err error) bool {
+	return errdefs.IsNotFound(err) || err != nil && strings.Contains(err.Error(), notDirectory)
+}
+
+// found tells whether the step finds a file at the place, and whether it is as it was put
+// there.
+func (p *placer) found(ctx context.Context, f placement) (there, same bool, err error) {
+	stat, there, err := p.look(ctx, path.Join(p.base, f.Path))
 	if err != nil {
-		return false, fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(f.Path), err)
+		return false, false, fmt.Errorf("the Docker daemon does not tell of %s: %w", snapshot.Text(f.Path), err)
 	}
-	return stat.Stat.Size == f.Size && stat.Stat.Mtime.Equal(f.made), nil
+	return there, stat.Size == f.Size && stat.Mtime.Equal(f.made), nil
 }
 
 // lostWhy is why a step would not find a file.
 const lostWhy = "it is not there for the step, as a directory on the way is a link out of the workspace, or a volume"
+
+// changedWhy is why a file is another one right after it was put there.
+const changedWhy = "another step is changing it"
 
 // sample is how many directories are looked at after the daemon put the files there:
 // it did so as the step sees them.
@@ -469,9 +507,13 @@ func (p *placer) sees(ctx context.Context, files []placement) error {
 		}
 		seen[dir] = true
 		group.Go(func() error {
-			there, err := p.found(ctx, f)
-			if err == nil && !there {
+			there, same, err := p.found(ctx, f)
+			switch {
+			case err != nil:
+			case !there:
 				lost[i] = f.Refused(lostWhy, delivery.OtherPath)
+			case !same:
+				lost[i] = f.Refused(changedWhy, "have the two run one after the other, or give the input a `path` of its own")
 			}
 			return err
 		})
@@ -550,11 +592,11 @@ func (p *placer) newDirectories(ctx context.Context, files []placement, uid int)
 			return err
 		}
 		if known[path.Dir(dir)] {
-			_, err := p.client.ContainerStatPath(ctx, toContainerName(p.step), client.ContainerStatPathOptions{Path: path.Join(p.base, dir)})
-			if err != nil && !errdefs.IsNotFound(err) {
+			_, there, err := p.look(ctx, path.Join(p.base, dir))
+			if err != nil {
 				return err
 			}
-			known[dir] = err == nil
+			known[dir] = there
 		} else {
 			known[dir] = false
 		}
@@ -591,6 +633,7 @@ const (
 	overDirectory = "cannot overwrite directory"
 	readOnly      = "read-only file system"
 	busy          = "device or resource busy"
+	notDirectory  = "not a directory"
 )
 
 // stagedFile is how the daemon tells of a file that it could not put in its place, or

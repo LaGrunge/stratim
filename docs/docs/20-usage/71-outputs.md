@@ -137,6 +137,8 @@ Files that are brought are checked against their SHA-256, and put in the workspa
 
 With Docker the files, and the directories made for them, belong to the user the step runs as, so that it can read a file only its owner may, and write in those directories. If that user is not known, as the image has no `/etc/passwd` that names it, or if steps of two users need the same file, all may read what its owner may. An empty file `.stratim-inputs` stays in the base of the workspace.
 
+Give an input of many files a `path` of its own. If several steps of a workflow have the same input, the files that are there are compared before each of them. For 1000 files that takes about 0.3 seconds in a directory of their own, but 5 to 18 seconds in one with very many other files.
+
 The log of the step tells where they are from, how long it took to get them, and how long until they were in place:
 
 ```text

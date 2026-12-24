@@ -98,6 +98,10 @@ type Compiler struct {
 	defaultClonePlugin      string
 	trustedClonePlugins     []string
 	securityTrustedPipeline bool
+	// runs, if set, tells which steps to compile, see WithSteps.
+	runs func(StepRef) bool
+	// keptVolume, if set, is the volume of the workspace, see WithKeptVolume.
+	keptVolume string
 	// TODO: remove with version 4.x
 	forceIgnoreServiceFailure bool
 }
@@ -134,7 +138,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	}
 
 	// create a default volume
-	config.Volume = fmt.Sprintf("%s_default", c.prefix)
+	config.Volume, config.VolumeKept = c.volume(), c.keptVolume != ""
 
 	// create a default network
 	config.Network = fmt.Sprintf("%s_default", c.prefix)
@@ -162,7 +166,11 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	if err != nil {
 		return nil, err
 	}
+	place := make(places)
 	if checkouts != nil {
+		for _, step := range checkouts.Steps {
+			step.N = place.next(KindOf(step, false), step.Name)
+		}
 		config.Stages = append(config.Stages, checkouts)
 	}
 
@@ -191,6 +199,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		config.Stages = append(config.Stages, stage)
 	} else if !c.local && !conf.SkipClone {
 		for _, container := range conf.Clone.ContainerList {
+			n := place.next(StepKindClone, container.Name)
 			if match, err := container.When.Match(c.metadata, false, whenEnv); !match && err == nil {
 				continue
 			} else if err != nil {
@@ -203,6 +212,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 			if err != nil {
 				return nil, err
 			}
+			step.N = n
 
 			// only inject netrc if it's a trusted repo or a trusted plugin
 			if c.securityTrustedPipeline || (container.IsPlugin() && container.IsTrustedCloneImage(c.trustedClonePlugins)) {
@@ -220,6 +230,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		stage := new(backend_types.Stage)
 
 		for _, container := range conf.Services.ContainerList {
+			n := place.next(StepKindService, container.Name)
 			if match, err := container.When.Match(c.metadata, false, whenEnv); !match && err == nil {
 				continue
 			} else if err != nil {
@@ -230,6 +241,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 			if err != nil {
 				return nil, err
 			}
+			step.N = n
 
 			stage.Steps = append(stage.Steps, step)
 		}
@@ -250,6 +262,14 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	// dependency of one on another step is met by then
 	steps := make([]*dagCompilerStep, 0, len(conf.Steps.ContainerList))
 	var finalizers []*dagCompilerStep
+	placeOf := make(map[*yaml_types.Container]int, len(conf.Steps.ContainerList))
+	for _, container := range conf.Steps.ContainerList {
+		kind := StepKindStep
+		if container.OnFinish {
+			kind = StepKindFinalizer
+		}
+		placeOf[container] = place.next(kind, container.Name)
+	}
 	selected, err := c.Selected(conf)
 	if err != nil {
 		return nil, err
@@ -263,6 +283,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		if err != nil {
 			return nil, err
 		}
+		step.N = placeOf[container]
 
 		// only inject netrc if it's a trusted repo or a trusted plugin
 		if c.securityTrustedPipeline || (container.IsPlugin() && container.IsTrustedCloneImage(c.trustedClonePlugins)) {
@@ -306,11 +327,11 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	}
 
 	// generate stages out of steps
-	stepStages, err := compileStages(steps, stepNames)
+	stepStages, err := compileStages(steps, stepNames, c.runsOf(false))
 	if err != nil {
 		return nil, err
 	}
-	finalizerStages, err := compileStages(finalizers, stepNames)
+	finalizerStages, err := compileStages(finalizers, stepNames, c.runsOf(true))
 	if err != nil {
 		return nil, err
 	}
@@ -322,6 +343,9 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		config.FinalizeTimeout = finalizeTimeout(finalizers)
 	}
 
+	if c.runs != nil {
+		config.Stages = keptStages(config.Stages, c.runs) // clones and services
+	}
 	config.Stages = append(config.Stages, stepStages...)
 
 	return config, nil
@@ -349,9 +373,12 @@ func finalizeTimeout(finalizers []*dagCompilerStep) time.Duration {
 
 // compileStages stages steps by their dependencies. The stepNames are all steps
 // of the config: a dependency on one of them that is not in steps was
-// filtered out by its 'when' conditions.
-func compileStages(steps []*dagCompilerStep, stepNames map[string]struct{}) ([]*backend_types.Stage, error) {
-	stages, err := newDAGCompiler(steps).compile()
+// filtered out by its 'when' conditions. If runs is set, only the steps it takes
+// are staged, once all were found to stage.
+func compileStages(steps []*dagCompilerStep, stepNames map[string]struct{}, runs func(*backend_types.Step) bool) ([]*backend_types.Stage, error) {
+	dag := newDAGCompiler(steps)
+	isDAG := dag.isDAG() // compile resolves the dependencies
+	stages, err := dag.compile()
 	if err != nil {
 		// If the missing dep exists in the config but isn't in the surviving
 		// step list, it was filtered out by its 'when' conditions. Surface a
@@ -362,6 +389,9 @@ func compileStages(steps []*dagCompilerStep, stepNames map[string]struct{}) ([]*
 			}
 		}
 		return nil, err
+	}
+	if runs != nil {
+		return dag.compileKept(isDAG, runs)
 	}
 	return stages, nil
 }

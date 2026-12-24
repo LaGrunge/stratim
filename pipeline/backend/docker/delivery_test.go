@@ -68,6 +68,7 @@ type placing struct {
 	hard    string            // a file that an archive has as a link to another name
 	cut     bool              // archives of directories end in the middle
 	full    bool              // there is no room for contents
+	file    string            // a file where a directory was
 }
 
 func (d *stepDaemon) create(r *http.Request) {
@@ -141,6 +142,16 @@ func (d *stepDaemon) refuse(w http.ResponseWriter, why string) {
 	_, _ = w.Write(text)
 }
 
+// blocked answers for a path that has a file on the way.
+func (d *stepDaemon) blocked(w http.ResponseWriter, r *http.Request) bool {
+	name := r.URL.Query().Get("path")
+	if d.file == "" || !strings.HasPrefix(name, d.file+"/") {
+		return false
+	}
+	d.refuse(w, "lstat "+name+": not a directory")
+	return true
+}
+
 // tell tells of the container of the step.
 func (d *stepDaemon) tell(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
@@ -153,6 +164,9 @@ func (d *stepDaemon) giveAll(w http.ResponseWriter, r *http.Request) {
 	defer d.mu.Unlock()
 	dir := strings.TrimSuffix(strings.TrimPrefix(r.URL.Query().Get("path"), "/woodpecker/"), ".")
 	d.given = append(d.given, dir)
+	if d.blocked(w, r) {
+		return
+	}
 	if len(d.got) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -219,6 +233,9 @@ func headerOf(is string) (*tar.Header, string) {
 func (d *stepDaemon) give(w http.ResponseWriter, r *http.Request) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.blocked(w, r) {
+		return
+	}
 	h, content := &tar.Header{Mode: 0o644}, "root:x:0:0:root:/root:/bin/sh\napp:x:123:50::/:/bin/false\n"
 	if name := r.URL.Query().Get("path"); name != "/etc/passwd" {
 		d.given = append(d.given, strings.TrimPrefix(name, "/woodpecker/"))
@@ -246,6 +263,9 @@ func (d *stepDaemon) stat(w http.ResponseWriter, r *http.Request) {
 	d.asked = append(d.asked, of+":"+name)
 	if d.away {
 		http.Error(w, `{"message":"no answer"}`, http.StatusInternalServerError)
+		return
+	}
+	if d.blocked(w, r) {
 		return
 	}
 	stat, there := d.stats[name]
@@ -392,6 +412,39 @@ func TestPlaceManyTwice(t *testing.T) {
 	}
 }
 
+// A step made a file of the directory the files were in: the next one is told so, however
+// they are asked for, and whoever it runs as.
+func TestPlaceWhereAFileIsNow(t *testing.T) {
+	const at = "/woodpecker/src/pkg"
+	for name, count := range map[string]int{"each": 1, "the directory": worthDirectory} {
+		for _, user := range []string{"", "1000"} {
+			for of, set := range map[string]func(*stepDaemon, *backend_types.Step){
+				"src/pkg is a file": func(*stepDaemon, *backend_types.Step) {},
+				"src/pkg is a link to a file": func(d *stepDaemon, _ *backend_types.Step) {
+					d.links = map[string]string{"src/pkg": "/woodpecker/src/some"}
+					d.stats["/woodpecker/src/some"] = container.PathStat{Mode: 0o644}
+				},
+				"src/pkg is a file, and": func(_ *stepDaemon, s *backend_types.Step) { s.Tmpfs = []string{"/woodpecker/mem"} },
+			} {
+				t.Run(name+user+of, func(t *testing.T) {
+					d, e := newStepDaemon(t)
+					d.user = user
+					var files []delivery.File
+					for i := range count {
+						files = append(files, inputFile(fmt.Sprint("src/pkg/deep/", i), "x", 0o644))
+					}
+					step := inputStep()
+					require.NoError(t, e.place(t.Context(), step, files))
+					set(d, step)
+					d.file, d.refuses = at, "mkdir "+at+": not a directory"
+					d.stats[at] = container.PathStat{Mode: 0o644}
+					assert.ErrorContains(t, e.place(t.Context(), step, files), "src/pkg/deep/0 of build/packages: "+of)
+				})
+			}
+		}
+	}
+}
+
 // Contents that did not all fit are taken away, for the steps after this one.
 func TestPlaceOnAFullDisk(t *testing.T) {
 	d, e := newStepDaemon(t)
@@ -445,7 +498,7 @@ func TestStartStepWithALostFile(t *testing.T) {
 			d.refuses = fmt.Sprintf("cannot overwrite directory %q with non-directory %q", at, "/")
 		}, "src/pkg/a.deb of build/packages: a directory is there; give the input another `path`"},
 		"it is not seen":  {func(d *stepDaemon, _ *backend_types.Step) { d.lost = at }, "src/pkg/a.deb of build/packages: it is not there for the step"},
-		"it is not whole": {func(d *stepDaemon, _ *backend_types.Step) { d.short = at }, "src/pkg/a.deb of build/packages: it is not there for the step"},
+		"it is not whole": {func(d *stepDaemon, _ *backend_types.Step) { d.short = at }, "src/pkg/a.deb of build/packages: another step is changing it; have the two run one after the other, or give the input a `path` of its own"},
 		"it is not known": {func(d *stepDaemon, _ *backend_types.Step) { d.away = true }, "the Docker daemon does not tell of src/"},
 		"a file on the way": {func(d *stepDaemon, _ *backend_types.Step) {
 			d.refuses, d.stats = "mkdir /woodpecker/src/pkg: not a directory", map[string]container.PathStat{"/woodpecker/src/pkg": {Mode: 0o644}}
@@ -683,6 +736,20 @@ func TestPlaceOfDocker(t *testing.T) {
 		t.Log(dir, err)
 	}
 	e.config.volumes = nil
+
+	// a file, or a link to one, where a step before had the directory of its files
+	for _, count := range []int{1, worthDirectory} {
+		for made, want := range map[string]string{"echo x >/w/turned": "turned is a file, and has to be a directory", "ln -s file /w/turned": "turned is a link to a file, and has to be a directory"} {
+			var turned []delivery.File
+			for i := range count {
+				turned = append(turned, inputFile(fmt.Sprint("turned/deep/", i), "x", 0o644))
+			}
+			require.NoError(t, e.place(t.Context(), step, turned))
+			run("run", "--rm", "-v", volume+":/w", image, "sh", "-c", "rm -r /w/turned; "+made)
+			assert.ErrorContains(t, e.place(t.Context(), step, turned), "turned/deep/0 of build/packages: "+want)
+			run("run", "--rm", "-v", volume+":/w", image, "rm", "/w/turned")
+		}
+	}
 
 	// a tmpfs of the step behind a link
 	step = realStep(t, e, image, volume, "memory", "true")
