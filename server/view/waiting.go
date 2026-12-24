@@ -68,7 +68,7 @@ func waitingOf(s store.Store, p *model.Pipeline, now time.Time) map[int64]*Waiti
 		fit := slices.DeleteFunc(slices.Clone(agents), func(a *model.Agent) bool { return !scheduler.LabelsFit(task, a) })
 		if len(fit) > 0 && !slices.ContainsFunc(fit, able) {
 			waiting[w.ID] = &Waiting{Reason: WaitingNoCapableAgent, Message: fmt.Sprintf(
-				"no agent with %s: of the %d connected with its labels none is able to, they may be of an older version",
+				"no agent with %s: of the %d connected with its labels none is able to: not on Kubernetes, nor if its settings or its disk forbid it to keep files",
 				strings.Join(w.Requires, ", "), len(fit),
 			)}
 		}

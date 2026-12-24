@@ -135,7 +135,7 @@ inputs:
 
 A step has 50 inputs at most. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have any.
 
-Only an agent that is able to bring files gets a workflow with such inputs. While none of the connected agents that have the labels of the workflow is, it stays pending and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells so. `woodpecker-cli exec` has only the files that are in the workspace anyway, and refuses the others.
+Only an agent that is able to bring files gets a workflow with such inputs: one with the Docker or the local backend, that may keep files (`STRATIM_OUTPUTS_MAX_DISK_MIB` is not `0`, and its directory for temporary files is writable). While none of the connected agents that have the labels of the workflow is, it stays pending and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells so. `woodpecker-cli exec` has only the files that are in the workspace anyway, and refuses the others.
 
 ## Limits
 

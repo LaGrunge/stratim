@@ -22,6 +22,7 @@ const (
 	// CapabilityOutputs is that of an agent that keeps the outputs of steps.
 	CapabilityOutputs = "outputs"
 	// CapabilityInputs is that of an agent that has the files of other steps
-	// delivered to one before it starts.
+	// delivered to one before it starts. The Kubernetes backend cannot, nor an
+	// agent that may keep no files on its disk.
 	CapabilityInputs = "inputs"
 )

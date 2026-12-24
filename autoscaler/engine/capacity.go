@@ -21,7 +21,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/engine/types"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -77,110 +76,25 @@ func ableTo(agent *woodpecker.Agent, task woodpecker.Task) bool {
 	return agent.LastContact == 0 || hasAll(agent.Capabilities, task.Requires)
 }
 
-// tryAgainAfter is how long what an agent deployed was not able to is taken to be
-// what another would not be: the image they run may be a newer one by then.
-const tryAgainAfter = time.Hour
-
-// triedAgent is what an agent this autoscaler deployed was able to as it connected.
-type triedAgent struct {
-	capabilities []string
-	at           time.Time
-}
-
-func (a *Autoscaler) keepTried(capability types.Capability, agent *woodpecker.Agent) {
-	if a.tried == nil {
-		a.tried = make(map[types.Capability]triedAgent)
+// worthScaling are the pending tasks machines are planned for: not those that require
+// what no agent connected of their bucket is able to. A new one has the same settings.
+func (a *Autoscaler) worthScaling(buckets []agentBucket, pending []woodpecker.Task) []woodpecker.Task {
+	connected := make([][]*woodpecker.Agent, len(buckets))
+	for _, agent := range a.agents {
+		if i := matchAgentToBucket(agent, buckets); i >= 0 && agent.LastContact != 0 && !a.silent(agent) {
+			connected[i] = append(connected[i], agent)
+		}
 	}
-	a.tried[capability] = triedAgent{capabilities: agent.Capabilities, at: a.clock()}
-}
-
-// worthScaling are the pending tasks machines are planned for. The others require
-// what a new agent is not known to be able to:
-//   - each agent there is that is able to, and free, counts for one of them;
-//   - if it is not known, or was found out long ago, one more counts, whatever
-//     their number: its machine shows it, while the others wait;
-//   - the rest do not count.
-func (a *Autoscaler) worthScaling(buckets []agentBucket, pending, running []woodpecker.Task) []woodpecker.Task {
 	var worth []woodpecker.Task
-	var hopeless []string
-	var free map[string]int // what agents may take still, by name; made once needed
-	trial := make(map[int]bool)
 	for _, task := range pending {
 		i := routeTaskToBucket(task, buckets)
-		if i < 0 || len(task.Requires) == 0 {
-			worth = append(worth, task)
+		if i >= 0 && len(connected[i]) > 0 && !slices.ContainsFunc(connected[i], func(agent *woodpecker.Agent) bool { return ableTo(agent, task) }) {
+			log.Warn().Str("task", task.ID).Strs("requires", task.Requires).Msg("the settings of the agents here do not let them do what a task requires: not scaling for it")
 			continue
 		}
-		able, known := a.newAgentsAble(buckets[i], task)
-		if able {
-			worth = append(worth, task)
-			continue
-		}
-		if free == nil {
-			free = a.freeSlots(running)
-		}
-		if name := a.freeAgentFor(task, buckets[i], free); name != "" {
-			free[name]--
-			worth = append(worth, task)
-			continue
-		}
-		if known {
-			hopeless = append(hopeless, task.ID)
-		} else if !trial[i] {
-			trial[i] = true
-			worth = append(worth, task)
-		}
-	}
-	if len(hopeless) > 0 {
-		log.Warn().Strs("tasks", hopeless).Msg(
-			"pending tasks require what the agents deployed here are not able to: is the agent image of an older version? Not scaling for them",
-		)
+		worth = append(worth, task)
 	}
 	return worth
-}
-
-// newAgentsAble tells whether an agent deployed now is able to what the task
-// requires, and whether that is known. The last one deployed tells. If there was
-// none since the autoscaler started, one that is there and is able to does: images
-// become newer, not older.
-func (a *Autoscaler) newAgentsAble(bucket agentBucket, task woodpecker.Task) (able, known bool) {
-	if tried, some := a.tried[bucket.Capability]; some {
-		able = hasAll(tried.capabilities, task.Requires)
-		return able, able || a.clock().Sub(tried.at) <= tryAgainAfter
-	}
-	for _, agent := range a.agents {
-		if a.connectedAndAble(agent, bucket, task) {
-			return true, true
-		}
-	}
-	return false, false
-}
-
-func (a *Autoscaler) connectedAndAble(agent *woodpecker.Agent, bucket agentBucket, task woodpecker.Task) bool {
-	return agent.LastContact != 0 && !a.silent(agent) && agentMatchesBucket(agent, bucket) && ableTo(agent, task)
-}
-
-// freeSlots are how many workflows each agent may take now, by its name.
-func (a *Autoscaler) freeSlots(running []woodpecker.Task) map[string]int {
-	busy := make(map[int64]int)
-	for _, task := range running {
-		busy[task.AgentID]++
-	}
-	free := make(map[string]int, len(a.agents))
-	for name, agent := range a.agents {
-		free[name] = max(a.config.WorkflowsPerAgent, 1) - busy[agent.ID]
-	}
-	return free
-}
-
-// freeAgentFor is the name of an agent that is there and may take the task now.
-func (a *Autoscaler) freeAgentFor(task woodpecker.Task, bucket agentBucket, free map[string]int) string {
-	for name, agent := range a.agents {
-		if free[name] > 0 && !slices.Contains(task.Holders, agent.ID) && a.connectedAndAble(agent, bucket, task) {
-			return name
-		}
-	}
-	return ""
 }
 
 func hasAll(capabilities, required []string) bool {

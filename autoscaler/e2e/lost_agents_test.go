@@ -17,8 +17,6 @@ package e2e_test
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"testing"
 	"time"
 
@@ -174,184 +172,36 @@ func TestServerAwayKeepsMachines(t *testing.T) {
 	require.NotContains(t, h.provider.deployed, gone.Name)
 }
 
-// An agent of an older version is no capacity for a task that requires more of
-// it than it is able to.
-func TestTaskNoAgentIsAbleToGetsOne(t *testing.T) {
+// Agents that are not able to what a task requires are no capacity for it. If none of
+// those connected is, no machines are made for it: a new one has the same settings.
+func TestTaskAgentsAreNotAbleTo(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		capabilities []string
-		deployed     int
-	}{"older": {[]string{"outputs"}, 2}, "able": {[]string{"outputs", "inputs"}, 1}} {
+		agents   [][]string // what each is able to
+		deployed int
+	}{
+		"none there":   {nil, 2},
+		"none is able": {[][]string{{"outputs"}, nil}, 2},
+		"one is":       {[][]string{{"outputs"}, {"inputs"}}, 3},
+		"it is enough": {[][]string{{"inputs"}, {"inputs"}}, 2},
+	} {
 		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, testConfig(0, 3), dockerAMD64)
-			agent := h.addConnectedAgent(t, "pool-e2e-agent-first", dockerAMD64)
-			agent.Capabilities = tc.capabilities
-			h.woodpecker.put(agent)
-			task := realWorkflowTask("test", "linux/amd64")
-			task.Requires = []string{"inputs"}
-			h.woodpecker.queue.Pending = []woodpecker.Task{task}
-			h.reconcile(t)
-			require.Len(t, h.provider.deployed, tc.deployed)
+			h := newHarness(t, testConfig(0, 9), dockerAMD64)
+			for i, capabilities := range tc.agents {
+				agent := h.addConnectedAgent(t, fmt.Sprintf("pool-e2e-agent-%d", i), dockerAMD64)
+				agent.Capabilities = capabilities
+				agent.LastWork = time.Now().Unix() // else it goes, idle
+				h.woodpecker.put(agent)
+			}
+			for _, id := range []string{"a", "b"} {
+				task := realWorkflowTask(id, "linux/amd64")
+				task.Requires = []string{"inputs"}
+				h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, task)
+			}
+			for range 3 {
+				h.reconcile(t)
+				require.Len(t, h.provider.deployed, tc.deployed)
+			}
 		})
-	}
-}
-
-// Machines whose agents are not able to what a task requires do not become more for
-// it: one shows that. An hour later it is tried again.
-func TestTaskNoNewAgentIsAbleTo(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, testConfig(0, 5), dockerAMD64)
-	task := realWorkflowTask("test", "linux/amd64")
-	task.Requires = []string{"inputs"}
-	h.woodpecker.queue.Pending = []woodpecker.Task{task}
-	for range 6 {
-		h.reconcile(t)
-		h.connectAgents(t)
-	}
-	require.Len(t, h.provider.deployed, 1)
-
-	// other tasks get theirs
-	h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, realWorkflowTask("a", "linux/amd64"), realWorkflowTask("b", "linux/amd64"))
-	h.reconcile(t)
-	h.connectAgents(t)
-	require.Len(t, h.provider.deployed, 2)
-
-	h.reconcile(t)
-	h.woodpecker.queue.Pending = []woodpecker.Task{task}
-	later := time.Now().Add(61 * time.Minute)
-	h.autoscaler.SetClock(func() time.Time { return later })
-	for _, agent := range h.woodpecker.agents {
-		agent.LastContact = later.Unix()
-	}
-	h.reconcile(t)
-	require.Len(t, h.provider.deployed, 3)
-}
-
-// inputsTasks are n tasks that require an agent with inputs.
-func inputsTasks(n int) []woodpecker.Task {
-	tasks := make([]woodpecker.Task, 0, n)
-	for i := range n {
-		task := realWorkflowTask(fmt.Sprintf("inputs-%d", i), "linux/amd64")
-		task.Requires = []string{"inputs"}
-		tasks = append(tasks, task)
-	}
-	return tasks
-}
-
-// One machine shows whether new agents are able to what tasks require, whatever the
-// number of them. If they are, the others get theirs; if not, only tasks that others
-// can take do, while machines start too.
-func TestOneMachineShowsWhatNewAgentsAreAbleTo(t *testing.T) {
-	t.Parallel()
-	setup := func(t *testing.T, maxAgents int, capabilities ...string) *harness {
-		h := newHarness(t, testConfig(0, maxAgents), dockerAMD64, dockerARM64)
-		h.woodpecker.queue.Pending = inputsTasks(6)
-		for range 3 {
-			h.reconcile(t)
-			require.Len(t, h.provider.deployed, 1)
-		}
-		h.connectAgents(t)
-		for _, agent := range h.woodpecker.agents {
-			agent.Capabilities = capabilities
-		}
-		return h
-	}
-	t.Run("able", func(t *testing.T) {
-		h := setup(t, 20, "inputs")
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 6)
-	})
-	t.Run("not able", func(t *testing.T) {
-		h := setup(t, 4)
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 1)
-		h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending,
-			realWorkflowTask("a", "linux/amd64"), realWorkflowTask("b", "linux/amd64"), realWorkflowTask("c", "linux/arm64"))
-		for range 4 { // with one that starts
-			h.reconcile(t)
-			require.Len(t, h.provider.deployed, 3)
-		}
-		require.Contains(t, slices.Collect(maps.Values(h.provider.deployed)), dockerARM64)
-	})
-	t.Run("an hour later", func(t *testing.T) {
-		h := setup(t, 20)
-		h.reconcile(t)
-		later := time.Now().Add(61 * time.Minute)
-		h.autoscaler.SetClock(func() time.Time { return later })
-		for _, agent := range h.woodpecker.agents {
-			agent.LastContact = later.Unix()
-		}
-		for range 3 {
-			h.reconcile(t)
-			require.Len(t, h.provider.deployed, 2)
-		}
-	})
-}
-
-// What an agent is able to is kept if a round is between its registration and its
-// first report.
-func TestAgentRegisteredBeforeItReports(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, testConfig(0, 5), dockerAMD64)
-	h.woodpecker.queue.Pending = inputsTasks(3)
-	h.reconcile(t)
-	h.connectAgents(t)
-	for _, agent := range h.woodpecker.agents {
-		agent.LastContact = 0
-	}
-	h.reconcile(t)
-	require.Len(t, h.provider.deployed, 1)
-	h.connectAgents(t)
-	for range 3 {
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 1)
-	}
-}
-
-// After a restart of the autoscaler an agent that is there and able to tells that new
-// ones are.
-func TestAbleAgentTellsOfNewOnes(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, testConfig(0, 9), dockerAMD64)
-	agent := h.addConnectedAgent(t, "pool-e2e-agent-first", dockerAMD64)
-	agent.Capabilities = []string{"inputs"}
-	h.woodpecker.put(agent)
-	h.woodpecker.queue.Pending = inputsTasks(5)
-	h.reconcile(t)
-	require.Len(t, h.provider.deployed, 5)
-}
-
-// If new agents are not able to, one that is takes the tasks one after the other: no
-// machines are made beside it, busy or free, nor if it held the task before.
-func TestOnlyOneAgentIsAbleTo(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, testConfig(0, 9), dockerAMD64)
-	h.woodpecker.queue.Pending = inputsTasks(1)
-	h.reconcile(t)
-	h.connectAgents(t)
-	h.reconcile(t)
-	able := h.addConnectedAgent(t, "pool-e2e-agent-able", dockerAMD64)
-	able.Capabilities = []string{"inputs"}
-	able.LastWork = time.Now().Unix() // else it goes, idle, once it may take none
-	h.woodpecker.put(able)
-	h.woodpecker.queue.Pending = inputsTasks(4)
-	for range 3 {
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 2)
-	}
-	took := h.woodpecker.queue.Pending[0]
-	took.AgentID = able.ID
-	h.woodpecker.queue.Pending, h.woodpecker.queue.Running = h.woodpecker.queue.Pending[1:], []woodpecker.Task{took}
-	for range 3 {
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 2)
-	}
-	h.woodpecker.queue.Running = nil
-	for i := range h.woodpecker.queue.Pending {
-		h.woodpecker.queue.Pending[i].Holders = []int64{able.ID}
-	}
-	for range 3 {
-		h.reconcile(t)
-		require.Len(t, h.provider.deployed, 2)
 	}
 }
