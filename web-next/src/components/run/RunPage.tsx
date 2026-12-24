@@ -39,6 +39,7 @@ import {
   setWords,
   sortVars,
   unread,
+  unsaid,
   varFaults,
   verdict,
   type RunBase,
@@ -52,7 +53,7 @@ import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread } from '../Unread';
-import { Answer } from './Answer';
+import { Answer, type StartFault } from './Answer';
 import { BranchPick } from './BranchPick';
 import { Params } from './Params';
 import narrow from './RunPhone.css?url';
@@ -62,6 +63,7 @@ const route = getRouteApi('/r/$owner/$repo/run');
 
 /** What is typed is asked for once the typing rests. */
 const TYPING_MS = 350;
+const MAC = /Mac|iP/.test(navigator.platform);
 
 export function RunPage() {
   const { owner, repo: name } = route.useParams();
@@ -81,7 +83,9 @@ export function RunPage() {
   const live = useLive();
   useEffect(() => live.start(), [live]);
   const waits = !styled || repo.isPending || (search.from !== undefined && from.isPending);
-  const p = from.data;
+  // one of a fork ran on a branch that is not here
+  const fork = !!from.data?.from_fork;
+  const p = fork ? undefined : from.data;
   const base = useMemo<RunBase>(
     () =>
       p ? { branch: p.source_branch ?? p.branch, workflow: p.picked_workflow ?? '', vars: p.variables ?? {} } : EMPTY,
@@ -117,7 +121,9 @@ export function RunPage() {
             <p className="lostrun" role="status">
               {from.error
                 ? `#${search.from} could not be read: ${reasonOf(from.error)}`
-                : `There is no #${search.from}.`}{' '}
+                : fork
+                  ? `#${search.from} ran on a branch of a fork, which cannot be started here.`
+                  : `There is no #${search.from}.`}{' '}
               The form has the defaults.
             </p>
           )}
@@ -172,13 +178,25 @@ function NoRight({ repo, url, gone = false }: { repo: string; url?: string; gone
   );
 }
 
-function startError(e: unknown, repo: string, forge: string): string {
-  if (!(e instanceof HttpError))
-    return reasonOf(e) + ' Press Start again: it starts once, even if this one came through.';
-  if (e.status === 403) return `To start it you need push access to ${repo}.`;
-  if (e.status === 504) return `${forge} did not answer. Try again in a moment.`;
-  return reasonOf(new Error(e.message.replace(/^branch: /, '')));
+/** Why a start failed, under what is known of it. */
+function startError(e: unknown, repo: string, forge: string): StartFault {
+  const status = e instanceof HttpError ? e.status : 0;
+  // the server itself tells of the forge with this code; any other 5xx may come after it was made
+  if (!status || (status >= 500 && (e as HttpError).code !== 'timeout'))
+    return {
+      title: 'It is not known whether it started',
+      short: 'Not known whether it started',
+      why: reasonOf(e) + ' Press Start again: it starts once, even if this one came through.',
+    };
+  const title = 'It did not start';
+  const short = title;
+  if (status === 403) return { title, short, why: `To start it you need push access to ${repo}.` };
+  if (status === 504) return { title, short, why: `${forge} did not answer. Try again in a moment.` };
+  return { title, short, why: reasonOf(new Error((e as HttpError).message.replace(/^branch: /, ''))) };
 }
+
+/** What is asked of the files, or of the start, is refused: not for a while, but as it is. */
+const isRefusal = (status: number) => status >= 400 && status < 500 && status !== 429;
 
 function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; from?: number; opened: RunSearch }) {
   const qc = useQueryClient();
@@ -189,7 +207,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const [message, setMessage] = useState('');
   /** the form as it is asked about: behind the other while one types */
   const [asked, setAsked] = useState(form);
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<StartFault>();
   const newest = useRef(form);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const update = (to: (f: Form) => Form, typed = false) => {
@@ -214,18 +232,13 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
     refetchOnWindowFocus: false,
   });
   const status = error instanceof HttpError ? error.status : 0;
-  const told = useRef({
-    /** the newest answer of a branch: its parameters stay in the form when the next one fails */
-    last: new Map<string, RunPreview>(),
-    /** the parameters of each branch so far */
-    seen: new Map<string, Set<string>>(),
-  }).current;
-  if (p && !behind && asked === form) {
-    told.last.set(form.branch ?? '', p);
-    told.seen.set(p.branch, new Set([...(told.seen.get(p.branch) ?? []), ...p.params.map((x) => x.name)]));
-  }
-  const known = p ?? told.last.get(form.branch ?? '');
-  const sorted = sortVars(form, known, told.seen);
+  // of an answer to what the form no longer asks nothing is concluded
+  const current = !behind && asked === form;
+  /** the newest answer of a branch: its parameters stay in the form when the next one fails */
+  const last = useRef(new Map<string, RunPreview>()).current;
+  if (p && current) last.set(form.branch ?? '', p);
+  const known = p ?? last.get(form.branch ?? '');
+  const sorted = sortVars(form, known);
   const faults = varFaults(sorted, known);
   // where the branch stood as it was first read
   const firstCommit = useRef(new Map<string, string>()).current;
@@ -245,12 +258,12 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
     });
   }, [asked, base, from, navigate, own, repo.full_name, router]);
 
-  const now = useClock(1000, preview.isPending);
-  const since = useRef(Date.now());
-  useEffect(() => {
-    since.current = Date.now();
-  }, [form.branch]);
-  const waited = preview.isPending ? Math.max(0, Math.round((now - since.current) / 1000)) : 0;
+  const reading = preview.isPending || !current;
+  const now = useClock(1000, reading);
+  const since = useRef({ form, at: Date.now() });
+  // from the last change of the form on
+  if (since.current.form !== form) since.current = { form, at: Date.now() };
+  const waited = reading ? Math.max(0, Math.round((now - since.current.at) / 1000)) : 0;
 
   const [starting, setStarting] = useState(false);
   const attempt = useRef<{ form: Form; message: string; req: RunRequest; key: string }>(undefined);
@@ -262,23 +275,23 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const answer = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
-  // of an answer to what the form no longer asks nothing is concluded
-  const current = !behind && asked === form;
-  const stopped = !!p && current && !p.starts;
+  const stopped = current && (p ? !p.starts : isRefusal(status));
   const off = faults.size > 0 || stopped;
   const toAnswer = () => {
     answer.current?.focus({ preventScroll: true });
     answer.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 
+  const sending = useRef(false);
   const start = async () => {
-    if (starting) return;
+    if (sending.current) return;
     if (off) {
       const fault = box.current?.querySelector<HTMLElement>('[data-fault]');
       if (faults.size && fault) (fault.querySelector<HTMLElement>('button') ?? fault).focus();
       else toAnswer();
       return;
     }
+    sending.current = true;
     setStarting(true);
     setFailed(undefined);
     // sent again after no answer, with nothing changed, it is the same request: it starts once
@@ -309,6 +322,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
       }
       requestAnimationFrame(() => answer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
     } finally {
+      sending.current = false;
       setStarting(false);
     }
   };
@@ -319,21 +333,30 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const branch = form.branch ?? p?.branch ?? (repo.default_branch || undefined);
   const noBranch = status === 400 && /^branch:/.test(error!.message);
   const pickFault = p && current && form.workflow ? pickedFault(p) : undefined;
-  const diff = p && asked.vars.length > 0 && !plain.isPlaceholderData ? change(plain.data, p) : '';
-  const differs = [diff, setWords(sorted, known)].filter(Boolean).join(' · ');
+  const diff = p && current && asked.vars.length > 0 && !plain.isPlaceholderData ? change(plain.data, p) : '';
+  const cancels = p && current && p.cancels?.length ? `cancels ${p.cancels.map((n) => '#' + n).join(', ')}` : '';
+  const differs = [cancels, diff, setWords(sorted, known)].filter(Boolean).join(' · ');
   const what = failed
-    ? 'It did not start'
-    : error && !p
-      ? noBranch
-        ? 'No such branch'
-        : 'Not known what will start'
-      : !p
-        ? 'Reading the files'
-        : verdict(p) === 'starts'
-          ? count(running(p).length)
-          : verdict(p) === 'errors'
-            ? 'It cannot start as it is'
-            : 'Nothing to start';
+    ? failed.short
+    : p && !current
+      ? 'Reading…'
+      : error && !p
+        ? noBranch
+          ? 'No such branch'
+          : isRefusal(status)
+            ? 'It cannot be started now'
+            : 'Not known what will start'
+        : !p
+          ? 'Reading the files'
+          : verdict(p) === 'starts'
+            ? count(running(p).length)
+            : verdict(p) === 'errors'
+              ? 'It cannot start as it is'
+              : 'Nothing to start';
+  const press = () => {
+    if (noBranch) box.current?.querySelector<HTMLElement>('[data-testid="run-branch"]')?.focus();
+    else void start();
+  };
   const label = starting ? 'Starting…' : known || error || form.vars.length ? 'Start' : 'Start with defaults';
   const says = (
     <button type="button" className="says" onClick={toAnswer} data-testid="run-says">
@@ -346,23 +369,29 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   );
   const go = (
     <button
-      type="submit"
+      type="button"
       className="btn pri"
+      onClick={press}
+      aria-keyshortcuts="Control+Enter Meta+Enter"
       aria-disabled={off || starting || noBranch || undefined}
       aria-busy={starting}
       data-testid="run-start"
     >
-      {label}
+      {label} {!phone && !starting && <kbd aria-hidden="true">{MAC ? '⌘' : 'Ctrl'} ↵</kbd>}
     </button>
   );
 
   return (
     <form
       className="card frm"
-      onSubmit={(e) => {
+      // Enter in a field starts nothing
+      onSubmit={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        const at = e.target as HTMLElement;
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.defaultPrevented || at.closest('a, [role="dialog"]'))
+          return;
         e.preventDefault();
-        if (noBranch) box.current?.querySelector<HTMLElement>('[data-testid="run-branch"]')?.focus();
-        else void start();
+        if (!e.repeat) press();
       }}
     >
       <div className="cols" ref={box}>
@@ -432,6 +461,7 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
             unread={!!known && unread(known)}
             sorted={sorted}
             faults={faults}
+            unsaid={(v) => unsaid(v, base)}
             onChange={(to, typed) => update((f) => ({ ...f, vars: to(f.vars) }), typed)}
           />
           <section className="f after">
@@ -459,6 +489,8 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
           error={error}
           noBranch={noBranch}
           waited={waited}
+          old={!!p && !current}
+          refused={isRefusal(status)}
           busy={preview.isFetching}
           marked={faults.size > 0}
           started={failed}

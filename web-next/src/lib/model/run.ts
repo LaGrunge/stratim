@@ -47,7 +47,7 @@ export const EMPTY: RunBase = { workflow: '', vars: {} };
 const ALL = '*';
 
 /** An address is seen by more people and programs than the page: what looks like a secret is not put there. */
-const SECRET = /token|passw|secret|credential|key/i;
+const SECRET = /token|passw|secret|credential|(^|[^a-z0-9])(api)?keys?([^a-z]|$)/i;
 export const looksSecret = (name: string) => SECRET.test(name);
 
 let ids = 0;
@@ -70,6 +70,10 @@ export function formOf(s: RunSearch, base: RunBase): RunForm {
   };
 }
 
+/** The address is without this value: it looks like a secret, and is not that of the pipeline repeated. */
+export const unsaid = ({ name, value }: Pick<Variable, 'name' | 'value'>, base: RunBase): boolean =>
+  !!value && looksSecret(name) && base.vars[name] !== value;
+
 /** The address of a form: only what differs from what it begins with. */
 export function searchOf(f: RunForm, base: RunBase, from?: number): RunSearch {
   const out: RunSearch = {
@@ -82,7 +86,7 @@ export function searchOf(f: RunForm, base: RunBase, from?: number): RunSearch {
   for (const { name, value } of f.vars) {
     if (!name) continue;
     left.delete(name);
-    if (looksSecret(name) || base.vars[name] === value) continue;
+    if (base.vars[name] === value || unsaid({ name, value }, base)) continue;
     if (value) out[`v.${name}`] = value;
     else empty.push(name);
   }
@@ -97,26 +101,13 @@ export interface Sorted {
   given: Map<string, Variable>;
   /** those no workflow that runs declares: the steps get them all the same */
   free: Variable[];
-  /** parameters of a branch chosen before that this one does not have */
-  gone: Variable[];
 }
 
-/** seen: the parameters told of each branch so far, whatever was picked. */
-export function sortVars(
-  f: RunForm,
-  p: RunPreview | undefined,
-  seen: ReadonlyMap<string, ReadonlySet<string>>,
-): Sorted {
-  const out: Sorted = { given: new Map(), free: [], gone: [] };
+export function sortVars(f: RunForm, p: RunPreview | undefined): Sorted {
+  const out: Sorted = { given: new Map(), free: [] };
   const params = new Set(p?.params.map((x) => x.name));
-  const here = p && seen.get(p.branch);
   for (const v of f.vars) {
-    if (v.added) out.free.push(v);
-    else if (params.has(v.name)) out.given.set(v.name, v);
-    // a parameter of the branch that the workflow picked does not take is a free one;
-    // a file that cannot be read may declare it
-    else if (p && !here?.has(v.name) && !unread(p) && [...seen.values()].some((names) => names.has(v.name)))
-      out.gone.push(v);
+    if (!v.added && params.has(v.name)) out.given.set(v.name, v);
     else out.free.push(v);
   }
   return out;
@@ -135,8 +126,6 @@ export function varFaults(s: Sorted, p: RunPreview | undefined): Map<number | st
       out.set(param.name, `${value} is not one of ${param.options.join(', ')}.`);
     else if (!value && param.required) out.set(param.name, 'It has no default: choose one.');
   }
-  for (const v of s.gone)
-    out.set(v.id, `${p?.branch ?? 'The branch'} has no parameter ${v.name}${v.value && ` (it was ${v.value})`}.`);
   const names = new Set(p?.params.map((x) => x.name));
   for (const v of s.free) {
     if (!v.name) {
@@ -161,6 +150,10 @@ export function requestOf(f: RunForm): RunRequest {
     ...(vars.length && { variables: Object.fromEntries(vars.map((v) => [v.name, v.value])) }),
   };
 }
+
+/** What can be chosen: the server takes an empty value for the default, so nothing is offered only where it is that. */
+export const optionsOf = (param: RunParam): string[] =>
+  (param.options ?? []).filter((o) => o || (!param.default && !param.defaults && !param.required));
 
 /** Whether a parameter has another value than its default. */
 export const isSet = (param: RunParam, value: string | undefined): boolean =>

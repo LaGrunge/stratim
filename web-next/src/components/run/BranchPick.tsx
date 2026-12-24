@@ -15,18 +15,30 @@
 // The branch to run on: a button with its name, that opens the branches of the
 // repository with a search. The repository may have more than the server lists:
 // any name can be asked for.
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { runQ } from '../../lib/api/run';
+import { lazy, Suspense, useEffect, useState, type ComponentProps } from 'react';
 import { menuKeys, useFocusBack } from '../../lib/focus';
 import { usePopover } from '../../lib/hooks';
-import { findBranches } from '../../lib/model/run';
-import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 
-/** Branches shown at once: the search finds the others. */
-const SHOWN = 50;
+type Branches = typeof import('./Branches').default;
+let ready: Branches | undefined;
+const load = async () => {
+  const m = await import('./Branches');
+  ready = m.default;
+  return m;
+};
+const Later = lazy(load);
+
+/** Once loaded it is there at once, so that what is typed next goes to its search: a lazy one comes a while later even then. */
+function List(props: ComponentProps<Branches>) {
+  const [Shown] = useState<Branches | typeof Later>(() => ready ?? Later);
+  return (
+    <Suspense fallback={<p role="status">Reading the branches…</p>}>
+      <Shown {...props} />
+    </Suspense>
+  );
+}
 
 export function BranchPick({
   repo,
@@ -45,6 +57,8 @@ export function BranchPick({
 }) {
   const { open, setOpen, ref } = usePopover<HTMLDivElement>();
   const button = useFocusBack(open);
+  // after the form, before it is asked for
+  useEffect(() => void load().catch(() => {}), []);
   return (
     <div className="pop-anchor" ref={ref} onKeyDown={menuKeys}>
       <button
@@ -68,7 +82,7 @@ export function BranchPick({
       </button>
       {open && (
         <Pop className="br" onClose={() => setOpen(false)} role="dialog" name="Branch">
-          <Branches
+          <List
             repo={repo}
             branch={branch}
             defaultBranch={defaultBranch}
@@ -80,107 +94,5 @@ export function BranchPick({
         </Pop>
       )}
     </div>
-  );
-}
-
-function Branches({
-  repo,
-  branch,
-  defaultBranch,
-  onPick,
-}: {
-  repo: number;
-  branch: string | undefined;
-  defaultBranch: string | undefined;
-  onPick: (branch: string) => void;
-}) {
-  const { data, error, isFetching, refetch } = useQuery(runQ.branches(repo));
-  const [find, setFind] = useState('');
-  const { shown, found } = findBranches(data?.items ?? [], find, SHOWN);
-  const typed = find.trim();
-  // one the list may lack: the server tells whether it is there
-  const other = typed && (!data || data.more) && !data?.items.includes(typed) ? typed : undefined;
-  const first = shown[0] ?? other;
-  return (
-    <>
-      <input
-        className="in"
-        value={find}
-        data-first
-        autoFocus
-        placeholder="Find a branch"
-        aria-label="Find a branch"
-        autoCapitalize="off"
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(e) => setFind(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter' || !typed || !first) return;
-          e.preventDefault();
-          onPick(first);
-        }}
-      />
-      <div className="brs">
-        {shown.map((b) => (
-          <Item
-            key={b}
-            on={b === branch}
-            note={b === defaultBranch ? 'the default' : undefined}
-            onPick={() => onPick(b)}
-          >
-            <Found name={b} find={typed} />
-          </Item>
-        ))}
-        {other && <Item onPick={() => onPick(other)}>Ask for {other}</Item>}
-      </div>
-      {error ? (
-        <div className="none" role="alert">
-          <span>The branches could not be read. {reasonOf(error)} A name can still be typed.</span>
-          <button type="button" className="btn sm" aria-busy={isFetching} onClick={() => void refetch()}>
-            {isFetching ? 'Reading…' : 'Try again'}
-          </button>
-        </div>
-      ) : (
-        <p role="status">
-          {!data
-            ? 'Reading the branches…'
-            : !found && !other
-              ? 'No branch has this in its name.'
-              : `${shown.length} of ${data.items.length}${data.more ? ' and more' : ''} branches`}
-        </p>
-      )}
-    </>
-  );
-}
-
-function Item({
-  on = false,
-  note,
-  onPick,
-  children,
-}: {
-  on?: boolean;
-  note?: string;
-  onPick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button type="button" className={'pop-i' + (on ? ' on' : '')} aria-current={on || undefined} onClick={onPick}>
-      <span className="pop-t">{children}</span>
-      {note && <i>{note}</i>}
-      {on && <Icon name="check" size={14} />}
-    </button>
-  );
-}
-
-function Found({ name, find }: { name: string; find: string }) {
-  const at = find ? name.toLowerCase().indexOf(find.toLowerCase()) : -1;
-  if (at < 0) return name;
-  return (
-    <>
-      {name.slice(0, at)}
-      <mark>{name.slice(at, at + find.length)}</mark>
-      {name.slice(at + find.length)}
-    </>
   );
 }

@@ -93,6 +93,14 @@
     font: 450 14px/20px var(--mono);
     text-align: left;
   }
+  .rnp textarea.in {
+    display: block;
+    height: auto;
+    padding: 8px 12px;
+    overflow: hidden auto;
+    resize: none;
+    scrollbar-width: thin;
+  }
   .rnp .in.say {
     font-family: var(--sans);
   }
@@ -285,10 +293,22 @@
     font-size: 13px;
     text-align: right;
   }
-  .rnp :is(.lo, .cnl) {
+  .rnp .lo {
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--line);
+  }
+  .rnp .cnl {
+    margin-bottom: 8px;
+    color: var(--ink);
+  }
+  .rnp .rd {
+    margin-bottom: 8px;
+  }
+  /* of the form as it was, until the new answer is in: an answer at once changes nothing to see */
+  .rnp .old {
+    opacity: 0.5;
+    transition: opacity 0.15s 0.15s;
   }
   .rnp .lo h3 {
     color: var(--ink2);

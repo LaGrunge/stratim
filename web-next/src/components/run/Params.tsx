@@ -14,11 +14,15 @@
 
 // The variables of a run: the parameters its workflows declare, each with its
 // default, and any others.
-import { useRef } from 'react';
+import { useRef, type ComponentProps } from 'react';
 import type { RunParam, RunPreview } from '../../lib/api/types';
+import { withModifier } from '../../lib/focus';
 import { APP_BASE } from '../../lib/base';
-import { defaultWords, isSet, newVariable, type Sorted, type Variable } from '../../lib/model/run';
+import { defaultWords, isSet, newVariable, optionsOf, type Sorted, type Variable } from '../../lib/model/run';
 import { Icon } from '../glyphs';
+
+/** Lines of a value shown: the others are scrolled to. */
+const MAX_LINES = 12;
 
 export interface VarsProps {
   repoId: number;
@@ -29,11 +33,13 @@ export interface VarsProps {
   unread: boolean;
   sorted: Sorted;
   faults: ReadonlyMap<number | string, string>;
+  /** the address is without the value of it */
+  unsaid: (v: Variable) => boolean;
   /** typed: more is likely to come */
   onChange: (change: (vars: Variable[]) => Variable[], typed?: boolean) => void;
 }
 
-export function Params({ repoId, preview, settled, unread, sorted, faults, onChange }: VarsProps) {
+export function Params({ repoId, preview, settled, unread, sorted, faults, unsaid, onChange }: VarsProps) {
   const box = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const set = (name: string, value: string | undefined, typed: boolean) =>
@@ -64,7 +70,14 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, onCha
       ) : preview?.params.length ? (
         <div className="par">
           {preview.params.map((p) => (
-            <Param key={p.name} p={p} v={sorted.given.get(p.name)} fault={faults.get(p.name)} onSet={set} />
+            <Param
+              key={p.name}
+              p={p}
+              v={sorted.given.get(p.name)}
+              fault={faults.get(p.name)}
+              unsaid={unsaid}
+              onSet={set}
+            />
           ))}
         </div>
       ) : (
@@ -76,20 +89,13 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, onCha
               : 'These workflows declare no parameters.'}
         </p>
       )}
-      {sorted.gone.map((v) => (
-        <div key={v.id} className="unk" role="alert" data-fault>
-          <span>{faults.get(v.id)}</span>
-          <button type="button" className="btn sm" onClick={() => takeOut(v.id)}>
-            Take out<span className="vh"> {v.name}</span>
-          </button>
-        </div>
-      ))}
       {settled &&
         sorted.free.map((v) => (
           <Free
             key={v.id}
             v={v}
             fault={faults.get(v.id)}
+            unsaid={unsaid(v)}
             onChange={(to) => edit(v.id, to)}
             onTakeOut={() => takeOut(v.id)}
           />
@@ -110,19 +116,38 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, onCha
   );
 }
 
+const UNDECLARED = 'No workflow that runs declares it; its steps get it all the same.';
+const UNSAID = 'It looks like a secret: its value is not in the address, and a copied link is without it.';
+
+/** The field of a value: as tall as its lines, up to a height. */
+function Value(props: ComponentProps<'textarea'> & { value: string }) {
+  return (
+    <textarea
+      {...props}
+      rows={Math.min(props.value.split('\n').length, MAX_LINES)}
+      wrap="off"
+      autoCapitalize="off"
+      autoComplete="off"
+      spellCheck={false}
+    />
+  );
+}
+
 function Param({
   p,
   v,
   fault,
+  unsaid,
   onSet,
 }: {
   p: RunParam;
   v: Variable | undefined;
   fault: string | undefined;
+  unsaid: (v: Variable) => boolean;
   onSet: (name: string, value: string | undefined, typed: boolean) => void;
 }) {
   const id = 'param-' + p.name;
-  const field = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const field = useRef<HTMLTextAreaElement & HTMLSelectElement>(null);
   const value = v?.value ?? '';
   const set = isSet(p, value);
   const common = {
@@ -154,7 +179,7 @@ function Param({
           >
             {none && <option value="">{none}</option>}
             {value && !p.options.includes(value) && <option value={value}>{value}, not allowed</option>}
-            {p.options.map((o) => (
+            {optionsOf(p).map((o) => (
               <option key={o} value={o}>
                 {o || 'nothing'}
               </option>
@@ -163,14 +188,11 @@ function Param({
           <Icon name="chev-d" size={14} />
         </span>
       ) : (
-        <input
+        <Value
           {...common}
           className={cls}
           value={value}
           placeholder={words}
-          autoCapitalize="off"
-          autoComplete="off"
-          spellCheck={false}
           onChange={(e) => onSet(p.name, e.target.value || undefined, true)}
         />
       )}
@@ -196,6 +218,7 @@ function Param({
             )}
           </span>
         )}
+        {v && unsaid(v) && <span className="t">{UNSAID}</span>}
         {p.description && <span className="t">{p.description}</span>}
         <small>{p.workflows.join(', ')}</small>
       </div>
@@ -206,11 +229,13 @@ function Param({
 function Free({
   v,
   fault,
+  unsaid,
   onChange,
   onTakeOut,
 }: {
   v: Variable;
   fault: string | undefined;
+  unsaid: boolean;
   onChange: (to: Partial<Variable>) => void;
   onTakeOut: () => void;
 }) {
@@ -228,9 +253,13 @@ function Free({
         aria-describedby={id}
         data-fault={fault ? true : undefined}
         onChange={(e) => onChange({ name: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || withModifier(e)) return;
+          e.preventDefault();
+          e.currentTarget.parentElement!.querySelector('textarea')!.focus();
+        }}
       />
-      <input
-        {...common}
+      <Value
         className="in"
         value={v.value}
         placeholder="value"
@@ -246,7 +275,7 @@ function Free({
         <Icon name="x" />
       </button>
       <p id={id} className={fault ? 'bad' : 'hp'}>
-        {fault ?? (v.name && !v.added ? 'No workflow that runs declares it; its steps get it all the same.' : '')}
+        {fault ?? [v.name && !v.added && UNDECLARED, unsaid && UNSAID].filter(Boolean).join(' ')}
       </p>
     </div>
   );

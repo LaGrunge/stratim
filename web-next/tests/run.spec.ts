@@ -126,6 +126,10 @@ test('says which pipeline it cancels, with a way to it', async ({ page }) => {
   const cancels = page.getByTestId('run-cancels');
   await expect(cancels).toContainText(/It will cancel #\d+, started by hand on stable-23\.10/);
   await expect(cancels.getByRole('link')).toHaveAttribute('href', /\/p\/\d+$/);
+  await expect(says(page)).toContainText('cancels #4310');
+  // over the list, where it is seen first
+  const [above, list] = [await cancels.boundingBox(), await answer(page).getByRole('list').boundingBox()];
+  expect(above!.y).toBeLessThan(list!.y);
 });
 
 test('a branch is found and chosen by keys', async ({ page }) => {
@@ -185,19 +189,23 @@ test('what the files or the fields have wrong is told in the form', async ({ pag
   expect(posts).toBe(0);
 });
 
-test('a parameter the other branch does not have is marked, and taken out', async ({ page }) => {
+test('a parameter the other branch does not have is told, and is the same after a reload', async ({ page }) => {
   await page.goto(RUN + '?v.TIER=full');
   await told(page, 5);
   await branch(page).click();
   await page.keyboard.type('develop');
   await page.keyboard.press('Enter');
-  const fault = page.getByRole('alert').filter({ hasText: 'develop has no parameter TIER (it was full).' });
-  await expect(fault).toBeVisible();
-  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
-  await fault.getByRole('button').click();
-  await expect(fault).toHaveCount(0);
+  const group = page.getByRole('group', { name: 'Variable TIER' });
+  for (const again of [false, true]) {
+    if (again) await page.reload();
+    await told(page, 3);
+    await expect(group).toContainText('No workflow that runs declares it');
+    await expect(says(page)).toContainText('TIER set');
+    await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
+  }
+  await group.getByRole('button', { name: 'Take out TIER' }).click();
+  await expect(group).toHaveCount(0);
   await expect(page.getByTestId('run-add')).toBeFocused();
-  await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
 });
 
 test('a variable of one’s own is added; one like a secret stays out of the address', async ({ page }) => {
@@ -215,6 +223,8 @@ test('a variable of one’s own is added; one like a secret stays out of the add
   await page.keyboard.type('MY_TOKEN');
   await page.keyboard.press('Tab');
   await page.keyboard.type('hush');
+  await expect(page.getByRole('group', { name: 'Variable MY_TOKEN' })).toContainText('not in the address');
+  await expect(page.getByRole('group', { name: 'Variable MTR_SUITE' })).not.toContainText('not in the address');
   await expect(says(page)).toContainText('MTR_SUITE and MY_TOKEN set');
   const request = sent(page);
   await start(page).click();
@@ -228,7 +238,7 @@ test('a variable of one’s own is added; one like a secret stays out of the add
 test('starts with the defaults while the files are still read', async ({ page }) => {
   await mode(page, 'slow');
   await page.goto(RUN);
-  await expect(start(page)).toHaveText('Start with defaults');
+  await expect(start(page)).toContainText('Start with defaults');
   await expect(answer(page)).toContainText(/\d+ s so far\. You can start it all the same\./);
   const request = sent(page);
   await start(page).click();
@@ -260,7 +270,7 @@ test('a start refused is told, the form as it was', async ({ page }) => {
   await mode(page, 'refused');
   await page.goto(RUN + '?v.TIER=full');
   await start(page).click();
-  await expect(page.getByTestId('run-error')).toContainText('would run');
+  await expect(page.getByTestId('run-error')).toContainText(/It did not start.*would run/);
   await expect(start(page)).toBeFocused();
   await expect(tier(page)).toHaveValue('full');
 });
@@ -275,7 +285,9 @@ test('sent again after no answer, it is the same start', async ({ page }) => {
   await page.goto(RUN);
   await told(page, 4);
   await start(page).click();
-  await expect(page.getByTestId('run-error')).toContainText('it starts once');
+  await expect(page.getByTestId('run-error')).toContainText(/It is not known whether it started.*it starts once/);
+  await expect(says(page)).toContainText('Not known whether it started');
+  await expect(page.getByText('It did not start')).toHaveCount(0);
   await start(page).click();
   await expect(page).toHaveURL(/\/p\/\d+$/);
   expect(seen).toHaveLength(2);
@@ -341,6 +353,225 @@ test('the preview and the start are asked for with the same variables', async ({
   expect((await request).postDataJSON()).toEqual({ workflow: 'docs', variables });
 });
 
+test('Enter in no field starts it: Ctrl+Enter does', async ({ page }) => {
+  let posts = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/repos\/2\/pipelines$/.test(r.url())) posts++;
+  });
+  await page.goto(RUN + '?branch=develop');
+  await told(page, 3);
+  // nothing typed, then nothing found
+  await branch(page).click();
+  await expect(page.getByLabel('Find a branch')).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Branch' }).getByRole('status')).toHaveText('50 of 412 branches');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('no such branch');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Branch' }).getByRole('status')).toHaveText(
+    'No branch has this in its name.',
+  );
+  await page.keyboard.press('Escape');
+  await page.locator('#param-SERVER_BRANCH').press('Enter');
+  await page.getByLabel('Message').press('Enter');
+  await page.getByTestId('run-add').click();
+  await expect(page.getByLabel('Name').last()).toBeFocused();
+  await page.keyboard.type('EXTRA');
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Value').last()).toBeFocused();
+  await expect(page.getByLabel('Value').last()).toHaveValue('');
+  await page.waitForTimeout(200);
+  expect(posts).toBe(0);
+  await expect(page).toHaveURL(new RegExp(RUN));
+  await expect(start(page).locator('kbd')).toBeVisible();
+  await page.keyboard.press('Control+Enter');
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(posts).toBe(1);
+});
+
+test('Start pressed twice sends it once', async ({ page }) => {
+  let posts = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/repos\/2\/pipelines$/.test(r.url())) posts++;
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await start(page).evaluate((b: HTMLButtonElement) => {
+    b.click();
+    b.click();
+  });
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(posts).toBe(1);
+});
+
+test('a value of several lines is shown and sent as it is', async ({ page }) => {
+  await page.goto(
+    `${RUN}?branch=develop&v.PKG_SUFFIX=${encodeURIComponent('a\nb')}&v.LIST=${encodeURIComponent('x\ny\nz')}`,
+  );
+  await told(page, 3);
+  const suffix = page.locator('#param-PKG_SUFFIX');
+  await expect(suffix).toHaveValue('a\nb');
+  const value = page.getByRole('group', { name: 'Variable LIST' }).getByLabel('Value');
+  await expect(value).toHaveValue('x\ny\nz');
+  const height = async () => (await value.boundingBox())!.height;
+  const before = await height();
+  expect(before).toBeGreaterThan(70);
+  await value.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('w');
+  expect(await height()).toBeGreaterThan(before);
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON().variables).toEqual({ PKG_SUFFIX: 'a\nb', LIST: 'x\ny\nz\nw' });
+});
+
+test('what refuses the start too keeps it off, with the reason', async ({ page }) => {
+  let status = 409;
+  await page.route('**/pipelines/preview', (r) =>
+    status === 200
+      ? r.fallback()
+      : r.fulfill({ status, json: { error: { code: 'x', message: 'the repo is not active' } } }),
+  );
+  for (status of [409, 404]) {
+    await page.goto(RUN);
+    await expect(answer(page)).toContainText('The repo is not active.');
+    await expect(answer(page)).not.toContainText('You can start it all the same');
+    await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  }
+  for (status of [429, 500]) {
+    await page.goto(RUN);
+    await expect(answer(page)).toContainText('You can start it all the same');
+    await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
+  }
+  status = 404;
+  await page.goto(RUN);
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  status = 200;
+  await page.getByTestId('run-read').click();
+  await told(page, 4);
+  await expect(start(page)).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('the answer to the form as it was is dimmed until the new one is in', async ({ page }) => {
+  await page.goto(RUN);
+  await told(page, 4);
+  await mode(page, 'slow');
+  await tier(page).selectOption('full');
+  await expect(says(page)).toContainText('Reading…');
+  await expect(answer(page).locator('.old')).toHaveCSS('opacity', '0.5');
+  await expect(answer(page)).toContainText(/\d s so far/);
+  await told(page, 5);
+  await expect(answer(page).locator('.old')).toHaveCount(0);
+  await expect(says(page)).toContainText('5 workflows');
+});
+
+test('an answer that comes after a newer one is not taken', async ({ page }) => {
+  let answerOld = () => {};
+  const wait = new Promise<void>((done) => (answerOld = done));
+  await page.route('**/pipelines/preview', async (r) => {
+    if (r.request().postDataJSON().workflow === 'docs') await wait;
+    await r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await page.locator('#run-workflow').selectOption('docs');
+  await expect(says(page)).toContainText('Reading…');
+  await page.locator('#run-workflow').selectOption('mtr');
+  await told(page, 2);
+  answerOld();
+  await page.waitForTimeout(300);
+  await told(page, 2);
+  await expect(says(page)).toContainText('2 workflows');
+});
+
+test('a branch that moves on is read anew each minute', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(RUN);
+  await told(page, 4);
+  await expect(page.locator('#run-at')).toContainText('At its newest commit');
+  await mode(page, 'moved');
+  await page.clock.fastForward(61_000);
+  await expect(page.locator('#run-at')).toContainText('It has moved on meanwhile');
+});
+
+test('a repository that is not there is told apart from one not read', async ({ page }) => {
+  let status = 404;
+  await page.route(/\/api\/v2\/repos\/state/, (r) =>
+    r.fulfill({ status, json: { error: { code: 'x', message: 'the disk is full' } } }),
+  );
+  await page.goto('/r/nobody/nothing/run');
+  await expect(page.getByTestId('run-no-right')).toContainText('There is no repository nobody/nothing here');
+  status = 500;
+  await page.reload();
+  await expect(page.getByText('The repository could not be read.')).toBeVisible();
+  await expect(page.getByTestId('run-no-right')).toHaveCount(0);
+});
+
+test('a pull request leads to the form on its branch, one of a fork does not', async ({ page }) => {
+  await page.goto('/pulls');
+  const open = async (number: number) => {
+    const row = page.getByTestId('pull-' + number);
+    await row.getByRole('button', { name: `Details of #${number}` }).click();
+    return row.getByTestId('pull-details');
+  };
+  let details = await open(3312);
+  await expect(details.getByTestId('run-branch')).toHaveAttribute('href', new RegExp(`${RUN}\\?branch=feat/`));
+  details = await open(3318);
+  await expect(details).toContainText('Its branch is in a fork');
+  await expect(details.getByTestId('run-branch')).toHaveCount(0);
+});
+
+for (const fork of [false, true])
+  test(`CI is ${fork ? 'not run by hand on the branch of a fork' : 'run by hand on the branch of a pull request'}`, async ({
+    page,
+  }) => {
+    await page.route(/\/api\/v2\/pulls\?/, async (route) => {
+      const res = await route.fetch();
+      const list = await res.json();
+      for (const p of list.items)
+        if (p.number === 3301) Object.assign(p, { head: null, workflows: [], bucket: 'rerun_ci', from_fork: fork });
+      await route.fulfill({ response: res, json: list });
+    });
+    await page.goto('/');
+    const run = page.getByTestId('run-ci');
+    if (fork) {
+      await expect(page.getByText('Waits for a push')).toBeVisible();
+      await expect(run).toHaveCount(0);
+    } else await expect(run).toHaveAttribute('href', new RegExp(`${RUN}\\?branch=feat/mcol-5401`));
+  });
+
+test('a run of a fork is not repeated here, and why is told', async ({ page }) => {
+  await page.goto(REPO + '/p/4524');
+  await page.getByTestId('more').click();
+  const item = page.getByTestId('run-again');
+  await expect(item).toHaveAttribute('aria-disabled', 'true');
+  await expect(item).toContainText('its branch is in a fork');
+  await item.click({ force: true });
+  await expect(page).toHaveURL(/\/p\/4524/);
+  await page.goto(RUN + '?from=4524');
+  await expect(page.getByText('#4524 ran on a branch of a fork')).toBeVisible();
+  await expect(branch(page)).toContainText('stable-23.10');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Run a pipeline');
+});
+
+test('a run of a pull request is repeated on its source branch, with its workflow', async ({ page }) => {
+  await page.route(/\/api\/v2\/pipelines\/\d+$/, async (route) => {
+    const res = await route.fetch();
+    const p = await res.json();
+    await route.fulfill({
+      response: res,
+      json: { ...p, branch: 'stable-23.10', source_branch: 'develop', picked_workflow: 'packages' },
+    });
+  });
+  await page.goto(`${RUN}?from=${CRON}&empty=TIER,SUITE,UPLOAD_TOKEN`);
+  await told(page, 2);
+  await expect(branch(page)).toContainText('develop');
+  await expect(page.locator('#run-workflow')).toHaveValue('packages');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON()).toEqual({ branch: 'develop', workflow: 'packages' });
+});
+
 test('the lists and a branch lead to the form', async ({ page }) => {
   await page.goto('/pipelines');
   await page.getByTestId('run-new').click();
@@ -386,14 +617,18 @@ test.describe('on a phone', () => {
   for (const width of [360, 390])
     test(`fits ${width} px, Start and the fields under a thumb`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
-      const urls = ['', '?branch=develop&workflow=packages&v.SANITIZER=ubsan&v.FOO=1', '?branch=MCOL-6012-rollup'];
+      const urls = [
+        '',
+        '?branch=develop&workflow=packages&v.SANITIZER=ubsan&v.FOO=1&v.MY_TOKEN=x%0Ay',
+        '?branch=MCOL-6012-rollup',
+      ];
       for (const url of urls) {
         await page.goto(RUN + url);
         await expect(answer(page).locator('h2, [role="alert"]').first()).toBeVisible();
         await expect(start(page)).toBeInViewport({ ratio: 1 });
         const seen = await page.evaluate(() => ({
           over: document.documentElement.scrollWidth - innerWidth,
-          low: [...document.querySelectorAll('.rnp button, .rnp select, .rnp input, .rnp .btn')]
+          low: [...document.querySelectorAll('.rnp button, .rnp select, .rnp :is(input, textarea), .rnp .btn')]
             .map((e) => ({ e, r: (e.closest('span.in') ?? e).getBoundingClientRect() }))
             .filter(({ e, r }) => r.height > 0 && r.height < 44 && !e.classList.contains('lnk'))
             .map(({ e, r }) => `${e.className} ${e.textContent} ${r.height}`),

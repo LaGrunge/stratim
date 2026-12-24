@@ -45,6 +45,7 @@ export const BUDGETS: Record<string, Budget> = {
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
   'r._owner._repo.run': { name: 'the form that starts a pipeline', js: 11.3, css: 1.6 },
+  Branches: { name: 'the branches to choose of', js: 1.12, within: 'r._owner._repo.run' },
   team: { name: 'Team', js: 21.6, css: 4.3 },
   Files: { name: 'the files of a pipeline', js: 5.45, css: 1.55, within: 'r._owner._repo.p._number' },
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },

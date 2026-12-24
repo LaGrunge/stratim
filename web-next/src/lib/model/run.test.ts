@@ -25,12 +25,14 @@ import {
   leftOut,
   looksSecret,
   needs,
+  optionsOf,
   newVariable,
   pickedFault,
   requestOf,
   searchOf,
   setWords,
   sortVars,
+  unsaid,
   varFaults,
   verdict,
   whyWords,
@@ -48,7 +50,6 @@ const preview = (p: Partial<RunPreview> = {}): RunPreview => ({
 });
 const TIER = { name: 'TIER', default: 'light', options: ['light', 'full'], workflows: ['mtr'] };
 const NOTE = { name: 'NOTE', default: 'none', workflows: ['mtr'] };
-const seen = (...of: [string, string[]][]) => new Map(of.map(([b, names]) => [b, new Set(names)]));
 const plain = (vars: { name: string; value: string }[]) => vars.map((v) => `${v.name}=${v.value}`);
 
 describe('the address of the form', () => {
@@ -58,6 +59,8 @@ describe('the address of the form', () => {
   it('is read of strings and gives nothing for what is not there', () => {
     const raw = { from: '12', branch: ['a', 'b'], 'v.A': 'x,y', 'v.': 'z', empty: 'P,Q', other: '1' };
     expect(validateRunSearch(raw)).toEqual({ from: 12, branch: 'a', empty: ['P', 'Q'], 'v.A': 'x,y' });
+    // the router reads what was read once more
+    expect(validateRunSearch(validateRunSearch(raw))).toEqual(validateRunSearch(raw));
     for (const from of ['0', '-1', 'x', '1.5']) expect(validateRunSearch({ from }).from).toBeUndefined();
   });
 
@@ -78,10 +81,14 @@ describe('the address of the form', () => {
 
   it('never has what looks like a secret, however it is set', () => {
     for (const n of ['API_TOKEN', 'db_password', 'MY_SECRET', 'SSH_KEY', 'passwd']) expect(looksSecret(n)).toBe(true);
-    expect(looksSecret('TIER')).toBe(false);
+    for (const n of ['KEY', 'KEY_ID', 'A_KEY_B', 'apiKey', 'ssh-key', 'KEY2']) expect(looksSecret(n), n).toBe(true);
+    for (const n of ['TIER', 'MONKEY', 'KEYBOARD', 'TURKEY_1']) expect(looksSecret(n), n).toBe(false);
     const f = { ...formOf({}, EMPTY), vars: [newVariable('API_TOKEN', 'x'), newVariable('A', '1')] };
     expect(searchOf(f, EMPTY)).toEqual({ 'v.A': '1' });
     const from: RunBase = { ...EMPTY, vars: { API_TOKEN: 'was' } };
+    const is = (value: string, base = from) => unsaid({ name: 'API_TOKEN', value }, base);
+    expect([is('x'), is('was'), is(''), is('was', EMPTY)]).toEqual([true, false, false, true]);
+    expect(unsaid({ name: 'A', value: 'x' }, from)).toBe(false);
     expect(JSON.stringify(searchOf(f, from, 7))).not.toContain('TOKEN');
   });
 });
@@ -90,37 +97,40 @@ describe('the variables of the form', () => {
   const p = preview({ params: [TIER, NOTE] });
   const form = (vars: Record<string, string>, more = {}) => ({ ...formOf({}, { ...EMPTY, vars }), ...more });
 
-  it('are parameters, free ones, and those of another branch', () => {
-    const known = seen(['main', ['TIER', 'NOTE', 'SAN']], ['old', ['GONE']]);
-    // SAN is a parameter of the branch that the workflow picked does not take: a free one
-    const s = sortVars(form({ TIER: 'full', X: '1', SAN: 'asan', GONE: 'y' }), p, known);
+  it('are parameters, and free ones: of nobody, of another workflow or another branch', () => {
+    const s = sortVars(form({ TIER: 'full', X: '1' }), p);
     expect(s.given.get('TIER')?.value).toBe('full');
-    expect(plain(s.free)).toEqual(['X=1', 'SAN=asan']);
-    expect(plain(s.gone)).toEqual(['GONE=y']);
-    expect([...varFaults(s, p).values()]).toEqual(['main has no parameter GONE (it was y).']);
-    // a file that cannot be read may declare it
-    const broken = preview({ params: [TIER], workflows: [{ name: 'mtr', state: 'unread' }] });
-    expect(sortVars(form({ GONE: 'y' }), broken, known).gone).toEqual([]);
+    expect(plain(s.free)).toEqual(['X=1']);
+    expect(varFaults(s, p).size).toBe(0);
+    expect(plain(sortVars(form({ TIER: 'full' }), undefined).free)).toEqual(['TIER=full']);
   });
 
   it('one typed in is not taken for a parameter meanwhile, and is told to be one', () => {
     const vars = [newVariable('TIER', 'x', true), newVariable('A', '1', true), newVariable('A', '2', true)];
-    const s = sortVars({ ...form({}), vars }, p, seen());
+    const s = sortVars({ ...form({}), vars }, p);
     expect(s.given.size).toBe(0);
     expect([...varFaults(s, p).values()]).toEqual(['It is one of the parameters above.', 'It is there twice.']);
     const bad = [newVariable('', 'x', true), newVariable('', '', true), newVariable('A B', '', true)];
-    expect([...varFaults(sortVars({ ...form({}), vars: bad }, p, seen()), p).values()]).toEqual([
+    expect([...varFaults(sortVars({ ...form({}), vars: bad }, p), p).values()]).toEqual([
       'It needs a name.',
       'A name has no spaces and no =.',
     ]);
   });
 
   it('are wrong outside of the options, or missing where there is no default', () => {
-    const outside = sortVars(form({ TIER: 'tsan', NOTE: 'anything' }), p, seen());
+    const outside = sortVars(form({ TIER: 'tsan', NOTE: 'anything' }), p);
     expect([...varFaults(outside, p)]).toEqual([['TIER', 'tsan is not one of light, full.']]);
     const must = preview({ params: [{ ...TIER, default: '', required: true }] });
-    expect([...varFaults(sortVars(form({}), must, seen()), must).keys()]).toEqual(['TIER']);
-    expect(varFaults(sortVars(form({ TIER: 'full' }), must, seen()), must).size).toBe(0);
+    expect([...varFaults(sortVars(form({}), must), must).keys()]).toEqual(['TIER']);
+    expect(varFaults(sortVars(form({ TIER: 'full' }), must), must).size).toBe(0);
+  });
+
+  it('offer no empty value where that would be the default', () => {
+    const of = (more: object) => optionsOf({ ...TIER, options: ['', 'full'], ...more });
+    expect(of({ default: 'full' })).toEqual(['full']);
+    expect(of({ default: '' })).toEqual(['', 'full']);
+    expect(of({ default: '', required: true })).toEqual(['full']);
+    expect(of({ default: '', defaults: [{ workflow: 'a', default: 'full' }] })).toEqual(['full']);
   });
 
   it('are all sent, whatever is known of them', () => {
@@ -136,7 +146,7 @@ describe('the variables of the form', () => {
       { workflow: 'b', default: '' },
     ];
     expect(defaultWords({ ...NOTE, defaults: two })).toBe('x in a, nothing in b');
-    const words = (vars: Record<string, string>) => setWords(sortVars(form(vars), p, seen()), p);
+    const words = (vars: Record<string, string>) => setWords(sortVars(form(vars), p), p);
     expect(words({ TIER: 'light', NOTE: '' })).toBe('');
     expect(words({ TIER: 'full' })).toBe('TIER set');
     expect(words({ TIER: 'full', X: '' })).toBe('TIER and X set');
@@ -195,6 +205,9 @@ describe('what would run', () => {
     expect(verdict(p)).toBe('starts');
     expect(verdict(preview({ starts: false }))).toBe('nothing');
     expect(verdict(preview({ starts: false, errors }))).toBe('errors');
+    const warnings = [{ ...errors[0]!, is_warning: true }];
+    expect(verdict(preview({ errors: warnings }))).toBe('starts');
+    expect(verdict(preview({ starts: false, errors: warnings }))).toBe('nothing');
     expect(verdict(preview({ starts: false, no_config: true, workflows: [] }))).toBe('no_config');
     // the server's error of the workflow picked is told at the field
     const gone = preview({ starts: false, workflow: 'gone', errors });

@@ -15,7 +15,7 @@
 // The address of the form that starts a pipeline: read by every page, as the
 // routes are, so apart from the form.
 import { firstOf } from '../search';
-import { textParam } from './pipelines';
+import { listParam, textParam } from './pipelines';
 
 /** The address: a pipeline to repeat, and what differs from it or from the defaults; a variable is v.NAME. */
 export type RunSearch = {
@@ -33,7 +33,7 @@ export function validateRunSearch(raw: Record<string, unknown>): RunSearch {
     from: Number.isSafeInteger(from) && from > 0 ? from : undefined,
     branch: textParam(raw.branch),
     workflow: textParam(raw.workflow),
-    empty: textParam(raw.empty)?.split(','),
+    empty: listParam(raw.empty, () => true),
   };
   // a value is taken as it is
   for (const k of Object.keys(raw))

@@ -96,7 +96,7 @@ export const MAX_TEXT = 200;
  * A list param: an array (a repeated key) of strings of comma-separated
  * values; only the allowed ones, sorted, once each, max of them at most.
  */
-function listParam(v: unknown, ok: (s: string) => boolean, max = Infinity): string[] | undefined {
+export function listParam(v: unknown, ok: (s: string) => boolean, max = Infinity): string[] | undefined {
   const raw = (Array.isArray(v) ? v : [v]).flatMap((x) => (typeof x === 'string' ? x.split(',') : []));
   const out = [...new Set(raw.map((x) => x.trim()))]
     .filter((x) => x && ok(x))

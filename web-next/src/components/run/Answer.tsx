@@ -24,6 +24,16 @@ import { hiddenErrors } from '../../lib/model/pipelineErrors';
 import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 
+export interface StartFault {
+  title: string;
+  /** the title in the bar */
+  short: string;
+  why: string;
+}
+
+/** An answer that takes longer than this is told to: how long, in seconds. */
+const SLOW_S = 3;
+
 /** Errors shown: the rest are counted. */
 const MAX_ERRORS = 5;
 
@@ -35,6 +45,8 @@ export function Answer({
   error,
   noBranch,
   waited,
+  old,
+  refused,
   busy,
   marked,
   started,
@@ -47,14 +59,18 @@ export function Answer({
   error: Error | null;
   /** the branch asked for is not there */
   noBranch: boolean;
-  /** seconds the first answer has been waited for */
+  /** seconds the answer to the form as it is now has been waited for */
   waited: number;
+  /** what is told is of the form as it was before */
+  old: boolean;
+  /** a start would be refused for the same reason */
+  refused: boolean;
   /** it is read again */
   busy: boolean;
   /** a field of the form is marked as wrong: what the server says is of it */
   marked: boolean;
   /** why the start failed */
-  started: string | undefined;
+  started: StartFault | undefined;
   onRead: () => void;
 }) {
   const again = (
@@ -62,18 +78,19 @@ export function Answer({
       {busy ? 'Reading…' : 'Read again'}
     </button>
   );
+  const long = `, ${waited} s so far. You can start it all the same.`;
   return (
     <section className="ans" ref={boxRef} tabIndex={-1} aria-label="What will start" data-testid="run-answer">
       {started && (
         <div className="er" role="alert" data-testid="run-error">
-          <b>It did not start</b>
-          <span>{started}</span>
+          <b>{started.title}</b>
+          <span>{started.why}</span>
         </div>
       )}
       {noBranch ? (
         <p>Choose a branch of the repository: what will start is told then.</p>
       ) : error && !p ? (
-        <Unanswered error={error} forge={forge}>
+        <Unanswered error={error} forge={forge} refused={refused}>
           {again}
         </Unanswered>
       ) : !p ? (
@@ -81,7 +98,7 @@ export function Answer({
           <h2>It will start</h2>
           <p>
             Reading the files on {forge}
-            {waited >= 3 ? `, ${waited} s so far. You can start it all the same.` : '.'}
+            {waited >= SLOW_S ? long : '.'}
           </p>
           <div className="sk" aria-hidden="true">
             <i style={{ width: '52%' }} />
@@ -90,32 +107,52 @@ export function Answer({
           </div>
         </>
       ) : (
-        <div aria-busy={busy}>
-          {error && <p className="bad">It could not be read again. {reasonOf(error)}</p>}
-          <Told p={p} repo={repo} marked={marked}>
-            {again}
-          </Told>
-        </div>
+        <>
+          {old && waited >= SLOW_S && (
+            <p className="rd">
+              Reading what would start now
+              {long}
+            </p>
+          )}
+          <div className={old ? 'old' : undefined} aria-busy={busy}>
+            {error && <p className="bad">It could not be read again. {reasonOf(error)}</p>}
+            <Told p={p} repo={repo} marked={marked}>
+              {again}
+            </Told>
+          </div>
+        </>
       )}
     </section>
   );
 }
 
-/** Not an error of the files: they were not read, and a start may work. */
-function Unanswered({ error, forge, children }: { error: Error; forge: string; children: ReactNode }) {
+/** Not an error of the files: they were not read, and a start may work, unless it is refused too. */
+function Unanswered({
+  error,
+  forge,
+  refused,
+  children,
+}: {
+  error: Error;
+  forge: string;
+  refused: boolean;
+  children: ReactNode;
+}) {
   const status = error instanceof HttpError ? error.status : 0;
   const title =
     status === 504
       ? `${forge} did not answer`
       : status === 429
         ? `${forge} takes no more requests for a while`
-        : 'What would start could not be read';
+        : refused
+          ? 'It cannot be started now'
+          : 'What would start could not be read';
   return (
     <div role="alert">
       <h2>{title}</h2>
       <p>
         {status === 504 || status === 429 ? '' : reasonOf(error) + ' '}
-        So it is not known what would start. You can start it all the same: the files are read then.
+        {!refused && 'So it is not known what would start. You can start it all the same: the files are read then.'}
       </p>
       <div className="acts">{children}</div>
     </div>
@@ -128,6 +165,7 @@ function Told({ p, repo, marked, children }: { p: RunPreview; repo: string; mark
       return (
         <>
           <h2>It will start {count(running(p).length)}</h2>
+          <Cancels p={p} repo={repo} />
           <ul className="wfs">
             {running(p).map((w) => (
               <li key={w.name}>
@@ -140,7 +178,6 @@ function Told({ p, repo, marked, children }: { p: RunPreview; repo: string; mark
               </li>
             ))}
           </ul>
-          <Cancels p={p} repo={repo} />
           <Left p={p} title="Left out" />
         </>
       );
