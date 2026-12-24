@@ -221,7 +221,7 @@ test('of more repositories than are asked for at once, the switcher says so', as
 
 test('Jump to opens it', async ({ page }) => {
   await page.goto('/pipelines');
-  await page.locator('.rail nav').waitFor();
+  await page.getByRole('navigation', { name: 'Main' }).waitFor();
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog');
   await dialog.locator('input').fill('stats');

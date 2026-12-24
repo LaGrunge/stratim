@@ -54,7 +54,7 @@ test('More has the other screens that are there, the repositories and the theme'
   await open(page, '/');
   await more(page).tap();
   const menu = sheet(page, 'Menu');
-  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats', 'Team']);
+  await expect(menu.getByRole('link')).toHaveText(['Flakes', 'Stats', 'Team', 'Settings']);
   await menu.getByRole('button', { name: /Theme/ }).tap();
   await page.getByText('Porcelain').tap();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'porcelain');

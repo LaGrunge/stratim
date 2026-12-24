@@ -86,7 +86,7 @@ for (const width of [320, 360, 390, 700, 1280]) {
       if (mode === 'down') return;
       await page.getByRole('radio', { name: /^Broken/ }).click();
       await expect(page.locator('.cr-u')).toHaveCount(0);
-      await expect(page.locator('.cr-h').getByText('you need push access')).toHaveCount(mode === 'reader' ? 1 : 0);
+      await expect(page.locator('.hh').getByText('you need push access')).toHaveCount(mode === 'reader' ? 1 : 0);
     });
   }
 }
@@ -389,7 +389,7 @@ test.describe('in a wide window', () => {
       await expect(note).toBeInViewport();
     };
     await lose('warm-cache');
-    await page.locator('.crons').evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    await page.locator('.stg').evaluate((e) => e.scrollTo(0, e.scrollHeight));
     await page.locator('.cr-g').getByRole('button', { name: 'Close' }).click();
     await expect(page.locator('.cr-g')).toHaveCount(0);
     await expect(page.getByTestId('crons')).toBeFocused();
@@ -494,7 +494,7 @@ test.describe('in a wide window', () => {
     await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
     await expect(last).toHaveText('Red 4 times#4600 runs · Why');
     await expect(last.getByRole('link')).toHaveAttribute('href', /\/p\/4600$/);
-    await page.locator('.crons').evaluate((e) => e.scrollTo(0, 0));
+    await page.locator('.stg').evaluate((e) => e.scrollTo(0, 0));
     expect(await tops(page)).toEqual(places);
     await last.getByRole('button', { name: 'Why' }).click();
     await expect(row(page, 'warm-cache').getByTestId('why')).toBeFocused();
@@ -540,8 +540,7 @@ test.describe('in a wide window', () => {
     await expect(page).toHaveURL(AT + '?cron=licenses/monthly');
     await expect(row(page, 'licenses/monthly')).toHaveAttribute('aria-current', 'true');
     await expect(row(page, 'licenses/monthly')).toBeInViewport({ ratio: 1 });
-    // no screen of the rail is this one
-    await expect(page.locator('.rail nav [aria-current]')).toHaveCount(0);
+    await expect(page.locator('.rail nav [aria-current]')).toHaveText('Settings');
     await page.keyboard.press('k');
     await expect(row(page, 'docs/weekly').or(row(page, 'bench/weekly')).and(page.locator('.sel'))).toHaveCount(1);
   });
@@ -566,7 +565,7 @@ for (const width of [700, 820, 1000, 1180, 1440])
 const faults = (page: Page) =>
   page.evaluate(() => {
     const out: string[] = [];
-    for (const e of document.querySelectorAll('html, main, .crons, .crons *'))
+    for (const e of document.querySelectorAll('html, main, .stg, .stg *'))
       if (
         e.scrollWidth > e.clientWidth + 1 &&
         getComputedStyle(e).display !== 'inline' &&

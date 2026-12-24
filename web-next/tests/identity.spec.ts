@@ -337,6 +337,7 @@ test.describe('where one is', () => {
       ...SCREENS.map((s) => [s.at, s.name] as const),
       ['/stats', 'Stats'] as const,
       ['/team', 'Team'] as const,
+      ['/settings', 'Settings'] as const,
     ]) {
       await page.goto(at);
       const title = page.getByRole('heading', { level: 1, name, exact: true });
@@ -346,7 +347,7 @@ test.describe('where one is', () => {
       const icon = (l: Locator) => l.locator('.ic use').getAttribute('href');
       expect(await icon(title.locator('.sign'))).toBe(await icon(page.locator('.rail nav a[aria-current="page"]')));
     }
-    for (const at of [REPO + '/p/4518', REPO + '/pull/3312']) {
+    for (const at of [REPO + '/p/4518', REPO + '/pull/3312', REPO + '/settings']) {
       await page.goto(at);
       const sign = await box(page.locator('.crumbs > .sign:first-child'));
       expect([sign.width, sign.height]).toEqual([24, 24]);
@@ -542,7 +543,9 @@ test('the items of the narrow rail are named with their counts', async ({ page }
   await page.addInitScript(() => localStorage.setItem('stratim.rail', 'narrow'));
   await page.goto('/main');
   const names = () => page.locator('.rail nav a').evaluateAll((all) => all.map((a) => a.getAttribute('aria-label')));
-  await expect.poll(names).toEqual(['Actions 4', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team']);
+  await expect
+    .poll(names)
+    .toEqual(['Actions 4', 'Pull requests 10', 'Main 1', 'Pipelines', 'Flakes', 'Stats', 'Team', 'Settings']);
   for (const name of (await names()) as string[])
     await expect(page.getByRole('link', { name, exact: true })).toHaveCount(1);
 });

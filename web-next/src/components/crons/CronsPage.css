@@ -16,38 +16,6 @@
 
 /* The crons of a repository: a row per cron, a broken one with why under it. */
 @layer components {
-  .crons {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    margin: 0 -24px;
-    padding: 0 24px 24px;
-    scrollbar-width: thin;
-  }
-  .crons > * {
-    max-width: 1180px;
-  }
-  .crons .cr-h {
-    display: flex;
-    align-items: end;
-    gap: 24px;
-    margin: 8px 0 16px;
-  }
-  .crons .cr-h > div {
-    flex: 1;
-    min-width: 0;
-  }
-  .crons h1 {
-    font: 650 24px/32px var(--sans);
-    letter-spacing: -0.015em;
-  }
-  .crons .cr-h p {
-    max-width: 720px;
-    margin-top: 4px;
-    color: var(--ink2);
-    font-size: 14px;
-    line-height: 20px;
-  }
   /* the menu of the last row goes over its edge */
   .crons .cr-c {
     overflow: visible;

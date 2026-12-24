@@ -28,7 +28,7 @@ import { Avatar } from '../avatar';
 import { Close, Sheet } from '../Sheet';
 import { useLayout } from '../../lib/layout';
 import { setRail, useRail } from '../../lib/prefs';
-import { COUNTED, currentScreen, IN_BAR, NAV, NavLink } from './nav';
+import { COUNTED, currentScreen, IN_BAR, NAV, NavLink, type NavItem } from './nav';
 import { TabBar } from './TabBar';
 import './Shell.css';
 
@@ -68,7 +68,31 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   // a phone has the first ones in its bar
-  const screens = NAV.slice(phone ? IN_BAR : 0);
+  const screens = NAV.slice(phone ? IN_BAR : 0, -1);
+  const link = (n: NavItem) => {
+    const { of, tone, title } = COUNTED[n.to] ?? {};
+    const c = of && counts[of];
+    return (
+      <NavLink
+        key={n.to}
+        item={n}
+        on={n.to === current}
+        onClick={() => setMenu(false)}
+        title={narrow ? n.label : undefined}
+        // without its label a count alone would name it
+        aria-label={narrow ? [n.label, c || ''].join(' ').trim() : undefined}
+      >
+        <Icon name={n.icon} />
+        <span className="lbl">{n.label}</span>
+        {!!c && (
+          <span className={'n' + tone} title={title}>
+            {of === 'red' && <i />}
+            {c}
+          </span>
+        )}
+      </NavLink>
+    );
+  };
   const rail = (
     <>
       <div className="brand">
@@ -96,33 +120,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <span className="lbl">Jump to…</span>
         <kbd className="lbl">Ctrl K</kbd>
       </button>
-      <nav aria-label="Main">
-        {screens.map((n) => {
-          const { of, tone, title } = COUNTED[n.to] ?? {};
-          const c = of && counts[of];
-          return (
-            <NavLink
-              key={n.to}
-              item={n}
-              on={n.to === current}
-              onClick={() => setMenu(false)}
-              title={narrow ? n.label : undefined}
-              // without its label a count alone would name it
-              aria-label={narrow ? [n.label, c || ''].join(' ').trim() : undefined}
-            >
-              <Icon name={n.icon} />
-              <span className="lbl">{n.label}</span>
-              {!!c && (
-                <span className={'n' + tone} title={title}>
-                  {of === 'red' && <i />}
-                  {c}
-                </span>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
+      <nav aria-label="Main">{screens.map(link)}</nav>
       <div className="bot">
+        <nav aria-label="Settings">{NAV.slice(-1).map(link)}</nav>
         <ScopeSwitch />
         <div className="me">
           <Avatar login={me} me={me} src={avatar} />

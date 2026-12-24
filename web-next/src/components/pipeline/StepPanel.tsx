@@ -19,7 +19,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { api, HttpError, keys, q } from '../../lib/api/client';
+import { HttpError, keys, q } from '../../lib/api/client';
+import { logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, statusWord } from '../../lib/model/words';
@@ -129,7 +130,7 @@ export function StepPanel({
 
   // the last lines of the log tell what became of the outputs
   const openEnd = () =>
-    void qc.fetchQuery(q.logMeta(step.id)).then(
+    void qc.fetchQuery(logQ.meta(step.id)).then(
       (m) => (m.line_count ? openLine(m.line_count) : setTab('Log')),
       () => setTab('Log'),
     );
@@ -317,12 +318,12 @@ function LogTab({
   // after it: opening at the cause is one round trip
   useState(() => {
     const at = range?.from ?? cause?.line;
-    if (at) void qc.prefetchQuery(q.logPage(step.id, pageOf(at), running));
+    if (at) void qc.prefetchQuery(logQ.page(step.id, pageOf(at), running));
   });
   // explain gives the line count and every cause (minimap ticks); a step that
   // did not fail is asked its log meta instead
   const explain = useQuery({ ...q.explain(step.id), enabled: failed });
-  const meta = useQuery(q.logMeta(step.id, running));
+  const meta = useQuery(logQ.meta(step.id, running));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
   const removed = removedLog(meta.data);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
@@ -369,7 +370,7 @@ function LogTab({
     setNote({ text: 'searching…' });
     const at = lastHit.current ?? viewRef.current?.centerLine() ?? 0;
     try {
-      const found = await findMatch(api.log, step.id, query, at, dir, ctl.signal);
+      const found = await findMatch(readLog, step.id, query, at, dir, ctl.signal);
       if (ctl.signal.aborted) return;
       const n = found.line;
       if (n === undefined) {
@@ -430,7 +431,7 @@ function LogTab({
     const to = Math.min(range.to, range.from + MAX_COPY_LINES - 1);
     const out: string[] = [];
     for (let pg = pageOf(range.from); pg <= pageOf(to); pg++) {
-      const w = await qc.fetchQuery(q.logPage(step.id, pg, running));
+      const w = await qc.fetchQuery(logQ.page(step.id, pg, running));
       for (const l of w.lines) if (l.n >= range.from && l.n <= to) out.push(l.text);
     }
     if (to < range.to)

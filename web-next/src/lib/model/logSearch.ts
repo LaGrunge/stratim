@@ -15,7 +15,7 @@
 // Search in a step's log through the log window API: the server filters a
 // window by grep (plain text) or regex (RE2) and says where it stopped; the
 // client steps from match to match, down or up, never reading the whole log.
-import { WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/client';
+import { WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/logs';
 import type { LogWindow } from '../api/types';
 
 export type LogQuery = { kind: 'text'; text: string } | { kind: 'regex'; text: string } | { kind: 'errors' };

@@ -88,6 +88,10 @@
     font-size: 13.5px;
     margin-top: 3px;
   }
+  .mn .hr .nm .go .ic {
+    display: inline;
+    vertical-align: -2px;
+  }
   /* thirty runs fill the column, the newest on the right */
   .mn .hr .bars {
     display: flex;

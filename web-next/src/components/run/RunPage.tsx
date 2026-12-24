@@ -51,6 +51,7 @@ import { reasonOf } from '../../lib/reason';
 import { Back } from '../Back';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
+import { Gear } from '../settings/Gear';
 import { Sign } from '../Sign';
 import { Unread } from '../Unread';
 import { Answer, type StartFault } from './Answer';
@@ -97,6 +98,7 @@ export function RunPage() {
         <Link to="/pipelines" search={{ repo: [full] }}>
           {name}
         </Link>
+        <Gear repo={full} />
       </div>
       <div className="head">
         <h1>

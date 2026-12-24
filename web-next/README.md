@@ -63,6 +63,13 @@ then that pipeline alone is read again by `repo` + `number`, batched, at most on
 reopened with `focus_pipeline` when a pipeline page opens, from the older of its cursor and the
 summary's, so that the page gets its pipeline's events at debug. Going back to the list keeps it.
 
+## Settings
+
+`/settings` leads to those of each repository (`/r/{owner}/{name}/settings/{section}`), organization
+(`/o/{org}/settings/{section}`), of the user and of the server, in one frame (`src/components/settings/Frame.tsx`).
+The sections of a level are in `src/lib/model/settings.ts`; those the old UI still has are listed there with where they
+are. What is picked holds at once and can be undone. All reading and changing is in `src/lib/api/settings.ts`.
+
 ## Pull requests
 
 `/pulls`: the open pull requests of everybody in the repositories in scope, from one answer of

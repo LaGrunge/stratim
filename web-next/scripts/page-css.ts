@@ -35,6 +35,7 @@ export const SCREENS: Record<string, string> = {
   pull: 'pull',
   pulls: 'pulls',
   run: 'rnp',
+  settings: 'stg',
   stats: 'stats',
   team: 'team',
 };

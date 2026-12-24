@@ -22,6 +22,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } 
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouter } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import { logQ } from '../../lib/api/logs';
 import type { Cause, ExplainResult, PipelineSummary, Step } from '../../lib/api/types';
 import { removedLog } from '../../lib/model/removedLog';
 import { attention, countSteps, deepLink, findStep, inRunOrderPipeline, stepKind } from '../../lib/model/pipeline';
@@ -201,7 +202,7 @@ function PipelineView({
   const qc = useQueryClient();
   // the last lines of a log tell what became of the outputs
   const openEnd = (s: Step) =>
-    void qc.fetchQuery(q.logMeta(s.id)).then(
+    void qc.fetchQuery(logQ.meta(s.id)).then(
       (m) => openStep(s, m.line_count || undefined),
       () => openStep(s),
     );
