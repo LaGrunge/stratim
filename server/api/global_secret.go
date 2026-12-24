@@ -98,7 +98,7 @@ func PostGlobalSecret(c *gin.Context) {
 
 	secretService := server.Config.Services.Manager.SecretService()
 	if err := secretService.GlobalSecretCreate(secret, changedBy(c)); err != nil {
-		c.String(http.StatusInternalServerError, "Error inserting global secret %q. %s", in.Name, err)
+		handleUpdateErrorf(c, err, "Error inserting global secret %q. %s", in.Name, err)
 		return
 	}
 	c.JSON(http.StatusOK, secret.Copy())

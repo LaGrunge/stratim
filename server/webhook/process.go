@@ -92,6 +92,7 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if err != nil {
 		return failed(err)
 	}
+	in.branchDeleted(d, repo, _forge, request)
 	hooked := in.pullHook(repo, _forge, request)
 	repoFromForge, pipelineFromForge, err := _forge.Hook(ctx, req)
 	if err != nil {
@@ -185,6 +186,29 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	default:
 		// the pipeline was stored and ended in error: its config, say
 		return result{state: model.DeliveryDone, pipeline: d.PipelineID}
+	}
+}
+
+// branchDeleted forgets what is kept of a branch that the webhook tells was deleted.
+func (in *Inbox) branchDeleted(d *model.WebhookDelivery, repo *model.Repo, f forge.Forge, request func() (*http.Request, error)) {
+	hooker, ok := f.(forge.BranchDeletedHooker)
+	if !ok {
+		return
+	}
+	req, err := request()
+	if err != nil {
+		return
+	}
+	of, branch, err := hooker.BranchDeletedHook(req)
+	if err == nil && branch != "" && of == repo.ForgeRemoteID {
+		at := d.Received
+		if d.Sent != 0 {
+			at = d.Sent // it may have been made again since
+		}
+		err = in.store.SecretAsksForget(repo, branch, at)
+	}
+	if err != nil {
+		log.Warn().Err(err).Str("repo", repo.FullName).Msg("webhook inbox: cannot forget a deleted branch")
 	}
 }
 

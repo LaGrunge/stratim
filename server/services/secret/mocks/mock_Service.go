@@ -1089,3 +1089,65 @@ func (_c *MockService_SecretUpdate_Call) RunAndReturn(run func(repo *model.Repo,
 	_c.Call.Return(run)
 	return _c
 }
+
+// SecretsHeld provides a mock function for the type MockService
+func (_mock *MockService) SecretsHeld(repo *model.Repo) (*model.SecretsHeld, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretsHeld")
+	}
+
+	var r0 *model.SecretsHeld
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) (*model.SecretsHeld, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) *model.SecretsHeld); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.SecretsHeld)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockService_SecretsHeld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretsHeld'
+type MockService_SecretsHeld_Call struct {
+	*mock.Call
+}
+
+// SecretsHeld is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockService_Expecter) SecretsHeld(repo any) *MockService_SecretsHeld_Call {
+	return &MockService_SecretsHeld_Call{Call: _e.mock.On("SecretsHeld", repo)}
+}
+
+func (_c *MockService_SecretsHeld_Call) Run(run func(repo *model.Repo)) *MockService_SecretsHeld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockService_SecretsHeld_Call) Return(secretsHeld *model.SecretsHeld, err error) *MockService_SecretsHeld_Call {
+	_c.Call.Return(secretsHeld, err)
+	return _c
+}
+
+func (_c *MockService_SecretsHeld_Call) RunAndReturn(run func(repo *model.Repo) (*model.SecretsHeld, error)) *MockService_SecretsHeld_Call {
+	_c.Call.Return(run)
+	return _c
+}

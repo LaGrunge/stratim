@@ -43,6 +43,7 @@ import (
 	config_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/config/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
@@ -69,6 +70,8 @@ type planned struct {
 	files []*forge_types.FileMeta
 	// secretsErr and repoErr are what the service of the secrets and the forge fail with.
 	secretsErr, repoErr error
+	// secrets is the service of the secrets, one that has none if nil.
+	secrets secret.Service
 	// configErr is what the service of the config fails with; asked is called by each.
 	configErr error
 	asked     func(service string)
@@ -210,6 +213,9 @@ func (p *planned) services(t *testing.T) {
 			return old, nil
 		}).Maybe()
 	manager.On("ForgeFromRepo", mock.Anything).Return(github, nil).Maybe()
+	if p.secrets != nil {
+		manager.On("SecretServiceOf", mock.Anything).Return(p.secrets).Maybe()
+	}
 	manager.On("SecretServiceOf", mock.Anything).Return(secrets).Maybe()
 	manager.On("RegistryServiceOf", mock.Anything).Return(registries).Maybe()
 	manager.On("ConfigServiceOf", mock.Anything).Return(configs).Maybe()

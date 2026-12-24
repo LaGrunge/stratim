@@ -191,6 +191,18 @@ type Store interface {
 	SecretFind(*model.Repo, string) (*model.Secret, error)
 	SecretList(*model.Repo, bool, *model.ListOptionsWithAll) ([]*model.Secret, error)
 	SecretListAll() ([]*model.Secret, error)
+	// SecretsAround are those of the repo, its organization and the server, by name,
+	// without their values.
+	SecretsAround(*model.Repo) ([]*model.Secret, error)
+	// SecretAsksPut keeps which secrets the config of a branch of the repo asks for,
+	// unless that of a newer pipeline is kept.
+	SecretAsksPut(*model.Repo, *model.SecretAsks) error
+	// SecretAsksForget drops what is kept so of a branch, deleted at the time (unix
+	// seconds), unless a pipeline made later wrote it.
+	SecretAsksForget(repo *model.Repo, branch string, at int64) error
+	// SecretAsks are what is kept so of the branches of the repo, the newest first: one
+	// more than model.MaxSecretAsks if there are more, and of the default branch.
+	SecretAsks(*model.Repo) ([]*model.SecretAsks, error)
 	SecretCreate(*model.Secret, model.ChangedBy) error
 	SecretUpdate(*model.Secret, model.ChangedBy, func(*model.Secret) error) error
 	SecretDelete(*model.Secret, model.ChangedBy) error
@@ -203,6 +215,9 @@ type Store interface {
 	RegistryFind(*model.Repo, string) (*model.Registry, error)
 	RegistryList(*model.Repo, bool, *model.ListOptionsWithAll) ([]*model.Registry, error)
 	RegistryListAll() ([]*model.Registry, error)
+	// RegistriesAround are those of the repo, its organization and the server, without
+	// their passwords.
+	RegistriesAround(*model.Repo) ([]*model.Registry, error)
 	RegistryCreate(*model.Registry, model.ChangedBy) error
 	RegistryUpdate(*model.Registry, model.ChangedBy, func(*model.Registry) error) error
 	RegistryDelete(*model.Registry, model.ChangedBy) error

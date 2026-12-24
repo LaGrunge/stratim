@@ -16,6 +16,7 @@
 package github
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,6 +50,7 @@ const (
 	actionUnlabeled        = "unlabeled"
 	actionUnlocked         = "unlocked"
 
+	hookPush = "push"
 	// The events of the webhooks of a pull request, and of what is said of it.
 	hookPull          = "pull_request"
 	hookReview        = "pull_request_review"
@@ -107,6 +109,26 @@ func parseHookPayload(webhookType string, raw []byte, merge bool) (_ *github.Pul
 	default:
 		return nil, nil, nil, "", "", &types.ErrIgnoreEvent{Event: webhookType}
 	}
+}
+
+// BranchDeletedHook is the branch a push says was deleted (forge.BranchDeletedHooker).
+func (c *client) BranchDeletedHook(r *http.Request) (model.ForgeRemoteID, string, error) {
+	if github.WebHookType(r) != hookPush {
+		return "", "", nil
+	}
+	raw, err := hookPayload(r)
+	if err != nil {
+		return "", "", err
+	}
+	hook := new(github.PushEvent)
+	if err := json.Unmarshal(raw, hook); err != nil {
+		return "", "", err
+	}
+	branch, ok := strings.CutPrefix(hook.GetRef(), "refs/heads/")
+	if !hook.GetDeleted() || !ok {
+		return "", "", nil
+	}
+	return convertRepoHook(hook.GetRepo()).ForgeRemoteID, branch, nil
 }
 
 // PullRequestHook is what a webhook tells of a pull request, whatever happened

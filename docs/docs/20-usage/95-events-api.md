@@ -721,6 +721,50 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 
 `key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
+## Secrets and registries
+
+`GET /api/v2/repos/{repo_id}/secrets` lists the secrets that hold in a repository, its own and those of its organization and the server, for who may push to it. No value is told:
+
+```json
+{
+  "repo": "owner/name",
+  "default_branch": "main",
+  "can_change": true,
+  "external": false,
+  "configs_read": 4,
+  "items": [
+    {
+      "name": "docker_password",
+      "source": "repo",
+      "events": ["push", "tag"],
+      "images": [],
+      "note": "of the robot account",
+      "overrides": ["org"],
+      "asked": "yes",
+      "asked_by": [
+        {
+          "workflow": "packages",
+          "steps": ["push"],
+          "branch": "main",
+          "pipeline": 812,
+          "pipeline_at": "2026-12-24T10:00:00Z"
+        }
+      ]
+    },
+    { "name": "old_token", "source": "server", "events": ["push"], "images": [], "note_hidden": true, "asked": "no" }
+  ]
+}
+```
+
+- `source` is where it is set: `repo`, `org` or `server`; `overrides` where others of the name are, the nearest first. `images` are the only plugins that get it, none for every step.
+- `overrides` closes the name whole: what is there is not used for other events or plugins either.
+- `note` is told of a secret of the repository, and not to a bot token; else `note_hidden` is `true`, whether there is one or not.
+- `asked_by` are the workflows whose steps ask for it by name, whether they run or not, as the configuration of `branch` said when the `pipeline` of that number was made, at `pipeline_at`: the default branch if it asks, else the one built last. `pipeline` is left out when it was deleted, as nothing in it was to run. `configs_read` is of how many branches it is known, 100 at most: the default one and those built last.
+- `asked` is `no` when none does, and `unknown` when none is known to but `unsure` says that there may be more, each with its `reason`, and the `branch` and `pipeline` it was found in: `not_read` (no pipeline of the default branch read its configuration yet), `variables` (a jsonnet configuration reads the variables of a run), `names` (a step asks by a name made of variables), `broken` (the configuration of a branch has errors), `extension` (a service gives the configuration), `branches` (there are more than 100).
+- `external`: a service outside is asked for more when a pipeline is made. What it gives is not told, and overrides what is listed.
+
+`GET /api/v2/repos/{repo_id}/registries` lists the registries whose credentials hold, with the same rights: `address`, `source`, which may be `server_file` too, `overrides`, and the `username` of one of the repository, not to a bot token; else `username_hidden` is `true`. `docker.io` and `index.docker.io` are one registry. `never_used` is `true` for an address that no image is of, as one with a scheme or a path.
+
 ## Default branches and crons
 
 `GET /api/v2/heads` tells whether the trunk is green: one row for the default branch of each repository and one for each of its crons, with their last 30 runs. `repo` selects the repositories as for pull requests.

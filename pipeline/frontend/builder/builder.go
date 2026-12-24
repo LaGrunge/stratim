@@ -63,6 +63,8 @@ type PipelineBuilder struct {
 	// ListSteps, with ListOnly, leaves out the workflows none of whose steps
 	// could run.
 	ListSteps bool
+	// SecretAsks, if set, is told which secrets the config asks for.
+	SecretAsks *SecretAsks
 	// Checkout resolves the revisions of the workflows' checkouts; none
 	// outside the server.
 	Checkout CheckoutResolver
@@ -74,6 +76,7 @@ func (b *PipelineBuilder) Build() (items []*Item, errorsAndWarnings error) {
 
 // build is Build keeping what it reads in state.
 func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarnings error) {
+	b.SecretAsks.readSources(b.Yamls)
 	expanded, err := jsonnet.ExpandWith(b.Yamls, b.AdditionalEnvs)
 	if err != nil {
 		return nil, &pipeline_errors.PipelineError{Type: pipeline_errors.PipelineErrorTypeCompiler, Message: err.Error()}

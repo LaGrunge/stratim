@@ -89,6 +89,13 @@ type PullRequestClosedLister interface {
 	PullRequestClosedPage(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) (pulls []*types.PullRequest, more bool, budget types.CallBudget, err error)
 }
 
+// BranchDeletedHooker is a forge whose webhooks tell of deleted branches.
+type BranchDeletedHooker interface {
+	// BranchDeletedHook is the branch the webhook tells was deleted, and the repo it
+	// was of; empty when it tells of none. It asks the forge nothing.
+	BranchDeletedHook(r *http.Request) (of model.ForgeRemoteID, branch string, err error)
+}
+
 // PullRequestHooker is a forge whose webhooks tell what changed of a pull
 // request, those that make no pipeline too. The pull requests of a forge
 // without it are read again after each webhook of one, and more often.

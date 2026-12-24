@@ -679,6 +679,68 @@ func (_c *MockService_OrgRegistryUpdate_Call) RunAndReturn(run func(n int64, reg
 	return _c
 }
 
+// RegistriesHeld provides a mock function for the type MockService
+func (_mock *MockService) RegistriesHeld(repo *model.Repo) (*model.RegistriesHeld, error) {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RegistriesHeld")
+	}
+
+	var r0 *model.RegistriesHeld
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) (*model.RegistriesHeld, error)); ok {
+		return returnFunc(repo)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) *model.RegistriesHeld); ok {
+		r0 = returnFunc(repo)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.RegistriesHeld)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.Repo) error); ok {
+		r1 = returnFunc(repo)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockService_RegistriesHeld_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegistriesHeld'
+type MockService_RegistriesHeld_Call struct {
+	*mock.Call
+}
+
+// RegistriesHeld is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockService_Expecter) RegistriesHeld(repo any) *MockService_RegistriesHeld_Call {
+	return &MockService_RegistriesHeld_Call{Call: _e.mock.On("RegistriesHeld", repo)}
+}
+
+func (_c *MockService_RegistriesHeld_Call) Run(run func(repo *model.Repo)) *MockService_RegistriesHeld_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockService_RegistriesHeld_Call) Return(registriesHeld *model.RegistriesHeld, err error) *MockService_RegistriesHeld_Call {
+	_c.Call.Return(registriesHeld, err)
+	return _c
+}
+
+func (_c *MockService_RegistriesHeld_Call) RunAndReturn(run func(repo *model.Repo) (*model.RegistriesHeld, error)) *MockService_RegistriesHeld_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RegistryCreate provides a mock function for the type MockService
 func (_mock *MockService) RegistryCreate(repo *model.Repo, registry *model.Registry, changedBy model.ChangedBy) error {
 	ret := _mock.Called(repo, registry, changedBy)

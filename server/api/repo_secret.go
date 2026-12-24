@@ -80,7 +80,7 @@ func PostSecret(c *gin.Context) {
 
 	secretService := server.Config.Services.Manager.SecretService()
 	if err := secretService.SecretCreate(repo, secret, changedBy(c)); err != nil {
-		c.String(http.StatusInternalServerError, "Error inserting secret %q. %s", in.Name, err)
+		handleUpdateErrorf(c, err, "Error inserting secret %q. %s", in.Name, err)
 		return
 	}
 	c.JSON(http.StatusOK, secret.Copy())

@@ -63,17 +63,17 @@ func (w *withExtension) RegistryListPipeline(ctx context.Context, repo *model.Re
 	// Merge registries, with extension registries taking priority (no duplicates by address)
 	exists := make(map[string]struct{}, len(extensionRegistries))
 	for _, reg := range extensionRegistries {
-		exists[reg.Address] = struct{}{}
+		exists[reg.Host()] = struct{}{}
 	}
 
 	merged := make([]*model.Registry, 0, len(baseRegistries)+len(extensionRegistries))
 	merged = append(merged, extensionRegistries...)
 
 	for _, reg := range baseRegistries {
-		if _, ok := exists[reg.Address]; ok {
+		if _, ok := exists[reg.Host()]; ok {
 			continue
 		}
-		exists[reg.Address] = struct{}{}
+		exists[reg.Host()] = struct{}{}
 		merged = append(merged, reg)
 	}
 
@@ -81,6 +81,15 @@ func (w *withExtension) RegistryListPipeline(ctx context.Context, repo *model.Re
 }
 
 // All other methods delegate to the base service.
+
+func (w *withExtension) RegistriesHeld(repo *model.Repo) (*model.RegistriesHeld, error) {
+	held, err := w.base.RegistriesHeld(repo)
+	if err != nil {
+		return nil, err
+	}
+	held.External = true
+	return held, nil
+}
 
 func (w *withExtension) RegistryFind(repo *model.Repo, addr string) (*model.Registry, error) {
 	return w.base.RegistryFind(repo, addr)

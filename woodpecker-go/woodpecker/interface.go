@@ -338,6 +338,13 @@ type Client interface {
 	// SetLogLevel sets the server's logging level.
 	SetLogLevel(logLevel *LogLevel) (*LogLevel, error)
 
+	// SecretsHeld lists the secrets that hold in a repo, those of its organization and
+	// the server too, and who asks for each, from API v2.
+	SecretsHeld(repoID int64) (*SecretsHeld, error)
+
+	// RegistriesHeld lists the registries that hold in a repo so, from API v2.
+	RegistriesHeld(repoID int64) (*RegistriesHeld, error)
+
 	// Crons lists the crons of a repo.
 	Crons(repoID int64) (*CronList, error)
 

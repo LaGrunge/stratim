@@ -404,6 +404,12 @@ func (b *mcpBackend) Heads(repos []string) (*view.HeadList, error) {
 	return list, err
 }
 
+func (b *mcpBackend) Secrets(repo string) (*view.SecretList, error) { return secretsOf(b.c, repo) }
+
+func (b *mcpBackend) Registries(repo string) (*view.RegistryList, error) {
+	return registriesOf(b.c, repo)
+}
+
 func (b *mcpBackend) Crons(repo string) (*view.CronList, error) { return cronsOf(b.c, repo) }
 
 func (b *mcpBackend) PreviewCron(ref string, id int64, change *model.CronPatch) (*view.CronPreview, error) {

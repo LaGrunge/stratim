@@ -130,6 +130,36 @@ func TestSettingsSet(t *testing.T) {
 	assert.NotContains(t, toolNames(t, h), "ci_settings_set")
 }
 
+func TestSettingsHeld(t *testing.T) {
+	h := newHarness(t)
+	h.backend.secrets = &view.SecretList{
+		Repo: "a/b", DefaultBranch: "main", External: true, Unsure: []view.SecretAsksUnsure{{Reason: model.SecretAsksVariables, Branch: "main", Pipeline: 812}},
+		Items: []view.SecretView{
+			{
+				Name: "token", Source: model.SettingsRepo, Overrides: []model.SettingsLevel{model.SettingsOrg, model.SettingsServer}, Events: []model.WebhookEvent{"push", "tag"},
+				Asked: "yes", AskedBy: []view.SecretAskedBy{{Workflow: "mtr", Branch: "main"}, {Workflow: "packages", Branch: "fix"}},
+			},
+			{Name: "old", Source: model.SettingsServer, Images: []string{"plugin"}, Asked: "unknown"},
+			{Name: "none", Source: model.SettingsOrg, Asked: "no"},
+		},
+	}
+	assert.Equal(t, strings.Join([]string{
+		"a/b · 3 secrets hold",
+		"token · of the repo, over that of the org and that of the server · asked for by mtr, packages on fix · for push, tag",
+		"old · of the server · not known who asks for it · only plugins plugin",
+		"none · of the org · nobody asks for it",
+		"a service outside gives more, which are not told and come first",
+		"more steps may ask: the jsonnet config reads the variables of a run (main #812)",
+	}, "\n"), h.ok("ci_settings", map[string]any{"repo": "a/b", "show": "secrets"}))
+
+	h.backend.registries = &view.RegistryList{Repo: "a/b", Items: []view.RegistryView{{Address: "https://x.io", Source: model.SettingsServerFile, NeverUsed: true}}}
+	assert.Equal(t, "a/b · 1 registries hold\nhttps://x.io · of a file of the server · never used: no image is of this address", h.ok("ci_settings", map[string]any{"repo": "a/b", "show": "registries"}))
+
+	text, isError := h.call("ci_settings", map[string]any{"repo": "a/b", "show": "secrets", "key": "token"})
+	assert.True(t, isError)
+	assert.Contains(t, text, "key: is of a setting")
+}
+
 func TestPullsUnreviewed(t *testing.T) {
 	h := newHarness(t)
 	h.backend.pulls = &view.PullList{Items: []view.PullView{{

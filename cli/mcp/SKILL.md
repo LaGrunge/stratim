@@ -50,6 +50,7 @@ relative, log text after `|`.
    **How is a repo set?** `ci_settings` tells whether a PR needs a review, the timeout and more, with `show=history` who
    changed what. `ci_settings_set` changes them: only when the user asks, with `dry_run=true` and then the `version`
    it told. A refusal names the scope that is missing, or the admin to ask.
+   **Which secret does a step get, does anybody ask for it?** `ci_settings show=secrets`; no value is ever told.
    **Is main red, or a nightly run?** `ci_main` tells it of the default branch and of each cron: since which run, who
    repairs it, and with `repo` the failed steps and the pushes that may have broken it. `not confirmed`: no earlier
    run since the last green one failed the same, it may be a flake.

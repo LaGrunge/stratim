@@ -102,12 +102,29 @@ type fakeBackend struct {
 	pipelineErr error
 
 	queries []view.PipelineQuery
+
+	secrets    *view.SecretList
+	registries *view.RegistryList
 }
 
 type cronCall struct {
 	do     string
 	id     int64
 	change *model.CronPatch
+}
+
+func (b *fakeBackend) Secrets(repo string) (*view.SecretList, error) {
+	if b.secrets == nil || b.secrets.Repo != repo {
+		return nil, view.ErrNotFound
+	}
+	return b.secrets, nil
+}
+
+func (b *fakeBackend) Registries(repo string) (*view.RegistryList, error) {
+	if b.registries == nil || b.registries.Repo != repo {
+		return nil, view.ErrNotFound
+	}
+	return b.registries, nil
 }
 
 func (b *fakeBackend) Crons(repo string) (*view.CronList, error) {

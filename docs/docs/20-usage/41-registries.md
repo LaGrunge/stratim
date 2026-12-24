@@ -39,6 +39,8 @@ Example registry hostname matching logic:
 
 To make a private registry globally available, check the [server configuration docs](../30-administration/10-configuration/10-server.md#docker_config).
 
+`woodpecker-cli repo registry ls --all <owner/name>` lists the registries whose credentials hold in a repository, for who may push to it: its own, and those of its organization, the server and its configuration file.
+
 ## GCR registry support
 
 For specific details on configuring access to Google Container Registry, please view the docs [here](https://cloud.google.com/container-registry/docs/advanced-authentication#using_a_json_key_file).

@@ -35,6 +35,10 @@ var secretListCmd = &cli.Command{
 	Flags: []cli.Flag{
 		common.RepoFlag,
 		common.FormatFlag(tmplSecretList, true),
+		&cli.BoolFlag{
+			Name:  "all",
+			Usage: "list all secrets that hold in the repository, those of its organization and the server too",
+		},
 	},
 }
 
@@ -49,6 +53,14 @@ func secretList(ctx context.Context, c *cli.Command) error {
 	repoID, err := parseTargetArgs(client, c)
 	if err != nil {
 		return err
+	}
+
+	if c.Bool("all") {
+		held, err := client.SecretsHeld(repoID)
+		if err != nil {
+			return err
+		}
+		return showHeld(c.Root().Writer, held)
 	}
 
 	opt := woodpecker.SecretListOptions{}

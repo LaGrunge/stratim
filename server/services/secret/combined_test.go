@@ -50,6 +50,7 @@ func TestCombinedSecretListPipeline(t *testing.T) {
 			dbSecrets: []*model.Secret{
 				{ID: 1, RepoID: 1, Name: "shared", Value: "db-value"},
 				{ID: 2, RepoID: 1, Name: "db-only", Value: "only-in-db"},
+				{ID: 3, RepoID: 1, Name: "Ext-Only", Value: "db-value"},
 			},
 			expected: []*model.Secret{
 				{Name: "shared", Value: "external-value"},

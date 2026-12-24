@@ -91,6 +91,25 @@ For example, an image without a tag will allow all tags, even if it contains ano
 
 ![plugins filter](./secrets-plugins-filter.png)
 
+## Which secrets hold
+
+`woodpecker-cli repo secret ls --all <owner/name>` lists the secrets that hold in a repository, those of its organization and the server too, for who may push to it: where each is set, which others of the name it overrides, and the workflows whose steps ask for it. No value is shown.
+
+The nearest secret of a name overrides the others whole: that of the repository, then of the organization, then of the server. If the repository has a `token` for pushes only, a step that asks for it on a pull request does not get the `TOKEN` of the organization: the pipeline ends in an error. Names are the same in upper and lower case, so one place cannot have both `token` and `TOKEN`.
+
+[`GET /api/v2/repos/{repo_id}/secrets`](./95-events-api.md#secrets-and-registries) tells the same, and so does `ci_settings` of the [MCP server](./97-mcp.md).
+
+Who asks is read from the configuration of each branch when a push, a cron or a manual run makes a pipeline, from all workflows and steps, whether they run or not. Pull requests do not count. That nobody is known to ask for a secret is not always certain, and is told so then:
+
+- no pipeline of the default branch has read its configuration yet
+- a [jsonnet](./26-jsonnet.md) configuration reads the variables of a run, and may have other workflows with others
+- a step asks by a name made of variables, as `from_secret: key_${CI_COMMIT_BRANCH}`
+- the configuration of a branch has errors
+- a service gives the configuration, and may give each pipeline another
+- there are more than 100 branches: of those built longest ago it is not kept who asks
+
+A deleted branch does not count any more once the forge told of it, which GitHub does.
+
 ## CLI
 
 In addition to the UI, secrets can also be managed using the CLI.

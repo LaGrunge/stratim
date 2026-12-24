@@ -44,31 +44,20 @@ func (d *db) RegistryListPipeline(_ context.Context, repo *model.Repo, _ *model.
 		return nil, err
 	}
 
-	// Return only registries with unique address
-	// Priority order in case of duplicate addresses are repository, user/organization, global
-	registries := make([]*model.Registry, 0, len(r))
-	uniq := make(map[string]struct{})
-	for _, condition := range []struct {
-		IsRepository   bool
-		IsOrganization bool
-		IsGlobal       bool
-	}{
-		{IsRepository: true},
-		{IsOrganization: true},
-		{IsGlobal: true},
-	} {
-		for _, registry := range r {
-			if registry.IsRepository() != condition.IsRepository || registry.IsOrganization() != condition.IsOrganization || registry.IsGlobal() != condition.IsGlobal {
-				continue
-			}
-			if _, ok := uniq[registry.Address]; ok {
-				continue
-			}
-			uniq[registry.Address] = struct{}{}
-			registries = append(registries, registry)
-		}
+	held := model.NearestRegistries(r)
+	registries := make([]*model.Registry, 0, len(held))
+	for _, h := range held {
+		registries = append(registries, h.Is)
 	}
 	return registries, nil
+}
+
+func (d *db) RegistriesHeld(repo *model.Repo) (*model.RegistriesHeld, error) {
+	all, err := d.store.RegistriesAround(repo)
+	if err != nil {
+		return nil, err
+	}
+	return &model.RegistriesHeld{Registries: model.NearestRegistries(all)}, nil
 }
 
 func (d *db) RegistryCreate(_ *model.Repo, in *model.Registry, by model.ChangedBy) error {

@@ -1043,6 +1043,22 @@ export interface PullView {
   workflows?: WorkflowChip[];
 }
 
+export interface RegistryList {
+  can_change?: boolean;
+  external?: boolean;
+  items?: RegistryView[];
+  repo?: string;
+}
+
+export interface RegistryView {
+  address?: string;
+  never_used?: boolean;
+  overrides?: ('org' | 'server' | 'server_file')[];
+  source?: 'repo' | 'org' | 'server' | 'server_file';
+  username?: string;
+  username_hidden?: boolean;
+}
+
 export interface RepoError {
   code?: string;
   repo?: string;
@@ -1286,6 +1302,42 @@ export interface SLOReport {
   objectives?: SLOObjective[];
   status?: string;
   window_s?: number;
+}
+
+export interface SecretAskedBy {
+  branch?: string;
+  pipeline?: number;
+  pipeline_at?: string;
+  steps?: string[];
+  workflow?: string;
+}
+
+export interface SecretAsksUnsureView {
+  branch?: string;
+  pipeline?: number;
+  reason?: 'not_read' | 'variables' | 'names' | 'broken' | 'extension' | 'branches';
+}
+
+export interface SecretList {
+  can_change?: boolean;
+  configs_read?: number;
+  default_branch?: string;
+  external?: boolean;
+  items?: SecretView[];
+  repo?: string;
+  unsure?: SecretAsksUnsureView[];
+}
+
+export interface SecretView {
+  asked?: 'yes' | 'no' | 'unknown';
+  asked_by?: SecretAskedBy[];
+  events?: WebhookEvent[];
+  images?: string[];
+  name?: string;
+  note?: string;
+  note_hidden?: boolean;
+  overrides?: ('org' | 'server')[];
+  source?: 'repo' | 'org' | 'server';
 }
 
 export interface SettingChange {
@@ -1715,6 +1767,17 @@ export interface Waiting {
   title?: string;
   workflows?: string[];
 }
+
+export type WebhookEvent =
+  | 'push'
+  | 'pull_request'
+  | 'pull_request_closed'
+  | 'pull_request_metadata'
+  | 'tag'
+  | 'release'
+  | 'deployment'
+  | 'cron'
+  | 'manual';
 
 export interface Whoami {
   bot?: WhoamiBot;
@@ -2173,6 +2236,24 @@ export interface Paths {
       header: never;
       body: RunRequest;
       response: RunPreview;
+    };
+  };
+  '/v2/repos/{repo_id}/registries': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: RegistryList;
+    };
+  };
+  '/v2/repos/{repo_id}/secrets': {
+    get: {
+      path: { repo_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: SecretList;
     };
   };
   '/v2/repos/{repo_id}/settings': {

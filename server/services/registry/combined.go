@@ -28,11 +28,32 @@ type combined struct {
 }
 
 func NewCombined(dbRegistry Service, registries ...ReadOnlyService) Service {
-	registries = append(registries, dbRegistry)
 	return &combined{
 		registries: registries,
 		dbRegistry: dbRegistry,
 	}
+}
+
+func (c *combined) RegistriesHeld(repo *model.Repo) (*model.RegistriesHeld, error) {
+	held, err := c.dbRegistry.RegistriesHeld(repo)
+	if err != nil {
+		return nil, err
+	}
+	var all []*model.Registry
+	for _, h := range held.Registries {
+		all = append(append(all, h.Is), h.Overrides...)
+	}
+	for _, registry := range c.registries {
+		addresses, err := registry.Addresses()
+		if err != nil {
+			return nil, err
+		}
+		for _, address := range addresses {
+			all = append(all, &model.Registry{Address: address, ReadOnly: true})
+		}
+	}
+	held.Registries = model.NearestRegistries(all)
+	return held, nil
 }
 
 func (c *combined) RegistryFind(repo *model.Repo, addr string) (*model.Registry, error) {
@@ -55,7 +76,7 @@ func (c *combined) RegistryListPipeline(ctx context.Context, repo *model.Repo, p
 	// Assign database stored registries to the map to avoid duplicates
 	// from the combined registries so to prioritize ones in database.
 	for _, reg := range dbRegistries {
-		exists[reg.Address] = struct{}{}
+		exists[reg.Host()] = struct{}{}
 	}
 
 	for _, registry := range c.registries {
@@ -64,10 +85,10 @@ func (c *combined) RegistryListPipeline(ctx context.Context, repo *model.Repo, p
 			return nil, err
 		}
 		for _, reg := range list {
-			if _, ok := exists[reg.Address]; ok {
+			if _, ok := exists[reg.Host()]; ok {
 				continue
 			}
-			exists[reg.Address] = struct{}{}
+			exists[reg.Host()] = struct{}{}
 			registries = append(registries, reg)
 		}
 	}
@@ -135,7 +156,7 @@ func (c *combined) GlobalRegistryList(p *model.ListOptionsWithAll) ([]*model.Reg
 	// Assign database stored registries to the map to avoid duplicates
 	// from the combined registries so to prioritize ones in database.
 	for _, reg := range dbRegistries {
-		exists[reg.Address] = struct{}{}
+		exists[reg.Host()] = struct{}{}
 	}
 
 	for _, registry := range c.registries {
@@ -144,10 +165,10 @@ func (c *combined) GlobalRegistryList(p *model.ListOptionsWithAll) ([]*model.Reg
 			return nil, err
 		}
 		for _, reg := range list {
-			if _, ok := exists[reg.Address]; ok {
+			if _, ok := exists[reg.Host()]; ok {
 				continue
 			}
-			exists[reg.Address] = struct{}{}
+			exists[reg.Host()] = struct{}{}
 			registries = append(registries, reg)
 		}
 	}

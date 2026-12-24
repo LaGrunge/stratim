@@ -34,7 +34,6 @@ import (
 const (
 	hookEvent   = "X-GitHub-Event"
 	hookDeploy  = "deployment"
-	hookPush    = "push"
 	hookRelease = "release"
 )
 
@@ -510,6 +509,23 @@ func TestParseHook(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestBranchDeletedHook(t *testing.T) {
+	c := new(client)
+	for _, tt := range []struct{ event, payload, of, branch string }{
+		{hookPush, `{"ref": "refs/heads/fix/a", "deleted": true, "repository": {"id": 7}}`, "7", "fix/a"},
+		{hookPush, `{"ref": "refs/tags/v1", "deleted": true, "repository": {"id": 7}}`, "", ""},
+		{hookPush, `{"ref": "refs/heads/fix", "deleted": false, "repository": {"id": 7}}`, "", ""},
+		{hookPull, fixtures.HookPullRequest, "", ""},
+	} {
+		of, branch, err := c.BranchDeletedHook(testHookRequest([]byte(tt.payload), tt.event))
+		assert.NoError(t, err)
+		assert.Equal(t, model.ForgeRemoteID(tt.of), of, tt.payload)
+		assert.Equal(t, tt.branch, branch, tt.payload)
+	}
+	_, _, err := c.BranchDeletedHook(testHookRequest([]byte("no"), hookPush))
+	assert.Error(t, err)
 }
 
 // TestPullRequestHook: every webhook of a pull request tells all of it,

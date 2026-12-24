@@ -49,6 +49,7 @@ func TestWithExtensionRegistryListPipeline(t *testing.T) {
 			dbRegs: []*model.Registry{
 				{ID: 1, RepoID: 1, Address: "docker.io", Username: "shared", Password: "db-value"},
 				{ID: 2, RepoID: 1, Address: "quay.io", Username: "db-only", Password: "only-in-db"},
+				{ID: 3, Address: "index.docker.io", Username: "server", Password: "db-value"},
 			},
 			expected: []*model.Registry{
 				{ID: 2, RepoID: 1, Address: "quay.io", Username: "db-only", Password: "only-in-db"},
