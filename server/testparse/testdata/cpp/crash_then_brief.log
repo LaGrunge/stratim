@@ -1,0 +1,20 @@
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Sig
+[ RUN      ] Sig.K
+sig.cpp:3: Failure
+Expected equality of these values:
+  1
+  2
+
+Segmentation fault
+env.cpp:3: Failure
+Failed
+still open
+
+env.cpp:2: Failure
+Failed
+env down
+
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.

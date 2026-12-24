@@ -569,6 +569,7 @@ func gtestFailure(in *Input, less bool) *Cause {
 	}
 	results, all := in.results(testparse.GTest)
 	var names []string
+	var failed *testparse.Result
 	first := -1
 	for i := from; i < len(in.Lines); i++ {
 		l := in.Lines[i]
@@ -596,7 +597,7 @@ func gtestFailure(in *Input, less bool) *Cause {
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 			if first < 0 {
-				first = i
+				first, failed = i, res
 			}
 		}
 	}
@@ -606,8 +607,14 @@ func gtestFailure(in *Input, less bool) *Cause {
 	name := names[0]
 
 	// the assertion that failed: after the test started, before it failed
-	detail := -1
-	for i := first - 1; i >= max(first-gtestDetailLines, 0); i-- {
+	detail, end := -1, max(first-gtestDetailLines, 0)
+	if failed != nil && failed.MessageLine > 0 {
+		end = first // the report tells it
+		if i, ok := in.at(failed.MessageLine); ok && i < first {
+			detail = i
+		}
+	}
+	for i := first - 1; i >= end; i-- {
 		t := in.Lines[i].Text
 		if strings.HasPrefix(t, "[ RUN      ] ") || strings.HasPrefix(t, "[==========]") ||
 			strings.HasPrefix(t, "[       OK ]") || strings.HasPrefix(t, gtestFailed) {
