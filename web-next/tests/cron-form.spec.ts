@@ -741,6 +741,8 @@ test('one that somebody deletes meanwhile keeps what was typed, and is made anew
     await expect(answer(page)).toContainText('It will start 6 workflows');
     await page.getByTestId('cron-time').fill('22:15');
     if (at === 'variables') await page.locator('#param-TIER').selectOption('full');
+    // no preview is on its way: one that finds no cron would tell it before the button is pressed
+    if (at !== 'a minute later') await expect(says(page)).toContainText(/at 22:15.*starts/);
     await page.request.post('/__fixture/crons?mode=many&gone=release-11.4');
     if (at === 'a minute later') {
       await page.clock.install();
