@@ -15,6 +15,7 @@
 // The form that starts a pipeline by hand: what it holds, its address, what of
 // it is wrong, and what the server says would run, in words.
 import type { RunLeftOut, RunParam, RunPreview, RunRequest, RunWorkflow } from '../api/types';
+import type { RunSearch } from './runSearch';
 
 /** A variable of the form: the value of a parameter, or a free one. */
 export interface Variable {
@@ -42,39 +43,12 @@ export interface RunBase {
 
 export const EMPTY: RunBase = { workflow: '', vars: {} };
 
-/** The address: a pipeline to repeat, and what differs from it or from the defaults; a variable is v.NAME. */
-export type RunSearch = {
-  from?: number;
-  branch?: string;
-  workflow?: string;
-  /** the variables of `from` left out, or set to nothing */
-  empty?: string[];
-} & { [name: `v.${string}`]: string | undefined };
-
 /** All workflows, where the pipeline repeated had one picked. */
 const ALL = '*';
 
 /** An address is seen by more people and programs than the page: what looks like a secret is not put there. */
 const SECRET = /token|passw|secret|credential|key/i;
 export const looksSecret = (name: string) => SECRET.test(name);
-
-const text = (v: unknown): string | undefined => {
-  const s = Array.isArray(v) ? v[0] : v;
-  return s === undefined || s === null || s === '' ? undefined : String(s);
-};
-
-export function validateRunSearch(raw: Record<string, unknown>): RunSearch {
-  const from = Number(text(raw.from));
-  const empty = text(raw.empty)?.split(',').filter(Boolean);
-  const out: RunSearch = {
-    from: Number.isSafeInteger(from) && from > 0 ? from : undefined,
-    branch: text(raw.branch),
-    workflow: text(raw.workflow),
-    empty: empty?.length ? empty : undefined,
-  };
-  for (const [k, v] of Object.entries(raw)) if (k.startsWith('v.') && k.length > 2) out[k as `v.${string}`] = text(v);
-  return out;
-}
 
 let ids = 0;
 export const newVariable = (name = '', value = '', added = false): Variable => ({

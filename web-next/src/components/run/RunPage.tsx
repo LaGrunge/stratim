@@ -18,7 +18,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { HttpError, idempotencyKey, keys, q } from '../../lib/api/client';
-import { runQ, startRun, type RunRepo } from '../../lib/api/run';
+import { runQ, startRun } from '../../lib/api/run';
+import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
 import { pipelineIdOf } from '../../lib/api/resolve';
 import type { RunPreview } from '../../lib/api/types';
 import { useClock } from '../../lib/hooks';
@@ -44,8 +45,8 @@ import {
   verdict,
   type RunBase,
   type RunForm as Form,
-  type RunSearch,
 } from '../../lib/model/run';
+import type { RunSearch } from '../../lib/model/runSearch';
 import { repoParams } from '../../lib/model/pipelines';
 import { reasonOf } from '../../lib/reason';
 import { Back } from '../Back';
@@ -69,7 +70,7 @@ export function RunPage() {
   const search = route.useSearch();
   const qc = useQueryClient();
   const full = `${owner}/${name}`;
-  const repo = useQuery(runQ.repo(qc, full));
+  const repo = useQuery(runRepoQ(qc, full));
   // the pipeline to repeat; the address changes with the form, and is read only as it opens
   const from = useQuery({
     queryKey: ['run-from', full, search.from],

@@ -1,0 +1,42 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The address of the form that starts a pipeline: read by every page, as the
+// routes are, so apart from the form.
+import { firstOf } from '../search';
+import { textParam } from './pipelines';
+
+/** The address: a pipeline to repeat, and what differs from it or from the defaults; a variable is v.NAME. */
+export type RunSearch = {
+  from?: number;
+  branch?: string;
+  workflow?: string;
+  /** the variables of `from` left out, or set to nothing */
+  empty?: string[];
+} & { [name: `v.${string}`]: string | undefined };
+
+/** The router's validateSearch of the form. */
+export function validateRunSearch(raw: Record<string, unknown>): RunSearch {
+  const from = Number(textParam(raw.from));
+  const s: RunSearch = {
+    from: Number.isSafeInteger(from) && from > 0 ? from : undefined,
+    branch: textParam(raw.branch),
+    workflow: textParam(raw.workflow),
+    empty: textParam(raw.empty)?.split(','),
+  };
+  // a value is taken as it is
+  for (const k of Object.keys(raw))
+    if (/^v\../.test(k)) s[k as `v.${string}`] = String(firstOf(raw[k]) ?? '') || undefined;
+  return s;
+}

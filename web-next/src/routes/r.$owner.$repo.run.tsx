@@ -13,8 +13,8 @@
 // limitations under the License.
 
 import { createFileRoute } from '@tanstack/react-router';
-import { runQ } from '../lib/api/run';
-import { validateRunSearch } from '../lib/model/run';
+import { runRepoQ } from '../lib/api/runRepo';
+import { validateRunSearch } from '../lib/model/runSearch';
 import { loadScreen } from '../lib/routeData';
 import { RunPage } from '../components/run/RunPage';
 import narrow from '../components/run/RunPhone.css?url';
@@ -23,7 +23,7 @@ import narrow from '../components/run/RunPhone.css?url';
 export const Route = createFileRoute('/r/$owner/$repo/run')({
   validateSearch: validateRunSearch,
   loader: ({ context: { queryClient }, params }) => {
-    void queryClient.prefetchQuery(runQ.repo(queryClient, `${params.owner}/${params.repo}`));
+    void queryClient.prefetchQuery(runRepoQ(queryClient, `${params.owner}/${params.repo}`));
     return loadScreen(narrow);
   },
   component: RunPage,

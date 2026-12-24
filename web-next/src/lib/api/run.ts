@@ -15,31 +15,13 @@
 // A pipeline started by hand: what it would run, and its start. Apart from
 // client.ts, which every page loads.
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { api, get, idempotencyKey, post, postHeaders, q, withCsrf } from './client';
-import type { BranchList, PipelineSummary, Repo, RunPreview, RunRequest } from './types';
-
-export type RunRepo = Pick<Repo, 'id' | 'full_name'> & Partial<Repo>;
+import { get, post, postHeaders, withCsrf } from './client';
+import type { BranchList, PipelineSummary, RunPreview, RunRequest } from './types';
 
 /** A branch gets commits meanwhile: what it would run is asked again. */
 const MOVED_MS = 60_000;
 
-/** The repository of the address: of the user's, else any they may read; an error when there is none. */
-async function repoOf(qc: QueryClient, name: string, signal?: AbortSignal): Promise<RunRepo> {
-  const mine = await qc.fetchQuery(q.repos()).catch(() => undefined);
-  const known = mine?.items.find((r) => r.full_name === name);
-  if (known) return known;
-  const { items } = await api.repoStates({ repo: [name] }, signal);
-  return { id: items[0]!.repo_id, full_name: name };
-}
-
 export const runQ = {
-  repo: (qc: QueryClient, name: string) =>
-    queryOptions({
-      queryKey: ['run-repo', name],
-      queryFn: ({ signal }) => repoOf(qc, name, signal),
-      staleTime: Infinity,
-      retry: false,
-    }),
   branches: (repo: number) =>
     queryOptions({
       queryKey: ['branches', repo],
@@ -65,5 +47,3 @@ export const runQ = {
 /** Starts it; the same key for the same start sent again, so that it starts once. */
 export const startRun = (qc: QueryClient, repo: number, req: RunRequest, key: string) =>
   withCsrf(qc, (csrf) => post<PipelineSummary>(`api/v2/repos/${repo}/pipelines`, req, postHeaders(csrf, key)));
-
-export { idempotencyKey };

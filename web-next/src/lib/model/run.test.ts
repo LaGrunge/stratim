@@ -32,13 +32,12 @@ import {
   searchOf,
   setWords,
   sortVars,
-  validateRunSearch,
   varFaults,
   verdict,
   whyWords,
   type RunBase,
-  type RunSearch,
 } from './run';
+import { validateRunSearch, type RunSearch } from './runSearch';
 
 const preview = (p: Partial<RunPreview> = {}): RunPreview => ({
   branch: 'main',
