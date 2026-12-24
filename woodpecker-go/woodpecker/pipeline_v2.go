@@ -45,6 +45,8 @@ type PipelineView struct {
 	// those of a pull request, whatever the forge.
 	Branch       string `json:"branch,omitempty"`
 	SourceBranch string `json:"source_branch,omitempty"`
+	// FromFork: SourceBranch is a branch of another repo.
+	FromFork     bool   `json:"from_fork,omitempty"`
 	TargetBranch string `json:"target_branch,omitempty"`
 	Commit       string `json:"commit"`
 	// PullRequest is the number of the pull request of a pull request

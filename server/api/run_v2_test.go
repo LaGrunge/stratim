@@ -403,9 +403,9 @@ func TestRunFingerprint(t *testing.T) {
 		others[name] = of(1, req)
 	}
 	seen := map[string]string{of(1, whole): "the first"}
-	for name, print := range others {
-		assert.Empty(t, seen[print], name)
-		seen[print] = name
+	for name, of := range others {
+		assert.Empty(t, seen[of], name)
+		seen[of] = name
 	}
 }
 
