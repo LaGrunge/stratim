@@ -139,7 +139,7 @@ func TestRepoStatesV2Scope(t *testing.T) {
 	queries := datastore.CountQueries(t, env.store)
 	list := fetchJSON[view.RepoStateList](t, env, "/api/v2/repos/state"+query)
 	require.Len(t, list.Items, view.MaxStateRepos)
-	reads := map[string]int{}
+	reads := make(map[string]int)
 	for _, sql := range queries.Take() {
 		for _, table := range []string{"repos", "perms"} {
 			if strings.Contains(sql, "FROM `"+table+"`") || strings.Contains(sql, `FROM "`+table+`"`) {

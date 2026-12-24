@@ -256,7 +256,7 @@ func TestBoardLists(t *testing.T) {
 		{ID: 2, FullName: "o/two", Branch: "main", IsActive: true, Visibility: model.VisibilityPublic},
 	}
 	st.On("RepoFindMany", mock.Anything, mock.Anything).Return(repos, nil)
-	st.On("PermFindMany", mock.Anything, mock.Anything).Return(map[int64]*model.Perm{}, nil)
+	st.On("PermFindMany", mock.Anything, mock.Anything).Return(make(map[int64]*model.Perm), nil)
 	for _, repo := range repos {
 		e := keepHeads(b, repo)
 		e.heads.seen = 7

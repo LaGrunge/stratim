@@ -801,7 +801,7 @@ func TestHeadsV2Waiting(t *testing.T) {
 	assert.Equal(t, view.HeadRunning, row.State)
 	assert.Empty(t, row.WaitingSince, "no queue says that it waits for an agent")
 
-	waits := agentWaits{}
+	waits := make(agentWaits)
 	env.views.AgentWaits = waits
 	_, row = run(model.StatusPending, 0)
 	assert.Empty(t, row.WaitingSince, "it waits for something else")
