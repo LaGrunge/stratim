@@ -8,7 +8,8 @@ Stack: React 19, TypeScript (strict), Vite, TanStack Router, TanStack Query, Tan
 Tailwind 4 (theme tokens as CSS variables), Vitest, Playwright, pnpm, Node ≥ 24. It does not touch
 `web/` or its build. CI (`.woodpecker/web.jsonnet`, on changes to `web-next/`) runs its typecheck,
 format check, unit tests, build and size budgets, and every Playwright test
-of `tests/` (`next-e2e-…`, in parts) but the speed budgets, which `perf-ui` times (`perf.jsonnet`).
+of `tests/` (`next-e2e-…`, in parts that `scripts/e2e-part.sh` deals) but the speed budgets, which
+`perf-ui` times (`perf.jsonnet`).
 Dependencies are installed under the same policy as `web/` (`pnpm-workspace.yaml`: no build
 scripts, releases at least a day old).
 

@@ -173,7 +173,6 @@ steps:
   - pnpm size
   depends_on:
   - next-install-dependencies
-  - next-format-check
   directory: web-next/
   image: docker.io/node:26-alpine
   name: next-size
@@ -189,13 +188,14 @@ steps:
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures --exclude=./test-results
-    . | tar -x -C /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
+    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
   - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
-  - pnpm exec playwright test --shard=1/2 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on: []
+  - scripts/e2e-part.sh 1 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
+  depends_on:
+  - next-install-dependencies
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: next-e2e-1
@@ -211,16 +211,86 @@ steps:
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./dist --exclude=./dist-fixtures --exclude=./test-results
-    . | tar -x -C /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
+    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
   - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
-  - pnpm exec playwright test --shard=2/2 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on: []
+  - scripts/e2e-part.sh 2 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
+  depends_on:
+  - next-install-dependencies
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
   name: next-e2e-2
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - mkdir -p /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
+    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
+  - cd /tmp/e2e
+  - pnpm install --frozen-lockfile
+  - pnpm build:fixtures
+  - scripts/e2e-part.sh 3 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
+  depends_on:
+  - next-install-dependencies
+  directory: web-next/
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  name: next-e2e-3
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - mkdir -p /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
+    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
+  - cd /tmp/e2e
+  - pnpm install --frozen-lockfile
+  - pnpm build:fixtures
+  - scripts/e2e-part.sh 4 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
+  depends_on:
+  - next-install-dependencies
+  directory: web-next/
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  name: next-e2e-4
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - mkdir -p /tmp/e2e
+  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
+    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
+  - cd /tmp/e2e
+  - pnpm install --frozen-lockfile
+  - pnpm build:fixtures
+  - scripts/e2e-part.sh 5 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
+  depends_on:
+  - next-install-dependencies
+  directory: web-next/
+  image: mcr.microsoft.com/playwright:v1.65.1-noble
+  name: next-e2e-5
   when:
     path:
     - .woodpecker/web.jsonnet

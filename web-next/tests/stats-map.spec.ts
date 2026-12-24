@@ -315,7 +315,7 @@ test.describe('the numbers', () => {
     ['event', ''],
     ['arch', ''],
   ])
-    test(`are those of the list: by ${by} ${mode}`, async ({ page }) => {
+    test(`are those of the list: by ${by}${mode && ' ' + mode}`, async ({ page }) => {
       const at = `/stats?by=${by}${mode && '&mode=' + mode}`;
       await page.goto(at);
       const list = page.getByTestId('where');
