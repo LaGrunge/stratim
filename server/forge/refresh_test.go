@@ -16,6 +16,7 @@ package forge_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -24,10 +25,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 )
 
@@ -228,30 +231,74 @@ func TestRefresh_StaleCopyUsesStoredToken(t *testing.T) {
 	assert.Equal(t, "valid-refresh-token", user.RefreshToken)
 }
 
+// Without the stored tokens nothing is exchanged: those of the caller may be used up.
 func TestRefresh_StoreReloadFails(t *testing.T) {
-	mockForge := forge_mocks.NewMockForge(t)
-	mockRefresher := forge_mocks.NewMockRefresher(t)
+	mockRefresher := forge_mocks.NewMockRefresher(t) // expects no call
 	mockStore := store_mocks.NewMockStore(t)
-
-	f := &refresherForge{MockForge: mockForge, MockRefresher: mockRefresher}
+	f := &refresherForge{MockForge: forge_mocks.NewMockForge(t), MockRefresher: mockRefresher}
 	user := expiredUser(8)
-
 	mockStore.On("GetUser", int64(8)).Return(nil, fmt.Errorf("db unavailable"))
-	mockRefresher.On("Refresh", mock.Anything, user).Return(true, nil).Run(func(args mock.Arguments) {
-		u, ok := args.Get(1).(*model.User)
-		if !ok {
-			return
-		}
-		assert.Equal(t, "old-refresh-token", u.RefreshToken)
-		u.AccessToken = "new-access-token"
-		u.RefreshToken = "new-refresh-token"
-		u.Expiry = time.Now().UTC().Unix() + 3600
-	})
-	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
-	assert.Equal(t, "new-access-token", user.AccessToken)
+	assert.Equal(t, "old-access-token", user.AccessToken)
+}
+
+// rotating is a forge that takes each refresh token once.
+type rotating struct {
+	*forge_mocks.MockForge
+	mu        sync.Mutex
+	valid     string
+	exchanged int
+}
+
+func (r *rotating) Refresh(_ context.Context, u *model.User) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u.RefreshToken != r.valid {
+		return false, errors.New("the refresh token was used")
+	}
+	r.exchanged++
+	r.valid = fmt.Sprint("refresh-", r.exchanged)
+	u.AccessToken, u.RefreshToken, u.Expiry = fmt.Sprint("access-", r.exchanged), r.valid, time.Now().Unix()+7200
+	return true, nil
+}
+
+// A bot token acts as a copy of its owner that is not stored: what the forge gives for
+// the owner's refresh token is, and once however many ask.
+func TestRefresh_ForABot(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	owner := expiredUser(0)
+	require.NoError(t, s.CreateUser(owner))
+	f := &rotating{MockForge: forge_mocks.NewMockForge(t), valid: "old-refresh-token"}
+
+	var all sync.WaitGroup
+	for range 8 {
+		all.Go(func() {
+			bot := *owner
+			bot.ActsForBot, bot.Admin = true, false
+			forge.Refresh(t.Context(), f, s, &bot)
+			assert.Equal(t, "access-1", bot.AccessToken)
+			assert.True(t, bot.ActsForBot)
+		})
+	}
+	all.Wait()
+	assert.Equal(t, 1, f.exchanged)
+	stored, err := s.GetUser(owner.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "access-1", stored.AccessToken)
+	assert.Equal(t, f.valid, stored.RefreshToken, "the one the forge takes next")
+	assert.Greater(t, stored.Expiry, time.Now().Unix())
+}
+
+// A token that could not be stored is not used either.
+func TestRefresh_SavingFails(t *testing.T) {
+	mockStore := store_mocks.NewMockStore(t)
+	mockStore.On("GetUser", int64(9)).Return(expiredUser(9), nil)
+	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(fmt.Errorf("db unavailable"))
+	user := expiredUser(9)
+	forge.Refresh(t.Context(), &rotating{MockForge: forge_mocks.NewMockForge(t), valid: "old-refresh-token"}, mockStore, user)
+	assert.Equal(t, "old-access-token", user.AccessToken)
 }
 
 func TestRefresh_NonRefresherForge(t *testing.T) {

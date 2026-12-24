@@ -296,9 +296,10 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 
 `GET /api/v2/repos` lists the repositories of the user: the active ones the user has a permission on, as their forge told it at their last login or sync, and may read. The repository of the newest pipeline comes first, those without a pipeline last, by name. A bot token restricted to repositories lists only those. A client that shows the pipelines of "my repositories" asks for these first, then for their pipelines with `GET /api/v2/pipelines?repo=…` (up to 20 repositories at a time).
 
-| Parameter | Meaning                                        |
-| --------- | ---------------------------------------------- |
-| `limit`   | how many repositories, 1 to 200, 50 by default |
+| Parameter | Meaning                                                                                                                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`    | the repositories to tell of instead, by id or full name, 20 at most, in the order given; also one that is turned off. 404 when there is one you may not read, or none such |
+| `limit`   | how many repositories without `repo`, 1 to 200, 50 by default                                                                                                              |
 
 ```json
 {
@@ -310,13 +311,31 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
       "name": "name",
       "default_branch": "main",
       "forge_url": "https://github.com/owner/name",
-      "private": true
+      "private": true,
+      "org_id": 3,
+      "active": true,
+      "timeout_minutes": 60,
+      "rights": { "pull": true, "push": true, "admin": false, "state": "fresh", "told_at": "2026-12-24T09:30:00Z" }
     }
   ]
 }
 ```
 
-`default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit` answers 400.
+`active` is `false` of a repository that is turned off, and `timeout_minutes` is how long a pipeline of it may take. `rights` are what you may do there, or what the bot token may: without the `restart` scope it does not push, and it never administers.
+
+#### How far rights are known
+
+The forge tells who may do what, and an answer does not wait for it. `state` tells how far the rights can be relied on, and `told_at` when the forge told them:
+
+| `state`   | Meaning                                                                         | What to show                                                                   |
+| --------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `fresh`   | the server acts by them as they are                                             | what they allow                                                                |
+| `stale`   | told a while ago: the forge is asked again before they are used, and may differ | what they allow, and since when they are known; an action may still be refused |
+| `unknown` | the forge never told them: you may do what everybody may, and perhaps more      | what they allow, and that more may come                                        |
+
+Asking for a repository with `repo` has the forge asked beside the answer when they are not `fresh`, every 30 seconds at most: ask again a few seconds later. So it is of a repository you were given access to since you logged in: it answers 404, as one there is not, until the forge told of it. When the forge does not answer, rights that are not `fresh` let you only read until it does. So long, what only those who may push see, such as the names of agents, is left out of every answer.
+
+`default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit`, or a `repo` that names none, answers 400.
 
 `GET /api/v2/repos/state` tells how repositories are, each in a few words and numbers, for a client that shows many at once. `repo` selects them, by id or full name, 50 at most, in the order given; without it they are the user's, as above, the first 50.
 
@@ -342,6 +361,21 @@ Each answer has an `ETag`. Asked again with `If-None-Match` and that tag, a page
 `main` is `green` or `red` as the last run of the default branch that ended so, also while a newer one runs, which `main_running` tells; `none` without one. `crons_red` counts the enabled crons that are red, `crons_missed` those whose last run [could not start](./45-cron.md#when-a-cron-cannot-start). `state` is `red` when any of the three is, else as `main`. [Default branches and crons](#default-branches-and-crons) tells which and why.
 
 `pulls_open` counts the open pull requests, `pulls_red` those of them whose newest pipeline on their head failed: the `total` and `fix_ci` of [their list](#pull-requests). Both are absent while the pull requests are not known, and `errors` tells why, with the codes of that list. The answer has an `ETag` and an `event_id`, and comes from what the server keeps after each event: no forge is asked.
+
+## Organizations
+
+`GET /api/v2/orgs` lists your organizations: your own, with `personal`, first, then by name those of the repositories you may read by a permission of the forge, if you are a member. It is not for bot tokens.
+
+```json
+{
+  "items": [
+    { "id": 2, "name": "anna", "personal": true, "rights": { "admin": true, "state": "fresh" } },
+    { "id": 3, "name": "acme", "personal": false, "rights": { "admin": false, "state": "unknown" } }
+  ]
+}
+```
+
+`rights.admin` tells whether you may administer it, and `rights.state` [how far that is known](#how-far-rights-are-known): `fresh` for ten minutes after the forge told it. It is `unknown` after the server started, and such an organization may turn out not to be yours: it is gone from the list then. The forge is asked beside the answer, so ask again a few seconds later.
 
 ## Pull requests
 

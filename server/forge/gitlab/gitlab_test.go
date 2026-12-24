@@ -758,6 +758,10 @@ func TestGitLabReposResolvesGroupInheritedProjectOnMembershipLookupNotFound(t *t
 	client := load(server.URL + "?client_id=test&client_secret=test")
 	user := model.User{Login: "test_user", AccessToken: "token", ForgeRemoteID: "3"}
 
+	repo, err := client.Repo(t.Context(), &user, "7", "other", "personal-project")
+	require.NoError(t, err)
+	assert.Equal(t, &model.Perm{Pull: true, Push: true}, repo.Perm, "by the group")
+
 	repos, err := client.Repos(t.Context(), &user, &model.ListOptions{Page: 1, PerPage: 10})
 	require.NoError(t, err)
 	require.Len(t, repos, 2)

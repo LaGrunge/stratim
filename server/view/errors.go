@@ -140,3 +140,10 @@ func notFoundOr(err error) error {
 	}
 	return err
 }
+
+// IsNotFound tells whether the error is of something there is not, or that the
+// user may not see.
+func IsNotFound(err error) bool {
+	of, ok := errors.AsType[*Error](err)
+	return ok && of.Kind == NotFound
+}

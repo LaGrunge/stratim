@@ -169,7 +169,7 @@ func setupQueue(ctx context.Context, s store.Store) (queue.Queue, error) {
 }
 
 func setupMembershipService(_ context.Context, _store store.Store) cache.MembershipService {
-	return cache.NewMembershipService(_store)
+	return cache.NewMembershipService()
 }
 
 func setupLogStore(c *cli.Command, s store.Store) (service_log.Service, error) {

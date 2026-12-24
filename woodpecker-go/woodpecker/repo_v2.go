@@ -35,6 +35,26 @@ type RepoView struct {
 	ForgeURL string `json:"forge_url,omitempty"`
 	// Private tells whether the repo is private on its forge.
 	Private bool `json:"private"`
+	// OrgID is the organization of the repo.
+	OrgID int64 `json:"org_id"`
+	// Active is false of a repo that is turned off.
+	Active bool `json:"active"`
+	// TimeoutMinutes is how long a pipeline of the repo may take.
+	TimeoutMinutes int64      `json:"timeout_minutes"`
+	Rights         RepoRights `json:"rights"`
+}
+
+// RepoRights are what the user, or the bot token, of the client may do on a
+// repo.
+type RepoRights struct {
+	Pull  bool `json:"pull"`
+	Push  bool `json:"push"`
+	Admin bool `json:"admin"`
+	// State is fresh, stale when the forge is to be asked again before they are
+	// used, or unknown when it never told them.
+	State string `json:"state"`
+	// ToldAt is when the forge told them, RFC 3339 in UTC.
+	ToldAt string `json:"told_at,omitempty"`
 }
 
 // RepoViewList are the repos of the user, the one of the newest pipeline

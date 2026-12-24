@@ -20,6 +20,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -45,6 +46,10 @@ func (f *fakeMembership) Get(_ context.Context, _ forge.Forge, _ *model.User, _ 
 		return &model.OrgPerm{}, nil
 	}
 	return f.perm, nil
+}
+
+func (f *fakeMembership) Known(_ *model.User, _ string) (*model.OrgPerm, time.Time, bool) {
+	return f.perm, time.Now(), f.perm != nil
 }
 
 // installOrgForgeManager wires a mock manager whose ForgeFromUser returns a

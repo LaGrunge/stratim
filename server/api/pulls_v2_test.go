@@ -1024,7 +1024,7 @@ func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	assert.Empty(t, reader.Schedule, "a reader")
 	assert.Empty(t, reader.NextAt)
 
-	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: env.synced()}))
 	pusher := cronOf(userAuth(t, env.user))
 	assert.Equal(t, "@daily", pusher.Schedule, "one who may push")
 	assert.Equal(t, view.TimeAt(2000), pusher.NextAt)

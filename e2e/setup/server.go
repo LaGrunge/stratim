@@ -269,7 +269,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	var env *ServerEnv
 	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, envPulls{&env}, hub, durations, stalls) //nolint:contextcheck
 	server.Config.Services.Explain = explainer
-	server.Config.Services.Membership = cache.NewMembershipService(memStore)
+	server.Config.Services.Membership = cache.NewMembershipService()
 	server.Config.Services.Manager = mgr
 	server.Config.Services.LogStore = explain.ForgetDeleted(logs, explainer, memStore)
 	server.Config.Services.LogWindows = explain.NewWindows(logs, explainer)

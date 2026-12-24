@@ -28,6 +28,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/bitbucket"
 
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	shared_utils "go.woodpecker-ci.org/woodpecker/v3/shared/utils"
 )
 
@@ -183,7 +184,7 @@ func (c *Client) GetPermission(owner, fullName string) (*RepoPerm, error) {
 	}
 
 	if len(out.Values) == 0 {
-		return nil, fmt.Errorf("no permissions in repository %s", fullName)
+		return nil, fmt.Errorf("%w: no permissions in repository %s", forge_types.ErrRepoDenied, fullName)
 	}
 	return out.Values[0], nil
 }

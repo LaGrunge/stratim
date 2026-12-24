@@ -377,7 +377,7 @@ func (b *mcpBackend) Cancel(_ context.Context, id int64, reason string) (*view.P
 }
 
 func (b *mcpBackend) Repos(limit int) (*view.RepoList, error) {
-	return b.deps.Views.Repos(b.access, limit)
+	return b.deps.Views.Repos(b.access, nil, limit)
 }
 
 func (b *mcpBackend) Health() (*sli.Report, error) {

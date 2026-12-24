@@ -284,6 +284,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 
 		v2 := apiBase.Group("/v2")
 		v2.Use(middleware.ServerTiming(time.Now))
+		renewals := session.NewRenewals()
+		v2.Use(api.RenewRights(renewals))
 		forgeOf := func(repo *model.Repo) (forge.Forge, error) {
 			if server.Config.Services.Manager == nil {
 				return nil, session.ErrNoForge
@@ -297,6 +299,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			Host:      server.Config.Server.Host,
 			Board:     server.Config.Services.Board,
 			OldUI:     func() bool { return !links.NextServed() },
+			Memberships: func(user *model.User, org string) (*model.OrgPerm, time.Time, bool) {
+				return server.Config.Services.Membership.Known(user, org)
+			},
 		}
 		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
 			views.AgentWaits = scheduler
@@ -323,11 +328,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			bots.Handle(v2, http.MethodGet, "/events", read(session.BotAuditNone),
 				middleware.LongLived, session.MustUser(), api.EventStreamV2(server.Config.Services.Events))
 			bots.Handle(v2, http.MethodGet, "/repos", read(session.BotAuditNone),
-				middleware.Gzip, session.MustUser(), api.ReposV2(views))
+				middleware.Gzip, session.MustUser(), api.ReposV2(views, renewals))
 			bots.Handle(v2, http.MethodGet, "/repos/state", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.RepoStatesV2(views))
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
 				session.MustUser(), api.RepoSettingsV2(views))
+			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			// settings are changed by people, never with a bot token
 			v2.PATCH("/repos/:repo_id/settings", session.MustUser(), api.PatchRepoSettingsV2)
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)

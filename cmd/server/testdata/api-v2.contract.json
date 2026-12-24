@@ -728,6 +728,40 @@
         }
       }
     },
+    "/v2/orgs": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/OrgViewList"
+            }
+          },
+          "304": {},
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/orgs/{org_id}/settings": {
       "get": {
         "produces": [
@@ -1435,6 +1469,11 @@
             "default": "Bearer \u003cpersonal access token\u003e"
           },
           {
+            "name": "repo",
+            "in": "query",
+            "type": "string"
+          },
+          {
             "name": "limit",
             "in": "query",
             "type": "integer",
@@ -1454,6 +1493,11 @@
             }
           },
           "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -4190,6 +4234,48 @@
         }
       }
     },
+    "OrgRights": {
+      "type": "object",
+      "properties": {
+        "admin": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "told_at": {
+          "type": "string"
+        }
+      }
+    },
+    "OrgView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "personal": {
+          "type": "boolean"
+        },
+        "rights": {
+          "$ref": "#/definitions/OrgRights"
+        }
+      }
+    },
+    "OrgViewList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OrgView"
+          }
+        }
+      }
+    },
     "OutputFile": {
       "type": "object",
       "properties": {
@@ -5011,6 +5097,26 @@
         }
       }
     },
+    "RepoRights": {
+      "type": "object",
+      "properties": {
+        "admin": {
+          "type": "boolean"
+        },
+        "pull": {
+          "type": "boolean"
+        },
+        "push": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "told_at": {
+          "type": "string"
+        }
+      }
+    },
     "RepoState": {
       "type": "object",
       "properties": {
@@ -5066,6 +5172,9 @@
     "RepoView": {
       "type": "object",
       "properties": {
+        "active": {
+          "type": "boolean"
+        },
         "default_branch": {
           "type": "string"
         },
@@ -5081,11 +5190,20 @@
         "name": {
           "type": "string"
         },
+        "org_id": {
+          "type": "integer"
+        },
         "owner": {
           "type": "string"
         },
         "private": {
           "type": "boolean"
+        },
+        "rights": {
+          "$ref": "#/definitions/RepoRights"
+        },
+        "timeout_minutes": {
+          "type": "integer"
         }
       }
     },
@@ -6211,21 +6329,68 @@
         "bot": {
           "allOf": [
             {
-              "$ref": "#/definitions/BotToken"
+              "$ref": "#/definitions/WhoamiBot"
             }
           ]
         },
         "csrf": {
           "type": "string"
         },
+        "token": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/WhoamiToken"
+            }
+          ]
+        },
         "user": {
           "$ref": "#/definitions/WhoamiUser"
+        }
+      }
+    },
+    "WhoamiBot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "repo_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "WhoamiToken": {
+      "type": "object",
+      "properties": {
+        "expires_at": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
     "WhoamiUser": {
       "type": "object",
       "properties": {
+        "admin": {
+          "type": "boolean"
+        },
         "avatar_url": {
           "type": "string"
         },
@@ -6234,6 +6399,9 @@
         },
         "login": {
           "type": "string"
+        },
+        "org_id": {
+          "type": "integer"
         }
       }
     },

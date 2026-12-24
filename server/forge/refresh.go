@@ -75,14 +75,13 @@ func Refresh(ctx context.Context, forge Forge, _store store.Store, user *model.U
 		}
 
 		key := fmt.Sprintf("refresh-%d", user.ID)
-		// The refresh is everybody's who waits for it, on a copy of the user: it
+		// The refresh is everybody's who waits for it, of the user as stored: it
 		// goes on without the caller, for refreshTimeout. Cut off, it could lose
 		// a single-use token the forge took already.
-		own := *user
 		refreshed := refreshGroup.DoChan(key, func() (any, error) {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
 			defer cancel()
-			return refresh(ctx, refresher, _store, &own)
+			return refresh(ctx, refresher, _store, user.ID)
 		})
 		var result singleflight.Result
 		select {
@@ -107,35 +106,32 @@ func Refresh(ctx context.Context, forge Forge, _store store.Store, user *model.U
 	}
 }
 
-// refresh refreshes the token of the user, its own copy, and stores it.
-func refresh(ctx context.Context, refresher Refresher, _store store.Store, user *model.User) (_ *refreshResult, err error) {
+// refresh refreshes the token of the user with the id, if none did meanwhile, and
+// stores it. It works on the user as stored, never on the copy of the caller: that may
+// predate a refresh, and forges with single-use refresh tokens (e.g. Bitbucket Cloud)
+// reject a used one and may revoke the whole token family. Or it is the copy a bot
+// token acts as, which cannot be stored.
+func refresh(ctx context.Context, refresher Refresher, _store store.Store, userID int64) (_ *refreshResult, err error) {
 	defer func() {
 		// it runs on a goroutine of its own, where nobody else recovers
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v\n%s", p, debug.Stack())
 		}
 	}()
-	// The caller's copy may predate a refresh that finished after it was
-	// loaded. Forges with single-use refresh tokens (e.g. Bitbucket Cloud)
-	// reject the stale one and may revoke the whole token family.
-	stored, err := _store.GetUser(user.ID)
+	user, err := _store.GetUser(userID)
 	if err != nil {
-		log.Warn().Err(err).Str("user", user.Login).Msg("could not reload user before oauth token refresh")
-	} else {
-		user.AccessToken = stored.AccessToken
-		user.RefreshToken = stored.RefreshToken
-		user.Expiry = stored.Expiry
+		return nil, fmt.Errorf("load the user: %w", err)
 	}
-	if err != nil || time.Now().UTC().Unix() >= user.Expiry-tokenMinTTL {
+	if time.Now().UTC().Unix() >= user.Expiry-tokenMinTTL {
 		userUpdated, err := refresher.Refresh(ctx, user)
 		if err != nil {
 			return nil, err
 		}
 		if userUpdated {
-			// only the forge tokens: a whole row from this copy could
-			// undo a change made since it was read
+			// only the forge tokens: a whole row could undo a change made since it
+			// was read
 			if err := _store.UpdateUserCols(user, "access_token", "refresh_token", "expiry"); err != nil {
-				log.Error().Err(err).Msg("fail to save user to store after refresh oauth token")
+				return nil, fmt.Errorf("store the new token: %w", err)
 			}
 		}
 	}

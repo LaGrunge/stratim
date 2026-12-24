@@ -161,6 +161,7 @@ func (c *config) Teams(ctx context.Context, u *model.User, p *model.ListOptions)
 
 // Repo returns the named Bitbucket repository.
 func (c *config) Repo(ctx context.Context, u *model.User, remoteID model.ForgeRemoteID, owner, name string) (*model.Repo, error) {
+	fullName := owner + "/" + name
 	if remoteID.IsValid() {
 		name = string(remoteID)
 	}
@@ -179,13 +180,28 @@ func (c *config) Repo(ctx context.Context, u *model.User, remoteID model.ForgeRe
 	client := c.newClient(ctx, u)
 	repo, err := client.FindRepo(owner, name)
 	if err != nil {
-		return nil, errors.Join(err, forge_types.ErrRepoNotFound)
+		err = repoRefused(err)
+		if errors.Is(err, forge_types.ErrTokenRefused) {
+			// a 403 may be of the repo or of the token: their permissions tell which
+			if _, pErr := client.GetPermission(owner, fullName); errors.Is(pErr, forge_types.ErrRepoDenied) {
+				err = errors.Join(err, pErr)
+			}
+		}
+		return nil, err
 	}
 	perm, err := client.GetPermission(owner, repo.FullName)
 	if err != nil {
-		return nil, err
+		return nil, repoRefused(err)
 	}
 	return convertRepo(repo, perm), nil
+}
+
+// repoRefused is the err of a call for a repository, as common.RepoRefused tells.
+func repoRefused(err error) error {
+	if bbErr, ok := errors.AsType[internal.Error](err); ok {
+		return common.RepoRefused(bbErr.Status, err)
+	}
+	return err
 }
 
 // Repos returns a list of all repositories for Bitbucket account, including

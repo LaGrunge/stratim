@@ -25,6 +25,8 @@ import (
 var (
 	ErrNotImplemented = errors.New("not implemented")
 	ErrRepoNotFound   = errors.New("repo not found")
+	// ErrRepoDenied is a repository the user has no access to.
+	ErrRepoDenied = errors.New("no access to the repo")
 	// ErrBranchNotFound is a repository without the branch asked for.
 	ErrBranchNotFound = errors.New("branch not found")
 	// ErrPullRequestNotFound is a repository without the pull request asked

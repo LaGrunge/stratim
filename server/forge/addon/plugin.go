@@ -25,7 +25,7 @@ import (
 const pluginKey = "forge"
 
 var HandshakeConfig = plugin.HandshakeConfig{
-	ProtocolVersion:  1,
+	ProtocolVersion:  2, //nolint:mnd
 	MagicCookieKey:   "WOODPECKER_FORGE_ADDON_PLUGIN",
 	MagicCookieValue: "woodpecker-plugin-magic-cookie-value",
 }

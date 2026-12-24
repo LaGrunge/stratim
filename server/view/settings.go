@@ -155,7 +155,7 @@ func (s *Service) RepoSettings(a *Access, ref string) (*SettingsView, error) {
 	if err != nil {
 		return nil, notFoundOr(err)
 	}
-	return NewSettingsView(levels, a.CanAdmin(repo)), nil
+	return NewSettingsView(levels, a.Rights(repo).Admin), nil
 }
 
 // named is what may name tickets of the trackers of a repo.

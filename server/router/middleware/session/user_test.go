@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -46,6 +47,10 @@ func (f *fakeMembership) Get(_ context.Context, _ forge.Forge, _ *model.User, _ 
 		return &model.OrgPerm{}, nil
 	}
 	return f.perm, nil
+}
+
+func (f *fakeMembership) Known(_ *model.User, _ string) (*model.OrgPerm, time.Time, bool) {
+	return f.perm, time.Now(), f.perm != nil
 }
 
 func newOrgMemberTestContext(user *model.User, org *model.Org) (*gin.Context, *httptest.ResponseRecorder) {

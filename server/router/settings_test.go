@@ -40,6 +40,10 @@ func (p orgPerms) Get(_ context.Context, _ forge.Forge, u *model.User, _ string)
 	return p[u.Login], nil
 }
 
+func (p orgPerms) Known(u *model.User, _ string) (*model.OrgPerm, time.Time, bool) {
+	return p[u.Login], time.Now(), true
+}
+
 // TestSettingsRights: who reads and who changes the settings of each level. What
 // one may not see is not there; what one may see and not change is forbidden.
 func TestSettingsRights(t *testing.T) {
