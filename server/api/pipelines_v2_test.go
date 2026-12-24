@@ -353,6 +353,7 @@ func TestPipelineV2Agent(t *testing.T) {
 		sum := fetchJSON[view.PipelineSummary](t, env, fmt.Sprintf("/api/v2/pipelines/%d", p.ID))
 		require.NotNil(t, sum.Workflows[0].Agent)
 		assert.Equal(t, tc.want, *sum.Workflows[0].Agent, tc.repo.FullName)
+		assert.Equal(t, tc.want.Name != "", sum.MayRestart, "as who may push")
 	}
 }
 

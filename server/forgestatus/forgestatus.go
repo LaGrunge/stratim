@@ -124,6 +124,7 @@ type Store interface {
 	GetUser(id int64) (*model.User, error)
 	WorkflowList(pipeline *model.Pipeline) ([]*model.Workflow, error)
 	WorkflowsByID(ids ...int64) (map[int64]*model.Workflow, error)
+	StepListFromWorkflowFind(workflow *model.Workflow) ([]*model.Step, error)
 	ForgeStatusSet(status *model.ForgeStatus) error
 	ForgeStatusCandidates(since, before int64, limit int) ([]*model.ForgeStatusCandidate, error)
 }
@@ -547,6 +548,7 @@ func (s *Sender) sync(p *pipelineSync, todo *marks, turn time.Time) (*marks, tim
 			s.done(w.ID, taken)
 			continue
 		}
+		s.tellWhereItFailed(w)
 		ctx, cancel := context.WithTimeout(s.ctx, s.policy.Attempt)
 		err := l.forge.Status(ctx, l.user, l.repo, l.pipeline, w)
 		cancel()
@@ -638,6 +640,20 @@ func (l *loaded) marked(todo *marks) []*model.Workflow {
 		}
 	}
 	return out
+}
+
+// tellWhereItFailed gives a workflow that failed again, after steps of a run before
+// were credited to it, its steps: its description names the one that failed.
+func (s *Sender) tellWhereItFailed(w *model.Workflow) {
+	if w.State != model.StatusFailure || len(w.ReusedSteps) == 0 {
+		return
+	}
+	steps, err := s.store.StepListFromWorkflowFind(w)
+	if err != nil {
+		log.Warn().Err(err).Int64("workflow_id", w.ID).Msg("statuses: cannot read the steps of a workflow")
+		return
+	}
+	w.Children = steps
 }
 
 // load reads what the statuses of the pipeline need. With errGone it

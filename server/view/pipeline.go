@@ -107,6 +107,9 @@ type PipelineView struct {
 	StepsTotal  int `json:"steps_total"`
 	StepsOK     int `json:"steps_ok"`
 	StepsFailed int `json:"steps_failed"`
+	// StepsCredited are the steps a restart did not run, as they passed in a run
+	// before: they are in none of the counts above.
+	StepsCredited int `json:"steps_credited,omitempty"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
 	// Error is the first error of the pipeline itself, not of a step, cut to
@@ -293,9 +296,11 @@ type StepAgainView struct {
 // CreditedStepView is a step a restarted workflow does not run again, as it ran in the
 // pipeline with the number.
 type CreditedStepView struct {
-	StepID         int64  `json:"step_id"`
-	PipelineNumber int64  `json:"pipeline_number"`
-	Name           string `json:"name"`
+	StepID         int64 `json:"step_id"`
+	PipelineNumber int64 `json:"pipeline_number"`
+	// PipelineID is the id of that pipeline; none once the step was deleted with it.
+	PipelineID int64  `json:"pipeline_id,omitempty"`
+	Name       string `json:"name"`
 	// Kind is clone, service, step or finalizer.
 	Kind       string `json:"kind"`
 	Status     string `json:"status"`
@@ -324,6 +329,9 @@ func newRestartView(w *model.Workflow, steps map[int64]*model.Step) *RestartView
 		if steps != nil {
 			step := steps[s.StepID]
 			c.LogGone = step == nil || step.LogDeleted
+			if step != nil {
+				c.PipelineID = step.PipelineID
+			}
 		}
 		v.Credited, of[s.PipelineNumber] = append(v.Credited, c), true
 	}
@@ -471,6 +479,10 @@ type PipelineSummary struct {
 	// Reused are the workflows a restart of the failed ones took over from
 	// earlier pipelines.
 	Reused []ReusedView `json:"reused,omitempty"`
+	// Restart tells of a restart of failed workflows what it goes on from.
+	Restart *PipelineRestart `json:"restart,omitempty"`
+	// MayRestart tells whether the reader may restart it, by their rights alone.
+	MayRestart bool `json:"may_restart,omitempty"`
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
@@ -585,7 +597,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		Title: cut(firstLine(titleOf(p))), Author: p.Author, AuthorAvatar: p.Avatar,
 		Status:    string(p.Status),
 		CreatedAt: TimeAt(p.Created), StartedAt: TimeAt(p.Started), FinishedAt: TimeAt(p.Finished),
-		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
+		StepsTotal: total, StepsOK: ok, StepsFailed: failed, StepsCredited: stepsCredited(p.Workflows),
 		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.Approval = approvalOf(l, repo, p)
@@ -626,15 +638,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 			v.Error = cut(oneLineOf(errorMessage(e)))
 		}
 	}
-	for _, w := range p.Workflows {
-		for _, s := range w.Children {
-			if len(v.FailedSteps) < MaxFailedSteps && summary.StepFailed(s) {
-				step := newStepView(w, s, causes)
-				step.Error = ""
-				v.FailedSteps = append(v.FailedSteps, step)
-			}
-		}
-	}
+	v.FailedSteps = failedStepsOf(p.Workflows, causes, MaxFailedSteps)
 	return v
 }
 

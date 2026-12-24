@@ -6671,7 +6671,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/outputs": {
             "get": {
-                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt, in the order of the config. Those of the workflows that a restart of\nthe failed ones took over are not among them: taken_over tells the pipelines that have them.",
+                "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt, in the order of the config. Those of the steps a restart credits\ncome first, each with the pipeline_number of the run it passed in. Those of the workflows that a\nrestart of the failed ones took over are not among them: taken_over tells the pipelines that have them.",
                 "produces": [
                     "application/json"
                 ],
@@ -6816,7 +6816,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart-plan": {
             "get": {
-                "description": "Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:\nwhich steps run and which are credited, as they passed, each with its reason. A step that runs starts with\nthe checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,\nand the plan tells what to add. A restart given its key as plan_key does what it tells, or nothing. Needs\npush access to the repo, a bot token the restart scope.\nRefused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504\nare to be asked again: too many plans at once, the forge or a service did not answer, no time was left.",
+                "description": "Tells what a restart of the failed workflows of the pipeline has to do, step by step, and changes nothing:\nwhich steps run and which are credited, as they passed, each with its reason. A step that runs starts with\nthe checkout and the files of its inputs, so each has to name these, else its workflow runs from the start,\nand the plan tells what to add. A restart given its key as plan_key does what it tells, or nothing. Who may\nonly read the repo gets it without the key, and without the forge or an extension being asked: 409 if it\ntakes these; so does a bot token without the restart scope.\nRefused as the restart is: 409 if none failed since the failed workflows were restarted. 429, 503 and 504\nare to be asked again: too many plans at once, the forge or a service did not answer, no time was left.",
                 "produces": [
                     "application/json"
                 ],
@@ -9831,6 +9831,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "description": "Name is the path of the file, or what the service of the config calls it. The\nworkflow it holds is told by builder.SanitizePath.",
                     "type": "string"
                 }
             }
@@ -9851,6 +9852,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "pipeline_id": {
+                    "description": "PipelineID is the id of that pipeline; none once the step was deleted with it.",
+                    "type": "integer"
                 },
                 "pipeline_number": {
                     "type": "integer"
@@ -11269,6 +11274,18 @@ const docTemplate = `{
                 }
             }
         },
+        "GoneOutput": {
+            "type": "object",
+            "properties": {
+                "expired_at": {
+                    "description": "ExpiredAt is when they expired; none if they are gone for another reason.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "HeadBreak": {
             "type": "object",
             "properties": {
@@ -12191,6 +12208,10 @@ const docTemplate = `{
                     "description": "Path is that of its file, if it has one only.",
                     "type": "string"
                 },
+                "pipeline_number": {
+                    "description": "PipelineNumber is that of the pipeline the step ran in, of a step that a restart\ncredits; left out of the steps the pipeline ran itself.",
+                    "type": "integer"
+                },
                 "reason": {
                     "description": "Reason tells why it failed, or what was left out of it.",
                     "type": "string"
@@ -12236,6 +12257,10 @@ const docTemplate = `{
                 "path": {
                     "description": "Path is that of its file, if it has one only.",
                     "type": "string"
+                },
+                "pipeline_number": {
+                    "description": "PipelineNumber is that of the pipeline the step ran in, of a step that a restart\ncredits; left out of the steps the pipeline ran itself.",
+                    "type": "integer"
                 },
                 "reason": {
                     "description": "Reason tells why it failed, or what was left out of it.",
@@ -12709,6 +12734,32 @@ const docTemplate = `{
                 }
             }
         },
+        "PipelineRestart": {
+            "type": "object",
+            "properties": {
+                "from_steps": {
+                    "description": "FromSteps are the steps its workflows go on from, each once; none of those that\nrun from the start.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "saved_s": {
+                    "description": "SavedS is about how many seconds the credited steps would take again: of each stage\nthe longest, of the workflow where that is most.",
+                    "type": "integer"
+                },
+                "tries": {
+                    "description": "Tries are the pipelines it goes on from, the oldest first, and itself last: at\nmost the newest MaxRestartTries of the TriesTotal. A restart that was canceled\nis none, unless it was gone on from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RestartTry"
+                    }
+                },
+                "tries_total": {
+                    "type": "integer"
+                }
+            }
+        },
         "PipelineSummary": {
             "type": "object",
             "properties": {
@@ -12797,6 +12848,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/StepInput"
                     }
                 },
+                "may_restart": {
+                    "description": "MayRestart tells whether the reader may restart it, by their rights alone.",
+                    "type": "boolean"
+                },
                 "number": {
                     "type": "integer"
                 },
@@ -12825,6 +12880,14 @@ const docTemplate = `{
                 "repo_id": {
                     "type": "integer"
                 },
+                "restart": {
+                    "description": "Restart tells of a restart of failed workflows what it goes on from.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PipelineRestart"
+                        }
+                    ]
+                },
                 "reused": {
                     "description": "Reused are the workflows a restart of the failed ones took over from\nearlier pipelines.",
                     "type": "array",
@@ -12848,6 +12911,10 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "steps_credited": {
+                    "description": "StepsCredited are the steps a restart did not run, as they passed in a run\nbefore: they are in none of the counts above.",
+                    "type": "integer"
                 },
                 "steps_failed": {
                     "type": "integer"
@@ -13021,6 +13088,10 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                },
+                "steps_credited": {
+                    "description": "StepsCredited are the steps a restart did not run, as they passed in a run\nbefore: they are in none of the counts above.",
+                    "type": "integer"
                 },
                 "steps_failed": {
                     "type": "integer"
@@ -14022,6 +14093,10 @@ const docTemplate = `{
                     "description": "ConfigWarnings are how many others the config has: the page of the pipeline lists\nthem.",
                     "type": "integer"
                 },
+                "estimate_s": {
+                    "description": "EstimateS is about how many seconds the restart takes, with the workflows that wait\nfor others after these and no less than what still runs of the pipeline before, and\nWholeS as if each of its workflows ran from the start; absent when not known.",
+                    "type": "integer"
+                },
                 "from_id": {
                     "description": "FromID and FromNumber are the pipeline it goes on from: the newest restart\nof the failed workflows, the pipeline itself if there is none.",
                     "type": "integer"
@@ -14064,6 +14139,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "whole_pipeline_s": {
+                    "description": "WholePipelineS is about how many seconds the whole pipeline takes from the\nstart, from its first start to its end: as the last one that passed of its branch\nand event, else of its event; absent if there is none.",
+                    "type": "integer"
+                },
+                "whole_s": {
+                    "type": "integer"
+                },
                 "workflows": {
                     "description": "Workflows are those to run, Reused those taken over whole.",
                     "type": "array",
@@ -14090,6 +14172,13 @@ const docTemplate = `{
                 },
                 "text": {
                     "type": "string"
+                },
+                "without_outputs": {
+                    "description": "Without are the steps right before it that do not tell in the config what they\nleave for others, of add_inputs: if it needs files of one, that has to name them\nas outputs too.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -14103,6 +14192,14 @@ const docTemplate = `{
                 "estimate_s": {
                     "description": "EstimateS is about how many seconds it takes, if known.",
                     "type": "integer"
+                },
+                "gone": {
+                    "description": "Gone is the output it makes again, of files_gone.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/GoneOutput"
+                        }
+                    ]
                 },
                 "kind": {
                     "description": "Kind is clone, service, step or finalizer.",
@@ -14151,6 +14248,10 @@ const docTemplate = `{
                 "estimate_s": {
                     "description": "EstimateS is about how many seconds the steps that run take, by their\nmedians, and WholeS all of them; absent when that of one is not known.",
                     "type": "integer"
+                },
+                "file": {
+                    "description": "File is the config file it is written in.",
+                    "type": "string"
                 },
                 "from_step": {
                     "description": "FromStep is the first step that has to run, but for those that passed and are\nasked for, which may be before it; none if only those that run every time do, as\nfinalizers.",
@@ -14236,6 +14337,33 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "RestartTry": {
+            "type": "object",
+            "properties": {
+                "failed_steps": {
+                    "description": "FailedSteps are as in PipelineView: the first with a cause tells why it failed.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepView"
+                    }
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },

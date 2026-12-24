@@ -603,6 +603,49 @@ steps:
 	}
 }
 
+// What a credited step left on its machine is not on the next: it is told if a step that
+// runs after it has the machine too.
+func TestPlanNotesWhatIsOnTheMachine(t *testing.T) {
+	t.Parallel()
+	const socket = "volumes: ['/var/run/docker.sock:/var/run/docker.sock']"
+	for name, tt := range map[string]struct {
+		build, more, run string
+		want             string
+	}{
+		"a socket":             {socket, "inputs: []", socket, "on_restart: run"},
+		"privileged":           {"privileged: true", "inputs: []", socket, "on_restart: run"},
+		"it names no inputs":   {socket, "", socket, "inputs: []\non_restart: run"},
+		"it runs again":        {socket, "inputs: [], on_restart: run", socket, ""},
+		"only it has one":      {socket, "inputs: []", "", ""},
+		"only the next has it": {"volumes: ['/cache:/cache']", "inputs: []", socket, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			step := func(name string, more ...string) string {
+				s := "  - {name: " + name + ", image: i, commands: [x]"
+				for _, m := range more {
+					if m != "" {
+						s += ", " + m
+					}
+				}
+				return s + "}\n"
+			}
+			steps := compile(t, "skip_clone: true\nsteps:\n"+step("build", tt.build, tt.more)+step("smoke", tt.run, "inputs: []"))
+			w := Plan(steps, ranIn(steps, map[string]string{"smoke": "failure"}), nil, Files{})
+			require.Nil(t, w.Whole)
+			if tt.want == "" {
+				assert.Empty(t, w.Mind)
+				return
+			}
+			require.Len(t, w.Mind, 1)
+			assert.Equal(t, NoteMachineState, w.Mind[0].Code)
+			assert.Equal(t, "build", w.Mind[0].Step)
+			assert.Equal(t, tt.want, w.Mind[0].Add)
+			assert.Contains(t, w.Mind[0].Text, "step build is credited, and step smoke runs after it")
+		})
+	}
+}
+
 // The commit tells the code only of a clone by the settings of a plugin the server knows.
 func TestPlanOfACloneOfItsOwn(t *testing.T) {
 	t.Parallel()
@@ -721,6 +764,39 @@ steps:
 	require.Len(t, w.Mind, 1)
 	assert.Equal(t, "inputs:\n  - build/packages", w.Mind[0].Add)
 	assert.NotContains(t, w.Mind[0].Text, "server")
+	assert.Empty(t, w.Mind[0].Without)
+
+	steps[slices.IndexFunc(steps, func(s Step) bool { return s.Name == "build" })].Outputs = nil
+	w = Plan(steps, ranIn(steps, map[string]string{"test": "failure"}), nil, Files{})
+	require.Len(t, w.Mind, 1)
+	assert.Equal(t, []string{"build"}, w.Mind[0].Without, "it does not tell what it leaves")
+}
+
+// A plan tells how many steps it goes on from side by side, and of one that runs for
+// its files which they are, and when their time was over.
+func TestPlanStartsAndGone(t *testing.T) {
+	t.Parallel()
+	steps := compile(t, `
+skip_clone: true
+steps:
+  - {name: build, image: i, commands: [x], depends_on: [], inputs: [], outputs: {packages: out}}
+  - {name: unit, image: i, commands: [x], depends_on: [build], inputs: []}
+  - {name: mtr, image: i, commands: [x], depends_on: [build], inputs: []}
+  - {name: smoke, image: i, commands: [x], depends_on: [build], inputs: [build/packages]}
+  - {name: report, image: i, commands: [x], depends_on: [unit, mtr], inputs: []}
+`)
+	w := Plan(steps, ranIn(steps, map[string]string{"unit": "failure", "mtr": "failure"}), nil, Files{})
+	require.Nil(t, w.Whole)
+	assert.Equal(t, "unit", w.From)
+	assert.Equal(t, []string{"unit", "mtr"}, w.Starts)
+
+	packages := Output{Step: "build", Name: "packages"}
+	w = Plan(steps, ranIn(steps, map[string]string{"smoke": "failure"}), nil, Files{Lack: map[Output]string{packages: "its files expired"}, Expired: map[Output]int64{packages: 77}})
+	require.Nil(t, w.Whole)
+	assert.Equal(t, "build", w.From)
+	assert.Equal(t, []string{"build"}, w.Starts)
+	assert.Equal(t, &GoneOutput{Name: "packages", Expired: 77}, w.Steps[0].Gone)
+	assert.Nil(t, w.Steps[3].Gone)
 }
 
 // Nothing after a finalizer that signs out needs the step that signs in, but it does.

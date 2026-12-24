@@ -49,6 +49,7 @@ type Pipeline struct {
 	Branch               string                  `json:"branch"                     xorm:"INDEX(pipelines_repo_branch) INDEX(pipelines_repo_event_branch) 'branch'"`
 	RerunCount           int64                   `json:"rerun_count"                xorm:"rerun_count"`
 	PartialRestart       bool                    `json:"partial_restart"            xorm:"partial_restart"`                  // set if the pipeline only reruns the failed workflows of its parent
+	EstimateS            int64                   `json:"-"                          xorm:"NOT NULL DEFAULT 0 'estimate_s'"`  // about how many seconds a partial restart takes, by its plan; 0 if not known
 	ReusedWorkflows      []*ReusedWorkflow       `json:"reused_workflows,omitempty" xorm:"json LONGTEXT 'reused_workflows'"` // the workflows a partial restart took over from earlier pipelines
 	Ref                  string                  `json:"ref"                        xorm:"ref"`
 	Refspec              string                  `json:"refspec"                    xorm:"refspec"`
@@ -320,6 +321,8 @@ type PipelineFilter struct {
 	Events      []WebhookEvent
 	RefContains string
 	Status      StatusValue
+	// Whole leaves out the restarts of failed workflows, which ran a part.
+	Whole bool
 }
 
 // PipelineQuery selects the pipelines of a repo, newest first: those with
@@ -350,6 +353,9 @@ type PipelineQuery struct {
 	PullRequests []string
 	Commits      []string
 	Cron         string
+	// First selects the pipeline with the number and all restarts that go back to
+	// it (Pipeline.FirstNumber).
+	First int64
 	// IDs selects the pipelines with one of the ids; After those with an id
 	// above it. Oldest gives them oldest first.
 	IDs    []int64

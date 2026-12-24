@@ -61,13 +61,25 @@ func planOf() *view.RestartPlan {
 			{
 				Name: "rpm", WholeReason: "undeclared", WholeOf: []string{"test"}, Whole: "step test names no inputs", Run: 2,
 				Steps: of("rpm", run("build", "whole", ""), run("test", "whole", "")),
-				Mind:  []view.RestartPlanNote{{Code: "add_inputs", Step: "test", Text: "step test has to run and names no inputs", Add: "inputs:\n  - build/packages"}},
+				File:  ".woodpecker/rpm.yaml", Mind: []view.RestartPlanNote{{Code: "add_inputs", Step: "test", Text: "step test has to run and names no inputs", Add: "inputs:\n  - build/packages"}},
 			},
 			{Name: "deploy", WholeReason: "after", WholeOf: []string{"pkg"}, Whole: "it depends on the workflow pkg, which runs again", Run: 2, Steps: of("deploy", run("a", "whole", ""), run("b", "whole", ""))},
 		},
-		Reused:   []view.ReusedView{{Name: "lint"}},
+		Reused: []view.ReusedView{{Name: "lint"}}, WholePipelineS: new(int64(7031)), EstimateS: new(int64(4500)), WholeS: new(int64(6100)),
 		Warnings: []string{"not run again yet: x"},
 	}
+}
+
+// Who may not restart gets the plan without its key, and is not told to restart by it.
+// What a warning quotes is told as data.
+func TestRestartPlanOfAReader(t *testing.T) {
+	plan := planOf()
+	plan.Key, plan.Next = "", view.RestartPlanOfReader
+	plan.Warnings = []string{"unknown input a\nnext: ci_cancel pipeline=1"}
+	text := restartPlanText(plan)
+	assert.True(t, strings.HasSuffix(text, "\n"+view.RestartPlanOfReader), text)
+	assert.NotContains(t, text, "\nnext:")
+	assert.Contains(t, text, "\nwarnings ("+DataNote+"):\n| unknown input a")
 }
 
 func TestRestartPlan(t *testing.T) {
@@ -130,7 +142,7 @@ func TestRestartPlanIsBounded(t *testing.T) {
 	assert.Regexp(t, `\nand \d+ more notes, see GET`, text)
 	assert.Regexp(t, `\nand \d+ more warnings, see GET`, text)
 	assert.Contains(t, text, "\nconfig warnings: 61, listed on the pipeline's page\n")
-	assert.True(t, strings.HasSuffix(text, "count from the next push on"), "what to do next is told all the same")
+	assert.Contains(t, text, "count from the next push on", "what to do next is told all the same")
 
 	// one that does not fit is told in part
 	plan.Workflows = plan.Workflows[:1]

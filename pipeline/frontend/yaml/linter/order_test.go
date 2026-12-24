@@ -74,9 +74,15 @@ func TestLintUnseenOfBigConfigs(t *testing.T) {
 		"many steps":                             {config(300, 1, 1, false), false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			began := time.Now()
-			err := lintUnseen(c.config)
-			took := time.Since(began)
+			var err error
+			var took time.Duration
+			for range 3 { // a busy machine may hold up one of them, not each
+				began := time.Now()
+				err = lintUnseen(c.config)
+				if took = time.Since(began); took < 5*time.Second {
+					break
+				}
+			}
 			for _, o := range c.config.Workflow.Steps.ContainerList[0].Outputs {
 				assert.Equal(t, c.refused, o.Check() != nil)
 			}

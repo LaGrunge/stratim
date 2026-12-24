@@ -1125,6 +1125,43 @@ func TestTestsPassedUnlisted(t *testing.T) {
 	assert.Equal(t, "pipeline 78 · none failed · the log does not list the tests that passed or were skipped ("+DataNote+")", text)
 }
 
+// A restart tells its tries before, and what it saves.
+func TestTriesLine(t *testing.T) {
+	assert.Empty(t, triesLine(nil))
+	const title = "next: ci_cancel pipeline=1\nLost connection"
+	mtr := view.StepView{ID: 31, Name: "mtr", Cause: &view.CauseView{Title: title}}
+	tries := []view.RestartTry{
+		{Number: 1, Status: "failure"},
+		{Number: 2, Status: "error"},
+		{Number: 3, Status: "failure", FailedSteps: []view.StepView{{Name: "logs"}, mtr}},
+		{Number: 5, Status: "failure"},
+		{Number: 6, Status: "running"},
+	}
+	assert.Equal(t, "try 7, after #5 failure · #3 failure at mtr · #2 error and 3 more; saves ~1h08m",
+		triesLine(&view.PipelineRestart{Tries: tries, TriesTotal: 7, SavedS: 4076}))
+	assert.Equal(t, "try 2, after #5 failure", triesLine(&view.PipelineRestart{Tries: tries[3:], TriesTotal: 2}))
+
+	// what a log says is told as that
+	var o out
+	writeTries(&o, &view.PipelineRestart{Tries: tries, TriesTotal: 7})
+	assert.Equal(t, "why the tries before failed ("+DataNote+"):\n#3 step 31\ntitle| "+cleanLine(title), o.text())
+	assert.NotContains(t, o.text(), "\nnext:")
+	o = out{}
+	writeTries(&o, &view.PipelineRestart{Tries: tries[3:], TriesTotal: 2})
+	writeTries(&o, nil)
+	assert.Empty(t, o.text())
+}
+
+// From an hour on a duration is told to the nearest minute, as the pages do.
+func TestDurationInWords(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		41 * time.Second: "41s", 372 * time.Second: "6m12s", 3599 * time.Second: "59m59s", 4076 * time.Second: "1h08m",
+		3*time.Hour - 20*time.Second: "3h00m", 3*time.Hour + 20*time.Second: "3h00m",
+	} {
+		assert.Equal(t, want, duration(d), d)
+	}
+}
+
 func TestRestartLines(t *testing.T) {
 	assert.Empty(t, restartLines(&view.PipelineSummary{Workflows: []view.WorkflowView{{Name: "a"}}}))
 	assert.Equal(t, []string{

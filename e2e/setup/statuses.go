@@ -98,7 +98,7 @@ func (s *Statuses) status(_ context.Context, _ *model.User, _ *model.Repo, p *mo
 	}
 	s.taken[w.ID] = append(s.taken[w.ID], w.State)
 	// what a forge sends, as each does
-	s.described[w.ID] = append(s.described[w.ID], common.StatusDescription(w.State, w.StatusNote, s.noteMax))
+	s.described[w.ID] = append(s.described[w.ID], common.StatusDescription(w, s.noteMax))
 	return nil
 }
 

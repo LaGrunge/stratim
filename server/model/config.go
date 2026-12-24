@@ -20,8 +20,10 @@ type Config struct {
 	ID     int64  `json:"-"    xorm:"pk autoincr 'id'"`
 	RepoID int64  `json:"-"    xorm:"UNIQUE(s) 'repo_id'"`
 	Hash   string `json:"hash" xorm:"UNIQUE(s) 'hash'"`
-	Name   string `json:"name" xorm:"UNIQUE(s) 'name'"`
-	Data   []byte `json:"data" xorm:"LONGBLOB 'data'"`
+	// Name is the path of the file, or what the service of the config calls it. The
+	// workflow it holds is told by builder.SanitizePath.
+	Name string `json:"name" xorm:"UNIQUE(s) 'name'"`
+	Data []byte `json:"data" xorm:"LONGBLOB 'data'"`
 } //	@name	Config
 
 func (Config) TableName() string {

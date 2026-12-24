@@ -16,6 +16,10 @@ package common
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
 	"text/template"
 
 	"github.com/rs/zerolog/log"
@@ -54,18 +58,76 @@ func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workfl
 }
 
 // StatusDescription is the description a forge shows with the status of a
-// workflow in state: its note (model.Workflow.StatusNote) on one line, cut
-// to limit characters; the usual description of the state when there is no
-// note or limit is 0, for a forge that shows none (forge.Capabilities).
-func StatusDescription(state model.StatusValue, note string, limit int) string {
-	note = model.StatusNoteText(note)
-	if note == "" || limit <= 0 {
-		return GetPipelineStatusDescription(state)
+// workflow: its note (model.Workflow.StatusNote) on one line, or how it went on from
+// the steps of a run before, cut to limit characters; the usual description of its
+// state when there is neither or limit is 0, for a forge that shows none
+// (forge.Capabilities).
+func StatusDescription(workflow *model.Workflow, limit int) string {
+	if limit <= 0 {
+		return GetPipelineStatusDescription(workflow.State)
 	}
-	if runes := []rune(note); len(runes) > limit {
+	text := cmp.Or(model.StatusNoteText(workflow.StatusNote), wentOn(workflow), GetPipelineStatusDescription(workflow.State))
+	return cutTo(text, limit)
+}
+
+func cutTo(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
 		return string(runes[:limit-1]) + "…"
 	}
-	return note
+	return text
+}
+
+const (
+	// A step is named with so many characters, for what comes after to be seen too.
+	maxStatusStep = 60
+	// More runs than these are told by how many they are.
+	maxStatusRuns = 3
+)
+
+// wentOn tells how a workflow ended that steps of a run before are credited to, as
+// "Passed from mtr on, 13 steps credited from #4631"; "" of another, and of one that
+// did not pass nor fail. It fails at the first of its Children that did.
+func wentOn(w *model.Workflow) string {
+	var runs []string
+	credited := 0
+	for _, s := range w.ReusedSteps {
+		if s.State == model.StatusSkipped {
+			continue
+		}
+		credited++
+		if run := fmt.Sprintf("#%d", s.PipelineNumber); !slices.Contains(runs, run) {
+			runs = append(runs, run)
+		}
+	}
+	if credited == 0 || w.Restart == nil {
+		return ""
+	}
+	var text string
+	switch w.State {
+	case model.StatusSuccess:
+		text = "Passed"
+		if len(w.Restart.Starts) > 1 {
+			text += fmt.Sprintf(" from %d steps on", len(w.Restart.Starts))
+		} else if w.Restart.FromStep != "" {
+			text += " from " + cutTo(w.Restart.FromStep, maxStatusStep) + " on"
+		}
+	case model.StatusFailure:
+		text = "Failed"
+		if i := slices.IndexFunc(w.Children, func(s *model.Step) bool { return s.Failing() && s.Failure != model.FailureIgnore }); i >= 0 {
+			text += " at " + cutTo(w.Children[i].Name, maxStatusStep)
+		}
+	default:
+		return ""
+	}
+	plural := "s"
+	if credited == 1 {
+		plural = ""
+	}
+	from := strings.Join(runs, ", ")
+	if len(runs) > maxStatusRuns {
+		from = fmt.Sprintf("%d runs", len(runs))
+	}
+	return model.StatusNoteText(fmt.Sprintf("%s, %d step%s credited from %s", text, credited, plural, from))
 }
 
 // GetPipelineStatusDescription is a helper function that generates a description

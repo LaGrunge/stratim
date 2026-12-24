@@ -10214,6 +10214,68 @@ func (_c *MockStore_OutputsOfStep_Call) RunAndReturn(run func(stepID int64) ([]*
 	return _c
 }
 
+// OutputsOfSteps provides a mock function for the type MockStore
+func (_mock *MockStore) OutputsOfSteps(stepIDs []int64) ([]*model.StepOutput, error) {
+	ret := _mock.Called(stepIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OutputsOfSteps")
+	}
+
+	var r0 []*model.StepOutput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64) ([]*model.StepOutput, error)); ok {
+		return returnFunc(stepIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64) []*model.StepOutput); ok {
+		r0 = returnFunc(stepIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.StepOutput)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64) error); ok {
+		r1 = returnFunc(stepIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OutputsOfSteps_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OutputsOfSteps'
+type MockStore_OutputsOfSteps_Call struct {
+	*mock.Call
+}
+
+// OutputsOfSteps is a helper method to define mock.On call
+//   - stepIDs []int64
+func (_e *MockStore_Expecter) OutputsOfSteps(stepIDs any) *MockStore_OutputsOfSteps_Call {
+	return &MockStore_OutputsOfSteps_Call{Call: _e.mock.On("OutputsOfSteps", stepIDs)}
+}
+
+func (_c *MockStore_OutputsOfSteps_Call) Run(run func(stepIDs []int64)) *MockStore_OutputsOfSteps_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OutputsOfSteps_Call) Return(stepOutputs []*model.StepOutput, err error) *MockStore_OutputsOfSteps_Call {
+	_c.Call.Return(stepOutputs, err)
+	return _c
+}
+
+func (_c *MockStore_OutputsOfSteps_Call) RunAndReturn(run func(stepIDs []int64) ([]*model.StepOutput, error)) *MockStore_OutputsOfSteps_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OutputsOfWorkflows provides a mock function for the type MockStore
 func (_mock *MockStore) OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error) {
 	ret := _mock.Called(workflowIDs, now)

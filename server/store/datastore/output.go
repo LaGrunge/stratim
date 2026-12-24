@@ -173,20 +173,90 @@ func (s storage) OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error
 	return rows, err
 }
 
+func (s storage) OutputsOfSteps(stepIDs []int64) ([]*model.StepOutput, error) {
+	of := make(map[int64][]*model.StepOutput)
+	for ids := range slices.Chunk(stepIDs, outputsIDs) {
+		var rows []*model.StepOutput
+		if err := s.engine.In("step_id", ids).Asc("attempt", "id").Find(&rows); err != nil {
+			return nil, err
+		}
+		for _, o := range rows {
+			of[o.StepID] = append(of[o.StepID], o)
+		}
+	}
+	outputs := []*model.StepOutput{}
+	for _, id := range stepIDs {
+		outputs = append(outputs, of[id]...)
+	}
+	return outputs, nil
+}
+
 func (s storage) OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error) {
 	counts := []*model.WorkflowFiles{}
 	for ids := range slices.Chunk(workflowIDs, outputsIDs) {
-		var rows []*model.WorkflowFiles
+		var workflows []*model.Workflow
+		if err := s.engine.In("id", ids).Cols("id", "pipeline_id", "pid", "reused_steps").Asc("id").Find(&workflows); err != nil {
+			return nil, err
+		}
+		var own []*model.WorkflowFiles
 		if err := s.engine.SQL(`SELECT w.id AS id, SUM(o.files) AS files, SUM(o.size) AS size
 FROM workflows w INNER JOIN step_outputs o ON o.pipeline_id = w.pipeline_id
 INNER JOIN steps s ON s.id = o.step_id AND s.ppid = w.pid
-WHERE w.id IN `+inList(len(ids))+` AND o.state = 'kept' AND o.expires > ? GROUP BY w.id ORDER BY w.id`,
-			append(anySlice(ids), now)...).Find(&rows); err != nil {
+WHERE w.id IN `+inList(len(ids))+` AND o.state = 'kept' AND o.expires > ? GROUP BY w.id`,
+			append(anySlice(ids), now)...).Find(&own); err != nil {
 			return nil, err
 		}
-		counts = append(counts, rows...)
+		ofWorkflow := make(map[int64]*model.WorkflowFiles, len(own))
+		for _, n := range own {
+			ofWorkflow[n.WorkflowID] = n
+		}
+		var credited []int64
+		for _, w := range workflows {
+			for _, step := range w.ReusedSteps {
+				credited = append(credited, step.StepID)
+			}
+		}
+		ofStep, err := s.filesOfSteps(credited, now)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range workflows {
+			n := model.WorkflowFiles{WorkflowID: w.ID}
+			if of := ofWorkflow[w.ID]; of != nil {
+				n = *of
+			}
+			for _, step := range w.ReusedSteps {
+				n.Files += ofStep[step.StepID].Files
+				n.Size += ofStep[step.StepID].Size
+			}
+			if n.Files > 0 {
+				counts = append(counts, &n)
+			}
+		}
 	}
 	return counts, nil
+}
+
+// stepFiles are the files kept of the outputs of a step, counted.
+type stepFiles struct {
+	StepID int64 `xorm:"'step_id'"`
+	Files  int   `xorm:"'files'"`
+	Size   int64 `xorm:"'size'"`
+}
+
+func (s storage) filesOfSteps(stepIDs []int64, now int64) (map[int64]stepFiles, error) {
+	of := make(map[int64]stepFiles)
+	for ids := range slices.Chunk(stepIDs, outputsIDs) {
+		var rows []stepFiles
+		if err := s.engine.SQL(`SELECT step_id, SUM(files) AS files, SUM(size) AS size FROM step_outputs
+WHERE step_id IN `+inList(len(ids))+` AND state = 'kept' AND expires > ? GROUP BY step_id`, append(anySlice(ids), now)...).Find(&rows); err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			of[r.StepID] = r
+		}
+	}
+	return of, nil
 }
 
 func (s storage) OutputsPublish(ctx context.Context, scope model.BlobScope, stepID int64, attempt int, results []*model.OutputResult, now int64) ([]string, error) {

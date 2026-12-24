@@ -99,6 +99,12 @@ type FailedRestart struct {
 	PlanKey string
 	// Turn is waited for before each build of the config, nil for at once.
 	Turn Turn
+	// Estimate tells about how many seconds the restart of a plan takes, 0 if that is
+	// not known; nil for no estimate.
+	Estimate func(*RestartPlan) int64
+	// Stored has a plan made of what is stored alone, asking neither the forge nor an
+	// extension: an *ErrConflict if it takes these. It is not for a restart.
+	Stored bool
 }
 
 // RestartFailed creates a new pipeline out of the old one that only runs the
@@ -146,7 +152,7 @@ func RestartFailed(ctx context.Context, store store.Store, lastPipeline *model.P
 	defer release()
 	order := &restartOrder{
 		forge: forge, store: store, user: user, repo: repo, asked: lastPipeline, envs: how.Envs,
-		source: source, fromStart: how.FromStart, wishes: how.Run, key: how.PlanKey, turn: how.Turn,
+		source: source, fromStart: how.FromStart, wishes: how.Run, key: how.PlanKey, turn: how.Turn, estimate: how.Estimate,
 	}
 	prepared, err := order.prepare(ctx)
 	if err != nil {
@@ -202,6 +208,9 @@ func (o *restartOrder) make(ctx context.Context, prepared *model.Pipeline) (*mad
 			return nil, errors.New(msg)
 		}
 		pipeline.Workflows = items.rows(pipeline, o.repo)
+		if o.estimate != nil {
+			pipeline.EstimateS = o.estimate(o.told())
+		}
 		claim := &model.RestartClaim{
 			Configs: configs,
 			// from now on their statuses are the new pipeline's to tell
@@ -408,7 +417,12 @@ func endUnfinishedSteps(store store.Store, wf *model.Workflow, now int64) {
 }
 
 func linkPipelineConfigs(store store.Store, configs []*model.Config, pipelineID int64) error {
+	linked := make(map[int64]bool, len(configs))
 	for _, conf := range configs {
+		if linked[conf.ID] { // of two files whose names are the same once cut, see configName
+			continue
+		}
+		linked[conf.ID] = true
 		pipelineConfig := &model.PipelineConfig{
 			ConfigID:   conf.ID,
 			PipelineID: pipelineID,

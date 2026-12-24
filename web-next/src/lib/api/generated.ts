@@ -146,6 +146,7 @@ export interface CreditedStepView {
   kind?: string;
   log_gone?: boolean;
   name?: string;
+  pipeline_id?: number;
   pipeline_number?: number;
   started_at?: string;
   status?: string;
@@ -485,6 +486,11 @@ export interface FlakyStepReport {
   without_cause?: number;
 }
 
+export interface GoneOutput {
+  expired_at?: string;
+  name?: string;
+}
+
 export interface HeadBreak {
   compare_url?: string;
   confirmed?: boolean;
@@ -752,6 +758,7 @@ export interface OutputPage {
   name?: string;
   next?: string;
   path?: string;
+  pipeline_number?: number;
   reason?: string;
   sha256?: string;
   size?: number;
@@ -767,6 +774,7 @@ export interface OutputSummary {
   file_count?: number;
   name?: string;
   path?: string;
+  pipeline_number?: number;
   reason?: string;
   sha256?: string;
   size?: number;
@@ -819,6 +827,13 @@ export interface PipelineRef {
   number?: number;
 }
 
+export interface PipelineRestart {
+  from_steps?: string[];
+  saved_s?: number;
+  tries?: RestartTry[];
+  tries_total?: number;
+}
+
 export interface PipelineSummary {
   approval?: ApprovalView;
   author?: string;
@@ -839,6 +854,7 @@ export interface PipelineSummary {
   from_fork?: boolean;
   id?: number;
   inputs?: StepInput[];
+  may_restart?: boolean;
   number?: number;
   path_scope?: PathScopeView;
   picked_workflow?: string;
@@ -846,11 +862,13 @@ export interface PipelineSummary {
   pull_request_url?: string;
   repo?: string;
   repo_id?: number;
+  restart?: PipelineRestart;
   reused?: ReusedView[];
   rights?: RepoRights;
   source_branch?: string;
   started_at?: string;
   status?: string;
+  steps_credited?: number;
   steps_failed?: number;
   steps_ok?: number;
   steps_total?: number;
@@ -893,6 +911,7 @@ export interface PipelineView {
   source_branch?: string;
   started_at?: string;
   status?: string;
+  steps_credited?: number;
   steps_failed?: number;
   steps_ok?: number;
   steps_total?: number;
@@ -1055,6 +1074,7 @@ export interface RepoView {
 
 export interface RestartPlan {
   config_warnings?: number;
+  estimate_s?: number;
   from_id?: number;
   from_number?: number;
   from_start?: boolean;
@@ -1064,6 +1084,8 @@ export interface RestartPlan {
   reused?: ReusedView[];
   run?: string[];
   warnings?: string[];
+  whole_pipeline_s?: number;
+  whole_s?: number;
   workflows?: RestartPlanWorkflow[];
 }
 
@@ -1072,11 +1094,13 @@ export interface RestartPlanNote {
   code?: string;
   step?: string;
   text?: string;
+  without_outputs?: string[];
 }
 
 export interface RestartPlanStep {
   action?: string;
   estimate_s?: number;
+  gone?: GoneOutput;
   kind?: string;
   name?: string;
   of?: string;
@@ -1092,6 +1116,7 @@ export interface RestartPlanStep {
 export interface RestartPlanWorkflow {
   credited?: number;
   estimate_s?: number;
+  file?: string;
   from_step?: string;
   mind?: RestartPlanNote[];
   name?: string;
@@ -1114,6 +1139,15 @@ export interface RestartRequest {
   plan_key?: string;
   reason?: string;
   run?: string[];
+}
+
+export interface RestartTry {
+  failed_steps?: StepView[];
+  finished_at?: string;
+  id?: number;
+  number?: number;
+  started_at?: string;
+  status?: string;
 }
 
 export interface RestartView {

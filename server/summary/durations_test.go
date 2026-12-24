@@ -49,7 +49,7 @@ func expectLookup(s *store_mocks.MockStore, found ...*model.Pipeline) {
 	s.On("GetPipelineList", testRepo,
 		mock.MatchedBy(func(o *model.ListOptionsWithAll) bool { return !o.All && o.Page == 1 && o.PerPage == 1 }),
 		mock.MatchedBy(func(f *model.PipelineFilter) bool {
-			return f.Branch == branch && slices.Equal(f.Events, []model.WebhookEvent{event}) && f.Status == model.StatusSuccess
+			return f.Branch == branch && slices.Equal(f.Events, []model.WebhookEvent{event}) && f.Status == model.StatusSuccess && f.Whole
 		}),
 	).Return(found, nil).Once()
 }
@@ -61,6 +61,23 @@ func TestDurationsLooksUpOnce(t *testing.T) {
 
 	assert.Equal(t, 35*time.Minute, d.Typical(s, testRepo, running("main", model.EventPush)))
 	assert.Equal(t, 35*time.Minute, d.Typical(s, testRepo, running("main", model.EventPush)), "cached")
+}
+
+// A restart of failed workflows runs a part: it is not typical, and is told an end only by its plan.
+func TestDurationsOfARestartOfFailed(t *testing.T) {
+	part := succeeded(6, "main", model.EventPush, 2)
+	part.PartialRestart = true
+	s := store_mocks.NewMockStore(t)
+	d := NewDurations(0)
+	expectLookup(s, succeeded(5, "main", model.EventPush, 35))
+
+	assert.Equal(t, 35*time.Minute, d.Typical(s, testRepo, running("main", model.EventPush)))
+	d.Observe(testRepo, part)
+	assert.Equal(t, 35*time.Minute, d.Typical(s, testRepo, running("main", model.EventPush)))
+	part.Status = model.StatusRunning
+	assert.Zero(t, d.Typical(s, testRepo, part))
+	part.EstimateS = 90
+	assert.Equal(t, 90*time.Second, d.Typical(s, testRepo, part), "by its plan")
 }
 
 func TestDurationsNoneFoundIsKept(t *testing.T) {

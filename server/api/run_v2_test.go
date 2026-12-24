@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +67,7 @@ type runEnv struct {
 	fetchErr error
 	fetched  int
 	headErr  error
+	repoErr  error // what the forge answers of a repo
 	// onHead, if set, is called as the forge is asked for the head of a branch
 	onHead    func(context.Context) error
 	started   int
@@ -75,7 +77,7 @@ type runEnv struct {
 
 func newRunEnv(t *testing.T) *runEnv {
 	t.Helper()
-	env := &runEnv{eventsV2Env: newEventsV2Env(t), configs: map[string]string{"build": runBuild, "full": runFull, "nightly": runCron}}
+	env := &runEnv{repoErr: forge_types.ErrRepoNotFound, eventsV2Env: newEventsV2Env(t), configs: map[string]string{"build": runBuild, "full": runFull, "nightly": runCron}}
 	env.pushTo(t, env.mine)
 	org, err := env.store.OrgFindByName(env.user.Login, 0)
 	require.NoError(t, err)
@@ -86,7 +88,10 @@ func newRunEnv(t *testing.T) *runEnv {
 	forgeMock.On("Name").Return("mock").Maybe()
 	forgeMock.On("URL").Return("https://forge.example.test").Maybe()
 	// what a guest of a public repo may do is asked beside the answer
-	forgeMock.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, forge_types.ErrRepoNotFound).Maybe()
+	forgeMock.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(context.Context, *model.User, model.ForgeRemoteID, string, string) (*model.Repo, error) {
+			return nil, env.repoErr
+		}).Maybe()
 	forgeMock.On("Netrc", mock.Anything, mock.Anything).Return(&model.Netrc{}, nil).Maybe()
 	forgeMock.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(ctx context.Context, _ *model.User, _ *model.Repo, branch string) (*model.Commit, error) {
@@ -158,6 +163,22 @@ func newRunEnv(t *testing.T) *runEnv {
 
 func (env *runEnv) path(what string) string {
 	return fmt.Sprintf("/api/v2/repos/%d/%s", env.mine.ID, what)
+}
+
+// pipelineThatFailed is one whose first workflow is red.
+func (env *runEnv) pipelineThatFailed(t *testing.T) *model.Pipeline {
+	t.Helper()
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), RunRequest{Branch: "main"})
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var made view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &made))
+	p, err := env.store.GetPipeline(made.ID)
+	require.NoError(t, err)
+	workflows, err := env.store.WorkflowGetTree(p)
+	require.NoError(t, err)
+	workflows[0].State = model.StatusFailure
+	require.NoError(t, env.store.WorkflowUpdate(workflows[0]))
+	return p
 }
 
 func (env *runEnv) preview(t *testing.T, req RunRequest) view.RunPreview {
@@ -365,6 +386,17 @@ func TestStartRunV2(t *testing.T) {
 	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
 	require.NoError(t, err)
 	assert.Len(t, pipelines, 1)
+}
+
+// Two files whose paths are the same once cut to what is stored of them, with the same
+// text, are one config of the pipeline, which starts.
+func TestStartRunV2LongPaths(t *testing.T) {
+	env := newRunEnv(t)
+	long := "/" + strings.Repeat("x", 250) + ".yaml"
+	env.configs = map[string]string{"a" + long: runBuild, "b" + long: runBuild}
+	p := env.pipelineThatFailed(t)
+	status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/restart", p.ID), userAuth(t, env.user), RestartRequest{})
+	assert.Equal(t, http.StatusCreated, status, string(body))
 }
 
 // The forge gives the head of the branch, and then not the files: the pipeline is
@@ -745,7 +777,7 @@ func TestRunV2Refused(t *testing.T) {
 		env.fetchErr = nil
 	})
 	t.Run("other configs are being built", func(t *testing.T) {
-		release, err := acquireConfigBuild(t.Context(), time.Minute)
+		release, err := acquireConfigBuild(t.Context(), configBuildsV2, time.Minute)
 		require.NoError(t, err)
 		defer release()
 		was := configBuildWait

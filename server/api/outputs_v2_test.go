@@ -303,6 +303,42 @@ func TestPipelineOutputsV2OfRestart(t *testing.T) {
 	assert.Equal(t, []view.TakenOverFiles{{Workflow: "build", WorkflowID: ran.ID, PipelineNumber: 1, Count: 3, Size: int64(len("build/core.1a.logb.log"))}}, page.TakenOver)
 }
 
+// A pipeline has the files of the steps it credits too, of the run they passed in; one
+// that took the workflow over from it counts them.
+func TestOutputsV2OfCreditedSteps(t *testing.T) {
+	env := newOutputsV2Env(t, false)
+	env.keep(t, env.mine, "packages", time.Hour, "a.rpm", "b.rpm")
+	restarted := &model.Pipeline{RepoID: env.mineRepo.ID, Status: model.StatusSuccess}
+	require.NoError(t, env.store.CreatePipeline(restarted))
+	workflow := &model.Workflow{PipelineID: restarted.ID, PID: 1, Name: "build", State: model.StatusSuccess, ReusedSteps: []*model.ReusedStep{
+		{Name: "build", StepID: env.mine.ID, PipelineNumber: 1, State: model.StatusSuccess},
+	}}
+	mtr := &model.Step{PipelineID: restarted.ID, UUID: "mtr", PID: 2, PPID: 1, Name: "mtr", State: model.StatusSuccess, Attempt: 1}
+	workflow.Children = []*model.Step{mtr}
+	require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{workflow}))
+	env.keep(t, mtr, "report", time.Hour, "report.xml")
+	again := &model.Pipeline{RepoID: env.mineRepo.ID, Status: model.StatusRunning, ReusedWorkflows: []*model.ReusedWorkflow{
+		{Name: "build", PipelineNumber: restarted.Number, WorkflowID: workflow.ID},
+	}}
+	require.NoError(t, env.store.CreatePipeline(again))
+
+	read := func(id int64) (page view.OutputsPage) {
+		status, body := env.get(t, fmt.Sprintf("pipelines/%d/outputs", id), true)
+		require.Equal(t, http.StatusOK, status, body)
+		require.NoError(t, json.Unmarshal([]byte(body), &page))
+		return page
+	}
+	page := read(restarted.ID)
+	require.Len(t, page.Outputs, 2)
+	credited, own := page.Outputs[0], page.Outputs[1]
+	assert.Equal(t, []any{"packages", env.mine.ID, int64(1), 2}, []any{credited.Name, credited.StepID, credited.PipelineNumber, credited.Count})
+	assert.Equal(t, []any{"report", mtr.ID, int64(0)}, []any{own.Name, own.StepID, own.PipelineNumber})
+	page = read(again.ID)
+	assert.Empty(t, page.Outputs)
+	require.Len(t, page.TakenOver, 1)
+	assert.Equal(t, 3, page.TakenOver[0].Count, "of its own step and of the one it credits")
+}
+
 // What an attempt kept before its agent was lost stays its own: the next one,
 // that has nothing yet, is not told to have it.
 func TestOutputsV2OfAttempts(t *testing.T) {

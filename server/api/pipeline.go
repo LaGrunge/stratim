@@ -816,6 +816,7 @@ type restartFunc func(ctx context.Context, store store.Store, lastPipeline *mode
 func restartFailed(how pipeline.FailedRestart) restartFunc {
 	return func(ctx context.Context, store store.Store, last *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 		how.Envs, how.Turn = envs, restartTurn
+		how.Estimate = func(plan *pipeline.RestartPlan) int64 { return restartTakes(store, repo, user, plan) }
 		return pipeline.RestartFailed(ctx, store, last, user, repo, how)
 	}
 }

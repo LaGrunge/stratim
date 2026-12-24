@@ -123,13 +123,13 @@ func TestLack(t *testing.T) {
 		{Kind: "step", Name: "pack", StepID: 40, PipelineNumber: 3, State: model.StatusSuccess}, {Kind: "step", Name: "gone", StepID: 41, PipelineNumber: 4},
 	}}
 	for name, want := range map[string]Lack{
-		"pack/packages": {Ran: true, Had: true, Why: "its files expired on 1970-01-01 00:00 UTC"},
+		"pack/packages": {Ran: true, Had: true, Expired: 77, Why: "its files expired on 1970-01-01 00:01 UTC"},
 		"pack/old":      {Ran: true, Why: "the server was not told of it"},
 		"gone/packages": {Ran: true, Had: true, Why: "pipeline #4 that made it was deleted"},
 		"none/packages": {},
 	} {
 		step, output, _ := strings.Cut(name, "/")
-		lack, err := New(new(steps)).Lack(w, 5, step, output)
+		lack, err := New(&steps{expires: 77}).Lack(w, 5, step, output)
 		require.NoError(t, err)
 		assert.Equal(t, want, lack, name)
 	}

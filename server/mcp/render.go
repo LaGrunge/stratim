@@ -108,9 +108,12 @@ func oneLineTo(s string, most int) string {
 	return s
 }
 
-// duration is a duration as an answer tells it: 41s, 6m12s, 2h03m.
+// duration is a duration as an answer tells it: 41s, 6m12s, 2h03m, and as the pages
+// do from an hour on to the nearest minute.
 func duration(d time.Duration) string {
-	d = d.Round(time.Second)
+	if d = d.Round(time.Second); d >= time.Hour {
+		d = d.Round(time.Minute)
+	}
 	switch {
 	case d < time.Minute:
 		return fmt.Sprintf("%ds", int(d/time.Second))
@@ -263,6 +266,9 @@ func counts(p *view.PipelineView) string {
 			s += fmt.Sprintf(", %d other", left)
 		}
 	}
+	if p.StepsCredited > 0 {
+		s += fmt.Sprintf(" (and %d credited, not run)", p.StepsCredited)
+	}
 	return s
 }
 
@@ -357,6 +363,9 @@ func restartLines(sum *view.PipelineSummary) []string {
 		}
 	}
 	var lines []string
+	if line := triesLine(sum.Restart); line != "" {
+		lines = append(lines, line)
+	}
 	goes := 0
 	for i := range sum.Workflows {
 		w := &sum.Workflows[i]
@@ -402,6 +411,79 @@ func namesOf(names []string) string {
 		names, more = names[:maxAgentWorkflows], fmt.Sprintf(" and %d more", n)
 	}
 	return oneLine(strings.Join(names, ", ")) + more
+}
+
+// maxTries is how many tries before a restart its answer tells, the newest.
+const maxTries = 3
+
+// triesBefore are the tries before a restart that its answer tells, the newest first.
+func triesBefore(r *view.PipelineRestart) (tries []*view.RestartTry) {
+	if r == nil || len(r.Tries) == 0 {
+		return nil
+	}
+	for i := range slices.Backward(r.Tries[:len(r.Tries)-1]) {
+		if len(tries) == maxTries {
+			break
+		}
+		tries = append(tries, &r.Tries[i])
+	}
+	return tries
+}
+
+// stepOfTry is the first step of a try that failed and tells why, with that, else the
+// first that failed; nil if none did.
+func stepOfTry(t *view.RestartTry) (step *view.StepView, title string) {
+	for i := range t.FailedSteps {
+		if s := &t.FailedSteps[i]; s.Cause != nil && s.Cause.Title != "" {
+			return s, s.Cause.Title
+		}
+	}
+	if len(t.FailedSteps) == 0 {
+		return nil, ""
+	}
+	return &t.FailedSteps[0], ""
+}
+
+// writeTries writes why the tries before a restart failed: the titles are of the logs.
+func writeTries(o *out, r *view.PipelineRestart) {
+	head := false
+	for _, t := range triesBefore(r) {
+		step, title := stepOfTry(t)
+		if title == "" {
+			continue
+		}
+		if !head {
+			o.linef("why the tries before failed (%s):", DataNote)
+			head = true
+		}
+		o.linef("#%d step %d", t.Number, step.ID)
+		o.dataLine("title", 0, title)
+	}
+}
+
+// triesLine tells how the pipelines before a restart ended, the newest first, and the
+// time its credited steps took there; "" of no restart of failed workflows.
+func triesLine(r *view.PipelineRestart) string {
+	if r == nil || len(r.Tries) < 2 {
+		return ""
+	}
+	var told []string
+	for _, t := range triesBefore(r) {
+		is := fmt.Sprintf("#%d %s", t.Number, t.Status)
+		if len(t.FailedSteps) > 0 {
+			step, _ := stepOfTry(t)
+			is += " at " + oneLine(step.Name)
+		}
+		told = append(told, is)
+	}
+	line := fmt.Sprintf("try %d, after %s", r.TriesTotal, strings.Join(told, " · "))
+	if more := r.TriesTotal - 1 - len(told); more > 0 {
+		line += fmt.Sprintf(" and %d more", more)
+	}
+	if r.SavedS > 0 {
+		line += "; saves ~" + duration(time.Duration(r.SavedS)*time.Second)
+	}
+	return line
 }
 
 // nameOf names a workflow, one of a matrix with its variables.

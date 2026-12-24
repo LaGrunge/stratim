@@ -337,8 +337,11 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // six at most: the pipeline, its repo, the user's permission, its
 // workflows, their steps and the causes of the failed ones; two more for one
 // with a workflow that did not pass, one for one with a workflow not ended, one
-// for one with steps credited of a run before, one or two for one whose steps have files of others as input, two for one that may name a ticket; and, once in a while, the names of its
-// agents and the pipeline before it, for the ETA of one that runs.
+// for one with steps credited of a run before, one or two for one whose steps have
+// files of others as input, two for one that may name a ticket; of a restart of failed
+// workflows four more, for the tries before it: these, their workflows, their steps and
+// the causes of those that failed; and, once in a while, the names of its agents and the
+// pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
 	p, err := a.Store().GetPipeline(id)
@@ -360,7 +363,8 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	in.waiting = s.waitingOf(a, repo, p, in.now)
 	in.credited = creditedOf(a.Store(), p.Workflows)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
-	if a.CanPush(repo) {
+	mayPush := a.CanPush(repo)
+	if mayPush {
 		// a name is by default the name of the agent's machine: not for all
 		// who may read the repo
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
@@ -371,6 +375,10 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	sum.Approval.outdated(a.Store(), repo, p)
 	sum.Inputs = summaryInputs(a.Store(), p)
 	sum.Tickets = ticketsOf(a.Store(), namedBy(p))[0]
+	sum.MayRestart = mayPush
+	if sum.Restart, err = restartOf(a.Store(), p); err != nil {
+		return nil, err
+	}
 	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
 		return nil, err
 	}

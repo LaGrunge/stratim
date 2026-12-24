@@ -545,7 +545,7 @@ func TestSweepUnstartedPartOfRestart(t *testing.T) {
 		require.NoError(t, source.refusal(asked))
 		assert.Equal(t, restarted.ID, source.pipeline.ID)
 		items := []*builder.Item{item("w0", nil), item("w1", nil, "w0")}
-		plan, err := planRestart(source.workflows, items)
+		plan, err := selectWorkflows(source.workflows, items)
 		require.NoError(t, err)
 		assert.Equal(t, []string{workflowKey("w1", nil)}, itemNames(plan.filter(items)))
 		assert.Equal(t, []string{workflowKey("w0", nil)}, reusedNames(plan))

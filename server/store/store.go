@@ -959,8 +959,10 @@ type OutputStore interface {
 	// those of its steps: by step and attempt, in the order they were declared.
 	OutputsOfStep(stepID int64) ([]*model.StepOutput, error)
 	OutputsOfPipeline(pipelineID int64) ([]*model.StepOutput, error)
-	// OutputsOfWorkflows count the files of the workflows that are kept at now;
-	// a workflow without any is left out.
+	// OutputsOfSteps are those of the steps, by step as given, then as OutputsOfStep.
+	OutputsOfSteps(stepIDs []int64) ([]*model.StepOutput, error)
+	// OutputsOfWorkflows count the files of the workflows that are kept at now, those of
+	// the steps they took over from other runs too; a workflow without any is left out.
 	OutputsOfWorkflows(workflowIDs []int64, now int64) ([]*model.WorkflowFiles, error)
 	OutputGet(id int64) (*model.StepOutput, error)
 	// InputsOfStep are the inputs of the step, in its order, InputsOfPipeline

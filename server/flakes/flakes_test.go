@@ -254,6 +254,11 @@ func TestDetachedOfOld(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, run.Steps, tt.steps, name)
 	}
+	w := ran(4, model.StatusFailure)
+	w.BuiltCommit = ""
+	run, err := k.runOf(of(pushed(), map[string]string{".woodpecker/build.yaml": detached}), w)
+	require.NoError(t, err)
+	assert.Len(t, run.Steps, 1, "its config is that of its name, wherever the file is")
 }
 
 // Whose code is known: the commit told, or without one that of the pipeline,
@@ -314,7 +319,7 @@ func newKeeper(t *testing.T, workflows ...*model.Workflow) (*keeper, *store_mock
 	s := store_mocks.NewMockStore(t)
 	s.EXPECT().GetPipeline(int64(5)).Return(pushed(), nil).Maybe()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return(workflows, nil).Maybe()
-	s.EXPECT().ConfigsForPipeline(int64(5)).Return([]*model.Config{{Name: "build", Data: []byte(plain)}}, nil).Maybe()
+	s.EXPECT().ConfigsForPipeline(int64(5)).Return([]*model.Config{{Name: ".woodpecker/build.yaml", Data: []byte(plain)}}, nil).Maybe()
 	now := time.Unix(created+101, 0)
 	return &keeper{store: s, now: func() time.Time { return now }, clonePlugin: func() string { return plugin }}, s, &now
 }

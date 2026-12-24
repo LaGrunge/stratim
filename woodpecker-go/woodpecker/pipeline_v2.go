@@ -78,6 +78,9 @@ type PipelineView struct {
 	StepsTotal  int `json:"steps_total"`
 	StepsOK     int `json:"steps_ok"`
 	StepsFailed int `json:"steps_failed"`
+	// StepsCredited are the steps a restart did not run, as they passed in a run
+	// before: they are in none of the counts above.
+	StepsCredited int `json:"steps_credited,omitempty"`
 	// ETAS is how many seconds it will still take, if that is known.
 	ETAS *int64 `json:"eta_s,omitempty"`
 	// Error is the first error of the pipeline itself, not of a step, cut
@@ -235,9 +238,11 @@ type StepAgainView struct {
 // CreditedStepView is a step a restarted workflow does not run again, as it ran in the
 // pipeline with the number: its log and outputs are of the step there.
 type CreditedStepView struct {
-	StepID         int64  `json:"step_id"`
-	PipelineNumber int64  `json:"pipeline_number"`
-	Name           string `json:"name"`
+	StepID         int64 `json:"step_id"`
+	PipelineNumber int64 `json:"pipeline_number"`
+	// PipelineID is the id of that pipeline, 0 once it was deleted.
+	PipelineID int64  `json:"pipeline_id,omitempty"`
+	Name       string `json:"name"`
 	// Kind is clone, service, step or finalizer.
 	Kind       string    `json:"kind"`
 	Status     string    `json:"status"`
@@ -327,11 +332,37 @@ type PipelineSummary struct {
 	Workflows []WorkflowView    `json:"workflows"`
 	// Reused are the workflows a restart of the failed ones took over.
 	Reused []ReusedView `json:"reused,omitempty"`
+	// Restart is what a restart of failed workflows goes on from, nil of the others.
+	Restart *PipelineRestart `json:"restart,omitempty"`
+	// MayRestart tells whether the user may restart it, by their rights alone.
+	MayRestart bool `json:"may_restart,omitempty"`
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
 	// Inputs are the outputs of other steps its steps have as input.
 	Inputs []StepInput `json:"inputs,omitempty"`
+}
+
+// PipelineRestart is what a restart of failed workflows goes on from.
+type PipelineRestart struct {
+	// Tries are the pipelines it goes on from, the oldest first, and itself last: the
+	// newest 10 of the TriesTotal.
+	Tries      []RestartTry `json:"tries"`
+	TriesTotal int          `json:"tries_total"`
+	// FromSteps are the steps its workflows go on from.
+	FromSteps []string `json:"from_steps,omitempty"`
+	// SavedS is about how many seconds the credited steps would take again.
+	SavedS int64 `json:"saved_s,omitempty"`
+}
+
+// RestartTry is a pipeline of a chain of restarts.
+type RestartTry struct {
+	ID          int64      `json:"id"`
+	Number      int64      `json:"number"`
+	Status      string     `json:"status"`
+	StartedAt   time.Time  `json:"started_at,omitzero"`
+	FinishedAt  time.Time  `json:"finished_at,omitzero"`
+	FailedSteps []StepView `json:"failed_steps,omitempty"`
 }
 
 // ApprovalView tells why a pipeline does not run, or did not, until somebody who

@@ -16,7 +16,9 @@ package pipeline
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -30,6 +32,7 @@ import (
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
@@ -37,6 +40,37 @@ import (
 // TestConfigPersistedBeforeParsing verifies that pipeline configs are persisted
 // to the store BEFORE createPipelineItems is called. This ensures that retries
 // of failed pipelines can still access the config (fixes #2982).
+func TestConfigName(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("ё/", 150)
+	for file, want := range map[string]string{
+		".woodpecker.yaml": ".woodpecker.yaml", ".woodpecker/build.yaml": ".woodpecker/build.yaml", "ci/all.jsonnet": "ci/all.jsonnet",
+		"central-override":              "central-override",
+		long + "build.yaml":             strings.Repeat("ё/", 122) + "build.yaml",
+		strings.Repeat("ж", 300):        strings.Repeat("ж", 255),
+		"a/" + strings.Repeat("b", 255): strings.Repeat("b", 255),
+	} {
+		got := configName(file)
+		assert.Equal(t, want, got)
+		assert.LessOrEqual(t, utf8.RuneCountInString(got), 255)
+	}
+}
+
+// Two files that give a workflow of one name, and have one text, are two configs.
+func TestConfigsOfOneWorkflow(t *testing.T) {
+	t.Parallel()
+	s := datastore.NewTestStore(t)
+	of := &model.Pipeline{RepoID: 10}
+	ids := make(map[int64]bool)
+	for _, file := range []string{".woodpecker/build.yaml", ".woodpecker/build.yml", ".woodpecker/build.yaml"} {
+		config, err := findOrPersistPipelineConfig(s, of, &forge_types.FileMeta{Name: file, Data: []byte("steps: []")})
+		require.NoError(t, err)
+		assert.Equal(t, file, config.Name)
+		ids[config.ID] = true
+	}
+	assert.Len(t, ids, 2)
+}
+
 func TestConfigPersistedBeforeParsing(t *testing.T) {
 	t.Parallel()
 
@@ -49,10 +83,10 @@ func TestConfigPersistedBeforeParsing(t *testing.T) {
 		{Name: ".woodpecker.yaml", Data: []byte("steps:\n  test:\n    image: alpine")},
 	}
 
-	persistedConfig := &model.Config{ID: 1, RepoID: 10, Name: "woodpecker"}
+	persistedConfig := &model.Config{ID: 1, RepoID: 10, Name: ".woodpecker.yaml"}
 	mockStore.On("ConfigPersist", &model.Config{
 		RepoID: int64(10),
-		Name:   "woodpecker",
+		Name:   ".woodpecker.yaml",
 		Data:   forgeYamls[0].Data,
 	}).Return(persistedConfig, nil)
 

@@ -35,9 +35,12 @@ const (
 
 // OutputSummary is an output of a step.
 type OutputSummary struct {
-	StepID  int64  `json:"step_id"`
-	Attempt int    `json:"attempt"`
-	Name    string `json:"name"`
+	StepID int64 `json:"step_id"`
+	// PipelineNumber is that of the pipeline the step ran in, of a step that a restart
+	// credits; left out of the steps the pipeline ran itself.
+	PipelineNumber int64  `json:"pipeline_number,omitempty"`
+	Attempt        int    `json:"attempt"`
+	Name           string `json:"name"`
 	// When is the outcome of the step its files are kept after: always, success
 	// or failure; left out of one kept before the server told it.
 	When string `json:"when,omitempty"`
@@ -58,7 +61,7 @@ type OutputSummary struct {
 	Expires string `json:"expires_at,omitempty"`
 } //	@name	OutputSummary
 
-// OutputsPage are outputs of steps.
+// OutputsPage are outputs of steps, of a pipeline those of the steps it credits first.
 type OutputsPage struct {
 	Outputs []OutputSummary `json:"outputs"`
 	// TakenOver are the workflows a restart of the failed ones took over that

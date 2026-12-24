@@ -103,6 +103,28 @@ func TestRestartHasItsNumber(t *testing.T) {
 	assert.EqualValues(t, 3, made.pipeline.Number)
 }
 
+// How long it takes is told by what it was made by, and kept.
+func TestRestartKeepsItsEstimate(t *testing.T) {
+	p := newPlanned(t)
+	p.services(t)
+	order, _ := p.order(t)
+	var names []string
+	order.estimate = func(plan *RestartPlan) int64 {
+		for _, w := range plan.Workflows {
+			names = append(names, w.Name)
+		}
+		return 90
+	}
+	prepared, err := order.prepare(t.Context())
+	require.NoError(t, err)
+	made, err := order.make(t.Context(), prepared)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pkg", "pkg"}, names)
+	stored, err := p.store.GetPipeline(made.pipeline.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, 90, stored.EstimateS)
+}
+
 // What the config warns of is kept with the restart, and told by its plan.
 func TestRestartKeepsTheWarningsOfItsConfig(t *testing.T) {
 	p := newPlanned(t)
@@ -328,7 +350,7 @@ func TestRestartByTheKeyOfAPlan(t *testing.T) {
 	assert.EqualValues(t, 3, made.pipeline.Number)
 
 	amd64 := made.tried.items.workflows[0]
-	assert.Equal(t, &model.WorkflowRestart{FromStep: "test"}, amd64.restart())
+	assert.Equal(t, &model.WorkflowRestart{FromStep: "test", Starts: []string{"test"}}, amd64.restart())
 	require.Len(t, amd64.reusedSteps(), 2)
 	for i, name := range []string{"build", "smoke"} {
 		assert.Equal(t, name, amd64.reusedSteps()[i].Name)
@@ -483,9 +505,13 @@ steps:
 	require.NoError(t, err)
 	var kept []string
 	for _, step := range made.pipeline.Workflows[0].ReusedSteps {
-		kept = append(kept, step.Name+" "+string(step.State))
+		kept = append(kept, fmt.Sprint(step.Name, " ", step.State, " ", step.Stage))
 	}
-	assert.Equal(t, []string{"build success", "smoke skipped"}, kept)
+	assert.Equal(t, []string{"build success 0", "smoke skipped 1"}, kept)
+	rows, err := p.store.WorkflowGetTree(made.pipeline)
+	require.NoError(t, err)
+	require.Len(t, rows[0].ReusedSteps, 2)
+	assert.Equal(t, []int{0, 1}, []int{rows[0].ReusedSteps[0].Stage, rows[0].ReusedSteps[1].Stage}, "as it is stored")
 
 	p = newPlannedWith(t, func(*model.Workflow) {}, config, model.StatusSuccess, model.StatusSkipped, model.StatusFailure)
 	plan, err := p.plan(t, StepWishes{"build"})
@@ -657,7 +683,7 @@ func TestRestartOfOneNotStarted(t *testing.T) {
 		made, err := restart.make(t, s, "")
 		require.NoError(t, err)
 		again := made.tried.items.workflows[0]
-		assert.Equal(t, &model.WorkflowRestart{FromStep: "test"}, again.restart())
+		assert.Equal(t, &model.WorkflowRestart{FromStep: "test", Starts: []string{"test"}}, again.restart())
 		assert.Equal(t, first, again.reusedSteps(), "the steps of the first run")
 	}
 }

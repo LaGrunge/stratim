@@ -34,6 +34,13 @@ func NewCombined(base Service, extension *httpExtension) Service {
 	return &combined{base, extension}
 }
 
+// Extended tells whether an extension is asked for the secrets of a pipeline, that of the
+// server or of a repo.
+func Extended(s Service) bool {
+	_, extended := s.(*combined)
+	return extended
+}
+
 func (c *combined) SecretListPipeline(ctx context.Context, repo *model.Repo, pipeline *model.Pipeline, netrc *model.Netrc) ([]*model.Secret, error) {
 	// Get secrets from base service
 	baseSecrets, err := c.base.SecretListPipeline(ctx, repo, pipeline, netrc)

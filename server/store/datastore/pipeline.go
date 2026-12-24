@@ -230,6 +230,7 @@ func (s storage) pipelineFilters(q *model.PipelineQuery) (narrow, wide []builder
 	add(q.Commit != "", builder.Like{commit, q.Commit + "%"})
 	add(q.PullRequest != "", builder.Eq{"pull_request": q.PullRequest})
 	add(q.Number > 0, builder.Eq{"number": q.Number})
+	add(q.First > 0, builder.Eq{"number": q.First}.Or(builder.Eq{"first_number": q.First}))
 	add(q.Author != "", builder.Eq{"author": q.Author})
 	add(len(q.PullRequests) > 0, builder.In("pull_request", q.PullRequests))
 	add(len(q.Commits) > 0, builder.In(commit, q.Commits))
@@ -613,6 +614,10 @@ func (s storage) GetPipelineList(repo *model.Repo, p *model.ListOptionsWithAll, 
 
 		if f.RefContains != "" {
 			cond = cond.And(builder.Like{"ref", f.RefContains})
+		}
+
+		if f.Whole {
+			cond = cond.And(builder.Eq{"partial_restart": false})
 		}
 	}
 

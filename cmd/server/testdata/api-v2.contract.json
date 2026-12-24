@@ -3824,6 +3824,9 @@
         "name": {
           "type": "string"
         },
+        "pipeline_id": {
+          "type": "integer"
+        },
         "pipeline_number": {
           "type": "integer"
         },
@@ -4877,6 +4880,17 @@
         }
       }
     },
+    "GoneOutput": {
+      "type": "object",
+      "properties": {
+        "expired_at": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "HeadBreak": {
       "type": "object",
       "properties": {
@@ -5650,6 +5664,9 @@
         "path": {
           "type": "string"
         },
+        "pipeline_number": {
+          "type": "integer"
+        },
         "reason": {
           "type": "string"
         },
@@ -5690,6 +5707,9 @@
         },
         "path": {
           "type": "string"
+        },
+        "pipeline_number": {
+          "type": "integer"
         },
         "reason": {
           "type": "string"
@@ -5833,6 +5853,29 @@
         }
       }
     },
+    "PipelineRestart": {
+      "type": "object",
+      "properties": {
+        "from_steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "saved_s": {
+          "type": "integer"
+        },
+        "tries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestartTry"
+          }
+        },
+        "tries_total": {
+          "type": "integer"
+        }
+      }
+    },
     "PipelineSummary": {
       "type": "object",
       "properties": {
@@ -5909,6 +5952,9 @@
             "$ref": "#/definitions/StepInput"
           }
         },
+        "may_restart": {
+          "type": "boolean"
+        },
         "number": {
           "type": "integer"
         },
@@ -5934,6 +5980,13 @@
         "repo_id": {
           "type": "integer"
         },
+        "restart": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PipelineRestart"
+            }
+          ]
+        },
         "reused": {
           "type": "array",
           "items": {
@@ -5955,6 +6008,9 @@
         },
         "status": {
           "type": "string"
+        },
+        "steps_credited": {
+          "type": "integer"
         },
         "steps_failed": {
           "type": "integer"
@@ -6106,6 +6162,9 @@
         },
         "status": {
           "type": "string"
+        },
+        "steps_credited": {
+          "type": "integer"
         },
         "steps_failed": {
           "type": "integer"
@@ -6585,6 +6644,9 @@
         "config_warnings": {
           "type": "integer"
         },
+        "estimate_s": {
+          "type": "integer"
+        },
         "from_id": {
           "type": "integer"
         },
@@ -6621,6 +6683,12 @@
             "type": "string"
           }
         },
+        "whole_pipeline_s": {
+          "type": "integer"
+        },
+        "whole_s": {
+          "type": "integer"
+        },
         "workflows": {
           "type": "array",
           "items": {
@@ -6643,6 +6711,12 @@
         },
         "text": {
           "type": "string"
+        },
+        "without_outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },
@@ -6654,6 +6728,13 @@
         },
         "estimate_s": {
           "type": "integer"
+        },
+        "gone": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/GoneOutput"
+            }
+          ]
         },
         "kind": {
           "type": "string"
@@ -6695,6 +6776,9 @@
         },
         "estimate_s": {
           "type": "integer"
+        },
+        "file": {
+          "type": "string"
         },
         "from_step": {
           "type": "string"
@@ -6769,6 +6853,32 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "RestartTry": {
+      "type": "object",
+      "properties": {
+        "failed_steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StepView"
+          }
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
         }
       }
     },

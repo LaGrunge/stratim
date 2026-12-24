@@ -53,11 +53,11 @@ func TestJsonnetErrorFailsThePipeline(t *testing.T) {
 }
 
 // TestJsonnetPipelineRestarts checks that a jsonnet pipeline restarts from
-// its stored configs, its library among them, into the same workflows.
+// its stored configs, its library among them, in a folder of its own, into the same workflows.
 func TestJsonnetPipelineRestarts(t *testing.T) {
 	env := setup.StartServer(t.Context(), t, []*forge_types.FileMeta{
-		{Name: ".woodpecker/steps.libsonnet", Data: []byte("local s = import 'stratim.libsonnet';\n{ step(n):: s.step(n, 'dummy', ['echo ' + n]) }\n")},
-		{Name: ".woodpecker/builds.jsonnet", Data: []byte("local lib = import 'steps.libsonnet';\n{ ['build-' + p]: { skip_clone: true, steps: [lib.step('build-' + p)] } for p in ['a', 'b'] }\n")},
+		{Name: ".woodpecker/lib/steps.libsonnet", Data: []byte("local s = import 'stratim.libsonnet';\n{ step(n):: s.step(n, 'dummy', ['echo ' + n]) }\n")},
+		{Name: ".woodpecker/builds.jsonnet", Data: []byte("local lib = import 'lib/steps.libsonnet';\n{ ['build-' + p]: { skip_clone: true, steps: [lib.step('build-' + p)] } for p in ['a', 'b'] }\n")},
 	})
 	agent := setup.StartAgent(t, env.GRPCAddr)
 	setup.WaitForAgentRegistered(t, env.Store, agent)

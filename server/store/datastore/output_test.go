@@ -251,7 +251,20 @@ func TestOutputsOfWorkflows(t *testing.T) {
 	counts, err := env.OutputsOfWorkflows(ids, 2099)
 	require.NoError(t, err)
 	assert.Equal(t, []*model.WorkflowFiles{{WorkflowID: first.ID, Files: 4, Size: 40}}, counts)
-	counts, err = env.OutputsOfWorkflows(ids, 2100)
+	// a workflow has those of the steps it took over too
+	restarted := &model.Workflow{PipelineID: other.ID, PID: 2, ReusedSteps: []*model.ReusedStep{{StepID: second.ID}, {StepID: env.step.ID}, {StepID: 999}}}
+	require.NoError(t, env.wfAdd(restarted))
+	counts, err = env.OutputsOfWorkflows([]int64{restarted.ID, first.ID}, 2099)
+	require.NoError(t, err)
+	assert.Equal(t, []*model.WorkflowFiles{{WorkflowID: first.ID, Files: 4, Size: 40}, {WorkflowID: restarted.ID, Files: 4, Size: 40}}, counts)
+	of, err := env.OutputsOfSteps([]int64{second.ID, 999, env.step.ID})
+	require.NoError(t, err)
+	names := []string{}
+	for _, o := range of {
+		names = append(names, fmt.Sprint(o.StepID == second.ID, " ", o.Name))
+	}
+	assert.Equal(t, []string{"true packages", "false packages", "false logs", "false none"}, names, "as asked")
+	counts, err = env.OutputsOfWorkflows(append(ids, restarted.ID), 2100)
 	require.NoError(t, err)
 	assert.Empty(t, counts, "expired")
 	counts, err = env.OutputsOfWorkflows(nil, 0)

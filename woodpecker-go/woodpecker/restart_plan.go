@@ -17,6 +17,7 @@ package woodpecker
 import (
 	"fmt"
 	"net/url"
+	"time"
 )
 
 const pathRestartPlan = "%s/api/v2/pipelines/%d/restart-plan"
@@ -50,6 +51,11 @@ type RestartPlan struct {
 	// what else the restart is warned of; ConfigWarnings are how many others it has.
 	Warnings       []string `json:"warnings,omitempty"`
 	ConfigWarnings int      `json:"config_warnings,omitempty"`
+	// EstimateS is about how many seconds the restart takes, WholeS if its workflows ran
+	// from the start, and WholePipelineS the whole pipeline; nil if not known.
+	EstimateS      *int64 `json:"estimate_s,omitempty"`
+	WholeS         *int64 `json:"whole_s,omitempty"`
+	WholePipelineS *int64 `json:"whole_pipeline_s,omitempty"`
 	// Next tells what a restart does now, and with which config: lines added to it do
 	// not count for this pipeline.
 	Next string `json:"next"`
@@ -62,6 +68,8 @@ type RestartPlanWorkflow struct {
 	Status         string `json:"status,omitempty"`
 	Name           string `json:"name"`
 	Variant        string `json:"variant,omitempty"`
+	// File is the config file it is written in.
+	File string `json:"file,omitempty"`
 	// FromStep is the first step that has to run, WholeReason a word for why it
 	// runs from the start, Whole tells it, and WholeOf are the names it has: of a
 	// workflow, variables or steps.
@@ -88,6 +96,15 @@ type RestartPlanNote struct {
 	Step string `json:"step,omitempty"`
 	Text string `json:"text"`
 	Add  string `json:"add,omitempty"`
+	// Without are the steps before it that do not tell in the config what they leave.
+	Without []string `json:"without_outputs,omitempty"`
+}
+
+// GoneOutput is an output of a step whose files are not there any more, and when they
+// expired, if that is why.
+type GoneOutput struct {
+	Name      string    `json:"name"`
+	ExpiredAt time.Time `json:"expired_at,omitzero"`
 }
 
 // RestartPlanStep is what becomes of a step, and why.
@@ -106,7 +123,9 @@ type RestartPlanStep struct {
 	Why           string `json:"why"`
 	Of            string `json:"of,omitempty"`
 	OnlyOnFailure bool   `json:"only_on_failure,omitempty"`
-	EstimateS     *int64 `json:"estimate_s,omitempty"`
+	// Gone is the output it makes again, of files_gone.
+	Gone      *GoneOutput `json:"gone,omitempty"`
+	EstimateS *int64      `json:"estimate_s,omitempty"`
 }
 
 // RestartPlan tells what a restart of the failed workflows of the pipeline with the

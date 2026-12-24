@@ -56,6 +56,9 @@ type restartOrder struct {
 	wishes    StepWishes
 	// turn is waited for before each build of the config, nil for at once.
 	turn Turn
+	// estimate and stored are FailedRestart.Estimate and Stored.
+	estimate func(*RestartPlan) int64
+	stored   bool
 
 	// key is that of the plan the request was shown, "" for whatever plan is now.
 	key string
@@ -122,6 +125,9 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 		log.Error().Err(err).Str("repo", o.repo.FullName).Msg("cannot restart a pipeline")
 		return nil, err
 	}
+	if o.stored && extended(server.Config.Services.Manager, o.is) {
+		return nil, errOnlyByAsking
+	}
 	// the forge fetcher reuses them as they are; a config extension may replace them
 	configService := server.Config.Services.Manager.ConfigServiceOf(o.is)
 	if o.files, err = configService.Fetch(ctx, o.forge, o.user, o.repo, model.ConfigFile.In(o.is), from, configs, true); err != nil {
@@ -140,7 +146,7 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	made.FirstNumber = cmp.Or(from.FirstNumber, from.Number)
 	made.RerunCount++
 	made.PartialRestart = o.source != nil
-	made.ReusedWorkflows = nil
+	made.ReusedWorkflows, made.EstimateS = nil, 0
 	made.Version = version.String()
 	made.AdditionalVariables = o.variables
 	made.Request = o.asked.Request
@@ -230,7 +236,7 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		return nil, parseErr, nil
 	}
-	first, err := planRestart(old, items)
+	first, err := selectWorkflows(old, items)
 	if err != nil {
 		return nil, parseErr, err
 	}
@@ -243,7 +249,7 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		b.GoesOn = steps.goesOn
 		return nil
 	}
-	var plan *restartPlan
+	var plan *workflowSelection
 	for settled := false; !settled; {
 		if err := ctx.Err(); err != nil {
 			return nil, parseErr, err
@@ -252,7 +258,7 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		if pipeline_errors.HasBlockingErrors(parseErr) {
 			return nil, parseErr, nil
 		}
-		if plan, err = planRestart(old, items); err != nil {
+		if plan, err = selectWorkflows(old, items); err != nil {
 			return nil, parseErr, err
 		}
 		if settled, err = steps.settle(plan.filter(items)); err != nil {
@@ -302,6 +308,9 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	// its config may tell a pipeline by these, and the one before it
 	draft.Number, draft.Created = cmp.Or(made.Number, last[0].Number+1), time.Now().Unix()
 	planned, parseErr, err := o.plan(ctx, &draft)
+	if errors.Is(parseErr, errOnlyByAsking) {
+		return errOnlyByAsking
+	}
 	if out := notBuilt(ctx, o.repo, parseErr); out != nil {
 		return out
 	}
@@ -311,6 +320,9 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 			if !e.IsWarning {
 				wrong = append(wrong, e.Message)
 			}
+		}
+		if o.stored {
+			return &ErrConflict{Msg: "the config of the pipeline does not run now"}
 		}
 		return &ErrConflict{Msg: "the config of the pipeline does not run now: " + strings.Join(wrong, "; ")}
 	}

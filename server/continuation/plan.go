@@ -84,8 +84,17 @@ type Decision struct {
 	Of string
 	// OnlyOnFailure: it runs only if a step before it fails again.
 	OnlyOnFailure bool
+	// Gone is the output it runs for, of FilesGone, nil of any other.
+	Gone *GoneOutput
 	// Ran is how it ran before; nil if it did not.
 	Ran *ran.Run
+}
+
+// GoneOutput is an output a step left, without files now.
+type GoneOutput struct {
+	Name string
+	// Expired is when its files did, 0 if that is not why there are none.
+	Expired int64
 }
 
 // Workflow is the plan of a workflow.
@@ -96,6 +105,9 @@ type Workflow struct {
 	// From is the name of the first step that has to run, not of one asked for, "" if
 	// only those that run every time do.
 	From string
+	// Starts are the names of all it goes on from, side by side: none of these comes
+	// after another that has to run.
+	Starts []string
 	// Mind are what the plan cannot settle.
 	Mind []Note
 }
@@ -184,6 +196,9 @@ const (
 	// NoteCheckoutOnly: the service or detached step starts anew with the checkout,
 	// without what steps that are credited left beside it.
 	NoteCheckoutOnly NoteCode = "checkout_only"
+	// NoteMachineState: the step is credited and may have left something on its machine,
+	// as an image, that a step which runs takes for that of now. Note.Add has it run.
+	NoteMachineState NoteCode = "machine_state"
 )
 
 // Note is what the plan of a workflow cannot settle.
@@ -193,8 +208,11 @@ type Note struct {
 	Step string
 	// Text tells it in words, a sentence.
 	Text string
-	// Add is what to add to the config of the step, of NoteAddInputs.
+	// Add is what to add to the config of the step, of NoteAddInputs and NoteMachineState.
 	Add string
+	// Without are the steps before it that do not tell what they leave for it, of
+	// NoteAddInputs: one it needs files of has to name outputs first.
+	Without []string
 }
 
 // Runs tells whether the step runs, for compiler.WithSteps.
@@ -219,6 +237,8 @@ type Files struct {
 	Lack map[Output]string
 	// Gone tells why there are none any more of those that had some.
 	Gone map[Output]string
+	// Expired tells when those did that are gone for that.
+	Expired map[Output]int64
 	// Wanted are those other workflows have as inputs, which run after this one,
 	// and the name of one of these.
 	Wanted map[Output]string
@@ -227,7 +247,7 @@ type Files struct {
 // FilesOf are the files of a workflow as it ran in w, of the pipeline with the
 // number: of the outputs its steps have as inputs, and of those wanted.
 func FilesOf(ran *ran.Steps, w *model.Workflow, number int64, steps []Step, wanted map[Output]string) (Files, error) {
-	files := Files{Lack: make(map[Output]string), Gone: make(map[Output]string), Wanted: wanted}
+	files := Files{Lack: make(map[Output]string), Gone: make(map[Output]string), Expired: make(map[Output]int64), Wanted: wanted}
 	needed := slices.Collect(maps.Keys(wanted))
 	for _, s := range steps {
 		needed = append(append(needed, s.Inputs...), s.Optional...)
@@ -240,6 +260,7 @@ func FilesOf(ran *ran.Steps, w *model.Workflow, number int64, steps []Step, want
 		files.Lack[o] = lack.Why
 		if lack.Had && lack.Why != "" {
 			files.Gone[o] = lack.Why
+			files.Expired[o] = lack.Expired
 		}
 	}
 	return files, nil
@@ -314,8 +335,12 @@ func (p *planner) plan() *Workflow {
 
 	w := &Workflow{Steps: p.is}
 	for i, d := range p.is {
-		if w.From == "" && p.pulls[i] {
-			w.From = d.Name
+		if !p.pulls[i] {
+			continue
+		}
+		w.From = cmp.Or(w.From, d.Name)
+		if !slices.ContainsFunc(p.steps[i].Before, func(j int) bool { return p.pulls[j] }) {
+			w.Starts = append(w.Starts, d.Name)
 		}
 	}
 	w.Mind = p.notes()
@@ -391,7 +416,7 @@ func (p *planner) addInputs(i int) Note {
 	s := &p.steps[i]
 	lines := inputs.Suggest(inputSteps(p.steps), i)
 	return Note{
-		Code: NoteAddInputs, Step: s.Name, Add: lines.Add,
+		Code: NoteAddInputs, Step: s.Name, Add: lines.Add, Without: lines.Without,
 		Text: string(s.Kind) + " " + s.Name + " has to run and names no `inputs`: " + lines.Text,
 	}
 }
@@ -442,8 +467,35 @@ func (p *planner) notes() []Note {
 			}
 			notes = append(notes, Note{Code: NoteCheckoutOnly, Step: s.Name, Text: text + "; a step that prepares it runs again with `on_restart: run`"})
 		}
+		if note := p.machineState(i); note != nil {
+			notes = append(notes, *note)
+		}
 	}
 	return notes
+}
+
+// machineState notes a credited step that had the machine, if one that runs after it has
+// that too: what the first left there is not on the machine of the restart, or is of
+// another run. Nil if there is none.
+func (p *planner) machineState(i int) *Note {
+	s := &p.steps[i]
+	if p.is[i].Action != Credit || s.Role != RoleStep || !s.Machine || s.OnRestart == yaml_types.OnRestartRun {
+		return nil
+	}
+	for j := range p.steps {
+		if r := &p.steps[j]; p.is[j].Action == Run && r.Role == RoleStep && r.Machine && slices.Contains(r.Before, i) {
+			add := "on_restart: " + string(yaml_types.OnRestartRun)
+			if !s.Declared { // it cannot run alone without
+				add = p.addInputs(i).Add + "\n" + add
+			}
+			return &Note{
+				Code: NoteMachineState, Step: s.Name, Add: add,
+				Text: "step " + s.Name + " is credited, and step " + r.Name + " runs after it: both work with the machine itself, by `privileged` or a socket. " +
+					"What " + s.Name + " left there, as an image, is missing on another machine, or an older one is there: have it run again if " + r.Name + " takes it",
+			}
+		}
+	}
+	return nil
 }
 
 // credited tells whether the step of the name is.
@@ -547,11 +599,15 @@ func (p *planner) spread() (more bool) {
 			d.Action, d.Code, p.pulls[i], more = Run, After, true, true
 			continue
 		}
-		if of, gone := p.lacks(i); d.Action == Credit && gone != "" {
-			d.Action, d.Code, d.Of, p.gone[i], p.pulls[i], more = Run, FilesGone, of, gone, true, true
+		if d.Action != Credit {
 			continue
 		}
-		if d.Action == Credit && p.steps[i].OnRestart == yaml_types.OnRestartRun && p.steps[i].OnSuccess && p.needed(i) {
+		if of, output, gone := p.lacks(i); gone != "" {
+			d.Action, d.Code, d.Of, p.gone[i], p.pulls[i], more = Run, FilesGone, of, gone, true, true
+			d.Gone = &GoneOutput{Name: output.Name, Expired: p.files.Expired[output]}
+			continue
+		}
+		if p.steps[i].OnRestart == yaml_types.OnRestartRun && p.steps[i].OnSuccess && p.needed(i) {
 			d.Action, d.Code, more = Run, Asked, true
 		}
 	}
@@ -570,9 +626,9 @@ func (p *planner) madeAnew(i int) string {
 }
 
 // lacks tells of files the step at i left that are to be brought to a step that
-// runs, or to a workflow, and are not kept: the name of that, and why, "" if there
-// are none.
-func (p *planner) lacks(i int) (of, why string) {
+// runs, or to a workflow, and are not kept: the name of that, the output, and why, ""
+// if there are none.
+func (p *planner) lacks(i int) (of string, output Output, why string) {
 	lack := func(o Output, by string) string {
 		if o.Step != p.steps[i].Name || p.files.Lack[o] == "" {
 			return ""
@@ -585,16 +641,16 @@ func (p *planner) lacks(i int) (of, why string) {
 		}
 		for _, in := range p.steps[j].Inputs {
 			if why := lack(in, p.steps[j].Name); why != "" {
-				return p.steps[j].Name, why
+				return p.steps[j].Name, in, why
 			}
 		}
 	}
 	for _, o := range slices.SortedFunc(maps.Keys(p.files.Wanted), func(a, b Output) int { return strings.Compare(a.Name, b.Name) }) {
 		if why := lack(o, "the workflow "+p.files.Wanted[o]); why != "" {
-			return p.files.Wanted[o], why
+			return p.files.Wanted[o], o, why
 		}
 	}
-	return "", ""
+	return "", Output{}, ""
 }
 
 // needed tells whether a step to run comes after the one at i, as all finalizers do.
