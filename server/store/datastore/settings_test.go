@@ -32,7 +32,13 @@ import (
 )
 
 func reviewPatch(value string) model.SettingsPatch {
-	return model.SettingsPatch{model.SettingReviewBeforeMerge: []byte(value)}
+	return model.SettingsPatch{model.ReviewBeforeMerge.Key(): []byte(value)}
+}
+
+// patchSettings changes them whatever is there.
+func patchSettings(store *storage, of model.SettingsOf, patch model.SettingsPatch) error {
+	err := store.SettingsPatch(of, patch)
+	return err
 }
 
 func TestSettings(t *testing.T) {
@@ -50,44 +56,44 @@ func TestSettings(t *testing.T) {
 		require.NoError(t, err)
 		for _, l := range levels {
 			rule := ""
-			if l.ReviewBeforeMerge != nil {
-				rule = string(*l.ReviewBeforeMerge)
+			if own := model.ReviewBeforeMerge.Own(&l.Settings); own != nil {
+				rule = string(*own)
 			}
 			rules = append(rules, string(l.Level)+" "+rule)
 		}
 		return rules
 	}
-	assert.Equal(t, []string{"repo ", "org "}, rules(ofRepo))
+	assert.Equal(t, []string{"repo ", "org ", "default "}, rules(ofRepo))
 
 	for _, of := range []model.SettingsOf{ofOrg, ofRepo} {
-		require.NoError(t, store.SettingsPatch(of, reviewPatch(`"not_required"`)))
-		require.NoError(t, store.SettingsPatch(of, reviewPatch(`"not_required"`)), "again")
+		require.NoError(t, patchSettings(store, of, reviewPatch(`"not_required"`)))
+		require.NoError(t, patchSettings(store, of, reviewPatch(`"not_required"`)), "again")
 	}
-	require.NoError(t, store.SettingsPatch(ofOrg, reviewPatch(`"required"`)))
-	assert.Equal(t, []string{"repo not_required", "org required"}, rules(ofRepo))
-	assert.Equal(t, []string{"org required"}, rules(ofOrg))
+	require.NoError(t, patchSettings(store, ofOrg, reviewPatch(`"required"`)))
+	assert.Equal(t, []string{"repo not_required", "org required", "default "}, rules(ofRepo))
+	assert.Equal(t, []string{"org required", "default "}, rules(ofOrg))
 
 	// what was loaded before writes no older settings back
 	require.NoError(t, store.UpdateRepo(repo))
 	require.NoError(t, store.OrgUpdate(org))
-	assert.Equal(t, []string{"repo not_required", "org required"}, rules(ofRepo))
+	assert.Equal(t, []string{"repo not_required", "org required", "default "}, rules(ofRepo))
 
-	require.NoError(t, store.SettingsPatch(ofRepo, reviewPatch("null")))
+	require.NoError(t, patchSettings(store, ofRepo, reviewPatch("null")))
 	is, err := store.PullSettings(repo)
 	require.NoError(t, err)
-	assert.Equal(t, model.ReviewRequired, is.ReviewBeforeMerge.Value)
-	assert.Equal(t, model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "o"}, is.ReviewBeforeMerge.From)
+	assert.Equal(t, model.ReviewRequired, model.ReviewBeforeMerge.In(is))
+	assert.Equal(t, model.SettingsSource{Level: model.SettingsOrg, ID: org.ID, Name: "o"}, model.ReviewBeforeMerge.Is(is).From)
 
 	for _, gone := range []model.SettingsOf{of(model.SettingsRepo, 1000), of(model.SettingsOrg, 1000)} {
 		_, err := store.Settings(gone)
 		require.ErrorIs(t, err, types.ErrRecordNotExist)
-		require.ErrorIs(t, store.SettingsPatch(gone, reviewPatch("null")), types.ErrRecordNotExist)
+		require.ErrorIs(t, patchSettings(store, gone, reviewPatch("null")), types.ErrRecordNotExist)
 	}
-	require.Error(t, store.SettingsPatch(of("user", 1), reviewPatch("null")))
+	require.Error(t, patchSettings(store, of("user", 1), reviewPatch("null")))
 
 	// a repo whose organization is not known sets and inherits none
 	another := newPullRepo(t, store, "b", true)
-	assert.Equal(t, []string{"repo ", "org "}, rules(of(model.SettingsRepo, another.ID)))
+	assert.Equal(t, []string{"repo ", "org ", "default "}, rules(of(model.SettingsRepo, another.ID)))
 }
 
 // TestSettingsOfNewer: what this server does not know, or cannot read, breaks no
@@ -105,8 +111,8 @@ func TestSettingsOfNewer(t *testing.T) {
 	require.NoError(t, err)
 	is, err := store.PullSettings(repo)
 	require.NoError(t, err)
-	assert.Equal(t, model.SettingsDefault, is.ReviewBeforeMerge.From.Level)
-	require.NoError(t, store.SettingsPatch(of, reviewPatch(`"required"`)))
+	assert.Equal(t, model.SettingsDefault, model.ReviewBeforeMerge.Is(is).From.Level)
+	require.NoError(t, patchSettings(store, of, reviewPatch(`"required"`)))
 	got, err := store.GetRepo(repo.ID)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"new":["`+long+`"],"review_before_merge":"required"}`, got.Settings)
@@ -114,7 +120,7 @@ func TestSettingsOfNewer(t *testing.T) {
 	put(nil) // as the column is of a repo stored before there was one
 	_, err = store.GetRepo(repo.ID)
 	require.NoError(t, err)
-	require.NoError(t, store.SettingsPatch(of, reviewPatch(`"required"`)))
+	require.NoError(t, patchSettings(store, of, reviewPatch(`"required"`)))
 }
 
 // TestSettingsAtOnce: of changes made at once none is lost.
@@ -127,7 +133,7 @@ func TestSettingsAtOnce(t *testing.T) {
 	for i := range n {
 		wg.Go(func() {
 			// keys no server knows: those are kept too
-			errs <- store.SettingsPatch(of, model.SettingsPatch{fmt.Sprint("k", i): []byte("1")})
+			errs <- patchSettings(store, of, model.SettingsPatch{fmt.Sprint("k", i): []byte("1")})
 		})
 	}
 	wg.Wait()
@@ -152,16 +158,16 @@ func TestPullApplySettings(t *testing.T) {
 	require.NoError(t, err)
 	judgedBy := func() (rule model.ReviewRule) {
 		_, _, err := store.PullApply(repo, 7, 0, func(*model.Pull) bool { return false }, func(_ *model.Pull, around model.PullAround) bool {
-			rule = around.Settings.ReviewBeforeMerge.Value
+			rule = model.ReviewBeforeMerge.In(around.Settings)
 			return false
 		})
 		require.NoError(t, err)
 		return rule
 	}
 	assert.Equal(t, model.ReviewRequired, judgedBy())
-	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)))
+	require.NoError(t, patchSettings(store, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)))
 	assert.Equal(t, model.ReviewNotRequired, judgedBy())
-	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, reviewPatch(`"required"`)))
+	require.NoError(t, patchSettings(store, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, reviewPatch(`"required"`)))
 	assert.Equal(t, model.ReviewRequired, judgedBy())
 }
 
@@ -183,10 +189,10 @@ func TestSettingsUnreadableTold(t *testing.T) {
 	for range 3 {
 		levels, err := store.Settings(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID})
 		require.NoError(t, err)
-		assert.Nil(t, levels[0].ReviewBeforeMerge)
+		assert.Nil(t, model.ReviewBeforeMerge.Own(&levels[0].Settings))
 	}
 	assert.Equal(t, 1, strings.Count(told.String(), "\n"), told.String())
-	assert.Contains(t, told.String(), "by_two")
+	assert.Contains(t, told.String(), "review_before_merge")
 	assert.Contains(t, told.String(), `"name":"o"`)
 }
 
@@ -207,7 +213,7 @@ func TestPullSettingsWait(t *testing.T) {
 			row.State = model.PullOpen
 			return true
 		}, func(row *model.Pull, around model.PullAround) bool {
-			row.Title = string(around.Settings.ReviewBeforeMerge.Value)
+			row.Title = string(model.ReviewBeforeMerge.In(around.Settings))
 			once.Do(func() { close(settling) })
 			<-release
 			return true
@@ -224,10 +230,10 @@ func TestPullSettingsWait(t *testing.T) {
 	done := make(chan read, 1)
 	go func() {
 		var got read
-		if got.err = store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)); got.err == nil {
+		if got.err = patchSettings(store, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, reviewPatch(`"not_required"`)); got.err == nil {
 			var is model.SettingsInForce
 			if is, got.err = store.PullSettings(repo); got.err == nil {
-				got.rule = is.ReviewBeforeMerge.Value
+				got.rule = model.ReviewBeforeMerge.In(is)
 				got.rows, got.err = store.PullsOpen(repo.ID)
 			}
 		}
@@ -257,11 +263,11 @@ func TestRepoSettings(t *testing.T) {
 	sets, alone := newPullRepo(t, store, "b", true), newPullRepo(t, store, "c", true)
 	sets.OrgID = org.ID
 	require.NoError(t, store.UpdateRepo(sets))
-	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, model.SettingsPatch{
+	require.NoError(t, patchSettings(store, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, model.SettingsPatch{
 		model.SettingTrackers: []byte(`{"ABC":{"url":"https://a.b/{key}"}}`),
 	}))
-	require.NoError(t, store.SettingsPatch(model.SettingsOf{Level: model.SettingsRepo, ID: sets.ID}, model.SettingsPatch{
-		model.SettingTrackers: []byte(`{"ABC":{"off":true}}`), model.SettingReviewBeforeMerge: []byte(`"not_required"`),
+	require.NoError(t, patchSettings(store, model.SettingsOf{Level: model.SettingsRepo, ID: sets.ID}, model.SettingsPatch{
+		model.SettingTrackers: []byte(`{"ABC":{"off":true}}`), model.ReviewBeforeMerge.Key(): []byte(`"not_required"`),
 	}))
 
 	all, err := store.RepoSettings(repo.ID, sets.ID, alone.ID, 1000)

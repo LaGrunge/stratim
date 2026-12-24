@@ -28,15 +28,17 @@ import (
 type ServerMetadata struct {
 	forge            metadata.ServerForge
 	repo             *model.Repo
+	trusted          model.TrustedConfiguration
 	pipeline         *model.Pipeline
 	previousPipeline *model.Pipeline
 	sysURL           string
 }
 
-func NewServerMetadata(forge metadata.ServerForge, repo *model.Repo, pipeline, previousPipeline *model.Pipeline, sysURL string) *ServerMetadata {
+func NewServerMetadata(forge metadata.ServerForge, repo *model.Repo, trusted model.TrustedConfiguration, pipeline, previousPipeline *model.Pipeline, sysURL string) *ServerMetadata {
 	return &ServerMetadata{
 		forge:            forge,
 		repo:             repo,
+		trusted:          trusted,
 		pipeline:         pipeline,
 		previousPipeline: previousPipeline,
 		sysURL:           sysURL,
@@ -74,9 +76,9 @@ func (s *ServerMetadata) GetWorkflowMetadata(workflow *builder.Workflow) metadat
 			Private:     s.repo.IsSCMPrivate,
 			Branch:      s.repo.Branch,
 			Trusted: metadata.TrustedConfiguration{
-				Network:  s.repo.Trusted.Network,
-				Volumes:  s.repo.Trusted.Volumes,
-				Security: s.repo.Trusted.Security,
+				Network:  s.trusted.Network,
+				Volumes:  s.trusted.Volumes,
+				Security: s.trusted.Security,
 			},
 		}
 

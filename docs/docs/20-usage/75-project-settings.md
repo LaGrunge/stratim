@@ -8,6 +8,44 @@ As the owner of a project in Woodpecker you can change project related settings 
 Woodpecker's permission handling is linked to the forge. A user on your forge that has admin access to the repo will also get admin permissions for the repository in Woodpecker and can then change the settings here.
 :::
 
+## Where a setting is set
+
+A setting is set for one repository or, for all repositories of an organization that do not set it themselves, for the organization. What neither sets is as the server has it: a change of its [defaults](../30-administration/10-configuration/10-server.md#default_approval_mode) holds at once for everybody who did not set it. Admins of the repository or of the organization change settings on this page, with the [CLI](../40-cli/10-installation.md) or with the [API](./95-events-api.md#settings):
+
+```bash
+woodpecker-cli repo settings get acme/engine
+woodpecker-cli repo settings set acme/engine timeout_minutes=90 accept.deployments=true
+woodpecker-cli repo settings set acme/engine timeout_minutes=inherit # as the organization has it, else the server
+woodpecker-cli org settings set acme approval.required_for=pull_requests
+```
+
+`get` lists the value of each setting and where it comes from. A list is given as JSON, with `:=`: `'approval.never_for:=["renovate-bot"]'`; so is a text that is a number, `true` or `false`. No value is the empty text, as `config_file=`.
+
+| Setting                          | Of the organization too | Values                                                                                                  |
+| -------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `review_before_merge`            | yes                     | [Review before merge](#review-before-merge)                                                             |
+| `trackers`                       | yes                     | [Trackers](#trackers)                                                                                   |
+| `timeout_minutes`                | yes                     | [Timeout](#timeout)                                                                                     |
+| `config_file`                    | no                      | [Pipeline path](#pipeline-path)                                                                         |
+| `accept.pull_requests`           | yes                     | `true` or `false`: [Allow pull requests](#allow-pull-requests)                                          |
+| `accept.deployments`             | no                      | `true` or `false`: [Allow deployments](#allow-deployments)                                              |
+| `cancel_previous.events`         | yes                     | A list of events: [Cancel previous pipelines](#cancel-previous-pipelines)                               |
+| `cancel_previous.default_branch` | yes                     | `true` or `false`: [Cancel previous pipelines](#cancel-previous-pipelines)                              |
+| `visibility`                     | no                      | `public`, `internal` or `private`: [Project visibility](#project-visibility)                            |
+| `approval.required_for`          | yes                     | `none`, `forks`, `pull_requests` or `all_events`: [Require approval for](#require-approval-for)         |
+| `approval.never_for`             | yes                     | A list of logins whose pipelines never wait for an approval                                             |
+| `trusted.network`                | no                      | `true` or `false`, by admins of the server: [Trusted](#trusted)                                         |
+| `trusted.volumes`                | no                      | `true` or `false`, by admins of the server: [Trusted](#trusted)                                         |
+| `trusted.security`               | no                      | `true` or `false`, by admins of the server: [Trusted](#trusted)                                         |
+| `git_credentials.images`         | yes                     | A list of images: [Custom trusted clone plugins](#custom-trusted-clone-plugins)                         |
+| `extensions.config.url`          | no                      | An address, or empty for none: [Configuration extension](./72-extensions/40-configuration-extension.md) |
+| `extensions.config.only`         | no                      | `true` or `false`: whether the service alone gives the configuration                                    |
+| `extensions.config.netrc`        | no                      | `true` or `false`: whether the service is sent the Git login                                            |
+| `extensions.registry.url`        | no                      | An address, or empty for none: [Registry extension](./72-extensions/50-registry-extension.md)           |
+| `extensions.registry.netrc`      | no                      | `true` or `false`: whether the service is sent the Git login                                            |
+| `extensions.secrets.url`         | no                      | An address, or empty for none: [Secret extension](./72-extensions/55-secret-extension.md)               |
+| `extensions.secrets.netrc`       | no                      | `true` or `false`: whether the service is sent the Git login                                            |
+
 ## Pipeline path
 
 The path to the pipeline config file or folder. By default it is left empty which will use the following configuration resolution `.woodpecker/*.{yaml,yml}` -> `.woodpecker.yaml` -> `.woodpecker.yml`. If you set a custom path Woodpecker tries to load your configuration or fails if no configuration could be found at the specified location. To use a [multiple workflows](./25-workflows.md) with a custom path you have to change it to a folder path ending with a `/` like `.woodpecker/`.
@@ -43,16 +81,9 @@ Whether a pull request needs a review before it is merged: `required`, the defau
 
 With `not_required`, a green pull request nobody was asked to review waits for its author to merge it. One that somebody was asked to review waits for them as usual, and one a reviewer wants changes of waits for its author. When the forge still does not let it be merged, as a rule of the branch wants an approval, it is told as blocked, not as ready to merge.
 
-An organization may set it for its repositories that do not set it themselves. Admins of each may change it, with the [CLI](../40-cli/10-installation.md) or the [API](./95-events-api.md#settings):
-
 ```bash
-woodpecker-cli repo settings get acme/engine
 woodpecker-cli repo settings set acme/engine review_before_merge=not_required
-woodpecker-cli repo settings set acme/engine review_before_merge=inherit # as the organization has it, else the default
-woodpecker-cli org settings set acme review_before_merge=not_required
 ```
-
-A value that is not a word is given as JSON, with `:=`: `<setting>:=<json>`. `get` lists every setting the server tells, those a CLI older than the server does not know too.
 
 ## Trackers
 
@@ -101,7 +132,7 @@ Also see [security boundaries](./17-security-boundaries.md#git-credentials).
 
 ## Project visibility
 
-You can change the visibility of your project by this setting. If a user has access to a project they can see all builds and their logs and artifacts. Settings, Secrets and Registries can only be accessed by owners.
+You can change the visibility of your project by this setting. Until somebody sets it, a project is seen as its repository is on the forge, and follows it when that changes. If a user has access to a project they can see all builds and their logs and artifacts. Settings, Secrets and Registries can only be accessed by owners.
 
 - `Public` Every user can see your project without being logged in.
 - `Internal` Only authenticated users of the Woodpecker instance can see this project.

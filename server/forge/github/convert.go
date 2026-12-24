@@ -90,18 +90,19 @@ func convertDesc(status model.StatusValue) string {
 // structure to the common Woodpecker repository structure.
 func convertRepo(from *github.Repository) *model.Repo {
 	repo := &model.Repo{
-		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(from.GetID())),
-		Name:          from.GetName(),
-		FullName:      from.GetFullName(),
-		ForgeURL:      from.GetHTMLURL(),
-		IsSCMPrivate:  from.GetPrivate(),
-		Clone:         from.GetCloneURL(),
-		CloneSSH:      from.GetSSHURL(),
-		Branch:        from.GetDefaultBranch(),
-		Owner:         from.GetOwner().GetLogin(),
-		Avatar:        from.GetOwner().GetAvatarURL(),
-		Perm:          convertPerm(from.GetPermissions()),
-		PREnabled:     true,
+		ForgeRemoteID:   model.ForgeRemoteID(fmt.Sprint(from.GetID())),
+		Name:            from.GetName(),
+		FullName:        from.GetFullName(),
+		ForgeURL:        from.GetHTMLURL(),
+		IsSCMPrivate:    from.GetPrivate(),
+		ForgeVisibility: model.VisibilityOfPrivate(from.GetPrivate()),
+		Clone:           from.GetCloneURL(),
+		CloneSSH:        from.GetSSHURL(),
+		Branch:          from.GetDefaultBranch(),
+		Owner:           from.GetOwner().GetLogin(),
+		Avatar:          from.GetOwner().GetAvatarURL(),
+		Perm:            convertPerm(from.GetPermissions()),
+		PREnabled:       true,
 	}
 	return repo
 }
@@ -149,16 +150,17 @@ func convertTeam(from *github.Organization) *model.Team {
 // from a webhook and convert to the common Woodpecker repository structure.
 func convertRepoHook(eventRepo *github.PushEventRepository) *model.Repo {
 	repo := &model.Repo{
-		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(eventRepo.GetID())),
-		Owner:         eventRepo.GetOwner().GetLogin(),
-		Name:          eventRepo.GetName(),
-		FullName:      eventRepo.GetFullName(),
-		ForgeURL:      eventRepo.GetHTMLURL(),
-		IsSCMPrivate:  eventRepo.GetPrivate(),
-		Clone:         eventRepo.GetCloneURL(),
-		CloneSSH:      eventRepo.GetSSHURL(),
-		Branch:        eventRepo.GetDefaultBranch(),
-		PREnabled:     true,
+		ForgeRemoteID:   model.ForgeRemoteID(fmt.Sprint(eventRepo.GetID())),
+		Owner:           eventRepo.GetOwner().GetLogin(),
+		Name:            eventRepo.GetName(),
+		FullName:        eventRepo.GetFullName(),
+		ForgeURL:        eventRepo.GetHTMLURL(),
+		IsSCMPrivate:    eventRepo.GetPrivate(),
+		ForgeVisibility: model.VisibilityOfPrivate(eventRepo.GetPrivate()),
+		Clone:           eventRepo.GetCloneURL(),
+		CloneSSH:        eventRepo.GetSSHURL(),
+		Branch:          eventRepo.GetDefaultBranch(),
+		PREnabled:       true,
 	}
 	if repo.FullName == "" {
 		repo.FullName = repo.Owner + "/" + repo.Name

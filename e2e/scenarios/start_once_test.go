@@ -33,6 +33,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/cli/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -45,8 +47,7 @@ func TestStartOfABrokenConfigOnce(t *testing.T) {
 	agent := setup.StartAgent(t, env.GRPCAddr)
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 	repo := env.Fixtures.Repo
-	repo.AllowDeploy = true
-	require.NoError(t, env.Store.UpdateRepo(repo))
+	storetest.SetSettings(t, env.Store, repo, model.AcceptDeployments.Patch(true))
 	first, err := env.OwnerClient(t).PipelineCreate(repo.ID, &woodpecker.PipelineOptions{Branch: "main"})
 	require.NoError(t, err)
 	setup.WaitForPipeline(t, env.Store, first.ID)

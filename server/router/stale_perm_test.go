@@ -87,7 +87,7 @@ func TestStalePermActs(t *testing.T) {
 	}
 	shows := func(path, what string) func(*testing.T, *botRouterEnv, http.Header) bool {
 		return func(t *testing.T, env *botRouterEnv, auth http.Header) bool {
-			w := env.do(http.MethodGet, fmt.Sprintf(path, env.pipelines[env.mine.ID].ID), auth)
+			w := env.do(http.MethodGet, fmt.Sprintf(strings.Replace(path, "{repo}", fmt.Sprint(env.mine.ID), 1), env.pipelines[env.mine.ID].ID), auth)
 			return strings.Contains(w.Body.String(), what)
 		}
 	}
@@ -110,6 +110,15 @@ func TestStalePermActs(t *testing.T) {
 				fmt.Sprintf(`{"pipeline":%d,"failed_only":true}`, env.pipelines[env.mine.ID].ID))
 			return !strings.Contains(text, "push access") && !strings.Contains(text, "not found")
 		}},
+		"v1, the settings for admins": {does: shows("/api/repos/lookup/owner/mine?%d", `"require_approval":`)},
+		"v2, the settings for admins": {does: shows("/api/v2/repos/{repo}/settings?%d", `"approval.required_for":`), later: true},
+		"mcp, the settings for admins": {does: func(t *testing.T, env *botRouterEnv, auth http.Header) bool {
+			w := env.doBody(http.MethodPost, "/api/v2/mcp/readonly", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ci_settings","arguments":{"repo":"owner/mine"}}}`, auth)
+			require.Equal(t, http.StatusOK, w.Code)
+			shown := strings.Contains(w.Body.String(), "approval.required_for")
+			assert.Equal(t, !shown, strings.Contains(w.Body.String(), "there may be more") || strings.Contains(w.Body.String(), "not found"), w.Body.String())
+			return shown
+		}, later: true},
 		"the names of agents":                 {does: shows("/api/v2/pipelines/%d", "builder-7"), later: true},
 		"the names of agents, to a bot token": {does: bot(shows("/api/v2/pipelines/%d", "builder-7")), later: true},
 	} {
@@ -140,7 +149,9 @@ func TestStalePermTold(t *testing.T) {
 		rights := tell[view.RepoList](t, env, "/api/v2/repos?repo=owner/mine", auth).Items[0].Rights
 		assert.Equal(t, [3]bool{true, true, true}, [3]bool{rights.Pull, rights.Push, rights.Admin})
 		assert.Equal(t, perm.Stale, rights.State)
-		assert.True(t, tell[view.SettingsView](t, env, settings, auth).CanChange)
+		is := tell[view.SettingsView](t, env, settings, auth)
+		assert.False(t, is.CanChange, "what it shows and allows is not merely told")
+		assert.Equal(t, perm.Stale, is.RightsState)
 		for _, list := range lists {
 			assert.Contains(t, env.do(http.MethodGet, list, auth).Body.String(), "owner/mine", list)
 		}

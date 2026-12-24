@@ -41,7 +41,11 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 	if blocked.Status != model.StatusBlocked {
 		return decided(store, blocked)
 	}
-	if newer, err := line.Newer(store, repo, blocked); err != nil {
+	is, err := settingsOf(store, repo)
+	if err != nil {
+		return nil, err
+	}
+	if newer, err := line.Newer(store, repo, is, blocked); err != nil {
 		return nil, err
 	} else if newer != nil {
 		return nil, &ErrConflict{Msg: fmt.Sprintf("#%d is newer and takes its place: approve or decline that one", newer.Number)}
@@ -85,7 +89,7 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 		return nil, err
 	}
 
-	items, parseErr := parsePipeline(ctx, _forge, store, &approved, owner, repo, yamls, nil)
+	items, parseErr := parsePipeline(ctx, _forge, store, &approved, owner, repo, is, yamls, nil)
 	if away, ok := errors.AsType[*errUnavailable](parseErr); ok {
 		log.Error().Err(away).Str("repo", repo.FullName).Msg("cannot approve a pipeline")
 		return nil, away.toRequest()
@@ -118,7 +122,7 @@ func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, re
 	setPipelineItemWorkflowIDs(items, workflows)
 	publishPipeline(ctx, &approved, repo)
 
-	started, err := start(ctx, _forge, store, &approved, owner, repo, items)
+	started, err := start(ctx, _forge, store, &approved, owner, repo, is, items)
 	if err != nil {
 		log.Error().Err(err).Msgf("failure to start pipeline %s#%d after approval", repo.FullName, approved.Number)
 		if err := failUnstartedPipeline(context.WithoutCancel(ctx), store, &approved, repo, err); err != nil {

@@ -41,7 +41,7 @@ func TestPreviewerKeepsConfigs(t *testing.T) {
 	p := newPreviewer(func() time.Time { return now })
 	repo := &model.Repo{ID: 1, FullName: "a/b"}
 	read := func(commit string) error {
-		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, configs, nil, nil, repo, &model.Pipeline{Commit: commit})
+		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, configs, nil, nil, repo, "", &model.Pipeline{Commit: commit})
 		return err
 	}
 	fetch := func(err error) {
@@ -49,7 +49,7 @@ func TestPreviewerKeepsConfigs(t *testing.T) {
 		if err == nil {
 			files = []*forge_types.FileMeta{{Name: "a"}}
 		}
-		configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(files, err).Once()
+		configs.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(files, err).Once()
 	}
 
 	fetch(errors.New("away"))
@@ -79,7 +79,6 @@ func TestPreviewerKeepsConfigs(t *testing.T) {
 // An extension is told of the pipeline, and may answer each with another config;
 // the forge gives a commit the same one.
 func TestPreviewerAsksExtension(t *testing.T) {
-	repo := &model.Repo{ID: 1}
 	run := func() *model.Pipeline {
 		return &model.Pipeline{Event: model.EventCron, Cron: "nightly", Commit: "c", Number: 1, Timestamp: 1, AdditionalVariables: map[string]string{"A": "1", "B": "2"}}
 	}
@@ -87,7 +86,9 @@ func TestPreviewerAsksExtension(t *testing.T) {
 	extended := config.NewCombined(forged)
 	again := run()
 	again.Number, again.Timestamp = 2, 2
-	assert.Equal(t, keyOf(extended, repo, run()), keyOf(extended, repo, again), "asked again, later")
+	assert.Equal(t, keyOf(extended, 1, "", run()), keyOf(extended, 1, "", again), "asked again, later")
+
+	assert.NotEqual(t, keyOf(forged, 1, "", run()), keyOf(forged, 1, "ci/", run()), "another file is set")
 
 	for name, change := range map[string]func(*model.Pipeline){
 		"event":     func(p *model.Pipeline) { p.Event = model.EventManual },
@@ -97,8 +98,8 @@ func TestPreviewerAsksExtension(t *testing.T) {
 	} {
 		other := run()
 		change(other)
-		assert.NotEqual(t, keyOf(extended, repo, run()), keyOf(extended, repo, other), name)
-		assert.Equal(t, keyOf(forged, repo, run()), keyOf(forged, repo, other), name)
+		assert.NotEqual(t, keyOf(extended, 1, "", run()), keyOf(extended, 1, "", other), name)
+		assert.Equal(t, keyOf(forged, 1, "", run()), keyOf(forged, 1, "", other), name)
 	}
 }
 

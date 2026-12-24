@@ -110,7 +110,7 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*mo
 				if err != nil {
 					return lockErr(err)
 				}
-				is, err := pullSettings(sess, repo.ID)
+				is, err := s.pullSettings(sess, repo.ID)
 				if err != nil {
 					return lockErr(err)
 				}

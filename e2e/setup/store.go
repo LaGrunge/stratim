@@ -83,6 +83,7 @@ func newStore(ctx context.Context, t *testing.T) store.Store {
 		}
 	}
 
+	opts.Settings = testSettings()
 	s, err := datastore.NewEngine(opts)
 	require.NoError(t, err, "create %s store", opts.Driver)
 
@@ -91,6 +92,17 @@ func newStore(ctx context.Context, t *testing.T) store.Store {
 
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+// testSettings are those of a server where no pipeline waits for an approval nor
+// cancels another, unless a test has its repo set so.
+func testSettings() model.ServerSettings {
+	const minutes = 60
+	is := model.ServerSettings{MaxTimeoutMinutes: minutes}
+	model.TimeoutMinutes.Set(&is.Defaults, minutes)
+	model.ApprovalRequiredFor.Set(&is.Defaults, model.RequireApprovalNone)
+	model.CancelPreviousEvents.Set(&is.Defaults, []model.WebhookEvent{})
+	return is
 }
 
 // seedFixtures creates the minimal set of DB records every test needs:
@@ -131,7 +143,6 @@ func seedFixtures(t *testing.T, s store.Store) *Fixtures {
 		Clone:         "https://forge.example.test/test-owner/test-repo.git",
 		Branch:        "main",
 		IsActive:      true,
-		AllowPull:     true,
 		WebhookSecret: TestWebhookSecret,
 	}
 	require.NoError(t, s.CreateRepo(repo), "seed repo")

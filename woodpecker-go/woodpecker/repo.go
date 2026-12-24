@@ -213,14 +213,6 @@ func (c *client) RepoRepair(repoID int64) error {
 	return c.post(uri, nil, nil)
 }
 
-// RepoPatch updates a repository.
-func (c *client) RepoPatch(repoID int64, in *RepoPatch) (*Repo, error) {
-	out := new(Repo)
-	uri := fmt.Sprintf(pathRepo, c.addr, repoID)
-	err := c.patch(uri, in, out)
-	return out, err
-}
-
 // RepoDel deletes a repository.
 func (c *client) RepoDel(repoID int64) error {
 	uri := fmt.Sprintf(pathRepo, c.addr, repoID)

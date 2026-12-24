@@ -55,18 +55,19 @@ func convertStatus(status model.StatusValue) string {
 // structure to the common Woodpecker repository structure.
 func convertRepo(from *internal.Repo, perm *internal.RepoPerm) *model.Repo {
 	repo := model.Repo{
-		ForgeRemoteID: model.ForgeRemoteID(from.UUID),
-		Clone:         cloneLink(from),
-		CloneSSH:      sshCloneLink(from),
-		Owner:         strings.Split(from.FullName, "/")[0],
-		Name:          strings.Split(from.FullName, "/")[1],
-		FullName:      from.FullName,
-		ForgeURL:      from.Links.HTML.Href,
-		IsSCMPrivate:  from.IsPrivate,
-		Avatar:        from.Owner.Links.Avatar.Href,
-		Branch:        from.MainBranch.Name,
-		Perm:          convertPerm(perm),
-		PREnabled:     true,
+		ForgeRemoteID:   model.ForgeRemoteID(from.UUID),
+		Clone:           cloneLink(from),
+		CloneSSH:        sshCloneLink(from),
+		Owner:           strings.Split(from.FullName, "/")[0],
+		Name:            strings.Split(from.FullName, "/")[1],
+		FullName:        from.FullName,
+		ForgeURL:        from.Links.HTML.Href,
+		IsSCMPrivate:    from.IsPrivate,
+		ForgeVisibility: model.VisibilityOfPrivate(from.IsPrivate),
+		Avatar:          from.Owner.Links.Avatar.Href,
+		Branch:          from.MainBranch.Name,
+		Perm:            convertPerm(perm),
+		PREnabled:       true,
 	}
 	return &repo
 }

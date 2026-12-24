@@ -31,7 +31,7 @@ func TestApprovalOf(t *testing.T) {
 		model.RequireApprovalPullRequests: "It is of a pull request, and those wait.",
 		model.RequireApprovalAllEvents:    "All pipelines wait here but those of crons and those started by hand.",
 	} {
-		for level, by := range map[model.SettingsLevel]string{model.SettingsOrg: "acme", model.SettingsRepo: "acme/r"} {
+		for level, by := range map[model.SettingsLevel]string{model.SettingsOrg: "acme", model.SettingsRepo: "acme/r", model.SettingsDefault: ""} {
 			p := &model.Pipeline{Approval: &model.PipelineApproval{RequiredFor: mode, Level: level}}
 			assert.Equal(t, &ApprovalView{RequiredFor: string(mode), Level: string(level), SetBy: by, Reason: reason}, approvalOf(repoLinks{}, repo, p))
 		}

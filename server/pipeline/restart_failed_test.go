@@ -380,14 +380,14 @@ func TestPipelineTasksDepStatus(t *testing.T) {
 		Workflow:  &builder.Workflow{ID: 2, Name: "deploy"},
 		DependsOn: constraint.DependsOn{{Name: "test"}},
 	}
-	tasks, err := pipelineTasks(repo, nil, &model.Pipeline{ID: 3}, []*builder.Item{it},
+	tasks, err := pipelineTasks(repo, 0, nil, &model.Pipeline{ID: 3}, []*builder.Item{it},
 		map[string]map[string]model.StatusValue{"deploy": {"10": model.StatusSkipped}})
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
 	assert.Equal(t, map[string]model.StatusValue{"10": model.StatusSkipped}, tasks[0].DepStatus)
 	assert.False(t, tasks[0].ShouldRun(), "a skipped dependency outside the pipeline still gates the task")
 
-	tasks, err = pipelineTasks(repo, nil, &model.Pipeline{ID: 3}, []*builder.Item{it}, nil)
+	tasks, err = pipelineTasks(repo, 0, nil, &model.Pipeline{ID: 3}, []*builder.Item{it}, nil)
 	require.NoError(t, err)
 	assert.Empty(t, tasks[0].DepStatus, "a full run has no outside dependencies")
 }

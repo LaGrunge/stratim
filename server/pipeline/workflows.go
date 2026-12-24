@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/rs/zerolog/log"
 
@@ -42,14 +43,19 @@ func ListWorkflows(ctx context.Context, _forge forge.Forge, _store store.Store, 
 
 	forge.Refresh(ctx, _forge, _store, repoUser)
 
-	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
-	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, pipeline, nil, false)
+	is, err := store.SettingsOf(_store, repo)
+	if err != nil {
+		return nil, err
+	}
+	trusted := is.Trusted()
+	configService := server.Config.Services.Manager.ConfigServiceOf(is)
+	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, model.ConfigFile.In(is), pipeline, nil, false)
 	switch {
 	case errors.Is(configFetchErr, &forge_types.ErrConfigNotFound{}):
 		return []*model.WorkflowInfo{}, nil
 	case configFetchErr != nil && forgeYamlConfigs != nil:
 		// unexpected status code from config endpoint - using previous config as fallback, same as Create
-		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", repo.Config, pipeline.Ref, repoUser.Login)
+		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", model.ConfigFile.In(is), pipeline.Ref, repoUser.Login)
 	case configFetchErr != nil:
 		return nil, fmt.Errorf("could not load config from forge: %w", configFetchErr)
 	}
@@ -66,7 +72,7 @@ func ListWorkflows(ctx context.Context, _forge forge.Forge, _store store.Store, 
 		}
 	}
 
-	serverMetadata := metadata.NewServerMetadata(_forge, repo, pipeline, nil, server.Config.Server.Host)
+	serverMetadata := metadata.NewServerMetadata(_forge, repo, trusted, pipeline, nil, server.Config.Server.Host)
 
 	yamls := make([]*builder.YamlFile, 0, len(forgeYamlConfigs))
 	for _, forgeYaml := range forgeYamlConfigs {
@@ -81,12 +87,12 @@ func ListWorkflows(ctx context.Context, _forge forge.Forge, _store store.Store, 
 		Envs:                envs,
 		AdditionalEnvs:      pipeline.AdditionalVariables,
 		Yamls:               yamls,
-		TrustedClonePlugins: append(repo.NetrcTrustedPlugins, server.Config.Pipeline.TrustedClonePlugins...),
+		TrustedClonePlugins: slices.Concat(model.GitCredentialsFor.In(is), server.Config.Pipeline.TrustedClonePlugins),
 		PrivilegedPlugins:   server.Config.Pipeline.PrivilegedPlugins,
 		RepoTrusted: &pipeline_metadata.TrustedConfiguration{
-			Network:  repo.Trusted.Network,
-			Volumes:  repo.Trusted.Volumes,
-			Security: repo.Trusted.Security,
+			Network:  trusted.Network,
+			Volumes:  trusted.Volumes,
+			Security: trusted.Security,
 		},
 		ListOnly: true,
 	}

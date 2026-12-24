@@ -305,7 +305,7 @@ func TestSetupConfigService(t *testing.T) {
 			), client)
 			require.NoError(t, err)
 
-			configs, err := service.Fetch(t.Context(), newForge(t, tc.forgeCalls), &model.User{}, &model.Repo{Config: ".woodpecker.yaml"}, &model.Pipeline{}, nil, false)
+			configs, err := service.Fetch(t.Context(), newForge(t, tc.forgeCalls), &model.User{}, &model.Repo{}, ".woodpecker.yaml", &model.Pipeline{}, nil, false)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, configs)
 		})

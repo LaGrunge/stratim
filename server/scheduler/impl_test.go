@@ -183,7 +183,7 @@ func TestPublishWorkflowEventTreeFails(t *testing.T) {
 func TestPublishWorkflowEventPublic(t *testing.T) {
 	ps := &topicPubSub{listens: pubsub.PublicTopic}
 	s := NewScheduler(t.Context(), nil, nil, ps)
-	repo := &model.Repo{ID: 3, Visibility: model.VisibilityPublic}
+	repo := &model.Repo{ID: 3, ForgeVisibility: model.VisibilityPublic}
 	require.NoError(t, s.PublishWorkflowEvent(t.Context(), repo, &model.Pipeline{ID: 11},
 		func() ([]*model.Workflow, error) { return nil, nil }))
 	require.Len(t, ps.messages, 1, "published")
@@ -210,9 +210,9 @@ func TestTopicsOf(t *testing.T) {
 		repo   *model.Repo
 		public bool
 	}{
-		{"public", &model.Repo{ID: 1, Visibility: model.VisibilityPublic}, true},
-		{"internal", &model.Repo{ID: 2, Visibility: model.VisibilityInternal}, false},
-		{"private, public on the forge", &model.Repo{ID: 3, Visibility: model.VisibilityPrivate}, false},
+		{"public", &model.Repo{ID: 1, ForgeVisibility: model.VisibilityPublic}, true},
+		{"internal", &model.Repo{ID: 2, ForgeVisibility: model.VisibilityInternal}, false},
+		{"private, public on the forge", &model.Repo{ID: 3, ForgeVisibility: model.VisibilityPrivate}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			topics := topicsOf(tc.repo)

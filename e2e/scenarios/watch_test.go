@@ -32,6 +32,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/verdict"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
@@ -132,7 +133,7 @@ func TestWatchPipeline(t *testing.T) {
 	agent := setup.StartAgent(t, env.GRPCAddr)
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 
-	env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
 	require.NoError(t, env.Store.UpdateRepo(env.Fixtures.Repo))
 	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)
@@ -172,7 +173,7 @@ func TestWatchFailure(t *testing.T) {
 	agent := setup.StartAgent(t, env.GRPCAddr)
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 
-	env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
 	require.NoError(t, env.Store.UpdateRepo(env.Fixtures.Repo))
 	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)

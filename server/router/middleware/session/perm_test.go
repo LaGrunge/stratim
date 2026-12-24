@@ -26,9 +26,9 @@ import (
 func TestCanRead(t *testing.T) {
 	user := &model.User{ID: 1}
 	admin := &model.User{ID: 2, Admin: true}
-	private := &model.Repo{Visibility: model.VisibilityPrivate}
-	internal := &model.Repo{Visibility: model.VisibilityInternal}
-	public := &model.Repo{Visibility: model.VisibilityPublic}
+	private := &model.Repo{ForgeVisibility: model.VisibilityPrivate}
+	internal := &model.Repo{ForgeVisibility: model.VisibilityInternal}
+	public := &model.Repo{ForgeVisibility: model.VisibilityPublic}
 	pull := &model.Perm{Pull: true}
 
 	for _, tt := range []struct {

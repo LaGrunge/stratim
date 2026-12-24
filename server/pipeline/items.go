@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"time"
 
@@ -56,7 +57,7 @@ func (e *errUnavailable) Unwrap() error { return e.cause }
 // resolved on the forge, added to currentPipeline.Checkout, and, once the
 // pipeline is stored, stored at once (PipelineCheckoutUpdate): a pipeline
 // not stored yet keeps them in the row it is inserted with.
-func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) (items []*builder.Item, err error) {
+func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, is model.SettingsInForce, forgeYamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) (items []*builder.Item, err error) {
 	netrc, err := forge.Netrc(user, repo)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to generate netrc file")
@@ -69,7 +70,8 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		log.Error().Err(err).Str("repo", repo.FullName).Msgf("error getting last pipeline before pipeline number '%d'", currentPipeline.Number)
 	}
 
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	trusted := is.Trusted()
+	secretService := server.Config.Services.Manager.SecretServiceOf(is)
 	secs, err := secretService.SecretListPipeline(ctx, repo, currentPipeline, netrc)
 	if err != nil {
 		return nil, &errUnavailable{
@@ -93,7 +95,7 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		})
 	}
 
-	registryService := server.Config.Services.Manager.RegistryServiceFromRepo(repo)
+	registryService := server.Config.Services.Manager.RegistryServiceOf(is)
 	regs, err := registryService.RegistryListPipeline(ctx, repo, currentPipeline, netrc)
 	if err != nil {
 		return nil, &errUnavailable{
@@ -129,7 +131,7 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		}
 	}
 
-	serverMetadata := metadata.NewServerMetadata(forge, repo, currentPipeline, prev, server.Config.Server.Host)
+	serverMetadata := metadata.NewServerMetadata(forge, repo, trusted, currentPipeline, prev, server.Config.Server.Host)
 
 	yamls := make([]*builder.YamlFile, 0, len(forgeYamls))
 	for _, forgeYaml := range forgeYamls {
@@ -146,12 +148,12 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 		Envs:                envs,
 		AdditionalEnvs:      currentPipeline.AdditionalVariables,
 		Yamls:               yamls,
-		TrustedClonePlugins: append(repo.NetrcTrustedPlugins, server.Config.Pipeline.TrustedClonePlugins...),
+		TrustedClonePlugins: slices.Concat(model.GitCredentialsFor.In(is), server.Config.Pipeline.TrustedClonePlugins),
 		PrivilegedPlugins:   server.Config.Pipeline.PrivilegedPlugins,
 		RepoTrusted: &pipeline_metadata.TrustedConfiguration{
-			Network:  repo.Trusted.Network,
-			Volumes:  repo.Trusted.Volumes,
-			Security: repo.Trusted.Security,
+			Network:  trusted.Network,
+			Volumes:  trusted.Volumes,
+			Security: trusted.Security,
 		},
 		DefaultLabels:    server.Config.Pipeline.DefaultWorkflowLabels,
 		SelectedWorkflow: currentPipeline.SelectedWorkflow,
@@ -245,10 +247,10 @@ func handleParseErrors(pipeline *model.Pipeline, parseErr error) (blocking bool)
 // their own way. The second error, err, signals a hard failure (e.g. persisting
 // workflows) that always aborts the run.
 func createPipelineItems(ctx context.Context, forge forge.Forge, store store.Store,
-	currentPipeline *model.Pipeline, user *model.User, repo *model.Repo,
+	currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, is model.SettingsInForce,
 	yamls []*forge_types.FileMeta, envs map[string]string,
 ) (pipeline *model.Pipeline, items []*builder.Item, parseErr, err error) {
-	pipelineItems, parseErr := parsePipeline(ctx, forge, store, currentPipeline, user, repo, yamls, envs)
+	pipelineItems, parseErr := parsePipeline(ctx, forge, store, currentPipeline, user, repo, is, yamls, envs)
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		return currentPipeline, nil, parseErr, nil
 	}

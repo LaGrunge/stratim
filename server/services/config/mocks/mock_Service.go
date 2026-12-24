@@ -50,8 +50,8 @@ func (_m *MockService) EXPECT() *MockService_Expecter {
 }
 
 // Fetch provides a mock function for the type MockService
-func (_mock *MockService) Fetch(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) ([]*types.FileMeta, error) {
-	ret := _mock.Called(ctx, forge1, user, repo, pipeline, oldConfigData, restart)
+func (_mock *MockService) Fetch(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, path string, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) ([]*types.FileMeta, error) {
+	ret := _mock.Called(ctx, forge1, user, repo, path, pipeline, oldConfigData, restart)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Fetch")
@@ -59,18 +59,18 @@ func (_mock *MockService) Fetch(ctx context.Context, forge1 forge.Forge, user *m
 
 	var r0 []*types.FileMeta
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, forge.Forge, *model.User, *model.Repo, *model.Pipeline, []*types.FileMeta, bool) ([]*types.FileMeta, error)); ok {
-		return returnFunc(ctx, forge1, user, repo, pipeline, oldConfigData, restart)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, forge.Forge, *model.User, *model.Repo, string, *model.Pipeline, []*types.FileMeta, bool) ([]*types.FileMeta, error)); ok {
+		return returnFunc(ctx, forge1, user, repo, path, pipeline, oldConfigData, restart)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, forge.Forge, *model.User, *model.Repo, *model.Pipeline, []*types.FileMeta, bool) []*types.FileMeta); ok {
-		r0 = returnFunc(ctx, forge1, user, repo, pipeline, oldConfigData, restart)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, forge.Forge, *model.User, *model.Repo, string, *model.Pipeline, []*types.FileMeta, bool) []*types.FileMeta); ok {
+		r0 = returnFunc(ctx, forge1, user, repo, path, pipeline, oldConfigData, restart)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]*types.FileMeta)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, forge.Forge, *model.User, *model.Repo, *model.Pipeline, []*types.FileMeta, bool) error); ok {
-		r1 = returnFunc(ctx, forge1, user, repo, pipeline, oldConfigData, restart)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, forge.Forge, *model.User, *model.Repo, string, *model.Pipeline, []*types.FileMeta, bool) error); ok {
+		r1 = returnFunc(ctx, forge1, user, repo, path, pipeline, oldConfigData, restart)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -87,14 +87,15 @@ type MockService_Fetch_Call struct {
 //   - forge1 forge.Forge
 //   - user *model.User
 //   - repo *model.Repo
+//   - path string
 //   - pipeline *model.Pipeline
 //   - oldConfigData []*types.FileMeta
 //   - restart bool
-func (_e *MockService_Expecter) Fetch(ctx any, forge1 any, user any, repo any, pipeline any, oldConfigData any, restart any) *MockService_Fetch_Call {
-	return &MockService_Fetch_Call{Call: _e.mock.On("Fetch", ctx, forge1, user, repo, pipeline, oldConfigData, restart)}
+func (_e *MockService_Expecter) Fetch(ctx any, forge1 any, user any, repo any, path any, pipeline any, oldConfigData any, restart any) *MockService_Fetch_Call {
+	return &MockService_Fetch_Call{Call: _e.mock.On("Fetch", ctx, forge1, user, repo, path, pipeline, oldConfigData, restart)}
 }
 
-func (_c *MockService_Fetch_Call) Run(run func(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool)) *MockService_Fetch_Call {
+func (_c *MockService_Fetch_Call) Run(run func(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, path string, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool)) *MockService_Fetch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -112,17 +113,21 @@ func (_c *MockService_Fetch_Call) Run(run func(ctx context.Context, forge1 forge
 		if args[3] != nil {
 			arg3 = args[3].(*model.Repo)
 		}
-		var arg4 *model.Pipeline
+		var arg4 string
 		if args[4] != nil {
-			arg4 = args[4].(*model.Pipeline)
+			arg4 = args[4].(string)
 		}
-		var arg5 []*types.FileMeta
+		var arg5 *model.Pipeline
 		if args[5] != nil {
-			arg5 = args[5].([]*types.FileMeta)
+			arg5 = args[5].(*model.Pipeline)
 		}
-		var arg6 bool
+		var arg6 []*types.FileMeta
 		if args[6] != nil {
-			arg6 = args[6].(bool)
+			arg6 = args[6].([]*types.FileMeta)
+		}
+		var arg7 bool
+		if args[7] != nil {
+			arg7 = args[7].(bool)
 		}
 		run(
 			arg0,
@@ -132,6 +137,7 @@ func (_c *MockService_Fetch_Call) Run(run func(ctx context.Context, forge1 forge
 			arg4,
 			arg5,
 			arg6,
+			arg7,
 		)
 	})
 	return _c
@@ -142,7 +148,7 @@ func (_c *MockService_Fetch_Call) Return(configData []*types.FileMeta, err error
 	return _c
 }
 
-func (_c *MockService_Fetch_Call) RunAndReturn(run func(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) ([]*types.FileMeta, error)) *MockService_Fetch_Call {
+func (_c *MockService_Fetch_Call) RunAndReturn(run func(ctx context.Context, forge1 forge.Forge, user *model.User, repo *model.Repo, path string, pipeline *model.Pipeline, oldConfigData []*types.FileMeta, restart bool) ([]*types.FileMeta, error)) *MockService_Fetch_Call {
 	_c.Call.Return(run)
 	return _c
 }

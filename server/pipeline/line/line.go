@@ -24,13 +24,13 @@ import (
 )
 
 // Cancels tells whether the pipeline cancels those of its line made
-// before it: see Replaces.
-func Cancels(repo *model.Repo, pipeline *model.Pipeline) bool {
-	if !slices.Contains(repo.CancelPreviousPipelineEvents, pipeline.Event) {
+// before it, by the settings of the repo: see Replaces.
+func Cancels(repo *model.Repo, is model.SettingsInForce, pipeline *model.Pipeline) bool {
+	if !slices.Contains(model.CancelPreviousEvents.In(is), pipeline.Event) {
 		return false
 	}
 	// each push to the default branch is to end, unless the repo asks otherwise
-	return pipeline.Event != model.EventPush || pipeline.Branch != repo.Branch || repo.CancelPreviousDefaultBranch
+	return pipeline.Event != model.EventPush || pipeline.Branch != repo.Branch || model.CancelPreviousMain.In(is)
 }
 
 // Same tells two pipelines of the same event and context: the branch, with
@@ -75,9 +75,9 @@ func Replaces(p, other *model.Pipeline) bool {
 // approval, nil for none: it would have canceled this one, had it not waited too.
 func Newer(store interface {
 	GetActivePipelineList(repo *model.Repo) ([]*model.Pipeline, error)
-}, repo *model.Repo, blocked *model.Pipeline,
+}, repo *model.Repo, is model.SettingsInForce, blocked *model.Pipeline,
 ) (*model.Pipeline, error) {
-	if !Cancels(repo, blocked) {
+	if !Cancels(repo, is, blocked) {
 		return nil, nil //nolint:nilnil // none is an answer
 	}
 	active, err := store.GetActivePipelineList(repo) // the newest first
@@ -115,7 +115,7 @@ func key(p *model.Pipeline) (key [3]string, known bool) {
 
 // Outdated are the ids of those that wait for an approval whose place another took, as
 // Newer tells of each. Those active are all of the repo, the newest first.
-func Outdated(repo *model.Repo, active []*model.Pipeline) map[int64]bool {
+func Outdated(repo *model.Repo, is model.SettingsInForce, active []*model.Pipeline) map[int64]bool {
 	type taken struct {
 		any   bool  // by one of no pull request, that takes the place of all before it
 		first int64 // of those of a pull request, the newest by the first of its chain
@@ -132,7 +132,7 @@ func Outdated(repo *model.Repo, active []*model.Pipeline) map[int64]bool {
 				lines[key] = of
 			}
 		}
-		if p.Status == model.StatusBlocked && Cancels(repo, p) {
+		if p.Status == model.StatusBlocked && Cancels(repo, is, p) {
 			others := unknown
 			if !known {
 				others = before

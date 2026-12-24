@@ -195,6 +195,7 @@ import useNotifications from '~/compositions/useNotifications';
 import { useWPTitle } from '~/compositions/useWPTitle';
 import { RepoRequireApproval, RepoVisibility, WebhookEvents } from '~/lib/api/types';
 import type { RepoSettings } from '~/lib/api/types';
+import { changedFields, deepClone } from '~/lib/utils';
 import { useRepoStore } from '~/store/repos';
 
 const apiClient = useApiClient();
@@ -206,12 +207,13 @@ const { defaultConfigPaths } = useConfig();
 
 const repo = requiredInject('repo');
 const repoSettings = ref<RepoSettings>();
+let loaded: RepoSettings;
 
 const netrcTrustedEditor = useTemplateRef<InstanceType<typeof ListEditor>>('netrcTrustedEditor');
 const approvalAllowedUsersEditor = useTemplateRef<InstanceType<typeof ListEditor>>('approvalAllowedUsersEditor');
 
 function loadRepoSettings() {
-  repoSettings.value = {
+  loaded = deepClone({
     config_file: repo.value.config_file,
     timeout: repo.value.timeout,
     visibility: repo.value.visibility,
@@ -223,7 +225,8 @@ function loadRepoSettings() {
     cancel_previous_pipeline_events: repo.value.cancel_previous_pipeline_events || [],
     cancel_previous_default_branch: repo.value.cancel_previous_default_branch,
     netrc_trusted: repo.value.netrc_trusted || [],
-  };
+  });
+  repoSettings.value = deepClone(loaded);
 }
 
 async function loadRepo() {
@@ -240,7 +243,7 @@ const { doSubmit: saveRepoSettings, isLoading: isSaving } = useAsyncAction(async
   netrcTrustedEditor.value?.commitPendingItem();
   approvalAllowedUsersEditor.value?.commitPendingItem();
 
-  await apiClient.updateRepo(repo.value.id, repoSettings.value);
+  await apiClient.updateRepo(repo.value.id, changedFields(loaded, repoSettings.value));
   await loadRepo();
   notifications.notify({ title: i18n.t('repo.settings.general.success'), type: 'success' });
 });

@@ -46,8 +46,25 @@ func (r SettingRight) Within(given SettingRight) bool {
 type SettingType string
 
 const (
-	SettingOneOf SettingType = "one_of"
-	SettingMap   SettingType = "map"
+	SettingBool   SettingType = "bool"
+	SettingOneOf  SettingType = "one_of"
+	SettingSomeOf SettingType = "some_of"
+	// SettingMinutes is a whole number of minutes.
+	SettingMinutes SettingType = "minutes"
+	SettingText    SettingType = "text"
+	// SettingList is a list of words, changed as a whole.
+	SettingList SettingType = "list"
+	// SettingMap are entries by a key, changed one by one.
+	SettingMap SettingType = "map"
+)
+
+// SettingHolds is from when a change of a setting holds.
+type SettingHolds string
+
+const (
+	HoldsAtOnce SettingHolds = "at_once"
+	// HoldsNextPipeline is from the next pipeline on, or the next restart.
+	HoldsNextPipeline SettingHolds = "next_pipeline"
 )
 
 // SettingOption is a value that may be chosen.
@@ -88,14 +105,21 @@ type SettingSpec struct {
 	About   string `json:"about"`
 	// Words are others it is searched by.
 	Words []string `json:"words"`
-	// Type is one_of or map. More may come.
+	// Type is bool, one_of, some_of (any of the options, a list), minutes, text, list
+	// (of words, changed as a whole) or map (changed entry by entry). More may come.
 	Type SettingType `json:"type" swaggertype:"string"`
-	// Options are the values of one_of.
+	// Options are the values of one_of and some_of.
 	Options []SettingOption `json:"options,omitempty"`
 	// Levels are where it is set: of a repo, or of an org for the repos that do not.
 	Levels []SettingsAt `json:"levels"`
-	// Default is what holds when nobody sets it; absent for nothing.
+	// Default is what holds when nobody sets it, as the server is set to; absent for
+	// nothing, and of visibility, which then is as on the forge.
 	Default any `json:"default,omitempty"`
+	// Max is the most that others than the admins of the server set, of minutes;
+	// absent for any.
+	Max int64 `json:"max,omitempty"`
+	// Holds is from when a change holds: at_once, or next_pipeline.
+	Holds SettingHolds `json:"holds" swaggertype:"string"`
 } //	@name	SettingSpec
 
 // SettingsSchema are the settings there are, in the order they are shown.
@@ -104,19 +128,41 @@ type SettingsSchema struct {
 	Settings []SettingSpec     `json:"settings"`
 } //	@name	SettingsSchema
 
-// sectionPulls is the key of the section of the pull requests.
-const sectionPulls = "pull_requests"
+// The keys of the sections of settings.
+const (
+	sectionPulls      = "pull_requests"
+	sectionBuilds     = "builds"
+	sectionAccess     = "access"
+	sectionExtensions = "extensions"
+)
 
-// ofPulls is where what pull requests wait for is set.
-var ofPulls = []SettingsAt{
-	{Level: SettingsRepo, See: SettingForReaders, Change: SettingForAdmins},
-	{Level: SettingsOrg, See: SettingForReaders, Change: SettingForAdmins},
+// Sees and Changes tell whether somebody with the right may see the setting, and
+// change it, at the level.
+func (s *SettingSpec) Sees(level SettingsLevel, right SettingRight) bool {
+	at := s.at(level)
+	return at != nil && at.See.Within(right)
 }
 
-// NewSettingsSchema tells of the settings there are, and of the lists beside them,
-// as the routes let them be seen and changed. Organizations may have agents of their
-// own or not.
-func NewSettingsSchema(orgAgents bool) *SettingsSchema {
+// Changes: see Sees.
+func (s *SettingSpec) Changes(level SettingsLevel, right SettingRight) bool {
+	at := s.at(level)
+	return at != nil && at.Change.Within(right)
+}
+
+// at is by whom it is set at the level, nil when it is not set there.
+func (s *SettingSpec) at(level SettingsLevel) *SettingsAt {
+	for i := range s.Levels {
+		if s.Levels[i].Level == level {
+			return &s.Levels[i]
+		}
+	}
+	return nil
+}
+
+// NewSettingsSchema tells of the settings there are on the server, and of the lists
+// beside them, as the routes let them be seen and changed. Organizations may have
+// agents of their own or not.
+func NewSettingsSchema(server *ServerSettings, orgAgents bool) *SettingsSchema {
 	ofPushers := SettingsAt{Level: SettingsRepo, See: SettingForPushers, Change: SettingForPushers}
 	ofOrgAdmins := SettingsAt{Level: SettingsOrg, See: SettingForAdmins, Change: SettingForAdmins}
 	everywhere := []SettingsAt{ofPushers, ofOrgAdmins, {Level: SettingsServer, See: SettingForReaders, Change: SettingForServerAdmins}}
@@ -127,13 +173,23 @@ func NewSettingsSchema(orgAgents bool) *SettingsSchema {
 
 	schema := &SettingsSchema{Sections: []SettingsSection{
 		{Key: sectionPulls, Title: "Pull requests", About: "What a pull request waits for before it is merged, and where its tickets are.", Words: []string{"pr", "merge", "review", "tickets"}, Levels: ofPulls},
+		{Key: sectionBuilds, Title: "Builds", About: "What starts a pipeline, where its configuration is and when it is ended.", Words: []string{"pipeline", "timeout", "config", "cancel"}, Levels: ofBuilds},
+		{Key: sectionAccess, Title: "Access", About: "Who sees the pipelines, whose wait for an approval and what containers may do.", Words: []string{"visibility", "approval", "trusted", "permissions"}, Levels: ofAccess},
 		{Key: "secrets", Title: "Secrets", About: "Values that steps get by name.", Words: []string{"password", "token", "key", "variable", "environment"}, Levels: everywhere},
 		{Key: "registries", Title: "Registries", About: "Logins that steps pull their images with.", Words: []string{"docker", "image", "login", "password", "pull"}, Levels: everywhere},
 		{Key: "crons", Title: "Crons", About: "Pipelines that start by the clock.", Words: []string{"schedule", "nightly", "timer", "time zone"}, Levels: []SettingsAt{ofPushers}},
+		{Key: sectionExtensions, Title: "Extensions", About: "Services of your own that are asked when a pipeline starts.", Words: []string{"http", "service", "webhook", "endpoint"}, Levels: ofExtensions},
 		{Key: "agents", Title: "Agents", About: "Machines that run the pipelines.", Words: []string{"runner", "worker", "machine", "labels", "platform", "capacity"}, Levels: agents},
 	}}
-	for i := range settings {
-		schema.Settings = append(schema.Settings, settings[i].spec)
+	for _, of := range settings {
+		spec := of.spec
+		if value, ok := server.Defaults.values[spec.Key]; ok {
+			spec.Default = value
+		}
+		if of.most != nil {
+			spec.Max = of.most(server)
+		}
+		schema.Settings = append(schema.Settings, spec)
 	}
 	return schema
 }

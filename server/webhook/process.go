@@ -29,6 +29,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
@@ -145,7 +146,11 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		return retry(err)
 	}
 
-	if pipelineFromForge.IsPullRequest() && !repo.AllowPull {
+	is, err := store.SettingsOf(in.store, repo)
+	if err != nil {
+		return retry(err)
+	}
+	if pipelineFromForge.IsPullRequest() && !model.AcceptPulls.In(is) {
 		return ignored("pull requests are disabled for the repo")
 	}
 	if superseded, err := in.superseded(d, repo, pipelineFromForge); err != nil {

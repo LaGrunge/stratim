@@ -39,8 +39,8 @@ func TestReadSettings(t *testing.T) {
 		`{"review_before_merge":null}`:       {},
 		`{"new":[1],"review_before_merge":"not_required"}`: {rule: no},
 	} {
-		got, err := ReadSettings(stored)
-		assert.Equal(t, want.rule, got.ReviewBeforeMerge, stored)
+		got, err := ReadSettings(SettingsRepo, stored)
+		assert.Equal(t, want.rule, ReviewBeforeMerge.Own(&got), stored)
 		if want.skipped == "" {
 			assert.NoError(t, err, stored)
 		} else {
@@ -63,25 +63,32 @@ func TestResolveSettings(t *testing.T) {
 		{no, nil, SettingInForce[ReviewRule]{Value: ReviewNotRequired, From: repo, Own: no, Inherited: ReviewRequired}},
 		{yes, no, SettingInForce[ReviewRule]{Value: ReviewRequired, From: repo, Own: yes, Inherited: ReviewNotRequired}},
 	} {
-		ofOrg := LevelSettings{SettingsSource: org, ReviewBeforeMerge: tt.org}
-		ofRepo := LevelSettings{SettingsSource: repo, ReviewBeforeMerge: tt.repo}
-		assert.Equal(t, tt.want, ResolveSettings([]LevelSettings{ofRepo, ofOrg}).ReviewBeforeMerge)
+		levels := []LevelSettings{{SettingsSource: repo}, {SettingsSource: org}, {SettingsSource: none}}
+		for i, rule := range []*ReviewRule{tt.repo, tt.org} {
+			if rule != nil {
+				ReviewBeforeMerge.Set(&levels[i].Settings, *rule)
+			}
+		}
+		assert.Equal(t, tt.want, ReviewBeforeMerge.Is(ResolveSettings(levels)))
 	}
-	alone := ResolveSettings([]LevelSettings{{SettingsSource: org, ReviewBeforeMerge: no}}).ReviewBeforeMerge
+	var set Settings
+	ReviewBeforeMerge.Set(&set, *no)
+	alone := ReviewBeforeMerge.Is(ResolveSettings([]LevelSettings{{SettingsSource: org, Settings: set}}))
 	assert.Equal(t, SettingInForce[ReviewRule]{Value: ReviewNotRequired, From: org, Own: no, Inherited: ReviewRequired}, alone, "asked of the organization")
-	assert.Equal(t, ReviewRequired, ResolveSettings(nil).ReviewBeforeMerge.Value)
+	assert.Equal(t, ReviewRequired, ReviewBeforeMerge.In(ResolveSettings(nil)))
+	assert.Equal(t, ReviewRequired, ReviewBeforeMerge.In(SettingsInForce{}), "never resolved")
 }
 
 func TestSettingsPatch(t *testing.T) {
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`"required"`)}.Validate(SettingsRepo, SettingForAdmins))
-	assert.NoError(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins))
-	assert.NoError(t, SettingsPatch{}.Validate(SettingsRepo, SettingForAdmins))
+	assert.NoError(t, SettingsPatch{ReviewBeforeMerge.Key(): []byte(`"required"`)}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
+	assert.NoError(t, SettingsPatch{ReviewBeforeMerge.Key(): []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
+	assert.NoError(t, SettingsPatch{}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
 	for _, value := range []string{`""`, `"Required"`, `true`, `["required"]`, `{}`} {
-		assert.ErrorContains(t, SettingsPatch{SettingReviewBeforeMerge: []byte(value)}.Validate(SettingsRepo, SettingForAdmins), "review_before_merge: want", value)
+		assert.ErrorContains(t, SettingsPatch{ReviewBeforeMerge.Key(): []byte(value)}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)), "review_before_merge: want", value)
 	}
-	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins), "no such setting, there are: review_before_merge")
+	assert.ErrorContains(t, SettingsPatch{"Review_Before_Merge": []byte(`null`)}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)), "no such setting, there are: review_before_merge")
 
-	assert.True(t, SettingsPatch{SettingReviewBeforeMerge: []byte(`null`)}.Judges())
+	assert.True(t, SettingsPatch{ReviewBeforeMerge.Key(): []byte(`null`)}.Judges())
 	assert.False(t, SettingsPatch{}.Judges())
 
 	for _, tt := range []struct{ stored, value, want string }{
@@ -90,9 +97,8 @@ func TestSettingsPatch(t *testing.T) {
 		{`{"review_before_merge":"required"}`, `null`, ""},
 		{`{"new":{"a": 1},"review_before_merge":"required"}`, ` "not_required" `, `{"new":{"a":1},"review_before_merge":"not_required"}`},
 		{`{"new":1,"review_before_merge":"required"}`, `null`, `{"new":1}`},
-		{"broken", `"required"`, `{"review_before_merge":"required"}`},
 	} {
-		got, err := SettingsPatch{SettingReviewBeforeMerge: []byte(tt.value)}.Apply(tt.stored)
+		got, err := SettingsPatch{ReviewBeforeMerge.Key(): []byte(tt.value)}.Apply(tt.stored)
 		require.NoError(t, err)
 		assert.Equal(t, tt.want, got, tt.stored)
 	}

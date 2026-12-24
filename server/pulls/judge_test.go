@@ -128,7 +128,8 @@ func TestReviewNotRequired(t *testing.T) {
 
 func setReview(t *testing.T, st store.Store, level model.SettingsLevel, id int64, value string) {
 	t.Helper()
-	require.NoError(t, st.SettingsPatch(model.SettingsOf{Level: level, ID: id}, model.SettingsPatch{model.SettingReviewBeforeMerge: []byte(value)}))
+	err := st.SettingsPatch(model.SettingsOf{Level: level, ID: id}, model.SettingsPatch{model.ReviewBeforeMerge.Key(): []byte(value)})
+	require.NoError(t, err)
 }
 
 // judged runs the jobs that judge until none is left, and tells how many.
@@ -220,7 +221,8 @@ func TestJudgeTickets(t *testing.T) {
 	defer sub.Close()
 	of := model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID}
 	set := func(value string) ([]model.Ticket, bool) {
-		require.NoError(t, fx.store.SettingsPatch(of, model.SettingsPatch{model.SettingTrackers: []byte(value)}))
+		err := fx.store.SettingsPatch(of, model.SettingsPatch{model.SettingTrackers: []byte(value)})
+		require.NoError(t, err)
 		require.NoError(t, fx.Judge(of))
 		fx.judged(t)
 		_, told, err := sub.TryNext()

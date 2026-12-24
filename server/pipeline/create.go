@@ -91,6 +91,12 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, errors.New(msg)
 	}
 
+	// read once: the pipeline is made by one state of them
+	is, err := store.SettingsOf(_store, repo)
+	if err != nil {
+		return nil, err
+	}
+
 	// If the repoUser has a refresh token, the current access token
 	// may be stale. Therefore, we should refresh prior to dispatching
 	// the pipeline.
@@ -100,7 +106,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	pipeline.RepoID = repo.ID
 	pipeline.Status = model.StatusCreated
 	pipeline.Version = version.String()
-	setApprovalState(repo, pipeline)
+	setApprovalState(is, pipeline)
 	if scopesPaths(repo, pipeline) {
 		pipeline.PathScope = unsettledScope(pipeline)
 	}
@@ -125,14 +131,14 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	}
 
 	// fetch the pipeline file from the forge
-	configService := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
-	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, pipeline, nil, false)
+	configService := server.Config.Services.Manager.ConfigServiceOf(is)
+	forgeYamlConfigs, configFetchErr := configService.Fetch(ctx, _forge, repoUser, repo, model.ConfigFile.In(is), pipeline, nil, false)
 	if options.stoppable && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	switch {
 	case errors.Is(configFetchErr, &forge_types.ErrConfigNotFound{}):
-		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", repo.Config, pipeline.Ref, repoUser.Login)
+		log.Debug().Str("repo", repo.FullName).Err(configFetchErr).Msgf("cannot find config '%s' in '%s' with user: '%s'", model.ConfigFile.In(is), pipeline.Ref, repoUser.Login)
 		// no config changes no crons: a forge answers so for a token that
 		// lost access too
 		keepUnrun(_store, repo, pipeline, false)
@@ -143,10 +149,10 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, ErrNoConfig
 	case configFetchErr != nil && forgeYamlConfigs != nil:
 		// unexpected status code from config endpoint - using previous config as fallback
-		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", repo.Config, pipeline.Ref, repoUser.Login)
+		log.Warn().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', will fallback to old config", model.ConfigFile.In(is), pipeline.Ref, repoUser.Login)
 	case configFetchErr != nil:
 		// error while fetching config - not using the old config
-		log.Error().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', and did not get any config", repo.Config, pipeline.Ref, repoUser.Login)
+		log.Error().Str("repo", repo.FullName).Err(configFetchErr).Msgf("error while fetching config '%s' in '%s' with user: '%s', and did not get any config", model.ConfigFile.In(is), pipeline.Ref, repoUser.Login)
 		return nil, updatePipelineWithErr(ctx, _store, pipeline, repo, fmt.Errorf("could not load config from forge: %w", configFetchErr))
 	}
 
@@ -168,7 +174,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, errors.New(msg)
 	}
 
-	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, forgeYamlConfigs, nil)
+	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, is, forgeYamlConfigs, nil)
 	*pipeline = *currentPipeline
 	if options.stoppable && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -214,7 +220,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, err
 	}
 
-	pipeline, err = start(ctx, _forge, _store, pipeline, repoUser, repo, pipelineItems)
+	pipeline, err = start(ctx, _forge, _store, pipeline, repoUser, repo, is, pipelineItems)
 	if err != nil {
 		msg := fmt.Sprintf("failed to start pipeline for %s", repo.FullName)
 		log.Error().Err(err).Msg(msg)

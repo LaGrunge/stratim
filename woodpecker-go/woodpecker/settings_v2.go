@@ -24,30 +24,20 @@ const (
 	pathOrgSettings  = "%s/api/v2/orgs/%d/settings"
 )
 
-// The values of SettingsValues.ReviewBeforeMerge.
+// The values of SettingReviewBeforeMerge.
 const (
 	ReviewRequired    = "required"
 	ReviewNotRequired = "not_required"
 )
 
-// SettingReviewBeforeMerge is the key of SettingsValues.ReviewBeforeMerge in a
-// SettingsPatch.
-const SettingReviewBeforeMerge = "review_before_merge"
-
-// SettingTrackers is the key of SettingsValues.Trackers in a SettingsPatch: a
-// map[string]*Tracker by prefix, nil for one to be inherited again.
-const SettingTrackers = "trackers"
-
-// TrackerSetting is an entry of SettingsValues.Trackers, as SettingValue is of a
-// single value.
-type TrackerSetting struct {
-	Value     Tracker  `json:"value"`
-	From      string   `json:"from"`
-	FromID    int64    `json:"from_id,omitempty"`
-	FromName  string   `json:"from_name,omitempty"`
-	Own       *Tracker `json:"own,omitempty"`
-	Inherited *Tracker `json:"inherited,omitempty"`
-}
+// The keys of settings that this client has types or values for; all there are tells
+// the schema, /api/v2/settings/schema.
+const (
+	SettingReviewBeforeMerge = "review_before_merge"
+	// SettingTrackers has entries: in a SettingsPatch a map[string]*Tracker by prefix,
+	// nil for one to be inherited again.
+	SettingTrackers = "trackers"
+)
 
 // Tracker is where the tickets of a prefix are.
 type Tracker struct {
@@ -72,50 +62,43 @@ type SettingsView struct {
 	// ID is that of the repo or the organization, Name its name.
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	// CanChange tells whether the user may change them.
-	CanChange bool           `json:"can_change"`
-	Settings  SettingsValues `json:"settings"`
+	// CanChange tells whether the user may change settings there; each tells of itself.
+	CanChange bool `json:"can_change"`
+	// RightsState is fresh, stale or unknown: by any but fresh the user is told what a
+	// reader is, until the forge is asked again.
+	RightsState string `json:"rights_state"`
+	// Settings are by key; one the user may not see is absent.
+	Settings map[string]SettingValue `json:"settings"`
 }
 
-// SettingsValues are the settings by key.
-type SettingsValues struct {
-	// ReviewBeforeMerge is ReviewRequired or ReviewNotRequired.
-	ReviewBeforeMerge SettingValue `json:"review_before_merge"`
-	// Trackers are where the tickets are that titles and branches name, by the
-	// prefix of their keys.
-	Trackers map[string]TrackerSetting `json:"trackers,omitempty"`
-	// All are the settings as the server told them, those this client does not know
-	// too.
-	All map[string]json.RawMessage `json:"-"`
-}
-
-// UnmarshalJSON reads the settings, and keeps them all.
-func (v *SettingsValues) UnmarshalJSON(data []byte) error {
-	type known SettingsValues
-	if err := json.Unmarshal(data, (*known)(v)); err != nil {
-		return err
-	}
-	return json.Unmarshal(data, &v.All)
-}
-
-// SettingValue is a setting of a single value.
+// SettingValue is a setting as it holds, or an entry of one: its values are JSON of the
+// type the schema tells.
 type SettingValue struct {
-	// Value is what holds.
-	Value string `json:"value"`
+	// Value is what holds; absent of a setting that has entries.
+	Value json.RawMessage `json:"value,omitempty"`
 	// From is the level that sets it: repo, org, or default when none does.
-	From string `json:"from"`
+	From string `json:"from,omitempty"`
 	// FromID and FromName are the repo or the organization that sets it.
 	FromID   int64  `json:"from_id,omitempty"`
 	FromName string `json:"from_name,omitempty"`
 	// Own is what this level sets itself, nil when it inherits.
-	Own *string `json:"own,omitempty"`
+	Own json.RawMessage `json:"own,omitempty"`
 	// Inherited is what holds when this level does not set it.
-	Inherited string `json:"inherited"`
+	Inherited json.RawMessage `json:"inherited,omitempty"`
+	// CanChange tells whether the user may change it there.
+	CanChange bool `json:"can_change"`
+	// Entries are those of a map by key.
+	Entries map[string]SettingValue `json:"entries,omitempty"`
 }
 
 // SettingsPatch are the settings to change by key: nil has one inherited again,
 // those left out stay.
 type SettingsPatch map[string]any
+
+// SettingsChange is a change of settings.
+type SettingsChange struct {
+	Settings SettingsPatch `json:"settings"`
+}
 
 // RepoSettings returns the settings of a repo.
 func (c *client) RepoSettings(repoID int64) (*SettingsView, error) {
@@ -123,9 +106,8 @@ func (c *client) RepoSettings(repoID int64) (*SettingsView, error) {
 	return out, c.get(fmt.Sprintf(pathRepoSettings, c.addr, repoID), out)
 }
 
-// RepoSettingsPatch changes the settings of a repo, and returns those that hold
-// then.
-func (c *client) RepoSettingsPatch(repoID int64, in SettingsPatch) (*SettingsView, error) {
+// RepoSettingsPatch changes settings of a repo.
+func (c *client) RepoSettingsPatch(repoID int64, in SettingsChange) (*SettingsView, error) {
 	out := new(SettingsView)
 	return out, c.patch(fmt.Sprintf(pathRepoSettings, c.addr, repoID), in, out)
 }
@@ -136,9 +118,8 @@ func (c *client) OrgSettings(orgID int64) (*SettingsView, error) {
 	return out, c.get(fmt.Sprintf(pathOrgSettings, c.addr, orgID), out)
 }
 
-// OrgSettingsPatch changes the settings of an organization, and returns those
-// that hold then.
-func (c *client) OrgSettingsPatch(orgID int64, in SettingsPatch) (*SettingsView, error) {
+// OrgSettingsPatch changes settings of an organization.
+func (c *client) OrgSettingsPatch(orgID int64, in SettingsChange) (*SettingsView, error) {
 	out := new(SettingsView)
 	return out, c.patch(fmt.Sprintf(pathOrgSettings, c.addr, orgID), in, out)
 }

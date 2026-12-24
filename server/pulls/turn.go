@@ -39,7 +39,7 @@ func turnOf(row *model.Pull, settings model.SettingsInForce, reviews bool, now t
 		return model.PullTurn{}
 	}
 	f := FactsOf(row, reviews)
-	f.ReviewNotRequired = settings.ReviewBeforeMerge.Value == model.ReviewNotRequired
+	f.ReviewNotRequired = model.ReviewBeforeMerge.In(settings) == model.ReviewNotRequired
 	v := Classify(f, now)
 	return model.PullTurn{
 		Group: v.Group, MoverRole: v.Role, Movers: v.Movers, Orphan: v.Orphan, WaitingSince: v.Since,

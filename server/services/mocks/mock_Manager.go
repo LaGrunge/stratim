@@ -52,17 +52,17 @@ func (_m *MockManager) EXPECT() *MockManager_Expecter {
 	return &MockManager_Expecter{mock: &_m.Mock}
 }
 
-// ConfigServiceFromRepo provides a mock function for the type MockManager
-func (_mock *MockManager) ConfigServiceFromRepo(repo *model.Repo) config.Service {
-	ret := _mock.Called(repo)
+// ConfigServiceOf provides a mock function for the type MockManager
+func (_mock *MockManager) ConfigServiceOf(is model.SettingsInForce) config.Service {
+	ret := _mock.Called(is)
 
 	if len(ret) == 0 {
-		panic("no return value specified for ConfigServiceFromRepo")
+		panic("no return value specified for ConfigServiceOf")
 	}
 
 	var r0 config.Service
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo) config.Service); ok {
-		r0 = returnFunc(repo)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsInForce) config.Service); ok {
+		r0 = returnFunc(is)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(config.Service)
@@ -71,22 +71,22 @@ func (_mock *MockManager) ConfigServiceFromRepo(repo *model.Repo) config.Service
 	return r0
 }
 
-// MockManager_ConfigServiceFromRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConfigServiceFromRepo'
-type MockManager_ConfigServiceFromRepo_Call struct {
+// MockManager_ConfigServiceOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConfigServiceOf'
+type MockManager_ConfigServiceOf_Call struct {
 	*mock.Call
 }
 
-// ConfigServiceFromRepo is a helper method to define mock.On call
-//   - repo *model.Repo
-func (_e *MockManager_Expecter) ConfigServiceFromRepo(repo any) *MockManager_ConfigServiceFromRepo_Call {
-	return &MockManager_ConfigServiceFromRepo_Call{Call: _e.mock.On("ConfigServiceFromRepo", repo)}
+// ConfigServiceOf is a helper method to define mock.On call
+//   - is model.SettingsInForce
+func (_e *MockManager_Expecter) ConfigServiceOf(is any) *MockManager_ConfigServiceOf_Call {
+	return &MockManager_ConfigServiceOf_Call{Call: _e.mock.On("ConfigServiceOf", is)}
 }
 
-func (_c *MockManager_ConfigServiceFromRepo_Call) Run(run func(repo *model.Repo)) *MockManager_ConfigServiceFromRepo_Call {
+func (_c *MockManager_ConfigServiceOf_Call) Run(run func(is model.SettingsInForce)) *MockManager_ConfigServiceOf_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Repo
+		var arg0 model.SettingsInForce
 		if args[0] != nil {
-			arg0 = args[0].(*model.Repo)
+			arg0 = args[0].(model.SettingsInForce)
 		}
 		run(
 			arg0,
@@ -95,12 +95,12 @@ func (_c *MockManager_ConfigServiceFromRepo_Call) Run(run func(repo *model.Repo)
 	return _c
 }
 
-func (_c *MockManager_ConfigServiceFromRepo_Call) Return(service config.Service) *MockManager_ConfigServiceFromRepo_Call {
+func (_c *MockManager_ConfigServiceOf_Call) Return(service config.Service) *MockManager_ConfigServiceOf_Call {
 	_c.Call.Return(service)
 	return _c
 }
 
-func (_c *MockManager_ConfigServiceFromRepo_Call) RunAndReturn(run func(repo *model.Repo) config.Service) *MockManager_ConfigServiceFromRepo_Call {
+func (_c *MockManager_ConfigServiceOf_Call) RunAndReturn(run func(is model.SettingsInForce) config.Service) *MockManager_ConfigServiceOf_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -383,17 +383,17 @@ func (_c *MockManager_RegistryService_Call) RunAndReturn(run func() registry.Ser
 	return _c
 }
 
-// RegistryServiceFromRepo provides a mock function for the type MockManager
-func (_mock *MockManager) RegistryServiceFromRepo(repo *model.Repo) registry.Service {
-	ret := _mock.Called(repo)
+// RegistryServiceOf provides a mock function for the type MockManager
+func (_mock *MockManager) RegistryServiceOf(is model.SettingsInForce) registry.Service {
+	ret := _mock.Called(is)
 
 	if len(ret) == 0 {
-		panic("no return value specified for RegistryServiceFromRepo")
+		panic("no return value specified for RegistryServiceOf")
 	}
 
 	var r0 registry.Service
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo) registry.Service); ok {
-		r0 = returnFunc(repo)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsInForce) registry.Service); ok {
+		r0 = returnFunc(is)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(registry.Service)
@@ -402,22 +402,22 @@ func (_mock *MockManager) RegistryServiceFromRepo(repo *model.Repo) registry.Ser
 	return r0
 }
 
-// MockManager_RegistryServiceFromRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegistryServiceFromRepo'
-type MockManager_RegistryServiceFromRepo_Call struct {
+// MockManager_RegistryServiceOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RegistryServiceOf'
+type MockManager_RegistryServiceOf_Call struct {
 	*mock.Call
 }
 
-// RegistryServiceFromRepo is a helper method to define mock.On call
-//   - repo *model.Repo
-func (_e *MockManager_Expecter) RegistryServiceFromRepo(repo any) *MockManager_RegistryServiceFromRepo_Call {
-	return &MockManager_RegistryServiceFromRepo_Call{Call: _e.mock.On("RegistryServiceFromRepo", repo)}
+// RegistryServiceOf is a helper method to define mock.On call
+//   - is model.SettingsInForce
+func (_e *MockManager_Expecter) RegistryServiceOf(is any) *MockManager_RegistryServiceOf_Call {
+	return &MockManager_RegistryServiceOf_Call{Call: _e.mock.On("RegistryServiceOf", is)}
 }
 
-func (_c *MockManager_RegistryServiceFromRepo_Call) Run(run func(repo *model.Repo)) *MockManager_RegistryServiceFromRepo_Call {
+func (_c *MockManager_RegistryServiceOf_Call) Run(run func(is model.SettingsInForce)) *MockManager_RegistryServiceOf_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Repo
+		var arg0 model.SettingsInForce
 		if args[0] != nil {
-			arg0 = args[0].(*model.Repo)
+			arg0 = args[0].(model.SettingsInForce)
 		}
 		run(
 			arg0,
@@ -426,12 +426,12 @@ func (_c *MockManager_RegistryServiceFromRepo_Call) Run(run func(repo *model.Rep
 	return _c
 }
 
-func (_c *MockManager_RegistryServiceFromRepo_Call) Return(service registry.Service) *MockManager_RegistryServiceFromRepo_Call {
+func (_c *MockManager_RegistryServiceOf_Call) Return(service registry.Service) *MockManager_RegistryServiceOf_Call {
 	_c.Call.Return(service)
 	return _c
 }
 
-func (_c *MockManager_RegistryServiceFromRepo_Call) RunAndReturn(run func(repo *model.Repo) registry.Service) *MockManager_RegistryServiceFromRepo_Call {
+func (_c *MockManager_RegistryServiceOf_Call) RunAndReturn(run func(is model.SettingsInForce) registry.Service) *MockManager_RegistryServiceOf_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -482,17 +482,17 @@ func (_c *MockManager_SecretService_Call) RunAndReturn(run func() secret.Service
 	return _c
 }
 
-// SecretServiceFromRepo provides a mock function for the type MockManager
-func (_mock *MockManager) SecretServiceFromRepo(repo *model.Repo) secret.Service {
-	ret := _mock.Called(repo)
+// SecretServiceOf provides a mock function for the type MockManager
+func (_mock *MockManager) SecretServiceOf(is model.SettingsInForce) secret.Service {
+	ret := _mock.Called(is)
 
 	if len(ret) == 0 {
-		panic("no return value specified for SecretServiceFromRepo")
+		panic("no return value specified for SecretServiceOf")
 	}
 
 	var r0 secret.Service
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo) secret.Service); ok {
-		r0 = returnFunc(repo)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsInForce) secret.Service); ok {
+		r0 = returnFunc(is)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(secret.Service)
@@ -501,22 +501,22 @@ func (_mock *MockManager) SecretServiceFromRepo(repo *model.Repo) secret.Service
 	return r0
 }
 
-// MockManager_SecretServiceFromRepo_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretServiceFromRepo'
-type MockManager_SecretServiceFromRepo_Call struct {
+// MockManager_SecretServiceOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretServiceOf'
+type MockManager_SecretServiceOf_Call struct {
 	*mock.Call
 }
 
-// SecretServiceFromRepo is a helper method to define mock.On call
-//   - repo *model.Repo
-func (_e *MockManager_Expecter) SecretServiceFromRepo(repo any) *MockManager_SecretServiceFromRepo_Call {
-	return &MockManager_SecretServiceFromRepo_Call{Call: _e.mock.On("SecretServiceFromRepo", repo)}
+// SecretServiceOf is a helper method to define mock.On call
+//   - is model.SettingsInForce
+func (_e *MockManager_Expecter) SecretServiceOf(is any) *MockManager_SecretServiceOf_Call {
+	return &MockManager_SecretServiceOf_Call{Call: _e.mock.On("SecretServiceOf", is)}
 }
 
-func (_c *MockManager_SecretServiceFromRepo_Call) Run(run func(repo *model.Repo)) *MockManager_SecretServiceFromRepo_Call {
+func (_c *MockManager_SecretServiceOf_Call) Run(run func(is model.SettingsInForce)) *MockManager_SecretServiceOf_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Repo
+		var arg0 model.SettingsInForce
 		if args[0] != nil {
-			arg0 = args[0].(*model.Repo)
+			arg0 = args[0].(model.SettingsInForce)
 		}
 		run(
 			arg0,
@@ -525,12 +525,12 @@ func (_c *MockManager_SecretServiceFromRepo_Call) Run(run func(repo *model.Repo)
 	return _c
 }
 
-func (_c *MockManager_SecretServiceFromRepo_Call) Return(service secret.Service) *MockManager_SecretServiceFromRepo_Call {
+func (_c *MockManager_SecretServiceOf_Call) Return(service secret.Service) *MockManager_SecretServiceOf_Call {
 	_c.Call.Return(service)
 	return _c
 }
 
-func (_c *MockManager_SecretServiceFromRepo_Call) RunAndReturn(run func(repo *model.Repo) secret.Service) *MockManager_SecretServiceFromRepo_Call {
+func (_c *MockManager_SecretServiceOf_Call) RunAndReturn(run func(is model.SettingsInForce) secret.Service) *MockManager_SecretServiceOf_Call {
 	_c.Call.Return(run)
 	return _c
 }

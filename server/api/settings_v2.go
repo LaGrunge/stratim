@@ -32,19 +32,18 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
-// maxSettingsBody is the longest body of a change of settings.
-const maxSettingsBody = 64 << 10
-
 // Who may read settings, and who may change them: of a repo whoever may read it,
 // and its admins; of an organization its members, and its admins. A bot token reads
 // those of its repos, and changes none: only the read of a repo's is open to it,
-// see the router.
+// see the router and peopleOnly. Which of them each sees and changes is told by the
+// registry (model.SettingSpec).
 
 // RepoSettingsV2 tells the settings of a repo.
 //
 //	@Summary		Settings of a repo
-//	@Description	The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default
-//	@Description	when none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.
+//	@Description	The settings that hold for a repo, by the keys of /v2/settings/schema, each with its value, the level it
+//	@Description	comes from (repo, org, or default when none sets it), what the repo sets itself and what it inherits.
+//	@Description	Whoever may read the repo may read them, but those of the sections access and extensions: its admins.
 //	@Router			/v2/repos/{repo_id}/settings [get]
 //	@Produce		json
 //	@Success		200	{object}	view.SettingsView
@@ -60,7 +59,7 @@ func RepoSettingsV2(views *view.Service) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		settings, err := views.RepoSettings(v2Access(c), strconv.FormatInt(id, 10))
+		settings, err := views.RepoSettings(v2Access(c), strconv.FormatInt(id, 10), peopleOnly(c, "settings") == nil)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -93,8 +92,9 @@ func SettingsSchemaV2(views *view.Service) gin.HandlerFunc {
 //
 //	@Summary		Change the settings of a repo
 //	@Description	Sets the settings given for the repo, null has one inherited again; those not given stay. What its open
-//	@Description	pull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, not with
-//	@Description	a bot token. A setting there is not, or a value it cannot have, is refused, and nothing is changed.
+//	@Description	pull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only
+//	@Description	for those of the server, not with a bot token. A setting there is not, or a value it cannot have, is
+//	@Description	refused, and nothing is changed.
 //	@Router			/v2/repos/{repo_id}/settings [patch]
 //	@Accept			json
 //	@Produce		json
@@ -106,7 +106,7 @@ func SettingsSchemaV2(views *view.Service) gin.HandlerFunc {
 //	@Tags			Settings
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int				true	"the id of the repo"
-//	@Param			settings		body	SettingsPatch	true	"the settings to change"
+//	@Param			settings		body	SettingsChange	true	"the settings to change"
 func PatchRepoSettingsV2(c *gin.Context) {
 	id, ok := settingsID(c, "repo_id")
 	if !ok {
@@ -127,10 +127,7 @@ func PatchRepoSettingsV2(c *gin.Context) {
 		abortV2f(c, view.Forbidden, "only an admin of the repo changes its settings")
 		return
 	}
-	of := model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}
-	if patchSettings(c, of, repo.FullName) {
-		answerSettings(c, of, true)
-	}
+	patchSettings(c, model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, repo.FullName)
 }
 
 // OrgSettingsV2 tells the settings of an organization.
@@ -148,9 +145,16 @@ func PatchRepoSettingsV2(c *gin.Context) {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			org_id			path	int		true	"the id of the organization"
 func OrgSettingsV2(c *gin.Context) {
-	if org, perm := settingsOrg(c); org != nil {
-		answerSettings(c, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, perm.Admin)
+	org, perm := settingsOrg(c)
+	if org == nil {
+		return
 	}
+	levels, err := store.FromContext(c).Settings(model.SettingsOf{Level: model.SettingsOrg, ID: org.ID})
+	if err != nil {
+		writeV2Error(c, notFoundOr(err))
+		return
+	}
+	writeSettings(c, view.NewSettingsView(levels, settingRight(session.User(c), perm.Admin), peopleOnly(c, "settings") == nil))
 }
 
 // PatchOrgSettingsV2 changes the settings of an organization.
@@ -169,7 +173,7 @@ func OrgSettingsV2(c *gin.Context) {
 //	@Tags			Settings
 //	@Param			Authorization	header	string			true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			org_id			path	int				true	"the id of the organization"
-//	@Param			settings		body	SettingsPatch	true	"the settings to change"
+//	@Param			settings		body	SettingsChange	true	"the settings to change"
 func PatchOrgSettingsV2(c *gin.Context) {
 	org, perm := settingsOrg(c)
 	if org == nil {
@@ -179,21 +183,25 @@ func PatchOrgSettingsV2(c *gin.Context) {
 		abortV2f(c, view.Forbidden, "only an admin of the organization changes its settings")
 		return
 	}
-	of := model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}
-	if patchSettings(c, of, org.Name) {
-		answerSettings(c, of, true)
-	}
+	patchSettings(c, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, org.Name)
 }
 
-// SettingsPatch are the settings to change: one left out stays, null has it
-// inherited again.
-type SettingsPatch struct {
-	// ReviewBeforeMerge is required, not_required or null.
-	ReviewBeforeMerge *string `extensions:"x-nullable" json:"review_before_merge,omitempty"`
-	// Trackers are changed one by one, by the prefix of their tickets: one left out
-	// stays, null has it inherited again. Null for all has all inherited.
-	Trackers map[string]*view.TrackerView `extensions:"x-nullable" json:"trackers,omitempty"`
-} //	@name	SettingsPatch
+// SettingsChange is a change of the settings of a level.
+type SettingsChange struct {
+	// Settings are those to change, by key, each a value of the type the schema
+	// tells: one left out stays, null has it inherited again. Of a map each entry is
+	// changed so, by its key; null for all has all inherited.
+	Settings model.SettingsPatch `json:"settings" swaggertype:"object"`
+} //	@name	SettingsChange
+
+// maxSettingsBody is the most bytes of a change that are read.
+const maxSettingsBody = 64 << 10
+
+// settingRight is what an admin of a level, or somebody who is none, is to its
+// settings.
+func settingRight(user *model.User, admin bool) model.SettingRight {
+	return view.SettingRightOf(user, view.RepoRights{Admin: admin})
+}
 
 func settingsID(c *gin.Context, param string) (int64, bool) {
 	id, err := strconv.ParseInt(c.Param(param), 10, 64)
@@ -228,50 +236,57 @@ func settingsOrg(c *gin.Context) (*model.Org, *model.OrgPerm) {
 	return org, perm
 }
 
-// patchSettings writes the settings of the body and has the pull requests they
-// hold of judged again; false once the request is answered with why not.
-func patchSettings(c *gin.Context, of model.SettingsOf, name string) bool {
+// patchSettings changes the settings of the level as the body tells, for an admin of
+// it, and answers with what became of them.
+func patchSettings(c *gin.Context, of model.SettingsOf, name string) {
+	if err := peopleOnly(c, "settings"); err != nil {
+		writeV2Error(c, err)
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxSettingsBody))
 	if err != nil {
 		abortV2f(c, view.Invalid, "body: %s", err)
-		return false
+		return
 	}
-	var patch model.SettingsPatch
-	if err := json.Unmarshal(body, &patch); err != nil || patch == nil {
-		abortV2f(c, view.Invalid, "body: want a JSON object of settings")
-		return false
+	var change SettingsChange
+	if err := json.Unmarshal(body, &change); err != nil || change.Settings == nil {
+		abortV2f(c, view.Invalid, "body: want a JSON object with the settings to change as settings")
+		return
 	}
-	// the caller let nobody but the admins of the level come here
-	right := model.SettingForAdmins
-	if session.User(c).Admin {
-		right = model.SettingForServerAdmins
-	}
-	switch err := patch.Validate(of.Level, right); {
-	case errors.Is(err, model.ErrSettingRight):
-		abortV2f(c, view.Forbidden, "%s", err)
-		return false
-	case err != nil:
-		abortV2f(c, view.Invalid, "%s", err)
-		return false
-	}
-	if len(patch) == 0 {
-		return true
-	}
-	err = store.FromContext(c).SettingsPatch(of, patch)
-	if refused, ok := errors.AsType[*model.SettingError](err); ok {
-		abortV2f(c, view.Invalid, "%s", refused)
-		return false
-	}
+	after, err := changeSettings(c, of, name, change.Settings)
 	if err != nil {
-		writeV2Error(c, notFoundOr(err))
-		return false
+		writeV2Error(c, err)
+		return
 	}
-	log.Info().Str("user", session.User(c).Login).Str("level", string(of.Level)).Int64("id", of.ID).Str("name", name).
-		Interface("settings", patch).Msg("settings changed")
-	if patch.Judges() {
-		judgePulls(of)
+	writeSettings(c, view.NewSettingsView(after, settingRight(session.User(c), true), true))
+}
+
+// changeSettings writes the change, by an admin of the level, and has the pull
+// requests judged again that it is of. It gives the levels after it.
+func changeSettings(c *gin.Context, of model.SettingsOf, name string, patch model.SettingsPatch) ([]model.LevelSettings, error) {
+	user, _store := session.User(c), store.FromContext(c)
+	switch err := patch.Validate(of.Level, settingRight(user, true), &server.Config.Pipeline.Settings); {
+	case errors.Is(err, model.ErrSettingRight):
+		return nil, view.Errorf(view.Forbidden, "%s", err)
+	case err != nil:
+		return nil, view.InvalidError("%s", err)
 	}
-	return true
+	if len(patch) > 0 {
+		err := _store.SettingsPatch(of, patch)
+		if refused, ok := errors.AsType[*model.SettingError](err); ok {
+			return nil, view.InvalidError("%s", refused)
+		}
+		if err != nil {
+			return nil, notFoundOr(err)
+		}
+		log.Info().Str("user", user.Login).Str("level", string(of.Level)).Int64("id", of.ID).Str("name", name).
+			Interface("settings", patch.Told()).Msg("settings changed")
+		if patch.Judges() {
+			judgePulls(of)
+		}
+	}
+	after, err := _store.Settings(of)
+	return after, notFoundOr(err)
 }
 
 // judgePulls has the open pull requests judged again that the settings hold of.
@@ -287,16 +302,9 @@ func judgePulls(of model.SettingsOf) {
 	}
 }
 
-func answerSettings(c *gin.Context, of model.SettingsOf, canChange bool) {
-	levels, err := store.FromContext(c).Settings(of)
-	if err != nil {
-		writeV2Error(c, notFoundOr(err))
-		return
-	}
-	writeSettings(c, view.NewSettingsView(levels, canChange))
-}
-
 func writeSettings(c *gin.Context, settings *view.SettingsView) {
-	c.Header("Cache-Control", "private, no-store")
+	noStore(c)
 	c.JSON(http.StatusOK, settings)
 }
+
+func noStore(c *gin.Context) { c.Header("Cache-Control", "private, no-store") }

@@ -88,8 +88,8 @@ func Seed(ctx context.Context, t testing.TB, st store.Store, owner *model.User, 
 		name := fmt.Sprintf("synth-%02d", i)
 		repo := &model.Repo{
 			ForgeID: first.ForgeID, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprintf("synth-%d", i)), UserID: owner.ID, OrgID: first.OrgID,
-			FullName: owner.Login + "/" + name, Owner: owner.Login, Name: name, Branch: "main", IsActive: true, AllowPull: true,
-			Visibility: model.VisibilityPrivate, IsSCMPrivate: true,
+			FullName: owner.Login + "/" + name, Owner: owner.Login, Name: name, Branch: "main", IsActive: true,
+			ForgeVisibility: model.VisibilityPrivate, IsSCMPrivate: true,
 		}
 		require.NoError(t, st.CreateRepo(repo))
 		require.NoError(t, st.PermUpsert(&model.Perm{UserID: owner.ID, RepoID: repo.ID, Pull: true, Push: i%2 == 0, Synced: time.Now().Unix()}))

@@ -2370,6 +2370,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
+                "description": "Send only the fields to change: each that is sent is set for the repository, though it held already.",
                 "produces": [
                     "application/json"
                 ],
@@ -6059,7 +6060,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/SettingsPatch"
+                            "$ref": "#/definitions/SettingsChange"
                         }
                     }
                 ],
@@ -7882,7 +7883,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/settings": {
             "get": {
-                "description": "The settings that hold for a repo, each with its value, the level it comes from (repo, org, or default\nwhen none sets it), what the repo sets itself and what it inherits. Whoever may read the repo may read them.",
+                "description": "The settings that hold for a repo, by the keys of /v2/settings/schema, each with its value, the level it\ncomes from (repo, org, or default when none sets it), what the repo sets itself and what it inherits.\nWhoever may read the repo may read them, but those of the sections access and extensions: its admins.",
                 "produces": [
                     "application/json"
                 ],
@@ -7935,7 +7936,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, not with\na bot token. A setting there is not, or a value it cannot have, is refused, and nothing is changed.",
+                "description": "Sets the settings given for the repo, null has one inherited again; those not given stay. What its open\npull requests wait for is told anew within moments, by pr.updated events. For admins of the repo, some only\nfor those of the server, not with a bot token. A setting there is not, or a value it cannot have, is\nrefused, and nothing is changed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7968,7 +7969,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/SettingsPatch"
+                            "$ref": "#/definitions/SettingsChange"
                         }
                     }
                 ],
@@ -9179,7 +9180,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "level": {
-                    "description": "Level is where that was set, repo or org, and SetBy the name of the repo or\nthe organization.",
+                    "description": "Level is where that was set, repo, org, or default when nobody set it and the\nserver decides, and SetBy the name of the repo or\nthe organization.",
                     "type": "string"
                 },
                 "newer_commit": {
@@ -13299,7 +13300,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "cancel_previous_default_branch": {
-                    "description": "a push cancels those of the default branch too",
                     "type": "boolean"
                 },
                 "cancel_previous_pipeline_events": {
@@ -13434,7 +13434,6 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "cancel_previous_default_branch": {
-                    "description": "a push cancels those of the default branch too",
                     "type": "boolean"
                 },
                 "cancel_previous_pipeline_events": {
@@ -14399,7 +14398,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "default": {
-                    "description": "Default is what holds when nobody sets it; absent for nothing."
+                    "description": "Default is what holds when nobody sets it, as the server is set to; absent for\nnothing, and of visibility, which then is as on the forge."
+                },
+                "holds": {
+                    "description": "Holds is from when a change holds: at_once, or next_pipeline.",
+                    "type": "string"
                 },
                 "key": {
                     "description": "Key names it, and is its anchor on the page of its section.",
@@ -14412,8 +14415,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/SettingsAt"
                     }
                 },
+                "max": {
+                    "description": "Max is the most that others than the admins of the server set, of minutes;\nabsent for any.",
+                    "type": "integer"
+                },
                 "options": {
-                    "description": "Options are the values of one_of.",
+                    "description": "Options are the values of one_of and some_of.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/SettingOption"
@@ -14426,7 +14433,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
-                    "description": "Type is one_of or map. More may come.",
+                    "description": "Type is bool, one_of, some_of (any of the options, a list), minutes, text, list\n(of words, changed as a whole) or map (changed entry by entry). More may come.",
                     "type": "string"
                 },
                 "words": {
@@ -14441,8 +14448,19 @@ const docTemplate = `{
         "SettingValue": {
             "type": "object",
             "properties": {
+                "can_change": {
+                    "description": "CanChange tells whether who asks may change it here.",
+                    "type": "boolean"
+                },
+                "entries": {
+                    "description": "Entries are those of a map by key, each as a setting is told.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SettingValue"
+                    }
+                },
                 "from": {
-                    "description": "From is the level that sets it: repo, org, or default when none does. More\nmay come.",
+                    "description": "From is the level that sets it: repo, org, or default when none does; absent\nof a map. More may come.",
                     "type": "string"
                 },
                 "from_id": {
@@ -14453,16 +14471,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "inherited": {
-                    "description": "Inherited is what holds when this level does not set it.",
-                    "type": "string"
+                    "description": "Inherited is what holds when this level does not set it, absent for nothing."
                 },
                 "own": {
-                    "description": "Own is what this level sets itself, absent when it inherits.",
-                    "type": "string"
+                    "description": "Own is what this level sets itself, absent when it inherits."
                 },
                 "value": {
-                    "description": "Value is what holds.",
-                    "type": "string"
+                    "description": "Value is what holds, of the type the schema tells; absent of a map."
                 }
             }
         },
@@ -14482,21 +14497,12 @@ const docTemplate = `{
                 }
             }
         },
-        "SettingsPatch": {
+        "SettingsChange": {
             "type": "object",
             "properties": {
-                "review_before_merge": {
-                    "description": "ReviewBeforeMerge is required, not_required or null.",
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "trackers": {
-                    "description": "Trackers are changed one by one, by the prefix of their tickets: one left out\nstays, null has it inherited again. Null for all has all inherited.",
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/Tracker"
-                    },
-                    "x-nullable": true
+                "settings": {
+                    "description": "Settings are those to change, by key, each a value of the type the schema\ntells: one left out stays, null has it inherited again. Of a map each entry is\nchanged so, by its key; null for all has all inherited.",
+                    "type": "object"
                 }
             }
         },
@@ -14545,31 +14551,11 @@ const docTemplate = `{
                 }
             }
         },
-        "SettingsValues": {
-            "type": "object",
-            "properties": {
-                "review_before_merge": {
-                    "description": "ReviewBeforeMerge is required, or not_required: then a pull request nobody\nwas asked to review waits for its author to merge it, not for a reviewer.\nOne somebody was asked to review waits for them all the same. More values may\ncome.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/SettingValue"
-                        }
-                    ]
-                },
-                "trackers": {
-                    "description": "Trackers are where the tickets are that titles and branches name, by the\nprefix of their keys; absent when there is none. One turned off is told too.",
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/TrackerSetting"
-                    }
-                }
-            }
-        },
         "SettingsView": {
             "type": "object",
             "properties": {
                 "can_change": {
-                    "description": "CanChange tells whether who asks may change them, as their permission was\nlast told by the forge.",
+                    "description": "CanChange tells whether who asks may change settings there; each setting tells\nof itself.",
                     "type": "boolean"
                 },
                 "id": {
@@ -14583,8 +14569,16 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "rights_state": {
+                    "description": "RightsState is how far what is known of the rights of who asks can be relied\non: fresh, stale or unknown. By any but fresh they are told what a reader is,\nand may change nothing, until the forge is asked again.",
+                    "type": "string"
+                },
                 "settings": {
-                    "$ref": "#/definitions/SettingsValues"
+                    "description": "Settings are by key, those of /v2/settings/schema; one the user may not see is\nabsent.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/SettingValue"
+                    }
                 }
             }
         },
@@ -15679,53 +15673,6 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
-                }
-            }
-        },
-        "Tracker": {
-            "type": "object",
-            "properties": {
-                "off": {
-                    "description": "Off: the prefix is of no tracker, whatever is inherited.",
-                    "type": "boolean"
-                },
-                "url": {
-                    "description": "URL is an http or https address with {key} for the key of the ticket, as\nABC-12, or {number} for its number.",
-                    "type": "string"
-                }
-            }
-        },
-        "TrackerSetting": {
-            "type": "object",
-            "properties": {
-                "from": {
-                    "description": "From is repo or org.",
-                    "type": "string"
-                },
-                "from_id": {
-                    "type": "integer"
-                },
-                "from_name": {
-                    "type": "string"
-                },
-                "inherited": {
-                    "description": "Inherited is what holds when this level does not set it, absent for none.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/Tracker"
-                        }
-                    ]
-                },
-                "own": {
-                    "description": "Own is what this level sets itself, absent when it inherits.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/Tracker"
-                        }
-                    ]
-                },
-                "value": {
-                    "$ref": "#/definitions/Tracker"
                 }
             }
         },

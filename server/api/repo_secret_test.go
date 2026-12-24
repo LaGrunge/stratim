@@ -70,7 +70,7 @@ func newSecretCtxWithService(t *testing.T, method string, body any) (*gin.Contex
 
 	svc := secret_service_mocks.NewMockService(t)
 	mgr := manager_mocks.NewMockManager(t)
-	mgr.On("SecretServiceFromRepo", mock.Anything).Return(svc)
+	mgr.On("SecretService").Return(svc)
 	server.Config.Services.Manager = mgr
 	return c, rec, svc
 }

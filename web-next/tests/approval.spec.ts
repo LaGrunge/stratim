@@ -103,6 +103,17 @@ test('one who may not push is told who may, and has no button; the setting is no
   await expect(why(page).getByRole('link')).toHaveText(['See the changes']);
 });
 
+test('one that waits by the default of the server is told so, and set by nobody', async ({ page }) => {
+  await page.route(/api\/v2\/pipelines\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    const p = (await response.json()) as { approval: object };
+    await route.fulfill({ response, json: { ...p, approval: { ...p.approval, level: 'default', set_by: undefined } } });
+  });
+  await page.goto(URL_);
+  await expect(why(page)).toContainText("the server's default");
+  await expect(why(page)).not.toContainText('set by');
+});
+
 test('rights not known yet are asked for, and the buttons come', async ({ page }) => {
   await rights(page, 'asking');
   await page.goto(URL_);

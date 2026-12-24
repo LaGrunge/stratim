@@ -15,9 +15,11 @@
 package model
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepoUpdate_Visibility(t *testing.T) {
@@ -30,36 +32,36 @@ func TestRepoUpdate_Visibility(t *testing.T) {
 	}{
 		{
 			name:           "empty source visibility preserves stored value",
-			stored:         Repo{Visibility: VisibilityPrivate, IsSCMPrivate: true},
-			from:           Repo{Visibility: "", IsSCMPrivate: false},
+			stored:         Repo{ForgeVisibility: VisibilityPrivate, IsSCMPrivate: true},
+			from:           Repo{ForgeVisibility: "", IsSCMPrivate: false},
 			wantVisibility: VisibilityPrivate,
 			wantPrivate:    true,
 		},
 		{
 			name:           "empty source visibility preserves stored public value",
-			stored:         Repo{Visibility: VisibilityPublic, IsSCMPrivate: false},
-			from:           Repo{Visibility: "", IsSCMPrivate: false},
+			stored:         Repo{ForgeVisibility: VisibilityPublic, IsSCMPrivate: false},
+			from:           Repo{ForgeVisibility: "", IsSCMPrivate: false},
 			wantVisibility: VisibilityPublic,
 			wantPrivate:    false,
 		},
 		{
 			name:           "source can change public to private",
-			stored:         Repo{Visibility: VisibilityPublic, IsSCMPrivate: false},
-			from:           Repo{Visibility: VisibilityPrivate, IsSCMPrivate: true},
+			stored:         Repo{ForgeVisibility: VisibilityPublic, IsSCMPrivate: false},
+			from:           Repo{ForgeVisibility: VisibilityPrivate, IsSCMPrivate: true},
 			wantVisibility: VisibilityPrivate,
 			wantPrivate:    true,
 		},
 		{
 			name:           "source can change private to public",
-			stored:         Repo{Visibility: VisibilityPrivate, IsSCMPrivate: true},
-			from:           Repo{Visibility: VisibilityPublic, IsSCMPrivate: false},
+			stored:         Repo{ForgeVisibility: VisibilityPrivate, IsSCMPrivate: true},
+			from:           Repo{ForgeVisibility: VisibilityPublic, IsSCMPrivate: false},
 			wantVisibility: VisibilityPublic,
 			wantPrivate:    false,
 		},
 		{
 			name:           "internal visibility is preserved (not collapsed to private)",
-			stored:         Repo{Visibility: VisibilityPublic, IsSCMPrivate: false},
-			from:           Repo{Visibility: VisibilityInternal, IsSCMPrivate: true},
+			stored:         Repo{ForgeVisibility: VisibilityPublic, IsSCMPrivate: false},
+			from:           Repo{ForgeVisibility: VisibilityInternal, IsSCMPrivate: true},
 			wantVisibility: VisibilityInternal,
 			wantPrivate:    true,
 		},
@@ -69,8 +71,18 @@ func TestRepoUpdate_Visibility(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := tt.stored
 			r.Update(&tt.from)
-			assert.Equal(t, tt.wantVisibility, r.Visibility)
+			assert.Equal(t, tt.wantVisibility, r.ForgeVisibility)
 			assert.Equal(t, tt.wantPrivate, r.IsSCMPrivate)
 		})
 	}
+}
+
+// TestRepoTellsNoSettings: whoever is sent a repo itself, as in an event, is told none
+// of its settings.
+func TestRepoTellsNoSettings(t *testing.T) {
+	bare, err := json.Marshal(Repo{ID: 1})
+	require.NoError(t, err)
+	set, err := json.Marshal(Repo{ID: 1, Settings: `{"visibility":"private"}`})
+	require.NoError(t, err)
+	assert.Equal(t, string(bare), string(set))
 }

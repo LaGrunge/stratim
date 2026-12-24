@@ -109,9 +109,14 @@ func run(ctx context.Context, c *cli.Command) error {
 		)
 	}
 
+	settings, err := serverSettings(c)
+	if err != nil {
+		return err
+	}
+	server.Config.Pipeline.Settings = settings
 	_store, err := backoff.Retry(ctx,
 		func() (store.Store, error) {
-			return setupStore(ctx, c)
+			return setupStore(ctx, c, settings)
 		},
 		backoff.WithBackOff(backoff.NewExponentialBackOff()),
 		backoff.WithMaxTries(c.Uint("db-max-retries")),

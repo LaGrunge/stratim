@@ -34,6 +34,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // pathFiles are a workflow for the server, whose tests fail for a commit whose
@@ -96,7 +97,7 @@ func newPathScopesOf(t *testing.T, files []*forge_types.FileMeta, opts ...setup.
 	env.AllowOwner(t, true)
 	repo := env.Fixtures.Repo
 	repo.Branch = "main"
-	repo.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventPush}
+	storetest.SetSettings(t, env.Store, repo, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
 	require.NoError(t, env.Store.UpdateRepo(repo))
 	s := startAgentSession(t, &mcp.Bridge{Server: env.APIURL(t), Token: env.OwnerToken(t), Git: checkoutGit(repo, "", "")})
 	green := env.DummyPipeline(model.EventPush)
@@ -153,7 +154,7 @@ func (e *pathScopes) status(p *model.Pipeline) string {
 func TestPathsSinceCanceled(t *testing.T) {
 	hold := make(chan struct{})
 	e := newPathScopes(t, setup.WithHold(hold))
-	e.env.Fixtures.Repo.CancelPreviousDefaultBranch = true
+	storetest.SetSettings(t, e.env.Store, e.env.Fixtures.Repo, model.CancelPreviousMain.Patch(true))
 	require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
 	web := e.push("web", "web/a.ts")
 	setup.WaitForStepRunning(t, e.env.Store, web.ID, "held")
@@ -306,7 +307,7 @@ func TestPathsOfApproved(t *testing.T) {
 			e := newPathScopes(t)
 			broken := e.push("break", "server/a.go")
 			e.ended(broken, model.StatusFailure)
-			e.env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+			storetest.SetSettings(t, e.env.Store, e.env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
 			require.NoError(t, e.env.Store.UpdateRepo(e.env.Fixtures.Repo))
 			docs := e.push("", "docs/a.md")
 			require.Equal(t, model.StatusBlocked, docs.Status)

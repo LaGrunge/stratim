@@ -33,6 +33,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -326,8 +327,7 @@ func TestPreviewCronV2(t *testing.T) {
 	require.NoError(t, env.store.CronDelete(env.mine, managed.ID))
 
 	assert.False(t, p.CancelsLast)
-	env.mine.CancelPreviousPipelineEvents = []model.WebhookEvent{model.EventCron}
-	require.NoError(t, env.store.UpdateRepo(env.mine))
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventCron}))
 	assert.True(t, env.previewCron(t, map[string]any{"name": "a", "schedule": "@daily"}).CancelsLast)
 
 	env.headErr = errors.New("502")

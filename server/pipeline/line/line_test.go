@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // Pull requests are told by their number: two forks may name their branches alike.
@@ -51,7 +52,8 @@ type active []*model.Pipeline
 func (a active) GetActivePipelineList(*model.Repo) ([]*model.Pipeline, error) { return a, nil }
 
 func TestNewer(t *testing.T) {
-	repo := &model.Repo{Branch: "main", CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPush}}
+	repo := &model.Repo{Branch: "main"}
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPush}))
 	push := func(number int64, branch string, canceled bool) *model.Pipeline {
 		p := &model.Pipeline{Number: number, Event: model.EventPush, Branch: branch}
 		if canceled {
@@ -60,7 +62,7 @@ func TestNewer(t *testing.T) {
 		return p
 	}
 	newer := func(blocked *model.Pipeline, all ...*model.Pipeline) int64 {
-		p, err := Newer(active(all), repo, blocked)
+		p, err := Newer(active(all), repo, is, blocked)
 		require.NoError(t, err)
 		if p == nil {
 			return 0
@@ -78,7 +80,8 @@ func TestNewer(t *testing.T) {
 
 // Of a pull request the restart of an older pipeline is of an older commit.
 func TestNewerOfPullRequests(t *testing.T) {
-	repo := &model.Repo{CancelPreviousPipelineEvents: []model.WebhookEvent{model.EventPull}}
+	repo := &model.Repo{}
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPull}))
 	pull := func(number, first int64) *model.Pipeline {
 		return &model.Pipeline{Number: number, FirstNumber: first, Event: model.EventPull, Ref: "refs/pull/7/head", Refspec: "fix:main"}
 	}
@@ -94,12 +97,12 @@ func TestNewerOfPullRequests(t *testing.T) {
 		{pull(6, 5), pull(7, 3), false, "both restarts, of an older one"},
 		{pull(6, 3), pull(5, 0), false, "made before"},
 	} {
-		p, err := Newer(active{tt.other, tt.blocked}, repo, tt.blocked)
+		p, err := Newer(active{tt.other, tt.blocked}, repo, is, tt.blocked)
 		require.NoError(t, err)
 		assert.Equal(t, tt.takes, p != nil, tt.name)
 	}
 	// behind the restart of an older one there may be a newer
-	p, err := Newer(active{pull(8, 3), pull(7, 0), pull(5, 0)}, repo, pull(5, 0))
+	p, err := Newer(active{pull(8, 3), pull(7, 0), pull(5, 0)}, repo, is, pull(5, 0))
 	require.NoError(t, err)
 	require.NotNil(t, p)
 	assert.EqualValues(t, 7, p.Number)
@@ -111,13 +114,15 @@ func TestOutdatedAsNewer(t *testing.T) {
 	taken := 0
 	for seed := range uint64(3000) {
 		r := rand.New(rand.NewPCG(seed, 1))
-		repo := &model.Repo{Branch: "main", CancelPreviousDefaultBranch: r.IntN(2) == 0}
+		repo := &model.Repo{Branch: "main"}
+		ofMain, canceling := r.IntN(2) == 0, []model.WebhookEvent{}
 		events := []model.WebhookEvent{model.EventPush, model.EventCron, model.EventManual, model.EventPull, model.EventPullClosed, model.EventTag, model.EventDeploy}
 		for _, event := range events {
 			if r.IntN(4) != 0 {
-				repo.CancelPreviousPipelineEvents = append(repo.CancelPreviousPipelineEvents, event)
+				canceling = append(canceling, event)
 			}
 		}
+		is := storetest.InForce(t, model.CancelPreviousMain.Patch(ofMain), model.CancelPreviousEvents.Patch(canceling))
 		var active activeList
 		for number := int64(12); number > 0; number-- {
 			p := &model.Pipeline{
@@ -139,13 +144,13 @@ func TestOutdatedAsNewer(t *testing.T) {
 			}
 			active = append(active, p)
 		}
-		outdated := Outdated(repo, active)
+		outdated := Outdated(repo, is, active)
 		for _, p := range active {
 			if p.Status != model.StatusBlocked {
 				assert.False(t, outdated[p.ID])
 				continue
 			}
-			newer, err := Newer(active, repo, p)
+			newer, err := Newer(active, repo, is, p)
 			require.NoError(t, err)
 			require.Equal(t, newer != nil, outdated[p.ID], "seed %d, #%d", seed, p.Number)
 			if newer != nil {

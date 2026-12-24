@@ -337,7 +337,7 @@ func (r *Remotes) repo(owner, name string) (*model.Repo, error) {
 	}
 	return &model.Repo{
 		Owner: owner, Name: name, FullName: full, Branch: r.defaults[full],
-		Clone: "https://forge.example.test/" + full + ".git", Visibility: model.VisibilityPublic,
+		Clone: "https://forge.example.test/" + full + ".git", ForgeVisibility: model.VisibilityPublic,
 	}, nil
 }
 

@@ -38,7 +38,7 @@ func GetSecret(c *gin.Context) {
 	repo := session.Repo(c)
 	name := c.Param("secret")
 
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	secretService := server.Config.Services.Manager.SecretService()
 	secret, err := secretService.SecretFind(repo, name)
 	if err != nil {
 		handleDBError(c, err)
@@ -78,7 +78,7 @@ func PostSecret(c *gin.Context) {
 		return
 	}
 
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	secretService := server.Config.Services.Manager.SecretService()
 	if err := secretService.SecretCreate(repo, secret); err != nil {
 		c.String(http.StatusInternalServerError, "Error inserting secret %q. %s", in.Name, err)
 		return
@@ -110,7 +110,7 @@ func PatchSecret(c *gin.Context) {
 		return
 	}
 
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	secretService := server.Config.Services.Manager.SecretService()
 	secret, err := secretService.SecretFind(repo, name)
 	if err != nil {
 		handleDBError(c, err)
@@ -153,7 +153,7 @@ func PatchSecret(c *gin.Context) {
 //	@Param		perPage			query	int		false	"for response pagination, max items per page"	default(50)
 func GetSecretList(c *gin.Context) {
 	repo := session.Repo(c)
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	secretService := server.Config.Services.Manager.SecretService()
 	list, err := secretService.SecretList(repo, session.Pagination(c).All())
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error getting secret list. %s", err)
@@ -181,7 +181,7 @@ func DeleteSecret(c *gin.Context) {
 	repo := session.Repo(c)
 	name := c.Param("secret")
 
-	secretService := server.Config.Services.Manager.SecretServiceFromRepo(repo)
+	secretService := server.Config.Services.Manager.SecretService()
 	if err := secretService.SecretDelete(repo, name); err != nil {
 		handleDBError(c, err)
 		return

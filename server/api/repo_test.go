@@ -52,11 +52,6 @@ func TestPostRepoReturnsConflictOnDuplicateRepository(t *testing.T) {
 	server.Config.Services.Manager = mockManager
 	server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
 	server.Config.Server.WebhookHost = "https://woodpecker.example"
-	server.Config.Pipeline.DefaultApprovalMode = model.RequireApprovalForks
-	server.Config.Pipeline.DefaultAllowPullRequests = true
-	server.Config.Pipeline.DefaultCancelPreviousPipelineEvents = nil
-	server.Config.Pipeline.DefaultTimeout = 60
-	server.Config.Pipeline.MaxTimeout = 120
 
 	user := &model.User{ID: 10, ForgeID: 7, Login: "alice"}
 	forgeRemoteID := model.ForgeRemoteID("42")

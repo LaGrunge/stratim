@@ -334,7 +334,7 @@ The forge tells who may do what, and an answer does not wait for it. `state` tel
 | `stale`   | told a while ago: the forge is asked again before they are used, and may differ | what they allow, and since when they are known; an action may still be refused |
 | `unknown` | the forge never told them: you may do what everybody may, and perhaps more      | what they allow, and that more may come                                        |
 
-Asking for a repository with `repo` has the forge asked beside the answer when they are not `fresh`, every 30 seconds at most: ask again a few seconds later. So it is of a repository you were given access to since you logged in: it answers 404, as one there is not, until the forge told of it. When the forge does not answer, rights that are not `fresh` let you only read until it does. So long, what only those who may push see, such as the names of agents, is left out of every answer.
+Asking for a repository with `repo` has the forge asked beside the answer when they are not `fresh`, every 30 seconds at most: ask again a few seconds later. So it is of a repository you were given access to since you logged in: it answers 404, as one there is not, until the forge told of it. When the forge does not answer, rights that are not `fresh` let you only read until it does. So long, what only those who may push see, such as the names of agents, or the settings for admins, is left out of every answer.
 
 `default_branch` is the default branch as the forge told it, empty when it told none; `forge_url` is left out when it is not known. The answer has an `ETag` and is compressed as a [page of pipelines](#pipelines-and-their-summaries) is; a malformed `limit`, or a `repo` that names none, answers 400.
 
@@ -571,50 +571,53 @@ Each is told once, by login, however many of the repositories they took part in;
   "id": 7,
   "name": "acme/engine",
   "can_change": true,
+  "rights_state": "fresh",
   "settings": {
-    "review_before_merge": {
-      "value": "not_required",
+    "timeout_minutes": {
+      "value": 90,
       "from": "org",
       "from_id": 3,
       "from_name": "acme",
-      "inherited": "not_required"
+      "inherited": 90,
+      "can_change": true
     }
   }
 }
 ```
 
-A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it, and `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change them. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
+A setting is one of the repository; its organization may set it for the repositories that do not. `from` is where the value comes from, `repo`, `org`, or `default` when neither sets it and it is as the server has it, or for `visibility` as the repository is on the forge. `from_id` and `from_name` are that repository or organization; `own` is what the repository sets itself, absent when it inherits, and `inherited` what holds without it. `can_change` tells whether you may change any of them, and each one. `GET /api/v2/orgs/{org_id}/settings` tells those of an organization in the same way, for its members.
 
-| Setting               | Values                                                                                                                                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `review_before_merge` | `required`, the default, or `not_required`: a pull request nobody was asked to review then waits for its author to merge it, not for a reviewer to be asked. See [whose move](#whose-move)     |
-| `trackers`            | A list: the trackers by the prefix of the keys of their tickets, each `{"url": "https://jira.example.com/browse/{key}"}` or `{"off": true}`. See [trackers](./75-project-settings.md#trackers) |
+[Project settings](./75-project-settings.md#where-a-setting-is-set) has the settings and their values. You are told those you may see: who sees the project, whose pipelines wait, what containers may do and the addresses of services are for admins. While `rights_state` is not `fresh`, you are told what a reader is and `can_change` is `false`: the [forge is asked](#how-far-rights-are-known) beside the answer, so ask again a few seconds later.
 
-`trackers` is absent when there is none. Each of its entries is told as a setting of one value is, with a `value`, `from` and the rest, without `inherited` when nothing is:
+`trackers`, a setting of the type `map`, has `entries` by key and no value of its own. Each is told as a setting is, without `inherited` when nothing is:
 
 ```json
 "trackers": {
-  "ABC": {
-    "value": { "url": "https://jira.example.com/browse/{key}" },
-    "from": "repo",
-    "from_id": 7,
-    "from_name": "acme/engine",
-    "own": { "url": "https://jira.example.com/browse/{key}" }
+  "can_change": true,
+  "entries": {
+    "ABC": {
+      "value": { "url": "https://jira.example.com/browse/{key}" },
+      "from": "repo",
+      "from_id": 7,
+      "from_name": "acme/engine",
+      "own": { "url": "https://jira.example.com/browse/{key}" },
+      "can_change": true
+    }
   }
 }
 ```
 
 `value` is the rule, not what comes of it for one pull request: that is its `group` and `unreviewed`. More settings, more values of one and more places a value comes from may be added, so pass over what you do not know, and the default of a setting may change: set the value you rely on.
 
-`PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. The body has the settings to change, `null`, and nothing else, has one inherited again, those left out stay:
+`PATCH` of the same paths changes them, for admins of the repository or of the organization, and never with a bot token. `settings` has those to change, `null`, and nothing else, has one inherited again, those left out stay:
 
 ```json
-{ "review_before_merge": null }
+{ "settings": { "timeout_minutes": 120, "review_before_merge": null } }
 ```
 
-A setting that is a list is an object of its entries by key, never an array, and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited: `{ "trackers": { "ABC": null, "DOC": { "off": true } } }`. `null` for the whole list has all of it inherited.
+A `map` is an object of its entries by key and is changed entry by entry: an entry left out stays, `null` has one inherited again, and `{ "off": true }` turns off one that is inherited: `{ "trackers": { "ABC": null, "DOC": { "off": true } } }`. `null` for all of it has all of it inherited. A list, as `approval.never_for`, is changed as a whole.
 
-The answer is as that of the `GET`. A setting there is not, or a value it cannot have, is answered with 400 and nothing is changed. Two changes made at once are both kept, the last one of the same setting holds. What the open pull requests wait for and the tickets they name are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
+The answer is as that of the `GET`. Two changes made at once are both kept, and the last one of the same setting holds. A setting there is not, or a value a setting cannot have, is answered with 400 and nothing is changed, as is one you may not change with 403. Where what an open pull request waits for or the tickets it names change with that, they are worked out again right after, repository by repository, and told by `pr.updated` [events](#events) for each that changed.
 
 `GET /api/v2/settings/schema` tells which settings there are, for a client that shows or searches them, and the lists beside them, as the secrets are: no values, and the same for everybody. It rarely changes, so read it once and keep it with its `ETag`.
 
@@ -648,13 +651,16 @@ The answer is as that of the `GET`. A setting there is not, or a value it cannot
         { "level": "repo", "see": "read", "change": "admin" },
         { "level": "org", "see": "read", "change": "admin" }
       ],
-      "default": "required"
+      "default": "required",
+      "holds": "at_once"
     }
   ]
 }
 ```
 
-- `type` is `one_of` the `options`, or `map`, a list of entries by key. More types, sections and settings may come.
+- `type` is `bool`; `one_of` the `options`, or `some_of` them, a list; `minutes`, a whole number, for others than the admins of the server at most `max`; `text`; `list`, of words; or `map`, entries by key. More types, sections and settings may come.
+- `default` is what holds when nobody sets it, as the server is set to; `visibility` has none, as it is then as on the forge.
+- `holds` is from when a change holds: `at_once`, or `next_pipeline`, from the next pipeline or restart on.
 - `see` and `change` are who may at the `level`, a `repo`, an `org` or the `server`: `read`, who may read the repository, is a member of the organization or has logged in to the server; `push`, who may push to the repository; `admin`, who administers the repository or the organization; `server_admin`. Compare them with the `rights` that [the repositories](#repositories) and [the organizations](#organizations) have for you, and leave out what you may not see.
 - `words` are others to search by. A section without settings is a list, as `secrets` is.
 
@@ -1092,7 +1098,7 @@ A pipeline that is `blocked` waits until somebody who may push to its repository
 }
 ```
 
-`required_for` is `forks`, `pull_requests` or `all_events`, `level` where it was set, `repo` or `org`, and `set_by` the name of that. Once it is decided, `by` and `at` tell who approved it, or declined it when its status is `declined`, and when. `changes_url` is the page of the forge with all it changes against the branch it goes into, or its pull request; with `last_commit_only` it is of the last commit alone, and there may be more before it. Read by itself, one that waits has `newer_pipeline`, the number of the one that took its place, or `newer_commit`, the newest commit of its pull request when that is another, as far as the server knows: it can only be declined then. `rights` of a pipeline read by itself are what you may do on its repository, as [a repository tells them](#how-far-rights-are-known): `push` to approve. Of a blocked one that are not `fresh` the forge is asked beside the answer: read it again a moment later.
+`required_for` is `forks`, `pull_requests` or `all_events`, `level` where it was set, `repo` or `org`, and `set_by` the name of that. With the level `default` nobody set it: it is the default of the server, and there is no `set_by`. Once it is decided, `by` and `at` tell who approved it, or declined it when its status is `declined`, and when. `changes_url` is the page of the forge with all it changes against the branch it goes into, or its pull request; with `last_commit_only` it is of the last commit alone, and there may be more before it. Read by itself, one that waits has `newer_pipeline`, the number of the one that took its place, or `newer_commit`, the newest commit of its pull request when that is another, as far as the server knows: it can only be declined then. `rights` of a pipeline read by itself are what you may do on its repository, as [a repository tells them](#how-far-rights-are-known): `push` to approve. Of a blocked one that are not `fresh` the forge is asked beside the answer: read it again a moment later.
 
 `POST /api/v2/pipelines/{pipeline_id}/approve` lets it run and `POST /api/v2/pipelines/{pipeline_id}/decline` ends it; both answer 200 with the pipeline, take no body and are not open to bot tokens. Both are safe to send again: of several at once one wins, and the others answer 409 `conflict` with what became of the pipeline (`anna declined it already`, `carl canceled it`, `#12 took its place`), unless you did the same before. An older pipeline of a pull request or a branch is not approved while a newer one waits or runs, where the repository [cancels the previous ones](75-project-settings.md#cancel-previous-pipelines): 409 names the newer. One of a pull request is approved only while its commit is the newest: the forge is asked for that, and 409 tells of another, or that this forge cannot be asked. A restart of an older one does not take the place of the newest. When the forge, or a service that is asked for the secrets, does not answer, the answer is 503 `unavailable` with `retry_after_s`, and the pipeline waits on.
 

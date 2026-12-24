@@ -20,6 +20,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -31,64 +32,38 @@ type SettingsView struct {
 	// ID is that of the repo or the organization, Name its name.
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	// CanChange tells whether who asks may change them, as their permission was
-	// last told by the forge.
-	CanChange bool           `json:"can_change"`
-	Settings  SettingsValues `json:"settings"`
+	// CanChange tells whether who asks may change settings there; each setting tells
+	// of itself.
+	CanChange bool `json:"can_change"`
+	// RightsState is how far what is known of the rights of who asks can be relied
+	// on: fresh, stale or unknown. By any but fresh they are told what a reader is,
+	// and may change nothing, until the forge is asked again.
+	RightsState perm.State `json:"rights_state" swaggertype:"string"`
+	// Settings are by key, those of /v2/settings/schema; one the user may not see is
+	// absent.
+	Settings map[string]SettingValue `json:"settings"`
 } //	@name	SettingsView
 
-// SettingsValues are the settings by key. More may come; one that only admins of
-// the level may see is absent for the others.
-type SettingsValues struct {
-	// ReviewBeforeMerge is required, or not_required: then a pull request nobody
-	// was asked to review waits for its author to merge it, not for a reviewer.
-	// One somebody was asked to review waits for them all the same. More values may
-	// come.
-	ReviewBeforeMerge SettingValue `json:"review_before_merge"`
-	// Trackers are where the tickets are that titles and branches name, by the
-	// prefix of their keys; absent when there is none. One turned off is told too.
-	Trackers map[string]TrackerSetting `json:"trackers,omitempty"`
-} //	@name	SettingsValues
-
-// SettingValue is a setting of a single value.
+// SettingValue is a setting as it holds, or an entry of one.
 type SettingValue struct {
-	// Value is what holds.
-	Value string `json:"value"`
-	// From is the level that sets it: repo, org, or default when none does. More
-	// may come.
-	From string `json:"from"`
+	// Value is what holds, of the type the schema tells; absent of a map.
+	Value any `json:"value,omitempty"`
+	// From is the level that sets it: repo, org, or default when none does; absent
+	// of a map. More may come.
+	From string `json:"from,omitempty"`
 	// FromID and FromName are the repo or the organization that sets it, absent of
 	// the default.
 	FromID   int64  `json:"from_id,omitempty"`
 	FromName string `json:"from_name,omitempty"`
 	// Own is what this level sets itself, absent when it inherits.
-	Own *string `json:"own,omitempty"`
-	// Inherited is what holds when this level does not set it.
-	Inherited string `json:"inherited"`
+	Own any `json:"own,omitempty"`
+	// Inherited is what holds when this level does not set it, absent for nothing.
+	Inherited any `json:"inherited,omitempty"`
+	// CanChange tells whether who asks may change it here.
+	CanChange bool `json:"can_change"`
+	// Entries are those of a map by key, each as a setting is told.
+	Entries map[string]SettingValue `json:"entries,omitempty"`
 } //	@name	SettingValue
-
-// TrackerSetting is an entry of the setting trackers, as SettingValue is of a
-// single value.
-type TrackerSetting struct {
-	Value TrackerView `json:"value"`
-	// From is repo or org.
-	From     string `json:"from"`
-	FromID   int64  `json:"from_id,omitempty"`
-	FromName string `json:"from_name,omitempty"`
-	// Own is what this level sets itself, absent when it inherits.
-	Own *TrackerView `json:"own,omitempty"`
-	// Inherited is what holds when this level does not set it, absent for none.
-	Inherited *TrackerView `json:"inherited,omitempty"`
-} //	@name	TrackerSetting
-
-// TrackerView is where the tickets of a prefix are: one of URL and Off is told.
-type TrackerView struct {
-	// URL is an http or https address with {key} for the key of the ticket, as
-	// ABC-12, or {number} for its number.
-	URL string `json:"url,omitempty"`
-	// Off: the prefix is of no tracker, whatever is inherited.
-	Off bool `json:"off,omitempty"`
-} //	@name	Tracker
 
 // TicketView is a ticket of a tracker, to link to: the server asks the tracker
 // nothing of it.
@@ -106,47 +81,80 @@ func ticketViews(tickets []model.Ticket) []TicketView {
 }
 
 // NewSettingsView tells the settings of the levels, the nearest first: that is
-// the one asked of.
-func NewSettingsView(levels []model.LevelSettings, canChange bool) *SettingsView {
-	of, is := levels[0], model.ResolveSettings(levels)
-	return &SettingsView{
-		Level: string(of.Level), ID: of.ID, Name: of.Name, CanChange: canChange,
-		Settings: SettingsValues{ReviewBeforeMerge: settingValue(is.ReviewBeforeMerge), Trackers: trackerSettings(is.Trackers)},
+// the one asked of. Those are left out that nobody with the right there may see.
+func NewSettingsView(levels []model.LevelSettings, right model.SettingRight, mayChange bool) *SettingsView {
+	of := levels[0]
+	v := &SettingsView{
+		Level: string(of.Level), ID: of.ID, Name: of.Name,
+		CanChange: mayChange && model.SettingForAdmins.Within(right), RightsState: perm.Fresh, Settings: make(map[string]SettingValue),
 	}
-}
-
-func trackerSettings(trackers map[string]model.SettingInForce[model.Tracker]) map[string]TrackerSetting {
-	if len(trackers) == 0 {
-		return nil
-	}
-	all := make(map[string]TrackerSetting, len(trackers))
-	for prefix, is := range trackers {
-		v := TrackerSetting{Value: TrackerView(is.Value), From: string(is.From.Level), FromID: is.From.ID, FromName: is.From.Name}
-		if is.Own != nil {
-			v.Own = new(TrackerView(*is.Own))
+	for _, is := range model.ResolveSettings(levels).All() {
+		if !is.Spec.Sees(of.Level, right) {
+			continue
 		}
-		if !is.Inherited.Off {
-			v.Inherited = new(TrackerView(is.Inherited))
+		canChange := mayChange && is.Spec.Changes(of.Level, right)
+		if is.Entries == nil {
+			v.Settings[is.Spec.Key] = settingValue(is.SettingInForce, canChange)
+			continue
 		}
-		all[prefix] = v
-	}
-	return all
-}
-
-func settingValue[T ~string](is model.SettingInForce[T]) SettingValue {
-	v := SettingValue{
-		Value: string(is.Value), From: string(is.From.Level), FromID: is.From.ID, FromName: is.From.Name,
-		Inherited: string(is.Inherited),
-	}
-	if is.Own != nil {
-		v.Own = new(string(*is.Own))
+		entries := make(map[string]SettingValue, len(is.Entries))
+		for key, entry := range is.Entries {
+			entries[key] = settingValue(entry, canChange)
+		}
+		v.Settings[is.Spec.Key] = SettingValue{CanChange: canChange, Entries: entries}
 	}
 	return v
 }
 
+func settingValue(is model.SettingInForce[any], canChange bool) SettingValue {
+	v := SettingValue{
+		Value: is.Value, From: string(is.From.Level), FromID: is.From.ID, FromName: is.From.Name,
+		Inherited: is.Inherited, CanChange: canChange,
+	}
+	if is.Own != nil {
+		v.Own = *is.Own
+	}
+	return v
+}
+
+// SettingRightOf is what the rights on a repo are to its settings.
+func SettingRightOf(user *model.User, is RepoRights) model.SettingRight {
+	switch {
+	case is.Admin && user != nil && user.Admin:
+		return model.SettingForServerAdmins
+	case is.Admin:
+		return model.SettingForAdmins
+	case is.Push:
+		return model.SettingForPushers
+	}
+	return model.SettingForReaders
+}
+
+// settingRight is what who asks is to the settings of the repo: a reader when their
+// permission is too old, as toActBy tells it.
+func (a *Access) settingRight(repo *model.Repo) (model.SettingRight, perm.State) {
+	is, state := a.toActBy(repo)
+	return SettingRightOf(a.user, RepoRights{Push: is.Push, Admin: is.Admin}), state
+}
+
+// SettingRights are what the user is to the settings of each repo, as settingRight
+// tells it; the stored permissions are read at once.
+func (a *Access) SettingRights(repos []*model.Repo) []model.SettingRight {
+	known := slices.DeleteFunc(slices.Clone(repos), func(repo *model.Repo) bool { return repo.ID == 0 })
+	a.primePerms(known)
+	rights := make([]model.SettingRight, len(repos))
+	for i, repo := range repos {
+		rights[i] = model.SettingForReaders
+		if repo.ID != 0 { // else it is on its forge alone, and has none
+			rights[i], _ = a.settingRight(repo)
+		}
+	}
+	return rights
+}
+
 // RepoSettings are the settings of a repo, by id or full name, for whoever may
-// read it.
-func (s *Service) RepoSettings(a *Access, ref string) (*SettingsView, error) {
+// read it; mayChange tells whether the login may change settings at all.
+func (s *Service) RepoSettings(a *Access, ref string, mayChange bool) (*SettingsView, error) {
 	repo, err := a.FindRepo(ref)
 	if err != nil {
 		return nil, err
@@ -155,7 +163,10 @@ func (s *Service) RepoSettings(a *Access, ref string) (*SettingsView, error) {
 	if err != nil {
 		return nil, notFoundOr(err)
 	}
-	return NewSettingsView(levels, a.Rights(repo).Admin), nil
+	right, state := a.settingRight(repo)
+	v := NewSettingsView(levels, right, mayChange)
+	v.RightsState = state
+	return v, nil
 }
 
 // named is what may name tickets of the trackers of a repo.

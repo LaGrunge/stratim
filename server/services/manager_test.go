@@ -17,8 +17,10 @@ package services
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/jellydator/ttlcache/v3"
@@ -35,6 +37,7 @@ import (
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/utils"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // extensionServer answers the secret, registry and config extension calls
@@ -65,13 +68,13 @@ func testClient(t *testing.T) *utils.Client {
 	return client
 }
 
-func TestSecretServiceFromRepo(t *testing.T) {
+func TestSecretServiceOf(t *testing.T) {
 	server := extensionServer(t)
 	base := secret_service_mocks.NewMockService(t)
 	m := &manager{secret: base, client: testClient(t)}
 
 	t.Run("without extension the global service is used", func(t *testing.T) {
-		assert.Same(t, base, m.SecretServiceFromRepo(&model.Repo{}))
+		assert.Same(t, base, m.SecretServiceOf(model.SettingsInForce{}))
 	})
 
 	t.Run("repo extension adds its secrets", func(t *testing.T) {
@@ -79,8 +82,8 @@ func TestSecretServiceFromRepo(t *testing.T) {
 			Return([]*model.Secret{{Name: "base", Value: "from-db"}}, nil).Once()
 
 		// the trailing slash is dropped from the configured endpoint
-		repo := &model.Repo{SecretExtensionEndpoint: server.URL + "/secret/"}
-		secrets, err := m.SecretServiceFromRepo(repo).SecretListPipeline(t.Context(), repo, &model.Pipeline{}, nil)
+		repo, is := &model.Repo{}, storetest.InForce(t, model.SecretExtensionURL.Patch(server.URL+"/secret/"))
+		secrets, err := m.SecretServiceOf(is).SecretListPipeline(t.Context(), repo, &model.Pipeline{}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, []*model.Secret{
 			{Name: "token", Value: "from-extension"},
@@ -89,21 +92,21 @@ func TestSecretServiceFromRepo(t *testing.T) {
 	})
 }
 
-func TestRegistryServiceFromRepo(t *testing.T) {
+func TestRegistryServiceOf(t *testing.T) {
 	server := extensionServer(t)
 	base := registry_service_mocks.NewMockService(t)
 	m := &manager{registry: base, client: testClient(t)}
 
 	t.Run("without extension the global service is used", func(t *testing.T) {
-		assert.Same(t, base, m.RegistryServiceFromRepo(&model.Repo{}))
+		assert.Same(t, base, m.RegistryServiceOf(model.SettingsInForce{}))
 	})
 
 	t.Run("repo extension adds its registries", func(t *testing.T) {
 		base.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Return([]*model.Registry{{Address: "docker.io", Username: "db"}}, nil).Once()
 
-		repo := &model.Repo{RegistryExtensionEndpoint: server.URL + "/registry/"}
-		regs, err := m.RegistryServiceFromRepo(repo).RegistryListPipeline(t.Context(), repo, &model.Pipeline{}, nil)
+		repo, is := &model.Repo{}, storetest.InForce(t, model.RegistryExtensionURL.Patch(server.URL+"/registry/"))
+		regs, err := m.RegistryServiceOf(is).RegistryListPipeline(t.Context(), repo, &model.Pipeline{}, nil)
 		require.NoError(t, err)
 		require.Len(t, regs, 2)
 		assert.Equal(t, "ghcr.io", regs[0].Address)
@@ -112,7 +115,7 @@ func TestRegistryServiceFromRepo(t *testing.T) {
 	})
 }
 
-func TestConfigServiceFromRepo(t *testing.T) {
+func TestConfigServiceOf(t *testing.T) {
 	server := extensionServer(t)
 	forgeConfigs := []*forge_types.FileMeta{{Name: ".woodpecker.yaml", Data: []byte("steps: [forge]")}}
 	extensionConfigs := []*forge_types.FileMeta{{Name: "extension.yaml", Data: []byte("steps: []")}}
@@ -120,17 +123,17 @@ func TestConfigServiceFromRepo(t *testing.T) {
 	t.Run("without extension the global service is used", func(t *testing.T) {
 		base := config_service_mocks.NewMockService(t)
 		m := &manager{config: base, client: testClient(t)}
-		assert.Same(t, base, m.ConfigServiceFromRepo(&model.Repo{}))
+		assert.Same(t, base, m.ConfigServiceOf(model.SettingsInForce{}))
 	})
 
 	t.Run("extension runs after the forge config", func(t *testing.T) {
 		base := config_service_mocks.NewMockService(t)
-		base.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		base.On("Fetch", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 			Return(forgeConfigs, nil).Once()
 		m := &manager{config: base, client: testClient(t)}
 
-		repo := &model.Repo{ConfigExtensionEndpoint: server.URL + "/config/"}
-		configs, err := m.ConfigServiceFromRepo(repo).Fetch(t.Context(), nil, &model.User{}, repo, &model.Pipeline{}, nil, false)
+		repo, is := &model.Repo{}, storetest.InForce(t, model.ConfigExtensionURL.Patch(server.URL+"/config/"))
+		configs, err := m.ConfigServiceOf(is).Fetch(t.Context(), nil, &model.User{}, repo, "", &model.Pipeline{}, nil, false)
 		require.NoError(t, err)
 		assert.Equal(t, extensionConfigs, configs)
 	})
@@ -140,8 +143,8 @@ func TestConfigServiceFromRepo(t *testing.T) {
 		base := config_service_mocks.NewMockService(t)
 		m := &manager{config: base, client: testClient(t)}
 
-		repo := &model.Repo{ConfigExtensionEndpoint: server.URL + "/config/", ConfigExtensionExclusive: true}
-		configs, err := m.ConfigServiceFromRepo(repo).Fetch(t.Context(), nil, &model.User{}, repo, &model.Pipeline{}, nil, false)
+		repo, is := &model.Repo{}, storetest.InForce(t, model.ConfigExtensionURL.Patch(server.URL+"/config/"), model.ConfigExtensionOnly.Patch(true))
+		configs, err := m.ConfigServiceOf(is).Fetch(t.Context(), nil, &model.User{}, repo, "", &model.Pipeline{}, nil, false)
 		require.NoError(t, err)
 		assert.Equal(t, extensionConfigs, configs)
 	})
@@ -209,4 +212,37 @@ func TestForgeByID(t *testing.T) {
 		_, err := m.ForgeByID(2)
 		assert.ErrorIs(t, err, assert.AnError)
 	})
+}
+
+// Each service is sent the login of the forge by its own setting alone.
+func TestServicesNetrc(t *testing.T) {
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Netrc *model.Netrc }
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		if body.Netrc != nil {
+			asked = append(asked, strings.Trim(r.URL.Path, "/"))
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	netrc := &model.Netrc{Login: "x"}
+	_forge := forge_mocks.NewMockForge(t)
+	_forge.On("Netrc", mock.Anything, mock.Anything).Return(netrc, nil).Maybe()
+	secrets, registries := secret_service_mocks.NewMockService(t), registry_service_mocks.NewMockService(t)
+	secrets.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+	registries.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+	m := &manager{secret: secrets, registry: registries, client: testClient(t)}
+	repo, pipeline := &model.Repo{}, &model.Pipeline{}
+	for want, netrc := range map[string]model.Setting[bool]{
+		"config": model.ConfigExtensionNetrc, "registry": model.RegistryExtensionNetrc, "secret": model.SecretExtensionNetrc,
+	} {
+		asked = nil
+		is := storetest.InForce(t, netrc.Patch(true), model.ConfigExtensionOnly.Patch(true), model.ConfigExtensionURL.Patch(server.URL+"/config"),
+			model.RegistryExtensionURL.Patch(server.URL+"/registry"), model.SecretExtensionURL.Patch(server.URL+"/secret"))
+		_, _ = m.ConfigServiceOf(is).Fetch(t.Context(), _forge, &model.User{}, repo, "", pipeline, nil, false)
+		_, _ = m.RegistryServiceOf(is).RegistryListPipeline(t.Context(), repo, pipeline, &model.Netrc{Login: "x"})
+		_, _ = m.SecretServiceOf(is).SecretListPipeline(t.Context(), repo, pipeline, &model.Netrc{Login: "x"})
+		assert.Equal(t, []string{want}, asked)
+	}
 }

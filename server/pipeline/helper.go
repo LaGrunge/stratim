@@ -17,10 +17,16 @@ package pipeline
 import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 // updatePipelineStatus has the statuses of every workflow of the pipeline
 // sent to its forge, as the store holds them by then.
 func updatePipelineStatus(pipeline *model.Pipeline) {
 	server.Config.Services.Statuses.Pipeline(pipeline.ID)
+}
+
+// settingsOf are the settings that hold for the repo, read once for a pipeline.
+func settingsOf(st store.Store, repo *model.Repo) (model.SettingsInForce, error) {
+	return store.SettingsOf(st, repo)
 }

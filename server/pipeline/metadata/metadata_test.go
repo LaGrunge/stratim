@@ -176,7 +176,7 @@ func TestGetWorkflowMetadata(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			result := NewServerMetadata(tt.forge, tt.repo, tt.pipeline, tt.prev, tt.sysURL).GetWorkflowMetadata(tt.workflow)
+			result := NewServerMetadata(tt.forge, tt.repo, model.TrustedConfiguration{}, tt.pipeline, tt.prev, tt.sysURL).GetWorkflowMetadata(tt.workflow)
 			if tt.expectedMetadata.Sys.Name != "" || tt.expectedMetadata.Forge.Type != "" || tt.expectedMetadata.Curr.Number != 0 {
 				assert.EqualValues(t, tt.expectedMetadata, result)
 			}
@@ -194,7 +194,7 @@ func TestGetWorkflowMetadata(t *testing.T) {
 func TestMetadataOpenPushes(t *testing.T) {
 	of := func(open *model.OpenPushes) *metadata.OpenPushes {
 		p := &model.Pipeline{Event: model.EventPush, OpenPushes: open}
-		return NewServerMetadata(nil, &model.Repo{}, p, nil, "").GetWorkflowMetadata(nil).Curr.Commit.OpenPushes
+		return NewServerMetadata(nil, &model.Repo{}, model.TrustedConfiguration{}, p, nil, "").GetWorkflowMetadata(nil).Curr.Commit.OpenPushes
 	}
 	assert.Nil(t, of(nil))
 	assert.Equal(t, &metadata.OpenPushes{Everything: true}, of(&model.OpenPushes{Everything: true}))

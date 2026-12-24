@@ -701,7 +701,7 @@ func TestPullV2NestedOwner(t *testing.T) {
 	env := newEventsV2Env(t)
 	nested := &model.Repo{
 		UserID: env.user.ID, ForgeRemoteID: "r-nested", Owner: "grp/sub", Name: "proj",
-		FullName: "grp/sub/proj", IsActive: true, Visibility: model.VisibilityPrivate,
+		FullName: "grp/sub/proj", IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 	}
 	require.NoError(t, env.store.CreateRepo(nested))
 	env.perm(t, nested, true)

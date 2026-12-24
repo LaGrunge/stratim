@@ -126,14 +126,14 @@ func TestTrackersValidate(t *testing.T) {
 		`[]`:                                                              "want an object",
 		`"https://a.b/{key}"`:                                             "want an object",
 	} {
-		err := SettingsPatch{SettingTrackers: json.RawMessage(value)}.Validate(SettingsRepo, SettingForAdmins)
+		err := SettingsPatch{SettingTrackers: json.RawMessage(value)}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings))
 		if want == "" {
 			assert.NoError(t, err, value)
 		} else {
 			assert.ErrorContains(t, err, want, value)
 		}
 	}
-	assert.NoError(t, SettingsPatch{SettingTrackers: []byte("null")}.Validate(SettingsRepo, SettingForAdmins))
+	assert.NoError(t, SettingsPatch{SettingTrackers: []byte("null")}.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
 	assert.True(t, SettingsPatch{SettingTrackers: nil}.Judges())
 }
 
@@ -175,7 +175,7 @@ func TestTrackersMerge(t *testing.T) {
 	change, err = json.Marshal(many)
 	require.NoError(t, err)
 	long := SettingsPatch{SettingTrackers: change}
-	require.NoError(t, long.Validate(SettingsRepo, SettingForAdmins))
+	require.NoError(t, long.Validate(SettingsRepo, SettingForAdmins, new(ServerSettings)))
 	_, err = long.Apply("")
 	require.ErrorAs(t, err, &refused)
 	assert.ErrorContains(t, refused, "65535 bytes at most")
@@ -183,14 +183,14 @@ func TestTrackersMerge(t *testing.T) {
 
 // TestTrackersRead: one that cannot be read does not take the others with it.
 func TestTrackersRead(t *testing.T) {
-	s, err := ReadSettings(`{"trackers":{"ABC":{"url":"https://a.b/{key}","new":1},"DOC":{"url":"javascript:{key}"},"low":{"off":true}},"review_before_merge":"required"}`)
+	s, err := ReadSettings(SettingsRepo, `{"trackers":{"ABC":{"url":"https://a.b/{key}","new":1},"DOC":{"url":"javascript:{key}"},"low":{"off":true}},"review_before_merge":"required"}`)
 	assert.Equal(t, map[string]Tracker{"ABC": {URL: "https://a.b/{key}"}}, s.Trackers)
-	assert.Equal(t, new(ReviewRequired), s.ReviewBeforeMerge)
+	assert.Equal(t, new(ReviewRequired), ReviewBeforeMerge.Own(&s))
 	assert.ErrorContains(t, err, "DOC: url")
 	assert.ErrorContains(t, err, `"low"`)
-	s, err = ReadSettings(`{"trackers":[1],"review_before_merge":"required"}`)
+	s, err = ReadSettings(SettingsRepo, `{"trackers":[1],"review_before_merge":"required"}`)
 	assert.Empty(t, s.Trackers)
-	assert.Equal(t, new(ReviewRequired), s.ReviewBeforeMerge)
+	assert.Equal(t, new(ReviewRequired), ReviewBeforeMerge.Own(&s))
 	assert.Error(t, err)
 }
 

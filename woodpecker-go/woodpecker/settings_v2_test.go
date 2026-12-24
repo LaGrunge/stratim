@@ -27,34 +27,36 @@ import (
 
 func TestSettings(t *testing.T) {
 	var asked []string
+	const told = `"level":"repo","id":7,"name":"o/a","settings":{"timeout_minutes":{"value":5,"from":"org","can_change":true},"trackers":{"can_change":false,"entries":{"ABC":{"value":{"off":true},"from":"repo","can_change":false}}}}`
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		asked = append(asked, r.Method+" "+r.URL.Path+" "+string(body))
-		_, _ = w.Write([]byte(`{"level":"repo","id":7,"name":"o/a","settings":{"review_before_merge":{"value":"not_required","from":"org"},"new":1}}`))
+		_, _ = w.Write([]byte(`{` + told + `}`))
 	}))
 	defer ts.Close()
 	client := NewClient(ts.URL, http.DefaultClient)
+	want := SettingsView{
+		Level: "repo", ID: 7, Name: "o/a",
+		Settings: map[string]SettingValue{
+			"timeout_minutes": {Value: json.RawMessage("5"), From: "org", CanChange: true},
+			SettingTrackers:   {Entries: map[string]SettingValue{"ABC": {Value: json.RawMessage(`{"off":true}`), From: "repo"}}},
+		},
+	}
 
 	got, err := client.RepoSettings(7)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]json.RawMessage{"review_before_merge": json.RawMessage(`{"value":"not_required","from":"org"}`), "new": json.RawMessage("1")}, got.Settings.All)
-	got.Settings.All = nil
-	assert.Equal(t, &SettingsView{
-		Level: "repo", ID: 7, Name: "o/a",
-		Settings: SettingsValues{ReviewBeforeMerge: SettingValue{Value: ReviewNotRequired, From: "org"}},
-	}, got)
-	patch := SettingsPatch{SettingReviewBeforeMerge: nil}
-	for _, call := range []func() (*SettingsView, error){
-		func() (*SettingsView, error) { return client.RepoSettingsPatch(7, patch) },
-		func() (*SettingsView, error) { return client.OrgSettings(3) },
-		func() (*SettingsView, error) { return client.OrgSettingsPatch(3, patch) },
-	} {
-		_, err := call()
+	assert.Equal(t, &want, got)
+	_, err = client.OrgSettings(3)
+	require.NoError(t, err)
+	change := SettingsChange{Settings: SettingsPatch{SettingReviewBeforeMerge: nil}}
+	for id, patch := range map[int64]func(int64, SettingsChange) (*SettingsView, error){7: client.RepoSettingsPatch, 3: client.OrgSettingsPatch} {
+		changed, err := patch(id, change)
 		require.NoError(t, err)
+		assert.Equal(t, &want, changed)
 	}
-	const body = `{"review_before_merge":null}`
-	assert.Equal(t, []string{
-		"GET /api/v2/repos/7/settings ", "PATCH /api/v2/repos/7/settings " + body,
-		"GET /api/v2/orgs/3/settings ", "PATCH /api/v2/orgs/3/settings " + body,
+	const body = `{"settings":{"review_before_merge":null}}`
+	assert.ElementsMatch(t, []string{
+		"GET /api/v2/repos/7/settings ", "GET /api/v2/orgs/3/settings ",
+		"PATCH /api/v2/repos/7/settings " + body, "PATCH /api/v2/orgs/3/settings " + body,
 	}, asked)
 }

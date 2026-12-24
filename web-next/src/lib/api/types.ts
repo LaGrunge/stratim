@@ -93,7 +93,7 @@ export type Pipeline = Req<
 };
 
 /** G.ApprovalView: why a pipeline waited for an approval, or waits, and who decided it. */
-export type Approval = Req<G.ApprovalView, 'required_for' | 'level' | 'set_by' | 'reason'>;
+export type Approval = Req<G.ApprovalView, 'required_for' | 'level' | 'reason'>;
 
 /** G.PipelineSummary: GET /api/v2/pipelines/{pipeline_id} */
 export type PipelineSummary = Pipeline & {

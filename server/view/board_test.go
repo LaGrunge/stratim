@@ -252,8 +252,8 @@ func TestBoardLists(t *testing.T) {
 	b := NewBoard(events.NewHub(events.Options{}), st)
 	b.live, b.seen = true, 7
 	repos := []*model.Repo{
-		{ID: 1, FullName: "o/one", Branch: "main", IsActive: true, Visibility: model.VisibilityPublic},
-		{ID: 2, FullName: "o/two", Branch: "main", IsActive: true, Visibility: model.VisibilityPublic},
+		{ID: 1, FullName: "o/one", Branch: "main", IsActive: true, ForgeVisibility: model.VisibilityPublic},
+		{ID: 2, FullName: "o/two", Branch: "main", IsActive: true, ForgeVisibility: model.VisibilityPublic},
 	}
 	st.On("RepoFindMany", mock.Anything, mock.Anything).Return(repos, nil)
 	st.On("PermFindMany", mock.Anything, mock.Anything).Return(make(map[int64]*model.Perm), nil)

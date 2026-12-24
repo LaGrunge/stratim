@@ -32,10 +32,11 @@ import (
 type ApprovalView struct {
 	// RequiredFor are the pipelines that wait: forks, pull_requests or all_events.
 	RequiredFor string `json:"required_for"`
-	// Level is where that was set, repo or org, and SetBy the name of the repo or
+	// Level is where that was set, repo, org, or default when nobody set it and the
+	// server decides, and SetBy the name of the repo or
 	// the organization.
 	Level string `json:"level"`
-	SetBy string `json:"set_by"`
+	SetBy string `json:"set_by,omitempty"`
 	// Reason is why this one waits, a sentence for people.
 	Reason string `json:"reason"`
 	// ChangesURL is the page of the forge with what is approved: all that the commit
@@ -60,11 +61,14 @@ func approvalOf(l repoLinks, repo *model.Repo, p *model.Pipeline) *ApprovalView 
 		return nil
 	}
 	v := &ApprovalView{
-		RequiredFor: string(p.Approval.RequiredFor), Level: string(p.Approval.Level), SetBy: repo.FullName,
+		RequiredFor: string(p.Approval.RequiredFor), Level: string(p.Approval.Level),
 		Reason: ApprovalReason(p.Approval.RequiredFor), By: p.Reviewer, At: TimeAt(p.Reviewed),
 	}
-	if p.Approval.Level == model.SettingsOrg {
+	switch p.Approval.Level {
+	case model.SettingsOrg:
 		v.SetBy = repo.Owner
+	case model.SettingsRepo:
+		v.SetBy = repo.FullName
 	}
 	v.changes(l, repo, p)
 	return v
@@ -97,7 +101,11 @@ func (v *ApprovalView) outdated(st store.Store, repo *model.Repo, p *model.Pipel
 	if v == nil || p.Status != model.StatusBlocked {
 		return
 	}
-	newer, err := line.Newer(st, repo, p)
+	var newer *model.Pipeline
+	is, err := store.SettingsOf(st, repo)
+	if err == nil {
+		newer, err = line.Newer(st, repo, is, p)
+	}
 	if err != nil {
 		log.Error().Err(err).Int64("pipeline", p.ID).Msg("view: cannot read whether a pipeline is newer than one that waits for an approval")
 	}

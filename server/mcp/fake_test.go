@@ -312,7 +312,7 @@ func (b *fakeBackend) Heads(repos []string) (*view.HeadList, error) {
 func (b *fakeBackend) Settings(repo string) (*view.SettingsView, error) {
 	for _, r := range b.repos {
 		if r.FullName == repo {
-			return view.NewSettingsView(b.settings, false), nil
+			return view.NewSettingsView(b.settings, model.SettingForReaders, false), nil
 		}
 	}
 	return nil, view.ErrNotFound

@@ -116,7 +116,7 @@ func TestReconcileCronsTellsBoard(t *testing.T) {
 	require.NoError(t, s.CreateUser(user))
 	repo := &model.Repo{
 		UserID: user.ID, ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", Branch: "main",
-		IsActive: true, Visibility: model.VisibilityPublic,
+		IsActive: true, ForgeVisibility: model.VisibilityPublic,
 	}
 	require.NoError(t, s.CreateRepo(repo))
 	board := view.NewBoard(events.NewHub(events.Options{}), s)

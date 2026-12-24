@@ -26,6 +26,7 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // TestGatedPipeline verifies the approval gate on a repo that requires
@@ -40,7 +41,7 @@ func TestGatedPipeline(t *testing.T) {
 	setup.WaitForAgentRegistered(t, env.Store, agent)
 
 	// Require approval for every event, gating every pipeline regardless of author.
-	env.Fixtures.Repo.RequireApproval = model.RequireApprovalAllEvents
+	storetest.SetSettings(t, env.Store, env.Fixtures.Repo, model.ApprovalRequiredFor.Patch(model.RequireApprovalAllEvents))
 	require.NoError(t, env.Store.UpdateRepo(env.Fixtures.Repo), "enable repo approval")
 
 	// Pipeline must come back blocked, not running.

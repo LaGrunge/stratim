@@ -59,6 +59,8 @@ type restartOrder struct {
 	// variables are those the restart runs with, files its config: see prepare.
 	variables map[string]string
 	files     []*forge_types.FileMeta
+	// is are the settings of the repo, by prepare.
+	is model.SettingsInForce
 	// tried is what try planned.
 	tried *triedRestart
 }
@@ -101,6 +103,10 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 			return nil, err
 		}
 	}
+	var err error
+	if o.is, err = settingsOf(o.store, o.repo); err != nil {
+		return nil, err
+	}
 	from := o.from()
 	configs, err := pipelineConfigs(o.store, from.ID)
 	if err != nil {
@@ -112,8 +118,8 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 		return nil, err
 	}
 	// the forge fetcher reuses them as they are; a config extension may replace them
-	configService := server.Config.Services.Manager.ConfigServiceFromRepo(o.repo)
-	if o.files, err = configService.Fetch(ctx, o.forge, o.user, o.repo, from, configs, true); err != nil {
+	configService := server.Config.Services.Manager.ConfigServiceOf(o.is)
+	if o.files, err = configService.Fetch(ctx, o.forge, o.user, o.repo, model.ConfigFile.In(o.is), from, configs, true); err != nil {
 		if out := ctx.Err(); out != nil {
 			return nil, out
 		}
@@ -177,7 +183,7 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		return ctx.Err()
 	}
 	parse := func(opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
-		return parseInTurn(ctx, o.turn, o.forge, o.store, pipeline, o.user, o.repo, o.files, o.envs, opts...)
+		return parseInTurn(ctx, o.turn, o.forge, o.store, pipeline, o.user, o.repo, o.is, o.files, o.envs, opts...)
 	}
 	if err := givenUp(); err != nil {
 		return nil, nil, err

@@ -62,7 +62,7 @@ func TestSetPerm(t *testing.T) {
 		server.Config.Services.Manager = mgr
 
 		user := &model.User{ID: 10, Login: "alice", ForgeID: 1}
-		repo := &model.Repo{ID: 20, FullName: "acme/spanner", ForgeID: 2, ForgeRemoteID: "7"}
+		repo := &model.Repo{ID: 20, FullName: "acme/spanner", ForgeID: 2, ForgeRemoteID: "7", IsSCMPrivate: true}
 		c, _ := newCtx(user, repo)
 
 		SetPerm()(c)
@@ -145,7 +145,7 @@ func TestSetPerm(t *testing.T) {
 		server.Config.Services.Manager = mgr
 
 		admin := &model.User{ID: 13, Login: "root", ForgeID: 2, Admin: true}
-		repo := &model.Repo{ID: 23, FullName: "acme/spanner", ForgeID: 2, Visibility: model.VisibilityPrivate}
+		repo := &model.Repo{ID: 23, FullName: "acme/spanner", ForgeID: 2, ForgeVisibility: model.VisibilityPrivate}
 		c, _ := newCtx(admin, repo)
 
 		SetPerm()(c)
@@ -231,7 +231,7 @@ func TestLoadPerm(t *testing.T) {
 	})
 
 	t.Run("a forge that gives no perm is none, synced now", func(t *testing.T) {
-		repo := &model.Repo{ID: 2, FullName: "acme/b", ForgeID: 1, ForgeRemoteID: "2"}
+		repo := &model.Repo{ID: 2, FullName: "acme/b", ForgeID: 1, ForgeRemoteID: "2", IsSCMPrivate: true}
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Synced: stale}))
 		_forge := forge_mocks.NewMockForge(t)
 		_forge.On("Repo", mock.Anything, user, repo.ForgeRemoteID, repo.Owner, repo.Name).Return(&model.Repo{}, nil).Once()
@@ -253,7 +253,7 @@ func TestLoadPerm(t *testing.T) {
 	})
 
 	t.Run("a perm that cannot be found is none", func(t *testing.T) {
-		repo := &model.Repo{ID: 5, FullName: "acme/e", ForgeID: 1}
+		repo := &model.Repo{ID: 5, FullName: "acme/e", ForgeID: 1, IsSCMPrivate: true}
 		failing := store_mocks.NewMockStore(t)
 		failing.On("PermFind", user, repo).Return(nil, errors.New("database is down")).Once()
 
@@ -278,8 +278,8 @@ func TestLoadPerm(t *testing.T) {
 func TestCanReadStored(t *testing.T) {
 	s := datastore.NewTestStore(t)
 	user := &model.User{ID: 1, Login: "alice", ForgeID: 1}
-	private := &model.Repo{ID: 1, FullName: "acme/a", Visibility: model.VisibilityPrivate}
-	pulled := &model.Repo{ID: 2, FullName: "acme/b", Visibility: model.VisibilityPrivate}
+	private := &model.Repo{ID: 1, FullName: "acme/a", ForgeVisibility: model.VisibilityPrivate}
+	pulled := &model.Repo{ID: 2, FullName: "acme/b", ForgeVisibility: model.VisibilityPrivate}
 	require.NoError(t, s.PermUpsert(&model.Perm{UserID: user.ID, RepoID: pulled.ID, Pull: true, Synced: 1}))
 
 	for _, tt := range []struct {
@@ -292,7 +292,7 @@ func TestCanReadStored(t *testing.T) {
 		{"a stale perm with pull keeps it", user, pulled, true},
 		{"a guest a private repo", nil, pulled, false},
 		{"an admin", &model.User{ID: 2, Admin: true}, private, true},
-		{"anyone a public repo", nil, &model.Repo{ID: 3, Visibility: model.VisibilityPublic}, true},
+		{"anyone a public repo", nil, &model.Repo{ID: 3, ForgeVisibility: model.VisibilityPublic}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := CanReadStored(s, tt.user, tt.repo)

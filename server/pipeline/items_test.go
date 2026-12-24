@@ -34,6 +34,7 @@ import (
 	registry_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/registry/mocks"
 	secret_service_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/secret/mocks"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 func TestSetPipelineStepsOnPipeline(t *testing.T) {
@@ -123,13 +124,13 @@ func TestCreatePipelineItemsKeepsPipelineOnSaveError(t *testing.T) {
 	server.Config.Services.Manager = mockManager
 	secretService := secret_service_mocks.NewMockService(t)
 	secretService.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
-	mockManager.On("SecretServiceFromRepo", mock.Anything).Return(secretService, nil)
+	mockManager.On("SecretServiceOf", mock.Anything).Return(secretService, nil)
 	registryService := registry_service_mocks.NewMockService(t)
 	registryService.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
-	mockManager.On("RegistryServiceFromRepo", mock.Anything).Return(registryService, nil)
+	mockManager.On("RegistryServiceOf", mock.Anything).Return(registryService, nil)
 	mockManager.On("EnvironmentService").Return(nil, nil)
 
-	got, items, parseErr, err := createPipelineItems(t.Context(), forge, store, pipeline, &model.User{ID: 1}, repo, yamls, nil)
+	got, items, parseErr, err := createPipelineItems(t.Context(), forge, store, pipeline, &model.User{ID: 1}, repo, storetest.InForce(t), yamls, nil)
 	assert.ErrorContains(t, err, "database is locked")
 	assert.False(t, pipeline_errors.HasBlockingErrors(parseErr))
 	assert.Nil(t, items)
@@ -199,7 +200,7 @@ steps:
 			Value: "secret world",
 		},
 	}, nil)
-	mockManager.On("SecretServiceFromRepo", mock.Anything).Return(secretService, nil)
+	mockManager.On("SecretServiceOf", mock.Anything).Return(secretService, nil)
 
 	registryService := registry_service_mocks.NewMockService(t)
 	registryService.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]*model.Registry{
@@ -209,11 +210,11 @@ steps:
 			Password: "password",
 		},
 	}, nil)
-	mockManager.On("RegistryServiceFromRepo", mock.Anything).Return(registryService, nil)
+	mockManager.On("RegistryServiceOf", mock.Anything).Return(registryService, nil)
 
 	mockManager.On("EnvironmentService").Return(nil, nil)
 
-	pipelineItems, err := parsePipeline(t.Context(), forge, store, pipeline, user, repo, yamls, envs)
+	pipelineItems, err := parsePipeline(t.Context(), forge, store, pipeline, user, repo, storetest.InForce(t), yamls, envs)
 	assert.NoError(t, err)
 
 	assert.Len(t, pipelineItems, 1)
@@ -224,6 +225,18 @@ steps:
 	assert.Equal(t, "value", step.Environment["ADDITIONAL"])
 	assert.Equal(t, "bar", step.Environment["FOO"])
 	assert.Equal(t, "secret world", step.Environment["HELLO"])
+
+	// a clone step gets the login if the repo lists its image, and it is told if not
+	clone := []*forge_types.FileMeta{{Name: "a.yaml", Data: []byte("when: {event: push}\nclone: [{name: git, image: acme/clone}]\nsteps: [{name: test, image: alpine, commands: make}]\n")}}
+	for image, listed := range map[string]bool{"acme/clone": true, "acme/other": false} {
+		is := storetest.InForce(t, model.GitCredentialsFor.Patch([]string{image}))
+		_, err := parsePipeline(t.Context(), forge, store, pipeline, user, repo, is, clone, nil)
+		if listed {
+			assert.NoError(t, err)
+		} else {
+			assert.ErrorContains(t, err, "clone image does not match allow list")
+		}
+	}
 }
 
 // A panic while building the pipeline must not crash the server. The panic is
@@ -244,10 +257,10 @@ func TestParsePipelineRecoversPanic(t *testing.T) {
 	server.Config.Services.Manager = mockManager
 	secretService := secret_service_mocks.NewMockService(t)
 	secretService.On("SecretListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
-	mockManager.On("SecretServiceFromRepo", mock.Anything).Return(secretService, nil)
+	mockManager.On("SecretServiceOf", mock.Anything).Return(secretService, nil)
 	registryService := registry_service_mocks.NewMockService(t)
 	registryService.On("RegistryListPipeline", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
-	mockManager.On("RegistryServiceFromRepo", mock.Anything).Return(registryService, nil)
+	mockManager.On("RegistryServiceOf", mock.Anything).Return(registryService, nil)
 	mockManager.On("EnvironmentService").Return(nil, nil)
 
 	yamls := []*forge_types.FileMeta{{
@@ -258,7 +271,7 @@ func TestParsePipelineRecoversPanic(t *testing.T) {
 	var items []*builder.Item
 	var err error
 	require.NotPanics(t, func() {
-		items, err = parsePipeline(t.Context(), forge, store, pipeline, &model.User{ID: 1}, repo, yamls, nil)
+		items, err = parsePipeline(t.Context(), forge, store, pipeline, &model.User{ID: 1}, repo, storetest.InForce(t), yamls, nil)
 	})
 	assert.Nil(t, items)
 	assert.True(t, pipeline_errors.HasBlockingErrors(err))

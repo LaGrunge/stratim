@@ -33,7 +33,7 @@ import (
 // that already finished outside of this pipeline (see RestartFailed). They are
 // added to the task up front, so the task is gated on them as if they had just
 // finished.
-func pipelineTasks(repo *model.Repo, org *model.Org, activePipeline *model.Pipeline, pipelineItems []*builder.Item, depStatus map[string]map[string]model.StatusValue) ([]*model.Task, error) {
+func pipelineTasks(repo *model.Repo, repoTimeout int64, org *model.Org, activePipeline *model.Pipeline, pipelineItems []*builder.Item, depStatus map[string]map[string]model.StatusValue) ([]*model.Task, error) {
 	var tasks []*model.Task
 	for _, item := range pipelineItems {
 		task := &model.Task{
@@ -77,7 +77,7 @@ func pipelineTasks(repo *model.Repo, org *model.Org, activePipeline *model.Pipel
 		// the linter fails a workflow out of range: a bound for any other way in
 		task.Priority = min(max(item.Priority, yaml_types.MinPriority), yaml_types.MaxPriority)
 
-		timeout := workflowTimeout(item.Timeout, repo.Timeout)
+		timeout := workflowTimeout(item.Timeout, repoTimeout)
 		if item.Config != nil {
 			task.Requires = requiredCapabilities(item)
 			item.Config.FinalizeTimeout = finalizeTimeout(item.Config.FinalizeTimeout, timeout)

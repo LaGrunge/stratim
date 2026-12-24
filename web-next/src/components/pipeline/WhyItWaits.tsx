@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { keys } from '../../lib/api/client';
-import type { PipelineSummary } from '../../lib/api/types';
+import type { Approval, PipelineSummary } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
 import { forgeName } from '../../lib/forge';
 import { useLayout } from '../../lib/layout';
@@ -46,6 +46,10 @@ function useRights(p: PipelineSummary): boolean {
   }, [qc, p.id, asking, tries]);
   return asking && tries >= AGAIN.length;
 }
+
+/** Who set that it waits: a repository by its name alone, as the page tells the rest. */
+const setBy = ({ set_by }: Approval) =>
+  set_by ? 'set by ' + set_by.slice(set_by.lastIndexOf('/') + 1) : "the server's default";
 
 const sha = (s = '') => s.slice(0, 7);
 
@@ -76,7 +80,7 @@ export default function WhyItWaits({ p, deciding }: { p: PipelineSummary; decidi
                   ) : (
                     setting
                   )}
-                  <small>set by {a.set_by.slice(a.set_by.lastIndexOf('/') + 1)}</small>
+                  <small>{setBy(a)}</small>
                 </span>
               </p>
             </>

@@ -56,7 +56,7 @@ func newRegistryCtxWithService(t *testing.T, method string, body any) (*gin.Cont
 
 	svc := registry_service_mocks.NewMockService(t)
 	mgr := manager_mocks.NewMockManager(t)
-	mgr.On("RegistryServiceFromRepo", mock.Anything).Return(svc)
+	mgr.On("RegistryService").Return(svc)
 	server.Config.Services.Manager = mgr
 	return c, rec, svc
 }

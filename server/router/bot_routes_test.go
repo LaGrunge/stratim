@@ -71,7 +71,7 @@ func newBotRouterEnv(t *testing.T) *botRouterEnv {
 	env.owner = &model.User{Login: "owner", ForgeRemoteID: "1", Hash: "h", Expiry: time.Now().Add(time.Hour).Unix()}
 	require.NoError(t, s.CreateUser(env.owner))
 	repo := func(name string) *model.Repo {
-		r := &model.Repo{UserID: env.owner.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, Visibility: model.VisibilityPrivate, IsActive: true}
+		r := &model.Repo{UserID: env.owner.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, ForgeVisibility: model.VisibilityPrivate, IsActive: true}
 		require.NoError(t, s.CreateRepo(r))
 		require.NoError(t, s.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: r.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
 		p := &model.Pipeline{RepoID: r.ID, Number: 1, Status: model.StatusFailure}

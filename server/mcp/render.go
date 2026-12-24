@@ -209,6 +209,14 @@ func header(p *view.PipelineView, now time.Time) string {
 	return fmt.Sprintf("pipeline %d #%d %s · %s · %s · %s", p.ID, p.Number, p.Status, what(p), short(p.Commit), when(p, now))
 }
 
+// setBy tells who set that a pipeline waits.
+func setBy(a *view.ApprovalView) string {
+	if a.SetBy == "" {
+		return "the server's default"
+	}
+	return "set by " + oneLine(a.SetBy)
+}
+
 // approvalLine tells why a pipeline waits for an approval, or who declined it:
 //
 //	waits for approval: it comes from a fork, and pipelines from forks wait (approval.required_for = forks, set by acme) — somebody who may push approves or declines it on its page, not an agent
@@ -222,8 +230,8 @@ func approvalLine(p *view.PipelineView) string {
 	case p.Status == string(model.StatusBlocked) && a.NewerCommit != "":
 		return fmt.Sprintf("waits for approval, and cannot get it any more: its pull request has a newer commit, %s", short(a.NewerCommit))
 	case p.Status == string(model.StatusBlocked):
-		return fmt.Sprintf("waits for approval: %s (approval.required_for = %s, set by %s) — somebody who may push approves or declines it on its page, not an agent",
-			lowerFirst(strings.TrimSuffix(a.Reason, ".")), a.RequiredFor, oneLine(a.SetBy))
+		return fmt.Sprintf("waits for approval: %s (approval.required_for = %s, %s) — somebody who may push approves or declines it on its page, not an agent",
+			lowerFirst(strings.TrimSuffix(a.Reason, ".")), a.RequiredFor, setBy(a))
 	case p.Status == string(model.StatusDeclined) && a.By != "":
 		return "declined by " + oneLine(a.By)
 	}

@@ -94,6 +94,10 @@ func newPreviewer(now func() time.Time) *Previewer {
 // wrong with the config is told in the preview.
 func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*Preview, error) {
 	pl.RepoID = repo.ID
+	is, err := store.SettingsOf(_store, repo)
+	if err != nil {
+		return nil, err
+	}
 	last, err := _store.GetPipelineList(repo, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: 1}}, nil)
 	if err != nil {
 		return nil, err
@@ -104,9 +108,10 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 		pl.Number = last[0].Number + 1
 	}
 
-	service := server.Config.Services.Manager.ConfigServiceFromRepo(repo)
-	key := keyOf(service, repo, pl)
-	config, err := p.config(ctx, key, service, _forge, owner, repo, pl)
+	service := server.Config.Services.Manager.ConfigServiceOf(is)
+	path := model.ConfigFile.In(is)
+	key := keyOf(service, repo.ID, path, pl)
+	config, err := p.config(ctx, key, service, _forge, owner, repo, path, pl)
 	switch {
 	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
 		return &Preview{NoConfig: true}, nil
@@ -121,7 +126,7 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 	pl.Checkout = config.checkout
 	preview := &Preview{}
 	var outlineErr error
-	items, err := parseInTurn(ctx, turn, _forge, _store, pl, owner, repo, config.files, nil, func(b *builder.PipelineBuilder) error {
+	items, err := parseInTurn(ctx, turn, _forge, _store, pl, owner, repo, is, config.files, nil, func(b *builder.PipelineBuilder) error {
 		preview.Outlines, outlineErr = b.Outline()
 		return nil
 	})
@@ -132,7 +137,7 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 	preview.Items = items
 	preview.Errors = previewErrors(preview.Outlines, pl.SelectedWorkflow, outlineErr, err)
 	if len(items) > 0 {
-		if preview.Cancels, err = previousToCancel(_store, repo, pl); err != nil {
+		if preview.Cancels, err = previousToCancel(_store, repo, is, pl); err != nil {
 			return nil, err
 		}
 	}
@@ -186,8 +191,8 @@ func leftOut(outlines []*builder.Outline, name string) bool {
 
 // keyOf tells apart the configs the service gives. The forge has one for a
 // commit; an extension may answer each pipeline with another.
-func keyOf(service config.Service, repo *model.Repo, pl *model.Pipeline) previewKey {
-	key := previewKey{repoID: repo.ID, config: repo.Config, ref: pl.Ref, commit: pl.Commit}
+func keyOf(service config.Service, repoID int64, path string, pl *model.Pipeline) previewKey {
+	key := previewKey{repoID: repoID, config: path, ref: pl.Ref, commit: pl.Commit}
 	if config.Extended(service) {
 		told := *pl
 		told.Number, told.Timestamp = 0, 0 // other ones each time
@@ -202,11 +207,11 @@ func keyOf(service config.Service, repo *model.Repo, pl *model.Pipeline) preview
 
 // config reads the config of the pipeline's commit, or gives the one read
 // before.
-func (p *Previewer) config(ctx context.Context, key previewKey, service config.Service, _forge forge.Forge, owner *model.User, repo *model.Repo, pl *model.Pipeline) (previewConfig, error) {
+func (p *Previewer) config(ctx context.Context, key previewKey, service config.Service, _forge forge.Forge, owner *model.User, repo *model.Repo, path string, pl *model.Pipeline) (previewConfig, error) {
 	if kept, ok := p.kept(key); ok {
 		return kept, nil
 	}
-	files, err := service.Fetch(ctx, _forge, owner, repo, pl, nil, false)
+	files, err := service.Fetch(ctx, _forge, owner, repo, path, pl, nil, false)
 	if err != nil {
 		if files == nil || ctx.Err() != nil {
 			return previewConfig{}, err

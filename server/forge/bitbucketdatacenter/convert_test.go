@@ -114,6 +114,7 @@ func TestConvertRepo(t *testing.T) {
 		PREnabled:     true,
 		IsSCMPrivate:  true,
 	}, to)
+	assert.Equal(t, model.VisibilityPrivate, to.Visibility(), "no other is told")
 }
 
 func TestConvertRepositoryPushEvent(t *testing.T) {

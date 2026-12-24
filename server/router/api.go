@@ -305,7 +305,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			Memberships: func(user *model.User, org string) (*model.OrgPerm, time.Time, bool) {
 				return server.Config.Services.Membership.Known(user, org)
 			},
-			SettingsSchema: model.NewSettingsSchema(!server.Config.Agent.DisableUserRegisteredAgentRegistration),
+			SettingsSchema: model.NewSettingsSchema(&server.Config.Pipeline.Settings, !server.Config.Agent.DisableUserRegisteredAgentRegistration),
 		}
 		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
 			views.AgentWaits = scheduler

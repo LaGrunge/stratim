@@ -720,6 +720,9 @@ func TestStatusOfApproval(t *testing.T) {
 	const want = "waits for approval: it comes from a fork, and pipelines from forks wait (approval.required_for = forks, set by lagrunge/stratim) — somebody who may push approves or declines it on its page, not an agent"
 	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "\n"+want)
 
+	p.Approval.Level, p.Approval.SetBy = "default", ""
+	assert.Contains(t, h.ok("ci_status", map[string]any{"pipeline": p.ID}), "(approval.required_for = forks, the server's default)")
+
 	p.Approval.NewerCommit = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
 	text := h.ok("ci_status", map[string]any{"pipeline": p.ID})
 	assert.Contains(t, text, "\nwaits for approval, and cannot get it any more: its pull request has a newer commit, 0a1b2c3")

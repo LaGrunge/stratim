@@ -106,7 +106,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	repo := func(name string, owner *model.User, visibility model.RepoVisibility) *model.Repo {
 		r := &model.Repo{
 			UserID: owner.ID, ForgeRemoteID: model.ForgeRemoteID("r-" + name), Owner: owner.Login, Name: name,
-			FullName: owner.Login + "/" + name, IsActive: true, Visibility: visibility,
+			FullName: owner.Login + "/" + name, IsActive: true, ForgeVisibility: visibility,
 		}
 		require.NoError(t, s.CreateRepo(r))
 		return r
@@ -588,7 +588,7 @@ func TestEventsV2HelloOfAnAdmin(t *testing.T) {
 func TestEventsV2AccessIsOfNow(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.fail(env.open, env.pipeline(t, env.open, 1))
-	env.open.Visibility = model.VisibilityPrivate
+	env.open.ForgeVisibility = model.VisibilityPrivate
 	require.NoError(t, env.store.UpdateRepo(env.open))
 
 	c := env.connect(t, "since=oldest&min_severity=debug", loggedIn)
@@ -652,7 +652,7 @@ func TestEventsV2NeverAsksTheForge(t *testing.T) {
 	require.NoError(t, err)
 	unknown := &model.Repo{
 		UserID: other.ID, ForgeRemoteID: "r-unknown", Owner: other.Login, Name: "unknown",
-		FullName: other.Login + "/unknown", IsActive: true, Visibility: model.VisibilityPrivate,
+		FullName: other.Login + "/unknown", IsActive: true, ForgeVisibility: model.VisibilityPrivate,
 	}
 	require.NoError(t, env.store.CreateRepo(unknown))
 	// no expectations: a call of the manager fails the test
@@ -722,7 +722,7 @@ func TestEventsV2PingMovesTheCursor(t *testing.T) {
 
 func TestEventsV2AccessBackoff(t *testing.T) {
 	user := &model.User{ID: 1, Login: "me", Hash: "h"}
-	repo := &model.Repo{ID: 2, FullName: "o/r", Visibility: model.VisibilityPrivate}
+	repo := &model.Repo{ID: 2, FullName: "o/r", ForgeVisibility: model.VisibilityPrivate}
 	s := store_mocks.NewMockStore(t)
 	s.On("GetRepo", repo.ID).Return(repo, nil).Once()
 	s.On("PermFind", user, repo).Return(nil, errors.New("database is down")).Once()

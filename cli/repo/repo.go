@@ -47,7 +47,6 @@ var Command = &cli.Command{
 		settings.RepoCommand(),
 		repoShowCmd,
 		repoSyncCmd,
-		repoUpdateCmd,
 	},
 }
 
@@ -107,21 +106,21 @@ func repoOutput(c *cli.Command, repos []*woodpecker.Repo, fd ...io.Writer) error
 			if !ok {
 				return ""
 			}
-			return output.YesNo(repo.Trusted.Network)
+			return trusted(repo.Trusted, func(is *woodpecker.TrustedConfiguration) bool { return is.Network })
 		})
 		table.AddFieldFn("TrustedSecurity", func(obj any) string {
 			repo, ok := obj.(*woodpecker.Repo)
 			if !ok {
 				return ""
 			}
-			return output.YesNo(repo.Trusted.Security)
+			return trusted(repo.Trusted, func(is *woodpecker.TrustedConfiguration) bool { return is.Security })
 		})
 		table.AddFieldFn("TrustedVolume", func(obj any) string {
 			repo, ok := obj.(*woodpecker.Repo)
 			if !ok {
 				return ""
 			}
-			return output.YesNo(repo.Trusted.Volumes)
+			return trusted(repo.Trusted, func(is *woodpecker.TrustedConfiguration) bool { return is.Volumes })
 		})
 
 		table.AddFieldAlias("Is_Active", "Active")
@@ -144,4 +143,13 @@ func repoOutput(c *cli.Command, repos []*woodpecker.Repo, fd ...io.Writer) error
 	}
 
 	return nil
+}
+
+// trusted tells one of what the containers of a repo may do, nothing to somebody who may
+// not see it.
+func trusted(is *woodpecker.TrustedConfiguration, one func(*woodpecker.TrustedConfiguration) bool) string {
+	if is == nil {
+		return output.NA("")
+	}
+	return output.YesNo(one(is))
 }
