@@ -42,8 +42,8 @@ type fakeBackend struct {
 	causes    map[int64]*explain.Result
 	logs      map[int64][]explain.WindowLine
 	statuses  map[int64]string
-	// expired are the logs deleted by their age
-	expired   map[int64]explain.Expired
+	// gone are the logs that were deleted
+	gone      map[int64]explain.Gone
 	explainIn time.Duration // how long Explain takes
 	wait      func(ctx context.Context, id int64, timeout time.Duration) (*view.WaitResult, error)
 	// waitCommit, if set, answers a wait for a commit once it is checked as
@@ -384,7 +384,7 @@ func (b *fakeBackend) LogMeta(_ context.Context, stepID int64) (*explain.LogMeta
 	if !ok {
 		return nil, view.ErrNotFound
 	}
-	return &explain.LogMeta{StepID: stepID, StepStatus: b.statuses[stepID], LineCount: len(lines), Expired: b.expired[stepID]}, nil
+	return &explain.LogMeta{StepID: stepID, StepStatus: b.statuses[stepID], LineCount: len(lines), Gone: b.gone[stepID]}, nil
 }
 
 func (b *fakeBackend) Restart(_ context.Context, id int64, failedOnly bool, _ string, _ time.Duration) (*view.PipelineSummary, bool, error) {

@@ -1146,11 +1146,22 @@ func TestSuperseded(t *testing.T) {
 	assert.Contains(t, text, "superseded by #3, not counted")
 }
 
-func TestLogExpired(t *testing.T) {
+// A log that is gone says why, and is told from one of a step that wrote nothing.
+func TestLogWithoutLines(t *testing.T) {
 	h := newHarness(t)
-	h.backend.logs[9912], h.backend.logs[9001] = nil, nil
-	h.backend.expired = map[int64]explain.Expired{9912: {ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}}
-	assert.Equal(t, "step 9912 failure · the log was removed after 90 days, on 2026-12-24: the server keeps logs for a time only",
-		h.ok("ci_log", map[string]any{"step": 9912}))
-	assert.NotContains(t, h.ok("ci_log", map[string]any{"step": 9001}), "removed", "somebody deleted it")
+	h.backend.logs[9912] = nil
+	for _, tc := range []struct {
+		status, want string
+		gone         explain.Gone
+	}{
+		{"failure", "the log was removed after 90 days, on 2026-12-24: the server keeps logs for a time only", explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}},
+		{"failure", "somebody deleted the log", explain.Gone{Deleted: true}},
+		{"failure", "the step wrote no lines", explain.Gone{}},
+		{"running", "no lines yet", explain.Gone{}},
+	} {
+		h.backend.statuses[9912], h.backend.gone = tc.status, map[int64]explain.Gone{9912: tc.gone}
+		for _, args := range []map[string]any{{"step": 9912, "from": 1}, {"step": 9912, "grep": "x"}} {
+			assert.Equal(t, "step 9912 "+tc.status+" · "+tc.want, h.ok("ci_log", args))
+		}
+	}
 }

@@ -22,20 +22,23 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
 
-// Expired tells of a log that is gone as the server keeps logs for a time only: one
-// that somebody deleted has nothing of it.
-type Expired struct {
-	// ExpiredAt is when it was deleted, in RFC 3339.
+// Gone tells why a log has no lines, if it had some: a step that wrote none has
+// nothing of it.
+type Gone struct {
+	// Deleted tells that the log was deleted: by the server, as it keeps logs for a
+	// time only, if there is an expired_at, by somebody if not.
+	Deleted bool `json:"deleted,omitempty"`
+	// ExpiredAt is when the server deleted it, in RFC 3339.
 	ExpiredAt string `json:"expired_at,omitempty"`
 	// KeptDays is for how many days it was kept.
 	KeptDays int `json:"kept_days,omitempty"`
 }
 
-func expiredOf(step *model.Step) Expired {
-	if step.LogExpired == 0 {
-		return Expired{}
+func goneOf(step *model.Step) Gone {
+	if !step.LogDeleted || step.LogExpired == 0 {
+		return Gone{Deleted: step.LogDeleted}
 	}
-	e := Expired{ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339)}
+	e := Gone{Deleted: true, ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339)}
 	if step.Finished > 0 {
 		const day = 24 * time.Hour
 		e.KeptDays = int(max(step.LogExpired-step.Finished, 0) / int64(day/time.Second))
@@ -57,7 +60,7 @@ type LogMeta struct {
 	// LastLineTS is the time of its last line, in seconds since the step
 	// started.
 	LastLineTS int64 `json:"last_line_t_s"`
-	Expired
+	Gone
 } //	@name	LogMeta
 
 // Meta tells what the step's log is.
@@ -68,7 +71,7 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	}
 	meta := &LogMeta{StepID: step.ID, StepStatus: string(step.State), LineCount: m.Lines, Bytes: m.Bytes, LastLineTS: m.Time}
 	if m.Lines == 0 {
-		meta.Expired = expiredOf(step)
+		meta.Gone = goneOf(step)
 	}
 	return meta, nil
 }

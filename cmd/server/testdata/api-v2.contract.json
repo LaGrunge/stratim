@@ -3594,6 +3594,9 @@
         "bytes": {
           "type": "integer"
         },
+        "deleted": {
+          "type": "boolean"
+        },
         "expired_at": {
           "type": "string"
         },
@@ -3619,6 +3622,9 @@
       "properties": {
         "around": {
           "type": "integer"
+        },
+        "deleted": {
+          "type": "boolean"
         },
         "eof": {
           "type": "boolean"

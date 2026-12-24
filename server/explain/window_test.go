@@ -364,27 +364,28 @@ func TestWindowMetaReadFromTheLines(t *testing.T) {
 }
 
 // A log that the server deleted by its age says so, one that somebody deleted
-// does not.
-func TestExpiredLogSaysSo(t *testing.T) {
+// says that, and one of a step that wrote nothing has neither.
+func TestGoneLogSaysWhy(t *testing.T) {
 	const day = 24 * 3600
 	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: numbered(3)}), nil)
 	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC).Unix()
 	for name, tc := range map[string]struct {
 		step *model.Step
-		want Expired
+		want Gone
 	}{
-		"expired":              {&model.Step{ID: 2, Finished: at - 90*day - 700, LogExpired: at, LogDeleted: true}, Expired{"2026-12-24T10:00:00Z", 90}},
-		"its end is not known": {&model.Step{ID: 2, LogExpired: at}, Expired{ExpiredAt: "2026-12-24T10:00:00Z"}},
-		"deleted by hand":      {&model.Step{ID: 2, Finished: at - 90*day, LogDeleted: true}, Expired{}},
-		"not deleted yet":      {&model.Step{ID: 1, Finished: at - 90*day, LogExpired: at}, Expired{}},
+		"expired":              {&model.Step{ID: 2, Finished: at - 90*day - 700, LogExpired: at, LogDeleted: true}, Gone{true, "2026-12-24T10:00:00Z", 90}},
+		"its end is not known": {&model.Step{ID: 2, LogExpired: at, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
+		"deleted by hand":      {&model.Step{ID: 2, Finished: at - 90*day, LogDeleted: true}, Gone{Deleted: true}},
+		"not deleted yet":      {&model.Step{ID: 1, Finished: at - 90*day, LogExpired: at, LogDeleted: true}, Gone{}},
+		"wrote nothing":        {&model.Step{ID: 2, Finished: at}, Gone{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			meta, err := w.Meta(t.Context(), tc.step)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, meta.Expired)
-			window, err := w.Window(t.Context(), tc.step, WindowQuery{From: 1})
+			assert.Equal(t, tc.want, meta.Gone)
+			window, err := w.Window(t.Context(), tc.step, WindowQuery{From: 1, Grep: "nowhere"})
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, window.Expired)
+			assert.Equal(t, tc.want, window.Gone)
 		})
 	}
 }

@@ -699,10 +699,10 @@ function LogTab({
       )}
       {removed ? (
         <div className="logw">
-          <p className="log-none" data-testid="log-removed">
+          <p className="log-none">
             <b>{removed.full}</b>
             <br />
-            Logs are kept for a time only. The result of the step stays.
+            {removed.why} The result of the step stays.
           </p>
         </div>
       ) : lineCount ? (

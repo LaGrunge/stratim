@@ -1068,6 +1068,12 @@ func callLog(ctx context.Context, env *Env, args json.RawMessage) (string, error
 			}
 			day, _, _ := strings.Cut(meta.ExpiredAt, "T")
 			o.linef("%s · the log was removed%s, on %s: the server keeps logs for a time only", head, after, day)
+		case meta.Deleted:
+			o.linef("%s · somebody deleted the log", head)
+		case meta.LineCount == 0 && model.StatusValue(w.StepStatus).IsDone():
+			o.linef("%s · the step wrote no lines", head)
+		case meta.LineCount == 0:
+			o.linef("%s · no lines yet", head)
 		case q.Grep != "" || q.Regex != nil:
 			o.linef("%s · no line of %d matches", head, meta.LineCount)
 		default:
