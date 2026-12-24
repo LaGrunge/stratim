@@ -16,18 +16,17 @@
 // beside them what will start. Start works at once, whatever is still read.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { HttpError, idempotencyKey, keys } from '../../lib/api/client';
 import { repeated, runQ, startRun, valuesMissing } from '../../lib/api/run';
 import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
-import type { RunPreview } from '../../lib/api/types';
+import type { RunPreview, RunRequest } from '../../lib/api/types';
 import { useClock } from '../../lib/hooks';
 import { forgeName } from '../../lib/forge';
 import { useLive } from '../../lib/live/useLive';
 import { useLayout, useStyled } from '../../lib/layout';
 import { runLink } from '../../lib/links';
 import {
-  askOf,
   change,
   choices,
   count,
@@ -184,6 +183,7 @@ function startError(e: unknown, repo: string, forge: string): string {
 function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; from?: number; opened: RunSearch }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
   const phone = useLayout() === 'phone';
   const [form, setForm] = useState<Form>(() => formOf(opened, base));
   const [message, setMessage] = useState('');
@@ -203,12 +203,12 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const preview = useQuery(runQ.preview(qc, repo.id, askOf(asked)));
+  const preview = useQuery(runQ.preview(qc, repo.id, requestOf(asked)));
   const p = preview.data;
   const { error, isPlaceholderData: behind } = preview;
   // the same by the defaults, to tell what the variables change
   const plain = useQuery({
-    ...runQ.preview(qc, repo.id, askOf({ ...asked, vars: [] })),
+    ...runQ.preview(qc, repo.id, requestOf({ ...asked, vars: [] })),
     enabled: !!p && asked.vars.length > 0,
     refetchInterval: false,
     refetchOnWindowFocus: false,
@@ -233,14 +233,17 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const moved = p && firstCommit.get(p.branch) !== p.commit;
 
   // the address follows the form, a while behind the typing
+  const own = useRef(router.latestLocation.pathname).current;
   useEffect(() => {
+    // on the way to another page it stays there
+    if (router.latestLocation.pathname !== own) return;
     void navigate({
       to: '/r/$owner/$repo/run',
       params: repoParams(repo.full_name),
       search: searchOf(asked, base, from),
       replace: true,
     });
-  }, [asked, base, from, navigate, repo.full_name]);
+  }, [asked, base, from, navigate, own, repo.full_name, router]);
 
   const now = useClock(1000, preview.isPending);
   const since = useRef(Date.now());
@@ -250,7 +253,12 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
   const waited = preview.isPending ? Math.max(0, Math.round((now - since.current) / 1000)) : 0;
 
   const [starting, setStarting] = useState(false);
-  const attempt = useRef<{ body: string; key: string }>(undefined);
+  const attempt = useRef<{ form: Form; message: string; req: RunRequest; key: string }>(undefined);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const answer = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -273,16 +281,26 @@ function RunForm({ repo, base, from, opened }: { repo: RunRepo; base: RunBase; f
     }
     setStarting(true);
     setFailed(undefined);
-    const req = { ...requestOf(form, sorted), ...(message.trim() && { message: message.trim() }) };
-    const body = JSON.stringify(req);
-    // sent again after no answer, it starts once
-    if (attempt.current?.body !== body) attempt.current = { body, key: idempotencyKey() };
+    // sent again after no answer, with nothing changed, it is the same request: it starts once
+    const was = attempt.current;
+    const sent =
+      was?.form === form && was.message === message
+        ? was
+        : {
+            form,
+            message,
+            key: idempotencyKey(),
+            req: { ...requestOf(form), ...(message.trim() && { message: message.trim() }) },
+          };
+    attempt.current = sent;
     try {
-      const s = await startRun(qc, repo.id, req, attempt.current.key);
+      const s = await startRun(qc, repo.id, sent.req, sent.key);
       attempt.current = undefined;
       qc.setQueryData(keys.pipeline(s.id), s);
       qc.setQueryData(keys.pipelineId(s.repo, s.number), s.id);
-      await navigate(runLink(s.repo, s.number));
+      // whoever left the form meanwhile stays where they are: the lists tell of it
+      // (the form is there for a while yet, until the next page is read)
+      if (here.current && router.latestLocation.pathname === own) await navigate(runLink(s.repo, s.number));
     } catch (e) {
       setFailed(startError(e, repo.full_name, forge));
       if (e instanceof HttpError && e.status < 500) {

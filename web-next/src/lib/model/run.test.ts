@@ -15,7 +15,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunPreview, RunWorkflow } from '../api/types';
 import {
-  askOf,
   change,
   choices,
   defaultWords,
@@ -93,10 +92,10 @@ describe('the variables of the form', () => {
 
   it('are parameters, free ones, and those of another branch', () => {
     const known = seen(['main', ['TIER', 'NOTE', 'SAN']], ['old', ['GONE']]);
+    // SAN is a parameter of the branch that the workflow picked does not take: a free one
     const s = sortVars(form({ TIER: 'full', X: '1', SAN: 'asan', GONE: 'y' }), p, known);
     expect(s.given.get('TIER')?.value).toBe('full');
-    expect(plain(s.free)).toEqual(['X=1']);
-    expect(plain(s.idle)).toEqual(['SAN=asan']);
+    expect(plain(s.free)).toEqual(['X=1', 'SAN=asan']);
     expect(plain(s.gone)).toEqual(['GONE=y']);
     expect([...varFaults(s, p).values()]).toEqual(['main has no parameter GONE (it was y).']);
     // a file that cannot be read may declare it
@@ -124,12 +123,10 @@ describe('the variables of the form', () => {
     expect(varFaults(sortVars(form({ TIER: 'full' }), must, seen()), must).size).toBe(0);
   });
 
-  it('are sent but for the empty parameters and those of other workflows', () => {
+  it('are all sent, whatever is known of them', () => {
     const f = form({ TIER: '', NOTE: 'n', X: '', SAN: 'asan' }, { workflow: 'mtr' });
-    const s = sortVars(f, p, seen(['main', ['TIER', 'NOTE', 'SAN']]));
-    expect(requestOf(f, s)).toEqual({ workflow: 'mtr', variables: { NOTE: 'n', X: '' } });
-    expect(askOf(f)).toEqual({ workflow: 'mtr', variables: { NOTE: 'n', SAN: 'asan' } });
-    expect(requestOf(form({}), sortVars(form({}), p, seen()))).toEqual({});
+    expect(requestOf(f)).toEqual({ workflow: 'mtr', variables: { TIER: '', NOTE: 'n', X: '', SAN: 'asan' } });
+    expect(requestOf({ ...form({}), vars: [newVariable('', 'x', true)] })).toEqual({});
   });
 
   it('tell their defaults, and which are not as by default', () => {

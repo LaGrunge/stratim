@@ -95,12 +95,10 @@ export function searchOf(f: RunForm, base: RunBase, from?: number): RunSearch {
 export interface Sorted {
   /** the value given for a parameter, by its name */
   given: Map<string, Variable>;
-  /** those no workflow declares: the steps get them all the same */
+  /** those no workflow that runs declares: the steps get them all the same */
   free: Variable[];
   /** parameters of a branch chosen before that this one does not have */
   gone: Variable[];
-  /** parameters of the branch that the workflow picked does not take: kept, not sent */
-  idle: Variable[];
 }
 
 /** seen: the parameters told of each branch so far, whatever was picked. */
@@ -109,15 +107,16 @@ export function sortVars(
   p: RunPreview | undefined,
   seen: ReadonlyMap<string, ReadonlySet<string>>,
 ): Sorted {
-  const out: Sorted = { given: new Map(), free: [], gone: [], idle: [] };
+  const out: Sorted = { given: new Map(), free: [], gone: [] };
   const params = new Set(p?.params.map((x) => x.name));
   const here = p && seen.get(p.branch);
   for (const v of f.vars) {
     if (v.added) out.free.push(v);
     else if (params.has(v.name)) out.given.set(v.name, v);
-    else if (here?.has(v.name)) out.idle.push(v);
+    // a parameter of the branch that the workflow picked does not take is a free one;
     // a file that cannot be read may declare it
-    else if (p && !unread(p) && [...seen.values()].some((names) => names.has(v.name))) out.gone.push(v);
+    else if (p && !here?.has(v.name) && !unread(p) && [...seen.values()].some((names) => names.has(v.name)))
+      out.gone.push(v);
     else out.free.push(v);
   }
   return out;
@@ -153,22 +152,13 @@ export function varFaults(s: Sorted, p: RunPreview | undefined): Map<number | st
   return out;
 }
 
-/** What is asked of the server before the start: all that has a value, whoever takes it. */
-export const askOf = (f: RunForm): RunRequest => ({
-  branch: f.branch,
-  workflow: f.workflow || undefined,
-  variables: Object.fromEntries(f.vars.filter((v) => v.name && v.value).map((v) => [v.name, v.value])),
-});
-
-/** What is sent: an empty parameter is left to its default. */
-export function requestOf(f: RunForm, s: Sorted): RunRequest {
-  const variables: Record<string, string> = {};
-  for (const [name, v] of s.given) if (v.value) variables[name] = v.value;
-  for (const v of [...s.free, ...s.gone]) if (v.name) variables[v.name] = v.value;
+/** What the preview and the start are asked for: the server leaves an empty parameter to its default. */
+export function requestOf(f: RunForm): RunRequest {
+  const vars = f.vars.filter((v) => v.name);
   return {
     ...(f.branch && { branch: f.branch }),
     ...(f.workflow && { workflow: f.workflow }),
-    ...(Object.keys(variables).length && { variables }),
+    ...(vars.length && { variables: Object.fromEntries(vars.map((v) => [v.name, v.value])) }),
   };
 }
 

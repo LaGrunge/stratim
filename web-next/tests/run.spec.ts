@@ -283,6 +283,64 @@ test('sent again after no answer, it is the same start', async ({ page }) => {
   expect(seen[1]).toBe(seen[0]);
 });
 
+test('sent again after the files were read, it is the same start', async ({ page }) => {
+  const seen: { key?: string; body: unknown }[] = [];
+  await page.route('**/api/v2/repos/2/pipelines', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    seen.push({ key: r.request().headers()['idempotency-key'], body: r.request().postData() });
+    return seen.length === 1 ? r.abort() : r.fallback();
+  });
+  let answer = () => {};
+  const wait = new Promise<void>((done) => (answer = done));
+  await page.route('**/pipelines/preview', async (r) => {
+    await wait;
+    await r.fallback();
+  });
+  await page.goto(RUN + '?v.SUITE=long&v.TIER=full&empty=EXTRA');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('it starts once');
+  answer();
+  await told(page, 5);
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]).toEqual(seen[0]);
+});
+
+test('an answer that comes late leaves one where one has gone', async ({ page }) => {
+  let answer = () => {};
+  const wait = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/v2/repos/2/pipelines', async (r) => {
+    if (r.request().method() === 'POST') await wait;
+    await r.fallback();
+  });
+  await page.goto(RUN);
+  await told(page, 4);
+  await start(page).click();
+  await expect(start(page)).toHaveText('Starting…');
+  await page.getByRole('link', { name: /^Stats/ }).click();
+  await expect(page).toHaveURL('/stats');
+  const done = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/repos/2/pipelines'));
+  answer();
+  await done;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL('/stats');
+});
+
+test('the preview and the start are asked for with the same variables', async ({ page }) => {
+  await page.goto(RUN + '?v.TIER=full&v.SUITE=long&empty=EXTRA');
+  await told(page, 5);
+  const asked = page.waitForRequest((r) => r.url().endsWith('/pipelines/preview'));
+  await page.locator('#run-workflow').selectOption('docs');
+  const variables = { TIER: 'full', SUITE: 'long', EXTRA: '' };
+  expect((await asked).postDataJSON().variables).toEqual(variables);
+  // docs does not take TIER: it is told, and can be taken out
+  await expect(page.getByRole('group', { name: 'Variable TIER' })).toContainText('No workflow that runs declares it');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON()).toEqual({ workflow: 'docs', variables });
+});
+
 test('the lists and a branch lead to the form', async ({ page }) => {
   await page.goto('/pipelines');
   await page.getByTestId('run-new').click();
