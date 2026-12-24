@@ -227,6 +227,22 @@ func TestPreviewRunV2Config(t *testing.T) {
 			assert.Empty(t, p.Errors)
 			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"nightly"}}, p.Workflows[0].Why)
 		}},
+		{"one that needs what is left out by its need", map[string]string{
+			"a": runCron, "b": byHand + "depends_on: [a]\n" + runSteps, "c": byHand + "depends_on: [b]\n" + runSteps, "d": byHand + runSteps,
+		}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			assert.True(t, p.Starts, "d runs")
+			require.Len(t, p.Workflows, 4)
+			assert.Equal(t, view.RunStateLeftOut, p.Workflows[2].State)
+			assert.Equal(t, &view.RunLeftOut{Kind: "needs", Want: []string{"b"}}, p.Workflows[2].Why)
+			assert.Equal(t, view.RunStateRuns, p.Workflows[3].State)
+		}},
+		{"a warning", map[string]string{"build": runSteps}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
+			require.NotEmpty(t, p.Errors)
+			for _, e := range p.Errors {
+				assert.True(t, e.IsWarning, e.Message)
+			}
+			assert.True(t, p.Starts, "it stops nothing")
+		}},
 		{"jsonnet", map[string]string{"all.jsonnet": `{a: {when: {event: 'manual'}, steps: [{name: 'a', image: 'a', commands: ['a']}]}, b: {when: {event: 'manual'}, depends_on: ['a'], steps: [{name: 'b', image: 'a', commands: ['a']}]}}`}, RunRequest{}, func(t *testing.T, p view.RunPreview) {
 			require.Empty(t, p.Errors)
 			assert.True(t, p.Starts)
@@ -360,6 +376,37 @@ func TestStartRunV2NotQueued(t *testing.T) {
 		ids[i] = p.ID
 	}
 	assert.Equal(t, ids[0], ids[1])
+}
+
+// Any other field makes it another request, which the key of the first is not for.
+func TestRunFingerprint(t *testing.T) {
+	of := func(repo int64, req RunRequest) string {
+		return (&manualRun{repo: &model.Repo{ID: repo}}).fingerprint(&req)
+	}
+	whole := RunRequest{Branch: "b", Workflow: "w", Message: "m", Variables: map[string]string{"A": "1", "B": "2"}}
+	same := whole
+	same.Variables = map[string]string{"B": "2", "A": "1"}
+	assert.Equal(t, of(1, whole), of(1, same))
+	others := map[string]string{"repo": of(2, whole)}
+	for name, change := range map[string]func(*RunRequest){
+		"branch":            func(r *RunRequest) { r.Branch = "c" },
+		"workflow":          func(r *RunRequest) { r.Workflow = "" },
+		"message":           func(r *RunRequest) { r.Message = "n" },
+		"value":             func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "3"} },
+		"name":              func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "C": "2"} },
+		"one less":          func(r *RunRequest) { r.Variables = map[string]string{"A": "1"} },
+		"one more, empty":   func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "2", "C": ""} },
+		"a field in a name": func(r *RunRequest) { r.Variables = map[string]string{`A"="1"/"B`: "2"} },
+	} {
+		req := whole
+		change(&req)
+		others[name] = of(1, req)
+	}
+	seen := map[string]string{of(1, whole): "the first"}
+	for name, print := range others {
+		assert.Empty(t, seen[print], name)
+		seen[print] = name
+	}
 }
 
 func TestRepoBranchesV2(t *testing.T) {
