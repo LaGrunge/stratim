@@ -175,6 +175,7 @@ func TestPerfGates(t *testing.T) {
 	}{
 		{"pulls p95", "/api/v2/pulls", boardBudget},
 		{"heads p95", "/api/v2/heads", boardBudget},
+		{"states of repos p95", "/api/v2/repos/state", boardBudget},
 		{"repos p95", "/api/v2/repos", apiBudget},
 		{"pipelines p95", fmt.Sprintf("/api/v2/pipelines?repo=%d", first.ID), apiBudget},
 		{"pipelines of a branch p95", fmt.Sprintf("/api/v2/pipelines?repo=%d&branch=branch-7", first.ID), apiBudget},

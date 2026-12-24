@@ -90,6 +90,28 @@ func (s storage) getRepoName(e *xorm.Session, fullName string) (*model.Repo, err
 	return repo, wrapGet(e.Where("LOWER(full_name) = ?", strings.ToLower(fullName)).Get(repo))
 }
 
+func (s storage) RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error) {
+	var conds []builder.Cond
+	if len(ids) > 0 {
+		conds = append(conds, builder.In("id", ids))
+	}
+	if len(fullNames) > 0 {
+		column, names := "full_name", fullNames
+		if !s.fullNameIgnoresCase() { // as getRepoName compares them
+			column, names = "LOWER(full_name)", make([]string, 0, len(fullNames))
+			for _, name := range fullNames {
+				names = append(names, strings.ToLower(name))
+			}
+		}
+		conds = append(conds, builder.In(column, names))
+	}
+	repos := make([]*model.Repo, 0, len(ids)+len(fullNames))
+	if len(conds) == 0 {
+		return repos, nil
+	}
+	return repos, s.engine.Where(builder.Or(conds...)).Find(&repos)
+}
+
 // nameCase tells, by engine, whether the full names of repos compare without
 // case: once known.
 var nameCase sync.Map

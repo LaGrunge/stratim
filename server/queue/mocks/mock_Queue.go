@@ -1017,3 +1017,56 @@ func (_c *MockQueue_WaitKilled_Call) RunAndReturn(run func(c context.Context, ho
 	_c.Call.Return(run)
 	return _c
 }
+
+// WaitingForAgent provides a mock function for the type MockQueue
+func (_mock *MockQueue) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
+	ret := _mock.Called(pipelineIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for WaitingForAgent")
+	}
+
+	var r0 map[int64]time.Time
+	if returnFunc, ok := ret.Get(0).(func([]int64) map[int64]time.Time); ok {
+		r0 = returnFunc(pipelineIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]time.Time)
+		}
+	}
+	return r0
+}
+
+// MockQueue_WaitingForAgent_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'WaitingForAgent'
+type MockQueue_WaitingForAgent_Call struct {
+	*mock.Call
+}
+
+// WaitingForAgent is a helper method to define mock.On call
+//   - pipelineIDs []int64
+func (_e *MockQueue_Expecter) WaitingForAgent(pipelineIDs any) *MockQueue_WaitingForAgent_Call {
+	return &MockQueue_WaitingForAgent_Call{Call: _e.mock.On("WaitingForAgent", pipelineIDs)}
+}
+
+func (_c *MockQueue_WaitingForAgent_Call) Run(run func(pipelineIDs []int64)) *MockQueue_WaitingForAgent_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockQueue_WaitingForAgent_Call) Return(int64ToTime map[int64]time.Time) *MockQueue_WaitingForAgent_Call {
+	_c.Call.Return(int64ToTime)
+	return _c
+}
+
+func (_c *MockQueue_WaitingForAgent_Call) RunAndReturn(run func(pipelineIDs []int64) map[int64]time.Time) *MockQueue_WaitingForAgent_Call {
+	_c.Call.Return(run)
+	return _c
+}

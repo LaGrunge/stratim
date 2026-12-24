@@ -56,3 +56,33 @@ func ReposV2(views *view.Service) gin.HandlerFunc {
 		writeTagged(c, list, list.ETag())
 	}
 }
+
+// RepoStatesV2 tells how the repos are, each in a few words and numbers.
+//
+//	@Summary		Tell whether repos are green
+//	@Description	One item for each repo given, or for the user's repos as /v2/repos lists them, 50 at most: whether its
+//	@Description	default branch is green, whether its crons are and started, and how many pull requests are open and red.
+//	@Description	Answered from what the server keeps after each event, with no request to a forge. The pull requests of a
+//	@Description	repo that are not known have no numbers; errors tells why, as the list of pull requests does. With
+//	@Description	If-None-Match and the ETag of a list that did not change, 304.
+//	@Router			/v2/repos/state [get]
+//	@Produce		json
+//	@Success		200	{object}	view.RepoStateList
+//	@Success		304
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Repositories
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo			query	string	false	"the ids or the full names of the repos, 50 at most; may repeat or be separated by commas"
+func RepoStatesV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		list, err := views.RepoStates(v2Access(c), queryList(c, "repo"))
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		c.Header(EventIDHeader, strconv.FormatInt(list.EventID, 10))
+		writeTagged(c, list, list.ETag())
+	}
+}

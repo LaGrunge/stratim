@@ -75,6 +75,7 @@ describe('streak and headWord', () => {
     expect(headWord(head('green', [run(1, 'success')], { kind: 'cron' })).sub).toBe('1 night');
     expect(headWord(head('running', [run(1, 'success'), run(2, 'running')])).text).toBe('Running #2');
     expect(headWord(head('none', [])).text).toBe('No runs yet');
+    expect(headWord(head('none', [run(1, 'success')], { kind: 'cron', disabled: true })).text).toBe('Off');
   });
 
   it('counts the heads by state', () => {

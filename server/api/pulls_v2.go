@@ -148,10 +148,11 @@ func PeopleV2(views *view.Service) gin.HandlerFunc {
 //
 //	@Summary		List the default branches and crons with their last runs
 //	@Description	One row for the default branch of each repo given, or of the user's repos (20 at most), and one for
-//	@Description	each of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or
+//	@Description	each of their crons, with their last 30 runs, the oldest first: the pushes to the branch, or
 //	@Description	the runs of the cron, without those a newer push stopped. state is that of the newest run that
-//	@Description	ended green or red, running while the newest runs or waits. The red rows come first, then the running,
-//	@Description	each with how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last
+//	@Description	ended green or red, running while the newest runs or waits, with waiting_since while it waits for an
+//	@Description	agent. A cron that is off has disabled and the state none. The red rows come first, then the crons that
+//	@Description	did not start, then the running, those off last. A red one has how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last
 //	@Description	green one failed the same step, and the pushes since then. A restart is as old as the run it restarts,
 //	@Description	only newer than that one: that of an old push tells nothing of what is on the branch now.
 //	@Description	With If-None-Match and the ETag of a list that did not change, 304.
