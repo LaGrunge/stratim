@@ -84,7 +84,7 @@ func RunCron(c *gin.Context) {
 		return
 	}
 
-	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron)
+	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error creating pipeline for cron %q. %s", id, err)
 		return
@@ -96,6 +96,10 @@ func RunCron(c *gin.Context) {
 		return
 	}
 
+	// it is the run the cron owed, unless the scheduler made that meanwhile
+	if err := cron_scheduler.Ran(_store, cron); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Str("cron", cron.Name).Msg("cannot save that a cron ran")
+	}
 	c.JSON(http.StatusOK, pl)
 }
 
@@ -172,7 +176,15 @@ func PostCron(c *gin.Context) {
 		}
 		return
 	}
+	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
+}
+
+// cronsChanged has how the crons of the repo are broken judged again soon.
+func cronsChanged(repo *model.Repo) {
+	if reader := server.Config.Services.Pulls; reader != nil {
+		reader.CronsChanged(repo.ID)
+	}
 }
 
 // PatchCron
@@ -237,8 +249,10 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
 				return
 			}
+			if tz != cron.Timezone {
+				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
+			}
 			cron.Timezone = tz
-			cron.NextExec = nextExec.Unix()
 		}
 	}
 	if in.Schedule != nil {
@@ -248,8 +262,10 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusBadRequest, "Error inserting cron. schedule could not parsed: %s", err)
 				return
 			}
+			if schedule != cron.Schedule {
+				cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
+			}
 			cron.Schedule = schedule
-			cron.NextExec = nextExec.Unix()
 		}
 	}
 	if in.Name != nil {
@@ -258,19 +274,20 @@ func PatchCron(c *gin.Context) {
 				c.String(http.StatusUnprocessableEntity, "Error updating cron. %s", err)
 				return
 			}
-			cron.Name = name
+			cron.Name, cron.Renamed = name, true
 		}
 	}
 	if in.Enabled != nil {
+		switched := cron.Enabled != *in.Enabled
 		cron.Enabled = *in.Enabled
 		// if we re-enable a cron we have to calc NextExec because it was not while disabled
-		if cron.Enabled {
+		if cron.Enabled && switched {
 			nextExec, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, time.Now())
 			if err != nil {
 				c.String(http.StatusInternalServerError, "Cron schedule could not parsed: %s", err)
 				return
 			}
-			cron.NextExec = nextExec.Unix()
+			cron.NextExec, cron.Rescheduled = nextExec.Unix(), true
 		}
 	}
 	if in.Variables != nil {
@@ -301,6 +318,7 @@ func PatchCron(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Error updating cron %q. %s", in.Name, err)
 		return
 	}
+	cronsChanged(repo)
 	c.JSON(http.StatusOK, cron)
 }
 
@@ -356,5 +374,31 @@ func DeleteCron(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
+	cronsChanged(repo)
 	c.Status(http.StatusNoContent)
+}
+
+// scheduleOverdueCrons has the crons of a repo that is enabled again run at
+// their next times: what was due while it was off is not made up for.
+func scheduleOverdueCrons(_store store.Store, repo *model.Repo, now time.Time) error {
+	crons, err := _store.CronList(repo, &model.ListOptionsWithAll{All: true})
+	if err != nil {
+		return err
+	}
+	for _, cron := range crons {
+		if cron.NextExec > now.Unix() {
+			continue
+		}
+		next, err := cron_scheduler.CalcNewNext(cron.Schedule, cron.Timezone, now)
+		if err != nil {
+			continue // the scheduler tells it
+		}
+		is := *cron
+		is.NextExec = next.Unix()
+		is.OweNone()
+		if _, err := _store.CronSetRun(cron, &is); err != nil {
+			return err
+		}
+	}
+	return nil
 }

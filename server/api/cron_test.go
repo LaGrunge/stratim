@@ -17,17 +17,23 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -75,6 +81,69 @@ func cronForgeManager(t *testing.T) *forge_mocks.MockForge {
 	mgr.On("ForgeFromRepo", mock.Anything).Return(forge, nil)
 	server.Config.Services.Manager = mgr
 	return forge
+}
+
+// TestCronsChanged: how the crons of a repo are broken is judged again once one is
+// made, changed or deleted by the API.
+func TestCronsChanged(t *testing.T) {
+	s := newTestStore(t)
+	first, user := cronFixture(t, s)
+	repos := map[string]*model.Repo{"changed": first, "deleted": nil, "made": nil}
+	crons := make(map[string]*model.Cron)
+	for name, repo := range repos {
+		if repo == nil {
+			repo = &model.Repo{UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, IsActive: true}
+			require.NoError(t, s.CreateRepo(repo))
+			repos[name] = repo
+		}
+		require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Event: model.EventCron, Cron: name, Branch: "main", Status: model.StatusFailure}))
+		if name != "made" {
+			crons[name] = seedCron(t, s, repo.ID, name)
+		}
+	}
+	runner, err := jobs.New(s, jobs.Options{})
+	require.NoError(t, err)
+	reader := pulls.New(s, noForge, pulls.NewWriter(s, noForge, nil, nil))
+	require.NoError(t, reader.Register(runner, nil))
+	was := server.Config.Services.Pulls
+	server.Config.Services.Pulls = reader
+	t.Cleanup(func() { server.Config.Services.Pulls = was })
+	broken := func(names ...string) func() bool {
+		return func() bool {
+			var found []string
+			for name, repo := range repos {
+				breaks, err := s.MainBreaks(repo.ID)
+				assert.NoError(t, err)
+				if len(breaks) > 0 {
+					found = append(found, name)
+				}
+			}
+			slices.Sort(found)
+			return slices.Equal(names, found)
+		}
+	}
+	ctx, stop := context.WithCancelCause(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() { reader.Run(ctx) })
+	defer func() { stop(nil); wg.Wait() }()
+	require.Eventually(t, broken("changed", "deleted"), 5*time.Second, 5*time.Millisecond)
+
+	cronForgeManager(t).On("BranchHead", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&model.Commit{SHA: "c"}, nil).Maybe()
+	call := func(handler gin.HandlerFunc, method, name, id string, body any) {
+		t.Helper()
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(repos[name], &model.Perm{})(tc)
+		withParam("cron", id)(tc)
+		withRequest(method, body)(tc)
+		handler(tc.Ctx)
+		require.Less(t, tc.Recorder.Code, 300, tc.Recorder.Body.String())
+	}
+	off := false
+	call(PatchCron, http.MethodPatch, "changed", strItoa(crons["changed"].ID), &model.CronPatch{Enabled: &off})
+	call(DeleteCron, http.MethodDelete, "deleted", strItoa(crons["deleted"].ID), nil)
+	call(PostCron, http.MethodPost, "made", "", &model.Cron{Name: "made", Schedule: "@daily", Branch: "main", Enabled: true})
+	require.Eventually(t, broken("made"), 20*time.Second, 5*time.Millisecond)
 }
 
 func TestGetCron(t *testing.T) {
@@ -396,6 +465,61 @@ func TestPatchCron(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, tc.Recorder.Code)
 	})
 
+	t.Run("what the patch leaves as it was keeps the next run and the one owed", func(t *testing.T) {
+		cronForgeManager(t)
+		cron := seedCron(t, s, repo.ID, "owes")
+		was, err := s.CronFind(repo, cron.ID)
+		require.NoError(t, err)
+		owe := func() bool {
+			was, err := s.CronFind(repo, cron.ID)
+			require.NoError(t, err)
+			owing := *was
+			owing.NextExec, owing.DueAt, owing.RetryAt, owing.RetryUntil = 5000, 4000, 4100, 9000
+			set, err := s.CronSetRun(was, &owing)
+			require.NoError(t, err)
+			return set
+		}
+		require.True(t, owe())
+		patch := func(in *model.CronPatch) *model.Cron {
+			tc := newTestContext(t, s)
+			withUser(user)(tc)
+			withRepo(repo, &model.Perm{})(tc)
+			withParam("cron", strItoa(cron.ID))(tc)
+			withRequest(http.MethodPatch, in)(tc)
+			PatchCron(tc.Ctx)
+			require.Equal(t, http.StatusOK, tc.Recorder.Code, tc.Recorder.Body.String())
+			got, err := s.CronFind(repo, cron.ID)
+			require.NoError(t, err)
+			return got
+		}
+
+		got := patch(&model.CronPatch{Schedule: &was.Schedule, Enabled: &was.Enabled, Variables: map[string]string{"A": "1"}})
+		assert.EqualValues(t, []int64{5000, 4000}, []int64{got.NextExec, got.DueAt})
+		assert.Equal(t, map[string]string{"A": "1"}, got.Variables)
+
+		got = patch(&model.CronPatch{Name: new("another")})
+		assert.EqualValues(t, []int64{5000, 0}, []int64{got.NextExec, got.DueAt}, "its pipeline would not be found")
+
+		// a timezone, the same and another
+		assert.True(t, owe())
+		got = patch(&model.CronPatch{Timezone: new("UTC")})
+		assert.EqualValues(t, []int64{5000, 4000}, []int64{got.NextExec, got.DueAt})
+		got = patch(&model.CronPatch{Timezone: new("Europe/Berlin")})
+		assert.Zero(t, got.DueAt)
+		assert.Greater(t, got.NextExec, time.Now().Unix())
+
+		assert.True(t, owe())
+		got = patch(&model.CronPatch{Schedule: new("@every 3h")})
+		assert.Zero(t, got.DueAt)
+		assert.Greater(t, got.NextExec, time.Now().Unix())
+
+		got = patch(&model.CronPatch{Enabled: new(false)})
+		assert.False(t, got.Enabled)
+		got = patch(&model.CronPatch{Enabled: new(true)})
+		assert.True(t, got.Enabled)
+		assert.Greater(t, got.NextExec, time.Now().Unix())
+	})
+
 	t.Run("branch checked on forge when patched", func(t *testing.T) {
 		cron := seedCron(t, s, repo.ID, "brpatch")
 		forge := cronForgeManager(t)
@@ -458,7 +582,7 @@ func TestManagedCron(t *testing.T) {
 	}
 
 	// a patch of nothing saves nothing: not the next run it read
-	require.NoError(t, s.CronSetEnabled(repo, &model.Cron{ID: cron.ID, Enabled: true, Schedule: "@daily", Timezone: "UTC", NextExec: 42}))
+	require.NoError(t, s.CronSetEnabled(repo, &model.Cron{ID: cron.ID, Enabled: true, Schedule: "@daily", Timezone: "UTC", NextExec: 42, Rescheduled: true}))
 	tc = patch(&model.CronPatch{})
 	require.Equal(t, http.StatusOK, tc.Recorder.Code)
 	saved, err := s.CronFind(repo, cron.ID)
@@ -467,6 +591,7 @@ func TestManagedCron(t *testing.T) {
 
 	// enabled again, it runs next in the future
 	enabled := true
+	require.Equal(t, http.StatusOK, patch(&model.CronPatch{Enabled: &disabled}).Recorder.Code)
 	tc = patch(&model.CronPatch{Enabled: &enabled})
 	require.Equal(t, http.StatusOK, tc.Recorder.Code)
 	tc.decodeJSON(t, &got)

@@ -238,8 +238,19 @@ type Store interface {
 	// or timezone are not those its next run was worked out from.
 	CronSetEnabled(*model.Repo, *model.Cron) error
 	CronDelete(*model.Repo, int64) error
-	CronListNextExecute(int64, int64) ([]*model.Cron, error)
-	CronGetLock(*model.Cron, int64) (bool, error)
+	// CronListNextExecute lists crons whose next run is due at now, limit at
+	// most, the longest due first; CronListRetry those that owe a run to be
+	// tried again at now.
+	CronListNextExecute(now, limit int64) ([]*model.Cron, error)
+	CronListRetry(now, limit int64) ([]*model.Cron, error)
+	// CronSetRun saves when the cron runs next, the run it owes and the one it
+	// missed, unless another did since it was read, as was; it tells whether it
+	// did. NextExec, RetryAt, DueAt or Tries has to change.
+	CronSetRun(was, is *model.Cron) (bool, error)
+	// CronsOweNone has the crons of a repo owe no run any more.
+	CronsOweNone(*model.Repo) error
+	// CronRunMade gets the pipeline of the run the cron owes, if it was made.
+	CronRunMade(*model.Cron) (*model.Pipeline, error)
 	// CronApplyConfig makes the repository's managed crons those plan works
 	// out from its crons, in one transaction, unless the config of the
 	// pipeline pipelineID, or of a later one, was applied already: it
@@ -551,10 +562,18 @@ type PullStore interface {
 	// PullOrphans counts the open pull requests of the active repos that
 	// nobody will move, by why.
 	PullOrphans() (map[model.PullOrphan]int64, error)
-	// PullMainJudge tells how the default branch of the repo is broken by its
-	// last runs, nil when it is not, and keeps that for the writes of its pull
-	// requests.
+	// PullMainJudge tells how the default branch and the enabled crons of the
+	// repo are broken by their last runs, and keeps that, for the writes of its
+	// pull requests too. It gives that of the branch, nil when it is not red.
 	PullMainJudge(repo *model.Repo) (*model.MainBreak, error)
+	// PullMainJudgeOf is PullMainJudge of the default branch alone, or of the one
+	// cron, whatever the pipeline is a run of; of another it does nothing.
+	PullMainJudgeOf(repo *model.Repo, run *model.Pipeline) error
+	// PipelineOrigins are the numbers of the pipelines that the restarts among
+	// the runs of the repo are of at first, by the ids of the restarts.
+	PipelineOrigins(repoID int64, runs []*model.Pipeline) (map[int64]int64, error)
+	// MainBreaks are those kept, the branch first, then the crons by name.
+	MainBreaks(repoID int64) ([]*model.MainBreak, error)
 	// PullFailedSteps are the steps the pipelines failed, but for those whose
 	// failure is ignored.
 	PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error)

@@ -45,9 +45,31 @@ func (s storage) CronList(repo *model.Repo, p *model.ListOptionsWithAll) ([]*mod
 	return crons, s.paginate(p).Where("repo_id = ?", repo.ID).OrderBy("name").Find(&crons)
 }
 
+// cronSettings are the columns CronUpdate saves: the scheduler may have changed
+// the others since the cron was read.
+func cronSettings(cron *model.Cron) []string {
+	cols := []string{"name", "creator_id", "schedule", "timezone", "branch", "enabled", "variables", "workflow", "managed"}
+	return append(cols, rescheduled(cron)...)
+}
+
+// rescheduled are the columns of when a cron runs, of one rescheduled, renamed or
+// disabled: it owes no run any more.
+func rescheduled(cron *model.Cron) []string {
+	if cron.Enabled && !cron.Rescheduled && !cron.Renamed {
+		return nil
+	}
+	cron.OweNone()
+	if !cron.Rescheduled {
+		return cronOwed
+	}
+	return append([]string{"next_exec"}, cronOwed...)
+}
+
+var cronOwed = []string{"due_at", "retry_at", "retry_until", "tries"}
+
 func (s storage) CronUpdate(_ *model.Repo, cron *model.Cron) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(cron.ID).AllCols().Update(cron))
+		return wrapUpdate(s.engine.ID(cron.ID).Cols(cronSettings(cron)...).Update(cron))
 	})
 }
 
@@ -57,25 +79,64 @@ func (s storage) CronDelete(repo *model.Repo, id int64) error {
 	})
 }
 
-// CronListNextExecute returns limited number of jobs with NextExec being less or equal to the provided unix timestamp.
-func (s storage) CronListNextExecute(nextExec, limit int64) ([]*model.Cron, error) {
-	crons := make([]*model.Cron, 0, limit)
-	return crons, s.engine.Join("INNER", "repos", "repos.id = crons.repo_id").Where(builder.Lte{"next_exec": nextExec}).And(builder.Eq{"repos.active": true, "enabled": true}).Limit(int(limit)).Find(&crons)
+// CronListNextExecute are limit of the crons whose next run is due at now, the
+// longest due first.
+func (s storage) CronListNextExecute(now, limit int64) ([]*model.Cron, error) {
+	return s.cronsToRun(builder.Lte{"next_exec": now}, "next_exec", limit)
 }
 
-// CronGetLock try to get a lock by updating NextExec.
-func (s storage) CronGetLock(cron *model.Cron, newNextExec int64) (bool, error) {
-	var gotLock bool
+// CronListRetry are limit of the crons that owe a run to be tried again at now.
+func (s storage) CronListRetry(now, limit int64) ([]*model.Cron, error) {
+	return s.cronsToRun(builder.Neq{"due_at": 0}.And(builder.Lte{"retry_at": now}), "retry_at", limit)
+}
+
+func (s storage) cronsToRun(which builder.Cond, order string, limit int64) ([]*model.Cron, error) {
+	crons := make([]*model.Cron, 0, limit)
+	return crons, s.engine.Join("INNER", "repos", "repos.id = crons.repo_id").
+		Where(which).And(builder.Eq{"repos.active": true, "enabled": true}).
+		OrderBy(order + ", crons.id").Limit(int(limit)).Find(&crons)
+}
+
+func (s storage) CronSetRun(was, is *model.Cron) (bool, error) {
+	var set bool
 	err := retryWrite(func() error {
-		cols, e := s.engine.ID(cron.ID).Where(builder.Eq{"next_exec": cron.NextExec}).
-			Cols("next_exec").Update(&model.Cron{NextExec: newNextExec})
-		gotLock = cols != 0
-		return wrapUpdate(cols, e)
+		// a value changes each time: MariaDB counts no row left as it was
+		n, err := s.engine.ID(was.ID).
+			Where(builder.Eq{"next_exec": was.NextExec, "due_at": was.DueAt, "retry_at": was.RetryAt, "enabled": was.Enabled}).
+			Cols(append([]string{"next_exec", "missed_at", "missed_reason"}, cronOwed...)...).Update(is)
+		set = n != 0
+		return wrapUpdate(n, err)
 	})
-	if err == nil && gotLock {
-		cron.NextExec = newNextExec
+	return set, err
+}
+
+func (s storage) CronsOweNone(repo *model.Repo) error {
+	return retryWrite(func() error {
+		_, err := s.engine.Where(builder.Eq{"repo_id": repo.ID}).And(builder.Neq{"due_at": 0}).
+			Cols(cronOwed...).Update(new(model.Cron))
+		return err
+	})
+}
+
+// cronRunsLooked is how many of the last pipelines of a cron are looked at for
+// that of the run it owes: more than are made by hand while it does.
+const cronRunsLooked = 50
+
+func (s storage) CronRunMade(cron *model.Cron) (*model.Pipeline, error) {
+	// by the index of the crons, and no wide row read but the one found
+	var runs []*model.Pipeline
+	err := s.engine.Cols("id", "timestamp", "created", "event").
+		Where(builder.Eq{"repo_id": cron.RepoID, "cron": cron.Name}).Desc("id").Limit(cronRunsLooked).Find(&runs)
+	if err != nil {
+		return nil, err
 	}
-	return gotLock, err
+	for _, p := range runs {
+		// one made before the run was due is of another, whatever it says
+		if p.Event == model.EventCron && p.Timestamp == cron.DueAt && p.Created >= cron.DueAt {
+			return s.GetPipeline(p.ID)
+		}
+	}
+	return nil, types.ErrRecordNotExist
 }
 
 func (s storage) CronSetEnabled(repo *model.Repo, cron *model.Cron) error {
@@ -85,8 +146,8 @@ func (s storage) CronSetEnabled(repo *model.Repo, cron *model.Cron) error {
 	cols := []string{"enabled", "creator_id"}
 	if cron.Enabled {
 		cond["schedule"], cond["timezone"] = cron.Schedule, cron.Timezone
-		cols = append(cols, "next_exec")
 	}
+	cols = append(cols, rescheduled(cron)...)
 	return retryWrite(func() error {
 		n, err := s.engine.Where(cond).Cols(cols...).Update(cron)
 		if err != nil {
@@ -140,7 +201,8 @@ func (s storage) CronApplyConfig(repo *model.Repo, pipelineID int64, plan func([
 		for _, c := range p.Update {
 			cols := []string{"name", "schedule", "timezone", "workflow", "branch", "variables"}
 			if p.Rescheduled[c.ID] {
-				cols = append(cols, "next_exec")
+				c.Rescheduled = true
+				cols = append(cols, rescheduled(c)...)
 			}
 			if _, err := sess.ID(c.ID).Where("repo_id = ? AND managed = ?", repo.ID, true).Cols(cols...).Update(c); err != nil {
 				return txErr(err)

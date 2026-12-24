@@ -466,6 +466,9 @@ func (c *Forgejo) BranchHead(ctx context.Context, u *model.User, r *model.Repo, 
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			return nil, errors.Join(forge_types.ErrBranchNotFound, err)
 		}
+		if resp != nil {
+			err = common.TokenRefused(resp.StatusCode, err)
+		}
 		return nil, err
 	}
 	return &model.Commit{

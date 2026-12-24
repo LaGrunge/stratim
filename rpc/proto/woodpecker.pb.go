@@ -48,6 +48,7 @@ type StepState struct {
 	Skipped       bool                   `protobuf:"varint,8,opt,name=skipped,proto3" json:"skipped,omitempty"`
 	TimedOut      bool                   `protobuf:"varint,9,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`          // ended by its own or its workflow's timeout
 	BuiltCommit   string                 `protobuf:"bytes,10,opt,name=built_commit,json=builtCommit,proto3" json:"built_commit,omitempty"` // the commit a clone step left checked out, "unknown" if it could not be read; empty from a backend or an older agent that does not tell
+	ImageDigest   string                 `protobuf:"bytes,11,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"` // the digest the image the step ran in has in its registry, told with its end; empty if not known, and from a backend or an older agent that does not tell
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -148,6 +149,13 @@ func (x *StepState) GetTimedOut() bool {
 func (x *StepState) GetBuiltCommit() string {
 	if x != nil {
 		return x.BuiltCommit
+	}
+	return ""
+}
+
+func (x *StepState) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
 	}
 	return ""
 }
@@ -1359,7 +1367,7 @@ var File_woodpecker_proto protoreflect.FileDescriptor
 
 const file_woodpecker_proto_rawDesc = "" +
 	"\n" +
-	"\x10woodpecker.proto\x12\x05proto\"\x9f\x02\n" +
+	"\x10woodpecker.proto\x12\x05proto\"\xc2\x02\n" +
 	"\tStepState\x12\x1b\n" +
 	"\tstep_uuid\x18\x01 \x01(\tR\bstepUuid\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\x03R\astarted\x12\x1a\n" +
@@ -1371,7 +1379,8 @@ const file_woodpecker_proto_rawDesc = "" +
 	"\askipped\x18\b \x01(\bR\askipped\x12\x1b\n" +
 	"\ttimed_out\x18\t \x01(\bR\btimedOut\x12!\n" +
 	"\fbuilt_commit\x18\n" +
-	" \x01(\tR\vbuiltCommit\"\x94\x01\n" +
+	" \x01(\tR\vbuiltCommit\x12!\n" +
+	"\fimage_digest\x18\v \x01(\tR\vimageDigest\"\x94\x01\n" +
 	"\rWorkflowState\x12\x18\n" +
 	"\astarted\x18\x01 \x01(\x03R\astarted\x12\x1a\n" +
 	"\bfinished\x18\x02 \x01(\x03R\bfinished\x12\x14\n" +

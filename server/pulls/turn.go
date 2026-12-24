@@ -127,14 +127,19 @@ func (s *Reader) judgeEnded(ctx context.Context) {
 }
 
 // judgeMain tells how the default branch of the repo is broken, nil when it is
-// not, and keeps that for the writes of its pull requests: one at a time of a
-// repo, so that what is kept is of the last runs.
+// not red, and keeps that and how its crons are.
 func (s *Reader) judgeMain(repo *model.Repo) (*model.MainBreak, error) {
-	of, _ := s.mains.LoadOrStore(repo.ID, new(sync.Mutex))
+	defer s.judging(repo.ID)()
+	return s.store.PullMainJudge(repo)
+}
+
+// judging has the default branch and the crons of a repo judged one at a time,
+// so that what is kept is of the last runs, until what it gives is called.
+func (s *Reader) judging(repoID int64) (done func()) {
+	of, _ := s.mains.LoadOrStore(repoID, new(sync.Mutex))
 	mu, _ := of.(*sync.Mutex)
 	mu.Lock()
-	defer mu.Unlock()
-	return s.store.PullMainJudge(repo)
+	return mu.Unlock
 }
 
 // headPassed has the forge asked soon whether the pull request, whose head

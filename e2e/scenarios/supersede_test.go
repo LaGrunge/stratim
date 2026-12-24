@@ -85,7 +85,7 @@ func TestCronSupersedesPrevious(t *testing.T) {
 			Enabled: true, CreatorID: env.Fixtures.Owner.ID, Branch: "main",
 		}
 		require.NoError(t, env.Store.CronCreate(cron))
-		_, run, err := cron_scheduler.CreatePipeline(t.Context(), env.Store, cron)
+		_, run, err := cron_scheduler.CreatePipeline(t.Context(), env.Store, cron, 0)
 		require.NoError(t, err)
 		created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, run)
 		require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestCronSupersedesPrevious(t *testing.T) {
 	})
 
 	// the cron due, as the scheduler finds it every minute
-	cron.NextExec = time.Now().Add(-time.Minute).Unix()
+	cron.NextExec, cron.Rescheduled = time.Now().Add(-time.Minute).Unix(), true
 	require.NoError(t, env.Store.CronUpdate(env.Fixtures.Repo, cron))
 	cron_scheduler.RunDue(pipeline.InjectWorkflowEnd(t.Context(), env.WorkflowEnd), env.Store, time.Now())
 

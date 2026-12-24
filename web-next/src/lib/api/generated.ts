@@ -65,6 +65,25 @@ export interface BotTokenRequest {
   scopes?: string[];
 }
 
+export interface BreakRun {
+  commit?: string;
+  commit_url?: string;
+  finished_at?: string;
+  id?: number;
+  number?: number;
+}
+
+export interface BreakSuspect {
+  author?: string;
+  commit?: string;
+  commit_url?: string;
+  created_at?: string;
+  number?: number;
+  pipeline_id?: number;
+  pull_request?: number;
+  title?: string;
+}
+
 export type Bucket = 'fix_ci' | 'rerun_ci' | 'approve' | 'running' | 'green';
 
 export interface CancelRequest {
@@ -357,16 +376,44 @@ export interface FlakyStepReport {
   without_cause?: number;
 }
 
+export interface HeadBreak {
+  compare_url?: string;
+  confirmed?: boolean;
+  last_green?: BreakRun;
+  owner?: string;
+  red_since?: BreakRun;
+  suspects?: BreakSuspect[];
+  suspects_total?: number;
+}
+
+export interface HeadCommit {
+  author?: string;
+  sha?: string;
+  title?: string;
+  url?: string;
+}
+
 export interface HeadList {
   event_id?: number;
   items?: HeadView[];
 }
 
+export interface HeadMissed {
+  at?: string;
+  code?: string;
+  retry_at?: string;
+  text?: string;
+}
+
 export interface HeadView {
   branch?: string;
+  break?: HeadBreak;
+  commit?: HeadCommit;
   failed_steps?: StepView[];
+  failed_steps_total?: number;
   kind?: string;
   last_green?: PipelineRef;
+  missed?: HeadMissed;
   name?: string;
   next_at?: string;
   red_since?: PipelineRef;
@@ -1096,6 +1143,7 @@ export interface StepView {
   finished_at?: string;
   id?: number;
   ignored?: boolean;
+  image_digest?: string;
   name?: string;
   pid?: number;
   started_at?: string;

@@ -69,7 +69,7 @@ const (
 
 // Tools are the tools of the server.
 func Tools() []*Tool {
-	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, flakesTool, pullsTool, settingsTool, logTool, restartTool, cancelTool, reposTool, healthTool}
+	return []*Tool{statusTool, pipelinesTool, waitTool, explainTool, testsTool, flakesTool, pullsTool, mainTool, settingsTool, logTool, restartTool, cancelTool, reposTool, healthTool}
 }
 
 func repoDefault(d Defaults) string   { return d.Repo }
