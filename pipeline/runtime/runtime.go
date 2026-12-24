@@ -64,9 +64,13 @@ type Runtime struct {
 	inputs InputBringer
 
 	uploadWait sync.WaitGroup
-	// ending is set once all steps that are waited for ended: what runs still, the
-	// services and the detached steps, is stopped then.
-	ending atomic.Bool
+	// detached are the detached steps, services too, that did not end yet, each
+	// with whether it still ran when the workflow came to its end and stopped it.
+	detached utils.Protected[map[*backend_types.Step]bool]
+	// detachedStopped is closed once they were stopped: their output is to end.
+	detachedStopped chan struct{}
+	// drainTotal replaces the const of the name when set; only tests do.
+	drainTotal time.Duration
 
 	taskUUID    string
 	description map[string]string
@@ -118,6 +122,8 @@ func New(spec *backend_types.Config, backend backend_types.Backend, opts ...Opti
 	r := new(Runtime)
 	r.err = utils.NewProtected[error](nil)
 	r.stopped = utils.NewProtected("")
+	r.detached = utils.NewProtected(make(map[*backend_types.Step]bool))
+	r.detachedStopped = make(chan struct{})
 	r.description = make(map[string]string)
 	r.spec = spec
 	r.engine = backend

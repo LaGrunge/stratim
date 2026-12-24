@@ -200,6 +200,13 @@ func (r *Runtime) startStep(step *backend_types.Step) (stepCtx context.Context, 
 	if err != nil {
 		return nil, nil, nil, startTime, err
 	}
+	if step.Detached {
+		total := r.drainTotal
+		if total == 0 {
+			total = drainTotal
+		}
+		rc = drain(r.ctx, rc, r.detachedStopped, drainIdle, total)
+	}
 
 	stepCtx, cancel := r.stepContext(step)
 	stop := context.AfterFunc(stepCtx, func() {
@@ -336,7 +343,7 @@ func (r *Runtime) completeStep(runnerCtx, stepCtx context.Context, step *backend
 
 	waitState, err := r.engine.WaitStep(stepCtx, step, r.taskUUID)
 	finished := time.Now().Unix()
-	if r.ending.Load() && !r.stepStopped(step) {
+	if r.detached.Get()[step] && !r.stepStopped(step) {
 		waitState, err = r.stoppedAtTheEnd(step, waitState, err), nil
 	}
 	waitForImage()
@@ -535,12 +542,14 @@ func (r *Runtime) runDetachedStep(runnerCtx context.Context, step *backend_types
 		return r.notStarted(step, err)
 	}
 
+	r.updateDetached(func(steps map[*backend_types.Step]bool) { steps[step] = false })
 	// Container is up and logging is streaming — hand off to background.
 	r.uploadWait.Go(func() {
 		logger := r.makeLogger()
 
 		processState, err := r.completeStep(runnerCtx, stepCtx, step, waitForLogs, startTime)
 		release()
+		r.updateDetached(func(steps map[*backend_types.Step]bool) { delete(steps, step) })
 		logger.Debug().Str("step", step.Name).Msg("complete")
 
 		if r.cancelFallout(step, err) {

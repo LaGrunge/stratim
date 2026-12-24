@@ -19,8 +19,10 @@ package local
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -131,4 +133,46 @@ func TestDestroyStepOfNotStartedStep(t *testing.T) {
 	step := startCanceledStep(t, backend, taskUUID)
 
 	assert.NoError(t, backend.DestroyStep(ctx, step, taskUUID))
+}
+
+// A step that ended by itself does not run, though nobody waited for it. Stopped after,
+// with what it left behind, it keeps its code and what is not read of its output.
+func TestStopOfStepThatEnded(t *testing.T) {
+	backend, _ := New().(*local)
+	backend.tempDir = t.TempDir()
+	ctx := t.Context()
+	require.NoError(t, backend.SetupWorkflow(ctx, &types.Config{}, "task"))
+	defer func() { _ = backend.DestroyWorkflow(ctx, &types.Config{}, "task") }()
+	start := func(command string) *types.Step {
+		step := &types.Step{UUID: command, Name: "db", Type: types.StepTypeCommands, Image: "sh", Commands: []string{command}}
+		require.NoError(t, backend.StartStep(ctx, step, "task"))
+		return step
+	}
+	runs := func(step *types.Step) bool {
+		running, err := backend.StepRunning(ctx, step, "task")
+		require.NoError(t, err)
+		return running
+	}
+
+	crashed := start("sleep 60 & echo the last words; exit 3")
+	output, err := backend.TailStep(ctx, crashed, "task")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return !runs(crashed) }, 10*time.Second, 10*time.Millisecond)
+	require.NoError(t, backend.StopStep(ctx, crashed, "task"))
+	log, err := io.ReadAll(output)
+	require.NoError(t, err, "its output ends, with the process it left behind")
+	assert.Contains(t, string(log), "the last words")
+	state, err := backend.WaitStep(ctx, crashed, "task")
+	require.NoError(t, err)
+	assert.Equal(t, 3, state.ExitCode)
+	require.NoError(t, backend.DestroyStep(ctx, crashed, "task"))
+	assert.False(t, runs(crashed), "it is gone")
+
+	stopped := start("sleep 60")
+	assert.True(t, runs(stopped))
+	require.NoError(t, backend.StopStep(ctx, stopped, "task"))
+	state, err = backend.WaitStep(ctx, stopped, "task")
+	require.NoError(t, err)
+	assert.NotZero(t, state.ExitCode)
+	assert.False(t, runs(stopped))
 }

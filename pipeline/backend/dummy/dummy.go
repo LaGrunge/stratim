@@ -88,6 +88,24 @@ func stepKey(taskUUID, stepUUID string) string {
 	return "task_" + taskUUID + "_step_" + stepUUID
 }
 
+// startedStep is when a step started, and what stops it.
+type startedStep struct {
+	at      time.Time
+	stopped context.Context
+	stop    context.CancelCauseFunc
+}
+
+func startedKey(taskUUID, stepUUID string) string {
+	return stepKey(taskUUID, stepUUID) + "_started"
+}
+
+// started is the start of a step, nil if there was none.
+func (e *dummy) started(taskUUID, stepUUID string) *startedStep {
+	value, _ := e.kv.Load(startedKey(taskUUID, stepUUID))
+	started, _ := value.(*startedStep)
+	return started
+}
+
 // workflowKey returns the kv-store key for a workflow's state.
 func workflowKey(taskUUID string) string {
 	return "task_" + taskUUID
@@ -143,6 +161,7 @@ func (e *dummy) StartStep(_ context.Context, step *backend_types.Step, taskUUID 
 		return fmt.Errorf("StartStep detected already started step '%s' (%s) in state: %s", step.Name, step.UUID, stepState)
 	}
 
+	e.kv.Delete(startedKey(taskUUID, step.UUID))
 	if stepStartFail, _ := strconv.ParseBool(step.Environment[EnvKeyStepStartFail]); stepStartFail {
 		return fmt.Errorf("expected fail to start step")
 	}
@@ -152,8 +171,24 @@ func (e *dummy) StartStep(_ context.Context, step *backend_types.Step, taskUUID 
 		return fmt.Errorf("expected step type '%s' but got '%s'", expectStepType, step.Type)
 	}
 
+	stopped, stop := context.WithCancelCause(context.Background())
+	e.kv.Store(startedKey(taskUUID, step.UUID), &startedStep{at: time.Now(), stopped: stopped, stop: stop})
 	e.kv.Store(key, stepStateStarted)
 	return nil
+}
+
+// StepRunning implements types.Backend: a step runs as long as it sleeps, a service until
+// it is stopped, any other ends at once.
+func (e *dummy) StepRunning(_ context.Context, step *backend_types.Step, taskUUID string) (bool, error) {
+	started := e.started(taskUUID, step.UUID)
+	if state, _ := e.kv.Load(stepKey(taskUUID, step.UUID)); started == nil || state != stepStateStarted || started.stopped.Err() != nil {
+		return false, nil
+	}
+	if sleep, ok := step.Environment[EnvKeyStepSleep]; ok {
+		toSleep, err := time.ParseDuration(sleep)
+		return time.Since(started.at) < toSleep, err
+	}
+	return step.Type == backend_types.StepTypeService, nil
 }
 
 // canceledState returns the state for a step whose context was canceled.
@@ -163,7 +198,7 @@ func canceledState() *backend_types.State {
 
 // sleepWithContext blocks for the given duration or until ctx is canceled.
 // Returns true if canceled, false if the sleep completed normally.
-func sleepWithContext(ctx context.Context, stop <-chan struct{}, d time.Duration) (canceled bool) {
+func sleepWithContext(ctx context.Context, workflowEnd, stop <-chan struct{}, d time.Duration) (canceled bool) {
 	if ctx.Err() != nil {
 		return true
 	}
@@ -174,6 +209,8 @@ func sleepWithContext(ctx context.Context, stop <-chan struct{}, d time.Duration
 		return false
 	case <-ctx.Done():
 		return true
+	case <-workflowEnd:
+		return false
 	case <-stop:
 		return false
 	}
@@ -205,20 +242,24 @@ func (e *dummy) WaitStep(ctx context.Context, step *backend_types.Step, taskUUID
 		return &backend_types.State{Error: err}, err
 	}
 
+	var stopped <-chan struct{}
+	if started := e.started(taskUUID, step.UUID); started != nil {
+		stopped = started.stopped.Done()
+	}
 	if sleep, sleepExist := step.Environment[EnvKeyStepSleep]; sleepExist {
 		toSleep, err := time.ParseDuration(sleep)
 		if err != nil {
 			err = fmt.Errorf("WaitStep fail to parse sleep duration: %w", err)
 			return &backend_types.State{Error: err}, err
 		}
-		if sleepWithContext(ctx, wc, toSleep) {
+		if sleepWithContext(ctx, wc, stopped, toSleep) {
 			e.kv.Store(key, stepStateDone)
 			state := canceledState()
 			state.Error = ctx.Err() // nil when the workflow was torn down
 			return state, nil
 		}
 	} else if step.Type == backend_types.StepTypeService {
-		if sleepWithContext(ctx, wc, testServiceTimeout) {
+		if sleepWithContext(ctx, wc, stopped, testServiceTimeout) {
 			// context for service closed — we can move forward
 		} else {
 			err := fmt.Errorf("WaitStep fail due to timeout of service after 1 second")
@@ -337,6 +378,9 @@ func (e *dummy) DestroyStep(_ context.Context, step *backend_types.Step, taskUUI
 
 	// check state
 	stepState, stepExist := e.kv.Load(key)
+	if !stepExist && e.started(taskUUID, step.UUID) != nil {
+		return nil // destroyed already
+	}
 	if !stepExist {
 		return fmt.Errorf("DestroyStep expect step '%s' (%s) to be created but found none", step.Name, step.UUID)
 	}
@@ -346,6 +390,9 @@ func (e *dummy) DestroyStep(_ context.Context, step *backend_types.Step, taskUUI
 		return fmt.Errorf("DestroyStep expect step '%s' (%s) to be '%s' or '%s' but it is: %s", step.Name, step.UUID, stepStateDone, stepStateStarted, stepState)
 	}
 
+	if started := e.started(taskUUID, step.UUID); started != nil {
+		started.stop(nil)
+	}
 	e.kv.Delete(key)
 
 	if destroyFail, _ := strconv.ParseBool(step.Environment[EnvKeyStepDestroyFail]); destroyFail {

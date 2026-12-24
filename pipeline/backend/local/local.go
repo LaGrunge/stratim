@@ -46,8 +46,11 @@ type stepState struct {
 	mu     sync.Mutex
 	cmd    *exec.Cmd
 	output io.ReadCloser
-	// exited is how the process ended, once it was waited for.
-	exited *os.ProcessState
+	// gone is closed once the process ended, nil if it did not start: then
+	// exited is how it did, or waitErr why that is not known.
+	gone    chan struct{}
+	exited  *os.ProcessState
+	waitErr error
 }
 
 // errStepDestroyed is that of a step destroyed before it started.
@@ -60,22 +63,32 @@ func (s *stepState) start() error {
 	if s.cmd == nil {
 		return errStepDestroyed
 	}
-	return s.cmd.Start()
+	if err := s.cmd.Start(); err != nil {
+		return err
+	}
+	// not cmd.Wait: it closes the output, though not all of it was read
+	process, gone := s.cmd.Process, make(chan struct{})
+	s.gone = gone
+	go func() {
+		defer close(gone)
+		s.exited, s.waitErr = process.Wait()
+	}()
+	return nil
 }
 
-// process is the command, nil once destroyed, and how it ended, nil before.
-func (s *stepState) process() (*exec.Cmd, *os.ProcessState) {
+// ended is closed once the process of the step ended, nil if it did not start.
+func (s *stepState) ended() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cmd, s.exited
+	return s.gone
 }
 
-// kill closes the output and kills the processes of the step. It gives the
-// command to the one who killed it, nil to any other.
-func (s *stepState) kill() *exec.Cmd {
+// kill kills the processes of the step, and closes its output if told to: it may not all
+// be read yet. It gives the command to the one who killed it, nil to any other.
+func (s *stepState) kill(closeOutput bool) *exec.Cmd {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.output != nil {
+	if s.output != nil && closeOutput {
 		_ = s.output.Close()
 		s.output = nil
 	}
@@ -85,10 +98,6 @@ func (s *stepState) kill() *exec.Cmd {
 	}
 	s.cmd = nil
 	_ = cmd.Cancel()
-	if cmd.Process != nil && s.exited == nil {
-		// reap the killed process, unless a wait for it already runs
-		go func() { _, _ = cmd.Process.Wait() }()
-	}
 	return cmd
 }
 
@@ -239,48 +248,22 @@ func (e *local) WaitStep(ctx context.Context, step *types.Step, taskUUID string)
 		return nil, err
 	}
 
-	cmd, exited := state.process()
-	if cmd == nil {
-		return nil, errors.New("exec: step command not set up")
-	}
-
-	// normally we use cmd.Wait() to wait for *exec.Cmd, but cmd.StdoutPipe() tells us not
-	// as Wait() would close the io pipe even if not all logs where read and send back
-	// so we have to do use the underlying functions
-	if cmd.Process == nil {
+	gone := state.ended()
+	if gone == nil {
 		return nil, errors.New("exec: not started")
 	}
-	if exited == nil {
-		// wait for the process, or for ctx: a step's timeout ends the wait,
-		// and DestroyStep kills the process, which this wait then reaps
-		type exit struct {
-			state *os.ProcessState
-			err   error
-		}
-		waited := make(chan exit, 1)
-		go func() {
-			cmdState, err := cmd.Process.Wait()
-			waited <- exit{cmdState, err}
-		}()
-		var result exit
-		select {
-		case result = <-waited:
-		case <-ctx.Done():
-			stepState.Error = ctx.Err()
-			return stepState, nil
-		}
-		if result.err != nil {
-			return nil, result.err
-		}
-		if result.state == nil {
-			return nil, errors.New("exec: cmd state after Wait() can not be nil but is")
-		}
-		exited = result.state
-		state.mu.Lock()
-		state.exited = exited
-		state.mu.Unlock()
+	// for the process, or for ctx: a step's timeout ends the wait, and
+	// DestroyStep kills the process
+	select {
+	case <-gone:
+	case <-ctx.Done():
+		stepState.Error = ctx.Err()
+		return stepState, nil
 	}
-	stepState.ExitCode = exited.ExitCode()
+	if state.waitErr != nil {
+		return nil, state.waitErr
+	}
+	stepState.ExitCode = state.exited.ExitCode()
 
 	if step.Type == types.StepTypeClone && stepState.ExitCode == 0 {
 		stepState.BuiltCommit = e.builtCommit(taskUUID)
@@ -302,8 +285,28 @@ func (e *local) TailStep(_ context.Context, step *types.Step, taskUUID string) (
 	return state.output, nil
 }
 
+// StepRunning implements types.Backend.
+func (e *local) StepRunning(_ context.Context, step *types.Step, taskUUID string) (bool, error) {
+	state, err := e.getStepState(taskUUID, step.UUID)
+	if errors.Is(err, ErrStepStateNotFound) || errors.Is(err, ErrWorkflowStateNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	gone := state.ended()
+	if gone == nil {
+		return false, nil
+	}
+	select {
+	case <-gone:
+		return false, nil
+	default:
+		return true, nil
+	}
+}
+
 func (e *local) DestroyStep(ctx context.Context, step *types.Step, taskUUID string) error {
-	if err := e.StopStep(ctx, step, taskUUID); err != nil {
+	if err := e.killStep(ctx, step, taskUUID, true); err != nil {
 		return err
 	}
 	workflowState, err := e.getWorkflowState(taskUUID)
@@ -319,6 +322,11 @@ func (e *local) DestroyStep(ctx context.Context, step *types.Step, taskUUID stri
 
 // StopStep implements snapshot.Backend.
 func (e *local) StopStep(ctx context.Context, step *types.Step, taskUUID string) error {
+	return e.killStep(ctx, step, taskUUID, false)
+}
+
+// killStep kills what the step runs, see stepState.kill.
+func (e *local) killStep(ctx context.Context, step *types.Step, taskUUID string, closeOutput bool) error {
 	state, err := e.getStepState(taskUUID, step.UUID)
 	if err != nil {
 		if errors.Is(err, ErrStepStateNotFound) {
@@ -327,9 +335,7 @@ func (e *local) StopStep(ctx context.Context, step *types.Step, taskUUID string)
 		return err
 	}
 
-	// As WaitStep can not use cmd.Wait() witch ensures the process already finished and
-	// the io pipe is closed on process end, we make sure it is done.
-	if cmd := state.kill(); cmd != nil {
+	if cmd := state.kill(closeOutput); cmd != nil {
 		waitProcessGroupGone(ctx, cmd)
 	}
 	return nil
@@ -346,7 +352,7 @@ func (e *local) DestroyWorkflow(_ context.Context, _ *types.Config, taskUUID str
 	// clean up steps not cleaned up because of context cancel or detached function
 	state.stepState.Range(func(_, value any) bool {
 		if state, ok := value.(*stepState); ok && state != nil {
-			state.kill()
+			state.kill(true)
 		}
 		return true
 	})
