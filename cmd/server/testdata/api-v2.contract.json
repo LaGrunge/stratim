@@ -6677,6 +6677,12 @@
         "name": {
           "type": "string"
         },
+        "other_variables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "pipeline_number": {
           "type": "integer"
         },

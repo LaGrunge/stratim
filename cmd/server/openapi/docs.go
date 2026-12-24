@@ -14117,6 +14117,13 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "other_variables": {
+                    "description": "OtherVariables are the names of the variables it ran with as they are not in the\npipeline that took it over: missing there or here, or of another value.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "pipeline_number": {
                     "description": "PipelineNumber is the number of the pipeline it ran in, or runs in.",
                     "type": "integer"
@@ -14157,6 +14164,13 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "other_variables": {
+                    "description": "OtherVariables are the names of the variables it ran with as they are not in the\npipeline that took it over: missing, or of another value.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "pipeline_number": {
                     "type": "integer"

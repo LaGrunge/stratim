@@ -439,6 +439,9 @@ type ReusedView struct {
 	// with it, as one it depends on still ran elsewhere: another restart of
 	// the failed workflows, once the pipeline ended, runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
+	// OtherVariables are the names of the variables it ran with as they are not in the
+	// pipeline that took it over: missing there or here, or of another value.
+	OtherVariables []string `json:"other_variables,omitempty"`
 	// SupersededBy is the number of the pipeline that restarted it, once it
 	// did not pass and one did that was not canceled.
 	SupersededBy int64 `json:"superseded_by,omitempty"`

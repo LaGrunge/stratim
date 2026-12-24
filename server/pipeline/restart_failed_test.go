@@ -296,6 +296,24 @@ func TestPlanRestart(t *testing.T) {
 	}
 }
 
+// One that runs on and has another config now is not taken for what the restart asks for:
+// it awaits a restart of its own, and is not named for its variables.
+func TestPlanRestartOfAChangedLiveWorkflow(t *testing.T) {
+	lint := ranWorkflow{ID: 1, Name: "lint", State: model.StatusRunning, Live: true, Changed: true, OtherVariables: []string{"A"}}
+	unit := ranWorkflow{ID: 2, Name: "unit", State: model.StatusSuccess, OtherVariables: []string{"B"}}
+	slow := ranWorkflow{ID: 3, Name: "slow", State: model.StatusRunning, Live: true, OtherVariables: []string{"A", "B"}}
+	mtr := ranWorkflow{ID: 4, Name: "mtr", State: model.StatusFailure}
+	plan, err := planRestart([]ranWorkflow{lint, unit, slow, mtr}, []*builder.Item{item("lint", nil), item("unit", nil), item("slow", nil), item("mtr", nil)})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]struct{}{workflowKey("mtr", nil): {}}, plan.rerun)
+	require.Len(t, plan.reused, 3)
+	for _, r := range plan.reused {
+		assert.Equal(t, r.Name == "lint", r.AwaitsRerun, r.Name)
+	}
+	assert.Contains(t, plan.awaitingWarning().Message, "still running in the pipeline restarted: lint.")
+	assert.Contains(t, plan.otherVariablesWarning().Message, "not run again: slow (A, B); unit (B). Restart")
+}
+
 func TestPlanRestartReusedAndDepStatus(t *testing.T) {
 	t.Parallel()
 

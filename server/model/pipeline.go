@@ -164,6 +164,9 @@ type ReusedWorkflow struct {
 	// However it ends in its own pipeline, it did not pass after the rerun:
 	// another restart runs it.
 	AwaitsRerun bool `json:"awaits_rerun,omitempty"`
+	// OtherVariables are the names of the variables it ran with as they are not in the
+	// pipeline that took it over: missing, or of another value.
+	OtherVariables []string `json:"other_variables,omitempty"`
 } //	@name	ReusedWorkflow
 
 // Outcome is what the workflow counts as in the pipeline that took it over:

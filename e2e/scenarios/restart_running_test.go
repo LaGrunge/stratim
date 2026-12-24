@@ -199,14 +199,16 @@ func TestRestartFailedWhileRunningDependent(t *testing.T) {
 		}
 		return told
 	}
-	require.Len(t, waits(failed), 1)
-	assert.Contains(t, waits(failed)[0], "after")
+	require.Len(t, waits(failed), 2)
+	assert.Contains(t, waits(failed)[0], "still running in the pipeline restarted: after.")
+	assert.Contains(t, waits(failed)[1], "ran with other variables than this restart has, and not run again: slow (FLAKY_EXIT).")
 
 	again, err := restartFailed(t, env, failed, nil)
 	require.NoError(t, err)
 	finished := setup.WaitForPipelineStatus(t, env.Store, again.ID, model.StatusSuccess, 20*time.Second)
 	assert.Equal(t, map[string]model.StatusValue{"after": model.StatusSuccess}, workflowStates(t, env, finished))
-	assert.Empty(t, waits(finished), "the warning is not carried over")
+	require.Len(t, waits(finished), 1, "the first warning is not carried over")
+	assert.Contains(t, waits(finished)[0], "not run again: slow", "it ran without the variable all the same")
 }
 
 // TestRestartFailedWhileRunningCanceled: canceling the old pipeline ends the

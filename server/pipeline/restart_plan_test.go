@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/jsonnet"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/compiler"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
@@ -407,6 +410,62 @@ func TestPlanRunsWhole(t *testing.T) {
 	}
 }
 
+// One file of jsonnet has many workflows: only one that comes out otherwise runs again,
+// with what depends on it, not one that only the variables change.
+func TestPlanComparesWhatJsonnetMakes(t *testing.T) {
+	const config = `
+local vars = (import 'stratim.libsonnet').vars;
+local step(name, more={}) = { name: name, image: 'i', commands: ['x'] } + more;
+{
+  lint: { skip_clone: true, steps: [step('lint', if std.objectHas(vars, 'DEBUG') then { environment: { DEBUG: vars.DEBUG } } else {})] },
+  unit: { skip_clone: true, steps: [step('unit')] },
+  report: { skip_clone: true, depends_on: ['unit'], steps: [step('report')] },
+  mtr: { skip_clone: true, steps: [step('build'), step('smoke', { inputs: [] })] },
+}`
+	for name, tt := range map[string]struct {
+		was, is string
+		want    []string // what runs, and why if from the start
+	}{
+		"another comment":        {config, "// a comment\n" + config, []string{"mtr"}},
+		"another step in one":    {config, strings.Replace(config, "[step('unit')]", "[step('unit'), step('more')]", 1), []string{"mtr", "report after", "unit config_changed"}},
+		"of the one that failed": {config, strings.Replace(config, "step('build')", "step('build', { pull: true })", 1), []string{"mtr config_changed"}},
+		"the old does not evaluate": {
+			"local x = error 'no'; x", config, []string{"lint config_changed", "mtr config_changed", "report after", "unit config_changed"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := storePlanned(t, func(w *model.Workflow) {
+				if w.Name != "mtr" {
+					w.State = model.StatusSuccess
+				}
+			}, "", &forge_types.FileMeta{Name: ".woodpecker.jsonnet", Data: []byte(tt.was)})
+			for _, passed := range []string{"lint", "unit", "report"} {
+				p.add(t, passed, "", "success")
+			}
+			p.add(t, "mtr", "", "success", "failure")
+			p.files = []*forge_types.FileMeta{{Name: ".woodpecker.jsonnet", Data: []byte(tt.is)}}
+			p.services(t)
+			order, _ := p.order(t)
+			order.envs = map[string]string{"DEBUG": "1"}
+			made, err := order.prepare(t.Context())
+			require.NoError(t, err)
+			planned, parseErr, err := order.plan(t.Context(), made)
+			require.NoError(t, err)
+			require.False(t, pipeline_errors.HasBlockingErrors(parseErr), "%v", parseErr)
+			var runs []string
+			for _, w := range planned.workflows {
+				if w.Whole != nil && w.Whole.Code != continuation.WholeVariables {
+					runs = append(runs, w.Name+" "+string(w.Whole.Code))
+				} else {
+					runs = append(runs, w.Name)
+				}
+			}
+			slices.Sort(runs)
+			assert.Equal(t, tt.want, runs)
+		})
+	}
+}
+
 // The clone of a pull request that merges the target branch may have other code now.
 func TestPlanOfAMergedPullRequest(t *testing.T) {
 	const config = `
@@ -508,6 +567,79 @@ func TestPlanOfAWorkflowTakenOver(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "pkg amd64 whole: awaits_rerun"+wholeSteps, toldPlan(plan)[0])
 	})
+}
+
+// What passed runs again if the config is another now, but not for variables given for
+// what failed: it is told, with their names, and kept with the pipeline.
+func TestPlanOfPassedWorkflows(t *testing.T) {
+	const lint = "skip_clone: true\nsteps: [{name: lint, image: i, commands: [x]}]"
+	passed := func(t *testing.T) *planned {
+		t.Helper()
+		p := storePlanned(t, func(w *model.Workflow) {
+			if w.Name == "lint" {
+				w.State = model.StatusSuccess
+			}
+		}, planConfig, &forge_types.FileMeta{Name: ".woodpecker/lint.yaml", Data: []byte(lint)})
+		p.add(t, "pkg", "amd64", "success", "success", "failure", "success")
+		p.add(t, "pkg", "arm64", "success", "success", "success", "success").State = model.StatusSuccess
+		require.NoError(t, p.store.WorkflowUpdate(p.rows[1]))
+		p.add(t, "lint", "", "success")
+		return p
+	}
+	reused := func(plan *RestartPlan) (told []string) {
+		for _, r := range plan.Reused {
+			told = append(told, strings.Join(strings.Fields(r.Name+" "+r.Environ["ARCH"]+" "+strings.Join(r.OtherVariables, ",")), " "))
+		}
+		return told
+	}
+
+	p := passed(t)
+	plan, err := p.plan(t, nil)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"lint", "pkg arm64"}, reused(plan))
+	assert.NotContains(t, strings.Join(plan.Warnings, "\n"), "other variables")
+
+	p = passed(t)
+	p.files = []*forge_types.FileMeta{{Name: "pkg", Data: []byte(planConfig)}, {Name: "lint", Data: []byte(lint + "\n# changed")}}
+	plan, err = p.plan(t, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pkg arm64"}, reused(plan), "the config of the other is as it was")
+	require.Len(t, plan.Workflows, 2)
+	for _, w := range plan.Workflows {
+		if w.Name == "lint" {
+			assert.Equal(t, continuation.WholeConfig, w.Whole.Code)
+		} else {
+			assert.Nil(t, w.Whole, "it goes on from its step")
+		}
+	}
+
+	p = passed(t)
+	p.services(t)
+	order, _ := p.order(t)
+	order.envs = map[string]string{"DEBUG": "secret value", "A": "1"}
+	prepared, err := order.prepare(t.Context())
+	require.NoError(t, err)
+	made, err := order.make(t.Context(), prepared)
+	require.NoError(t, err)
+	const warned = "ran with other variables than this restart has, and not run again: lint, pkg (A, DEBUG). Restart the whole pipeline to have them run with these"
+	assert.Contains(t, made.told().Warnings, warned)
+	stored, err := p.store.GetPipeline(made.pipeline.ID)
+	require.NoError(t, err)
+	require.Len(t, stored.ReusedWorkflows, 2)
+	for _, r := range stored.ReusedWorkflows {
+		assert.Equal(t, []string{"A", "DEBUG"}, r.OtherVariables)
+	}
+
+	// the next has the names too, though the pipeline they passed in is deleted
+	stored.Status = model.StatusFailure
+	require.NoError(t, p.store.UpdatePipeline(stored))
+	made.pipeline.Workflows[0].State = model.StatusFailure
+	require.NoError(t, p.store.WorkflowUpdate(made.pipeline.Workflows[0]))
+	require.NoError(t, p.store.DeletePipeline(p.pipeline))
+	p.pipeline = stored
+	plan, err = p.plan(t, nil)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"lint A,DEBUG", "pkg arm64 A,DEBUG"}, reused(plan))
 }
 
 // The config is read a second time once it is known what runs again, and may have
@@ -1034,6 +1166,81 @@ func TestPlanTakesTurnsToBuild(t *testing.T) {
 		_, err = p.planned(t, nil)
 		assert.Equal(t, busy, err, "turn %d", refused)
 	}
+}
+
+// Configs are compared by what they evaluate to only if the files are others, each in a
+// turn of its own. An evaluation that may do another time is not taken for a change.
+func TestPlanEvaluatesOtherConfigs(t *testing.T) {
+	const config = "{ mtr: { skip_clone: true, steps: [{ name: 'build', image: 'i', commands: ['x'] }] } }"
+	file := func(more string) []*forge_types.FileMeta {
+		return []*forge_types.FileMeta{{Name: ".woodpecker.jsonnet", Data: []byte(config + more)}}
+	}
+	p := storePlanned(t, func(*model.Workflow) {}, "", file("")...)
+	p.add(t, "mtr", "", "failure")
+	p.services(t)
+	stored, err := pipelineConfigs(p.store, p.pipeline.ID)
+	require.NoError(t, err)
+	evaluated, turns, held := 0, 0, false
+	var broken error
+	was := jsonnet.Default
+	t.Cleanup(func() { jsonnet.Default = was })
+	evaluates := func() {
+		jsonnet.Default = jsonnet.NewRenderer(func(string, map[string]string) (string, error) {
+			assert.True(t, held, "in its turn")
+			evaluated++
+			return `{"mtr": {"steps": [{"name": "build"}]}}`, broken
+		}, 1)
+	}
+	order, _ := p.order(t)
+	order.turn = func(context.Context) (func(), error) {
+		assert.False(t, held)
+		held = true
+		turns++
+		return func() { held = false }, nil
+	}
+	compared := func(ctx context.Context, files []*forge_types.FileMeta) (bool, error) {
+		evaluates()
+		evaluated, turns, order.files = 0, 0, files
+		old, err := newStepsPlanner(order, ran.New(p.store)).compared(ctx, order.source.workflows)
+		assert.False(t, held)
+		return err == nil && old[0].Changed, err
+	}
+
+	changed, err := compared(t.Context(), stored)
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Zero(t, evaluated)
+	assert.Zero(t, turns)
+
+	changed, err = compared(t.Context(), file(" // a comment"))
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, 2, evaluated)
+	assert.Equal(t, 2, turns)
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	cancel(nil)
+	_, err = compared(ctx, file(" // a comment"))
+	assert.Equal(t, context.Canceled, err)
+	assert.Zero(t, evaluated)
+
+	broken = errors.New("no")
+	changed, err = compared(t.Context(), file(" // a comment"))
+	require.NoError(t, err)
+	assert.True(t, changed, "it is wrong, and will be")
+
+	broken = fmt.Errorf("%w: busy", jsonnet.ErrUnavailable)
+	_, err = compared(t.Context(), file(" // a comment"))
+	require.Error(t, err)
+	order.source.pipeline = p.pipeline
+	away, ok := errors.AsType[*ErrUnavailable](order.try(t.Context(), p.pipeline))
+	require.True(t, ok)
+	assert.Equal(t, "the config could not be evaluated now: try again", away.Msg)
+	assert.Positive(t, away.RetryAfter)
+
+	busy := errors.New("others are being planned")
+	order.turn = func(context.Context) (func(), error) { return nil, busy }
+	assert.Equal(t, busy, order.try(t.Context(), p.pipeline))
 }
 
 // A service may go on without what it did not get in time: that is told as out of

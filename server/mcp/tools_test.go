@@ -1132,13 +1132,16 @@ func TestRestartLines(t *testing.T) {
 		"waits for: slow in #12",
 		"taken over, not passed: lint failure in #11",
 		"awaits another restart: deploy",
+		"not run again, with other variables (CC, DEBUG): build",
+		"not run again, with other variables (DEBUG): slow · mtr",
 	}, restartLines(&view.PipelineSummary{
 		Workflows: []view.WorkflowView{{Name: "flaky", Variant: "GO=1.26", SupersededBy: 13}, {Name: "ok"}},
 		Reused: []view.ReusedView{
-			{Name: "slow", PipelineNumber: 12, Status: "running"},
-			{Name: "build", PipelineNumber: 12, Status: "success"},
+			{Name: "slow", PipelineNumber: 12, Status: "running", OtherVariables: []string{"DEBUG"}},
+			{Name: "build", PipelineNumber: 12, Status: "success", OtherVariables: []string{"CC", "DEBUG"}},
 			{Name: "lint", PipelineNumber: 11, Status: "failure"},
-			{Name: "deploy", Status: "skipped", AwaitsRerun: true},
+			{Name: "mtr", PipelineNumber: 12, Status: "success", OtherVariables: []string{"DEBUG"}},
+			{Name: "deploy", Status: "skipped", AwaitsRerun: true, OtherVariables: []string{"X"}},
 			{Name: "unit", PipelineNumber: 12, Status: "failure", SupersededBy: 14},
 		},
 	}))

@@ -70,7 +70,7 @@ func TestSubprocessStopsALoop(t *testing.T) {
 	start := time.Now()
 	_, err := subprocess(time.Second, 1<<30).Expand(loop)
 	require.ErrorContains(t, err, "took longer than 1s")
-	assert.True(t, isTransient(err), "running out of time depends on the moment")
+	assert.True(t, IsTransient(err), "running out of time depends on the moment")
 	assert.Less(t, time.Since(start), 10*time.Second, "the child is killed, not waited for")
 }
 
@@ -82,7 +82,7 @@ func TestSubprocessLimitsMemory(t *testing.T) {
 	start := time.Now()
 	_, err := subprocess(time.Minute, 256<<20).Expand(hog)
 	require.ErrorContains(t, err, "ran out of its 256 MiB of memory")
-	assert.True(t, isTransient(err), "kept for a while: the host may be short of memory too")
+	assert.True(t, IsTransient(err), "kept for a while: the host may be short of memory too")
 	assert.Less(t, time.Since(start), 30*time.Second)
 }
 
@@ -202,7 +202,7 @@ func TestInProcessTimeout(t *testing.T) {
 	})
 	_, err := NewRenderer(blocked, 1).Expand(files(map[string]string{"a.jsonnet": "x"}))
 	require.ErrorContains(t, err, "took longer than 50ms")
-	assert.True(t, isTransient(err))
+	assert.True(t, IsTransient(err))
 }
 
 func TestRendererForgetsBriefFailures(t *testing.T) {
@@ -366,7 +366,7 @@ func TestSubprocessCrashes(t *testing.T) {
 			_, err := NewRenderer(Subprocess(child(t, tt.script), evalTimeout, 1<<30), 1).
 				Expand(files(map[string]string{"a.jsonnet": "{}"}))
 			require.ErrorContains(t, err, tt.want)
-			assert.Equal(t, tt.wantTransient, isTransient(err))
+			assert.Equal(t, tt.wantTransient, IsTransient(err))
 			assert.Less(t, len(err.Error()), maxErrorOutput+200, "a child's output is cut short")
 		})
 	}
