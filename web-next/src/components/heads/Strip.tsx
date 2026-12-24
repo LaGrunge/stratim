@@ -26,7 +26,7 @@ const RunTip = lazy(tip);
 
 /** Which bar of a strip a finger at x means. */
 function nearest(strip: Element, x: number): number {
-  const off = [...strip.children].map((b) => {
+  const off = [...strip.querySelectorAll('a')].map((b) => {
     const { left, right } = b.getBoundingClientRect();
     return Math.abs((left + right) / 2 - x);
   });
@@ -45,6 +45,7 @@ export const Strip = memo(function Strip({
   last,
   height = 26,
   bar,
+  missing,
 }: {
   runs: readonly RunCell[];
   repo: string;
@@ -52,6 +53,8 @@ export const Strip = memo(function Strip({
   height?: number;
   /** the width of a bar; without it the page's styles give one */
   bar?: number;
+  /** a run that should have been the newest and did not start: what tells of its empty place */
+  missing?: string;
 }) {
   const bars = stripBars(runs, last);
   const navigate = useNavigate();
@@ -107,6 +110,9 @@ export const Strip = memo(function Strip({
           aria-label={`#${run.number} ${run.status}`}
         />
       ))}
+      {missing && (
+        <span className="sb k-missing" role="listitem" title={missing} aria-label={missing} style={{ height }} />
+      )}
     </span>
   );
   return at < 0 ? (

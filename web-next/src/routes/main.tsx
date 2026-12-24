@@ -17,7 +17,7 @@ import { askedRepos, loadKept, loadScreen } from '../lib/routeData';
 import { MainPage } from '../components/main/MainPage';
 import narrow from '../components/main/MainPhone.css?url';
 
-// The default branches and the crons with their last runs (Main v0).
+// The default branches and the crons with their last runs (Main).
 export const Route = createFileRoute('/main')({
   loader: ({ context }) => loadScreen(narrow, loadKept(context.queryClient, q.heads(askedRepos()))),
   component: MainPage,

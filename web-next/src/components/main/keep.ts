@@ -52,8 +52,7 @@ export function useOpenRows(data: { items: HeadView[] } | undefined, view: strin
 
 /** What scrolls the element: the first around it that does. */
 function scrollerOf(e: Element): Element {
-  for (let p = e.parentElement; p; p = p.parentElement)
-    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
   return document.documentElement;
 }
 

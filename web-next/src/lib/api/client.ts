@@ -448,7 +448,6 @@ export const q = {
     }),
   whoami: () =>
     queryOptions({ queryKey: keys.whoami, queryFn: ({ signal }) => api.whoami(signal), staleTime: Infinity }),
-  /** The user's repositories, the one of the newest pipeline first: read again after a while, not on a revisit. */
   /** Whether the repositories are green; none given: the user's. */
   repoStates: (repo: readonly string[]) =>
     queryOptions({
@@ -457,6 +456,7 @@ export const q = {
       staleTime: 10_000,
       retry: false,
     }),
+  /** The user's repositories, the one of the newest pipeline first: read again after a while, not on a revisit. */
   repos: () =>
     queryOptions({
       queryKey: keys.repos,

@@ -12,34 +12,39 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Main v0 (mockup H/main): the default branches and the crons with their last
-// 30 runs, a red one with the cause of its newest run. Incident cards (owner,
-// suspects, class) arrive in U7.
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+// Main: the default branches and the crons with their last 30 runs. A row that is
+// broken tells who repairs it; its failed steps and the pushes that may have
+// broken it open under it.
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
-import { useClock, useListCursor, useShortcuts } from '../../lib/hooks';
+import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
 import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
-import { clockTime, headCounts, headWord, until } from '../../lib/model/heads';
+import { clockTime, headCounts, headWord, standOf, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
-import { sameTagged } from '../../lib/model/kind';
-import { shortAge } from '../../lib/time';
+import { sameTagged, type Kind } from '../../lib/model/kind';
+import { reasonOf } from '../../lib/reason';
+import { began, shortAgo } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
-import { Glyph, Icon } from '../glyphs';
+import { Glyph } from '../glyphs';
 import { RepoName, RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Strip } from '../heads/Strip';
 import { Unread } from '../Unread';
+import { Incident, Sha } from './Incident';
+import { headKey, useKeptPlace, useOpenRows } from './keep';
 import narrow from './MainPhone.css?url';
+import '../ListNotes.css';
 import './MainPage.css';
 
-const headKey = (h: HeadView) => `${h.repo}/${h.kind}/${h.name}`;
+/** The rows were read as they are now, or so short a time ago. */
+const FRESH_MS = 60_000;
 
 /** The median of the durations of the finished runs. */
 function median(h: HeadView): number | undefined {
@@ -54,22 +59,29 @@ export function MainPage() {
   const repo = useChosenScope() ?? askedRepos();
   const headsQ = useQuery(q.heads(repo));
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
+  useRereadOnReturn(headsQ);
   const styled = useStyled(narrow);
   const live = useLive();
-  const now = useClock(30_000);
+  const clockNow = useClock(30_000);
   const navigate = useNavigate();
-  const items = useMemo(() => headsQ.data?.items ?? [], [headsQ.data]);
+  const readAt = headsQ.dataUpdatedAt;
+  const hasData = headsQ.data !== undefined;
+  // rows that could not be read again are told as of when they were read
+  const old = hasData && (headsQ.isError || headsQ.fetchStatus === 'paused');
+  const now = old ? readAt : clockNow;
+
+  const { items, isOpen, toggle, kept } = useOpenRows(headsQ.data, repo.join(), Date.now() - readAt < FRESH_MS);
   const list = useRef<HTMLDivElement>(null);
   const itemKeys = useMemo(() => items.map(headKey), [items]);
   const { at, shortcuts } = useListCursor(itemKeys, repo.join(), (i) =>
     list.current?.children[i]?.scrollIntoView({ block: 'nearest' }),
   );
+  useKeptPlace(list, itemKeys, kept);
 
   const eventId = headsQ.data?.event_id;
   useEffect(() => {
     if (eventId !== undefined) live.start(eventId);
   }, [live, eventId]);
-  const hasData = headsQ.data !== undefined;
   useLayoutEffect(() => {
     if (!hasData) return;
     mark('main:commit');
@@ -78,6 +90,12 @@ export function MainPage() {
 
   useShortcuts({
     ...shortcuts,
+    // of the row the cursor or the focus is on, else of the first that has any
+    e: () => {
+      const focused = [...(list.current?.children ?? [])].findIndex((r) => r.contains(document.activeElement));
+      const h = items[at] ?? items[focused] ?? items.find((x) => x.break);
+      if (h?.break) toggle(h);
+    },
     Enter: () => {
       const h = items[at];
       const newest = h?.runs.at(-1);
@@ -86,8 +104,6 @@ export function MainPage() {
   });
 
   const names = useMemo(() => sameTagged(items.map((h) => h.repo)), [items]);
-  const c = headCounts(items);
-  const crons = items.filter((h) => h.kind === 'cron' && h.next_at).sort((a, b) => (a.next_at! < b.next_at! ? -1 : 1));
 
   return (
     <div className="mn">
@@ -95,19 +111,39 @@ export function MainPage() {
         <ScreenTitle icon="main">Main</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
-            {c.red > 0 && <b className="red">{c.red} red</b>}
-            {c.red > 0 && ' · '}
-            {c.green} green · {c.running} running
+            {old && `as of ${began(new Date(readAt).toISOString(), clockNow)}: `}
+            {headCounts(items, now).map(({ text, trouble }, i) => (
+              <span key={text.replace(/^\d+ /, '')}>
+                {i > 0 && ' · '}
+                {trouble ? <b className="red">{text}</b> : text}
+              </span>
+            ))}
           </p>
         )}
         <div className="keys" aria-hidden="true">
           <kbd>j</kbd>
           <kbd>k</kbd>
           <span>move</span>
+          <kbd>e</kbd>
+          <span>details</span>
           <kbd>↵</kbd>
           <span>open</span>
         </div>
       </div>
+      {old && (
+        <div className="note" role="status">
+          <span>
+            <b>
+              This is as of {clockTime(new Date(readAt).toISOString())},{' '}
+              {shortAgo(new Date(readAt).toISOString(), clockNow)}.
+            </b>{' '}
+            {headsQ.isError ? `${reasonOf(headsQ.error)} It is asked again every 30 s.` : 'This device is offline.'}
+          </span>
+          <button type="button" className="lnk" onClick={() => void headsQ.refetch()}>
+            Ask now
+          </button>
+        </div>
+      )}
       <div className="cols2 mn-cols">
         <div className="mn-l">
           <div className="sec-h">
@@ -125,33 +161,22 @@ export function MainPage() {
           ) : !items.length ? (
             <div className="mn-empty">No repositories in scope have a default branch with runs.</div>
           ) : (
-            <div className="card mn-list" role="list" data-testid="heads" ref={list}>
+            <div className={'card mn-list' + (old ? ' old' : '')} role="list" data-testid="heads" ref={list}>
               {items.map((h, i) => (
-                <HeadRow key={headKey(h)} h={h} names={names} now={now} selected={i === at} />
+                <HeadRow
+                  key={headKey(h)}
+                  h={h}
+                  names={names}
+                  now={now}
+                  old={old}
+                  selected={i === at}
+                  open={isOpen(h)}
+                  onToggle={() => toggle(h)}
+                />
               ))}
             </div>
           )}
         </div>
-        <aside className="mn-r">
-          {crons.length > 0 && (
-            <section>
-              <h2 className="side-h">Next scheduled</h2>
-              <div className="card">
-                {crons.map((h) => (
-                  <div key={headKey(h)} className="ns">
-                    <Icon name="clock" size={15} />
-                    <RepoTag repo={h.repo} />
-                    <RepoName repo={h.repo} names={names} />
-                    <span className="nm">{h.name}</span>
-                    <span className="mono w">
-                      {clockTime(h.next_at)} · {until(h.next_at, now)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </aside>
       </div>
     </div>
   );
@@ -173,30 +198,53 @@ function Skeleton() {
   );
 }
 
+/** The lamp of a row, and what it tells to who does not see it. */
+const LAMP: Record<Stand, [Kind, string]> = {
+  red: ['fail', 'red'],
+  once: ['fail', 'red'],
+  missed: ['fail', 'did not start'],
+  waits: ['pend', 'waits for an agent'],
+  running: ['run', 'running'],
+  green: ['ok', 'green'],
+  off: ['skip', 'disabled'],
+  none: ['pend', 'no runs yet'],
+};
+
 function HeadRow({
   h,
   names,
   now,
+  old,
   selected,
+  open,
+  onToggle,
 }: {
   h: HeadView;
   names: ReadonlyMap<string, string>;
   now: number;
+  /** the row is of before: times of the clock stay true, ages do not */
+  old: boolean;
   selected: boolean;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const w = headWord(h);
+  const id = useId();
+  const stand = standOf(h, now);
+  const w = headWord(h, now);
   const newest = h.runs.at(-1);
-  const kind = h.state === 'red' ? 'fail' : h.state === 'running' ? 'run' : h.state === 'green' ? 'ok' : 'pend';
-  const cause = h.state === 'red' ? h.failed_steps?.[0] : undefined;
+  const [kind, lamp] = LAMP[stand];
   const med = median(h);
+  const next = h.next_at && (old ? `at ${clockTime(h.next_at)}` : until(h.next_at, now));
   return (
     <div
       role="listitem"
-      className={'hr' + (h.state === 'red' ? ' red' : '') + (selected ? ' sel' : '')}
+      className={['hr', 's-' + stand, (stand === 'red' || stand === 'missed') && 'red', selected && 'sel']
+        .filter(Boolean)
+        .join(' ')}
       data-testid={`head-${h.repo}/${h.kind}/${h.name}`}
       aria-current={selected ? 'true' : undefined}
     >
-      <Glyph kind={kind} size={22} label={h.state} />
+      <Glyph kind={kind} size={22} label={lamp} />
       <div className="nm">
         <b>{h.name}</b>
         <div className="s">
@@ -212,43 +260,64 @@ function HeadRow({
         </div>
       </div>
       <div className={'st t-' + w.tone}>
-        {newest && h.state === 'running' ? (
+        {newest && stand === 'running' ? (
           <Link {...runLink(h.repo, newest.number)}>{w.text}</Link>
         ) : (
           <span>{w.text}</span>
         )}
-        {/* two lines where one has no room, never the number apart from its words */}
-        <small>{w.sub.replace('last green ', 'last\u00a0green\u00a0')}</small>
+        <small title={h.missed?.text}>{w.sub}</small>
       </div>
-      <Strip runs={h.runs} repo={h.repo} height={40} />
+      <div className="bars">
+        <Strip
+          runs={h.runs}
+          repo={h.repo}
+          height={40}
+          last={h.missed && 29}
+          missing={h.missed && `${w.text}: ${h.missed.text}`}
+        />
+        <Commit h={h} />
+      </div>
       <div className="nw">
         {newest ? (
           <>
-            #{newest.number} · {newest.started_at ? shortAge(newest.started_at, now) + ' ago' : 'queued'}
+            #{newest.number} ·{' '}
+            {!newest.started_at ? 'queued' : old ? began(newest.started_at, now) : shortAgo(newest.started_at, now)}
             <small>
-              {h.kind === 'cron' && h.next_at ? `next ${until(h.next_at, now)}` : med ? `median ${clock(med)}` : ''}
+              {h.disabled
+                ? 'no next run'
+                : h.kind === 'cron' && next
+                  ? `next ${next}`
+                  : med
+                    ? `median ${clock(med)}`
+                    : ''}
             </small>
           </>
         ) : (
-          <small>no runs yet</small>
+          <small>{h.disabled ? 'no next run' : 'no runs yet'}</small>
         )}
       </div>
-      {cause && (
-        <div className="cz">
-          <Glyph kind="cause" size={12} />
-          <span className="cl">{cause.cause?.kind ?? 'failed'}</span>
-          <span className="mono path">
-            {cause.workflow} › {cause.name}
-          </span>
-          <span className="why ph-clamp">
-            {cause.cause ? cause.cause.title : `exit ${cause.exit_code ?? '?'}, cause not known yet`}
-          </span>
-          {(h.failed_steps?.length ?? 0) > 1 && (
-            <span className="i3">+{(h.failed_steps?.length ?? 1) - 1} more failed</span>
-          )}
-          {h.last_green && <span className="i3 lg">last green #{h.last_green.number}</span>}
-        </div>
-      )}
+      {h.break && !h.disabled && <Incident h={h} now={now} open={open} id={id} onToggle={onToggle} />}
+    </div>
+  );
+}
+
+/** What the newest run is of: its commit; of a run that did not start nothing is known. */
+function Commit({ h }: { h: HeadView }) {
+  if (h.missed)
+    return h.runs.length ? (
+      <div className="cm">
+        <span className="t">the last run that started was {h.red_since ? 'red' : 'green'}</span>
+      </div>
+    ) : null;
+  const c = h.commit;
+  if (!c) return null;
+  return (
+    <div className="cm">
+      <Sha sha={c.sha} url={c.url} />
+      {h.kind !== 'cron' && c.author && <span className="by">{c.author}</span>}
+      <span className="t" title={c.title}>
+        {c.title}
+      </span>
     </div>
   );
 }

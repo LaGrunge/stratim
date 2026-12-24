@@ -51,9 +51,7 @@ export function Side({ repo, now }: { repo: string[]; now: number }) {
         </h2>
         <div className="card" data-testid="side-heads">
           {heads.length ? (
-            heads.map((h) => (
-              <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />
-            ))
+            heads.map((h) => <HeadMini key={`${h.repo}/${h.kind}/${h.name}`} h={h} names={names} now={now} />)
           ) : (
             <div className="side-empty">{headsQ.data ? 'No default branch has run yet.' : ' '}</div>
           )}
@@ -77,7 +75,7 @@ function HeadMini({ h, names, now }: { h: HeadView; names: ReadonlyMap<string, s
         {h.kind === 'cron' && <span className="c">cron</span>}
       </span>
       <span className={'stt t-' + w.tone}>
-        {isTrouble(h) ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub}` : w.text}
+        {isTrouble(h) ? w.text.toLowerCase() : w.tone === 'ok' ? `green · ${w.sub.replace(' in a row', '')}` : w.text}
       </span>
       <RepoName repo={h.repo} names={names} />
       <Strip runs={h.runs} repo={h.repo} last={12} height={22} bar={8} />

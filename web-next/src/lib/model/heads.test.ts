@@ -13,8 +13,21 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import type { HeadView, RunCell } from '../api/types';
-import { headCounts, headWord, MIN_BAR, streak, stripBars, until } from './heads';
+import type { HeadMissed, HeadView, RunCell } from '../api/types';
+import {
+  headCounts,
+  headWord,
+  inPlace,
+  isTrouble,
+  MIN_BAR,
+  sinceGreen,
+  standOf,
+  streak,
+  stripBars,
+  until,
+} from './heads';
+
+const NOW = Date.parse('2026-12-01T12:00:00Z');
 
 const run = (number: number, status: string, duration_s?: number): RunCell => ({
   id: number,
@@ -63,27 +76,105 @@ describe('streak and headWord', () => {
     expect(streak([])).toBe(0);
   });
 
-  it('names a red branch by the run it turned red at', () => {
-    const h = head('red', [run(1, 'success'), run(2, 'failure'), run(3, 'failure')], {
-      red_since: { id: 2, number: 2 },
-      last_green: { id: 1, number: 1 },
-    });
-    expect(headWord(h)).toEqual({ text: 'Red since #2', sub: '2 runs · last green #1', tone: 'fail' });
+  const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+  const broken = (confirmed: boolean): Partial<HeadView> => ({
+    red_since: { id: 2, number: 2, finished_at: ago(6 * 60) },
+    break: {
+      owner: 'anna',
+      confirmed,
+      red_since: { id: 2, number: 2, commit: 'b', finished_at: ago(6 * 60) },
+      last_green: { id: 1, number: 1, commit: 'a' },
+      suspects: [],
+      suspects_total: 1,
+    },
+  });
+  const failed = [run(1, 'success'), run(2, 'failure'), run(3, 'failure')];
+
+  it('names a red branch by the run it turned red at, and since when', () => {
+    const h = head('red', failed, broken(true));
+    expect(standOf(h, NOW)).toBe('red');
+    expect(headWord(h, NOW)).toEqual({ text: 'Red since #2', sub: '6h ago · 2 runs', tone: 'fail' });
+  });
+
+  it('tells one red run apart, which may be a flake', () => {
+    const h = head('red', failed.slice(0, 2), broken(false));
+    expect(standOf(h, NOW)).toBe('once');
+    expect(headWord(h, NOW)).toMatchObject({ text: 'Red once, #2', sub: 'not confirmed, may be a flake' });
+    expect(headWord(head('red', failed, broken(false)), NOW).text).toBe('Red since #2');
+  });
+
+  it('stays red while a newer run runs, is queued or waits', () => {
+    const next = (status: string, extra = {}) =>
+      headWord(head('running', [...failed, run(4, status)], { ...broken(true), ...extra }), NOW);
+    expect(next('running')).toMatchObject({ text: 'Red since #2', sub: '6h ago · 2 runs · #4 runs' });
+    expect(next('pending').sub).toBe('6h ago · 2 runs · #4 is queued');
+    expect(next('pending', { waiting_since: ago(11) }).sub).toBe('6h ago · 2 runs · #4 waits for an agent, 11 min');
   });
 
   it('counts nights for a cron and names a running run', () => {
-    expect(headWord(head('green', [run(1, 'success')], { kind: 'cron' })).sub).toBe('1 night');
-    expect(headWord(head('running', [run(1, 'success'), run(2, 'running')])).text).toBe('Running #2');
-    expect(headWord(head('none', [])).text).toBe('No runs yet');
+    expect(headWord(head('green', [run(1, 'success')], { kind: 'cron' }), NOW).sub).toBe('1 night in a row');
+    expect(headWord(head('running', [run(1, 'success'), run(2, 'running')]), NOW).text).toBe('Running #2');
+    expect(headWord(head('running', [run(2, 'pending')]), NOW)).toMatchObject({ text: 'Queued #2', sub: '' });
+    expect(headWord(head('none', []), NOW).text).toBe('No runs yet');
   });
 
-  it('counts the heads by state', () => {
-    expect(headCounts([head('red', []), head('green', []), head('green', []), head('running', [])])).toEqual({
-      red: 1,
-      running: 1,
-      green: 2,
-    });
+  it('tells of an agent waited for after ten minutes only', () => {
+    const wait = (min: number) =>
+      headWord(head('running', [run(1, 'success'), run(2, 'pending')], { waiting_since: ago(min) }), NOW);
+    expect(wait(10).text).toBe('Queued #2');
+    expect(wait(38)).toMatchObject({ text: 'Waits for an agent', tone: 'warn' });
+    expect(wait(38).sub).toMatch(/^since \d\d:\d\d, 38 min · green before it$/);
+    expect(wait(125).sub).toContain(', 2h 5m ·');
   });
+
+  it('tells why a cron did not start, and whether it is tried again', () => {
+    const missed = (m: Partial<HeadMissed>) =>
+      headWord(
+        head('green', [run(1, 'success')], {
+          kind: 'cron',
+          missed: { at: ago(1), code: 'forge', text: 'the forge did not answer as it should', ...m },
+        }),
+        NOW,
+      );
+    expect(missed({ at: ago(0) }).text).toMatch(/^Did not start at \d\d:\d\d$/);
+    expect(missed({ at: ago(3 * 24 * 60) }).text).toBe('Did not start 3d ago');
+    expect(missed({}).sub).toBe('the forge did not answer · not tried again');
+    expect(missed({ retry_at: ago(-9) }).sub).toMatch(/· next try at \d\d:\d\d$/);
+    expect(missed({ code: 'late' }).sub).toBe('the server has not tried yet');
+    expect(missed({ code: 'of a newer server' }).sub).toBe('the forge did not answer as it should · not tried again');
+  });
+
+  it('a cron that is off is off, whatever its last runs were', () => {
+    const h = head('none', failed, { kind: 'cron', disabled: true });
+    expect([standOf(h, NOW), isTrouble(h)]).toEqual(['off', false]);
+  });
+
+  it('counts the heads by how they stand, the worst first', () => {
+    const heads = [
+      head('green', []),
+      head('green', []),
+      head('running', []),
+      head('red', failed, broken(true)),
+      head('red', failed, broken(false)),
+      head('none', [], { disabled: true }),
+    ];
+    expect(headCounts(heads, NOW).map((c) => c.text)).toEqual(['1 red', '1 red once', '2 green', '1 running', '1 off']);
+    expect(headCounts([], NOW)).toEqual([{ text: '0 green', trouble: false }]);
+  });
+
+  it('tells what was pushed since the last green run', () => {
+    const b = broken(true).break!;
+    expect(sinceGreen(b)).toBe('1 push since the last green #1');
+    expect(sinceGreen({ ...b, suspects_total: 4 })).toBe('4 pushes since the last green #1');
+    expect(sinceGreen({ ...b, red_since: { ...b.red_since, commit: 'a' } })).toBe('the same commit was green in #1');
+    expect(sinceGreen({ ...b, last_green: null })).toBe('no green run is known');
+  });
+});
+
+it('inPlace keeps the rows where they were while one is open, new ones after them', () => {
+  const rows = (held: boolean) => inPlace(['c', 'a', 'n', 'b'], ['a', 'b', 'c'], (x) => x, held).join('');
+  expect(rows(true)).toBe('abcn');
+  expect(rows(false)).toBe('canb');
 });
 
 describe('until', () => {

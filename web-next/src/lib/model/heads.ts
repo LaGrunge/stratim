@@ -56,11 +56,11 @@ export function standOf(h: HeadView, now: number): Stand {
   if (h.missed) return 'missed';
   if (h.red_since || h.state === 'red') return h.break?.confirmed ? 'red' : 'once';
   if (waitsLong(h, now)) return 'waits';
-  return h.state === 'running' || h.state === 'green' ? h.state : 'none';
+  if (h.state === 'running') return 'running';
+  return h.state === 'green' ? 'green' : 'none';
 }
 
-const waitsLong = (h: HeadView, now: number) =>
-  !!h.waiting_since && now - Date.parse(h.waiting_since) > LONG_WAIT_MS;
+const waitsLong = (h: HeadView, now: number) => !!h.waiting_since && now - Date.parse(h.waiting_since) > LONG_WAIT_MS;
 
 /** What the rail counts: a row that is red or did not start. */
 export const isTrouble = (h: HeadView) => !h.disabled && (!!h.missed || !!h.red_since || h.state === 'red');
@@ -158,7 +158,8 @@ export function headWord(h: HeadView, now: number): HeadWord {
       };
     case 'running':
       return {
-        text: (newest && kindOf(newest.status) === 'pend' ? 'Queued' : 'Running') + (newest ? ` #${newest.number}` : ''),
+        text:
+          (newest && kindOf(newest.status) === 'pend' ? 'Queued' : 'Running') + (newest ? ` #${newest.number}` : ''),
         sub: n ? `${before} · ${plural(n, unit)}` : '',
         tone: 'run',
       };
@@ -193,7 +194,7 @@ export function headCounts(items: readonly HeadView[], now: number): { text: str
   const words: [Stand, string, boolean?][] = [
     ['red', 'red', true],
     ['missed', 'did not start', true],
-    ['once', 'red, not confirmed', true],
+    ['once', 'red once', true],
     ['green', 'green'],
     ['running', 'running'],
     ['waits', n.get('waits') === 1 ? 'waits for an agent' : 'wait for an agent'],

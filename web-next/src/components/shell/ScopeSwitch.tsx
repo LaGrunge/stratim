@@ -16,7 +16,10 @@
 // user's own (GET /api/v2/repos, read when the switcher opens) until the
 // viewer picks some; any other repository can be added by name.
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
+import { q } from '../../lib/api/client';
+import type { RepoState } from '../../lib/api/types';
 import { Icon } from '../glyphs';
 import { Pop } from '../Sheet';
 import { usePopover } from '../../lib/hooks';
@@ -62,6 +65,12 @@ export function ScopeSwitch() {
   // the user's repositories in the API's order, after the chosen ones it does not list
   const known = new Set(mine?.map((r) => r.full_name));
   const options = [...scope.filter((r) => !known.has(r)), ...(mine ?? []).map((r) => r.full_name)];
+  const asked = options.slice(0, MAX_REPOS).sort();
+  const states = useQuery({
+    ...q.repoStates(asked),
+    enabled: open && (mine !== undefined || !auto) && asked.length > 0,
+  });
+  const stateOf = new Map(states.data?.items.map((s) => [s.repo, s]));
   const cut = (mine?.length ?? 0) > MAX_REPOS;
   const label = auto ? 'My repositories' : scope.map(repoTag).join(' + ');
   return (
@@ -108,8 +117,10 @@ export function ScopeSwitch() {
                 title={r}
                 onClick={() => (auto ? setScope([r]) : toggle(r))}
               >
+                <Dot s={stateOf.get(r)} />
                 <span className="tag">{repoTag(r)}</span>
                 <span className="pop-t">{r}</span>
+                <Pulls s={stateOf.get(r)} />
                 {on && <Icon name="check" size={14} />}
               </button>
             );
@@ -143,3 +154,35 @@ export function ScopeSwitch() {
     </div>
   );
 }
+
+/** What the dot of a repository tells, in words too: its default branch, and the crons when they are what is red. */
+function standing(s: RepoState | undefined): string {
+  if (!s) return 'its state is not known';
+  const crons = s.crons_red + s.crons_missed;
+  if (s.main === 'red') return 'its default branch is red';
+  if (s.state === 'red') return `${crons} of its crons ${crons === 1 ? 'is' : 'are'} red or did not start`;
+  return s.state === 'green' ? 'green' : 'no runs yet';
+}
+
+const Dot = ({ s }: { s: RepoState | undefined }) => (
+  <i
+    className={'dot' + (s?.state === 'red' ? ' bad' : s?.state === 'green' ? '' : ' none')}
+    role="img"
+    aria-label={standing(s)}
+    title={standing(s)}
+  />
+);
+
+/** Its open pull requests, once they are known. */
+const Pulls = ({ s }: { s: RepoState | undefined }) =>
+  s?.pulls_open === undefined ? null : (
+    <span className="cnt">
+      {s.pulls_open} PR{s.pulls_open === 1 ? '' : 's'}
+      {!!s.pulls_red && (
+        <>
+          {' · '}
+          <b>{s.pulls_red} red</b>
+        </>
+      )}
+    </span>
+  );

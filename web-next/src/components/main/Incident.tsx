@@ -77,8 +77,15 @@ export function Incident({
           )}
         </span>
         <span className="facts">
-          {sinceGreen(b)}
-          {b.last_green?.finished_at && `, ${shortAgo(b.last_green.finished_at, now)}`}
+          {b.last_green && open ? (
+            <>
+              {b.owner && 'pushed last · '}last green{' '}
+              <Link {...runLink(h.repo, b.last_green.number)}>#{b.last_green.number}</Link>
+              {b.last_green.finished_at && `, ${shortAgo(b.last_green.finished_at, now)}`}
+            </>
+          ) : (
+            sinceGreen(b)
+          )}
         </span>
         {!open && first && (
           <span className="one">
@@ -193,7 +200,7 @@ function Suspect({ s, repo, now }: { s: BreakSuspect; repo: string; now: number 
       <Sha sha={s.commit} url={s.commit_url} />
       <span className="by">{[s.author, s.pull_request && `PR #${s.pull_request}`].filter(Boolean).join(' · ')}</span>
       <span className="n mono">
-        <Link {...runLink(repo, s.number)}>#{s.number}</Link>
+        #{s.number}
         {s.created_at && ` · ${shortAge(s.created_at, now)}`}
       </span>
     </li>

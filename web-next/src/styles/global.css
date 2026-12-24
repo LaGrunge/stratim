@@ -698,6 +698,10 @@ body {
     outline: 1px dashed var(--run);
     outline-offset: -1px;
   }
+  .strip .sb.k-missing {
+    background: none;
+    border: 1.5px dashed var(--fail);
+  }
   .strip .sb.k-skip,
   .strip .sb.k-unknown {
     background: var(--ink3);
