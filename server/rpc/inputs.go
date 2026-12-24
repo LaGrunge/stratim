@@ -90,6 +90,16 @@ func (s *RPC) storedInputs(workflowID, stepUUID string) ([]*outputs.Input, error
 // errGetIdle is an agent that does not read what it asked for, and has others wait.
 var errGetIdle = fmt.Errorf("%w: the agent read nothing for too long", outputs.ErrSlow)
 
+// inputName is that of an input in the log of a step of the workflow: with the workflow
+// it is of, if it is another one.
+func inputName(in *model.StepInput, workflow string) string {
+	name := in.FromStep + "/" + in.Name
+	if in.FromWorkflow != workflow {
+		name += " of workflow " + in.FromWorkflow
+	}
+	return name
+}
+
 // Inputs implements proto.StratimOutputsServer.
 func (s *OutputsServer) Inputs(c context.Context, req *proto.InputsRequest) (*proto.InputsResponse, error) {
 	step, err := s.of(c, req.GetStep())
@@ -111,7 +121,7 @@ func (s *OutputsServer) Inputs(c context.Context, req *proto.InputsRequest) (*pr
 	for _, in := range inputs {
 		resp.Inputs = append(resp.Inputs, &proto.StepInput{
 			Input: int32(in.Position), //nolint:gosec // a step has few
-			Name:  in.FromStep + "/" + in.Name, State: string(in.State), Reason: in.Reason, Dir: in.Path,
+			Name:  inputName(in, step.Workflow.Name), State: string(in.State), Reason: in.Reason, Dir: in.Path,
 			Files: int32(in.Files), //nolint:gosec // see outputs.MaxFilesLimit
 			Size:  in.Size, Digest: in.Digest, Pipeline: in.FromPipeline,
 		})

@@ -16,7 +16,9 @@ package log
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"text/template"
@@ -86,6 +88,11 @@ func pipelineLog(client woodpecker.Client, repoID, number int64) error {
 				return err
 			}
 			err := stepLog(client, repoID, number, step.ID)
+			if clientErr, ok := errors.AsType[*woodpecker.ClientError](err); ok && clientErr.StatusCode == http.StatusGone {
+				// the log was deleted, those of the others may be there
+				fmt.Println(clientErr.Message)
+				continue
+			}
 			if err != nil {
 				return err
 			}

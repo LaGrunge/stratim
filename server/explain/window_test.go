@@ -123,8 +123,8 @@ type keptLines struct {
 	err       error
 }
 
-func (k *keptLines) StepLogForget(_ context.Context, stepID int64) error {
-	k.forgotten = append(k.forgotten, stepID)
+func (k *keptLines) StepLogForget(_ context.Context, step *model.Step) error {
+	k.forgotten = append(k.forgotten, step.ID)
 	return k.err
 }
 
@@ -361,4 +361,84 @@ func TestWindowMetaReadFromTheLines(t *testing.T) {
 
 	_, err = NewWindows(errLogs{}, nil).Meta(t.Context(), &model.Step{ID: 1})
 	require.Error(t, err)
+}
+
+// A log that the server deleted by its age says so, one that somebody deleted
+// says that, and one of a step that wrote nothing has neither.
+func TestGoneLogSaysWhy(t *testing.T) {
+	const day = 24 * 3600
+	w := NewWindows(newFakeLogs(map[int64][]*model.LogEntry{1: numbered(3)}), nil)
+	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC).Unix()
+	for name, tc := range map[string]struct {
+		step *model.Step
+		want Gone
+	}{
+		"expired":              {&model.Step{ID: 2, LogExpired: at, LogKeptDays: 90, LogDeleted: true}, Gone{true, "2026-12-24T10:00:00Z", 90}},
+		"not for a day":        {&model.Step{ID: 2, LogExpired: at, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
+		"deleted by hand":      {&model.Step{ID: 2, Finished: at - 90*day, LogDeleted: true}, Gone{Deleted: true}},
+		"expired, not deleted": {&model.Step{ID: 2, Finished: at, LogExpired: at}, Gone{}},
+		"not deleted yet":      {&model.Step{ID: 1, Finished: at - 90*day, LogExpired: at, LogDeleted: true}, Gone{}},
+		"wrote nothing":        {&model.Step{ID: 2, Finished: at}, Gone{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			meta, err := w.Meta(t.Context(), tc.step)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, meta.Gone)
+			window, err := w.Window(t.Context(), tc.step, WindowQuery{From: 1, Grep: "nowhere"})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, window.Gone)
+		})
+	}
+}
+
+type keptCauses map[int64]*model.StepCause
+
+func (k keptCauses) StepCausesOf([]int64, bool) (map[int64]*model.StepCause, error) {
+	if k == nil {
+		return nil, errors.New("away")
+	}
+	return k, nil
+}
+
+// Of a step whose log was deleted the cause found before is told, and that it was
+// deleted; never that the log is empty.
+func TestExplainAGoneLog(t *testing.T) {
+	step := func() *model.Step {
+		s := failedStep(1)
+		s.LogDeleted, s.LogExpired, s.LogKeptDays = true, 1000+90*24*3600, 90
+		return s
+	}
+	kept := keptCauses{1: {StepID: 1, Kind: "compile", Title: "main.cc:3: boom", Line: 812, Confidence: string(High)}}
+	r, err := New(newFakeLogs(nil), Options{Causes: kept}).Explain(t.Context(), step())
+	require.NoError(t, err)
+	assert.Equal(t, []Cause{{Kind: "compile", Title: "main.cc:3: boom", Confidence: High, Excerpt: []Line{}}}, r.Causes)
+	assert.Equal(t, 90, r.KeptDays)
+	assert.Equal(t, "the log was removed after 90 days, on 1970-04-01: logs are kept for a time only", r.String())
+
+	r, err = New(newFakeLogs(nil), Options{Causes: make(keptCauses)}).Explain(t.Context(), step())
+	require.NoError(t, err)
+	require.Len(t, r.Causes, 1)
+	assert.Equal(t, "exit code 1", r.Causes[0].Title, "none was found before")
+
+	_, err = New(newFakeLogs(nil), Options{Causes: keptCauses(nil)}).Explain(t.Context(), step())
+	require.Error(t, err)
+
+	r, err = New(newFakeLogs(nil), Options{Causes: kept}).Explain(t.Context(), failedStep(1))
+	require.NoError(t, err)
+	assert.Equal(t, "exit code 1, the log is empty", r.Causes[0].Title)
+	assert.False(t, r.Deleted)
+
+	assert.Equal(t, "the log was removed after 1 day, on 2026-12-24: logs are kept for a time only", Gone{true, "2026-12-24T10:00:00Z", 1}.String())
+	assert.Equal(t, "the log was removed, on 2026-12-24: logs are kept for a time only", Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}.String())
+	assert.Empty(t, Gone{}.String())
+}
+
+// One whose deletion failed is there still.
+func TestExplainALogNotDeletedYet(t *testing.T) {
+	s := failedStep(1)
+	s.LogDeleted = true
+	r, err := New(newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, "a.cc:1:2: error: boom\n")}), Options{Causes: make(keptCauses)}).Explain(t.Context(), s)
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.Causes[0].Line)
+	assert.False(t, r.Deleted)
 }

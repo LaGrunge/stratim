@@ -18,6 +18,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -82,4 +83,13 @@ func TestOutputsDisk(t *testing.T) {
 			require.NoError(t, app.Run(t.Context(), []string{"agent"}))
 		})
 	}
+}
+
+// Only an agent that can put files in workspaces, and has where to keep them until
+// all are there, is given a workflow with inputs.
+func TestBringsInputs(t *testing.T) {
+	disk := snapshot.NewDisk(t.TempDir(), 1<<20)
+	assert.True(t, bringsInputs(dummy.New(), disk))
+	assert.False(t, bringsInputs(dummy.New(), snapshot.NoDisk(errors.New("none kept"))))
+	assert.False(t, bringsInputs(struct{ backend_types.Backend }{dummy.New()}, disk))
 }

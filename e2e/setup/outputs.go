@@ -26,6 +26,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +39,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
 	blob_s3 "go.woodpecker-ci.org/woodpecker/v3/server/blob/s3"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -70,10 +72,10 @@ func newBlobs(ctx context.Context, t *testing.T) blob.Store {
 }
 
 // newOutputs keeps the outputs of steps with the limits a server has.
-func newOutputs(t *testing.T, s store.Store, blobs blob.Store) *outputs.Service {
+func newOutputs(t *testing.T, s store.Store, blobs blob.Store, expired *atomic.Bool) *outputs.Service {
 	t.Helper()
 	const gib5 = 5 << 30
-	service, err := outputs.New(s, s, blobs, outputs.Options{
+	service, err := outputs.New(agingStore{s, expired}, s, blobs, outputs.Options{
 		MaxStep: gib5, MaxFile: gib5, MaxFiles: 2000, Keep: 14 * 24 * time.Hour, ReadTimeout: 2 * time.Minute, //nolint:mnd
 	})
 	require.NoError(t, err)
@@ -86,6 +88,33 @@ func newOutputs(t *testing.T, s store.Store, blobs blob.Store) *outputs.Service 
 	}
 	return service
 }
+
+// agingStore has all outputs expired once it is told.
+type agingStore struct {
+	store.OutputStore
+	expired *atomic.Bool
+}
+
+func (a agingStore) OutputGet(id int64) (*model.StepOutput, error) {
+	o, err := a.OutputStore.OutputGet(id)
+	if err == nil && a.expired.Load() {
+		o.Expires = 1
+	}
+	return o, err
+}
+
+func (a agingStore) OutputsOfStep(stepID int64) ([]*model.StepOutput, error) {
+	outputs, err := a.OutputStore.OutputsOfStep(stepID)
+	for _, o := range outputs {
+		if a.expired.Load() {
+			o.Expires = 1
+		}
+	}
+	return outputs, err
+}
+
+// ExpireOutputs has the time of all outputs over for the agents.
+func (env *ServerEnv) ExpireOutputs() { env.outputsExpired.Store(true) }
 
 // sweeps takes the jobs of an outputs.Service, and runs none.
 type sweeps chan struct{}

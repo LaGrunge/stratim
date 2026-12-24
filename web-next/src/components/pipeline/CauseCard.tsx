@@ -135,20 +135,25 @@ export function CauseCard({
           </>
         )}
       </p>
-      <div className={'ex' + (cause?.line ? ' win' : '')} data-testid="cause-lines">
-        {around.map((l) => (
-          <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
-            <span className="n">{l.n}</span>
-            <span className={l.n > (cause?.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
-              {paint(l.text)}
-            </span>
-          </div>
-        ))}
-      </div>
+      {cause?.gone ? (
+        <p data-testid="cause-gone">{cause.gone}</p>
+      ) : (
+        <div className={'ex' + (cause?.line ? ' win' : '')} data-testid="cause-lines">
+          {around.map((l) => (
+            <div key={l.n} className={l.n === cause?.line ? 'hit' : undefined}>
+              <span className="n">{l.n}</span>
+              <span className={l.n > (cause?.line ?? 0) && /error|mismatch/i.test(l.text) ? 'rm' : undefined}>
+                {paint(l.text)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
       <CrashFiles outputs={outputs} steps={group.steps} card now={now} onFiles={onFiles} onAll={onAllFiles} />
       <div className="acts">
         <button className="btn pri" onClick={() => onOpen(step, cause?.line)} data-testid="open-log-at-cause">
-          Open log at cause<kbd>l</kbd>
+          {cause?.gone ? 'Open step' : 'Open log at cause'}
+          <kbd>l</kbd>
         </button>
         <button
           className={'btn' + (copied === 'copied' ? ' done' : '')}

@@ -184,7 +184,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 	// once, its finalizers too, as they are the other's to run, and what they
 	// clean up may be the other's by now. Nothing it reports is taken.
 	var isOver atomic.Bool
-	logs := new(stepLogs)
+	logs := r.newStepLogs(workflow, attempt)
 	var kept *outputs.Workflow
 	if r.outputs != nil {
 		flush := func(ctx context.Context) { r.flushLogs(ctx, workflow.ID, workflow.Attempt) }
@@ -240,7 +240,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		pipeline_runtime.WithCancelSignal(cancelSignal),
 		pipeline_runtime.WithKillSignal(killSignal),
 		pipeline_runtime.WithTaskUUID(attempt.id),
-		pipeline_runtime.WithLogger(r.createLogger(logger, workflow, attempt, logs)),
+		pipeline_runtime.WithLogger(r.createLogger(logger, logs)),
 		pipeline_runtime.WithTracer(r.createTracer(ctxMeta, workflowCtx, logger, workflow, attempt, attemptOver)),
 		pipeline_runtime.WithDescription(map[string]string{
 			"workflow_id":     workflow.ID,
@@ -249,7 +249,7 @@ func (r *Runner) Run(runnerCtx context.Context) error {
 		}),
 	}
 	if kept != nil {
-		options = append(options, pipeline_runtime.WithOutputs(kept))
+		options = append(options, pipeline_runtime.WithOutputs(kept), pipeline_runtime.WithInputs(kept))
 	}
 	run := pipeline_runtime.New(workflow.Config, r.backend, options...)
 

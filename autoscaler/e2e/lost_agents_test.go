@@ -205,3 +205,28 @@ func TestTaskAgentsAreNotAbleTo(t *testing.T) {
 		})
 	}
 }
+
+// Once the agents of a pool were seen not to be able to, no more are made for the task,
+// also when they are gone.
+func TestTaskNoAgentWasAbleTo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, testConfig(0, 5), dockerAMD64)
+	task := realWorkflowTask("test", "linux/amd64")
+	task.Requires = []string{"inputs"}
+	h.woodpecker.queue.Pending = []woodpecker.Task{task}
+	h.reconcile(t)
+	require.Len(t, h.provider.deployed, 1)
+	h.connectAgents(t)
+	h.reconcile(t)
+	for id, agent := range h.woodpecker.agents {
+		delete(h.provider.deployed, agent.Name)
+		delete(h.woodpecker.agents, id)
+	}
+	for range 3 {
+		h.reconcile(t)
+		require.Empty(t, h.provider.deployed)
+	}
+	h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, realWorkflowTask("other", "linux/amd64"))
+	h.reconcile(t)
+	require.Len(t, h.provider.deployed, 1)
+}

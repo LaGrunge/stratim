@@ -54,8 +54,9 @@ type docker struct {
 	config config
 	images imageStore // see image_digest.go
 
-	attached  attachments   // see logs.go
-	exitGrace time.Duration // zero: defaultExitGrace
+	attached   attachments   // see logs.go
+	workspaces workspaces    // see delivery.go
+	exitGrace  time.Duration // zero: defaultExitGrace
 }
 
 const (
@@ -182,6 +183,12 @@ func (e *docker) SetupWorkflow(ctx context.Context, conf *backend_types.Config, 
 }
 
 func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUUID string) error {
+	return e.startStep(ctx, step, taskUUID, nil)
+}
+
+// startStep creates the container of a step and starts it, with prepare, if there
+// is one, done between.
+func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUUID string, prepare func() error) error {
 	options, err := parseBackendOptions(step)
 	if err != nil {
 		log.Error().Err(err).Msg("could not parse backend options")
@@ -227,7 +234,7 @@ func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUU
 	// add default volumes to the host configuration
 	hostConfig.Binds = utils.DeduplicateStrings(append(hostConfig.Binds, e.config.volumes...))
 
-	_, err = e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
+	err = e.createContainer(ctx, client.ContainerCreateOptions{
 		Config:     config,
 		HostConfig: hostConfig,
 		Name:       containerName,
@@ -246,7 +253,7 @@ func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUU
 		}
 		responseBody.Close()
 
-		_, err = e.client.ContainerCreate(ctx, client.ContainerCreateOptions{
+		err = e.createContainer(ctx, client.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
 			Name:       containerName,
@@ -277,6 +284,12 @@ func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUU
 			if err != nil {
 				return err
 			}
+		}
+	}
+
+	if prepare != nil {
+		if err := prepare(); err != nil {
+			return err
 		}
 	}
 
@@ -395,8 +408,7 @@ func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, task
 	if _, err := e.client.ContainerRemove(ctx, toContainerName(step), removeOpts); err != nil && !isErrContainerNotFoundOrNotRunning(err) {
 		return fmt.Errorf("could not remove container '%s': %w", step.Name, err)
 	}
-
-	return nil
+	return e.removeHelper(ctx, step)
 }
 
 // StopStep implements snapshot.Backend.
@@ -428,6 +440,7 @@ func (e *docker) StopStep(ctx context.Context, step *backend_types.Step, taskUUI
 
 func (e *docker) DestroyWorkflow(ctx context.Context, conf *backend_types.Config, taskUUID string) error {
 	log.Trace().Str("taskUUID", taskUUID).Msgf("delete workflow environment")
+	defer e.workspaces.forget(conf.Volume)
 
 	errWG := errgroup.Group{}
 

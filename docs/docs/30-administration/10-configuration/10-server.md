@@ -1475,7 +1475,18 @@ How many logs are moved at once. `0` is half of the processors, at least one. It
 - Name: `STRATIM_LOG_SEAL_SWEEP`
 - Default: `true`
 
-Delete the logs in the blob store that are not used any more, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. Set it to `false` before you start the server with a database restored from a backup: the database may not know the latest logs in the blob store. The names of the objects tell whose logs they are: `logs/<step ID>.<attempt>.<random>`.
+Delete the logs in the blob store that are not used any more, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. Set it to `false` before you start the server with a database restored from a backup: the database may not know the latest logs in the blob store. The names of the objects tell whose logs they are: `logs/<step ID>.<attempt>.<random>`. While it is off, no log is deleted by its age either.
+
+---
+
+### LOG_SEAL_KEEP
+
+- Name: `STRATIM_LOG_SEAL_KEEP`
+- Default: `2160h` (90 days)
+
+How long logs are kept, from the end of the step. This is also for the logs that were to be moved but stayed in the log store as something is wrong with them. `0` keeps them for ever. Then a log is deleted as if somebody deleted it: with the lines of it that the server keeps to explain why the step failed. The step and its results stay. A job looks every 10 minutes for what is to be deleted, also if [`STRATIM_LOG_SEAL`](#log_seal) is off. If there are very many, it goes on the next time. In place of the log, the UI and the API tell when it was deleted, and its download answers with status 410. Logs that were never to be moved are not deleted.
+
+Do not delete these objects by a lifecycle rule of the bucket: the server would still look for them. Prometheus gets the metric `stratim_logs_expired_total`.
 
 ---
 

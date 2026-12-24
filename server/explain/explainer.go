@@ -85,6 +85,7 @@ type Result struct {
 	// Untrusted is always true: the titles and excerpts are text of the
 	// log.
 	Untrusted bool `json:"untrusted"`
+	Gone
 } //	@name	StepExplanation
 
 // Explainer explains steps from their logs and keeps the results of the
@@ -96,6 +97,12 @@ type Explainer struct {
 	cache  *cache
 	now    func() time.Time
 	tests  TestsStore
+	causes CausesStore
+}
+
+// CausesStore has the causes found before.
+type CausesStore interface {
+	StepCausesOf(stepIDs []int64, excerpts bool) (map[int64]*model.StepCause, error)
 }
 
 // TestsStore has the tests read of the steps that ended.
@@ -115,6 +122,9 @@ type Options struct {
 	// Tests are asked for the tests of a log not read through in time;
 	// none are if nil.
 	Tests TestsStore
+	// Causes are asked for the cause of a step whose log was deleted; none are
+	// if nil.
+	Causes CausesStore
 }
 
 // New makes an explainer of the steps' logs.
@@ -125,7 +135,7 @@ func New(logs Logs, o Options) *Explainer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests}
+	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests, causes: o.Causes}
 }
 
 // errPanicked is the error of an explanation that panicked.
@@ -191,7 +201,16 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 	if err != nil {
 		return nil, err
 	}
-	causes, err := Analyze(ctx, in)
+	var gone Gone
+	var causes []Cause
+	if last < 0 {
+		gone = GoneOf(step)
+	}
+	if gone.Deleted && failed(in) {
+		causes, err = x.goneResult(ctx, step, in)
+	} else {
+		causes, err = Analyze(ctx, in)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +222,7 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 		From:       from,
 		Whole:      whole,
 		Untrusted:  true,
+		Gone:       gone,
 	}
 	if step.State.IsDone() && step.Started > 0 {
 		code := step.ExitCode

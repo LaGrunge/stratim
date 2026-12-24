@@ -71,6 +71,12 @@ type AgentConn struct {
 	AgentID         int64
 }
 
+// AddCapability tells the server from now on that the agent is able to more. It is
+// called before the calls of the agent.
+func (c *AgentConn) AddCapability(capability string) {
+	c.AuthInterceptor.capabilities = append(c.AuthInterceptor.capabilities, capability)
+}
+
 // Close closes both connections. Safe to call even if one or both are nil.
 func (c *AgentConn) Close() {
 	if c.MainConn != nil {

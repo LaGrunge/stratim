@@ -17,6 +17,7 @@
 package snapshot
 
 import (
+	"os"
 	"runtime"
 	"syscall"
 )
@@ -37,4 +38,18 @@ func diskStat(dir string) (DiskStat, error) {
 		Free: int64(disk.Bavail) * size, Total: blocks * size, //nolint:gosec // the same
 		Memory: runtime.GOOS == "linux" && uint64(disk.Type) == tmpfsMagic, //nolint:gosec // the same
 	}, nil
+}
+
+// allocated is how much of the disk a file takes, 0 if that is not known.
+func allocated(file *os.File) int64 {
+	info, err := file.Stat()
+	if err != nil {
+		return 0
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0
+	}
+	const block = 512 // whatever those of the disk are
+	return stat.Blocks * block
 }

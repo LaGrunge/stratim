@@ -1154,3 +1154,43 @@ func TestSuperseded(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "END success\n"), text)
 	assert.Contains(t, text, "superseded by #3, not counted")
 }
+
+// A log that is gone says why, and is told from one of a step that wrote nothing.
+func TestLogWithoutLines(t *testing.T) {
+	h := newHarness(t)
+	h.backend.logs[9912] = nil
+	for _, tc := range []struct {
+		status, want string
+		gone         explain.Gone
+	}{
+		{"failure", "the log was removed after 90 days, on 2026-12-24: logs are kept for a time only", explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}},
+		{"failure", "somebody deleted the log", explain.Gone{Deleted: true}},
+		{"failure", "the step wrote no lines", explain.Gone{}},
+		{"running", "no lines yet", explain.Gone{}},
+	} {
+		h.backend.statuses[9912], h.backend.gone = tc.status, map[int64]explain.Gone{9912: tc.gone}
+		for _, args := range []map[string]any{{"step": 9912, "from": 1}, {"step": 9912, "grep": "x"}} {
+			assert.Equal(t, "step 9912 "+tc.status+" · "+tc.want, h.ok("ci_log", args))
+		}
+	}
+}
+
+// The cause of a step whose log is gone is told with that, and no call reads the
+// log.
+func TestCauseOfAGoneLog(t *testing.T) {
+	h := newHarness(t)
+	gone := explain.Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}
+	h.backend.causes[9912] = &explain.Result{
+		StepID: 9912, StepStatus: "failure", Whole: true, Gone: gone,
+		Causes: []explain.Cause{{Kind: "compile", Title: "main.cc:3: boom", Confidence: explain.High, Excerpt: []explain.Line{}}},
+	}
+	text := h.ok("ci_explain", map[string]any{"step": 9912})
+	assert.Contains(t, text, "step 9912 failure · the log was removed after 90 days, on 2026-12-24")
+	assert.Contains(t, text, "main.cc:3: boom")
+	assert.NotContains(t, text, "0 lines")
+	assert.NotContains(t, text, "ci_log")
+	text = h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": 77})
+	assert.Contains(t, text, "main.cc:3: boom")
+	assert.Contains(t, text, "the log was removed after 90 days, on 2026-12-24")
+	assert.NotContains(t, text, "ci_log step=9912")
+}

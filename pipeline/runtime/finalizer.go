@@ -121,13 +121,14 @@ func (r *Runtime) FinalizeDeadline() time.Time {
 	return time.Time{}
 }
 
-// finalTime is a deadline of the finalizers, moved by the time their outputs
-// took: that is not theirs.
+// finalTime is a deadline of the finalizers, moved by the time their outputs and
+// inputs took: that is not theirs.
 func (r *Runtime) finalTime(deadline int64) time.Time {
 	return time.Unix(0, deadline).Add(r.keeping.total())
 }
 
-// keepingTime is the time in which outputs were taken, of one step or more.
+// keepingTime is the time in which outputs were taken or inputs brought, of one
+// step or more.
 type keepingTime struct {
 	mu    sync.Mutex
 	steps int

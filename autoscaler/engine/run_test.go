@@ -79,13 +79,17 @@ func TestRunOnTheTimer(t *testing.T) {
 // for the next tick.
 func TestRunKickAfterATick(t *testing.T) {
 	a, starts := reconcilingAutoscaler(t, "run-gap")
+	kicked := func() float64 {
+		return testutil.ToFloat64(reconciles.WithLabelValues("run-gap", TriggerQueue, "error"))
+	}
+	before := kicked() // the count is of the process: another run of the test was in it
 	kicks := NewKicks()
 	stop := runFor(t, a, 300*time.Millisecond, kicks)
 	require.Eventually(t, func() bool { return len(starts()) == 1 }, 5*time.Second, time.Millisecond)
 
 	kicks.Kick()
 	require.Eventually(t, func() bool {
-		return testutil.ToFloat64(reconciles.WithLabelValues("run-gap", TriggerQueue, "error")) == 1
+		return kicked() == before+1
 	}, 5*time.Second, time.Millisecond)
 	stop()
 	all := starts()

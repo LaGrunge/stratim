@@ -52,6 +52,8 @@ export interface Cause {
   line?: number;
   confidence: Confidence;
   excerpt?: CauseLine[];
+  /** What to say of its log, if that was deleted: set by the page, not by the server. */
+  gone?: string;
   /** Always true: the title and excerpt quote the log. */
   untrusted?: boolean;
 }

@@ -84,7 +84,7 @@ func TestInputsOfAnAgent(t *testing.T) {
 		assert.Positive(t, resp.GetMaxGets())
 		require.Len(t, resp.GetInputs(), 1)
 		in := resp.GetInputs()[0]
-		assert.Equal(t, []any{int32(0), "build/logs", "pending", "src", int32(1), int64(len(content))},
+		assert.Equal(t, []any{int32(0), "build/logs of workflow pkg", "pending", "src", int32(1), int64(len(content))},
 			[]any{in.GetInput(), in.GetName(), in.GetState(), in.GetDir(), in.GetFiles(), in.GetSize()})
 		assert.Len(t, in.GetDigest(), 64)
 	}

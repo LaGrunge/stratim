@@ -1,0 +1,319 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//go:build test
+
+package scenarios
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
+
+	"go.woodpecker-ci.org/woodpecker/v3/e2e/setup"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/docker"
+	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
+)
+
+// inputFiles are a workflow that makes packages, and one whose step has them as an
+// input, twice, and fails once.
+var inputFiles = []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: build
+    image: dummy
+    environment:
+      STEP_FILES: '[{"path": "build/a.deb", "content": "a package"}, {"path": "build/big", "size": 5000000}]'
+    commands: [echo building]
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: install
+    image: dummy
+    environment:
+      STEP_EXIT_CODE: '${FLAKY_EXIT:-1}'
+    commands: [echo installing]
+    inputs:
+      - { workflow: pkg, step: build, output: packages }
+      - { workflow: pkg, step: build, output: packages, path: again }
+`)}}
+
+func startInputs(t *testing.T, files []*forge_types.FileMeta, opts ...setup.AgentOption) (*setup.ServerEnv, *model.Pipeline) {
+	t.Helper()
+	env := setup.StartServer(t.Context(), t, files)
+	env.AllowOwner(t, true)
+	setup.WaitForAgentRegistered(t, env.Store, setup.StartAgent(t, env.GRPCAddr, opts...))
+	created, err := pipeline.Create(t.Context(), env.Store, env.Fixtures.Repo, env.DummyPipeline(model.EventPush))
+	require.NoError(t, err)
+	return env, created
+}
+
+// settledInputs are the inputs of the step once all are told of.
+func settledInputs(t *testing.T, env *setup.ServerEnv, step *model.Step) []*model.StepInput {
+	t.Helper()
+	var inputs []*model.StepInput
+	require.Eventually(t, func() bool {
+		var err error
+		inputs, err = env.Store.InputsOfStep(step.ID)
+		require.NoError(t, err)
+		for _, in := range inputs {
+			if in.State == model.InputPending || in.State == model.InputWaiting {
+				return false
+			}
+		}
+		return len(inputs) > 0
+	}, 20*time.Second, 50*time.Millisecond, "the inputs of step %s are not told of", step.Name)
+	return inputs
+}
+
+// TestInputs: a step starts with the files a step of another workflow left, the
+// same ones. A restart of the failed workflows brings those of the pipeline before.
+func TestInputs(t *testing.T) {
+	env, created := startInputs(t, inputFiles)
+	check := func(p *model.Pipeline) {
+		step := setup.WaitForStep(t, env.Store, p, "install")
+		log := loggedOutputs(t, env, step, "installing")
+		for _, dir := range []string{"", "again/"} {
+			assert.Regexp(t, fmt.Sprintf(`(?m)^input \S*%sbuild/a.deb 9 644 %x$`, dir, sha256.Sum256([]byte("a package"))), log)
+			assert.Regexp(t, fmt.Sprintf(`(?m)^input \S*%sbuild/big 5000000 644 `, dir), log)
+		}
+		assert.Contains(t, log, fmt.Sprintf("of pipeline #%d (", created.Number))
+		inputs := settledInputs(t, env, step)
+		require.Len(t, inputs, 2)
+		for _, in := range inputs {
+			assert.Equal(t, model.InputDelivered, in.State, in.Reason)
+			assert.Equal(t, created.Number, in.FromPipeline)
+			assert.Equal(t, "pkg", in.FromWorkflow)
+			assert.Equal(t, 2, in.Files)
+		}
+	}
+	failed := setup.WaitForPipeline(t, env.Store, created.ID)
+	require.Equal(t, model.StatusFailure, failed.Status)
+	check(failed)
+
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"FLAKY_EXIT": "0"})
+	require.NoError(t, err)
+	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
+	require.Equal(t, model.StatusSuccess, finished.Status)
+	assert.Equal(t, map[string]model.StatusValue{"test": model.StatusSuccess}, workflowStates(t, env, finished))
+	check(finished)
+}
+
+// TestInputsExpired: the step does not start, and tells why.
+func TestInputsExpired(t *testing.T) {
+	env, created := startInputs(t, inputFiles)
+	failed := setup.WaitForPipeline(t, env.Store, created.ID)
+	require.Equal(t, model.StatusFailure, failed.Status)
+	env.ExpireOutputs()
+	restarted, err := pipeline.RestartFailed(t.Context(), env.Store, failed, env.Fixtures.Owner, env.Fixtures.Repo, map[string]string{"FLAKY_EXIT": "0"})
+	require.NoError(t, err)
+	finished := setup.WaitForPipeline(t, env.Store, restarted.ID)
+	assert.Equal(t, model.StatusFailure, finished.Status)
+	step := setup.WaitForStep(t, env.Store, finished, "install")
+	assert.Equal(t, model.StatusFailure, step.State)
+	assert.Contains(t, step.Error, "the step did not start, for its inputs: ")
+	assert.Contains(t, step.Error, "restart the whole pipeline to make them again")
+	log := loggedOutputs(t, env, step, "inputs: the step does not start")
+	assert.Contains(t, log, "its files expired on ")
+	assert.NotContains(t, log, "installing")
+	assert.Equal(t, model.InputFailed, settledInputs(t, env, step)[0].State)
+}
+
+// TestInputsIgnored: a step that cannot start for its inputs fails, and if its failure
+// is ignored the next one runs and the pipeline is a success.
+func TestInputsIgnored(t *testing.T) {
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: build
+    image: dummy
+    commands: [echo building]
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: install
+    image: dummy
+    commands: [echo installing]
+    failure: ignore
+    inputs: [ { workflow: pkg, step: build, output: packages } ]
+  - name: after
+    image: dummy
+    commands: [echo after]
+`)}})
+	finished := setup.WaitForPipeline(t, env.Store, created.ID)
+	assert.Equal(t, model.StatusSuccess, finished.Status)
+	step := setup.WaitForStep(t, env.Store, finished, "install")
+	assert.Equal(t, model.StatusFailure, step.State)
+	assert.Contains(t, step.Error, "the step did not start, for its inputs: build/packages of workflow pkg: ")
+	assert.Equal(t, model.StatusSuccess, setup.WaitForStep(t, env.Store, finished, "after").State)
+}
+
+// TestInputsWithoutAnAgent: the workflow waits for an agent that is able to bring
+// files, and it is told so.
+func TestInputsWithoutAnAgent(t *testing.T) {
+	env, created := startInputs(t, inputFiles, setup.BringingNoInputs())
+	setup.WaitForStepStatus(t, env.Store, created, "build", model.StatusSuccess, 20*time.Second)
+	var waiting *view.Waiting
+	require.Eventually(t, func() bool {
+		var told view.PipelineSummary
+		env.GetV2(t, fmt.Sprintf("pipelines/%d", created.ID), &told)
+		for _, w := range told.Workflows {
+			if w.Name == "test" {
+				waiting = w.Waiting
+			}
+		}
+		return waiting != nil
+	}, 20*time.Second, 100*time.Millisecond)
+	assert.Equal(t, view.WaitingNoCapableAgent, waiting.Reason)
+	assert.Contains(t, waiting.Message, "no agent with inputs")
+
+	setup.StartAgent(t, env.GRPCAddr, setup.WithHostname("able"))
+	finished := setup.WaitForPipeline(t, env.Store, created.ID)
+	assert.Equal(t, model.InputDelivered, settledInputs(t, env, setup.WaitForStep(t, env.Store, finished, "install"))[0].State)
+}
+
+// TestInputsDocker is the whole way with containers: files of one, in those of
+// another workflow, of a plugin too, and a link that would lead them elsewhere. It
+// runs where STRATIM_E2E_DOCKER is set, on the daemon of the docker command.
+func TestInputsDocker(t *testing.T) {
+	if os.Getenv("STRATIM_E2E_DOCKER") == "" {
+		t.Skip("STRATIM_E2E_DOCKER is not set")
+	}
+	const plugin = "stratim-e2e-plugin:inputs"
+	run := func(args ...string) {
+		out, err := exec.CommandContext(context.WithoutCancel(t.Context()), "docker", args...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(`FROM busybox
+RUN mkdir /data
+VOLUME /data
+ENTRYPOINT ["sh", "-c", "cd $CI_WORKSPACE && echo plugin has $(cat for/build/a.deb) && ls -l for/build/run"]
+`), 0o600))
+	run("build", "-q", "-t", plugin, dir)
+	t.Cleanup(func() { run("rmi", plugin) })
+
+	env, created := startInputs(t, []*forge_types.FileMeta{{Name: ".woodpecker/pkg.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: build
+    image: busybox
+    commands:
+      - mkdir build && echo a package > build/a.deb && echo run > build/run && chmod 750 build/run
+      - head -c 30000000 /dev/urandom > build/big && echo made $(sha256sum < build/big)
+    outputs: { packages: build }
+`)}, {Name: ".woodpecker/test.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: before
+    image: busybox
+    commands: [mkdir build && echo old > build/a.deb && echo mine > build/mine]
+  - name: install
+    image: busybox
+    commands:
+      - echo step has $(cat build/a.deb) and $(cat build/mine)
+      - echo made $(sha256sum < build/big)
+      - test $(find build/a.deb -mmin -10)
+    inputs: [ { workflow: pkg, step: build, output: packages } ]
+  - name: publish
+    image: ` + plugin + `
+    settings: { target: none }
+    inputs: [ { workflow: pkg, step: build, output: packages, path: for } ]
+`)}, {Name: ".woodpecker/link.yaml", Data: []byte(`
+skip_clone: true
+steps:
+  - name: before
+    image: busybox
+    commands: [ln -s /data for]
+  - name: lost
+    image: ` + plugin + `
+    settings: { target: none }
+    inputs: [ { workflow: pkg, step: build, output: packages, path: for } ]
+`)}}, setup.WithBackend(newDockerBackend(t)))
+
+	finished := setup.WaitForPipelineStatus(t, env.Store, created.ID, model.StatusFailure, 3*time.Minute)
+	states := workflowStates(t, env, finished)
+	build := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "build"), "made ")
+	install := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "install"), "made ")
+	assert.Equal(t, map[string]model.StatusValue{"pkg": model.StatusSuccess, "test": model.StatusSuccess, "link": model.StatusFailure}, states, install)
+	assert.Contains(t, install, "step has a package and mine")
+	assert.Equal(t, lineWith(build, "made "), lineWith(install, "made "))
+	publish := loggedOutputs(t, env, setup.WaitForStep(t, env.Store, finished, "publish"), "for/build/run")
+	assert.Contains(t, publish, "plugin has a package")
+	assert.Contains(t, publish, "-rwxr-x---")
+
+	lost := setup.WaitForStep(t, env.Store, finished, "lost")
+	assert.Contains(t, lost.Error, "for/build/a.deb of build/packages of workflow pkg: it is not there for the step, as a directory on the way is a link out of the workspace, or a volume")
+	assert.NotContains(t, loggedOutputs(t, env, lost, "the step does not start"), "plugin has")
+	assert.Equal(t, model.InputFailed, settledInputs(t, env, lost)[0].State)
+}
+
+// lineWith is the first line with the text.
+func lineWith(log, text string) string {
+	for line := range strings.Lines(log) {
+		if strings.HasPrefix(line, text) {
+			return line
+		}
+	}
+	return "none with " + text
+}
+
+// newDockerBackend is the backend of docker, set up by the environment.
+func newDockerBackend(t *testing.T) backend_types.Backend {
+	t.Helper()
+	backend := docker.New()
+	files, ok := backend.(snapshot.Backend)
+	require.True(t, ok)
+	places, ok := backend.(delivery.Backend)
+	require.True(t, ok)
+	return &dockerBackend{Backend: backend, files: files, placer: places}
+}
+
+type (
+	files  = snapshot.Backend
+	placer = delivery.Backend
+)
+
+// dockerBackend loads as if the agent was run without flags.
+type dockerBackend struct {
+	backend_types.Backend
+	files
+	placer
+}
+
+func (b *dockerBackend) Load(ctx context.Context) (info *backend_types.BackendInfo, err error) {
+	err = (&cli.Command{Flags: docker.Flags, Action: func(_ context.Context, c *cli.Command) error {
+		info, err = b.Backend.Load(context.WithValue(ctx, backend_types.CliCommand, c))
+		return err
+	}}).Run(ctx, []string{"agent"})
+	return info, err
+}

@@ -29,14 +29,12 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
-// SweepKind is the kind of the jobs that see to what is left: the sweep deletes
-// the objects that are dead, the scan finds logs that were not sealed.
-const SweepKind = "log.sweep"
-
-// The keys of the two.
+// SweepKind and ScanKind are the kinds of the jobs that see to what is left: the
+// sweep deletes what is old, the scan finds logs that were not sealed. Neither
+// waits for the other.
 const (
-	sweepKey = "sweep"
-	scanKey  = "scan"
+	SweepKind = "log.sweep"
+	ScanKind  = "log.scan"
 )
 
 const (
@@ -58,17 +56,17 @@ const (
 func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
 	ticker := time.NewTicker(sweepEvery)
 	defer ticker.Stop()
-	enqueue := func(key string) {
-		if _, err := queue.Enqueue(SweepKind, key, struct{}{}, 0); err != nil {
-			log.Error().Err(err).Msgf("logseal: cannot queue the %s", key)
+	enqueue := func(kind string) {
+		if _, err := queue.Enqueue(kind, kind, struct{}{}, 0); err != nil {
+			log.Error().Err(err).Msgf("logseal: cannot queue %s", kind)
 		}
 	}
 	for ticks := 0; ; ticks++ {
 		if !s.opts.NoSweep {
-			enqueue(sweepKey)
+			enqueue(SweepKind)
 		}
 		if s.opts.Enabled && ticks%scanTicks == 0 {
-			enqueue(scanKey)
+			enqueue(ScanKind)
 		}
 		select {
 		case <-ctx.Done():
@@ -78,9 +76,9 @@ func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
 	}
 }
 
-// Sweep deletes the objects that are dead, and sees to those that are pending for
-// too long. The row of one that may still be being written stays, so that it is
-// deleted again.
+// Sweep sees to the objects that are pending for too long, deletes the logs that
+// were kept for long enough, and the objects that are dead. The row of one that may
+// still be being written stays, so that it is deleted again.
 func (s *Sealer) Sweep(ctx context.Context) error {
 	if s.opts.NoSweep {
 		return nil
@@ -89,7 +87,58 @@ func (s *Sealer) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(s.sweepPending(ctx, storeID), s.sweepDead(ctx, storeID))
+	return errors.Join(s.sweepPending(ctx, storeID), s.expire(ctx), s.sweepDead(ctx, storeID))
+}
+
+// expire deletes the logs of the steps that ended longer ago than logs are kept.
+// Their objects are dead then, and deleted with the others: this ends when half of
+// the time of the job is over, so that there is time for them. The next sweep goes
+// on.
+func (s *Sealer) expire(ctx context.Context) error {
+	if s.opts.Keep <= 0 || s.opts.Delete == nil {
+		return nil
+	}
+	const day = 24 * time.Hour
+	start := time.Now()
+	deadline, limited := ctx.Deadline()
+	now := s.opts.Now()
+	var first error
+	failed := 0
+	done := func() error {
+		if first == nil {
+			return nil
+		}
+		return fmt.Errorf("%d logs were not deleted by their age, first %w", failed, first)
+	}
+	for after := int64(0); ; {
+		rows, err := s.store.LogObjectsOld(ctx, now.Add(-s.opts.Keep).Unix(), after, s.batch)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if limited && time.Since(start) > time.Until(deadline) {
+				return done()
+			}
+			after = row.ID
+			err := s.opts.Delete(ctx, &model.Step{
+				ID: row.StepID, PipelineID: row.PipelineID, Attempt: row.Attempt,
+				LogExpired: now.Unix(), LogKeptDays: int(now.Sub(time.Unix(row.Ended, 0)) / day),
+			})
+			switch {
+			case ctx.Err() != nil:
+				return ctx.Err()
+			case err == nil:
+				s.expired.Inc()
+				continue
+			case first == nil:
+				first = fmt.Errorf("that of step %d, attempt %d: %w", row.StepID, row.Attempt, err)
+			}
+			failed++
+		}
+		if len(rows) < s.batch {
+			return done()
+		}
+	}
 }
 
 func (s *Sealer) sweepDead(ctx context.Context, storeID string) error {

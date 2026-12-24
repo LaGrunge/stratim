@@ -18,6 +18,7 @@ import (
 	"context"
 
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/tracing"
@@ -55,6 +56,22 @@ type OutputKeeper interface {
 func WithOutputs(outputs OutputKeeper) Option {
 	return func(r *Runtime) {
 		r.outputs = outputs
+	}
+}
+
+// InputBringer brings the files of the inputs of steps.
+type InputBringer interface {
+	// Bring calls start once it has all files of the inputs of the step that are
+	// not in its workspace, checked; start calls placed once they are in it. It gives the error of start. If it cannot get
+	// them it gives an error that tells the user why, without a start.
+	Bring(ctx context.Context, step *backend_types.Step, start func(files []delivery.File, placed func()) error) error
+}
+
+// WithInputs sets who brings the inputs of steps. Without, a step with files to be
+// brought does not start.
+func WithInputs(inputs InputBringer) Option {
+	return func(r *Runtime) {
+		r.inputs = inputs
 	}
 }
 

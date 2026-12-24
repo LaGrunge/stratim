@@ -337,6 +337,32 @@ func TestDelete(t *testing.T) {
 	})
 }
 
+type noDelete struct {
+	log.Service
+	Objects
+}
+
+func (noDelete) LogDelete(context.Context, *model.Step) error { return errors.New("not now") }
+
+func (noDelete) LogObjectsDelete(context.Context, int64, int) error { return errors.New("not now") }
+
+// If a half of it fails the rows of the objects stay, by which it is found again.
+func TestDeleteFailsHalfway(t *testing.T) {
+	eachStore(t, func(t *testing.T, e *env) {
+		e.add(0, "a", "b")
+		e.seal()
+		broken := noDelete{e.inner, e}
+		for _, logs := range []*Store{New(broken, e, e.blobs), New(e.inner, broken, e.blobs)} {
+			require.Error(t, logs.LogDelete(t.Context(), e.step))
+			object, err := e.db.LogObjectFind(t.Context(), e.step.ID, e.step.Attempt, false)
+			require.NoError(t, err)
+			require.NotNil(t, object)
+		}
+		require.NoError(t, e.logs.LogDelete(t.Context(), e.step))
+		assert.Empty(t, e.read())
+	})
+}
+
 // While a log is read it may be sealed, and be deleted where it is read from.
 func TestSealedWhileRead(t *testing.T) {
 	eachStore(t, func(t *testing.T, e *env) {

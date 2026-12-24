@@ -130,7 +130,9 @@ type ServerEnv struct {
 	// see RestartServer.
 	stopQueue context.CancelCauseFunc
 	stopGRPC  func()
-	ctx       context.Context
+	// outputsExpired is set by ExpireOutputs.
+	outputsExpired *atomic.Bool
+	ctx            context.Context
 	// rpcStore is the store the gRPC service uses: Store, failing when told
 	// (see FailWorkflowFinish).
 	rpcStore *FaultyStore
@@ -279,8 +281,9 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Statuses = newStatusSender(statusCtx, memStore, mgr)
 	server.Config.Services.Statuses.Resend(statusCtx)
 
+	outputsExpired := new(atomic.Bool)
 	server.Config.Services.Blobs = blobs
-	server.Config.Services.Outputs = newOutputs(t, memStore, blobs) //nolint:contextcheck
+	server.Config.Services.Outputs = newOutputs(t, memStore, blobs, outputsExpired) //nolint:contextcheck
 
 	server.Config.Server.AgentToken = TestAgentToken
 	server.Config.Server.Host = "http://localhost"
@@ -337,9 +340,11 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		stopStatuses: stopStatuses,
 		stopQueue:    stopQueue,
 		stopGRPC:     stopGRPC,
-		ctx:          ctx,
-		rpcStore:     rpcStore,
-		steps:        steps,
+
+		outputsExpired: outputsExpired,
+		ctx:            ctx,
+		rpcStore:       rpcStore,
+		steps:          steps,
 
 		Inbox: inbox,
 		Reconciler: webhook.NewReconciler(memStore, webhook.ReconcilerOptions{
@@ -474,7 +479,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	require.NoError(t, err, "create queue")
 	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, envPulls{&env}, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
-	server.Config.Services.Outputs = newOutputs(t, env.Store, env.Blobs)
+	server.Config.Services.Outputs = newOutputs(t, env.Store, env.Blobs, env.outputsExpired)
 	env.WorkflowEnd.Publisher = sched
 	env.Queue = restarted
 	env.stopQueue = stopQueue
