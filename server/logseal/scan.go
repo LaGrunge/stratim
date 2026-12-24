@@ -20,7 +20,8 @@ package logseal
 // is for this run of the server only.
 //
 // Looked at are the steps of the pipelines that ended in the last scanFor, or did
-// not end yet. The position (Sealer.after) passes a step once its pipeline is
+// not end yet: by when the server wrote that end, as the clock of an agent may be
+// wrong. The position (Sealer.after) passes a step once its pipeline is
 // over, so that it has no other attempt and no later line, and no log of it is
 // left in the log store, or it is out of that time. All else holds the position:
 // the steps after it are looked at each time.
@@ -110,13 +111,15 @@ func (s *Sealer) Scan(ctx context.Context) error {
 // whether the step is passed.
 func (s *Sealer) scan(ctx context.Context, step *model.LogStep) (pass bool, _ error) {
 	now := s.opts.Now()
-	ended := time.Unix(max(step.Finished, step.PipelineFinished), 0)
+	own := believed(step.Finished, step.PipelineCreated, now.Unix())
+	// not before the end of the pipeline, whatever the clock of its agent says
+	ended := time.Unix(max(own, step.PipelineUpdated), 0)
 	over := step.PipelineStatus.IsDone() && ended.Before(now.Add(-service_log.LateFor-settleMargin))
 	late := over && ended.Before(now.Add(-scanFor))
 	switch {
 	case step.LogDeleted:
 		return over, nil
-	case !late && (!step.State.IsDone() || !over && step.Finished == 0 || step.Finished > now.Add(-scanAfter).Unix()):
+	case !late && (!step.State.IsDone() || !over && own == 0 || own > now.Add(-scanAfter).Unix()):
 		// one with no end of its own may get lines until its pipeline is over
 		return false, nil
 	}

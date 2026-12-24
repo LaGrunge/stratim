@@ -168,18 +168,20 @@ func TestStepLogForgetExpired(t *testing.T) {
 	}
 	_, err := env.engine.Insert(&model.StepCause{StepID: id, PipelineID: env.step.PipelineID, Kind: "k", Title: "t", Excerpt: []model.CauseLine{{N: 1, Text: "a line"}}})
 	require.NoError(t, err)
-	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 2, LogExpired: 7000}))
+	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 2, LogExpired: 7000, LogKeptDays: 90}))
 	assert.False(t, load().LogDeleted, "it is of another attempt")
 	assert.Zero(t, load().LogExpired)
+	assert.Zero(t, load().LogKeptDays)
 	causes, err := env.StepCausesOf([]int64{id}, true)
 	require.NoError(t, err)
 	assert.Len(t, causes[id].Excerpt, 1)
 
 	before := load()
-	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 1, LogExpired: 7000}))
+	require.NoError(t, env.StepLogForget(t.Context(), &model.Step{ID: id, Attempt: 1, LogExpired: 7000, LogKeptDays: 90}))
 	require.NoError(t, env.StepUpdate(before))
 	assert.True(t, load().LogDeleted)
 	assert.EqualValues(t, 7000, load().LogExpired)
+	assert.Equal(t, 90, load().LogKeptDays)
 	causes, err = env.StepCausesOf([]int64{id}, true)
 	require.NoError(t, err)
 	assert.Empty(t, causes[id].Excerpt)
@@ -193,6 +195,7 @@ func TestStepLogForgetExpired(t *testing.T) {
 	require.Equal(t, 2, load().Attempt)
 	assert.False(t, load().LogDeleted, "the next attempt has a log of its own")
 	assert.Zero(t, load().LogExpired)
+	assert.Zero(t, load().LogKeptDays)
 }
 
 // A log deleted by a server as another keeps the cause: whichever is first, no

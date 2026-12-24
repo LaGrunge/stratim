@@ -98,6 +98,7 @@ func (s *Sealer) expire(ctx context.Context) error {
 	if s.opts.Keep <= 0 || s.opts.Delete == nil {
 		return nil
 	}
+	const day = 24 * time.Hour
 	start := time.Now()
 	deadline, limited := ctx.Deadline()
 	now := s.opts.Now()
@@ -119,7 +120,10 @@ func (s *Sealer) expire(ctx context.Context) error {
 				return done()
 			}
 			after = row.ID
-			err := s.opts.Delete(ctx, &model.Step{ID: row.StepID, PipelineID: row.PipelineID, Attempt: row.Attempt, LogExpired: now.Unix()})
+			err := s.opts.Delete(ctx, &model.Step{
+				ID: row.StepID, PipelineID: row.PipelineID, Attempt: row.Attempt,
+				LogExpired: now.Unix(), LogKeptDays: int(now.Sub(time.Unix(row.Ended, 0)) / day),
+			})
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()

@@ -91,7 +91,8 @@ func (s storage) StepLogForget(ctx context.Context, step *model.Step) error {
 		if now == nil || now.Attempt != max(step.Attempt, 1) {
 			return nil
 		}
-		if err := exec(sess, "UPDATE steps SET log_deleted = ?, log_expired = ? WHERE id = ?", true, step.LogExpired, step.ID); err != nil {
+		if err := exec(sess, "UPDATE steps SET log_deleted = ?, log_expired = ?, log_kept_days = ? WHERE id = ?",
+			true, step.LogExpired, step.LogKeptDays, step.ID); err != nil {
 			return err
 		}
 		return exec(sess, "UPDATE step_causes SET excerpt = NULL WHERE step_id = ?", step.ID)

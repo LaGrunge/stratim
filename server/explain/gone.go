@@ -40,12 +40,7 @@ func GoneOf(step *model.Step) Gone {
 	if !step.LogDeleted || step.LogExpired == 0 {
 		return Gone{Deleted: step.LogDeleted}
 	}
-	e := Gone{Deleted: true, ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339)}
-	if step.Finished > 0 {
-		const day = 24 * time.Hour
-		e.KeptDays = int(max(step.LogExpired-step.Finished, 0) / int64(day/time.Second))
-	}
-	return e
+	return Gone{Deleted: true, ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339), KeptDays: step.LogKeptDays}
 }
 
 // String is what to say of it in a sentence, "" of a log that was not deleted.

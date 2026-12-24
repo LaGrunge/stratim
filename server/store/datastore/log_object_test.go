@@ -308,7 +308,7 @@ func TestLogSteps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &model.LogStep{
 		ID: steps[0].ID, PipelineID: pipeline.ID, State: steps[0].State, Attempt: steps[0].Attempt, Finished: steps[0].Finished,
-		PipelineStatus: pipeline.Status, PipelineFinished: pipeline.Finished,
+		PipelineStatus: pipeline.Status, PipelineCreated: pipeline.Created, PipelineUpdated: pipeline.Updated,
 	}, steps[0])
 	next, err := env.LogSteps(t.Context(), steps[0].ID, 1)
 	require.NoError(t, err)

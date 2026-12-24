@@ -71,7 +71,7 @@ func (s storage) stepCreate(sess *xorm.Session, steps []*model.Step) error {
 
 func (s storage) StepUpdate(step *model.Step) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(step.ID).AllCols().Omit("log_deleted", "log_expired", "attempt").Update(step))
+		return wrapUpdate(s.engine.ID(step.ID).AllCols().Omit("log_deleted", "log_expired", "log_kept_days", "attempt").Update(step))
 	})
 }
 

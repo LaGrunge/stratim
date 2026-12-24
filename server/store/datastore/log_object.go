@@ -174,7 +174,7 @@ func (s storage) LogObjectsOld(ctx context.Context, before, after int64, limit i
 func (s storage) LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error) {
 	var steps []*model.LogStep
 	err := s.engine.Context(ctx).SQL(`SELECT s.id, s.pipeline_id, s.state, s.attempt, s.finished, s.log_deleted,
-	p.status AS pipeline_status, p.finished AS pipeline_finished
+	p.status AS pipeline_status, p.created AS pipeline_created, p.updated AS pipeline_updated
 FROM steps s INNER JOIN pipelines p ON p.id = s.pipeline_id
 WHERE s.id > ? ORDER BY s.id LIMIT ?`, after, limit).Find(&steps)
 	return steps, err

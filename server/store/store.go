@@ -457,8 +457,8 @@ type Store interface {
 	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 	// StepLogForget clears the lines kept from the log of a step that is
 	// deleted, and has none kept later; the rest of its cause stays. It keeps
-	// the LogExpired of the step with it. Nothing is written if the step runs
-	// again since the attempt.
+	// the LogExpired and LogKeptDays of the step with it. Nothing is written if
+	// the step runs again since the attempt.
 	StepLogForget(ctx context.Context, step *model.Step) error
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.

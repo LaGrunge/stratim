@@ -108,10 +108,11 @@ func newEnv(t *testing.T, kind string) *env {
 	return e
 }
 
-// openEnv has the files in dir.
+// openEnv has the files in dir. By its clock, what is written to the database is
+// written long enough ago for no more lines to come.
 func openEnv(t *testing.T, db store.Store, dir, kind string) *env {
 	t.Helper()
-	e := &env{t: t, db: &hookedStore{Store: db}, now: time.Now(), logsDir: filepath.Join(dir, "logs")}
+	e := &env{t: t, db: &hookedStore{Store: db}, now: time.Now().Add(log.LateFor + settleMargin + time.Minute), logsDir: filepath.Join(dir, "logs")}
 	blobs, err := file.New(filepath.Join(dir, "blobs"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = blobs.Close() })

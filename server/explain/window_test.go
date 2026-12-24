@@ -373,8 +373,8 @@ func TestGoneLogSaysWhy(t *testing.T) {
 		step *model.Step
 		want Gone
 	}{
-		"expired":              {&model.Step{ID: 2, Finished: at - 90*day - 700, LogExpired: at, LogDeleted: true}, Gone{true, "2026-12-24T10:00:00Z", 90}},
-		"its end is not known": {&model.Step{ID: 2, LogExpired: at, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
+		"expired":              {&model.Step{ID: 2, LogExpired: at, LogKeptDays: 90, LogDeleted: true}, Gone{true, "2026-12-24T10:00:00Z", 90}},
+		"not for a day":        {&model.Step{ID: 2, LogExpired: at, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
 		"deleted by hand":      {&model.Step{ID: 2, Finished: at - 90*day, LogDeleted: true}, Gone{Deleted: true}},
 		"expired, not deleted": {&model.Step{ID: 2, Finished: at, LogExpired: at}, Gone{}},
 		"not deleted yet":      {&model.Step{ID: 1, Finished: at - 90*day, LogExpired: at, LogDeleted: true}, Gone{}},
@@ -405,7 +405,7 @@ func (k keptCauses) StepCausesOf([]int64, bool) (map[int64]*model.StepCause, err
 func TestExplainAGoneLog(t *testing.T) {
 	step := func() *model.Step {
 		s := failedStep(1)
-		s.Finished, s.LogDeleted, s.LogExpired = 1000, true, 1000+90*24*3600
+		s.LogDeleted, s.LogExpired, s.LogKeptDays = true, 1000+90*24*3600, 90
 		return s
 	}
 	kept := keptCauses{1: {StepID: 1, Kind: "compile", Title: "main.cc:3: boom", Line: 812, Confidence: string(High)}}

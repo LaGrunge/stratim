@@ -353,7 +353,7 @@ func TestScan(t *testing.T) {
 	e := newEnv(t, "file")
 	q := queue{}
 	e.queue = &q
-	start := e.now
+	start := e.now.Add(scanFor + tellFor) // so long after the pipelines are created
 	scan := func() []string {
 		t.Helper()
 		q = nil
@@ -614,6 +614,7 @@ func TestScanFindsAStepWithoutAnEnd(t *testing.T) {
 	pipeline.Status = model.StatusRunning
 	require.NoError(t, e.db.UpdatePipeline(pipeline))
 	assert.Empty(t, e.scanned(), "it may get more lines")
+	e.now = time.Now()
 	pipeline.Status, pipeline.Finished = model.StatusKilled, e.now.Unix()
 	require.NoError(t, e.db.UpdatePipeline(pipeline))
 	assert.Empty(t, e.scanned())
@@ -785,8 +786,128 @@ func TestExpireCountsFromTheEnd(t *testing.T) {
 		assert.NoFileExists(t, e.file())
 		gone := explain.GoneOf(e.loaded())
 		assert.Equal(t, e.now.UTC().Format(time.RFC3339), gone.ExpiredAt)
-		assert.Equal(t, map[bool]int{true: 90}[own], gone.KeptDays)
+		assert.Equal(t, 90, gone.KeptDays)
 	}
+}
+
+// endedAt has the step and the pipeline end at these times, as their agent tells.
+func (e *env) endedAt(step, pipeline int64) {
+	e.t.Helper()
+	now := e.now
+	e.now = time.Unix(pipeline, 0)
+	e.ended()
+	e.now = now
+	e.step.Finished = step
+	require.NoError(e.t, e.db.StepUpdate(e.step))
+}
+
+// An end that cannot be right, as the clock of the agent is wrong, is not what the
+// time a log is kept counts from, nor is it told.
+func TestExpireOfAWrongClock(t *testing.T) {
+	const day = 24 * time.Hour
+	now := time.Now().Add(time.Hour)
+	past, future := int64(100), now.Add(1000*day).Unix()
+	step, pipeline := now.Add(-20*time.Minute).Unix(), now.Add(-10*time.Minute).Unix()
+	for name, tc := range map[string]struct{ step, pipeline, want int64 }{
+		"right":                   {step, pipeline, step},
+		"step behind":             {past, pipeline, pipeline},
+		"step ahead":              {future, pipeline, pipeline},
+		"both behind":             {past, past, now.Unix()},
+		"both ahead":              {future, future, now.Unix()},
+		"no end, pipeline behind": {0, past, now.Unix()},
+	} {
+		for _, left := range []bool{false, true} { // the log has no first lines, and stays
+			t.Run(fmt.Sprintf("%s, left: %t", name, left), func(t *testing.T) {
+				e := newEnv(t, "file")
+				e.now = now
+				e.opts.Keep, e.opts.Delete = 90*day, e.forgetting()
+				e.endedAt(tc.step, tc.pipeline)
+				from := 0
+				if left {
+					from = 5
+				}
+				e.add(from, 10)
+				require.NoError(t, e.run(0))
+				rows, err := e.db.LogObjectsOld(t.Context(), now.Unix()+1, 0, 10)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, tc.want, rows[0].Ended)
+
+				for _, after := range []time.Duration{time.Minute, 90*day - time.Minute} {
+					e.now = time.Unix(tc.want, 0).Add(after)
+					require.NoError(t, e.Sweep(t.Context()))
+					assert.NotEmpty(t, e.text(e.logs))
+				}
+				e.now = time.Unix(tc.want, 0).Add(90*day + time.Minute)
+				require.NoError(t, e.Sweep(t.Context()))
+				assert.Empty(t, e.text(e.logs))
+				assert.Equal(t, 90, explain.GoneOf(e.loaded()).KeptDays)
+			})
+		}
+	}
+}
+
+// The scan goes by when the server learned of the end of a pipeline: with a clock
+// that is far behind no log is let go early, with one that is far ahead none is
+// left for years.
+func TestScanWithAWrongClock(t *testing.T) {
+	for name, end := range map[string]int64{"behind": 100, "ahead": time.Now().Add(10000 * time.Hour).Unix()} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file")
+			e.endedAt(end, end)
+			e.add(0, 10)
+			e.now = time.Now()
+			assert.Empty(t, e.scanned(), "lines may still come")
+			assert.Less(t, e.after, e.step.ID)
+			e.now = time.Now().Add(time.Hour)
+			assert.Equal(t, []string{e.key(1)}, e.scanned())
+			assert.Zero(t, e.count(outcomeLeft))
+			assert.Less(t, e.after, e.step.ID)
+			e.now = time.Now().Add(scanFor + time.Hour)
+			assert.Empty(t, e.scanned())
+			assert.Equal(t, 1, e.count(outcomeLeft))
+			assert.Equal(t, e.step.ID, e.after)
+			rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix()+1, 0, 10)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, e.now.Unix(), rows[0].Ended)
+		})
+	}
+}
+
+// Nor are missing lines given up early.
+func TestGapWithAWrongClock(t *testing.T) {
+	for name, end := range map[string]int64{"behind": 100, "ahead": time.Now().Add(10000 * time.Hour).Unix()} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file")
+			e.endedAt(end, end)
+			e.add(0, 10)
+			e.add(20, 10)
+			e.now = time.Now()
+			require.NoError(t, e.run(0))
+			assert.Equal(t, 1, e.count(outcomeGap))
+			assert.Nil(t, e.object())
+			e.now = time.Now().Add(time.Hour)
+			require.NoError(t, e.run(0))
+			assert.NotNil(t, e.object())
+		})
+	}
+}
+
+// A log that the scan lets go is kept from the end of its step on, not from that of
+// the pipeline.
+func TestScanKeepsTheEndOfTheStep(t *testing.T) {
+	e := newEnv(t, "file")
+	end := e.now.Unix()
+	e.now = e.now.Add(2 * time.Hour)
+	e.endedAt(end, e.now.Unix())
+	e.add(0, 10)
+	e.now = e.now.Add(scanFor + time.Hour)
+	assert.Empty(t, e.scanned())
+	rows, err := e.db.LogObjectsOld(t.Context(), e.now.Unix(), 0, 10)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, end, rows[0].Ended)
 }
 
 // brokenLogs fail to delete the log of a step.
