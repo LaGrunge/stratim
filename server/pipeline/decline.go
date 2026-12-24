@@ -16,52 +16,35 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
-// Decline updates the status to declined for blocked pipelines.
-func Decline(ctx context.Context, store store.Store, pipeline *model.Pipeline, user *model.User, repo *model.Repo) (*model.Pipeline, error) {
-	if pipeline.Status != model.StatusBlocked {
-		return nil, fmt.Errorf("cannot decline a pipeline with status %s", pipeline.Status)
+// Decline ends a blocked pipeline: it does not run. The error is an *ErrConflict
+// if it does not wait for an approval any more, given then as it is stored now.
+func Decline(ctx context.Context, store store.Store, blocked *model.Pipeline, user *model.User, repo *model.Repo) (*model.Pipeline, error) {
+	if blocked.Status != model.StatusBlocked {
+		return decided(store, blocked)
 	}
-
-	pipeline, err := UpdateToStatusDeclined(store, *pipeline, user.Login)
+	declined := *blocked
+	declined.Status, declined.Reviewer, declined.Reviewed = model.StatusDeclined, user.Login, time.Now().Unix()
+	won, err := store.PipelineDecline(&declined)
 	if err != nil {
-		return nil, fmt.Errorf("error updating pipeline. %w", err)
+		return nil, err
 	}
-	// the end is told as of now, not after its workflows are written
-	pipeline.EndedAt = time.Now()
+	if !won {
+		return decided(store, blocked)
+	}
+	// the end is told as of now, not after its workflows are read
+	declined.EndedAt = time.Now()
 
-	if pipeline.Workflows, err = store.WorkflowGetTree(pipeline); err != nil {
+	if declined.Workflows, err = store.WorkflowGetTree(&declined); err != nil {
 		log.Error().Err(err).Msg("cannot build tree from step list")
 	}
-
-	for _, wf := range pipeline.Workflows {
-		wf.State = model.StatusDeclined
-		if err := store.WorkflowUpdate(wf); err != nil {
-			return nil, fmt.Errorf("error updating workflow. %w", err)
-		}
-
-		for _, step := range wf.Children {
-			step.State = model.StatusDeclined
-			if err := store.StepUpdate(step); err != nil {
-				return nil, fmt.Errorf("error updating step. %w", err)
-			}
-		}
-	}
-
-	updatePipelineStatus(pipeline)
-
-	if err := server.Config.Services.Scheduler.PublishPipelineEvent(ctx, repo, pipeline); err != nil {
-		log.Error().Err(err).Msg("could not push pipeline status change to pubsub provider")
-	}
-
-	return pipeline, nil
+	publishPipeline(ctx, &declined, repo)
+	return &declined, nil
 }

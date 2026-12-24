@@ -69,7 +69,8 @@ export const PipelineRow = memo(function PipelineRow({
 }: RowProps) {
   const kind = kindOf(p.status);
   const running = kind === 'run';
-  const queued = section === 'queued';
+  const held = section === 'held';
+  const queued = held || section === 'queued';
   // running rows tick every second; the others say "N min ago" and move once a minute
   const now = useClock(running ? 1000 : 60_000);
   const [key, rest] = splitTicket(p.title);
@@ -154,7 +155,7 @@ export const PipelineRow = memo(function PipelineRow({
           </div>
         )}
       </div>
-      <Steps p={p} queued={queued} />
+      <Steps p={p} queued={queued} held={held} />
       <Duration p={p} now={now} queued={queued} />
       <span className="chev">
         <Icon name="chev-r" />
@@ -163,8 +164,8 @@ export const PipelineRow = memo(function PipelineRow({
   );
 });
 
-function Steps({ p, queued }: { p: Pipeline; queued: boolean }) {
-  if (queued) return <div className="stp wait">waiting for an agent</div>;
+function Steps({ p, queued, held }: { p: Pipeline; queued: boolean; held: boolean }) {
+  if (queued) return <div className="stp wait">{held ? 'waits for approval' : 'waiting for an agent'}</div>;
   const total = Math.max(p.steps_total, p.steps_ok + p.steps_failed, 1);
   const done = p.steps_ok + p.steps_failed;
   const running = kindOf(p.status) === 'run';
@@ -216,7 +217,8 @@ function Duration({ p, now, queued }: { p: Pipeline; now: number; queued: boolea
 /**
  * When it began, by the clock, and how long ago. A day's row whose start came
  * on another day has the time of its group's day, when it was created. One in
- * the queue: when it was queued, or how long it is there, and its place.
+ * the queue: when it was queued, or how long it is there, and its place; one that
+ * waits for an approval has none.
  */
 function When({ p, now, section, inLine }: { p: Pipeline; now: number; section: Section; inLine?: number }) {
   const { created_at: created, started_at: started } = p;
@@ -226,12 +228,18 @@ function When({ p, now, section, inLine }: { p: Pipeline; now: number; section: 
   let at: ReactNode = hhmm(started ?? created);
   let sub = shortAgo(started ?? created, now);
   let title = finished;
-  if (section === 'queued') {
-    if (created && day(created) !== day(new Date(now).toISOString()))
-      at = <span className="lng">queued {shortAge(created, now)}</span>;
-    else at = hhmm(created);
+  if (section === 'queued' || section === 'held') {
+    const word = section === 'held' ? 'waits' : 'queued';
+    if (created && day(created) !== day(new Date(now).toISOString())) {
+      at = (
+        <span className="lng">
+          {word} {shortAge(created, now)}
+        </span>
+      );
+      if (section === 'held') sub = 'for approval';
+    } else at = hhmm(created);
     if (inLine) sub = `#${inLine} in line`;
-    title = ago('queued', created);
+    title = ago(section === 'held' ? 'waits since' : 'queued', created);
   } else if (section === 'day' && started && created && day(started) !== day(created)) {
     at = hhmm(created);
     sub = `started ${shortAge(started, now)}`;

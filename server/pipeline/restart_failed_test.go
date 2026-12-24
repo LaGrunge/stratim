@@ -461,7 +461,7 @@ func TestFailRestartedPipeline(t *testing.T) {
 	s.On("UpdatePipelineStatus", pl).Return(nil)
 	s.On("WorkflowGetTree", mock.Anything).Return([]*model.Workflow{pending, done}, nil)
 
-	require.NoError(t, failRestartedPipeline(t.Context(), s, pl, repo, errors.New("cannot enqueue")))
+	require.NoError(t, failUnstartedPipeline(t.Context(), s, pl, repo, errors.New("cannot enqueue")))
 
 	assert.Empty(t, q.Info(t.Context()).Pending, "the queued task is gone")
 	s.AssertCalled(t, "TaskDelete", "1")
@@ -492,6 +492,6 @@ func TestFailRestartedPipelineWriteFails(t *testing.T) {
 	s.On("WorkflowList", pl).Return(nil, nil)
 	s.On("UpdatePipelineStatus", pl).Return(errors.New("db down"))
 
-	err := failRestartedPipeline(t.Context(), s, pl, &model.Repo{ID: 1}, errors.New("cannot enqueue"))
+	err := failUnstartedPipeline(t.Context(), s, pl, &model.Repo{ID: 1}, errors.New("cannot enqueue"))
 	assert.ErrorContains(t, err, "db down", "a pipeline that could not be ended is reported")
 }

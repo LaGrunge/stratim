@@ -58,8 +58,15 @@ type Linker interface {
 
 // Comparer is a forge that has a page of what changed between two commits.
 type Comparer interface {
-	// CompareURL is the page of the commits of the repo after from up to to.
+	// CompareURL is the page of the commits of the repo after from up to to, each a
+	// branch or a commit: what to has since it left from.
 	CompareURL(repo *model.Repo, from, to string) string
+}
+
+// PullLinker is a forge that has a page of a pull request, with all it changes.
+type PullLinker interface {
+	// PullURL is the page of the pull request of the repo with the number.
+	PullURL(repo *model.Repo, number int64) string
 }
 
 // PullRequestLister is a forge that tells with a page of the open pull
@@ -99,6 +106,33 @@ type PullRequestReader interface {
 	// types.ErrPullRequestNotFound (in the chain) when the forge answers
 	// there is none. A token the forge limits is types.ErrRateLimited.
 	PullRequest(ctx context.Context, u *model.User, r *model.Repo, number int64) (*types.PullRequest, error)
+}
+
+// PullHeader is a forge that tells the newest commit of one pull request, as a
+// PullRequestReader does with all else.
+type PullHeader interface {
+	// PullHead is the sha of the newest commit of the pull request of the repo with
+	// the number: types.ErrPullRequestNotFound (in the chain) when the forge answers
+	// there is none, types.ErrPullHeadUntold when it has no answer to give. The commit
+	// is that of the pipelines of the event: after a merge some forges run
+	// pull_request_closed on the commit the merge made.
+	PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, event model.WebhookEvent) (string, error)
+}
+
+// PullHead asks the forge for the sha of the newest commit of a pull request, as a
+// PullHeader does: types.ErrPullHeadUntold of a forge that does not tell it.
+func PullHead(ctx context.Context, f Forge, u *model.User, r *model.Repo, number int64, event model.WebhookEvent) (string, error) {
+	switch f := f.(type) {
+	case PullHeader:
+		return f.PullHead(ctx, u, r, number, event)
+	case PullRequestReader:
+		pull, err := f.PullRequest(ctx, u, r, number)
+		if err != nil {
+			return "", err
+		}
+		return pull.HeadSHA, nil
+	}
+	return "", types.ErrPullHeadUntold
 }
 
 // PullSnapshotter is a forge that tells the reviews of pull requests, and

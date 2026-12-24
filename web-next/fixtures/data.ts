@@ -21,6 +21,8 @@ import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Ticket, Work
 
 export const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 export const REPO_ID = 2;
+/** What the user may do in each repository. */
+export const RIGHTS: PipelineSummary['rights'] = { pull: true, push: true, admin: true, state: 'fresh' };
 /** The signed-in user's forge login (leonid in the mockups). */
 export const ME = 'LaGrunge';
 
@@ -359,6 +361,7 @@ export function buildPipeline(shape: Shape, now: number): PipelineSummary {
     commit_url: `https://github.com/${REPO}/commit/${shape.commit}`,
     pull_request_url: `https://github.com/${REPO}/pull/${shape.pr}`,
     event_id: 0,
+    rights: RIGHTS,
     workflows: wfs,
   };
 }
@@ -598,6 +601,7 @@ export function buildErrored(now: number): PipelineSummary {
     url: `${SERVER}/repos/${REPO_ID}/pipeline/${ERRORED_NUMBER}`,
     commit_url: `https://github.com/${REPO}/commit/${commit}`,
     event_id: 0,
+    rights: RIGHTS,
     error: ERRORED_MESSAGE,
     warnings: 1,
     errors_total: 1,

@@ -111,5 +111,10 @@ func TestSetGatedState(t *testing.T) {
 	for _, tt := range testCases {
 		setApprovalState(tt.repo, tt.pipeline)
 		assert.Equal(t, tt.expectBlocked, tt.pipeline.Status == model.StatusBlocked)
+		if tt.expectBlocked {
+			assert.Equal(t, &model.PipelineApproval{RequiredFor: tt.repo.RequireApproval, Level: model.SettingsRepo}, tt.pipeline.Approval, tt.name)
+		} else {
+			assert.Nil(t, tt.pipeline.Approval, tt.name)
+		}
 	}
 }

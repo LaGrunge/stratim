@@ -84,6 +84,8 @@ type PipelineView struct {
 	// AuthorAvatar is the URL of the author's picture, as the forge told it.
 	AuthorAvatar string `json:"author_avatar,omitempty"`
 	Status       string `json:"status"`
+	// Approval tells why it waits until somebody approves it, or waited.
+	Approval *ApprovalView `json:"approval,omitempty"`
 	// SupersededBy is the number of the pipeline to go on with, and
 	// SupersededByID its id: once this one ended, and restarts of failed
 	// workflows ran each again that did not pass, the newest of them. The
@@ -301,7 +303,10 @@ type AgentView struct {
 // with that cursor, bring it up to date.
 type PipelineSummary struct {
 	PipelineView
-	EventID int64 `json:"event_id"`
+	// Rights are what the user, or the bot token, may do on the repo: to restart,
+	// cancel, approve or decline it takes push.
+	Rights  RepoRights `json:"rights"`
+	EventID int64      `json:"event_id"`
 	// Errors are the errors and warnings of the pipeline itself, not of its
 	// steps: the errors first, then the warnings, at most MaxPipelineErrors
 	// in all. ErrorsTotal are how many errors it has, Warnings how many
@@ -374,6 +379,8 @@ type repoLinks struct {
 	commitURL func(repo *model.Repo, sha string) string // nil when the forge tells none
 	// compareURL is of what changed between two commits, nil too
 	compareURL func(repo *model.Repo, from, to string) string
+	// pullURL is of a pull request, nil too
+	pullURL func(repo *model.Repo, number int64) string
 }
 
 // Causes are the causes found of failed steps, by step id.
@@ -435,6 +442,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		StepsTotal: total, StepsOK: ok, StepsFailed: failed,
 		URL: pipelineURL(l, repo, p.Number),
 	}
+	v.Approval = approvalOf(l, repo, p)
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
 	v.FromFork = p.FromFork
 	if by := in.restarts[p.ID].By; by != nil {

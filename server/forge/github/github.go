@@ -115,12 +115,17 @@ func (c *client) URL() string {
 
 // CommitURL is the page of a commit of the repo on GitHub.
 func (c *client) CommitURL(repo *model.Repo, sha string) string {
-	return strings.TrimSuffix(repo.ForgeURL, "/") + "/commit/" + sha
+	return common.PageURL(repo.ForgeURL, "commit", sha)
+}
+
+// PullURL is the page of a pull request of the repo on GitHub (forge.PullLinker).
+func (c *client) PullURL(repo *model.Repo, number int64) string {
+	return common.PageURL(repo.ForgeURL, "pull", strconv.FormatInt(number, 10))
 }
 
 // CompareURL is the page of the commits after from up to to on GitHub.
 func (c *client) CompareURL(repo *model.Repo, from, to string) string {
-	return strings.TrimSuffix(repo.ForgeURL, "/") + "/compare/" + from + "..." + to
+	return common.PageURL(repo.ForgeURL, "compare", from+"..."+to)
 }
 
 // Capabilities tells what GitHub can do beyond a forge.

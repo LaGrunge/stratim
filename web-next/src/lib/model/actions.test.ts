@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
 import { actionError, canCancel, cancelNote, restartableWorkflows, restartOffer } from './actions';
+import { approvalSetting, mayDecide } from './approval';
 
 describe('header actions', () => {
   it('offers cancel while a pipeline has not ended, restart once it has', () => {
@@ -109,5 +110,26 @@ describe('header actions', () => {
     );
     expect(actionError('cancel', 'o/r', new HttpError(404, 'http_404', 'Not Found'))).toMatch(/cannot cancel/);
     expect(actionError('cancel', 'o/r', new TypeError('Failed to fetch'))).toMatch(/Could not reach the server/);
+  });
+
+  it('tells who may approve, and what became of one that does not wait', () => {
+    const rights = (push: boolean, state: 'fresh' | 'stale' | 'unknown') =>
+      mayDecide({ repo: 'o/r', rights: { pull: true, push, admin: false, state } }, 'GitHub');
+    expect(rights(true, 'fresh')).toEqual({ may: true });
+    expect(rights(true, 'stale')).toEqual({ may: true });
+    expect(rights(false, 'fresh').why).toBe('You may not push to o/r: somebody who may approves or declines it.');
+    expect(rights(false, 'stale').why).toBe('Asking GitHub whether you may push to o/r…');
+    expect(rights(false, 'unknown').may).toBe(false);
+    expect(approvalSetting('forks')).toBe('Wait for approval: Forks');
+    expect(approvalSetting('all_events')).toBe('Wait for approval: Everything');
+
+    const why = 'the pipeline does not wait for an approval: anna declined it already';
+    expect(actionError('approve', 'o/r', new HttpError(409, 'conflict', why))).toBe(
+      'The pipeline does not wait for an approval: anna declined it already.',
+    );
+    expect(actionError('approve', 'o/r', new HttpError(503, 'unavailable', 'the forge is away'))).toBe(
+      'It still waits: the forge is away. Try again in a moment.',
+    );
+    expect(actionError('decline', 'o/r', new HttpError(403, 'forbidden', 'x'))).toMatch(/you need push access to o\/r/);
   });
 });

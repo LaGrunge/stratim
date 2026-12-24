@@ -19,6 +19,7 @@ import (
 	"strconv"
 
 	"xorm.io/builder"
+	"xorm.io/xorm"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -163,6 +164,67 @@ func (s storage) RestartsTakingOver(repoID, afterID int64) ([]*model.Pipeline, e
 func (s storage) PipelineCancel(pipeline *model.Pipeline) (bool, error) {
 	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusPending, model.StatusRunning, model.StatusBlocked},
 		"status", "finished", "cancel_info")
+}
+
+func (s storage) PipelineApprove(pipeline *model.Pipeline, workflows []*model.Workflow) (bool, error) {
+	return s.decideHeld(pipeline, func(sess *xorm.Session) error {
+		if workflows == nil {
+			return nil
+		}
+		// the IDs a rolled back attempt gave are not theirs
+		for _, w := range workflows {
+			w.ID = 0
+			for _, step := range w.Children {
+				step.ID = 0
+			}
+		}
+		if err := s.workflowsDelete(sess, pipeline.ID); err != nil {
+			return err
+		}
+		return s.workflowsCreate(sess, workflows)
+	}, "status", "reviewer", "reviewed", "errors")
+}
+
+func (s storage) PipelineDecline(pipeline *model.Pipeline) (bool, error) {
+	return s.decideHeld(pipeline, func(sess *xorm.Session) error {
+		for _, table := range []any{new(model.Workflow), new(model.Step)} {
+			if _, err := sess.Table(table).Where("pipeline_id = ?", pipeline.ID).Update(map[string]any{"state": pipeline.Status}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, "status", "reviewer", "reviewed")
+}
+
+// decideHeld writes the columns cols of the pipeline, and what follows from
+// them, in one transaction, only if it still is blocked, and reports whether it
+// did.
+func (s storage) decideHeld(pipeline *model.Pipeline, follow func(*xorm.Session) error, cols ...string) (bool, error) {
+	won := false
+	err := retryWrite(func() error {
+		won = false
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		affected, err := sess.ID(pipeline.ID).Where("status = ?", model.StatusBlocked).Cols(cols...).Update(pipeline)
+		if err != nil {
+			return lockErr(err)
+		}
+		if affected == 0 {
+			return nil
+		}
+		if err := follow(sess); err != nil {
+			return lockErr(err)
+		}
+		if err := sess.Commit(); err != nil {
+			return lockErr(err)
+		}
+		won = true
+		return nil
+	})
+	return won, err
 }
 
 func (s storage) PipelineCanceledKilled(pipeline *model.Pipeline) (bool, error) {

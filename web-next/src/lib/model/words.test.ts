@@ -18,6 +18,7 @@ import { clock, human, num, splitTicket, statusWord } from './words';
 it('statusWord names a status it does not know as the server does', () => {
   expect(statusWord('frozen', 'unknown')).toBe('frozen');
   expect(statusWord('failure', 'fail')).toBe('Failed');
+  expect(statusWord('declined', 'skip')).toBe('Declined');
 });
 
 it('splitTicket takes the key off a title that tells more', () => {

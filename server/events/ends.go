@@ -64,7 +64,7 @@ func (e *EndIndex) Record(rec *Record) {
 	ev := &rec.Event
 	switch ev.Type {
 	case PipelineFinished:
-	case PipelineCreated, PipelineBlocked, PipelineStarted:
+	case PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted:
 		e.mu.Lock()
 		delete(e.at, ev.PipelineID)
 		e.mu.Unlock()

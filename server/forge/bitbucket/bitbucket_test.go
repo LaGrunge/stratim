@@ -202,6 +202,19 @@ func TestBitbucket(t *testing.T) {
 	assert.Equal(t, model.ForgeRemoteID("{c0de}"), page[0].BaseRepoID)
 	assert.True(t, page[0].Partial, "its title only is told")
 
+	head, err := c.PullHead(ctx, fakeUser, fakeRepo, 123, model.EventPull)
+	assert.NoError(t, err)
+	assert.Equal(t, "0a1b2c3d4e5f", head)
+	for event, want := range map[model.WebhookEvent]string{
+		model.EventPullClosed: "ffff2c3d4e5f", model.EventPull: "0a1b2c3d4e5f", model.EventPullMetadata: "0a1b2c3d4e5f", model.EventDeploy: "0a1b2c3d4e5f",
+	} {
+		head, err = c.PullHead(ctx, fakeUser, fakeRepo, 125, event)
+		assert.NoError(t, err)
+		assert.Equal(t, want, head, "of the merge for the pipeline of the merge alone: %s", event)
+	}
+	_, err = c.PullHead(ctx, fakeUser, fakeRepo, 124, model.EventPull)
+	assert.ErrorIs(t, err, types.ErrPullRequestNotFound)
+
 	_, err = c.PullRequests(ctx, fakeUser, fakeRepoNotFound, &listOpts)
 	assert.Error(t, err)
 
@@ -350,3 +363,9 @@ var (
 		State: model.StatusSuccess,
 	}
 )
+
+func TestLinks(t *testing.T) {
+	c, repo := &config{}, &model.Repo{ForgeURL: "https://bitbucket.org/o/r"}
+	assert.Equal(t, "https://bitbucket.org/o/r/commits/a1", c.CommitURL(repo, "a1"))
+	assert.Equal(t, "https://bitbucket.org/o/r/pull-requests/7", c.PullURL(repo, 7))
+}

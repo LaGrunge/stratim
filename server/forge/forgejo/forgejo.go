@@ -477,6 +477,37 @@ func (c *Forgejo) BranchHead(ctx context.Context, u *model.User, r *model.Repo, 
 	}, nil
 }
 
+// CommitURL is the page of a commit of the repo on Forgejo (forge.Linker).
+func (c *Forgejo) CommitURL(repo *model.Repo, sha string) string {
+	return common.PageURL(repo.ForgeURL, "commit", sha)
+}
+
+// PullURL is the page of a pull request of the repo on Forgejo (forge.PullLinker).
+func (c *Forgejo) PullURL(repo *model.Repo, number int64) string {
+	return common.PageURL(repo.ForgeURL, "pulls", strconv.FormatInt(number, 10))
+}
+
+// CompareURL is the page of what to has since it left from on Forgejo (forge.Comparer).
+func (c *Forgejo) CompareURL(repo *model.Repo, from, to string) string {
+	return common.PageURL(repo.ForgeURL, "compare", from+"..."+to)
+}
+
+// PullHead is the newest commit of a pull request (forge.PullHeader).
+func (c *Forgejo) PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, _ model.WebhookEvent) (string, error) {
+	client, err := c.newClientToken(ctx, common.UserToken(ctx, r, u))
+	if err != nil {
+		return "", err
+	}
+	pr, resp, err := client.GetPullRequest(r.Owner, r.Name, number)
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %w", forge_types.ErrPullRequestNotFound, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return toPullRequest(pr).HeadSHA, nil
+}
+
 func (c *Forgejo) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
 	pulls, _, err := c.PullRequestPage(ctx, u, r, p)
 	if err != nil {

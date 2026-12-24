@@ -236,25 +236,24 @@ func handleParseErrors(pipeline *model.Pipeline, parseErr error) (blocking bool)
 }
 
 // The createPipelineItems parses the pipeline config and persists the resulting
-// workflows. It is the shared core of Create, Approve, and a full Restart; a
-// restart of the failed workflows uses createPartialRestartItems.
+// workflows. It is the shared core of Create and a full Restart; a restart of the
+// failed workflows uses createPartialRestartItems, and Approve writes the
+// workflows with the approval itself.
 //
 // Returns two errors: parseErr carries pipeline config diagnostics, which
 // callers classify with handleParseErrors and report as a blocking failure in
 // their own way. The second error, err, signals a hard failure (e.g. persisting
-// workflows) that always aborts the run. When the pipeline already has
-// persisted workflows (a gated pipeline being approved), setting replaceExisting
-// swaps them out for the freshly built ones.
+// workflows) that always aborts the run.
 func createPipelineItems(ctx context.Context, forge forge.Forge, store store.Store,
 	currentPipeline *model.Pipeline, user *model.User, repo *model.Repo,
-	yamls []*forge_types.FileMeta, envs map[string]string, replaceExisting bool,
+	yamls []*forge_types.FileMeta, envs map[string]string,
 ) (pipeline *model.Pipeline, items []*builder.Item, parseErr, err error) {
 	pipelineItems, parseErr := parsePipeline(ctx, forge, store, currentPipeline, user, repo, yamls, envs)
 	if pipeline_errors.HasBlockingErrors(parseErr) {
 		return currentPipeline, nil, parseErr, nil
 	}
 
-	pipeline, err = persistPipelineItems(store, currentPipeline, repo, pipelineItems, replaceExisting)
+	pipeline, err = persistPipelineItems(store, currentPipeline, repo, pipelineItems)
 	if err != nil {
 		return currentPipeline, nil, parseErr, err
 	}
@@ -266,14 +265,14 @@ func createPipelineItems(ctx context.Context, forge forge.Forge, store store.Sto
 // no workflows to persist, so the store is not touched and the caller can
 // filter it.
 func persistPipelineItems(store store.Store, currentPipeline *model.Pipeline, repo *model.Repo,
-	pipelineItems []*builder.Item, replaceExisting bool,
+	pipelineItems []*builder.Item,
 ) (*model.Pipeline, error) {
 	if len(pipelineItems) == 0 {
 		return currentPipeline, nil
 	}
 
 	enrichPipelineItemSteps(pipelineItems, repo)
-	savedPipeline, err := saveWorkflowsFromPipelineBuilder(store, currentPipeline, pipelineItems, replaceExisting)
+	savedPipeline, err := saveWorkflowsFromPipelineBuilder(store, currentPipeline, pipelineItems)
 	if err != nil {
 		return nil, err
 	}
@@ -298,24 +297,16 @@ func enrichPipelineItemSteps(items []*builder.Item, repo *model.Repo) {
 }
 
 // saveWorkflowsFromPipelineBuilder converts the pipeline.Item list crafted by
-// PipelineBuilder.Build() into model workflows and persists them.
-//
-// A freshly created pipeline has no workflows yet, so they are inserted. A
-// gated pipeline already persisted its workflows when it was created, so on
-// approval the stored workflows must be swapped for the freshly built ones:
-// pass replaceExisting to delete the old workflows and steps before inserting.
-func saveWorkflowsFromPipelineBuilder(store store.Store, pipeline *model.Pipeline, pipelineItems []*builder.Item, replaceExisting bool) (*model.Pipeline, error) {
-	if pipeline.Workflows != nil && !replaceExisting {
+// PipelineBuilder.Build() into model workflows and persists them, of a pipeline
+// that has none yet.
+func saveWorkflowsFromPipelineBuilder(store store.Store, pipeline *model.Pipeline, pipelineItems []*builder.Item) (*model.Pipeline, error) {
+	if pipeline.Workflows != nil {
 		return nil, errors.New("cannot save new workflows from pipeline builder: pipeline already has workflows loaded")
 	}
 
 	workflows := workflowsFromPipelineBuilder(pipeline, pipelineItems)
 
-	if replaceExisting {
-		if err := store.WorkflowsReplace(pipeline, workflows); err != nil {
-			return nil, err
-		}
-	} else if err := store.WorkflowsCreate(workflows); err != nil {
+	if err := store.WorkflowsCreate(workflows); err != nil {
 		return nil, err
 	}
 

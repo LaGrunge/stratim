@@ -271,3 +271,20 @@ func TestMCPRestartReason(t *testing.T) {
 	assert.True(t, isError)
 	assert.Equal(t, "invalid_request: reason: want at most 200 bytes", text)
 }
+
+// A pipeline that nobody approved is not restarted with a bot token, and the answer
+// tells why it was held.
+func TestMCPRestartOfUnapproved(t *testing.T) {
+	env := newBotRouterEnv(t)
+	secret := env.token(t, allScopes, env.mine.ID)
+	held := &model.Pipeline{
+		RepoID: env.mine.ID, Number: 5, Status: model.StatusDeclined, Reviewer: "anna",
+		Approval: &model.PipelineApproval{RequiredFor: model.RequireApprovalForks, Level: model.SettingsRepo},
+	}
+	require.NoError(t, env.store.CreatePipeline(held))
+	for _, failedOnly := range []bool{false, true} {
+		text, isError := env.mcpTool(t, "/api/v2/mcp", secret, "ci_restart", fmt.Sprintf(`{"pipeline":%d,"failed_only":%t}`, held.ID, failedOnly))
+		assert.True(t, isError, text)
+		assert.Contains(t, text, "a bot token cannot restart a pipeline that nobody approved. It comes from a fork")
+	}
+}

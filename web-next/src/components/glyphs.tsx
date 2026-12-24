@@ -80,6 +80,7 @@ export type IconName =
   | 'wrap'
   | 'clock'
   | 'actions'
+  | 'gear'
   | 'pr'
   | 'main'
   | 'pipes'

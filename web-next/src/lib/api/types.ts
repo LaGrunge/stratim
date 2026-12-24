@@ -80,7 +80,7 @@ type PipelineCounts = 'steps_total' | 'steps_ok' | 'steps_failed';
 
 /** G.PipelineView: a pipeline in a list. */
 export type Pipeline = Req<
-  Omit<G.PipelineView, 'failed_steps' | 'status' | 'tickets' | PipelineCounts>,
+  Omit<G.PipelineView, 'approval' | 'failed_steps' | 'status' | 'tickets' | PipelineCounts>,
   PipelineRequired
 > & {
   status: Status;
@@ -89,12 +89,17 @@ export type Pipeline = Req<
   steps_ok: number;
   steps_failed: number;
   failed_steps?: Step[];
+  approval?: Approval;
 };
+
+/** G.ApprovalView: why a pipeline waited for an approval, or waits, and who decided it. */
+export type Approval = Req<G.ApprovalView, 'required_for' | 'level' | 'set_by' | 'reason'>;
 
 /** G.PipelineSummary: GET /api/v2/pipelines/{pipeline_id} */
 export type PipelineSummary = Pipeline & {
   event_id: number;
   workflows: Workflow[];
+  rights: G.RepoRights;
   errors?: PipelineErrorView[];
   errors_total?: number;
   reused?: Reused[];
@@ -267,6 +272,7 @@ export type RestartRequest = G.RestartRequest;
 export const EVENT_TYPES = [
   'pipeline.created',
   'pipeline.blocked',
+  'pipeline.approved',
   'pipeline.started',
   'pipeline.finished',
   'workflow.started',

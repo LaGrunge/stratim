@@ -1051,6 +1051,65 @@
         }
       }
     },
+    "/v2/pipelines/{pipeline_id}/approve": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PipelineSummary"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/pipelines/{pipeline_id}/cancel": {
       "post": {
         "produces": [
@@ -1105,6 +1164,65 @@
             }
           },
           "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/pipelines/{pipeline_id}/decline": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "pipeline_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/PipelineSummary"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -2747,6 +2865,41 @@
           "type": "integer"
         },
         "name": {
+          "type": "string"
+        }
+      }
+    },
+    "ApprovalView": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "changes_url": {
+          "type": "string"
+        },
+        "last_commit_only": {
+          "type": "boolean"
+        },
+        "level": {
+          "type": "string"
+        },
+        "newer_commit": {
+          "type": "string"
+        },
+        "newer_pipeline": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "required_for": {
+          "type": "string"
+        },
+        "set_by": {
           "type": "string"
         }
       }
@@ -4839,6 +4992,13 @@
     "PipelineSummary": {
       "type": "object",
       "properties": {
+        "approval": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ApprovalView"
+            }
+          ]
+        },
         "author": {
           "type": "string"
         },
@@ -4936,6 +5096,13 @@
             "$ref": "#/definitions/ReusedView"
           }
         },
+        "rights": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RepoRights"
+            }
+          ]
+        },
         "source_branch": {
           "type": "string"
         },
@@ -5010,6 +5177,13 @@
     "PipelineView": {
       "type": "object",
       "properties": {
+        "approval": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ApprovalView"
+            }
+          ]
+        },
         "author": {
           "type": "string"
         },

@@ -62,6 +62,7 @@ func TestNew(t *testing.T) {
 func TestLinks(t *testing.T) {
 	c, repo := &client{}, &model.Repo{ForgeURL: "https://github.example.test/o/r/"}
 	assert.Equal(t, "https://github.example.test/o/r/commit/a", c.CommitURL(repo, "a"))
+	assert.Equal(t, "https://github.example.test/o/r/pull/7", c.PullURL(repo, 7))
 	assert.Equal(t, "https://github.example.test/o/r/compare/a...b", c.CompareURL(repo, "a", "b"))
 }
 

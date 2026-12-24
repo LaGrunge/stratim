@@ -139,7 +139,7 @@ func TestWatchPipeline(t *testing.T) {
 	require.Equal(t, model.StatusBlocked, created.Status)
 
 	done := startWatch(t, env, created, watch.Options{ExitOn: watch.ExitOnFinished, Level: watch.LevelLine, Severity: woodpecker.SeverityInfo}, false)
-	_, err = pipeline.Approve(t.Context(), env.Store, created, env.Fixtures.Owner, env.Fixtures.Repo)
+	created, err = pipeline.Approve(t.Context(), env.Store, created, env.Fixtures.Owner, env.Fixtures.Repo)
 	require.NoError(t, err)
 
 	got := watchEnded(t, done)

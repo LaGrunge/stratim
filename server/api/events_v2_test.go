@@ -144,6 +144,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/events", session.BotRoute{Scope: model.BotScopeRead}, session.MustUser(), EventStreamV2(env.hub))
 	views := &view.Service{Hub: env.hub, Durations: env.durations, Host: testHost}
 	env.views, env.renewals = views, session.NewRenewals()
+	v2.Use(RenewRights(env.renewals))
 	t.Cleanup(env.renewals.Wait)
 	v2.GET("/repos/:repo_id/branches", session.MustUser(), RepoBranchesV2)
 	v2.POST("/repos/:repo_id/pipelines/preview", session.MustUser(), PreviewRunV2(pipeline.NewPreviewer()))
@@ -170,6 +171,8 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 		session.MustUser(), RestartPlanV2(views))
 	bots.Handle(v2, http.MethodPost, "/pipelines/:pipeline_id/cancel", session.BotRoute{Scope: model.BotScopeRestart, Audit: session.BotAuditPipeline},
 		session.MustUser(), CancelPipelineV2(views))
+	v2.POST("/pipelines/:pipeline_id/approve", session.MustUser(), ApprovePipelineV2(views))
+	v2.POST("/pipelines/:pipeline_id/decline", session.MustUser(), DeclinePipelineV2(views))
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
 	e.POST("/api/v2/bot-tokens", session.MustUser(), session.MustSession(), PostBotToken)

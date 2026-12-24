@@ -1,0 +1,80 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Why a pipeline waits (WhyItWaits.tsx). */
+@layer components {
+  .ppl .why h2 {
+    font: 650 15px/22px var(--sans);
+    margin: 0 0 8px 4px;
+  }
+  .ppl .why .card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--s1);
+  }
+  .ppl .wy {
+    padding: 16px 18px;
+    line-height: 21px;
+    color: var(--ink2);
+    overflow-wrap: anywhere;
+  }
+  .ppl .wy > b {
+    display: block;
+    font: 600 15.5px/23px var(--sans);
+    color: var(--ink);
+  }
+  .ppl .wy .st {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .ppl .wy .st .ic {
+    align-self: center;
+    flex: none;
+    color: var(--ink3);
+  }
+  .ppl .wy small {
+    font-size: 13.5px;
+    margin-left: 8px;
+  }
+  .ppl .wy .no {
+    margin-top: 8px;
+  }
+  .ppl .wb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 12px 12px 18px;
+    border-top: 1px solid var(--line);
+  }
+  .ppl .wb > span {
+    flex: 1;
+  }
+  .ppl .why code {
+    font: 13.5px/21px var(--mono);
+    color: var(--ink2);
+  }
+  .ppl .wb code {
+    margin-left: 6px;
+  }
+  .ppl .why .lnk {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line2);
+    text-underline-offset: 3px;
+  }
+}

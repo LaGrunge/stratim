@@ -142,6 +142,8 @@ func (d *Differ) Observe(repo *model.Repo, p *model.Pipeline, now time.Time) []E
 		switch {
 		case p.Status == model.StatusBlocked:
 			b.pipeline(PipelineBlocked, Warning, p.Created)
+		case prevRank == rankBlocked && curRank == rankPending:
+			b.pipeline(PipelineApproved, Notice, p.Reviewed)
 		case prevRank == rankNone && curRank < rankRunning:
 			b.pipeline(PipelineCreated, Info, p.Created)
 		case p.Status == model.StatusRunning:
@@ -333,6 +335,8 @@ func (b *builder) pipeline(t Type, severity Severity, at int64) {
 		}
 	case PipelineBlocked:
 		what = "waits for approval"
+	case PipelineApproved:
+		what = "approved"
 	default:
 		what = "started"
 	}

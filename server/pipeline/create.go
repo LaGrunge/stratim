@@ -168,7 +168,7 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 		return nil, errors.New(msg)
 	}
 
-	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, forgeYamlConfigs, nil, false)
+	currentPipeline, pipelineItems, parseErr, err := createPipelineItems(ctx, _forge, _store, pipeline, repoUser, repo, forgeYamlConfigs, nil)
 	*pipeline = *currentPipeline
 	if options.stoppable && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -238,7 +238,7 @@ func updatePipelineWithErr(ctx context.Context, _store store.Store, pipeline *mo
 }
 
 func updatePipelinePending(ctx context.Context, _store store.Store, pipeline *model.Pipeline, repo *model.Repo) error {
-	_pipeline, err := UpdateToStatusPending(_store, *pipeline, "")
+	_pipeline, err := UpdateToStatusPending(_store, *pipeline)
 	if err != nil {
 		return err
 	}

@@ -248,6 +248,9 @@ func (env *Env) status(ctx context.Context, o *out, p *view.PipelineView, sum *v
 	if len(p.Tickets) > 0 {
 		o.linef("%s", ticketsText(p.Tickets))
 	}
+	if line := approvalLine(p); line != "" {
+		o.linef("%s", line)
+	}
 	if p.SupersededBy != 0 {
 		o.linef("superseded: all that did not pass here was restarted, go on with pipeline %d #%d", p.SupersededByID, p.SupersededBy)
 	}

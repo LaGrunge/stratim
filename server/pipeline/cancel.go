@@ -23,10 +23,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/builder"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline/line"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -255,13 +255,7 @@ func cancelPreviousPipelines(
 // previousToCancel are the pipelines to cancel once the pipeline starts: those
 // before it of the same event and context, if the repo asks for it.
 func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipeline) (previous []*model.Pipeline, _ error) {
-	// check this event should cancel previous pipelines
-	eventIncluded := slices.Contains(repo.CancelPreviousPipelineEvents, pipeline.Event)
-	if !eventIncluded {
-		return nil, nil
-	}
-	// each push to the default branch is to end, unless the repo asks otherwise
-	if pipeline.Event == model.EventPush && pipeline.Branch == repo.Branch && !repo.CancelPreviousDefaultBranch {
+	if !line.Cancels(repo, pipeline) {
 		return nil, nil
 	}
 
@@ -271,30 +265,10 @@ func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 		return nil, err
 	}
 
-	pipelineNeedsCancel := func(active *model.Pipeline) bool {
-		// always filter on same event
-		if active.Event != pipeline.Event {
-			return false
-		}
-
-		// find events for the same context
-		switch pipeline.Event {
-		case model.EventPush:
-			return pipeline.Branch == active.Branch
-		case model.EventCron:
-			return pipeline.Cron == active.Cron && pipeline.Branch == active.Branch
-		case model.EventManual:
-			return builder.SanitizePath(pipeline.SelectedWorkflow) == builder.SanitizePath(active.SelectedWorkflow) &&
-				pipeline.Branch == active.Branch
-		default:
-			return pipeline.Refspec == active.Refspec
-		}
-	}
-
 	restarted := restartedFrom(pipeline, activeBuilds)
 	for _, active := range activeBuilds {
-		if active.ID == pipeline.ID {
-			// same pipeline. e.g. self
+		if active.Number >= pipeline.Number {
+			// itself, or one made after it, as while it waited for an approval
 			continue
 		}
 		// canceled already: canceling it again would stop its finalizers
@@ -308,7 +282,7 @@ func previousToCancel(_store store.Store, repo *model.Repo, pipeline *model.Pipe
 			continue
 		}
 
-		if pipelineNeedsCancel(active) {
+		if line.Same(pipeline, active) {
 			previous = append(previous, active)
 		}
 	}

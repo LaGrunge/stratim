@@ -89,7 +89,7 @@ func TestForgeStatusCandidates(t *testing.T) {
 	assert.False(t, exist)
 
 	// deleting the workflows of a pipeline forgets their statuses
-	require.NoError(t, store.WorkflowsReplace(recent, nil))
+	dropWorkflows(t, store, recent)
 	count, err := store.engine.Count(new(model.ForgeStatus))
 	require.NoError(t, err)
 	assert.Zero(t, count)

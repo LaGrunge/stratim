@@ -45,19 +45,8 @@ func UpdateToStatusRunning(store store.Store, pipeline model.Pipeline, started i
 	return &pipeline, won, err
 }
 
-func UpdateToStatusPending(store store.Store, pipeline model.Pipeline, reviewer string) (*model.Pipeline, error) {
-	if reviewer != "" {
-		pipeline.Reviewer = reviewer
-		pipeline.Reviewed = time.Now().Unix()
-	}
+func UpdateToStatusPending(store store.Store, pipeline model.Pipeline) (*model.Pipeline, error) {
 	pipeline.Status = model.StatusPending
-	return &pipeline, store.UpdatePipeline(&pipeline)
-}
-
-func UpdateToStatusDeclined(store store.Store, pipeline model.Pipeline, reviewer string) (*model.Pipeline, error) {
-	pipeline.Reviewer = reviewer
-	pipeline.Status = model.StatusDeclined
-	pipeline.Reviewed = time.Now().Unix()
 	return &pipeline, store.UpdatePipeline(&pipeline)
 }
 

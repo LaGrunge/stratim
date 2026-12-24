@@ -440,6 +440,32 @@ func (c *config) BranchHead(ctx context.Context, u *model.User, r *model.Repo, b
 	}, nil
 }
 
+// CommitURL is the page of a commit of the repo on Bitbucket (forge.Linker).
+func (c *config) CommitURL(repo *model.Repo, sha string) string {
+	return common.PageURL(repo.ForgeURL, "commits", sha)
+}
+
+// PullURL is the page of a pull request of the repo on Bitbucket (forge.PullLinker).
+func (c *config) PullURL(repo *model.Repo, number int64) string {
+	return common.PageURL(repo.ForgeURL, "pull-requests", strconv.FormatInt(number, 10))
+}
+
+// PullHead is the newest commit of a pull request (forge.PullHeader): of a merged one,
+// for the pipeline of that event, the commit of the merge.
+func (c *config) PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, event model.WebhookEvent) (string, error) {
+	pr, err := c.newClient(ctx, u).GetPullRequest(r.Owner, r.Name, number)
+	if refused := (internal.Error{}); errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %w", forge_types.ErrPullRequestNotFound, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	if pr.State == stateClosed && event == model.EventPullClosed {
+		return pr.MergeCommit.Hash, nil
+	}
+	return pr.Source.Commit.Hash, nil
+}
+
 // PullRequests returns the pull requests of the named repository.
 func (c *config) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {
 	pulls, _, err := c.PullRequestPage(ctx, u, r, p)

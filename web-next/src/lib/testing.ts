@@ -23,6 +23,9 @@ export function workflow(id: number, steps: Step[], status: Status = 'success'):
   return { id, name: 'wf-' + id, status, steps: steps.map((s) => ({ ...s, workflow_id: id, workflow: 'wf-' + id })) };
 }
 
+/** Of one who may do all. */
+const RIGHTS = { pull: true, push: true, admin: true, state: 'fresh' } as const;
+
 export function summary(workflows: Workflow[], extra: Partial<PipelineSummary> = {}): PipelineSummary {
   return {
     id: 7,
@@ -37,6 +40,7 @@ export function summary(workflows: Workflow[], extra: Partial<PipelineSummary> =
     steps_failed: 0,
     url: '',
     event_id: 100,
+    rights: RIGHTS,
     workflows,
     ...extra,
   };

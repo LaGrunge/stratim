@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -413,12 +414,17 @@ func (w *watcher) frame(ctx context.Context, f *woodpecker.FollowedFrame) (int, 
 	return 0, false
 }
 
+// told are the events that tell the status of a pipeline that has not ended.
+var told = []woodpecker.PipelineEventType{
+	woodpecker.PipelineCreated, woodpecker.PipelineBlocked, woodpecker.PipelineApproved, woodpecker.PipelineStarted,
+}
+
 // event handles a pipeline event, telling whether it ends the watch.
 func (w *watcher) event(ctx context.Context, e *woodpecker.PipelineEvent) (int, bool) {
 	if w.opt.Level == LevelLine && e.Severity.Rank() >= w.opt.Severity.Rank() {
 		w.printEvent(e)
 	}
-	if (e.Type == woodpecker.PipelineCreated || e.Type == woodpecker.PipelineBlocked || e.Type == woodpecker.PipelineStarted) && e.Status != "" {
+	if slices.Contains(told, e.Type) && e.Status != "" {
 		w.statusSeq++
 		w.seeStatus(e.Status)
 	}

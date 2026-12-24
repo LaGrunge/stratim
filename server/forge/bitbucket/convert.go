@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -173,6 +174,8 @@ func convertPullHook(from *internal.PullRequestHook) *model.Pipeline {
 		Event:  event,
 		Commit: from.PullRequest.Source.Commit.Hash,
 		Ref:    fmt.Sprintf("refs/pull-requests/%d/from", from.PullRequest.ID),
+		// the ref of a merged one does not tell it
+		PullRequest: strconv.Itoa(from.PullRequest.ID),
 		Refspec: fmt.Sprintf(
 			"%s:%s",
 			from.PullRequest.Source.Branch.Name,

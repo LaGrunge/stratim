@@ -101,6 +101,8 @@ describe('applyEvents', () => {
 
   it('asks for a new read on pipeline.started and pipeline.blocked', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.started', { status: 'running' })]).stale).toBe(true);
+    expect(applyEvents(base(), [event(101, 'pipeline.approved', { status: 'pending' })]).stale).toBe(true);
+    expect(applyEvents(base(), [event(101, 'pipeline.finished', { status: 'declined' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);
   });
 

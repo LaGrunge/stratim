@@ -115,6 +115,15 @@ func TestGitea(t *testing.T) {
 		assert.Equal(t, model.PullOpen, prs[0].State)
 		assert.False(t, more)
 	})
+	t.Run("the head of a pull request", func(t *testing.T) {
+		header, ok := c.(forge.PullHeader)
+		require.True(t, ok)
+		head, err := header.PullHead(ctx, fakeUser, fakeRepo, 1, model.EventPull)
+		require.NoError(t, err)
+		assert.Equal(t, "0a1b2c3d4e", head)
+		_, err = header.PullHead(ctx, fakeUser, fakeRepo, 2, model.EventPull)
+		assert.ErrorIs(t, err, forge_types.ErrPullRequestNotFound)
+	})
 	t.Run("register repository", func(t *testing.T) {
 		err := c.Activate(ctx, fakeUser, fakeRepo, "http://localhost")
 		assert.NoError(t, err)
@@ -494,4 +503,11 @@ func TestPerPage(t *testing.T) {
 		g := &Gitea{pageSize: 7}
 		assert.Equal(t, 7, g.perPage(t.Context()))
 	})
+}
+
+func TestLinks(t *testing.T) {
+	c, repo := &Gitea{}, &model.Repo{ForgeURL: "https://forge.example.test/o/r"}
+	assert.Equal(t, "https://forge.example.test/o/r/commit/a1", c.CommitURL(repo, "a1"))
+	assert.Equal(t, "https://forge.example.test/o/r/pulls/7", c.PullURL(repo, 7))
+	assert.Equal(t, "https://forge.example.test/o/r/compare/next/%23x...a1", c.CompareURL(repo, "next/#x", "a1"))
 }

@@ -80,7 +80,7 @@ func TestStepCauses(t *testing.T) {
 	assert.Equal(t, again, causes[11])
 
 	// deleting the workflows of a pipeline forgets the causes of its steps
-	require.NoError(t, store.WorkflowsReplace(&model.Pipeline{ID: 1}, nil))
+	dropWorkflows(t, store, &model.Pipeline{ID: 1})
 	causes, err = store.StepCausesFind(1, 2, 3)
 	require.NoError(t, err)
 	assert.Len(t, causes, 2)

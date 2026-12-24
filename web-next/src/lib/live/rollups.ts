@@ -27,6 +27,7 @@ const MOVING = new Set([
   'pipeline.created',
   'pipeline.started',
   'pipeline.blocked',
+  'pipeline.approved',
   'pipeline.finished',
   'workflow.finished',
   'step.failed',

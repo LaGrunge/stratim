@@ -52,7 +52,9 @@ type RestartRequest struct {
 //	@Description	within an hour answers with the pipeline the first one made instead of making another; the key is kept
 //	@Description	by the server process, per user and bot token. A pipeline whose config selects none of its workflows
 //	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
-//	@Description	failed since, and takes the others over from the newest restart: 409 if none did.
+//	@Description	failed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline
+//	@Description	that waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and
+//	@Description	waits for the approval again; with a bot token that is refused: 403.
 //	@Router			/v2/pipelines/{pipeline_id}/restart [post]
 //	@Produce		json
 //	@Success		201	{object}	view.PipelineSummary
@@ -124,6 +126,10 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	if err != nil {
 		return nil, false, err
 	}
+	if session.Bot(c) != nil && pipeline.NeverApproved(pl) {
+		return nil, false, view.Errorf(view.Forbidden, "a bot token cannot restart a pipeline that nobody approved. %s "+
+			"Somebody who may push to the repo has to approve it, or to restart and approve it", view.ApprovalReason(pl.Approval.RequiredFor))
+	}
 	key, newID, err := once(pl, repo)
 	if err != nil {
 		return nil, false, err
@@ -194,6 +200,9 @@ func pipelineForPush(c *gin.Context, id int64, doing string) (*model.Pipeline, *
 	}
 	if !perm.Pull {
 		return nil, nil, errNotFound
+	}
+	if !perm.Push && session.PermNeedsSync(session.User(c), repo, perm, time.Now()) {
+		return nil, nil, awayError("%s needs push access to the repo, and its forge does not tell now whether you have it", doing)
 	}
 	if !perm.Push {
 		return nil, nil, view.Errorf(view.Forbidden, "%s needs push access to the repo", doing)

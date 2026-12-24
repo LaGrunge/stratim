@@ -76,6 +76,8 @@ func newRunEnv(t *testing.T) *runEnv {
 	forgeMock := forge_mocks.NewMockForge(t)
 	forgeMock.On("Name").Return("mock").Maybe()
 	forgeMock.On("URL").Return("https://forge.example.test").Maybe()
+	// what a guest of a public repo may do is asked beside the answer
+	forgeMock.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, forge_types.ErrRepoNotFound).Maybe()
 	forgeMock.On("Netrc", mock.Anything, mock.Anything).Return(&model.Netrc{}, nil).Maybe()
 	forgeMock.EXPECT().BranchHead(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, _ *model.User, _ *model.Repo, branch string) (*model.Commit, error) {

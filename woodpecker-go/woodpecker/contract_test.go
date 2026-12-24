@@ -51,6 +51,7 @@ func TestTypesFollowTheContract(t *testing.T) {
 		"EventsReset":      reflect.TypeFor[EventsReset](),
 		"EventsEnd":        reflect.TypeFor[EventsEnd](),
 		"PipelineView":     reflect.TypeFor[PipelineView](),
+		"ApprovalView":     reflect.TypeFor[ApprovalView](),
 		"StepView":         reflect.TypeFor[StepView](),
 		"StepCause":        reflect.TypeFor[StepCause](),
 		"StepInput":        reflect.TypeFor[StepInput](),

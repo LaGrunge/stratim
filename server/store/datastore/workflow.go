@@ -100,36 +100,6 @@ func (s storage) workflowsCreate(sess *xorm.Session, workflows []*model.Workflow
 	return nil
 }
 
-// WorkflowsReplace performs an atomic replacement of workflows and associated steps by deleting all existing workflows and steps and inserting the new ones.
-// A transaction that lost a lock conflict is tried again whole.
-func (s storage) WorkflowsReplace(pipeline *model.Pipeline, workflows []*model.Workflow) error {
-	return retryWrite(func() error {
-		// the IDs a rolled back attempt gave are not theirs
-		for _, w := range workflows {
-			w.ID = 0
-			for _, step := range w.Children {
-				step.ID = 0
-			}
-		}
-
-		sess := s.engine.NewSession()
-		defer sess.Close()
-		if err := sess.Begin(); err != nil {
-			return lockErr(err)
-		}
-
-		if err := s.workflowsDelete(sess, pipeline.ID); err != nil {
-			return lockErr(err)
-		}
-
-		if err := s.workflowsCreate(sess, workflows); err != nil {
-			return err
-		}
-
-		return lockErr(sess.Commit())
-	})
-}
-
 func (s storage) workflowsDelete(sess *xorm.Session, pipelineID int64) error {
 	// delete related steps
 	for {

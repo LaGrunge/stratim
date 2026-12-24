@@ -6250,6 +6250,79 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/approve": {
+            "post": {
+                "description": "Lets a blocked pipeline run, and answers with it. Needs push access to the repo; a bot token cannot\napprove. Of several requests at once one wins: the others answer 409, which tells what became of the\npipeline, but one by the user who approved it, which answers as the first did. 409 too for one whose\nplace a newer pipeline took, or whose commit is not the newest of its pull request any more. When the forge cannot be asked what it takes the answer is 503 with\nretry_after_s, and the pipeline waits on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Approve a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PipelineSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/cancel": {
             "post": {
                 "description": "Cancels a pending, running or blocked pipeline and answers with it. Needs push access to the repo; a\nbot token needs the restart scope and the repo among those it may use. The body is optional. A\npipeline that finished already is not canceled: 409, so a cancel sent again answers 409 once the\nfirst one took. Of a canceled pipeline whose workflows still run their finalizers, a cancel stops\nthose too. waited_for_by of the answer names the restarts that took over its workflows that had not\nended: they do not pass now.",
@@ -6325,6 +6398,79 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/decline": {
+            "post": {
+                "description": "Ends a blocked pipeline, which does not run, and answers with it. Needs push access to the repo; a\nbot token cannot decline. Of several requests at once one wins, as when it is approved.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Decline a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PipelineSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/outputs": {
             "get": {
                 "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt, in the order of the config. Those of the workflows that a restart of\nthe failed ones took over are not among them: taken_over tells the pipelines that have them.",
@@ -6385,7 +6531,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
-                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did.",
+                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nby the server process, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline\nthat waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and\nwaits for the approval again; with a bot token that is refused: 403.",
                 "produces": [
                     "application/json"
                 ],
@@ -8484,6 +8630,48 @@ const docTemplate = `{
                 },
                 "name": {
                     "description": "Name is told to those who may push to the repo (a bot token needs the\nrestart scope as well); left out for an agent that is gone, as one the\nautoscaler removed.",
+                    "type": "string"
+                }
+            }
+        },
+        "ApprovalView": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "description": "By approved it, or declined it if its status is declined, at At.",
+                    "type": "string"
+                },
+                "changes_url": {
+                    "description": "ChangesURL is the page of the forge with what is approved: all that the commit\nof the pipeline changes against the branch it goes into, or its pull request.\nWith LastCommitOnly it is of that commit alone, and there may be more before it.",
+                    "type": "string"
+                },
+                "last_commit_only": {
+                    "type": "boolean"
+                },
+                "level": {
+                    "description": "Level is where that was set, repo or org, and SetBy the name of the repo or\nthe organization.",
+                    "type": "string"
+                },
+                "newer_commit": {
+                    "description": "NewerCommit is the newest commit of the pull request when the pipeline waits\nand is of an older one: it cannot be approved any more. Told of a pipeline read\nby itself, as far as the server knows; the forge is asked at the approval.",
+                    "type": "string"
+                },
+                "newer_pipeline": {
+                    "description": "NewerPipeline is the number of one that takes the place of a pipeline that\nwaits, which cannot be approved any more. Told of a pipeline read by itself.",
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason is why this one waits, a sentence for people.",
+                    "type": "string"
+                },
+                "required_for": {
+                    "description": "RequiredFor are the pipelines that wait: forks, pull_requests or all_events.",
+                    "type": "string"
+                },
+                "set_by": {
                     "type": "string"
                 }
             }
@@ -11164,6 +11352,14 @@ const docTemplate = `{
         "Pipeline": {
             "type": "object",
             "properties": {
+                "approval": {
+                    "description": "the setting it waits, or waited, for an approval by; nil for one that never did",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PipelineApproval"
+                        }
+                    ]
+                },
                 "author": {
                     "description": "TODO: only // The user sending the webhook data or triggering the pipeline event",
                     "type": "string"
@@ -11360,6 +11556,19 @@ const docTemplate = `{
                 }
             }
         },
+        "PipelineApproval": {
+            "type": "object",
+            "properties": {
+                "level": {
+                    "description": "Level is where it was set.",
+                    "type": "string"
+                },
+                "required_for": {
+                    "description": "RequiredFor are the pipelines the setting holds: forks, pull_requests or\nall_events.",
+                    "type": "string"
+                }
+            }
+        },
         "PipelineErrorView": {
             "type": "object",
             "properties": {
@@ -11442,6 +11651,14 @@ const docTemplate = `{
         "PipelineSummary": {
             "type": "object",
             "properties": {
+                "approval": {
+                    "description": "Approval tells why it waits until somebody approves it, or waited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ApprovalView"
+                        }
+                    ]
+                },
                 "author": {
                     "type": "string"
                 },
@@ -11554,6 +11771,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/ReusedView"
                     }
                 },
+                "rights": {
+                    "description": "Rights are what the user, or the bot token, may do on the repo: to restart,\ncancel, approve or decline it takes push.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RepoRights"
+                        }
+                    ]
+                },
                 "source_branch": {
                     "type": "string"
                 },
@@ -11638,6 +11863,14 @@ const docTemplate = `{
         "PipelineView": {
             "type": "object",
             "properties": {
+                "approval": {
+                    "description": "Approval tells why it waits until somebody approves it, or waited.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ApprovalView"
+                        }
+                    ]
+                },
                 "author": {
                     "type": "string"
                 },

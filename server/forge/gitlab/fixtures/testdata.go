@@ -61,6 +61,12 @@ func NewServer(t *testing.T) *httptest.Server {
 		case "/api/v4/projects/4/hooks/10717088":
 			w.WriteHeader(201)
 			return
+		case "/api/v4/projects/4/merge_requests/7":
+			_, _ = w.Write([]byte(`{"iid": 7, "sha": "0a1b2c3d4e"}`))
+			return
+		case "/api/v4/projects/4/merge_requests/8":
+			w.WriteHeader(http.StatusNotFound)
+			return
 		case "/api/v4/projects/4/merge_requests":
 			_, _ = w.Write(project4PayloadMergeRequests)
 			return

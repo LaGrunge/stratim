@@ -17,6 +17,7 @@ package addon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,7 +34,10 @@ import (
 )
 
 // make sure RPC implements forge.Forge.
-var _ forge.Forge = new(RPC)
+var (
+	_ forge.Forge      = new(RPC)
+	_ forge.PullHeader = new(RPC)
+)
 
 func Load(file string) (forge.Forge, error) {
 	client := plugin.NewClient(&plugin.ClientConfig{
@@ -334,6 +338,27 @@ func (g *RPC) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p 
 	}
 	var resp []*model.PullRequest
 	return resp, json.Unmarshal(jsonResp, &resp)
+}
+
+// PullHead is the newest commit of a pull request (forge.PullHeader), as the addon
+// tells it when it is a forge.PullHeader or a forge.PullRequestReader.
+func (g *RPC) PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, event model.WebhookEvent) (string, error) {
+	args, err := json.Marshal(&argumentsPullHead{U: modelUserFromModel(u), R: modelRepoFromModel(r), Number: number, Event: event})
+	if err != nil {
+		return "", err
+	}
+	var jsonResp []byte
+	if err := g.call(ctx, "Plugin.PullHead", args, &jsonResp); err != nil {
+		return "", err
+	}
+	var resp responsePullHead
+	if err := json.Unmarshal(jsonResp, &resp); err != nil {
+		return "", err
+	}
+	if resp.Refused != "" {
+		return "", errors.Join(errors.New(resp.Error), pullHeadRefusals[resp.Refused])
+	}
+	return resp.Head, nil
 }
 
 func (g *RPC) Hook(ctx context.Context, r *http.Request) (*model.Repo, *model.Pipeline, error) {

@@ -27,6 +27,13 @@ func setApprovalState(repo *model.Repo, pipeline *model.Pipeline) {
 
 	// set pipeline status to blocked and require approval
 	pipeline.Status = model.StatusBlocked
+	pipeline.Approval = &model.PipelineApproval{RequiredFor: repo.RequireApproval, Level: model.SettingsRepo}
+}
+
+// NeverApproved tells whether the pipeline was held for an approval nobody gave:
+// it waits, was declined, or ended while it waited.
+func NeverApproved(p *model.Pipeline) bool {
+	return p.Approval != nil && (p.Reviewer == "" || p.Status == model.StatusDeclined)
 }
 
 func needsApproval(repo *model.Repo, pipeline *model.Pipeline) bool {

@@ -41,8 +41,10 @@ const SchemaVersion = 1
 type Type string
 
 const (
-	PipelineCreated  Type = "pipeline.created"
-	PipelineBlocked  Type = "pipeline.blocked"
+	PipelineCreated Type = "pipeline.created"
+	PipelineBlocked Type = "pipeline.blocked"
+	// PipelineApproved is a blocked pipeline that somebody approved: it is to run.
+	PipelineApproved Type = "pipeline.approved"
 	PipelineStarted  Type = "pipeline.started"
 	PipelineFinished Type = "pipeline.finished"
 	WorkflowStarted  Type = "workflow.started"
@@ -70,7 +72,7 @@ const (
 
 // Types are all event types, in the order they are documented.
 var Types = []Type{
-	PipelineCreated, PipelineBlocked, PipelineStarted, PipelineFinished,
+	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
 	StepStarted, StepFinished, StepFailed, StepExplained,
 	StepStalled, StepResumed,

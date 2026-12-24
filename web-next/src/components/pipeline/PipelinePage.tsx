@@ -29,6 +29,7 @@ import type { PipelineSearch } from '../../lib/model/pipelineSearch';
 import { useNow, useOutputs } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
 import { useLive } from '../../lib/live/useLive';
+import { useDecide } from './Approval';
 import { Header } from './Header';
 import { Navigator } from './Navigator';
 import { StepPanel } from './StepPanel';
@@ -196,6 +197,7 @@ function PipelineView({
   const openFiles = useCallback((stepId: number) => toStep({ step: stepId, tab: 'files' }), [toStep]);
   const openAll = useCallback(() => void navigate({ search: { view: 'files' } }), [navigate]);
   const all = search.view === 'files' && !open;
+  const deciding = useDecide(p);
   const qc = useQueryClient();
   // the last lines of a log tell what became of the outputs
   const openEnd = (s: Step) =>
@@ -224,6 +226,7 @@ function PipelineView({
         now={now}
         counts={counts}
         compact={!!open}
+        deciding={deciding}
         warningsOpen={warnings}
         onWarnings={open ? undefined : toggleWarnings}
       />
@@ -286,6 +289,7 @@ function PipelineView({
           now={now}
           highlight={link && !link.step ? link.workflow.id : undefined}
           showWarnings={warnings}
+          deciding={deciding}
         />
       )}
     </div>

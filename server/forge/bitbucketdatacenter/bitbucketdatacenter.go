@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -453,6 +454,32 @@ func branchSearchError(err error) error {
 		return &forge_types.RateLimitError{Reset: common.RateLimitReset(bbErr.Header, time.Now()), Err: err}
 	}
 	return common.TokenRefused(bbErr.StatusCode, err)
+}
+
+// CommitURL is the page of a commit of the repo on Bitbucket Data Center (forge.Linker).
+func (c *client) CommitURL(repo *model.Repo, sha string) string {
+	return common.PageURL(strings.TrimSuffix(repo.ForgeURL, "/browse"), "commits", sha)
+}
+
+// PullURL is the page of a pull request of the repo on Bitbucket Data Center (forge.PullLinker).
+func (c *client) PullURL(repo *model.Repo, number int64) string {
+	return common.PageURL(strings.TrimSuffix(repo.ForgeURL, "/browse"), "pull-requests", strconv.FormatInt(number, 10))
+}
+
+// PullHead is the newest commit of a pull request (forge.PullHeader).
+func (c *client) PullHead(ctx context.Context, u *model.User, r *model.Repo, number int64, _ model.WebhookEvent) (string, error) {
+	bc, err := c.newClient(ctx, u)
+	if err != nil {
+		return "", fmt.Errorf("unable to create bitbucket client: %w", err)
+	}
+	pr, resp, err := bc.Projects.GetPullRequest(ctx, r.Owner, r.Name, uint64(number))
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %w", forge_types.ErrPullRequestNotFound, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return pr.Source.Latest, nil
 }
 
 func (c *client) PullRequests(ctx context.Context, u *model.User, r *model.Repo, p *model.ListOptions) ([]*model.PullRequest, error) {

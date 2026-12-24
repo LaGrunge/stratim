@@ -46,6 +46,7 @@ const (
 	pathStatus        = "%s/2.0/repositories/%s/%s/commit/%s/statuses/build"
 	pathBranches      = "%s/2.0/repositories/%s/%s/refs/branches?%s"
 	pathOrgPerms      = "%s/2.0/workspaces/%s/permissions?%s"
+	pathPullRequest   = "%s/2.0/repositories/%s/%s/pullrequests/%d"
 	pathPullRequests  = "%s/2.0/repositories/%s/%s/pullrequests?%s"
 	pathBranchCommits = "%s/2.0/repositories/%s/%s/commits/%s"
 	pathDir           = "%s/2.0/repositories/%s/%s/src/%s/%s"
@@ -258,6 +259,12 @@ func (c *Client) GetUserWorkspaceMembership(workspace, user string) (string, err
 		opts.Page++
 	}
 	return "", nil
+}
+
+func (c *Client) GetPullRequest(owner, name string, number int64) (*PullRequest, error) {
+	out := new(PullRequest)
+	_, err := c.do(fmt.Sprintf(pathPullRequest, c.base, owner, name, number), http.MethodGet, nil, out)
+	return out, err
 }
 
 func (c *Client) ListPullRequests(owner, name string, opts *ListOpts) (*PullRequestResp, error) {
