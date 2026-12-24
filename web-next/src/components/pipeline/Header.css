@@ -65,6 +65,32 @@
   .ppl .head .pop .mono {
     color: var(--ink3);
   }
+  .ppl .meta .by-whom {
+    color: var(--ink);
+  }
+  .ppl .meta .by-whom .mono {
+    font-weight: 600;
+  }
+  /* what is got, and the command to use it with */
+  .ppl .pop-2 {
+    display: flex;
+    align-items: center;
+  }
+  .ppl .pop-2 .pop-i {
+    flex: 1;
+    min-width: 0;
+    min-height: 48px;
+  }
+  .ppl .pop-2 small {
+    display: block;
+    color: var(--ink3);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  /* the menu of a step, whose panel cuts what is over its edge: no wider than it */
+  .ppl .ph .pop:not(.sheet) {
+    min-width: 270px;
+  }
 
   /* the restart: a button, and an arrow to choose */
   .ppl .split {
@@ -167,6 +193,13 @@
   .ppl .act-note.warn {
     border-color: var(--gold-l);
     background: var(--gold-t);
+  }
+  .ppl .act-note.said {
+    border-color: var(--line2);
+    background: var(--s1);
+  }
+  .ppl .act-note.said > .ic {
+    color: var(--ok);
   }
   .ppl .act-note > span {
     flex: 1;

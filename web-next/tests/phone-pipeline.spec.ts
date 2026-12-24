@@ -35,6 +35,14 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 const log = (page: Page) => page.getByTestId('log');
 const hit = (page: Page) => page.locator('.ln.hit');
+/** Turns the wrapping of long lines on or off, in the menu of the step. */
+async function wrap(page: Page, on: boolean) {
+  await page.getByTestId('step-menu').tap();
+  await page.getByTestId('wrap').tap();
+  await expect(page.getByTestId('wrap')).toHaveAttribute('aria-checked', String(on));
+  await page.getByRole('dialog', { name: 'Step menu' }).getByRole('button', { name: 'Close' }).tap();
+  await expect(page.getByTestId('wrap')).toHaveCount(0);
+}
 const steps = (page: Page) => page.getByRole('dialog', { name: 'Steps' });
 
 async function openStep(page: Page, at: string | number = MTR) {
@@ -124,9 +132,9 @@ test('what can be done is at the thumb, in one line, and nothing of the page is 
     expect((await end.boundingBox())!.y + (await end.boundingBox())!.height).toBeLessThanOrEqual(y);
   }
   await page.getByTestId('more').tap();
-  const more = page.getByRole('dialog', { name: 'More actions' });
+  const more = page.getByRole('dialog', { name: 'Pipeline menu' });
   await expect(more.getByRole('menuitem').first()).toHaveText('Run again…');
-  await expect(more.getByRole('menuitem').nth(1)).toHaveText(/^Pull request #3312/);
+  await expect(more.getByRole('menuitem', { name: /^Pull request #3312/ })).toBeVisible();
   await expect(more.getByRole('menuitem', { name: /^Commit/ })).toHaveAttribute('href', /\/commit\//);
 });
 
@@ -271,14 +279,13 @@ test('long lines go on in the next row, unless told otherwise, and that is kept'
   expect(wide).toBeLessThanOrEqual(0);
   expect(high).toBeGreaterThan(22);
   expect(gap).toBeLessThan(0.6);
-  await page.getByTestId('wrap').tap();
-  await expect(page.getByTestId('wrap')).toHaveAttribute('aria-pressed', 'false');
+  await wrap(page, false);
   expect((await rows(page)).high).toBe(22);
   await expect(hit(page)).toBeInViewport();
   await page.reload();
   await hit(page).waitFor();
   expect((await rows(page)).high).toBe(22);
-  await page.getByTestId('wrap').tap();
+  await wrap(page, true);
   expect((await rows(page)).high).toBeGreaterThan(22);
 });
 
@@ -407,7 +414,7 @@ test.describe('under a finger', () => {
 
   test('sideways it shows the rest of the lines that do not wrap, as far as they go', async ({ page }) => {
     await openStep(page);
-    await page.getByTestId('wrap').tap();
+    await wrap(page, false);
     const x = page.locator('.ln.hit .x');
     const aside = () => x.evaluate((e) => parseFloat(getComputedStyle(e).textIndent));
     await (await finger(page, line([300, 500], [180, 505]))).leave();
@@ -418,8 +425,8 @@ test.describe('under a finger', () => {
     expect(await aside()).toBe(most);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     // back to whole lines and to cut ones again: from their start
-    await page.getByTestId('wrap').tap();
-    await page.getByTestId('wrap').tap();
+    await wrap(page, true);
+    await wrap(page, false);
     expect(await aside()).toBeCloseTo(0);
   });
 
@@ -792,11 +799,12 @@ test('the choice to wrap is kept for the tab without a storage', async ({ page }
     }),
   );
   await openStep(page);
-  await page.getByTestId('wrap').tap();
+  await wrap(page, false);
   await page.getByRole('button', { name: 'Steps', exact: true }).tap();
   await steps(page).locator('.ts:not(.sel)').first().tap();
   await expect(steps(page)).toHaveCount(0);
-  await expect(page.getByTestId('wrap')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('step-menu').tap();
+  await expect(page.getByTestId('wrap')).toHaveAttribute('aria-checked', 'false');
 });
 
 test('the tests of a step: the name, the runs and the log of a test fit', async ({ page }) => {

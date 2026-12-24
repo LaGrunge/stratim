@@ -52,6 +52,7 @@ describe('pipeline errors', () => {
       '.woodpecker.yaml › steps.build',
     );
     expect(errorPlace(err('linter', false, { field: 'steps.build' }))).toBe('steps.build');
+    expect(errorPlace(err('linter', false, { file: 'a.yaml', field: 'steps' }), 24)).toBe('a.yaml › steps:24');
     expect(errorPlace(err('generic'))).toBe('');
     expect(errorTag('bad_habit')).toBe('bad habit');
     expect(errorTag('linter')).toBe('linter');

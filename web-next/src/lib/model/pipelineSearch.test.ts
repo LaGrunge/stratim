@@ -58,6 +58,8 @@ describe('pipeline search params', () => {
 describe('the file that is read', () => {
   it('has a line as it is written, also from its end, which a log has not', () => {
     expect(parse('?step=1&tab=files&file=2:logs/a.log&L=7')).toMatchObject({ file: '2:logs/a.log', L: '7' });
+    expect(parse('?view=config&file=.ci/a.yaml&L=7')).toMatchObject({ view: 'config', file: '.ci/a.yaml', L: '7' });
+    expect(parse('?view=configs').view).toBeUndefined();
     expect(parse('?file=1:logs/a.log&L=-120').L).toBe('-120');
     expect(parse('?L=-120').L).toBeUndefined();
   });

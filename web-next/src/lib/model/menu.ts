@@ -19,39 +19,47 @@ import type { Canceled, PipelineSummary, Whoami } from '../api/types';
 import { API_ROOT } from '../base';
 import { quoted } from './outputs';
 
-/** Who canceled a pipeline, in words; none for what this client does not know. */
-export function canceledWords(c: Canceled | undefined): string | undefined {
+/** Who canceled a pipeline: words, code of the config, and the number of another pipeline. */
+export type CanceledPart = string | { code: string } | { run: number };
+
+/** None for what this client does not know. */
+export function canceledParts(c: Canceled | undefined): CanceledPart[] | undefined {
   switch (c?.by) {
     case 'user':
-      return c.token ? `Canceled by ${c.token}, a token of ${c.user}` : `Canceled by ${c.user}`;
+      return [c.token ? `Canceled by ${c.token}, a token of ${c.user}` : `Canceled by ${c.user}`];
     case 'step':
-      return `Canceled by step ${c.step} (failure: cancel)`;
+      return [`Canceled by step ${c.step} (`, { code: 'failure: cancel' }, ')'];
     case 'newer':
-      return `Canceled: #${c.pipeline} is newer`;
+      return ['Canceled: ', { run: c.pipeline ?? 0 }, ' is newer'];
   }
   return undefined;
 }
 
-/** What the menu of a pipeline offers. */
+/** What the menu of a pipeline offers not to everyone. */
 export interface PipelineMenu {
-  config: boolean;
   metadata: boolean;
   /** put first in the queue */
   first: boolean;
 }
 
+/** Whether a workflow of it waits in the queue. */
+export const waits = (p: Pick<PipelineSummary, 'workflows' | 'status'>) =>
+  (p.status === 'pending' || p.status === 'running') && p.workflows.some((w) => w.status === 'pending');
+
 /** An admin of the server, signed in with a web browser, puts first what waits; who may push has the metadata. */
 export function pipelineMenu(p: Pick<PipelineSummary, 'rights' | 'workflows' | 'status'>, me?: Whoami): PipelineMenu {
-  const waits = (p.status === 'pending' || p.status === 'running') && p.workflows.some((w) => w.status === 'pending');
   return {
-    config: true,
     metadata: !!p.rights.push,
-    first: waits && !!me?.user?.admin && me.token?.kind === 'session',
+    first: waits(p) && !!me?.user?.admin && me.token?.kind === 'session',
   };
 }
 
+const NOTHING_WAITS = 'Nothing of it waits in the queue';
+
 export const firstNote = (moved: number, number: number): string =>
-  `${moved} workflow${moved === 1 ? ' of' : 's of'} #${number} ${moved === 1 ? 'is' : 'are'} first in the queue`;
+  !moved
+    ? NOTHING_WAITS
+    : `${moved} workflow${moved === 1 ? ' of' : 's of'} #${number} ${moved === 1 ? 'is' : 'are'} first in the queue`;
 
 /** Why a pipeline was not put first. */
 export function firstError(e: unknown): string {
@@ -63,10 +71,15 @@ export function firstError(e: unknown): string {
       return 'Only an admin of the server puts a pipeline first.';
     case 404:
       return 'The pipeline is gone.';
-    case 409:
-      return 'Nothing of it waits in the queue.';
   }
   return `Could not put it first: ${e.message || 'HTTP ' + e.status}.`;
+}
+
+/** Why there is no metadata. */
+export function metadataError(repo: string, e: unknown): string {
+  if (!(e instanceof HttpError)) return 'Could not reach the server. Check the connection and try again.';
+  if (e.status === 403) return `To download the metadata you need push access to ${repo}.`;
+  return `Could not download the metadata: ${e.message || 'HTTP ' + e.status}.`;
 }
 
 /** A name a file may have, as the server makes it. */
@@ -75,14 +88,13 @@ const repoName = (repo: string) => repo.slice(repo.lastIndexOf('/') + 1);
 
 type Named = { id: number; number: number; repo: string };
 
-export const metadataUrl = (p: Pick<Named, 'id'>) => `${API_ROOT}api/v2/pipelines/${p.id}/metadata`;
+export const metadataFile = (p: Omit<Named, 'id'>) => fileName(`${repoName(p.repo)}-${p.number}-metadata.json`);
 /** The command that runs a workflow of the pipeline here, with the file the browser stored. */
 export const metadataCommand = (p: Omit<Named, 'id'>) =>
-  `woodpecker-cli exec --metadata-file ${quoted(fileName(`${repoName(p.repo)}-${p.number}-metadata.json`))}`;
+  `woodpecker-cli exec --metadata-file ${quoted(metadataFile(p))}`;
 
-/** Where the log of a step is as a file; without an attempt that of the current one. */
-export const logUrl = (stepId: number, attempt?: number) =>
-  `${API_ROOT}api/v2/steps/${stepId}/log/download${attempt ? '?attempt=' + attempt : ''}`;
+/** Where the log of a step is as a file. */
+export const logUrl = (stepId: number) => `${API_ROOT}api/v2/steps/${stepId}/log/download`;
 
 /** The command that gets the log of a step under its name. */
 export function logCurl(

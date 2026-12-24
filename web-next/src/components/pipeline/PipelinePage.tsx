@@ -16,7 +16,7 @@
 // then the overview (first cause, attention, workflows, run details, the runs
 // of its pull request or branch) or, with ?step=, the navigator and the step
 // panel, whose tabs are the third level; ?view=files lists all files the steps
-// left instead of the overview. ?workflow=PID (the forge's commit
+// left instead of the overview, ?view=config the config it ran with. ?workflow=PID (the forge's commit
 // status links) opens that workflow's leading failed step.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
@@ -36,7 +36,7 @@ import {
   stepToOpen,
 } from '../../lib/model/pipeline';
 import { fileParam, type OutputRef } from '../../lib/model/outputs';
-import type { PipelineSearch } from '../../lib/model/pipelineSearch';
+import { posInt, type PipelineSearch } from '../../lib/model/pipelineSearch';
 import { useNow, useOutputs, usePipeline } from '../../lib/pipelineHooks';
 import { markOnce, markPainted, mark } from '../../lib/perf';
 import { useLive } from '../../lib/live/useLive';
@@ -47,6 +47,7 @@ import { StepPanel } from './StepPanel';
 import { StepBar } from './StepBar';
 import { TestsEntry } from './TestsEntry';
 import { FilesEntry } from './CrashFiles';
+import { Config } from './configLazy';
 import { AllFiles } from './filesLazy';
 import { Overview } from './Overview';
 import { Sheet, SheetHead } from '../Sheet';
@@ -222,6 +223,27 @@ function PipelineView({
   const openFile = (o: OutputRef, path: string) => toStep({ step: o.step_id, tab: 'files', file: fileParam(o, path) });
   const openAll = useCallback(() => void navigate({ search: { view: 'files' } }), [navigate]);
   const all = search.view === 'files' && !open;
+  const config = search.view === 'config' && !open;
+  const openConfig = useCallback(
+    () => void (config || navigate({ search: { view: 'config' }, state: ({ __TSR_index: at }) => ({ over: at }) })),
+    [navigate, config],
+  );
+  // back to what it was opened from: the overview, or a step
+  const closeConfig = useCallback(() => {
+    const { over, __TSR_index: at } = history.location.state;
+    if (over !== undefined && at !== undefined) history.go(over - at);
+    else void navigate({ search: {}, replace: true });
+  }, [navigate, history]);
+  // and the focus to the error or the button that opened it
+  useEffect(() => {
+    if (!config) return;
+    const link = document.location.pathname + document.location.search;
+    return () => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const error = [...document.querySelectorAll<HTMLElement>('.perr a')].find((a) => a.getAttribute('href') === link);
+      (error ?? document.querySelector<HTMLElement>('.phead [data-testid="more"]'))?.focus();
+    };
+  }, [config]);
   const deciding = useDecide(p);
   const qc = useQueryClient();
   // the last lines of a log tell what became of the outputs
@@ -260,13 +282,14 @@ function PipelineView({
         repo={repo}
         now={now}
         counts={counts}
-        compact={!!open}
+        compact={!!open || config}
         deciding={deciding}
         warningsOpen={warnings}
-        onWarnings={open ? undefined : toggleWarnings}
+        onWarnings={open || config ? undefined : toggleWarnings}
+        onConfig={openConfig}
       />
       {/* one that did not run has no steps: its errors come right under the header */}
-      {p.workflows.length > 0 && !(phone && open) && (
+      {p.workflows.length > 0 && !(phone && open) && !config && (
         <StepBar p={p} counts={counts} compact={!!open} onBefore={openBefore}>
           {!under && entries}
         </StepBar>
@@ -300,6 +323,8 @@ function PipelineView({
             now={now}
           />
         </div>
+      ) : config ? (
+        <Config key={p.id} p={p} file={search.file} line={posInt(search.L)} onClose={closeConfig} />
       ) : all ? (
         files.outputs ? (
           <AllFiles p={p} outputs={files.outputs} now={now} onStep={openEnd} onFile={openFile} onClose={close} />

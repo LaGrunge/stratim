@@ -20,7 +20,6 @@ import (
 
 	go_yaml "go.yaml.in/yaml/v4"
 
-	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml"
 )
 
@@ -45,7 +44,7 @@ type Axis map[string]string
 func Parse(data []byte) ([]Axis, error) {
 	value := new(go_yaml.Node)
 	if err := yaml.Unmarshal(data, value); err != nil {
-		return nil, compilerError(err)
+		return nil, yaml.CompilerError(err)
 	}
 	return parse(value)
 }
@@ -54,7 +53,7 @@ func Parse(data []byte) ([]Axis, error) {
 func ParsePlain(doc yaml.PlainDoc) ([]Axis, error) {
 	value := new(go_yaml.Node)
 	if err := doc.Decode(value); err != nil {
-		return nil, compilerError(err)
+		return nil, yaml.CompilerError(err)
 	}
 	return parse(value)
 }
@@ -149,7 +148,7 @@ func calcAxes(matrix Matrix) ([]Axis, error) {
 func parseMatrix(node *go_yaml.Node) (Matrix, error) {
 	matrix := make(Matrix)
 	if err := node.Decode(&matrix); err != nil {
-		return nil, compilerError(err)
+		return nil, yaml.CompilerError(err)
 	}
 	return matrix, nil
 }
@@ -157,7 +156,7 @@ func parseMatrix(node *go_yaml.Node) (Matrix, error) {
 func parseInclude(node *go_yaml.Node) ([]Axis, error) {
 	var axes []Axis
 	if err := node.Decode(&axes); err != nil {
-		return nil, compilerError(err)
+		return nil, yaml.CompilerError(err)
 	}
 
 	if len(axes) > maxWorkflows {
@@ -221,8 +220,4 @@ func dereferenceAlias(node *go_yaml.Node) *go_yaml.Node {
 		node = node.Alias
 	}
 	return node
-}
-
-func compilerError(err error) error {
-	return &pipeline_errors.PipelineError{Message: err.Error(), Type: pipeline_errors.PipelineErrorTypeCompiler}
 }

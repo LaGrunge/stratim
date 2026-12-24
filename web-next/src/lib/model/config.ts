@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Config sheet of a pipeline: its tabs, what it says of a restart, and where the
-// errors are.
+// The config of a pipeline on its page: its tabs, and where the errors are.
 import type { ConfigFile, PipelineConfig, PipelineErrorView } from '../api/types';
 
 /** How each file is called in its tab: by its last part, or whole where two end the same. */
@@ -21,20 +20,6 @@ export function tabNames(files: readonly Pick<ConfigFile, 'name'>[]): string[] {
   const last = files.map((f) => f.name.slice(f.name.lastIndexOf('/') + 1));
   return last.map((name, i) => (last.indexOf(name) === last.lastIndexOf(name) ? name : files[i]!.name));
 }
-
-/** The line on top of the config of a restart. */
-export function comparedWords(c: Pick<PipelineConfig, 'restart_of'>): string | undefined {
-  const was = c.restart_of;
-  return was && (was.same ? `The same as in #${was.number}` : `Differs from #${was.number}`);
-}
-
-/** Whether a file is not as in the pipeline before. */
-export const changed = (c: Pick<PipelineConfig, 'restart_of'>, name: string): boolean =>
-  !!c.restart_of?.changed?.includes(name);
-
-/** The files of the pipeline before that this one does not have. */
-export const gone = (c: Pick<PipelineConfig, 'files' | 'restart_of'>): string[] =>
-  (c.restart_of?.changed ?? []).filter((name) => !c.files.some((f) => f.name === name));
 
 /** A line of a file of the config, as an address names it. */
 export interface ConfigSpot {
@@ -47,28 +32,31 @@ export function spotOf(
   c: Pick<PipelineConfig, 'places'>,
   e: Pick<PipelineErrorView, 'file' | 'field'>,
 ): ConfigSpot | undefined {
-  const at = c.places?.find((p) => p.file === e.file && p.field === e.field);
+  const at = c.places?.find((p) => p.file === e.file && p.field === (e.field ?? ''));
   return at && { file: at.name, line: at.line };
 }
 
-/** #config, #config=<file> or #config=<file>:<line>: the sheet, open there. */
-export const configHash = (at?: ConfigSpot): string =>
-  '#config' + (at ? `=${encodeURIComponent(at.file)}${at.line ? ':' + at.line : ''}` : '');
-
-/** What an address asks for of the sheet: nothing, the sheet, or a place in it. */
-export function parseConfigHash(hash: string): { at?: ConfigSpot } | undefined {
-  const m = /^#config(?:=([^:]+)(?::([1-9]\d{0,6}))?)?$/.exec(hash);
-  if (!m) return undefined;
-  if (!m[1]) return {};
-  try {
-    return { at: { file: decodeURIComponent(m[1]), ...(m[2] && { line: Number(m[2]) }) } };
-  } catch {
-    return {}; // no text
-  }
+/** What is wrong at a line. */
+export interface ConfigError {
+  line: number;
+  error: PipelineErrorView;
 }
 
-/** The file to show: the one asked for, else the first with an error, else the first. */
-export function fileToShow(c: Pick<PipelineConfig, 'files' | 'places'>, at?: ConfigSpot): ConfigFile | undefined {
+/** The errors and the warnings of a file, by its lines. */
+export const errorsIn = (
+  c: Pick<PipelineConfig, 'places'>,
+  errors: readonly PipelineErrorView[] | undefined,
+  file: string,
+): ConfigError[] =>
+  (errors ?? [])
+    .flatMap((error) => {
+      const at = spotOf(c, error);
+      return at?.file === file && at.line ? [{ line: at.line, error }] : [];
+    })
+    .sort((a, b) => a.line - b.line || Number(!!a.error.is_warning) - Number(!!b.error.is_warning));
+
+/** The file to show: the one asked for, or none when it is not there; asked for none, the first with an error, else the first. */
+export function fileToShow(c: Pick<PipelineConfig, 'files' | 'places'>, asked?: string): ConfigFile | undefined {
   const named = (name?: string) => c.files.find((f) => f.name === name);
-  return named(at?.file) ?? named(c.places?.[0]?.name) ?? c.files[0];
+  return asked === undefined ? (named(c.places?.[0]?.name) ?? c.files[0]) : named(asked);
 }

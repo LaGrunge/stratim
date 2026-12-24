@@ -22,7 +22,7 @@ export interface Applied {
    * The summary no longer matches the events: one named a workflow or step
    * it does not have, or changed what a summary does not carry. Load it
    * again; its event_id stays at the last event that applied. So does one
-   * that was canceled: no event tells by whom.
+   * that was canceled, or is in error: no event tells by whom, or why.
    */
   stale: boolean;
 }
@@ -51,7 +51,8 @@ export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): 
     const out = applyEvent(next, ev);
     if (!out) return { summary: next, stale: true };
     next = out;
-    if (ev.type === 'pipeline.finished' && wasCanceled(ev.status) && !next.canceled) stale = true;
+    if (ev.type !== 'pipeline.finished') continue;
+    if ((wasCanceled(ev.status) && !next.canceled) || (ev.status === 'error' && !next.errors?.length)) stale = true;
   }
   return { summary: next, stale };
 }

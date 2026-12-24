@@ -15,25 +15,26 @@ import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
 import type { Canceled, PipelineSummary, Whoami } from '../api/types';
 import {
-  canceledWords,
+  canceledParts,
   firstError,
   firstNote,
   logCurl,
   logUrl,
   metadataCommand,
-  metadataUrl,
+  metadataError,
+  metadataFile,
   pipelineMenu,
 } from './menu';
 
-describe('canceledWords', () => {
-  it.each<[Canceled | undefined, string | undefined]>([
-    [{ by: 'user', user: 'LaGrunge' }, 'Canceled by LaGrunge'],
-    [{ by: 'user', user: 'LaGrunge', token: 'deploy-bot' }, 'Canceled by deploy-bot, a token of LaGrunge'],
-    [{ by: 'step', step: 'lint' }, 'Canceled by step lint (failure: cancel)'],
-    [{ by: 'newer', pipeline: 4520 }, 'Canceled: #4520 is newer'],
+describe('canceledParts', () => {
+  it.each<[Canceled | undefined, ReturnType<typeof canceledParts>]>([
+    [{ by: 'user', user: 'LaGrunge' }, ['Canceled by LaGrunge']],
+    [{ by: 'user', user: 'LaGrunge', token: 'deploy-bot' }, ['Canceled by deploy-bot, a token of LaGrunge']],
+    [{ by: 'step', step: 'lint' }, ['Canceled by step lint (', { code: 'failure: cancel' }, ')']],
+    [{ by: 'newer', pipeline: 4520 }, ['Canceled: ', { run: 4520 }, ' is newer']],
     [{ by: 'of later' }, undefined],
     [undefined, undefined],
-  ])('%j', (c, want) => expect(canceledWords(c)).toBe(want));
+  ])('%j', (c, want) => expect(canceledParts(c)).toEqual(want));
 });
 
 describe('pipelineMenu', () => {
@@ -41,8 +42,8 @@ describe('pipelineMenu', () => {
     ({ status, rights: { push }, workflows: workflows.map((s) => ({ status: s })) }) as unknown as PipelineSummary;
   const me = (admin: boolean, kind = 'session'): Whoami => ({ user: { id: 1, login: 'me', admin }, token: { kind } });
 
-  it('has the config for all who read the pipeline, the metadata for who may push', () => {
-    expect(pipelineMenu(p('success', ['success']), me(false))).toEqual({ config: true, metadata: false, first: false });
+  it('has the metadata for who may push', () => {
+    expect(pipelineMenu(p('success', ['success']), me(false))).toEqual({ metadata: false, first: false });
     expect(pipelineMenu(p('success', ['success'], true), me(false)).metadata).toBe(true);
   });
 
@@ -61,18 +62,24 @@ describe('pipelineMenu', () => {
 it('says what putting first did', () => {
   expect(firstNote(3, 4518)).toBe('3 workflows of #4518 are first in the queue');
   expect(firstNote(1, 4518)).toBe('1 workflow of #4518 is first in the queue');
-  expect(firstError(new HttpError(409, 'conflict', 'x'))).toBe('Nothing of it waits in the queue.');
+  expect(firstNote(0, 4518)).toBe('Nothing of it waits in the queue');
   expect(firstError(new HttpError(403, 'forbidden', 'x'))).toBe('Only an admin of the server puts a pipeline first.');
   expect(firstError(new HttpError(500, 'internal', 'internal error'))).toBe('Could not put it first: internal error.');
   expect(firstError(new TypeError('failed to fetch'))).toMatch(/^Could not reach the server/);
 });
 
+it('says why there is no metadata', () => {
+  const of = (e: unknown) => metadataError('o/r', e);
+  expect(of(new HttpError(403, 'forbidden', 'x'))).toBe('To download the metadata you need push access to o/r.');
+  expect(of(new HttpError(500, 'internal', 'internal error'))).toBe('Could not download the metadata: internal error.');
+  expect(of(new TypeError('failed to fetch'))).toMatch(/^Could not reach the server/);
+});
+
 it('names the files a menu gives, and the commands for them', () => {
   const p = { id: 7, repo: 'acme/tools/engine', number: 12 };
-  expect(metadataUrl(p)).toMatch(/\/api\/v2\/pipelines\/7\/metadata$/);
+  expect(metadataFile(p)).toBe('engine-12-metadata.json');
   expect(metadataCommand(p)).toBe('woodpecker-cli exec --metadata-file engine-12-metadata.json');
   expect(logUrl(9)).toMatch(/\/api\/v2\/steps\/9\/log\/download$/);
-  expect(logUrl(9, 2)).toMatch(/\/log\/download\?attempt=2$/);
   expect(logCurl(p, { id: 9, workflow: 'build', name: "it's a/b" }, 'https://ci.test')).toBe(
     'curl -fL -H "Authorization: Bearer $STRATIM_TOKEN" -o ' +
       String.raw`'engine-12-build-it'\''s a-b.log' https://ci.test` +

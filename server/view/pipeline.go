@@ -611,6 +611,9 @@ type PipelineErrorView struct {
 	File  string `json:"file,omitempty"`
 	Field string `json:"field,omitempty"`
 	Docs  string `json:"docs,omitempty"`
+
+	// line is the one of a file that is no YAML: see placesOf.
+	line int
 } //	@name	PipelineErrorView
 
 // PipelinePage is a page of the pipelines of a repo, newest first, as they
@@ -893,7 +896,7 @@ func pipelineErrors(errs []*pipeline_errors.PipelineError) (out []PipelineErrorV
 			file, field, docs := e.Place()
 			out = append(out, PipelineErrorView{
 				Type: string(e.Type), Message: cutTo(errorMessage(e), MaxErrorText), IsWarning: e.IsWarning,
-				File: cut(file), Field: cut(field), Docs: docsURL(docs),
+				File: cut(file), Field: cut(field), Docs: docsURL(docs), line: e.Line(),
 			})
 		}
 	}

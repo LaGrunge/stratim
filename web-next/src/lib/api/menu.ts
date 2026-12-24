@@ -14,18 +14,37 @@
 
 // What the menus of a pipeline and of a step ask the server for.
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { get, keys, post, postHeaders, withCsrf } from './client';
-import type { PipelineConfig } from './types';
+import { get, HttpError, keys, post, postHeaders, withCsrf } from './client';
+import type { PipelineConfig, PipelineSummary, Status } from './types';
 
-/** The config a pipeline ran with: it never changes. */
-export const configQuery = (id: number) =>
+/**
+ * The config a pipeline ran with. Till it has ended there may be files still to
+ * come, and errors, whose lines are told with them: with the status or the
+ * errors of the summary it is read anew. After that it is kept.
+ */
+export const configQuery = (p: Pick<PipelineSummary, 'id' | 'status' | 'errors'>) =>
   queryOptions({
-    queryKey: keys.config(id),
-    queryFn: ({ signal }) => get<PipelineConfig>(`api/v2/pipelines/${id}/config`, signal),
-    staleTime: Infinity,
+    queryKey: [...keys.config(p.id), p.status, (p.errors ?? []).map((e) => [e.file, e.field])],
+    queryFn: ({ signal }) => get<PipelineConfig>(`api/v2/pipelines/${p.id}/config`, signal),
+    staleTime: ({ state }) => (ended(p.status) && state.data?.files.length ? Infinity : 0),
+    // what was read stays while it is read anew, but not that of another pipeline
+    placeholderData: (was) => (was?.pipeline_id === p.id ? was : undefined),
   });
 
-/** Puts what waits of the pipeline first in the queue: how many workflows that are. */
-export const putFirst = async (qc: QueryClient, id: number): Promise<number> =>
-  (await withCsrf(qc, (csrf) => post<{ moved: number }>(`api/v2/pipelines/${id}/prioritize`, {}, postHeaders(csrf))))
-    .moved;
+const ended = (status: Status) => !['created', 'blocked', 'pending', 'running'].includes(status);
+
+/** Puts what waits of the pipeline first in the queue: how many workflows that are, 0 when nothing of it waits. */
+export async function putFirst(qc: QueryClient, id: number): Promise<number> {
+  const send = (csrf: string | undefined) =>
+    post<{ moved: number }>(`api/v2/pipelines/${id}/prioritize`, {}, postHeaders(csrf));
+  const moved = await withCsrf(qc, send).then(
+    (a) => a.moved,
+    (e: unknown) => {
+      if (e instanceof HttpError && e.status === 409) return 0;
+      throw e;
+    },
+  );
+  // why it waits, or that it does, is another now, and no event may tell of it
+  void qc.invalidateQueries({ queryKey: keys.pipeline(id), exact: true });
+  return moved;
+}

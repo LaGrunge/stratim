@@ -16,6 +16,7 @@ package woodpecker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -63,7 +64,7 @@ func (e *ClientError) Error() string {
 	if e.Code != "" {
 		return fmt.Sprintf("client error %d %s: %s", e.StatusCode, e.Code, e.Message)
 	}
-	return fmt.Sprintf("client error %d: %s", e.StatusCode, e.Message)
+	return fmt.Sprintf("client error %d: %s", e.StatusCode, cmp.Or(e.Message, http.StatusText(e.StatusCode)))
 }
 
 // apiError is the body of an error of API v2.

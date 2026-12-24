@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/xeipuuv/gojsonschema"
 	"go.uber.org/multierr"
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
@@ -458,12 +459,29 @@ func lintSchema(config *WorkflowConfig) error {
 			linterErr = multierr.Append(linterErr, newLinterError(
 				message,
 				config.File,
-				schemaError.Field(),
+				schemaField(schemaError),
 				true, // TODO: let pipelines fail if the schema is invalid
 			))
 		}
 	}
 	return linterErr
+}
+
+// schemaField is the field an error of the schema is of, a key that is unknown or missing
+// itself and not what it is in; none of the whole config.
+func schemaField(e gojsonschema.ResultError) string {
+	field := e.Field()
+	if field == gojsonschema.STRING_ROOT_SCHEMA_PROPERTY {
+		field = ""
+	}
+	key, ok := e.Details()["property"].(string)
+	switch {
+	case !ok:
+		return field
+	case field == "":
+		return key
+	}
+	return field + "." + key
 }
 
 // lintPriority fails a workflow whose priority is out of range: the schema
@@ -561,9 +579,9 @@ func lintDeprecations(config *WorkflowConfig) error {
 			Type:      pipeline_errors.PipelineErrorTypeDeprecation,
 			IsWarning: true,
 			Message:   "Usage of `runs_on` is deprecated, use `when.status`",
-			Data: pipeline_errors.DeprecationErrorData{
+			Data: &pipeline_errors.DeprecationErrorData{
 				File:  config.File,
-				Field: fmt.Sprintf("%s.runs_on", config.File),
+				Field: "runs_on",
 				Docs:  "https://woodpecker-ci.org/docs/usage/workflow-syntax#status",
 			},
 		})
@@ -578,10 +596,9 @@ func lintDeprecations(config *WorkflowConfig) error {
 				Type:      pipeline_errors.PipelineErrorTypeDeprecation,
 				IsWarning: true,
 				Message:   fmt.Sprintf("Usage of `%s` is deprecated, use `%s`", dep.old, dep.replacement),
-				Data: pipeline_errors.DeprecationErrorData{
-					File:  config.File,
-					Field: config.File,
-					Docs:  "https://woodpecker-ci.org/docs/usage/environment",
+				Data: &pipeline_errors.DeprecationErrorData{
+					File: config.File,
+					Docs: "https://woodpecker-ci.org/docs/usage/environment",
 				},
 			})
 		}
@@ -651,7 +668,7 @@ func lintBadHabits(config *WorkflowConfig) (err error) {
 				err = multierr.Append(err, &pipeline_errors.PipelineError{
 					Type:    pipeline_errors.PipelineErrorTypeBadHabit,
 					Message: msg,
-					Data: pipeline_errors.BadHabitErrorData{
+					Data: &pipeline_errors.BadHabitErrorData{
 						File:  config.File,
 						Field: field,
 						Docs:  "https://woodpecker-ci.org/docs/usage/linter#event-filter-for-all-steps",

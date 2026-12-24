@@ -66,7 +66,7 @@ test('a pipeline that ran with a warning has a chip that opens it', async ({ pag
   await expect(warn).toContainText('it ran all the same');
   await expect(warn).toContainText('bad habit');
   await expect(warn).toContainText('"privileged" is not needed');
-  await expect(warn).toContainText('.woodpecker/build.yaml › steps.build');
+  await expect(warn).toContainText('build › steps.build');
   await chip.click();
   await expect(page.getByTestId('pipeline-warnings')).toHaveCount(0);
   // a pipeline without warnings has no chip

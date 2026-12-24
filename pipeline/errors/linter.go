@@ -25,6 +25,13 @@ type LinterErrorData struct {
 	Field string `json:"field"`
 }
 
+// CompilerErrorData is where a workflow file cannot be read.
+type CompilerErrorData struct {
+	File string `json:"file"`
+	// Line, from 1, is the one the parser stopped at; 0 if it told none.
+	Line int `json:"line,omitempty"`
+}
+
 type DeprecationErrorData struct {
 	File  string `json:"file"`
 	Field string `json:"field"`

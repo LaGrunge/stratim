@@ -15,8 +15,12 @@
 package yaml
 
 import (
-	"codeberg.org/6543/xyaml/v2"
+	"errors"
 
+	"codeberg.org/6543/xyaml/v2"
+	"go.yaml.in/yaml/v4"
+
+	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
 
@@ -39,6 +43,15 @@ func ParseBytes(b []byte) (*types.Workflow, error) {
 // nesting depth before unmarshalling into out.
 func Unmarshal(b []byte, out any) error {
 	return xyaml.NewParser(xyaml.WithDepth(maxMergeDepth)).Unmarshal(b, out)
+}
+
+// CompilerError is err, of a config that cannot be read, with the line it tells.
+func CompilerError(err error) *pipeline_errors.PipelineError {
+	data := new(pipeline_errors.CompilerErrorData)
+	if at, ok := errors.AsType[*yaml.LoadError](err); ok {
+		data.Line = at.Mark.Line
+	}
+	return &pipeline_errors.PipelineError{Message: err.Error(), Type: pipeline_errors.PipelineErrorTypeCompiler, Data: data}
 }
 
 // ParseString parses the configuration from string s.

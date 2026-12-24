@@ -130,19 +130,23 @@ func placesOf(errs []*pipeline_errors.PipelineError, files []*model.Config) []Co
 	parsed := make(map[string]yaml.Lines) // by the name of the file
 	var places []ConfigPlace
 	for _, e := range told {
-		if e.File == "" || e.Field == "" || slices.ContainsFunc(places, func(p ConfigPlace) bool { return p.File == e.File && p.Field == e.Field }) {
+		if e.File == "" || e.Field == "" && e.line == 0 || slices.ContainsFunc(places, func(p ConfigPlace) bool { return p.File == e.File && p.Field == e.Field }) {
 			continue
 		}
 		for _, f := range files {
 			if jsonnet.WorkflowName(f.Name) != e.File {
 				continue
 			}
-			lines, ok := parsed[f.Name]
-			if !ok {
-				lines = yaml.ParseLines(f.Data)
-				parsed[f.Name] = lines
+			line := e.line
+			if line == 0 {
+				lines, ok := parsed[f.Name]
+				if !ok {
+					lines = yaml.ParseLines(f.Data)
+					parsed[f.Name] = lines
+				}
+				line = lines.Of(e.Field)
 			}
-			if line := lines.Of(e.Field); line > 0 {
+			if line > 0 {
 				places = append(places, ConfigPlace{File: e.File, Field: e.Field, Name: f.Name, Line: line})
 			}
 			break

@@ -14,7 +14,14 @@
 
 // The errors of a pipeline itself, as the old UI's "Parse errors" told them:
 // why it did not run, and the warnings of its config.
-import type { PipelineErrorView, PipelineSummary } from '../../lib/api/types';
+import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { configQuery } from '../../lib/api/menu';
+import type { PipelineConfig, PipelineErrorView, PipelineSummary } from '../../lib/api/types';
+import { useAfterPaint } from '../../lib/hooks';
+import { configLink } from '../../lib/links';
+import { spotOf } from '../../lib/model/config';
 import {
   errorPlace,
   errorsTitle,
@@ -35,13 +42,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  */
 export function PipelineErrors({ p, warningsOnly }: { p: PipelineSummary; warningsOnly?: boolean }) {
   const { errors, warnings } = splitErrors(p);
+  const ready = useAfterPaint();
+  // the lines are the server's: where it knows none, nothing leads there
+  const { data: config } = useQuery({ ...configQuery(p), enabled: ready && !!p.errors?.some((e) => e.file) });
+  const item = (e: PipelineErrorView, i: number) => <Item key={i} e={e} p={p} config={config} />;
   const hidden = hiddenErrors(p);
   const ran = p.workflows.length > 0;
   if (warningsOnly) {
     if (!pipelineWarnings(p)) return null;
     return (
       <section className="cause perr warn" data-testid="pipeline-warnings" id="pipeline-warnings">
-        <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} />
+        <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} item={item} />
       </section>
     );
   }
@@ -58,19 +69,25 @@ export function PipelineErrors({ p, warningsOnly }: { p: PipelineSummary; warnin
           </>
         )}
       </div>
-      <ul>
-        {errors.map((e, i) => (
-          <Item key={i} e={e} />
-        ))}
-      </ul>
+      <ul>{errors.map(item)}</ul>
       {hidden.errors > 0 && <p className="more">{plural(hidden.errors, 'more error')} not shown</p>}
-      {pipelineWarnings(p) > 0 && <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} />}
+      {pipelineWarnings(p) > 0 && <Warnings list={warnings} total={pipelineWarnings(p)} ran={ran} item={item} />}
     </section>
   );
 }
 
 /** The warnings: all of them counted, those the summary tells listed; "it ran all the same" only of a pipeline that ran. */
-function Warnings({ list, total, ran }: { list: PipelineErrorView[]; total: number; ran: boolean }) {
+function Warnings({
+  list,
+  total,
+  ran,
+  item,
+}: {
+  list: PipelineErrorView[];
+  total: number;
+  ran: boolean;
+  item: (e: PipelineErrorView, i: number) => ReactNode;
+}) {
   return (
     <div className="wl">
       <div className="lab">
@@ -82,19 +99,14 @@ function Warnings({ list, total, ran }: { list: PipelineErrorView[]; total: numb
           </span>
         )}
       </div>
-      {list.length > 0 && (
-        <ul>
-          {list.map((e, i) => (
-            <Item key={i} e={e} />
-          ))}
-        </ul>
-      )}
+      {list.length > 0 && <ul>{list.map(item)}</ul>}
     </div>
   );
 }
 
-function Item({ e }: { e: PipelineErrorView }) {
-  const place = errorPlace(e);
+function Item({ e, p, config }: { e: PipelineErrorView; p: PipelineSummary; config?: PipelineConfig }) {
+  const spot = config && spotOf(config, e);
+  const place = errorPlace(e, spot?.line);
   return (
     <li>
       <span className="tg">{errorTag(e.type)}</span>
@@ -102,7 +114,18 @@ function Item({ e }: { e: PipelineErrorView }) {
         <p className="mono">{e.message}</p>
         {(place || e.docs) && (
           <p className="pl">
-            {place && <span className="mono">{place}</span>}
+            {spot ? (
+              <Link
+                className="lnk mono"
+                {...configLink(p, spot)}
+                state={({ __TSR_index: at }) => ({ over: at })}
+                data-testid="error-line"
+              >
+                {place}
+              </Link>
+            ) : (
+              place && <span className="mono">{place}</span>
+            )}
             {e.docs && (
               <a href={e.docs} target="_blank" rel="noreferrer noopener">
                 docs

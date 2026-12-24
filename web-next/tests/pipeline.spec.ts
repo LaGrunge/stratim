@@ -82,7 +82,7 @@ test('Cancel asks in place: Esc is No, Yes cancels', async ({ page }) => {
   const answer = page.waitForResponse((r) => r.url().endsWith('/api/v2/pipelines/9119/cancel'));
   await page.getByTestId('cancel-yes').click();
   expect((await answer).status()).toBe(200);
-  await expect(page.locator('.meta .state')).toHaveText('Killed');
+  await expect(page.locator('.meta .state')).toHaveText('Canceled by LaGrunge');
   await expect(page.getByTestId('cancel')).toHaveCount(0);
   await expect(page.getByTestId('restart')).toBeVisible();
 });

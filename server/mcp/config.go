@@ -170,7 +170,11 @@ func writeConfigChanges(o *out, config *view.PipelineConfig, file string) {
 	}
 	for _, p := range config.Places {
 		if file == "" || file == p.Name {
-			o.dataLine("error or warning ", 0, fmt.Sprintf("%s line %d, %s", p.Name, p.Line, p.Field))
+			at := fmt.Sprintf("%s line %d", p.Name, p.Line)
+			if p.Field != "" { // none of a file that is no YAML
+				at += ", " + p.Field
+			}
+			o.dataLine("error or warning ", 0, at)
 		}
 	}
 }
