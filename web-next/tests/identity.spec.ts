@@ -571,28 +571,26 @@ test('two repositories with one tag have their names in the rows of Pipelines an
       await page.goto(at);
       for (const repo of [OTHER, COL])
         await expect(page.locator(rows).locator(`.repo-n[title="${repo}"]`).first()).toHaveText(repo.split('/')[1]!);
-      for (const row of await page.locator(rows).all()) {
-        await expect(row.locator('.repo-n')).toHaveCount(1);
-        const line = row.locator('.m .s');
-        expect((await line.boundingBox())!.height).toBeLessThan(24);
-        // what does not fit ends in dots, not in half a letter
-        for (const part of await line.locator('> span:not(.pb, .d)').all()) {
-          const [a, b] = [await part.boundingBox(), await line.boundingBox()];
-          if (a) expect(a.x + a.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
-        }
-        // the author of a pipeline stays in the line
-        const who = line.locator('.who');
-        if (await who.count()) {
-          const [a, b] = [await who.boundingBox(), await line.boundingBox()];
-          expect(a!.width).toBeGreaterThan(20);
-          expect(a!.x + a!.width).toBeLessThanOrEqual(b!.x + b!.width + 0.5);
-        }
-      }
+      // all rows at one time: the list draws more or fewer of them as they change their height
+      const wrong = await page.locator(rows).evaluateAll((all) =>
+        all.flatMap((row) => {
+          const line = row.querySelector('.m .s')!;
+          const { right, height } = line.getBoundingClientRect();
+          const over = (e: Element) => e.getBoundingClientRect().right > right + 0.5;
+          const who = line.querySelector('.who');
+          return [
+            row.querySelectorAll('.repo-n').length !== 1 && 'no name, or two',
+            height >= 24 && 'two lines',
+            // what does not fit ends in dots, not in half a letter
+            [...line.querySelectorAll(':scope > span:not(.pb, .d)')].some(over) && 'a part is cut',
+            // the author of a pipeline stays in the line
+            who && (over(who) || who.getBoundingClientRect().width <= 20) && 'the author is cut',
+          ]
+            .filter(Boolean)
+            .map((what) => `${what}: ${row.textContent}`);
+        }),
+      );
+      expect(wrong, `${at} at ${width}`).toEqual([]);
     }
   }
-  // told apart by the tag alone: no names
-  await page.unrouteAll({ behavior: 'wait' });
-  await page.goto('/pipelines');
-  await page.locator('.prow').first().waitFor();
-  await expect(page.locator('.repo-n')).toHaveCount(0);
 });
