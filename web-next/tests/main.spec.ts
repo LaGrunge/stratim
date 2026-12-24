@@ -152,6 +152,15 @@ test('a run held by a limit waits to start, not for an agent', async ({ page }) 
   await expect(page.getByTestId('side-heads')).not.toContainText('weekly');
 });
 
+test('a queued run comes to wait for an agent without an event', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'held');
+  await expect(row(page, MAIN)).toContainText('Waiting to start');
+  await page.request.post('/__fixture/heads?mode=waits');
+  await page.clock.runFor(11_000);
+  await expect(row(page, MAIN)).toContainText('Waits for an agent');
+});
+
 test('e opens the row of the cursor, else the first that is broken', async ({ page }) => {
   await open(page, 'cron');
   await page.keyboard.press('e');

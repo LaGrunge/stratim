@@ -205,8 +205,8 @@ type Queue interface {
 
 	// WaitingForAgent tells of the pipelines a workflow of which waits for an
 	// agent now, not for others to end, a concurrency limit or a paused queue:
-	// since when, zero when it waited for nothing else before. The rest are left
-	// out.
+	// since when, which is since it was queued, or queued again, if it waited for
+	// nothing else then. The rest are left out.
 	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
 
 	// Pause stops the queue from handing out new work items in Poll

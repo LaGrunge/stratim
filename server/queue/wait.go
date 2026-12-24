@@ -100,18 +100,17 @@ func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 	found := make(map[int64]time.Time)
 	q.Lock()
 	defer q.Unlock()
+	if q.paused { // which the reasons tell from the next tick on
+		return found
+	}
 	for element := q.pending.Front(); element != nil; element = element.Next() {
 		task, _ := element.Value.(*model.Task)
 		w, ok := q.waits[task.ID]
 		if !ok || w.reason != sli.ReasonAgent || !slices.Contains(pipelineIDs, task.PipelineID) {
 			continue
 		}
-		var since time.Time
-		if len(w.spent) > 0 {
-			since = w.since
-		}
-		if first, ok := found[task.PipelineID]; !ok || since.Before(first) {
-			found[task.PipelineID] = since
+		if first, ok := found[task.PipelineID]; !ok || w.since.Before(first) {
+			found[task.PipelineID] = w.since
 		}
 	}
 	return found

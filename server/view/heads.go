@@ -267,10 +267,8 @@ func (s *Service) agentWaits(rows []HeadView) {
 		if v.WaitingSince == "" {
 			continue
 		}
-		switch since, ok := waits[newest(v)]; {
-		case !ok:
-			v.WaitingSince = ""
-		case !since.IsZero(): // it waited for something else first
+		v.WaitingSince = ""
+		if since, ok := waits[newest(v)]; ok {
 			v.WaitingSince = TimeAt(since.Unix())
 		}
 	}
@@ -572,7 +570,7 @@ func newHeadView(v HeadView, runs []*model.Pipeline, causes Causes) HeadView {
 			v.State = HeadRunning
 		}
 		if p.Status == model.StatusPending {
-			v.WaitingSince = TimeAt(max(p.Created, p.Reviewed)) // it may have waited for an approval first
+			v.WaitingSince = TimeAt(p.Created) // whether for an agent, and since when, agentWaits tells
 		}
 	}
 	// the newest run that ended green or red tells the state; killed,

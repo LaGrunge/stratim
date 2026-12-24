@@ -197,6 +197,7 @@ const PULLS_MS = 60_000;
 /** A cron that did not start is no event: the heads are asked for this often too, and sooner when they were not read. */
 const HEADS_MS = 60_000;
 const HEADS_AGAIN_MS = 30_000;
+export const headsInterval = (status: string) => (status === 'error' ? HEADS_AGAIN_MS : HEADS_MS);
 
 /**
  * How often the page of the open pull requests reads its list again besides
@@ -533,7 +534,7 @@ export const q = {
       queryKey: keys.heads(repo),
       queryFn: ({ signal }) => api.heads({ repo: [...repo] }, signal),
       staleTime: 60_000,
-      refetchInterval: ({ state }) => (state.status === 'error' ? HEADS_AGAIN_MS : HEADS_MS),
+      refetchInterval: ({ state }) => headsInterval(state.status),
     }),
   stats: (query: ReportQuery) =>
     queryOptions({

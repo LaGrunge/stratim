@@ -786,38 +786,33 @@ func TestHeadsV2(t *testing.T) {
 }
 
 // TestHeadsV2Waiting: the newest run of a row tells since when it waits for an
-// agent: since it was made, or approved.
+// agent, as the queue tells it.
 func TestHeadsV2Waiting(t *testing.T) {
 	env := newEventsV2Env(t)
 	env.mine.Branch = "main"
 	require.NoError(t, env.store.UpdateRepo(env.mine))
-	run := func(status model.StatusValue, reviewed int64) (*model.Pipeline, view.HeadView) {
-		p := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "c", Status: status, Reviewed: reviewed}, wf{"build", status})
+	run := func(status model.StatusValue) (*model.Pipeline, view.HeadView) {
+		p := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPush, Branch: "main", Commit: "c", Status: status}, wf{"build", status})
 		list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
 		require.Len(t, list.Items, 1)
 		return p, list.Items[0]
 	}
-	p, row := run(model.StatusPending, 0)
+	p, row := run(model.StatusPending)
 	assert.Equal(t, view.HeadRunning, row.State)
 	assert.Empty(t, row.WaitingSince, "no queue says that it waits for an agent")
 
 	waits := make(agentWaits)
 	env.views.AgentWaits = waits
-	_, row = run(model.StatusPending, 0)
+	_, row = run(model.StatusPending)
 	assert.Empty(t, row.WaitingSince, "it waits for something else")
+	queued := time.Unix(p.Created+60, 0)
 	for id := p.ID; id < p.ID+10; id++ {
-		waits[id] = time.Time{}
+		waits[id] = queued
 	}
-	p, row = run(model.StatusPending, 0)
-	assert.Equal(t, view.TimeAt(p.Created), row.WaitingSince)
-	waits[p.ID] = time.Unix(p.Created+60, 0)
-	row = fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items[0]
-	assert.Equal(t, view.TimeAt(p.Created+60), row.WaitingSince, "it waited for something else first")
-	approved := time.Now().Unix() + 600
-	_, row = run(model.StatusPending, approved)
-	assert.Equal(t, view.TimeAt(approved), row.WaitingSince)
+	_, row = run(model.StatusPending)
+	assert.Equal(t, view.TimeAt(queued.Unix()), row.WaitingSince, "since the queue says")
 	for _, status := range []model.StatusValue{model.StatusBlocked, model.StatusRunning, model.StatusSuccess} {
-		_, row = run(status, 0)
+		_, row = run(status)
 		assert.Empty(t, row.WaitingSince, status)
 	}
 

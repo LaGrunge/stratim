@@ -18,7 +18,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { q } from '../../lib/api/client';
+import { headsInterval, q } from '../../lib/api/client';
 import type { HeadView } from '../../lib/api/types';
 import { askedRepos, useKeep } from '../../lib/routeData';
 import { useClock, useListCursor, useRereadOnReturn, useShortcuts } from '../../lib/hooks';
@@ -47,6 +47,9 @@ import './MainPage.css';
 /** The rows were read as they are now, or so short a time ago. */
 const FRESH_MS = 60_000;
 
+/** The rows are asked for this often while a run is queued. */
+const QUEUED_MS = 10_000;
+
 /** The median of the durations of the finished runs. */
 function median(h: HeadView): number | undefined {
   const d = h.runs
@@ -58,7 +61,14 @@ function median(h: HeadView): number | undefined {
 
 export function MainPage() {
   const repo = useChosenScope() ?? askedRepos();
-  const headsQ = useQuery(q.heads(repo));
+  // whether a queued run waits for an agent changes without an event
+  const headsQ = useQuery({
+    ...q.heads(repo),
+    refetchInterval: ({ state }) =>
+      state.status !== 'error' && state.data?.items.some((h) => h.runs.at(-1)?.status === 'pending')
+        ? QUEUED_MS
+        : headsInterval(state.status),
+  });
   useKeep(q.heads(repo).queryKey, headsQ.data, headsQ.dataUpdatedAt);
   useRereadOnReturn(headsQ);
   const styled = useStyled(narrow);
