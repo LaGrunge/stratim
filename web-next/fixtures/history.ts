@@ -38,6 +38,8 @@ export interface Light {
   /** the branch pushed to, or the target of a pull request */
   branch: string;
   source?: string;
+  /** the source branch is one of a fork */
+  fork?: boolean;
   pr?: string;
   status: LightStatus;
   /** seconds: since it finished, since it started (running) or since it was created (pending) */
@@ -391,7 +393,8 @@ function pulls(): Omit<Light, 'id'>[] {
       author: 'anna',
       trigger: 'pull_request',
       branch: 'stable-23.10',
-      source: 'anna:docs/cpimport',
+      source: 'docs/cpimport',
+      fork: true,
       pr: '3318',
       status: 'blocked',
       ago: 2 * MIN,
@@ -509,6 +512,7 @@ export function buildLight(l: Light, now: number): PipelineSummary {
     trigger: l.trigger,
     branch: l.branch,
     source_branch: l.source,
+    from_fork: l.fork,
     target_branch: l.trigger === 'pull_request' ? l.branch : undefined,
     commit:
       l.commit ?? (hash(l.id) * 2654435761).toString(16).padStart(8, '0').slice(0, 8) + 'c0ffee' + String(l.number),

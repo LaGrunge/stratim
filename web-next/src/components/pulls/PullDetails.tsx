@@ -67,7 +67,8 @@ export function PullDetails({ it, now }: { it: PullItem; now: number }) {
             {line.t === 'error' ? 'Open error' : 'Open first cause'} <kbd>c</kbd>
           </Link>
         )}
-        {p.source_branch && (
+        {p.from_fork && <span>Its branch is in a fork: it cannot be started by hand.</span>}
+        {p.source_branch && !p.from_fork && (
           <Link
             {...startLink(p.repo, { branch: p.source_branch })}
             className="btn sm"

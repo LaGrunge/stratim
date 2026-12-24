@@ -64,6 +64,8 @@ describe('ready to merge', () => {
     const p = pull('approved_merge', { bucket: 'rerun_ci', also: ['ci_outdated'] });
     expect(isReady(p)).toBe(false);
     expect(nextMove(p)).toEqual({ t: 'run', label: 'Run CI' });
+    // the branch of a fork is not one of the repository: nothing here can start it
+    expect(nextMove({ ...p, from_fork: true })).toEqual({ t: 'text', label: 'Waits for a push' });
     expect(myMoves([p])).toBe(1);
     // one that never had any may be
     expect(isReady(pull('approved_merge', { bucket: 'rerun_ci', also: ['no_ci'] }))).toBe(true);

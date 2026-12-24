@@ -518,15 +518,23 @@ function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
       </button>
       {open && (
         <Pop className="end" onClose={() => setOpen(false)} role="menu" name="More actions">
-          <Link
-            role="menuitem"
-            className="pop-i"
-            {...startLink(p.repo, { from: p.number })}
-            onClick={() => setOpen(false)}
-            data-testid="run-again"
-          >
-            <span className="pop-t">Run again…</span>
-          </Link>
+          {p.from_fork ? (
+            <button role="menuitem" className="pop-i" aria-disabled="true" data-testid="run-again">
+              <span className="pop-t">
+                Run again <span className="i3">· its branch is in a fork</span>
+              </span>
+            </button>
+          ) : (
+            <Link
+              role="menuitem"
+              className="pop-i"
+              {...startLink(p.repo, { from: p.number })}
+              onClick={() => setOpen(false)}
+              data-testid="run-again"
+            >
+              <span className="pop-t">Run again…</span>
+            </Link>
+          )}
           <LinkItems links={links} onPick={() => setOpen(false)} />
           <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
             <span className="pop-t">{word('link', 'Copy link')}</span>
