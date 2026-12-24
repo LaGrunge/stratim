@@ -369,6 +369,7 @@ func TestCancelPreviousPipelinesByHand(t *testing.T) {
 		want   bool
 	}{
 		{"the same", model.Pipeline{Event: model.EventManual, Branch: "next", SelectedWorkflow: "mtr"}, true},
+		{"the same by its file", model.Pipeline{Event: model.EventManual, Branch: "next", SelectedWorkflow: ".woodpecker/mtr.yaml"}, true},
 		{"another branch", model.Pipeline{Event: model.EventManual, Branch: "main", SelectedWorkflow: "mtr"}, false},
 		{"another workflow", model.Pipeline{Event: model.EventManual, Branch: "next", SelectedWorkflow: "build"}, false},
 		{"all workflows", model.Pipeline{Event: model.EventManual, Branch: "next"}, false},
