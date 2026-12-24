@@ -15,6 +15,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -108,6 +109,7 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	o.variables = withRestartVariables(o.asked.AdditionalVariables, o.envs)
 	made := createNewOutOfOld(from)
 	made.Parent = from.Number
+	made.FirstNumber = cmp.Or(from.FirstNumber, from.Number)
 	made.RerunCount++
 	made.PartialRestart = o.source != nil
 	made.ReusedWorkflows = nil

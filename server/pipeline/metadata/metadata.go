@@ -169,9 +169,10 @@ func metadataPipelineFromModelPipeline(pipeline *model.Pipeline, includeParent b
 		metadata.Release.IsPrerelease = pipeline.Release.IsPrerelease
 	}
 
-	// Like Parent, this is only set for the current pipeline, not for the
+	// Like Parent, these are only set for the current pipeline, not for the
 	// previous one.
 	if includeParent {
+		metadata.First = pipeline.FirstNumber
 		metadata.ReusedWorkflows = pipeline.ReusedWorkflowNumbers()
 	}
 

@@ -32,6 +32,7 @@ type Pipeline struct {
 	Number               int64                   `json:"number"                     xorm:"UNIQUE(s) 'number'"`
 	Author               string                  `json:"author"                     xorm:"INDEX INDEX(pipelines_repo_author) 'author'"` // TODO: only // The user sending the webhook data or triggering the pipeline event
 	Parent               int64                   `json:"parent"                     xorm:"parent"`
+	FirstNumber          int64                   `json:"-"                          xorm:"first_number"` // of a restart, the number of the first pipeline of its chain
 	Event                WebhookEvent            `json:"event"                      xorm:"INDEX(pipelines_repo_event) INDEX(pipelines_repo_event_branch) 'event'"`
 	EventReason          []string                `json:"event_reason"               xorm:"json 'event_reason'"`
 	Status               StatusValue             `json:"status"                     xorm:"INDEX INDEX(pipelines_repo_status) 'status'"`
