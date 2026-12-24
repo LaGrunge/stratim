@@ -314,7 +314,7 @@ func TestFlushLogsSendsWhatIsQueued(t *testing.T) {
 		c := &client{
 			client:  recorder,
 			logs:    make(chan *proto.LogEntry, 10),
-			flushes: make(chan chan struct{}),
+			flushes: make(chan *logFlush),
 		}
 		go c.processLogs(ctx)
 
@@ -322,7 +322,7 @@ func TestFlushLogsSendsWhatIsQueued(t *testing.T) {
 			c.EnqueueLog(&rpc.LogEntry{StepUUID: "step", Line: i, Data: []byte("line")})
 		}
 		start := time.Now()
-		c.flushLogs(t.Context())
+		c.flushLogs(t.Context(), "w", 1)
 		_, entries := recorder.sent()
 		assert.Equal(t, 5, entries, "sent before the flush returns")
 		assert.Less(t, time.Since(start), maxLogFlushPeriod, "without waiting for the next periodic flush")
@@ -335,9 +335,9 @@ func TestFlushLogsSendsWhatIsQueued(t *testing.T) {
 // A flush gives up after maxLogFlushWait when nothing sends the logs.
 func TestFlushLogsIsBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := &client{logs: make(chan *proto.LogEntry, 10), flushes: make(chan chan struct{})}
+		c := &client{logs: make(chan *proto.LogEntry, 10), flushes: make(chan *logFlush)}
 		start := time.Now()
-		c.flushLogs(t.Context())
+		c.flushLogs(t.Context(), "w", 1)
 		assert.Equal(t, maxLogFlushWait, time.Since(start))
 	})
 }
