@@ -99,7 +99,7 @@ func TestPostOrgRegistry(t *testing.T) {
 		c, rec, svc := newOrgRegistryCtxWithService(t, http.MethodPost, in)
 		svc.On("OrgRegistryCreate", orgSecretID, mock.MatchedBy(func(r *model.Registry) bool {
 			return r.Address == "docker.io" && r.Password == "super-secret-password"
-		})).Return(nil)
+		}), mock.Anything).Return(nil)
 
 		PostOrgRegistry(c)
 
@@ -132,7 +132,7 @@ func TestPostOrgRegistry(t *testing.T) {
 	t.Run("storage error returns internal error", func(t *testing.T) {
 		in := &model.Registry{Address: "docker.io", Username: "user", Password: "p"}
 		c, rec, svc := newOrgRegistryCtxWithService(t, http.MethodPost, in)
-		svc.On("OrgRegistryCreate", orgSecretID, mock.Anything).Return(assert.AnError)
+		svc.On("OrgRegistryCreate", orgSecretID, mock.Anything, mock.Anything).Return(assert.AnError)
 
 		PostOrgRegistry(c)
 
@@ -146,8 +146,9 @@ func TestPatchOrgRegistry(t *testing.T) {
 		c, rec, svc := newOrgRegistryCtxWithService(t, http.MethodPatch, in)
 		c.Params = gin.Params{{Key: "registry", Value: "docker.io"}}
 		svc.On("OrgRegistryFind", orgSecretID, "docker.io").Return(storedOrgRegistry(), nil)
-		svc.On("OrgRegistryUpdate", orgSecretID, mock.MatchedBy(func(r *model.Registry) bool {
-			return r.Password == "rotated-password"
+		svc.On("OrgRegistryUpdate", orgSecretID, mock.Anything, mock.Anything, mock.MatchedBy(func(change func(*model.Registry) error) bool {
+			r := storedRegistry()
+			return change(r) == nil && r.Password == "rotated-password" && r.NewPassword
 		})).Return(nil)
 
 		PatchOrgRegistry(c)
@@ -209,7 +210,7 @@ func TestDeleteOrgRegistry(t *testing.T) {
 	t.Run("happy path returns no content", func(t *testing.T) {
 		c, _, svc := newOrgRegistryCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "registry", Value: "docker.io"}}
-		svc.On("OrgRegistryDelete", orgSecretID, "docker.io").Return(nil)
+		svc.On("OrgRegistryDelete", orgSecretID, "docker.io", mock.Anything).Return(nil)
 
 		DeleteOrgRegistry(c)
 
@@ -219,7 +220,7 @@ func TestDeleteOrgRegistry(t *testing.T) {
 	t.Run("missing registry returns not found", func(t *testing.T) {
 		c, rec, svc := newOrgRegistryCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "registry", Value: "nope"}}
-		svc.On("OrgRegistryDelete", orgSecretID, "nope").Return(types.ErrRecordNotExist)
+		svc.On("OrgRegistryDelete", orgSecretID, "nope", mock.Anything).Return(types.ErrRecordNotExist)
 
 		DeleteOrgRegistry(c)
 

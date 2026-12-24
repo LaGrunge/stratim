@@ -61,7 +61,7 @@ func (env *runEnv) seedCron(t *testing.T, c model.Cron) *model.Cron {
 	if c.Schedule == "" {
 		c.Schedule = "@daily"
 	}
-	require.NoError(t, env.store.CronCreate(&c))
+	require.NoError(t, env.store.CronCreate(&c, model.ChangedBy{}))
 	return &c
 }
 
@@ -83,7 +83,7 @@ func TestCronsV2(t *testing.T) {
 	}, want)
 
 	one := fmt.Sprintf("/%d", made.ID)
-	require.NoError(t, env.store.CronUpdate(env.mine, made.ID, func(c *model.Cron) error {
+	require.NoError(t, env.store.CronUpdate(env.mine, made.ID, model.ChangedBy{}, func(c *model.Cron) error {
 		assert.Equal(t, env.user.ID, c.CreatorID)
 		c.CreatorID = 0
 		return nil
@@ -309,7 +309,7 @@ func TestPreviewCronV2(t *testing.T) {
 	assert.Equal(t, "branch?", fields(env.previewCron(t, map[string]any{"id": gone.ID, "branch": ""})))
 	env.mine.Branch = "main"
 	require.NoError(t, env.store.UpdateRepo(env.mine))
-	require.NoError(t, env.store.CronDelete(env.mine, gone.ID))
+	require.NoError(t, env.store.CronDelete(env.mine, gone.ID, model.ChangedBy{}))
 
 	p = env.previewCron(t, map[string]any{"name": "a", "schedule": "30 25 * * *"})
 	assert.Equal(t, []view.CronProblem{{Field: "schedule", Part: "hour", Message: "25 is not an hour: 0 to 23", Blocks: true}}, p.Problems)
@@ -324,7 +324,7 @@ func TestPreviewCronV2(t *testing.T) {
 	managed := env.seedCron(t, model.Cron{Name: "build/x", Workflow: "build", Managed: true})
 	status, body := env.cron(t, http.MethodPost, "/preview", userAuth(t, env.user), map[string]any{"id": managed.ID, "schedule": "@hourly"}, nil)
 	assert.Equal(t, http.StatusConflict, status, body)
-	require.NoError(t, env.store.CronDelete(env.mine, managed.ID))
+	require.NoError(t, env.store.CronDelete(env.mine, managed.ID, model.ChangedBy{}))
 
 	assert.False(t, p.CancelsLast)
 	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventCron}))
@@ -423,7 +423,7 @@ func TestPatchCronV2AtOnce(t *testing.T) {
 	become := func(change func(*model.Cron)) {
 		env.onHead = func(context.Context) error {
 			env.onHead = nil
-			return env.store.CronUpdate(env.mine, cron.ID, func(c *model.Cron) error {
+			return env.store.CronUpdate(env.mine, cron.ID, model.ChangedBy{}, func(c *model.Cron) error {
 				change(c)
 				return nil
 			})
@@ -433,7 +433,7 @@ func TestPatchCronV2AtOnce(t *testing.T) {
 	status, body = env.cron(t, http.MethodPatch, one, me, map[string]any{"branch": "main", "timezone": "Europe/Berlin"}, nil)
 	assert.Equal(t, http.StatusBadRequest, status, body)
 	assert.Contains(t, body, "schedule: it never comes")
-	require.NoError(t, env.store.CronUpdate(env.mine, cron.ID, func(c *model.Cron) error {
+	require.NoError(t, env.store.CronUpdate(env.mine, cron.ID, model.ChangedBy{}, func(c *model.Cron) error {
 		c.Schedule = "@daily"
 		return nil
 	}))
@@ -444,7 +444,7 @@ func TestPatchCronV2AtOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "next", stored.Branch, "neither was saved")
 	assert.Equal(t, "UTC", stored.Timezone)
-	require.NoError(t, env.store.CronUpdate(env.mine, cron.ID, func(c *model.Cron) error {
+	require.NoError(t, env.store.CronUpdate(env.mine, cron.ID, model.ChangedBy{}, func(c *model.Cron) error {
 		c.Managed = false
 		return nil
 	}))

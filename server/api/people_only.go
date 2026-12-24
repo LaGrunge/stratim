@@ -17,6 +17,7 @@ package api
 import (
 	"github.com/gin-gonic/gin"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
@@ -29,4 +30,16 @@ func peopleOnly(c *gin.Context, what string) error {
 		return view.Errorf(view.Forbidden, "a bot token changes no %s: use the login of a person", what)
 	}
 	return nil
+}
+
+// changedBy is who the journal of the settings names for a change by the request.
+func changedBy(c *gin.Context) model.ChangedBy {
+	var by model.ChangedBy
+	if user := session.User(c); user != nil {
+		by.UserID, by.Login = user.ID, user.Login
+	}
+	if bot := session.Bot(c); bot != nil {
+		by.TokenID, by.Token = bot.ID, bot.Name
+	}
+	return by
 }

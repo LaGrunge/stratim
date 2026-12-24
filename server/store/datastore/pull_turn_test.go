@@ -267,7 +267,7 @@ func TestPullMainPlan(t *testing.T) {
 	insertAll(t, store, runs, 100)
 	insertAll(t, store, workflows, 100)
 	insertAll(t, store, steps, 100)
-	require.NoError(t, store.CronCreate(&model.Cron{RepoID: repo.ID, Name: "nightly", Schedule: "@daily", Branch: "main", Enabled: true}))
+	require.NoError(t, store.CronCreate(&model.Cron{RepoID: repo.ID, Name: "nightly", Schedule: "@daily", Branch: "main", Enabled: true}, model.ChangedBy{}))
 	_, err := store.engine.Query("ANALYZE TABLE pipelines, workflows, steps")
 	require.NoError(t, err)
 

@@ -1229,8 +1229,16 @@ export interface SLOReport {
 export interface SettingChange {
   entry?: string;
   is?: unknown;
+  is_from?: string;
   key?: string;
   was?: unknown;
+  was_from?: string;
+}
+
+export interface SettingChangedBy {
+  at?: string;
+  by?: string;
+  token?: string;
 }
 
 export interface SettingOption {
@@ -1255,6 +1263,7 @@ export interface SettingSpec {
 
 export interface SettingValue {
   can_change?: boolean;
+  changed?: SettingChangedBy;
   entries?: Record<string, SettingValue>;
   from?: string;
   from_id?: number;
@@ -1286,6 +1295,31 @@ export interface SettingsChanged {
   rights_state?: string;
   settings?: Record<string, SettingValue>;
   version?: string;
+}
+
+export interface SettingsHistory {
+  items?: SettingsHistoryEntry[];
+  next_cursor?: string;
+  rights_state?: string;
+}
+
+export interface SettingsHistoryEntry {
+  action?: string;
+  at?: string;
+  by?: string;
+  change?: string;
+  entry?: string;
+  id?: number;
+  is?: unknown;
+  is_from?: string;
+  key?: string;
+  level?: string;
+  note?: string;
+  of?: string;
+  overridden?: boolean;
+  token?: string;
+  was?: unknown;
+  was_from?: string;
 }
 
 export interface SettingsSchema {
@@ -1846,6 +1880,15 @@ export interface Paths {
       response: SettingsChanged;
     };
   };
+  '/v2/orgs/{org_id}/settings/history': {
+    get: {
+      path: { org_id: number };
+      query: { key?: string; by?: string; cursor?: string; limit?: number };
+      header: never;
+      body: never;
+      response: SettingsHistory;
+    };
+  };
   '/v2/people': {
     get: {
       path: never;
@@ -2076,6 +2119,15 @@ export interface Paths {
       header: never;
       body: SettingsChange;
       response: SettingsChanged;
+    };
+  };
+  '/v2/repos/{repo_id}/settings/history': {
+    get: {
+      path: { repo_id: number };
+      query: { key?: string; by?: string; cursor?: string; limit?: number };
+      header: never;
+      body: never;
+      response: SettingsHistory;
     };
   };
   '/v2/settings/schema': {

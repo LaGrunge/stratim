@@ -2490,16 +2490,16 @@ func (_c *MockStore_CronApplyConfig_Call) RunAndReturn(run func(repo *model.Repo
 }
 
 // CronCreate provides a mock function for the type MockStore
-func (_mock *MockStore) CronCreate(cron *model.Cron) error {
-	ret := _mock.Called(cron)
+func (_mock *MockStore) CronCreate(cron *model.Cron, changedBy model.ChangedBy) error {
+	ret := _mock.Called(cron, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Cron) error); ok {
-		r0 = returnFunc(cron)
+	if returnFunc, ok := ret.Get(0).(func(*model.Cron, model.ChangedBy) error); ok {
+		r0 = returnFunc(cron, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -2513,18 +2513,24 @@ type MockStore_CronCreate_Call struct {
 
 // CronCreate is a helper method to define mock.On call
 //   - cron *model.Cron
-func (_e *MockStore_Expecter) CronCreate(cron any) *MockStore_CronCreate_Call {
-	return &MockStore_CronCreate_Call{Call: _e.mock.On("CronCreate", cron)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) CronCreate(cron any, changedBy any) *MockStore_CronCreate_Call {
+	return &MockStore_CronCreate_Call{Call: _e.mock.On("CronCreate", cron, changedBy)}
 }
 
-func (_c *MockStore_CronCreate_Call) Run(run func(cron *model.Cron)) *MockStore_CronCreate_Call {
+func (_c *MockStore_CronCreate_Call) Run(run func(cron *model.Cron, changedBy model.ChangedBy)) *MockStore_CronCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Cron
 		if args[0] != nil {
 			arg0 = args[0].(*model.Cron)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -2535,22 +2541,22 @@ func (_c *MockStore_CronCreate_Call) Return(err error) *MockStore_CronCreate_Cal
 	return _c
 }
 
-func (_c *MockStore_CronCreate_Call) RunAndReturn(run func(cron *model.Cron) error) *MockStore_CronCreate_Call {
+func (_c *MockStore_CronCreate_Call) RunAndReturn(run func(cron *model.Cron, changedBy model.ChangedBy) error) *MockStore_CronCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // CronDelete provides a mock function for the type MockStore
-func (_mock *MockStore) CronDelete(repo *model.Repo, n int64) error {
-	ret := _mock.Called(repo, n)
+func (_mock *MockStore) CronDelete(repo *model.Repo, n int64, changedBy model.ChangedBy) error {
+	ret := _mock.Called(repo, n, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64) error); ok {
-		r0 = returnFunc(repo, n)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, model.ChangedBy) error); ok {
+		r0 = returnFunc(repo, n, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -2565,11 +2571,12 @@ type MockStore_CronDelete_Call struct {
 // CronDelete is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - n int64
-func (_e *MockStore_Expecter) CronDelete(repo any, n any) *MockStore_CronDelete_Call {
-	return &MockStore_CronDelete_Call{Call: _e.mock.On("CronDelete", repo, n)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) CronDelete(repo any, n any, changedBy any) *MockStore_CronDelete_Call {
+	return &MockStore_CronDelete_Call{Call: _e.mock.On("CronDelete", repo, n, changedBy)}
 }
 
-func (_c *MockStore_CronDelete_Call) Run(run func(repo *model.Repo, n int64)) *MockStore_CronDelete_Call {
+func (_c *MockStore_CronDelete_Call) Run(run func(repo *model.Repo, n int64, changedBy model.ChangedBy)) *MockStore_CronDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -2579,9 +2586,14 @@ func (_c *MockStore_CronDelete_Call) Run(run func(repo *model.Repo, n int64)) *M
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2592,7 +2604,7 @@ func (_c *MockStore_CronDelete_Call) Return(err error) *MockStore_CronDelete_Cal
 	return _c
 }
 
-func (_c *MockStore_CronDelete_Call) RunAndReturn(run func(repo *model.Repo, n int64) error) *MockStore_CronDelete_Call {
+func (_c *MockStore_CronDelete_Call) RunAndReturn(run func(repo *model.Repo, n int64, changedBy model.ChangedBy) error) *MockStore_CronDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3070,16 +3082,16 @@ func (_c *MockStore_CronSetRun_Call) RunAndReturn(run func(was *model.Cron, is *
 }
 
 // CronUpdate provides a mock function for the type MockStore
-func (_mock *MockStore) CronUpdate(repo *model.Repo, id int64, change func(*model.Cron) error) error {
-	ret := _mock.Called(repo, id, change)
+func (_mock *MockStore) CronUpdate(repo *model.Repo, id int64, by model.ChangedBy, change func(*model.Cron) error) error {
+	ret := _mock.Called(repo, id, by, change)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CronUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, func(*model.Cron) error) error); ok {
-		r0 = returnFunc(repo, id, change)
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo, int64, model.ChangedBy, func(*model.Cron) error) error); ok {
+		r0 = returnFunc(repo, id, by, change)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -3094,12 +3106,13 @@ type MockStore_CronUpdate_Call struct {
 // CronUpdate is a helper method to define mock.On call
 //   - repo *model.Repo
 //   - id int64
+//   - by model.ChangedBy
 //   - change func(*model.Cron) error
-func (_e *MockStore_Expecter) CronUpdate(repo any, id any, change any) *MockStore_CronUpdate_Call {
-	return &MockStore_CronUpdate_Call{Call: _e.mock.On("CronUpdate", repo, id, change)}
+func (_e *MockStore_Expecter) CronUpdate(repo any, id any, by any, change any) *MockStore_CronUpdate_Call {
+	return &MockStore_CronUpdate_Call{Call: _e.mock.On("CronUpdate", repo, id, by, change)}
 }
 
-func (_c *MockStore_CronUpdate_Call) Run(run func(repo *model.Repo, id int64, change func(*model.Cron) error)) *MockStore_CronUpdate_Call {
+func (_c *MockStore_CronUpdate_Call) Run(run func(repo *model.Repo, id int64, by model.ChangedBy, change func(*model.Cron) error)) *MockStore_CronUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Repo
 		if args[0] != nil {
@@ -3109,14 +3122,19 @@ func (_c *MockStore_CronUpdate_Call) Run(run func(repo *model.Repo, id int64, ch
 		if args[1] != nil {
 			arg1 = args[1].(int64)
 		}
-		var arg2 func(*model.Cron) error
+		var arg2 model.ChangedBy
 		if args[2] != nil {
-			arg2 = args[2].(func(*model.Cron) error)
+			arg2 = args[2].(model.ChangedBy)
+		}
+		var arg3 func(*model.Cron) error
+		if args[3] != nil {
+			arg3 = args[3].(func(*model.Cron) error)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -3127,7 +3145,7 @@ func (_c *MockStore_CronUpdate_Call) Return(err error) *MockStore_CronUpdate_Cal
 	return _c
 }
 
-func (_c *MockStore_CronUpdate_Call) RunAndReturn(run func(repo *model.Repo, id int64, change func(*model.Cron) error) error) *MockStore_CronUpdate_Call {
+func (_c *MockStore_CronUpdate_Call) RunAndReturn(run func(repo *model.Repo, id int64, by model.ChangedBy, change func(*model.Cron) error) error) *MockStore_CronUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -15652,16 +15670,16 @@ func (_c *MockStore_PushesChanges_Call) RunAndReturn(run func(repoID int64, numb
 }
 
 // RegistryCreate provides a mock function for the type MockStore
-func (_mock *MockStore) RegistryCreate(registry *model.Registry) error {
-	ret := _mock.Called(registry)
+func (_mock *MockStore) RegistryCreate(registry *model.Registry, changedBy model.ChangedBy) error {
+	ret := _mock.Called(registry, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Registry) error); ok {
-		r0 = returnFunc(registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Registry, model.ChangedBy) error); ok {
+		r0 = returnFunc(registry, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -15675,18 +15693,24 @@ type MockStore_RegistryCreate_Call struct {
 
 // RegistryCreate is a helper method to define mock.On call
 //   - registry *model.Registry
-func (_e *MockStore_Expecter) RegistryCreate(registry any) *MockStore_RegistryCreate_Call {
-	return &MockStore_RegistryCreate_Call{Call: _e.mock.On("RegistryCreate", registry)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) RegistryCreate(registry any, changedBy any) *MockStore_RegistryCreate_Call {
+	return &MockStore_RegistryCreate_Call{Call: _e.mock.On("RegistryCreate", registry, changedBy)}
 }
 
-func (_c *MockStore_RegistryCreate_Call) Run(run func(registry *model.Registry)) *MockStore_RegistryCreate_Call {
+func (_c *MockStore_RegistryCreate_Call) Run(run func(registry *model.Registry, changedBy model.ChangedBy)) *MockStore_RegistryCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Registry
 		if args[0] != nil {
 			arg0 = args[0].(*model.Registry)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -15697,22 +15721,22 @@ func (_c *MockStore_RegistryCreate_Call) Return(err error) *MockStore_RegistryCr
 	return _c
 }
 
-func (_c *MockStore_RegistryCreate_Call) RunAndReturn(run func(registry *model.Registry) error) *MockStore_RegistryCreate_Call {
+func (_c *MockStore_RegistryCreate_Call) RunAndReturn(run func(registry *model.Registry, changedBy model.ChangedBy) error) *MockStore_RegistryCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RegistryDelete provides a mock function for the type MockStore
-func (_mock *MockStore) RegistryDelete(registry *model.Registry) error {
-	ret := _mock.Called(registry)
+func (_mock *MockStore) RegistryDelete(registry *model.Registry, changedBy model.ChangedBy) error {
+	ret := _mock.Called(registry, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Registry) error); ok {
-		r0 = returnFunc(registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Registry, model.ChangedBy) error); ok {
+		r0 = returnFunc(registry, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -15726,18 +15750,24 @@ type MockStore_RegistryDelete_Call struct {
 
 // RegistryDelete is a helper method to define mock.On call
 //   - registry *model.Registry
-func (_e *MockStore_Expecter) RegistryDelete(registry any) *MockStore_RegistryDelete_Call {
-	return &MockStore_RegistryDelete_Call{Call: _e.mock.On("RegistryDelete", registry)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) RegistryDelete(registry any, changedBy any) *MockStore_RegistryDelete_Call {
+	return &MockStore_RegistryDelete_Call{Call: _e.mock.On("RegistryDelete", registry, changedBy)}
 }
 
-func (_c *MockStore_RegistryDelete_Call) Run(run func(registry *model.Registry)) *MockStore_RegistryDelete_Call {
+func (_c *MockStore_RegistryDelete_Call) Run(run func(registry *model.Registry, changedBy model.ChangedBy)) *MockStore_RegistryDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Registry
 		if args[0] != nil {
 			arg0 = args[0].(*model.Registry)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -15748,7 +15778,7 @@ func (_c *MockStore_RegistryDelete_Call) Return(err error) *MockStore_RegistryDe
 	return _c
 }
 
-func (_c *MockStore_RegistryDelete_Call) RunAndReturn(run func(registry *model.Registry) error) *MockStore_RegistryDelete_Call {
+func (_c *MockStore_RegistryDelete_Call) RunAndReturn(run func(registry *model.Registry, changedBy model.ChangedBy) error) *MockStore_RegistryDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -15951,16 +15981,16 @@ func (_c *MockStore_RegistryListAll_Call) RunAndReturn(run func() ([]*model.Regi
 }
 
 // RegistryUpdate provides a mock function for the type MockStore
-func (_mock *MockStore) RegistryUpdate(registry *model.Registry) error {
-	ret := _mock.Called(registry)
+func (_mock *MockStore) RegistryUpdate(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error {
+	ret := _mock.Called(registry, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegistryUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Registry) error); ok {
-		r0 = returnFunc(registry)
+	if returnFunc, ok := ret.Get(0).(func(*model.Registry, model.ChangedBy, func(*model.Registry) error) error); ok {
+		r0 = returnFunc(registry, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -15974,18 +16004,30 @@ type MockStore_RegistryUpdate_Call struct {
 
 // RegistryUpdate is a helper method to define mock.On call
 //   - registry *model.Registry
-func (_e *MockStore_Expecter) RegistryUpdate(registry any) *MockStore_RegistryUpdate_Call {
-	return &MockStore_RegistryUpdate_Call{Call: _e.mock.On("RegistryUpdate", registry)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Registry) error
+func (_e *MockStore_Expecter) RegistryUpdate(registry any, changedBy any, fn any) *MockStore_RegistryUpdate_Call {
+	return &MockStore_RegistryUpdate_Call{Call: _e.mock.On("RegistryUpdate", registry, changedBy, fn)}
 }
 
-func (_c *MockStore_RegistryUpdate_Call) Run(run func(registry *model.Registry)) *MockStore_RegistryUpdate_Call {
+func (_c *MockStore_RegistryUpdate_Call) Run(run func(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error)) *MockStore_RegistryUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Registry
 		if args[0] != nil {
 			arg0 = args[0].(*model.Registry)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
+		var arg2 func(*model.Registry) error
+		if args[2] != nil {
+			arg2 = args[2].(func(*model.Registry) error)
+		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -15996,7 +16038,7 @@ func (_c *MockStore_RegistryUpdate_Call) Return(err error) *MockStore_RegistryUp
 	return _c
 }
 
-func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.Registry) error) *MockStore_RegistryUpdate_Call {
+func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.Registry, changedBy model.ChangedBy, fn func(*model.Registry) error) error) *MockStore_RegistryUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16644,16 +16686,16 @@ func (_c *MockStore_RestartsTakingOver_Call) RunAndReturn(run func(repoID int64,
 }
 
 // SecretCreate provides a mock function for the type MockStore
-func (_mock *MockStore) SecretCreate(secret *model.Secret) error {
-	ret := _mock.Called(secret)
+func (_mock *MockStore) SecretCreate(secret *model.Secret, changedBy model.ChangedBy) error {
+	ret := _mock.Called(secret, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretCreate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Secret) error); ok {
-		r0 = returnFunc(secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Secret, model.ChangedBy) error); ok {
+		r0 = returnFunc(secret, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -16667,18 +16709,24 @@ type MockStore_SecretCreate_Call struct {
 
 // SecretCreate is a helper method to define mock.On call
 //   - secret *model.Secret
-func (_e *MockStore_Expecter) SecretCreate(secret any) *MockStore_SecretCreate_Call {
-	return &MockStore_SecretCreate_Call{Call: _e.mock.On("SecretCreate", secret)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) SecretCreate(secret any, changedBy any) *MockStore_SecretCreate_Call {
+	return &MockStore_SecretCreate_Call{Call: _e.mock.On("SecretCreate", secret, changedBy)}
 }
 
-func (_c *MockStore_SecretCreate_Call) Run(run func(secret *model.Secret)) *MockStore_SecretCreate_Call {
+func (_c *MockStore_SecretCreate_Call) Run(run func(secret *model.Secret, changedBy model.ChangedBy)) *MockStore_SecretCreate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Secret
 		if args[0] != nil {
 			arg0 = args[0].(*model.Secret)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -16689,22 +16737,22 @@ func (_c *MockStore_SecretCreate_Call) Return(err error) *MockStore_SecretCreate
 	return _c
 }
 
-func (_c *MockStore_SecretCreate_Call) RunAndReturn(run func(secret *model.Secret) error) *MockStore_SecretCreate_Call {
+func (_c *MockStore_SecretCreate_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy) error) *MockStore_SecretCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // SecretDelete provides a mock function for the type MockStore
-func (_mock *MockStore) SecretDelete(secret *model.Secret) error {
-	ret := _mock.Called(secret)
+func (_mock *MockStore) SecretDelete(secret *model.Secret, changedBy model.ChangedBy) error {
+	ret := _mock.Called(secret, changedBy)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretDelete")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Secret) error); ok {
-		r0 = returnFunc(secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Secret, model.ChangedBy) error); ok {
+		r0 = returnFunc(secret, changedBy)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -16718,18 +16766,24 @@ type MockStore_SecretDelete_Call struct {
 
 // SecretDelete is a helper method to define mock.On call
 //   - secret *model.Secret
-func (_e *MockStore_Expecter) SecretDelete(secret any) *MockStore_SecretDelete_Call {
-	return &MockStore_SecretDelete_Call{Call: _e.mock.On("SecretDelete", secret)}
+//   - changedBy model.ChangedBy
+func (_e *MockStore_Expecter) SecretDelete(secret any, changedBy any) *MockStore_SecretDelete_Call {
+	return &MockStore_SecretDelete_Call{Call: _e.mock.On("SecretDelete", secret, changedBy)}
 }
 
-func (_c *MockStore_SecretDelete_Call) Run(run func(secret *model.Secret)) *MockStore_SecretDelete_Call {
+func (_c *MockStore_SecretDelete_Call) Run(run func(secret *model.Secret, changedBy model.ChangedBy)) *MockStore_SecretDelete_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Secret
 		if args[0] != nil {
 			arg0 = args[0].(*model.Secret)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -16740,7 +16794,7 @@ func (_c *MockStore_SecretDelete_Call) Return(err error) *MockStore_SecretDelete
 	return _c
 }
 
-func (_c *MockStore_SecretDelete_Call) RunAndReturn(run func(secret *model.Secret) error) *MockStore_SecretDelete_Call {
+func (_c *MockStore_SecretDelete_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy) error) *MockStore_SecretDelete_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16943,16 +16997,16 @@ func (_c *MockStore_SecretListAll_Call) RunAndReturn(run func() ([]*model.Secret
 }
 
 // SecretUpdate provides a mock function for the type MockStore
-func (_mock *MockStore) SecretUpdate(secret *model.Secret) error {
-	ret := _mock.Called(secret)
+func (_mock *MockStore) SecretUpdate(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error {
+	ret := _mock.Called(secret, changedBy, fn)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SecretUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Secret) error); ok {
-		r0 = returnFunc(secret)
+	if returnFunc, ok := ret.Get(0).(func(*model.Secret, model.ChangedBy, func(*model.Secret) error) error); ok {
+		r0 = returnFunc(secret, changedBy, fn)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -16966,18 +17020,30 @@ type MockStore_SecretUpdate_Call struct {
 
 // SecretUpdate is a helper method to define mock.On call
 //   - secret *model.Secret
-func (_e *MockStore_Expecter) SecretUpdate(secret any) *MockStore_SecretUpdate_Call {
-	return &MockStore_SecretUpdate_Call{Call: _e.mock.On("SecretUpdate", secret)}
+//   - changedBy model.ChangedBy
+//   - fn func(*model.Secret) error
+func (_e *MockStore_Expecter) SecretUpdate(secret any, changedBy any, fn any) *MockStore_SecretUpdate_Call {
+	return &MockStore_SecretUpdate_Call{Call: _e.mock.On("SecretUpdate", secret, changedBy, fn)}
 }
 
-func (_c *MockStore_SecretUpdate_Call) Run(run func(secret *model.Secret)) *MockStore_SecretUpdate_Call {
+func (_c *MockStore_SecretUpdate_Call) Run(run func(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error)) *MockStore_SecretUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Secret
 		if args[0] != nil {
 			arg0 = args[0].(*model.Secret)
 		}
+		var arg1 model.ChangedBy
+		if args[1] != nil {
+			arg1 = args[1].(model.ChangedBy)
+		}
+		var arg2 func(*model.Secret) error
+		if args[2] != nil {
+			arg2 = args[2].(func(*model.Secret) error)
+		}
 		run(
 			arg0,
+			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -16988,7 +17054,7 @@ func (_c *MockStore_SecretUpdate_Call) Return(err error) *MockStore_SecretUpdate
 	return _c
 }
 
-func (_c *MockStore_SecretUpdate_Call) RunAndReturn(run func(secret *model.Secret) error) *MockStore_SecretUpdate_Call {
+func (_c *MockStore_SecretUpdate_Call) RunAndReturn(run func(secret *model.Secret, changedBy model.ChangedBy, fn func(*model.Secret) error) error) *MockStore_SecretUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -17223,9 +17289,139 @@ func (_c *MockStore_Settings_Call) RunAndReturn(run func(of model.SettingsOf) ([
 	return _c
 }
 
+// SettingsLast provides a mock function for the type MockStore
+func (_mock *MockStore) SettingsLast(of model.SettingsOf) ([]*model.SettingsEntry, error) {
+	ret := _mock.Called(of)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SettingsLast")
+	}
+
+	var r0 []*model.SettingsEntry
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf) ([]*model.SettingsEntry, error)); ok {
+		return returnFunc(of)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf) []*model.SettingsEntry); ok {
+		r0 = returnFunc(of)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.SettingsEntry)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf) error); ok {
+		r1 = returnFunc(of)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_SettingsLast_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SettingsLast'
+type MockStore_SettingsLast_Call struct {
+	*mock.Call
+}
+
+// SettingsLast is a helper method to define mock.On call
+//   - of model.SettingsOf
+func (_e *MockStore_Expecter) SettingsLast(of any) *MockStore_SettingsLast_Call {
+	return &MockStore_SettingsLast_Call{Call: _e.mock.On("SettingsLast", of)}
+}
+
+func (_c *MockStore_SettingsLast_Call) Run(run func(of model.SettingsOf)) *MockStore_SettingsLast_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.SettingsOf
+		if args[0] != nil {
+			arg0 = args[0].(model.SettingsOf)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SettingsLast_Call) Return(settingsEntrys []*model.SettingsEntry, err error) *MockStore_SettingsLast_Call {
+	_c.Call.Return(settingsEntrys, err)
+	return _c
+}
+
+func (_c *MockStore_SettingsLast_Call) RunAndReturn(run func(of model.SettingsOf) ([]*model.SettingsEntry, error)) *MockStore_SettingsLast_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SettingsLog provides a mock function for the type MockStore
+func (_mock *MockStore) SettingsLog(of model.SettingsOf, q model.SettingsLogQuery) ([]*model.SettingsEntry, error) {
+	ret := _mock.Called(of, q)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SettingsLog")
+	}
+
+	var r0 []*model.SettingsEntry
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsLogQuery) ([]*model.SettingsEntry, error)); ok {
+		return returnFunc(of, q)
+	}
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsLogQuery) []*model.SettingsEntry); ok {
+		r0 = returnFunc(of, q)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.SettingsEntry)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf, model.SettingsLogQuery) error); ok {
+		r1 = returnFunc(of, q)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_SettingsLog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SettingsLog'
+type MockStore_SettingsLog_Call struct {
+	*mock.Call
+}
+
+// SettingsLog is a helper method to define mock.On call
+//   - of model.SettingsOf
+//   - q model.SettingsLogQuery
+func (_e *MockStore_Expecter) SettingsLog(of any, q any) *MockStore_SettingsLog_Call {
+	return &MockStore_SettingsLog_Call{Call: _e.mock.On("SettingsLog", of, q)}
+}
+
+func (_c *MockStore_SettingsLog_Call) Run(run func(of model.SettingsOf, q model.SettingsLogQuery)) *MockStore_SettingsLog_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 model.SettingsOf
+		if args[0] != nil {
+			arg0 = args[0].(model.SettingsOf)
+		}
+		var arg1 model.SettingsLogQuery
+		if args[1] != nil {
+			arg1 = args[1].(model.SettingsLogQuery)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SettingsLog_Call) Return(settingsEntrys []*model.SettingsEntry, err error) *MockStore_SettingsLog_Call {
+	_c.Call.Return(settingsEntrys, err)
+	return _c
+}
+
+func (_c *MockStore_SettingsLog_Call) RunAndReturn(run func(of model.SettingsOf, q model.SettingsLogQuery) ([]*model.SettingsEntry, error)) *MockStore_SettingsLog_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SettingsPatch provides a mock function for the type MockStore
-func (_mock *MockStore) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) ([]model.LevelSettings, []model.LevelSettings, error) {
-	ret := _mock.Called(of, patch, version, dryRun)
+func (_mock *MockStore) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool, by model.ChangedBy) ([]model.LevelSettings, []model.LevelSettings, error) {
+	ret := _mock.Called(of, patch, version, dryRun, by)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SettingsPatch")
@@ -17234,25 +17430,25 @@ func (_mock *MockStore) SettingsPatch(of model.SettingsOf, patch model.SettingsP
 	var r0 []model.LevelSettings
 	var r1 []model.LevelSettings
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool) ([]model.LevelSettings, []model.LevelSettings, error)); ok {
-		return returnFunc(of, patch, version, dryRun)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool, model.ChangedBy) ([]model.LevelSettings, []model.LevelSettings, error)); ok {
+		return returnFunc(of, patch, version, dryRun, by)
 	}
-	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool) []model.LevelSettings); ok {
-		r0 = returnFunc(of, patch, version, dryRun)
+	if returnFunc, ok := ret.Get(0).(func(model.SettingsOf, model.SettingsPatch, string, bool, model.ChangedBy) []model.LevelSettings); ok {
+		r0 = returnFunc(of, patch, version, dryRun, by)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]model.LevelSettings)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf, model.SettingsPatch, string, bool) []model.LevelSettings); ok {
-		r1 = returnFunc(of, patch, version, dryRun)
+	if returnFunc, ok := ret.Get(1).(func(model.SettingsOf, model.SettingsPatch, string, bool, model.ChangedBy) []model.LevelSettings); ok {
+		r1 = returnFunc(of, patch, version, dryRun, by)
 	} else {
 		if ret.Get(1) != nil {
 			r1 = ret.Get(1).([]model.LevelSettings)
 		}
 	}
-	if returnFunc, ok := ret.Get(2).(func(model.SettingsOf, model.SettingsPatch, string, bool) error); ok {
-		r2 = returnFunc(of, patch, version, dryRun)
+	if returnFunc, ok := ret.Get(2).(func(model.SettingsOf, model.SettingsPatch, string, bool, model.ChangedBy) error); ok {
+		r2 = returnFunc(of, patch, version, dryRun, by)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -17269,11 +17465,12 @@ type MockStore_SettingsPatch_Call struct {
 //   - patch model.SettingsPatch
 //   - version string
 //   - dryRun bool
-func (_e *MockStore_Expecter) SettingsPatch(of any, patch any, version any, dryRun any) *MockStore_SettingsPatch_Call {
-	return &MockStore_SettingsPatch_Call{Call: _e.mock.On("SettingsPatch", of, patch, version, dryRun)}
+//   - by model.ChangedBy
+func (_e *MockStore_Expecter) SettingsPatch(of any, patch any, version any, dryRun any, by any) *MockStore_SettingsPatch_Call {
+	return &MockStore_SettingsPatch_Call{Call: _e.mock.On("SettingsPatch", of, patch, version, dryRun, by)}
 }
 
-func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool)) *MockStore_SettingsPatch_Call {
+func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool, by model.ChangedBy)) *MockStore_SettingsPatch_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 model.SettingsOf
 		if args[0] != nil {
@@ -17291,11 +17488,16 @@ func (_c *MockStore_SettingsPatch_Call) Run(run func(of model.SettingsOf, patch 
 		if args[3] != nil {
 			arg3 = args[3].(bool)
 		}
+		var arg4 model.ChangedBy
+		if args[4] != nil {
+			arg4 = args[4].(model.ChangedBy)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
 			arg3,
+			arg4,
 		)
 	})
 	return _c
@@ -17306,7 +17508,7 @@ func (_c *MockStore_SettingsPatch_Call) Return(before []model.LevelSettings, aft
 	return _c
 }
 
-func (_c *MockStore_SettingsPatch_Call) RunAndReturn(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) ([]model.LevelSettings, []model.LevelSettings, error)) *MockStore_SettingsPatch_Call {
+func (_c *MockStore_SettingsPatch_Call) RunAndReturn(run func(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool, by model.ChangedBy) ([]model.LevelSettings, []model.LevelSettings, error)) *MockStore_SettingsPatch_Call {
 	_c.Call.Return(run)
 	return _c
 }

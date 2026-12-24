@@ -68,6 +68,67 @@ func handleDBError(c *gin.Context, err error) {
 	_ = c.AbortWithError(http.StatusInternalServerError, err)
 }
 
+// invalidError is of a change that would leave something invalid.
+type invalidError struct{ error }
+
+// patchSecret is the change of a secret that a request asks for.
+func patchSecret(in *model.SecretPatch) func(*model.Secret) error {
+	return func(secret *model.Secret) error {
+		if in.Value != nil && *in.Value != "" {
+			secret.Value, secret.NewValue = *in.Value, true
+		}
+		if in.Events != nil {
+			secret.Events = in.Events
+		}
+		if in.Images != nil {
+			secret.Images = in.Images
+		}
+		if in.Note != nil {
+			secret.Note = *in.Note
+		}
+		if err := secret.Validate(); err != nil {
+			return invalidError{err}
+		}
+		return nil
+	}
+}
+
+// patchRegistry is the change of a registry that a request asks for.
+func patchRegistry(in *model.Registry) func(*model.Registry) error {
+	return func(registry *model.Registry) error {
+		if in.Address != "" && in.Address != registry.Address {
+			if in.Password == "" { // that of one registry is not for another
+				return invalidError{errors.New("password: another address needs it given anew")}
+			}
+			registry.Address = in.Address
+		}
+		if in.Username != "" {
+			registry.Username = in.Username
+		}
+		if in.Password != "" {
+			registry.Password, registry.NewPassword = in.Password, true
+		}
+		if err := registry.Validate(); err != nil {
+			return invalidError{err}
+		}
+		return nil
+	}
+}
+
+// handleUpdateErrorf answers 404 for what was deleted meanwhile, 422 with the text for a
+// change that is invalid, else 500 with it.
+func handleUpdateErrorf(c *gin.Context, err error, format string, args ...any) {
+	if errors.Is(err, types.ErrRecordNotExist) {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
+	status := http.StatusInternalServerError
+	if _, invalid := errors.AsType[invalidError](err); invalid {
+		status = http.StatusUnprocessableEntity
+	}
+	c.String(status, format, args...)
+}
+
 // refreshUser refreshes the forge token of the user, if the forge has a
 // refresh token: the current access token may be stale, so it is refreshed
 // before the job is dispatched. An error if the user's forge cannot be

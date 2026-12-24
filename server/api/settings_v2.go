@@ -86,6 +86,118 @@ func SettingsSchemaV2(views *view.Service) gin.HandlerFunc {
 	return func(c *gin.Context) { writeTagged(c, views.SettingsSchema, etag) }
 }
 
+const (
+	settingsHistoryDefault = 50
+	settingsHistoryMax     = 100
+)
+
+// settingsHistoryQuery reads which entries of the journal a request asks for.
+func settingsHistoryQuery(c *gin.Context) (view.SettingsHistoryQuery, error) {
+	q := view.SettingsHistoryQuery{Key: c.Query("key"), By: c.Query("by")}
+	var err error
+	if q.Limit, err = queryLimit(c, settingsHistoryDefault, settingsHistoryMax); err != nil {
+		return q, err
+	}
+	if cursor := c.Query("cursor"); cursor != "" {
+		if q.Before, err = strconv.ParseInt(cursor, 10, 64); err != nil || q.Before <= 0 {
+			return q, errBadCursor
+		}
+	}
+	return q, nil
+}
+
+// RepoSettingsHistoryV2 tells who changed the settings of a repo.
+//
+//	@Summary		Who changed the settings of a repo
+//	@Description	The changes of its settings, secrets, registries and crons, the newest first, a page at a time: next_cursor
+//	@Description	asks for the next page. Those of the settings of its organization are told too, overridden where the repo
+//	@Description	sets its own. Told are those of what the user may see. Of a secret, a password or a variable it is told that
+//	@Description	it is new, never the value; of the address of a service the host alone. A cron of the config is changed
+//	@Description	there: only that it was turned on or off is told.
+//	@Router			/v2/repos/{repo_id}/settings/history [get]
+//	@Produce		json
+//	@Success		200	{object}	view.SettingsHistory
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Tags			Settings
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			repo_id			path	int		true	"the id of the repo"
+//	@Param			key				query	string	false	"a setting, or secrets, registries or crons"
+//	@Param			by				query	string	false	"the login of who changed it"
+//	@Param			cursor			query	string	false	"the next_cursor of the page before"
+//	@Param			limit			query	int		false	"changes on a page, 1 to 100"	default(50)
+func RepoSettingsHistoryV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := settingsID(c, "repo_id")
+		if !ok {
+			return
+		}
+		q, err := settingsHistoryQuery(c)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		history, repo, err := views.RepoSettingsHistory(v2Access(c), strconv.FormatInt(id, 10), q)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		session.SetBotAuditRepo(c, repo.ID)
+		noStore(c)
+		c.JSON(http.StatusOK, history)
+	}
+}
+
+// OrgSettingsHistoryV2 tells who changed the settings of an organization.
+//
+//	@Summary		Who changed the settings of an organization
+//	@Description	The changes of its settings, secrets and registries, as those of a repo are told. For its members.
+//	@Router			/v2/orgs/{org_id}/settings/history [get]
+//	@Produce		json
+//	@Success		200	{object}	view.SettingsHistory
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		503	{object}	apiv2.Error
+//	@Tags			Settings
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			org_id			path	int		true	"the id of the organization"
+//	@Param			key				query	string	false	"a setting, or secrets or registries"
+//	@Param			by				query	string	false	"the login of who changed it"
+//	@Param			cursor			query	string	false	"the next_cursor of the page before"
+//	@Param			limit			query	int		false	"changes on a page, 1 to 100"	default(50)
+func OrgSettingsHistoryV2(views *view.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		q, err := settingsHistoryQuery(c)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		org, perm := settingsOrg(c)
+		if org == nil {
+			return
+		}
+		history, err := views.OrgSettingsHistory(store.FromContext(c), org.ID, settingRight(session.User(c), perm.Admin), q)
+		if err != nil {
+			writeV2Error(c, err)
+			return
+		}
+		noStore(c)
+		c.JSON(http.StatusOK, history)
+	}
+}
+
+// tellLastChanges tells of each setting who changed it last. The settings are told without
+// that when it cannot be read: they were read, or written, already.
+func tellLastChanges(c *gin.Context, v *view.SettingsView, levels []model.LevelSettings) {
+	if err := v.TellLastChanges(store.FromContext(c), levels); err != nil {
+		log.Error().Err(err).Str("level", v.Level).Int64("id", v.ID).Msg("cannot read who changed the settings last")
+	}
+}
+
 // PatchRepoSettingsV2 changes the settings of a repo itself.
 //
 //	@Summary		Change the settings of a repo
@@ -161,7 +273,9 @@ func OrgSettingsV2(c *gin.Context) {
 		writeV2Error(c, notFoundOr(err))
 		return
 	}
-	writeSettings(c, view.NewSettingsView(levels, settingRight(session.User(c), perm.Admin), peopleOnly(c, "settings") == nil))
+	settings := view.NewSettingsView(levels, settingRight(session.User(c), perm.Admin), peopleOnly(c, "settings") == nil)
+	tellLastChanges(c, settings, levels)
+	writeSettings(c, settings)
 }
 
 // PatchOrgSettingsV2 changes the settings of an organization.
@@ -267,9 +381,11 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) {
 	right := settingRight(session.User(c), true)
 	before, after, err := changeSettings(c, of, name, &change)
 	if stale, ok := errors.AsType[*model.SettingsStale](err); ok {
+		now := view.NewSettingsView(stale.Now, right, true)
+		tellLastChanges(c, now, stale.Now)
 		err = &view.Error{
 			Kind: view.Conflict, Msg: "somebody changed the settings meanwhile, and nothing was written: look at those that hold now, and send the change again with their version",
-			Settings: view.NewSettingsView(stale.Now, right, true),
+			Settings: now,
 		}
 	}
 	if err != nil {
@@ -277,7 +393,11 @@ func patchSettings(c *gin.Context, of model.SettingsOf, name string) {
 		return
 	}
 	noStore(c)
-	c.JSON(http.StatusOK, view.NewSettingsChanged(before, after, right, change.DryRun))
+	changed := view.NewSettingsChanged(before, after, right, change.DryRun)
+	if !change.DryRun { // of what was only tried nobody is the one who changed it
+		tellLastChanges(c, &changed.SettingsView, after)
+	}
+	c.JSON(http.StatusOK, changed)
 }
 
 // changeSettings writes the change, by an admin of the level, and has the pull
@@ -290,7 +410,7 @@ func changeSettings(c *gin.Context, of model.SettingsOf, name string, change *Se
 	case err != nil:
 		return nil, nil, view.InvalidError("%s", err)
 	}
-	before, after, err = store.FromContext(c).SettingsPatch(of, change.Settings, change.Version, change.DryRun)
+	before, after, err = store.FromContext(c).SettingsPatch(of, change.Settings, change.Version, change.DryRun, changedBy(c))
 	if refused, ok := errors.AsType[*model.SettingError](err); ok {
 		return nil, nil, view.InvalidError("%s", refused)
 	}

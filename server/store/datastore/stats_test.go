@@ -64,6 +64,7 @@ func statsServers(t *testing.T, tables ...any) [2]*storage {
 		tables = statsTables
 	}
 	tables = append(slices.Clone(tables), new(model.PipelineNumber)) // with every pipeline
+	tables = append(slices.Clone(tables), new(model.SettingsEntry))  // it goes with a repo
 	driver, config := testDriverConfig()
 	conns := 4
 	if driver == "sqlite3" {

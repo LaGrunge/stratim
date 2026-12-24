@@ -41,7 +41,7 @@ func createCron(c *gin.Context, repo *model.Repo, in *model.CronPatch) (*model.C
 		return nil, err
 	}
 	cron.CreatorID, cron.Created = session.User(c).ID, time.Now().Unix()
-	if err := store.FromContext(c).CronCreate(cron); err != nil {
+	if err := store.FromContext(c).CronCreate(cron, changedBy(c)); err != nil {
 		return nil, cronSaveError(cron, err)
 	}
 	cronsChanged(repo)
@@ -67,7 +67,7 @@ func changeCron(c *gin.Context, repo *model.Repo, id int64, in *model.CronPatch)
 		return cron, nil // nothing of its own to save
 	}
 	// another change may have been saved while the forge was asked
-	err = _store.CronUpdate(repo, id, func(now *model.Cron) error {
+	err = _store.CronUpdate(repo, id, changedBy(c), func(now *model.Cron) error {
 		if err := now.CheckPatch(in); err != nil {
 			return view.Errorf(view.Conflict, "%s: %s", now.Name, err)
 		}
@@ -95,7 +95,7 @@ func deleteCron(c *gin.Context, repo *model.Repo, id int64) error {
 	if cron.Managed {
 		return view.Errorf(view.Conflict, "%s: %s", cron.Name, model.ErrManagedCron)
 	}
-	if err := _store.CronDelete(repo, id); err != nil {
+	if err := _store.CronDelete(repo, id, changedBy(c)); err != nil {
 		return notFoundOr(err)
 	}
 	cronsChanged(repo)

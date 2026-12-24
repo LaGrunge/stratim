@@ -737,8 +737,8 @@ func TestHeadsV2(t *testing.T) {
 	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPush, Branch: "dev", Commit: "b1", Status: fail}, wf{"build", fail})
 	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventPull, Branch: "main", Commit: "b2", Status: fail, PullRequest: "3"}, wf{"build", fail})
 
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@daily", Enabled: false}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}, model.ChangedBy{}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@daily", Enabled: false}, model.ChangedBy{}))
 	off := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "off", Branch: "main", Commit: "a1", Status: fail}, wf{"build", fail})
 	nightly := env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main", Commit: "a4", Status: ok}, wf{"build", ok})
 
@@ -818,7 +818,7 @@ func TestHeadsV2Waiting(t *testing.T) {
 	}
 
 	nightly := &model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: time.Now().Add(time.Hour).Unix()}
-	require.NoError(t, env.store.CronCreate(nightly))
+	require.NoError(t, env.store.CronCreate(nightly, model.ChangedBy{}))
 	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "main", Commit: "c", Status: model.StatusPending}, wf{"build", model.StatusPending})
 	cron := func() view.HeadView {
 		for _, h := range fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items {
@@ -830,7 +830,7 @@ func TestHeadsV2Waiting(t *testing.T) {
 	}
 	assert.NotEmpty(t, cron().WaitingSince)
 	nightly.Enabled = false
-	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, env.store.CronUpdate(env.mine, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	assert.True(t, cron().Disabled)
 	assert.Empty(t, cron().WaitingSince, "one that is off")
 }
@@ -864,7 +864,7 @@ func TestHeadsV2Break(t *testing.T) {
 		return env.makePipeline(t, env.mine, p, wf{"build", status})
 	}
 	ok, fail := model.StatusSuccess, model.StatusFailure
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}, model.ChangedBy{}))
 	run(model.EventPush, "a1", "anna", ok)
 	green := run(model.EventCron, "a1", "", ok)
 	run(model.EventPush, "a2", "bert", ok)
@@ -931,7 +931,7 @@ func TestHeadsV2OldRestart(t *testing.T) {
 	assert.Nil(t, main.RedSince)
 	assert.Equal(t, a3.ID, main.Runs[len(main.Runs)-1].ID)
 
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "main", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "main", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true}, model.ChangedBy{}))
 	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "main", Branch: "main", Commit: "a3", Status: ok}, wf{"build", ok})
 	a4 := run("a4", fail, nil)
 	run("a2", ok, a2)
@@ -1009,7 +1009,7 @@ func TestHeadsV2LongRedStreak(t *testing.T) {
 
 func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	env := newEventsV2Env(t)
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "nightly", RepoID: env.mine.ID, Schedule: "@daily", Enabled: true, NextExec: 2000}, model.ChangedBy{}))
 	env.makePipeline(t, env.mine, model.Pipeline{Event: model.EventCron, Cron: "nightly", Commit: "a1", Status: model.StatusSuccess}, wf{"build", model.StatusSuccess})
 
 	cronOf := func(header http.Header) view.HeadView {
@@ -1032,17 +1032,15 @@ func TestHeadsV2CronScheduleForPushers(t *testing.T) {
 	assert.Equal(t, "@daily", pusher.Schedule, "one who may push")
 	assert.Equal(t, view.TimeAt(2000), pusher.NextAt)
 
-	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@weekly", NextExec: 2000}))
+	require.NoError(t, env.store.CronCreate(&model.Cron{Name: "off", RepoID: env.mine.ID, Schedule: "@weekly", NextExec: 2000}, model.ChangedBy{}))
 	off := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine").Items[1]
 	assert.Equal(t, []string{"off", "@weekly", ""}, []string{off.Name, off.Schedule, off.NextAt}, "one that is off has no next run")
 	crons, err := env.store.CronList(env.mine, &model.ListOptionsWithAll{All: true})
 	require.NoError(t, err)
-	require.NoError(t, env.store.CronDelete(env.mine, crons[slices.IndexFunc(crons, func(c *model.Cron) bool { return c.Name == "off" })].ID))
+	require.NoError(t, env.store.CronDelete(env.mine, crons[slices.IndexFunc(crons, func(c *model.Cron) bool { return c.Name == "off" })].ID, model.ChangedBy{}))
 
 	readBot := env.createBot(t, BotTokenRequest{Name: "reader", Scopes: []model.BotScope{model.BotScopeRead}})
-	assert.Empty(t, cronOf(botAuth(readBot.Token)).Schedule, "a bot token without the restart scope")
-	restartBot := env.createBot(t, BotTokenRequest{Name: "restarter", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
-	assert.Equal(t, "@daily", cronOf(botAuth(restartBot.Token)).Schedule, "a bot token that may restart, of one who may push")
+	assert.Equal(t, "@daily", cronOf(botAuth(readBot.Token)).Schedule, "a bot token of one who may push, whatever its scopes")
 }
 
 // TestPullsV2AvatarOfAnotherPusher: a pull request by anna whose head

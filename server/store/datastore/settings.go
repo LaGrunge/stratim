@@ -138,14 +138,14 @@ func (s storage) pullSettings(sess *xorm.Session, repoID int64) (model.SettingsI
 // SettingsPatch writes the patch into the settings of one level. Two at once
 // are one after another: the settings only one names are as it told, and the later
 // is refused if it names the version before the first.
-func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool) (before, after []model.LevelSettings, err error) {
+func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, version string, dryRun bool, by model.ChangedBy) (before, after []model.LevelSettings, err error) {
 	err = retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
 		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
 			return lockErr(err)
 		}
-		if before, after, err = s.patchSettings(sess, of, patch, version); err != nil {
+		if before, after, err = s.patchSettings(sess, of, patch, version, by); err != nil {
 			return lockErr(err)
 		}
 		if dryRun {
@@ -159,7 +159,7 @@ func (s storage) SettingsPatch(of model.SettingsOf, patch model.SettingsPatch, v
 	return before, after, nil
 }
 
-func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch model.SettingsPatch, version string) (before, after []model.LevelSettings, err error) {
+func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch model.SettingsPatch, version string, by model.ChangedBy) (before, after []model.LevelSettings, err error) {
 	var table string
 	switch of.Level {
 	case model.SettingsRepo:
@@ -193,6 +193,8 @@ func (s storage) patchSettings(sess *xorm.Session, of model.SettingsOf, patch mo
 	if next == stored.String {
 		return before, after, nil
 	}
-	_, err = row().Update(map[string]any{"settings": next})
+	if _, err = row().Update(map[string]any{"settings": next}); err == nil {
+		err = logSettings(sess, by, of, model.SettingsEntries(before, after))
+	}
 	return before, after, err
 }

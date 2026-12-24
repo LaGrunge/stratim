@@ -36,6 +36,8 @@ type Registry struct {
 	Username string `json:"username" xorm:"varchar(2000) 'username'"`
 	Password string `json:"password" xorm:"TEXT 'password'"`
 	ReadOnly bool   `json:"readonly" xorm:"-"`
+	// NewPassword is of the password as NewValue of a Secret is of its value.
+	NewPassword bool `json:"-" xorm:"-"`
 } //	@name	Registry
 
 func (r Registry) TableName() string {

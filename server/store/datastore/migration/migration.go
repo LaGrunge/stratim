@@ -120,6 +120,7 @@ var allBeans = []any{
 	new(model.UnrunPush),
 	new(model.RequestKey),
 	new(model.PipelineNumber),
+	new(model.SettingsEntry),
 }
 
 // TODO: make xormigrate context aware

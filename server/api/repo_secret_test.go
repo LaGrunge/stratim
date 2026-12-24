@@ -122,7 +122,7 @@ func TestPostSecret(t *testing.T) {
 		// The handler must pass the submitted value through to storage.
 		svc.On("SecretCreate", secretTestRepo, mock.MatchedBy(func(s *model.Secret) bool {
 			return s.Name == "api_token" && s.Value == "super-secret-value"
-		})).Return(nil)
+		}), mock.Anything).Return(nil)
 
 		PostSecret(c)
 
@@ -157,7 +157,7 @@ func TestPostSecret(t *testing.T) {
 	t.Run("storage error returns internal error", func(t *testing.T) {
 		in := &model.Secret{Name: "api_token", Value: "v", Events: []model.WebhookEvent{model.EventPush}}
 		c, rec, svc := newSecretCtxWithService(t, http.MethodPost, in)
-		svc.On("SecretCreate", secretTestRepo, mock.Anything).Return(assert.AnError)
+		svc.On("SecretCreate", secretTestRepo, mock.Anything, mock.Anything).Return(assert.AnError)
 
 		PostSecret(c)
 
@@ -171,8 +171,9 @@ func TestPatchSecret(t *testing.T) {
 		c, rec, svc := newSecretCtxWithService(t, http.MethodPatch, &model.SecretPatch{Value: &newValue})
 		c.Params = gin.Params{{Key: "secret", Value: "api_token"}}
 		svc.On("SecretFind", secretTestRepo, "api_token").Return(storedSecret(), nil)
-		svc.On("SecretUpdate", secretTestRepo, mock.MatchedBy(func(s *model.Secret) bool {
-			return s.Value == "rotated-value"
+		svc.On("SecretUpdate", secretTestRepo, mock.Anything, mock.Anything, mock.MatchedBy(func(change func(*model.Secret) error) bool {
+			s := storedSecret()
+			return change(s) == nil && s.Value == "rotated-value" && s.NewValue
 		})).Return(nil)
 
 		PatchSecret(c)
@@ -235,7 +236,7 @@ func TestDeleteSecret(t *testing.T) {
 	t.Run("happy path returns no content", func(t *testing.T) {
 		c, _, svc := newSecretCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "secret", Value: "api_token"}}
-		svc.On("SecretDelete", secretTestRepo, "api_token").Return(nil)
+		svc.On("SecretDelete", secretTestRepo, "api_token", mock.Anything).Return(nil)
 
 		DeleteSecret(c)
 
@@ -245,7 +246,7 @@ func TestDeleteSecret(t *testing.T) {
 	t.Run("missing secret returns not found", func(t *testing.T) {
 		c, rec, svc := newSecretCtxWithService(t, http.MethodDelete, nil)
 		c.Params = gin.Params{{Key: "secret", Value: "nope"}}
-		svc.On("SecretDelete", secretTestRepo, "nope").Return(types.ErrRecordNotExist)
+		svc.On("SecretDelete", secretTestRepo, "nope", mock.Anything).Return(types.ErrRecordNotExist)
 
 		DeleteSecret(c)
 

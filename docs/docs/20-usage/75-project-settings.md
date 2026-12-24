@@ -28,6 +28,8 @@ woodpecker-cli repo settings set --dry-run acme/engine timeout_minutes=90 # what
 woodpecker-cli repo settings set --if-version 9657a53e88f7ad83 acme/engine timeout_minutes=90
 ```
 
+Who changed a setting, a secret, a registry or a cron, when, and what it was before, is kept, and told by the [API](./95-events-api.md#who-changed-what) to those who may see it.
+
 | Setting                          | Of the organization too | Values                                                                                                  |
 | -------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------- |
 | `review_before_merge`            | yes                     | [Review before merge](#review-before-merge)                                                             |

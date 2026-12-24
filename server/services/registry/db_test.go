@@ -34,44 +34,44 @@ func TestDBDelete(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		reg := &model.Registry{ID: 2, RepoID: 1, Address: "docker.io"}
 		s.On("RegistryFind", repo, "docker.io").Return(reg, nil)
-		s.On("RegistryDelete", reg).Return(nil)
+		s.On("RegistryDelete", reg, mock.Anything).Return(nil)
 		s.On("RegistryFind", repo, "quay.io").Return(nil, types.ErrRecordNotExist)
 
 		d := NewDB(s)
-		assert.NoError(t, d.RegistryDelete(repo, "docker.io"))
-		assert.ErrorIs(t, d.RegistryDelete(repo, "quay.io"), types.ErrRecordNotExist)
+		assert.NoError(t, d.RegistryDelete(repo, "docker.io", model.ChangedBy{}))
+		assert.ErrorIs(t, d.RegistryDelete(repo, "quay.io", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("org", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		reg := &model.Registry{ID: 3, OrgID: 5, Address: "docker.io"}
 		s.On("OrgRegistryFind", int64(5), "docker.io").Return(reg, nil)
-		s.On("RegistryDelete", reg).Return(nil)
+		s.On("RegistryDelete", reg, mock.Anything).Return(nil)
 		s.On("OrgRegistryFind", int64(5), "quay.io").Return(nil, types.ErrRecordNotExist)
 
 		d := NewDB(s)
-		assert.NoError(t, d.OrgRegistryDelete(5, "docker.io"))
-		assert.ErrorIs(t, d.OrgRegistryDelete(5, "quay.io"), types.ErrRecordNotExist)
+		assert.NoError(t, d.OrgRegistryDelete(5, "docker.io", model.ChangedBy{}))
+		assert.ErrorIs(t, d.OrgRegistryDelete(5, "quay.io", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("global", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		reg := &model.Registry{ID: 4, Address: "docker.io"}
 		s.On("GlobalRegistryFind", "docker.io").Return(reg, nil)
-		s.On("RegistryDelete", reg).Return(nil)
+		s.On("RegistryDelete", reg, mock.Anything).Return(nil)
 		s.On("GlobalRegistryFind", "quay.io").Return(nil, types.ErrRecordNotExist)
 
 		d := NewDB(s)
-		assert.NoError(t, d.GlobalRegistryDelete("docker.io"))
-		assert.ErrorIs(t, d.GlobalRegistryDelete("quay.io"), types.ErrRecordNotExist)
+		assert.NoError(t, d.GlobalRegistryDelete("docker.io", model.ChangedBy{}))
+		assert.ErrorIs(t, d.GlobalRegistryDelete("quay.io", model.ChangedBy{}), types.ErrRecordNotExist)
 	})
 
 	t.Run("store error on delete", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("GlobalRegistryFind", "docker.io").Return(&model.Registry{ID: 4}, nil)
-		s.On("RegistryDelete", mock.Anything).Return(assert.AnError)
+		s.On("RegistryDelete", mock.Anything, mock.Anything).Return(assert.AnError)
 
-		assert.ErrorIs(t, NewDB(s).GlobalRegistryDelete("docker.io"), assert.AnError)
+		assert.ErrorIs(t, NewDB(s).GlobalRegistryDelete("docker.io", model.ChangedBy{}), assert.AnError)
 	})
 }
 

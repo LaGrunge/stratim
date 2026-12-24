@@ -175,9 +175,9 @@ func NewSettingsSchema(server *ServerSettings, orgAgents bool) *SettingsSchema {
 		{Key: sectionPulls, Title: "Pull requests", About: "What a pull request waits for before it is merged, and where its tickets are.", Words: []string{"pr", "merge", "review", "tickets"}, Levels: ofPulls},
 		{Key: sectionBuilds, Title: "Builds", About: "What starts a pipeline, where its configuration is and when it is ended.", Words: []string{"pipeline", "timeout", "config", "cancel"}, Levels: ofBuilds},
 		{Key: sectionAccess, Title: "Access", About: "Who sees the pipelines, whose wait for an approval and what containers may do.", Words: []string{"visibility", "approval", "trusted", "permissions"}, Levels: ofAccess},
-		{Key: "secrets", Title: "Secrets", About: "Values that steps get by name.", Words: []string{"password", "token", "key", "variable", "environment"}, Levels: everywhere},
-		{Key: "registries", Title: "Registries", About: "Logins that steps pull their images with.", Words: []string{"docker", "image", "login", "password", "pull"}, Levels: everywhere},
-		{Key: "crons", Title: "Crons", About: "Pipelines that start by the clock.", Words: []string{"schedule", "nightly", "timer", "time zone"}, Levels: []SettingsAt{ofPushers}},
+		{Key: SectionSecrets, Title: "Secrets", About: "Values that steps get by name.", Words: []string{"password", "token", "key", "variable", "environment"}, Levels: everywhere},
+		{Key: SectionRegistries, Title: "Registries", About: "Logins that steps pull their images with.", Words: []string{"docker", "image", "login", "password", "pull"}, Levels: everywhere},
+		{Key: SectionCrons, Title: "Crons", About: "Pipelines that start by the clock.", Words: []string{"schedule", "nightly", "timer", "time zone"}, Levels: []SettingsAt{ofPushers}},
 		{Key: sectionExtensions, Title: "Extensions", About: "Services of your own that are asked when a pipeline starts.", Words: []string{"http", "service", "webhook", "endpoint"}, Levels: ofExtensions},
 		{Key: "agents", Title: "Agents", About: "Machines that run the pipelines.", Words: []string{"runner", "worker", "machine", "labels", "platform", "capacity"}, Levels: agents},
 	}}

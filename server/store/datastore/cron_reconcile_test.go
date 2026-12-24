@@ -87,7 +87,7 @@ func TestCronApplyConfig(t *testing.T) {
 	// the scheduler moves next_exec and a user disables it meanwhile: a new
 	// variable in the config keeps both
 	nightly.Enabled, nightly.NextExec, nightly.Rescheduled = false, 12345, true
-	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { *c = *nightly; return nil }))
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *nightly; return nil }))
 	changed := managed("test/nightly", "0 3 * * *")
 	changed.Variables, changed.File = map[string]string{"TIER": "full"}, ".woodpecker/test.yaml"
 	changes, applied = reconcile(11, changed)
@@ -100,7 +100,7 @@ func TestCronApplyConfig(t *testing.T) {
 	assert.EqualValues(t, 12345, nightly.NextExec, "the scheduler's next_exec stays")
 
 	// a change is made of the cron as the config has it now
-	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error {
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error {
 		assert.Equal(t, map[string]string{"TIER": "full"}, c.Variables)
 		c.Enabled, c.NextExec, c.Rescheduled = true, 777, true
 		return nil
@@ -109,11 +109,11 @@ func TestCronApplyConfig(t *testing.T) {
 	assert.True(t, got.Enabled)
 	assert.EqualValues(t, 777, got.NextExec)
 	refused := errors.New("refused")
-	assert.ErrorIs(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { c.Enabled = false; return refused }), refused)
+	assert.ErrorIs(t, store.CronUpdate(repo, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { c.Enabled = false; return refused }), refused)
 	assert.True(t, byName()["test/nightly"].Enabled, "nothing is saved")
-	require.NoError(t, store.CronUpdate(repo, nightly.ID, func(c *model.Cron) error { c.Enabled = false; return nil }))
+	require.NoError(t, store.CronUpdate(repo, nightly.ID, model.ChangedBy{}, func(c *model.Cron) error { c.Enabled = false; return nil }))
 	got = byName()["test/nightly"]
-	assert.ErrorIs(t, store.CronUpdate(&model.Repo{ID: repo.ID + 1}, nightly.ID, func(*model.Cron) error { return nil }), types.ErrRecordNotExist)
+	assert.ErrorIs(t, store.CronUpdate(&model.Repo{ID: repo.ID + 1}, nightly.ID, model.ChangedBy{}, func(*model.Cron) error { return nil }), types.ErrRecordNotExist)
 
 	// rescheduled: next_exec moves, enabled stays, the run it owes is dropped
 	owing := *got

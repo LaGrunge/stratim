@@ -26,19 +26,19 @@ type Service interface {
 	// Repository secrets
 	SecretFind(*model.Repo, string) (*model.Secret, error)
 	SecretList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Secret, error)
-	SecretCreate(*model.Repo, *model.Secret) error
-	SecretUpdate(*model.Repo, *model.Secret) error
-	SecretDelete(*model.Repo, string) error
+	SecretCreate(*model.Repo, *model.Secret, model.ChangedBy) error
+	SecretUpdate(*model.Repo, *model.Secret, model.ChangedBy, func(*model.Secret) error) error
+	SecretDelete(*model.Repo, string, model.ChangedBy) error
 	// Organization secrets
 	OrgSecretFind(int64, string) (*model.Secret, error)
 	OrgSecretList(int64, *model.ListOptionsWithAll) ([]*model.Secret, error)
-	OrgSecretCreate(int64, *model.Secret) error
-	OrgSecretUpdate(int64, *model.Secret) error
-	OrgSecretDelete(int64, string) error
+	OrgSecretCreate(int64, *model.Secret, model.ChangedBy) error
+	OrgSecretUpdate(int64, *model.Secret, model.ChangedBy, func(*model.Secret) error) error
+	OrgSecretDelete(int64, string, model.ChangedBy) error
 	// Global secrets
 	GlobalSecretFind(string) (*model.Secret, error)
 	GlobalSecretList(*model.ListOptionsWithAll) ([]*model.Secret, error)
-	GlobalSecretCreate(*model.Secret) error
-	GlobalSecretUpdate(*model.Secret) error
-	GlobalSecretDelete(string) error
+	GlobalSecretCreate(*model.Secret, model.ChangedBy) error
+	GlobalSecretUpdate(*model.Secret, model.ChangedBy, func(*model.Secret) error) error
+	GlobalSecretDelete(string, model.ChangedBy) error
 }

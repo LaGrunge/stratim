@@ -79,7 +79,7 @@ func (fx *breakFixture) run(p model.Pipeline, status model.StatusValue, steps ..
 func (fx *breakFixture) cron(name string) *model.Cron {
 	fx.t.Helper()
 	cron := &model.Cron{RepoID: fx.repo.ID, Name: name, Schedule: "@daily", Enabled: true}
-	require.NoError(fx.t, fx.CronCreate(cron))
+	require.NoError(fx.t, fx.CronCreate(cron, model.ChangedBy{}))
 	return cron
 }
 
@@ -230,12 +230,12 @@ func TestMainBreakCrons(t *testing.T) {
 	assert.Equal(t, []string{"main", "asan", "soak"}, []string{kept[0].Name, kept[1].Name, kept[2].Name})
 
 	asan.Enabled = false
-	require.NoError(t, fx.CronUpdate(fx.repo, asan.ID, func(c *model.Cron) error { *c = *asan; return nil }))
+	require.NoError(t, fx.CronUpdate(fx.repo, asan.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *asan; return nil }))
 	assert.NotContains(t, fx.judged(), "asan", "disabled")
 	asan.Enabled, asan.Name = true, "sanitizers"
-	require.NoError(t, fx.CronUpdate(fx.repo, asan.ID, func(c *model.Cron) error { *c = *asan; return nil }))
+	require.NoError(t, fx.CronUpdate(fx.repo, asan.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *asan; return nil }))
 	assert.Len(t, fx.judged(), 2, "it never ran by its new name")
-	require.NoError(t, fx.CronDelete(fx.repo, soak.ID))
+	require.NoError(t, fx.CronDelete(fx.repo, soak.ID, model.ChangedBy{}))
 	assert.Len(t, fx.judged(), 1)
 }
 
@@ -245,7 +245,7 @@ func TestMainBreakCronBranch(t *testing.T) {
 	fx := newBreakFixture(t)
 	cron := fx.cron("nightly")
 	cron.Branch = "stable"
-	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	fx.nightly("nightly", "c1", model.StatusSuccess)
 	run := func() {
 		fx.run(model.Pipeline{Event: model.EventCron, Cron: "nightly", Branch: "stable", Commit: "s1"}, model.StatusFailure, "unit")
@@ -436,10 +436,10 @@ func TestMainBreakCronMoved(t *testing.T) {
 	fx.nightly("nightly", "c1", model.StatusFailure, "leak")
 	require.Len(t, fx.judged(), 1)
 	cron.Branch = "stable"
-	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	assert.Empty(t, fx.judged())
 	cron.Branch, cron.Name = "", "Nightly"
-	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, fx.CronUpdate(fx.repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 	assert.Empty(t, fx.judged())
 	found, err := fx.PipelineFind(fx.repo.ID, &model.PipelineQuery{Cron: "Nightly", Limit: 9})
 	require.NoError(t, err)

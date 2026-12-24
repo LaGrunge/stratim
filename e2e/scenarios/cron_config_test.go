@@ -199,7 +199,7 @@ func TestCronFollowsConfig(t *testing.T) {
 	require.Len(t, crons(), 1)
 	cron := crons()[0]
 	cron.Enabled = false
-	require.NoError(t, env.Store.CronUpdate(repo, cron.ID, func(c *model.Cron) error { *c = *cron; return nil }))
+	require.NoError(t, env.Store.CronUpdate(repo, cron.ID, model.ChangedBy{}, func(c *model.Cron) error { *c = *cron; return nil }))
 
 	// a new schedule: rescheduled, still disabled
 	rescheduled := withCronSchedule(t, "0 4 * * *")
@@ -265,7 +265,7 @@ func TestCronNameTaken(t *testing.T) {
 	repo := env.Fixtures.Repo
 	repo.Branch = "main"
 	require.NoError(t, env.Store.UpdateRepo(repo))
-	require.NoError(t, env.Store.CronCreate(&model.Cron{RepoID: repo.ID, Name: "Nightly/Full", Schedule: "@daily", Timezone: "UTC", Enabled: true}))
+	require.NoError(t, env.Store.CronCreate(&model.Cron{RepoID: repo.ID, Name: "Nightly/Full", Schedule: "@daily", Timezone: "UTC", Enabled: true}, model.ChangedBy{}))
 
 	created, err := pipeline.Create(t.Context(), env.Store, repo, env.DummyPipeline(model.EventPush))
 	require.NoError(t, err)

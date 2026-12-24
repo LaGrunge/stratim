@@ -16,6 +16,7 @@ package datastore
 
 import (
 	"xorm.io/builder"
+	"xorm.io/xorm"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
@@ -44,20 +45,45 @@ func (s storage) SecretListAll() ([]*model.Secret, error) {
 	return secrets, s.engine.Find(&secrets)
 }
 
-func (s storage) SecretCreate(secret *model.Secret) error {
-	// only Insert set auto created ID back to object
-	return wrapInsert(s.engine.Insert(secret))
-}
-
-func (s storage) SecretUpdate(secret *model.Secret) error {
-	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(secret.ID).AllCols().Update(secret))
+func (s storage) SecretCreate(secret *model.Secret, by model.ChangedBy) error {
+	id := secret.ID
+	return s.changeLogged(by, func(sess *xorm.Session) (model.SettingsOf, []*model.SettingsEntry, error) {
+		secret.ID = id // a try rolled back may have set another
+		err := wrapInsert(sess.Insert(secret))
+		return ofLevel(secret.RepoID, secret.OrgID), []*model.SettingsEntry{model.SecretEntry(nil, secret)}, err
 	})
 }
 
-func (s storage) SecretDelete(secret *model.Secret) error {
-	return retryWrite(func() error {
-		return wrapDelete(s.engine.ID(secret.ID).Delete(new(model.Secret)))
+// SecretUpdate has change change the secret as it is stored, which nobody else does
+// meanwhile, and tells in secret what is stored then. An error of change changes nothing.
+func (s storage) SecretUpdate(secret *model.Secret, by model.ChangedBy, change func(*model.Secret) error) error {
+	var is *model.Secret
+	err := s.changeLogged(by, func(sess *xorm.Session) (of model.SettingsOf, log []*model.SettingsEntry, err error) {
+		is = new(model.Secret)
+		if err := wrapGet(s.forUpdate(sess.ID(secret.ID)).Get(is)); err != nil {
+			return of, nil, err
+		}
+		was := *is
+		if err := change(is); err != nil {
+			return of, nil, err
+		}
+		_, err = sess.ID(is.ID).AllCols().Update(is)
+		return ofLevel(is.RepoID, is.OrgID), []*model.SettingsEntry{model.SecretEntry(&was, is)}, err
+	})
+	if err == nil {
+		*secret = *is
+	}
+	return err
+}
+
+func (s storage) SecretDelete(secret *model.Secret, by model.ChangedBy) error {
+	return s.changeLogged(by, func(sess *xorm.Session) (of model.SettingsOf, log []*model.SettingsEntry, err error) {
+		was := new(model.Secret)
+		if err := wrapGet(s.forUpdate(sess.ID(secret.ID)).Get(was)); err != nil {
+			return of, nil, err
+		}
+		err = wrapDelete(sess.ID(secret.ID).Delete(new(model.Secret)))
+		return ofLevel(was.RepoID, was.OrgID), []*model.SettingsEntry{model.SecretEntry(was, nil)}, err
 	})
 }
 

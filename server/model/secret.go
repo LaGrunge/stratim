@@ -53,6 +53,9 @@ type Secret struct {
 	Images []string       `json:"images"          xorm:"json 'images'"`
 	Events []WebhookEvent `json:"events"          xorm:"json 'events'"`
 	Note   string         `json:"note"            xorm:"note"`
+	// NewValue has the journal tell of an update that a value was given, though it be the
+	// same. It is not stored itself.
+	NewValue bool `json:"-" xorm:"-"`
 } //	@name	Secret
 
 // TableName return database table name for xorm.

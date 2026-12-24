@@ -26,21 +26,21 @@ type Service interface {
 	// Repository registries
 	RegistryFind(*model.Repo, string) (*model.Registry, error)
 	RegistryList(*model.Repo, *model.ListOptionsWithAll) ([]*model.Registry, error)
-	RegistryCreate(*model.Repo, *model.Registry) error
-	RegistryUpdate(*model.Repo, *model.Registry) error
-	RegistryDelete(*model.Repo, string) error
+	RegistryCreate(*model.Repo, *model.Registry, model.ChangedBy) error
+	RegistryUpdate(*model.Repo, *model.Registry, model.ChangedBy, func(*model.Registry) error) error
+	RegistryDelete(*model.Repo, string, model.ChangedBy) error
 	// Organization registries
 	OrgRegistryFind(int64, string) (*model.Registry, error)
 	OrgRegistryList(int64, *model.ListOptionsWithAll) ([]*model.Registry, error)
-	OrgRegistryCreate(int64, *model.Registry) error
-	OrgRegistryUpdate(int64, *model.Registry) error
-	OrgRegistryDelete(int64, string) error
+	OrgRegistryCreate(int64, *model.Registry, model.ChangedBy) error
+	OrgRegistryUpdate(int64, *model.Registry, model.ChangedBy, func(*model.Registry) error) error
+	OrgRegistryDelete(int64, string, model.ChangedBy) error
 	// Global registries
 	GlobalRegistryFind(string) (*model.Registry, error)
 	GlobalRegistryList(*model.ListOptionsWithAll) ([]*model.Registry, error)
-	GlobalRegistryCreate(*model.Registry) error
-	GlobalRegistryUpdate(*model.Registry) error
-	GlobalRegistryDelete(string) error
+	GlobalRegistryCreate(*model.Registry, model.ChangedBy) error
+	GlobalRegistryUpdate(*model.Registry, model.ChangedBy, func(*model.Registry) error) error
+	GlobalRegistryDelete(string, model.ChangedBy) error
 }
 
 // ReadOnlyService defines a service for managing registries.

@@ -223,19 +223,28 @@ func (a *Access) primePerms(repos []*model.Repo) {
 // the restart scope, its owner's permission counting. One too old to act by is
 // none, and is told by Due; an error is none.
 func (a *Access) CanPush(repo *model.Repo) bool {
-	is, _ := a.toActBy(repo)
+	if a.bot != nil && !a.bot.HasScope(model.BotScopeRestart) {
+		return false // whatever the forge tells
+	}
+	is, _ := a.ofUser(repo)
 	return is.Push
 }
 
-// toActBy is what the principal may do on the repo, but read it, by a permission that
-// is not too old, with how far the one stored can be relied on. One that is not fresh
-// is told by Due.
-func (a *Access) toActBy(repo *model.Repo) (*model.Perm, perm.State) {
+// ReadsAsPusher tells whether what those who may push to the repo see of its settings is
+// told: its crons, and that there are secrets and registries, by name. A bot token reads
+// by the push of its owner, whatever its scopes: they are for what it changes, see
+// CanPush. Values, as of variables, are told by CanPush.
+func (a *Access) ReadsAsPusher(repo *model.Repo) bool {
+	is, _ := a.ofUser(repo)
+	return is.Push
+}
+
+// ofUser is what the user, whatever token they use, may do on the repo by a permission
+// that is not too old, with how far the one stored can be relied on. One that is not
+// fresh is told by Due.
+func (a *Access) ofUser(repo *model.Repo) (*model.Perm, perm.State) {
 	state := perm.Fresh
-	if a.bot != nil && !a.bot.HasScope(model.BotScopeRestart) {
-		return new(model.Perm), state // whatever the forge tells
-	}
-	is := a.effective(repo, func(stored *model.Perm) *model.Perm {
+	is := a.effectiveOfUser(repo, func(stored *model.Perm) *model.Perm {
 		now := time.Now()
 		state = perm.StateOf(a.user, repo, stored, now)
 		if state != perm.Fresh && !slices.Contains(a.due, repo.ID) {
@@ -258,6 +267,16 @@ func (a *Access) DueOrgs() []*model.Org { return a.dueOrgs }
 // permission stored counts, nil for none. A bot token administers nothing, and
 // pushes with the restart scope only.
 func (a *Access) effective(repo *model.Repo, counts func(stored *model.Perm) *model.Perm) *model.Perm {
+	is := a.effectiveOfUser(repo, counts)
+	if a.bot != nil {
+		is.Push, is.Admin = is.Push && a.bot.HasScope(model.BotScopeRestart), false
+	}
+	return is
+}
+
+// effectiveOfUser is effective of the user whose the token is, on the repos the token
+// may use.
+func (a *Access) effectiveOfUser(repo *model.Repo, counts func(stored *model.Perm) *model.Perm) *model.Perm {
 	if a.user == nil || a.bot != nil && !a.bot.AllowsRepo(repo.ID) {
 		return new(model.Perm)
 	}
@@ -266,11 +285,7 @@ func (a *Access) effective(repo *model.Repo, counts func(stored *model.Perm) *mo
 		log.Error().Err(err).Int64("repo", repo.ID).Msg("view: cannot look up a permission")
 		return new(model.Perm)
 	}
-	is := perm.EffectivePerm(a.user, repo, counts(stored))
-	if a.bot != nil {
-		is.Push, is.Admin = is.Push && a.bot.HasScope(model.BotScopeRestart), false
-	}
-	return is
+	return perm.EffectivePerm(a.user, repo, counts(stored))
 }
 
 // CachedAllowed tells whether the user may read the repo by what was looked

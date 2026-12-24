@@ -71,20 +71,20 @@ func (d *db) RegistryListPipeline(_ context.Context, repo *model.Repo, _ *model.
 	return registries, nil
 }
 
-func (d *db) RegistryCreate(_ *model.Repo, in *model.Registry) error {
-	return d.store.RegistryCreate(in)
+func (d *db) RegistryCreate(_ *model.Repo, in *model.Registry, by model.ChangedBy) error {
+	return d.store.RegistryCreate(in, by)
 }
 
-func (d *db) RegistryUpdate(_ *model.Repo, in *model.Registry) error {
-	return d.store.RegistryUpdate(in)
+func (d *db) RegistryUpdate(_ *model.Repo, in *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return d.store.RegistryUpdate(in, by, change)
 }
 
-func (d *db) RegistryDelete(repo *model.Repo, addr string) error {
+func (d *db) RegistryDelete(repo *model.Repo, addr string, by model.ChangedBy) error {
 	registry, err := d.store.RegistryFind(repo, addr)
 	if err != nil {
 		return err
 	}
-	return d.store.RegistryDelete(registry)
+	return d.store.RegistryDelete(registry, by)
 }
 
 func (d *db) OrgRegistryFind(owner int64, name string) (*model.Registry, error) {
@@ -95,20 +95,20 @@ func (d *db) OrgRegistryList(owner int64, p *model.ListOptionsWithAll) ([]*model
 	return d.store.OrgRegistryList(owner, p)
 }
 
-func (d *db) OrgRegistryCreate(_ int64, in *model.Registry) error {
-	return d.store.RegistryCreate(in)
+func (d *db) OrgRegistryCreate(_ int64, in *model.Registry, by model.ChangedBy) error {
+	return d.store.RegistryCreate(in, by)
 }
 
-func (d *db) OrgRegistryUpdate(_ int64, in *model.Registry) error {
-	return d.store.RegistryUpdate(in)
+func (d *db) OrgRegistryUpdate(_ int64, in *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return d.store.RegistryUpdate(in, by, change)
 }
 
-func (d *db) OrgRegistryDelete(owner int64, addr string) error {
+func (d *db) OrgRegistryDelete(owner int64, addr string, by model.ChangedBy) error {
 	registry, err := d.store.OrgRegistryFind(owner, addr)
 	if err != nil {
 		return err
 	}
-	return d.store.RegistryDelete(registry)
+	return d.store.RegistryDelete(registry, by)
 }
 
 func (d *db) GlobalRegistryFind(addr string) (*model.Registry, error) {
@@ -119,18 +119,18 @@ func (d *db) GlobalRegistryList(p *model.ListOptionsWithAll) ([]*model.Registry,
 	return d.store.GlobalRegistryList(p)
 }
 
-func (d *db) GlobalRegistryCreate(in *model.Registry) error {
-	return d.store.RegistryCreate(in)
+func (d *db) GlobalRegistryCreate(in *model.Registry, by model.ChangedBy) error {
+	return d.store.RegistryCreate(in, by)
 }
 
-func (d *db) GlobalRegistryUpdate(in *model.Registry) error {
-	return d.store.RegistryUpdate(in)
+func (d *db) GlobalRegistryUpdate(in *model.Registry, by model.ChangedBy, change func(*model.Registry) error) error {
+	return d.store.RegistryUpdate(in, by, change)
 }
 
-func (d *db) GlobalRegistryDelete(addr string) error {
+func (d *db) GlobalRegistryDelete(addr string, by model.ChangedBy) error {
 	registry, err := d.store.GlobalRegistryFind(addr)
 	if err != nil {
 		return err
 	}
-	return d.store.RegistryDelete(registry)
+	return d.store.RegistryDelete(registry, by)
 }

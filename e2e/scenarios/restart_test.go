@@ -127,7 +127,7 @@ func TestRestartPipelineAfterSecretAdded(t *testing.T) {
 		Name:   "my_secret",
 		Value:  "super-secret-value",
 		Events: []model.WebhookEvent{model.EventPush, model.EventTag, model.EventPull, model.EventDeploy},
-	})
+	}, model.ChangedBy{})
 	require.NoError(t, err, "create secret")
 
 	// Restart the failed pipeline: this should now succeed.

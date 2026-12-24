@@ -128,7 +128,7 @@ func TestReviewNotRequired(t *testing.T) {
 
 func setReview(t *testing.T, st store.Store, level model.SettingsLevel, id int64, value string) {
 	t.Helper()
-	_, _, err := st.SettingsPatch(model.SettingsOf{Level: level, ID: id}, model.SettingsPatch{model.ReviewBeforeMerge.Key(): []byte(value)}, "", false)
+	_, _, err := st.SettingsPatch(model.SettingsOf{Level: level, ID: id}, model.SettingsPatch{model.ReviewBeforeMerge.Key(): []byte(value)}, "", false, model.ChangedBy{})
 	require.NoError(t, err)
 }
 
@@ -221,7 +221,7 @@ func TestJudgeTickets(t *testing.T) {
 	defer sub.Close()
 	of := model.SettingsOf{Level: model.SettingsRepo, ID: fx.repo.ID}
 	set := func(value string) ([]model.Ticket, bool) {
-		_, _, err := fx.store.SettingsPatch(of, model.SettingsPatch{model.SettingTrackers: []byte(value)}, "", false)
+		_, _, err := fx.store.SettingsPatch(of, model.SettingsPatch{model.SettingTrackers: []byte(value)}, "", false, model.ChangedBy{})
 		require.NoError(t, err)
 		require.NoError(t, fx.Judge(of))
 		fx.judged(t)

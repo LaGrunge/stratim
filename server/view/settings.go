@@ -64,9 +64,24 @@ type SettingValue struct {
 	Inherited any `json:"inherited,omitempty"`
 	// CanChange tells whether who asks may change it here.
 	CanChange bool `json:"can_change"`
+	// Changed is who changed it last, here or where the value comes from; absent when
+	// nobody did. Of a map it is of the last of its entries, one that is gone too.
+	Changed *SettingChangedBy `json:"changed,omitempty"`
 	// Entries are those of a map by key, each as a setting is told.
 	Entries map[string]SettingValue `json:"entries,omitempty"`
 } //	@name	SettingValue
+
+// SettingChangedBy is who changed something, and when.
+type SettingChangedBy struct {
+	At string `json:"at"`
+	// By is their login then, Token the name of the bot token they did it with.
+	By    string `json:"by"`
+	Token string `json:"token,omitempty"`
+} //	@name	SettingChangedBy
+
+func changedBy(e *model.SettingsEntry) SettingChangedBy {
+	return SettingChangedBy{At: TimeAt(e.At), By: e.Login, Token: e.Token}
+}
 
 // SettingsChanged are the settings after a change, and what became of it.
 type SettingsChanged struct {
@@ -87,6 +102,9 @@ type SettingChange struct {
 	// another.
 	Was any `json:"was,omitempty"`
 	Is  any `json:"is,omitempty"`
+	// WasFrom and IsFrom are the levels that set them: repo, org, or default for none.
+	WasFrom model.SettingsLevel `json:"was_from" swaggertype:"string"`
+	IsFrom  model.SettingsLevel `json:"is_from"  swaggertype:"string"`
 } //	@name	SettingChange
 
 // TicketView is a ticket of a tracker, to link to: the server asks the tracker
@@ -171,10 +189,12 @@ func SettingRightOf(user *model.User, is RepoRights) model.SettingRight {
 }
 
 // settingRight is what who asks is to the settings of the repo: a reader when their
-// permission is too old, as toActBy tells it.
+// permission is too old, as ofUser tells it. A bot token reads by the push of its owner,
+// as ReadsAsPusher has it, and never as an admin; what it changes goes by its scopes
+// alone, and none lets it change a setting.
 func (a *Access) settingRight(repo *model.Repo) (model.SettingRight, perm.State) {
-	is, state := a.toActBy(repo)
-	return SettingRightOf(a.user, RepoRights{Push: is.Push, Admin: is.Admin}), state
+	is, state := a.ofUser(repo)
+	return SettingRightOf(a.user, RepoRights{Push: is.Push, Admin: is.Admin && a.bot == nil}), state
 }
 
 // SettingRights are what the user is to the settings of each repo, as settingRight
@@ -206,7 +226,7 @@ func (s *Service) RepoSettings(a *Access, ref string, mayChange bool) (*Settings
 	right, state := a.settingRight(repo)
 	v := NewSettingsView(levels, right, mayChange)
 	v.RightsState = state
-	return v, nil
+	return v, v.TellLastChanges(a.Store(), levels)
 }
 
 // named is what may name tickets of the trackers of a repo.

@@ -338,6 +338,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.RepoStatesV2(views))
 			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings", read(session.BotAuditSet),
 				session.MustUser(), api.RepoSettingsV2(views))
+			bots.Handle(v2, http.MethodGet, "/repos/:repo_id/settings/history", read(session.BotAuditSet),
+				middleware.Gzip, session.MustUser(), api.RepoSettingsHistoryV2(views))
 			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
@@ -357,6 +359,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.POST("/repos/:repo_id/pipelines/preview", middleware.Gzip, session.MustUser(), api.PreviewRunV2(previews))
 			v2.POST("/repos/:repo_id/pipelines", session.MustUser(), api.StartRunV2(views, keys))
 			v2.GET("/orgs/:org_id/settings", session.MustUser(), api.OrgSettingsV2)
+			v2.GET("/orgs/:org_id/settings/history", middleware.Gzip, session.MustUser(), api.OrgSettingsHistoryV2(views))
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))

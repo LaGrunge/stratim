@@ -274,6 +274,9 @@ func (s storage) deleteRepoRow(sess *xorm.Session, repoID int64) (err error) {
 	if err := deletePulls(sess, repoID); err != nil {
 		return err
 	}
+	if err := deleteSettingsLog(sess, model.SettingsOf{Level: model.SettingsRepo, ID: repoID}); err != nil {
+		return err
+	}
 	if err := deleteCounted(sess, repoID); err != nil {
 		return err
 	}

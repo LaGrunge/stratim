@@ -4,7 +4,7 @@ Woodpecker provides the ability to add container registries in the settings of y
 
 ## Images from private registries
 
-You must provide registry credentials in the UI in order to pull private container images defined in your YAML configuration file.
+You must provide registry credentials in the UI in order to pull private container images defined in your YAML configuration file. To give one another address, give its password again too.
 
 These credentials are never exposed to your steps, which means they cannot be used to push, and are safe to use with pull requests, for example. Pushing to a registry still requires setting credentials for the appropriate plugin.
 
