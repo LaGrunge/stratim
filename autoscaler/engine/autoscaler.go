@@ -60,7 +60,7 @@ type Autoscaler struct {
 
 	// tried are the last agents this autoscaler deployed that connected, by the
 	// capability they were deployed for: the next one is able to what that is.
-	// See hopeless.
+	// See worthScaling.
 	tried map[types.Capability]triedAgent
 
 	// answeringSince is when the server answered first since it last did not,
