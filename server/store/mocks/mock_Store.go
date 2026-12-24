@@ -14360,6 +14360,74 @@ func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.R
 	return _c
 }
 
+// RepoFindMany provides a mock function for the type MockStore
+func (_mock *MockStore) RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error) {
+	ret := _mock.Called(ids, fullNames)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoFindMany")
+	}
+
+	var r0 []*model.Repo
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func([]int64, []string) ([]*model.Repo, error)); ok {
+		return returnFunc(ids, fullNames)
+	}
+	if returnFunc, ok := ret.Get(0).(func([]int64, []string) []*model.Repo); ok {
+		r0 = returnFunc(ids, fullNames)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Repo)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func([]int64, []string) error); ok {
+		r1 = returnFunc(ids, fullNames)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RepoFindMany_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoFindMany'
+type MockStore_RepoFindMany_Call struct {
+	*mock.Call
+}
+
+// RepoFindMany is a helper method to define mock.On call
+//   - ids []int64
+//   - fullNames []string
+func (_e *MockStore_Expecter) RepoFindMany(ids any, fullNames any) *MockStore_RepoFindMany_Call {
+	return &MockStore_RepoFindMany_Call{Call: _e.mock.On("RepoFindMany", ids, fullNames)}
+}
+
+func (_c *MockStore_RepoFindMany_Call) Run(run func(ids []int64, fullNames []string)) *MockStore_RepoFindMany_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		if args[0] != nil {
+			arg0 = args[0].([]int64)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoFindMany_Call) Return(repos []*model.Repo, err error) *MockStore_RepoFindMany_Call {
+	_c.Call.Return(repos, err)
+	return _c
+}
+
+func (_c *MockStore_RepoFindMany_Call) RunAndReturn(run func(ids []int64, fullNames []string) ([]*model.Repo, error)) *MockStore_RepoFindMany_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RepoList provides a mock function for the type MockStore
 func (_mock *MockStore) RepoList(user *model.User, owned bool, active bool, filter *model.RepoFilter) ([]*model.Repo, error) {
 	ret := _mock.Called(user, owned, active, filter)

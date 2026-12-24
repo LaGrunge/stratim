@@ -153,7 +153,11 @@ func scopeReposOf(a *Access, refs []string, limit int) ([]*model.Repo, error) {
 	if len(unique) > limit {
 		return nil, InvalidError("repo: want %d repos at most", limit)
 	}
-	byID, order, err := resolveRepos(unique, a.FindRepo)
+	find, err := a.finder(unique)
+	if err != nil {
+		return nil, err
+	}
+	byID, order, err := resolveRepos(unique, find)
 	if err != nil {
 		return nil, err
 	}

@@ -12,19 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//go:build test
+
 package pipeline
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 func cronsPush(change func(*model.Pipeline)) *model.Pipeline {
@@ -97,4 +106,39 @@ func TestReconcileCronsNothingToDo(t *testing.T) {
 
 	configs := []*forge_types.FileMeta{{Name: ".woodpecker/w.yaml", Data: []byte("steps: [{name: a, image: i, commands: [echo]}]\n")}}
 	assert.Empty(t, reconcileCrons(t.Context(), s, f, &model.User{}, repo, cronsPush(nil), configs))
+}
+
+// TestReconcileCronsTellsBoard: the rows of the crons follow the config at once,
+// also when its push runs nothing.
+func TestReconcileCronsTellsBoard(t *testing.T) {
+	s := datastore.NewTestStore(t)
+	user := &model.User{Login: "me", ForgeRemoteID: "1", Hash: "h"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		UserID: user.ID, ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r", Branch: "main",
+		IsActive: true, Visibility: model.VisibilityPublic,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	board := view.NewBoard(events.NewHub(events.Options{}), s)
+	was := server.Config.Services.Board
+	server.Config.Services.Board = board
+	t.Cleanup(func() { server.Config.Services.Board = was })
+	ctx, stop := context.WithCancelCause(t.Context())
+	board.Start(ctx)
+	t.Cleanup(func() {
+		stop(nil)
+		board.Wait()
+	})
+	crons := func() int {
+		list, err := (&view.Service{Board: board}).Heads(view.NewAccess(s, view.Principal{User: user}), []string{"o/r"})
+		require.NoError(t, err)
+		return len(list.Items) - 1 // without the default branch
+	}
+	require.Zero(t, crons())
+
+	f := forge_mocks.NewMockForge(t)
+	f.On("BranchHead", mock.Anything, mock.Anything, repo, "main").Return(&model.Commit{SHA: "head"}, nil)
+	configs := []*forge_types.FileMeta{{Name: ".woodpecker/w.yaml", Data: []byte("crons: {nightly: {schedule: '@daily'}}\nsteps: [{name: a, image: i, commands: [echo]}]\n")}}
+	require.Empty(t, reconcileCrons(t.Context(), s, f, user, repo, cronsPush(nil), configs))
+	require.Eventually(t, func() bool { return crons() == 1 }, 5*time.Second, 5*time.Millisecond)
 }

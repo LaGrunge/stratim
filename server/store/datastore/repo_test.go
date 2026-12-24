@@ -159,6 +159,30 @@ func TestGetRepoName(t *testing.T) {
 	assert.Equal(t, repo.Name, getrepo.Name)
 }
 
+func TestRepoFindMany(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo))
+	defer closer()
+	ids := make(map[string]int64)
+	for _, name := range []string{"o/One", "o/two", "o/three"} {
+		repo := &model.Repo{UserID: 1, FullName: name, Owner: "o", Name: name[2:], ForgeRemoteID: model.ForgeRemoteID(name)}
+		require.NoError(t, store.CreateRepo(repo))
+		ids[name] = repo.ID
+	}
+	find := func(ids []int64, names ...string) []string {
+		repos, err := store.RepoFindMany(ids, names)
+		require.NoError(t, err)
+		found := make([]string, 0, len(repos))
+		for _, repo := range repos {
+			found = append(found, repo.FullName)
+		}
+		return found
+	}
+	assert.ElementsMatch(t, []string{"o/One", "o/two"}, find(nil, "O/oNE", "o/two", "o/gone"))
+	assert.ElementsMatch(t, []string{"o/One", "o/three"}, find([]int64{ids["o/three"], 404}, "o/one"))
+	assert.ElementsMatch(t, []string{"o/two"}, find([]int64{ids["o/two"]}))
+	assert.Empty(t, find(nil))
+}
+
 func TestRepoList(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Repo), new(model.User), new(model.Perm), new(model.Org))
 	defer closer()

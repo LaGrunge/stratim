@@ -9655,7 +9655,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting_since": {
-                    "description": "WaitingSince is since when the newest run waits for an agent, none of its\nworkflows started yet.",
+                    "description": "WaitingSince is since when the newest run waits for an agent, none of its\nworkflows started yet; not told while it waits for something else, as a\nconcurrency limit or a paused queue.",
                     "type": "string"
                 }
             }

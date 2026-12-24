@@ -57,6 +57,10 @@ type Store interface {
 	GetRepoNameFallback(forgeID int64, remoteID model.ForgeRemoteID, fullName string) (*model.Repo, error)
 	// GetRepoName gets a repo by its full name.
 	GetRepoName(string) (*model.Repo, error)
+	// RepoFindMany gets the repos of the ids and of the full names, in any case,
+	// in one read; those there are none of are left out, a name before a repo was
+	// renamed too.
+	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
 	// CreateRepo creates a new repository.

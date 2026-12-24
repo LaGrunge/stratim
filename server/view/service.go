@@ -47,6 +47,11 @@ type Stalls interface {
 	Stalled(pipelineID int64) bool
 }
 
+// AgentWaits tell which pipelines wait for an agent: the queue.
+type AgentWaits interface {
+	WaitingForAgent(pipelineIDs []int64) map[int64]time.Time
+}
+
 // Service answers the operations of API v2. Its store and principal are
 // those of the Access of each call.
 type Service struct {
@@ -58,6 +63,9 @@ type Service struct {
 	// Stalls tell whether a step of a pipeline stalled now, for a wait for
 	// one; without them only a step.stalled ends it.
 	Stalls Stalls
+	// AgentWaits tell whether the newest run of a head waits for an agent;
+	// without them none is told to.
+	AgentWaits AgentWaits
 	// ForgeOf is the forge of a repo, which may tell the links of its
 	// commits (forge.Linker); none if nil.
 	ForgeOf func(*model.Repo) (forge.Forge, error)
