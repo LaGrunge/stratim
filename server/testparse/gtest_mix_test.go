@@ -80,8 +80,9 @@ func mixed(r *rand.Rand, programs [][][]string) []string {
 }
 
 // mixCount is what became of the tests that failed: lost, told with the
-// message of another, with none, and how many there were.
-type mixCount struct{ lost, wrong, silent, failed int }
+// message of another, with none, and how many there were; more are the
+// results that failed of no such test.
+type mixCount struct{ lost, wrong, silent, failed, more int }
 
 func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 	const logs = 240
@@ -103,6 +104,7 @@ func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 		for _, name := range failed {
 			c.failed++
 			res := results[name]
+			delete(results, name)
 			switch {
 			case res.Status != Failed:
 				c.lost++
@@ -110,6 +112,11 @@ func readMix(brief, full int, crashes bool, seed uint64) (c mixCount) {
 				c.silent++
 			case !strings.Contains(res.Message, "in "+name):
 				c.wrong++
+			}
+		}
+		for _, res := range results {
+			if res.Status == Failed {
+				c.more++
 			}
 		}
 	}
@@ -131,6 +138,7 @@ func TestGTestMessagesOfMixed(t *testing.T) {
 					all.wrong += c.wrong
 					all.silent += c.silent
 					all.failed += c.failed
+					all.more += c.more
 				}
 				t.Logf("%+v", all)
 				assert.Positive(t, all.failed)
@@ -141,6 +149,11 @@ func TestGTestMessagesOfMixed(t *testing.T) {
 				assert.LessOrEqual(t, all.wrong, all.failed/hidden)
 				if m.brief+m.full == 1 && !crashes {
 					assert.Zero(t, all.silent)
+				}
+				if m.brief == 0 {
+					assert.LessOrEqual(t, all.more, all.failed/500)
+				} else if !crashes {
+					assert.LessOrEqual(t, all.more, all.failed/10)
 				}
 			})
 		}
@@ -162,5 +175,69 @@ func TestGTestFirstOfMany(t *testing.T) {
 		{log, "did not end: a.cpp:1: bad"},
 	} {
 		assert.Equal(t, tt.want, byName(cppReports(tt.log...)[GTest])["A.One"].Message)
+	}
+}
+
+// Programs one after another are not of those that write at once.
+func TestGTestOneByOne(t *testing.T) {
+	bad := func(what string) []string { return []string{"/src/a.cpp:1: Failure", what} }
+	failed := func(name string) []string {
+		return slices.Concat(bad("in "+name), bad("more of "+name), []string{gtestFailed + name + " (1 ms)"})
+	}
+	totals := func(ran, passed int) []string {
+		return []string{
+			fmt.Sprintf("[==========] %d tests from 1 test suite ran. (3 ms total)", ran),
+			fmt.Sprintf("[  PASSED  ] %d tests.", passed),
+		}
+	}
+	const running, crash = "[==========] Running 2 tests from 1 test suite.", "Segmentation fault"
+	for name, tt := range map[string]struct {
+		log  [][]string
+		want map[string]string
+	}{
+		"both failed": {
+			[][]string{failed("A.One"), totals(2, 1), failed("B.One"), totals(2, 1)},
+			map[string]string{"A.One": "a.cpp:1: in A.One", "B.One": "a.cpp:1: in B.One"},
+		},
+		"the first one left": {
+			[][]string{failed("A.One"), {"+ ./b --gtest_brief=1"}, failed("B.One"), totals(2, 1)},
+			map[string]string{"A.One": "a.cpp:1: in A.One", "B.One": "a.cpp:1: in B.One"},
+		},
+		"out of the tests": {
+			[][]string{bad("set up"), bad("tear down"), totals(1, 1), failed("B.One"), totals(1, 0)},
+			map[string]string{gtestOutside: "a.cpp:1: set up", "B.One": "a.cpp:1: in B.One"},
+		},
+		"runs again": {
+			[][]string{{running, gtestRun + "A.One", crash}, bad("set up"), {gtestRun + "A.One", gtestOK + "A.One (1 ms)"}},
+			map[string]string{"A.One": "did not end: " + crash},
+		},
+		"after a crash": {
+			[][]string{
+				{running, gtestRun + "A.One", crash, running, gtestRun + "B.One", running, gtestRun + "C.One", gtestOK + "C.One (1 ms)"},
+				failed("B.One"),
+			},
+			map[string]string{"A.One": "did not end: " + crash, "B.One": "a.cpp:1: in B.One"},
+		},
+		"after programs at once": {
+			[][]string{
+				{running, running, gtestRun + "A.One", gtestRun + "B.One"},
+				failed("A.One"),
+				{gtestOK + "B.One (1 ms)"},
+				totals(1, 0), totals(1, 1),
+				{running, gtestRun + "C.One", crash},
+				bad("set up"), totals(1, 1),
+			},
+			map[string]string{"A.One": "", "C.One": "did not end: " + crash, gtestOutside: "a.cpp:1: set up"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := make(map[string]string)
+			for name, res := range byName(cppReports(slices.Concat(tt.log...)...)[GTest]) {
+				if res.Status == Failed || res.Status == Flaky {
+					got[name] = res.Message
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
