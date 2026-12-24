@@ -234,11 +234,11 @@ type failingStore struct {
 	before func(*model.Workflow) error
 }
 
-func (s *failingStore) WorkflowFinish(w *model.Workflow) (bool, error) {
+func (s *failingStore) WorkflowEndUnstarted(w *model.Workflow) (bool, error) {
 	if err := s.before(w); err != nil {
 		return false, err
 	}
-	return s.Store.WorkflowFinish(w)
+	return s.Store.WorkflowEndUnstarted(w)
 }
 
 // What cannot be ended does not keep the others from it, and is tried again.
@@ -271,22 +271,133 @@ func TestSweepUnstartedGoesOn(t *testing.T) {
 	assert.Len(t, now.Errors, 1, "told once")
 }
 
-// One that starts just as it is to be ended goes on.
-func TestEndUnstartedThatStarts(t *testing.T) {
-	u := newUnstarted(t)
-	p := u.add(model.StatusPending, nil, model.StatusPending)
-	u.end.Store = &startingStore{Store: u.store}
-	require.ErrorContains(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted), "started meanwhile")
-	now := u.load(p.ID)
-	assert.Equal(t, model.StatusPending, now.Status)
-	assert.Empty(t, now.Errors)
-	assert.Empty(t, u.told.pipelines)
+// canceled are the workflows the queue was told are killed.
+func (u *unstarted) canceled() (ids []string) {
+	sched, ok := server.Config.Services.Scheduler.(*scheduler_mocks.MockScheduler)
+	require.True(u, ok)
+	for _, call := range sched.Calls {
+		if call.Method == "CancelWorkflows" {
+			told, ok := call.Arguments.Get(1).([]string)
+			require.True(u, ok)
+			ids = append(ids, told...)
+		}
+	}
+	return ids
 }
 
-// startingStore is one whose workflows cannot be ended any more: they started.
-type startingStore struct{ store.Store }
+// One that an agent starts just as it is to be ended goes on, and so does its
+// pipeline; the queue is told of the others only.
+func TestEndUnstartedThatStarts(t *testing.T) {
+	for name, queued := range map[string][]int{"no task": nil, "queued": {0}} {
+		t.Run(name, func(t *testing.T) {
+			u := newUnstarted(t)
+			p := u.add(model.StatusPending, queued, model.StatusPending, model.StatusPending)
+			starts, lost := p.Workflows[0], p.Workflows[1]
+			u.end.Store = &failingStore{u.store, func(w *model.Workflow) error {
+				assert.Empty(t, u.canceled(), "told once written")
+				if w.ID != starts.ID {
+					return nil
+				}
+				run := *starts
+				run.State, run.Started = model.StatusRunning, 1
+				won, err := u.store.WorkflowStart(&run)
+				assert.True(t, won)
+				return err
+			}}
+			require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+			assert.Equal(t, []string{fmt.Sprint(lost.ID)}, u.canceled())
+			now := u.load(p.ID)
+			assert.False(t, now.Status.IsDone())
+			assert.Equal(t, model.StatusRunning, now.Workflows[0].State)
+			assert.Empty(t, now.Workflows[0].Error)
+			assert.Equal(t, model.StatusError, now.Workflows[1].State)
+			require.Len(t, now.Errors, 1)
+			assert.Equal(t, ErrNotStarted.Error(), now.Errors[0].Message)
+			assert.Equal(t, [][2]int64{{p.ID, lost.ID}}, u.statuses.workflows)
+		})
+	}
+}
 
-func (startingStore) WorkflowFinish(*model.Workflow) (bool, error) { return false, nil }
+// One that ran before, its only workflow given out again and never queued, ends.
+func TestEndUnstartedAgain(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusRunning, nil, model.StatusPending)
+	require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusError, now.Status)
+	require.Len(t, now.Errors, 1)
+	assert.Equal(t, model.StatusError, u.toldOf(p.ID))
+}
+
+// A pipeline canceled just as it is to be ended stays canceled, and nothing else is
+// told of it.
+func TestEndUnstartedThatIsCanceled(t *testing.T) {
+	u := newUnstarted(t)
+	p := u.add(model.StatusPending, nil, model.StatusPending)
+	u.end.Store = &failingStore{u.store, func(*model.Workflow) error {
+		now, err := u.store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		now.Status, now.CancelInfo = model.StatusKilled, &model.CancelInfo{CanceledByUser: "octocat"}
+		return u.store.UpdatePipeline(now)
+	}}
+	require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+	now := u.load(p.ID)
+	assert.Equal(t, model.StatusKilled, now.Status)
+	require.NotNil(t, now.CancelInfo)
+	assert.Equal(t, "octocat", now.CancelInfo.CanceledByUser)
+	assert.Empty(t, now.Errors)
+	assert.Empty(t, u.told.pipelines)
+	assert.Empty(t, u.statuses.pipelines)
+}
+
+// endingStore calls end as the task of a workflow is looked for.
+type endingStore struct {
+	store.Store
+	end func(id string)
+}
+
+func (s *endingStore) TaskGet(id string) (*model.Task, error) {
+	s.end(id)
+	return s.Store.TaskGet(id)
+}
+
+// A workflow that ends well, or is given out again, just as its task is looked for is
+// not taken for lost: the queue is not told that it was killed.
+func TestEndUnstartedThatEndsMeanwhile(t *testing.T) {
+	for name, change := range map[string]func(store.Store, *model.Workflow) error{
+		"ended": func(s store.Store, w *model.Workflow) error {
+			w.State, w.Started, w.Finished = model.StatusSuccess, 1, 2
+			return s.WorkflowUpdate(w)
+		},
+		"another attempt": func(s store.Store, w *model.Workflow) error {
+			_, err := s.WorkflowAttemptEnd(w.ID, w.Attempt, model.AttemptAgentLost)
+			return err
+		},
+	} {
+		for _, first := range []model.StatusValue{model.StatusSuccess, model.StatusPending} {
+			t.Run(name+", the other "+string(first), func(t *testing.T) {
+				u := newUnstarted(t)
+				p := u.add(model.StatusRunning, []int{0, 1}, first, model.StatusPending)
+				last := p.Workflows[1]
+				u.end.Store = &endingStore{u.store, func(id string) {
+					if id != fmt.Sprint(last.ID) {
+						return
+					}
+					now, err := u.store.WorkflowLoad(last.ID)
+					require.NoError(t, err)
+					require.NoError(t, change(u.store, now))
+					require.NoError(t, u.store.TaskDelete(id))
+				}}
+				require.NoError(t, EndUnstarted(t.Context(), u.end, p.ID, false, ErrNotStarted))
+				assert.Empty(t, u.canceled())
+				now := u.load(p.ID)
+				assert.Equal(t, model.StatusRunning, now.Status)
+				assert.Empty(t, now.Errors)
+				assert.NotEqual(t, model.StatusError, now.Workflows[1].State)
+			})
+		}
+	}
+}
 
 // One that waits for an approval is not ended, whoever asks.
 func TestEndUnstartedBlocked(t *testing.T) {

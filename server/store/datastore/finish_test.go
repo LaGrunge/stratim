@@ -470,6 +470,57 @@ func TestPipelineErrorsUpdate(t *testing.T) {
 	}
 }
 
+// The end of what never ran is written alone, and only while it did not start or end.
+func TestEndUnstarted(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.Step))
+	defer closer()
+	createTestRepo(t, store)
+	for status, writes := range map[model.StatusValue]bool{
+		model.StatusCreated: true, model.StatusPending: true,
+		model.StatusRunning: false, model.StatusBlocked: false, model.StatusKilled: false,
+	} {
+		p := &model.Pipeline{RepoID: 1, Status: status, Message: "is", CancelInfo: &model.CancelInfo{CanceledByUser: "octocat"}}
+		require.NoError(t, store.CreatePipeline(p))
+		won, err := store.PipelineEndUnstarted(&model.Pipeline{
+			ID: p.ID, Status: model.StatusError, Started: 5, Finished: 6,
+			Message: "was", Errors: []*pipeline_errors.PipelineError{{Message: "broken"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, writes, won, status)
+		now, err := store.GetPipeline(p.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "is", now.Message)
+		assert.Equal(t, p.CancelInfo, now.CancelInfo)
+		if writes {
+			assert.Equal(t, model.StatusError, now.Status)
+			assert.Equal(t, []int64{5, 6}, []int64{now.Started, now.Finished})
+			assert.Len(t, now.Errors, 1)
+		} else {
+			assert.Equal(t, status, now.Status)
+			assert.Empty(t, now.Errors)
+		}
+
+		w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "is", State: status}
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+		end := *w
+		end.Name, end.State, end.Error, end.Finished = "was", model.StatusError, "broken", 6
+		won, err = store.WorkflowEndUnstarted(&end)
+		require.NoError(t, err)
+		assert.Equal(t, status == model.StatusPending, won, status)
+		got, err := store.WorkflowLoad(w.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "is", got.Name)
+		if won {
+			assert.Equal(t, model.StatusError, got.State)
+			assert.Equal(t, "broken", got.Error)
+			assert.Equal(t, int64(6), got.Finished)
+		} else {
+			assert.Equal(t, status, got.State)
+			assert.Empty(t, got.Error)
+		}
+	}
+}
+
 // What a pipeline took over is written with its end, or before it while it
 // runs, and never after.
 func TestPipelineReused(t *testing.T) {

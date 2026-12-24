@@ -354,6 +354,9 @@ type Store interface {
 	// WorkflowSkip writes a workflow that never ran ended (state, finished)
 	// if it still is pending.
 	WorkflowSkip(*model.Workflow) (bool, error)
+	// WorkflowEndUnstarted writes the end of a workflow that never ran (state,
+	// finished, error) if it still is pending.
+	WorkflowEndUnstarted(*model.Workflow) (bool, error)
 	// StepFinish writes a step's end (state, finished) if it still is in
 	// one of the states from.
 	StepFinish(step *model.Step, from ...model.StatusValue) (bool, error)
@@ -366,6 +369,9 @@ type Store interface {
 	// PipelineErrorsUpdate writes the errors of a pipeline if it still is pending or
 	// running.
 	PipelineErrorsUpdate(*model.Pipeline) (bool, error)
+	// PipelineEndUnstarted writes the end of a pipeline that never ran (status,
+	// started, finished, errors) if it still is created or pending.
+	PipelineEndUnstarted(*model.Pipeline) (bool, error)
 	// PipelineFinish writes a pipeline's end (status, finished, and the
 	// workflows it took over if any) if it still is pending or running.
 	PipelineFinish(*model.Pipeline) (bool, error)

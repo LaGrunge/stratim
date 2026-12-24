@@ -216,8 +216,11 @@ func TestAttemptOverWritesNothing(t *testing.T) {
 		"WorkflowStart":  func() (bool, error) { return s.WorkflowStart(workflow(model.StatusRunning)) },
 		"WorkflowFinish": func() (bool, error) { return s.WorkflowFinish(workflow(model.StatusSuccess)) },
 		"WorkflowSkip":   func() (bool, error) { return s.WorkflowSkip(workflow(model.StatusSkipped)) },
-		"StepReport":     func() (bool, error) { return s.StepReport(step(model.StatusRunning), model.StatusPending) },
-		"StepFinish":     func() (bool, error) { return s.StepFinish(step(model.StatusKilled), model.StatusPending) },
+		"WorkflowEndUnstarted": func() (bool, error) {
+			return s.WorkflowEndUnstarted(workflow(model.StatusError))
+		},
+		"StepReport": func() (bool, error) { return s.StepReport(step(model.StatusRunning), model.StatusPending) },
+		"StepFinish": func() (bool, error) { return s.StepFinish(step(model.StatusKilled), model.StatusPending) },
 		"WorkflowBuiltCommit": func() (bool, error) {
 			return false, s.WorkflowBuiltCommit(old.ID, 1, "abc", true)
 		},

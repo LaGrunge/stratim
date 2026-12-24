@@ -67,6 +67,10 @@ func (s storage) WorkflowSkip(workflow *model.Workflow) (bool, error) {
 	return s.attemptUpdate(workflow.ID, workflow.Attempt, []model.StatusValue{model.StatusPending}, workflow, "state", "finished")
 }
 
+func (s storage) WorkflowEndUnstarted(workflow *model.Workflow) (bool, error) {
+	return s.attemptUpdate(workflow.ID, workflow.Attempt, []model.StatusValue{model.StatusPending}, workflow, "state", "finished", "error")
+}
+
 func (s storage) StepFinish(step *model.Step, from ...model.StatusValue) (bool, error) {
 	return s.attemptUpdate(step.ID, step.Attempt, from, step, "state", "finished")
 }
@@ -82,6 +86,11 @@ func (s storage) PipelineStart(pipeline *model.Pipeline) (bool, error) {
 func (s storage) PipelineErrorsUpdate(pipeline *model.Pipeline) (bool, error) {
 	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
 	return s.statusUpdate(pipeline, unfinished, "errors")
+}
+
+func (s storage) PipelineEndUnstarted(pipeline *model.Pipeline) (bool, error) {
+	pipeline.Errors = pipeline_errors.Bounded(pipeline.Errors)
+	return s.statusUpdate(pipeline, []model.StatusValue{model.StatusCreated, model.StatusPending}, "status", "started", "finished", "errors")
 }
 
 func (s storage) PipelineFinish(pipeline *model.Pipeline) (bool, error) {
