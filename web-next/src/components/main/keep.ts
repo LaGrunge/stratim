@@ -31,6 +31,7 @@ export function useOpenRows(data: { items: HeadView[] } | undefined, view: strin
   const [chosen, setChosen] = useState<{ view: string; rows: ReadonlyMap<string, boolean> }>({ view, rows: new Map() });
   const first = useRef({ view: '', done: false, open: new Set<string>() });
   const last = useRef<{ data?: object; rows: HeadView[] }>({ rows: [] });
+  const clicked = useRef<string>(undefined);
   const rows = chosen.view === view ? chosen.rows : new Map<string, boolean>();
 
   if (first.current.view !== view) first.current = { view, done: false, open: new Set() };
@@ -46,15 +47,19 @@ export function useOpenRows(data: { items: HeadView[] } | undefined, view: strin
       data,
       rows: data ? inPlace(data.items, last.current.rows.map(headKey), headKey, holds.length > 0) : [],
     };
-  // the row the reader opened last, else the first that is open by itself
-  const kept = [...rows].findLast(([, open]) => open)?.[0] ?? (holds[0] && headKey(holds[0]));
+  // the row just clicked, else the one the reader opened last, else the first that is open by itself
+  const kept = clicked.current ?? [...rows].findLast(([, open]) => open)?.[0] ?? (holds[0] && headKey(holds[0]));
+  useLayoutEffect(() => {
+    clicked.current = undefined;
+  });
   return {
     items: last.current.rows,
     isOpen,
     toggle: (h: HeadView) => {
+      const key = (clicked.current = headKey(h));
       const next = new Map(rows);
-      next.delete(headKey(h)); // the last one is the one opened last
-      setChosen({ view, rows: next.set(headKey(h), !isOpen(h)) });
+      next.delete(key); // the last one is the one opened last
+      setChosen({ view, rows: next.set(key, !isOpen(h)) });
     },
     /** whose place is kept */
     kept,

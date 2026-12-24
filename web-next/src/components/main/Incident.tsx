@@ -28,7 +28,12 @@ import { Glyph, Icon } from '../glyphs';
 const FIRST_STEPS = 3;
 const FIRST_SUSPECTS = 5;
 
-const causeOf = (s: Step) => s.cause?.title ?? `exit ${s.exit_code ?? '?'}, cause not known yet`;
+const Why = ({ s }: { s: Step }) => (
+  <span className="why">
+    <b>{s.cause?.kind ?? 'failed'}</b>
+    {s.cause?.title ?? `exit ${s.exit_code ?? '?'}, cause not known yet`}
+  </span>
+);
 
 /** Rows of a list, the first of them until more are asked for. */
 function useFirst<T>(all: readonly T[], first: number) {
@@ -93,10 +98,7 @@ export function Incident({
             <span className="mono path">
               {first.workflow} › {first.name}
             </span>
-            <span className="why">
-              <b>{first.cause?.kind ?? 'failed'}</b>
-              {causeOf(first)}
-            </span>
+            <Why s={first} />
           </span>
         )}
         {open && b.compare_url && (
@@ -145,10 +147,7 @@ function Details({ h, id, now, red }: { h: HeadView; id: string; now: number; re
               <Link {...runLink(h.repo, red, s.id)} className="mono path" title={`${s.workflow} › ${s.name}`}>
                 {s.workflow} › {s.name}
               </Link>
-              <span className="why">
-                <b>{s.cause?.kind ?? 'failed'}</b>
-                {causeOf(s)}
-              </span>
+              <Why s={s} />
             </li>
           ))}
         </ul>
@@ -188,15 +187,13 @@ function Suspect({ s, repo, now }: { s: BreakSuspect; repo: string; now: number 
   return (
     <li className="q">
       {s.author ? <Avatar login={s.author} size={24} /> : <i />}
-      {s.pull_request ? (
-        <Link {...pullLink(repo, s.pull_request)} className="tt" title={title}>
-          {title}
-        </Link>
-      ) : (
-        <Link {...runLink(repo, s.number)} className="tt" title={title}>
-          {title}
-        </Link>
-      )}
+      <Link
+        {...(s.pull_request ? pullLink(repo, s.pull_request) : runLink(repo, s.number))}
+        className="tt"
+        title={title}
+      >
+        {title}
+      </Link>
       <Sha sha={s.commit} url={s.commit_url} />
       <span className="by">{[s.author, s.pull_request && `PR #${s.pull_request}`].filter(Boolean).join(' · ')}</span>
       <span className="n mono">

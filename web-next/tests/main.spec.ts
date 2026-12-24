@@ -22,6 +22,7 @@ import { clashes } from './text';
 const COL = 'mariadb-corporation/mariadb-columnstore-engine';
 const MAIN = `head-${COL}/branch/stable-23.10`;
 const NIGHTLY = `head-${COL}/cron/nightly`;
+const OTHER = 'head-LaGrunge/stratim/branch/main';
 const OFF = `head-${COL}/cron/pr-ubuntu26.04-11.8/weekly`;
 
 const row = (page: Page, id: string) => page.getByTestId(id);
@@ -268,6 +269,30 @@ test('rows of an earlier visit are told as old while the server does not answer'
   await expect(page.locator('.mn .note')).toHaveCount(0);
 });
 
+test('back in a tab that was hidden for long, the rows are told as old after a second only', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'green');
+  const shown = (visible: boolean) =>
+    page.evaluate((on) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => !on });
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (on ? 'visible' : 'hidden'),
+      });
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    }, visible);
+  await shown(false);
+  await page.route(/\/api\/v2\/heads/, () => {}); // the server does not answer
+  await page.clock.runFor(5 * 60_000);
+  const note = page.locator('.mn .note');
+  await expect(note).toHaveCount(0);
+  await shown(true);
+  await page.clock.runFor(900);
+  await expect(note).toHaveCount(0);
+  await page.clock.runFor(200);
+  await expect(note).toContainText('5m ago. The server has not answered yet.');
+});
+
 test('e opens the row of the cursor, else the first that is broken', async ({ page }) => {
   await open(page, 'cron');
   await page.keyboard.press('e');
@@ -321,16 +346,36 @@ for (const width of [1280, 390])
     expect(await top(page, MAIN)).toBe(before);
   });
 
+/** Another default branch is as red as main, above it. */
+const twoRed = (rows: HeadList['items']) => {
+  const red = rows.find((h) => is(h, MAIN))!;
+  const i = rows.findIndex((h) => is(h, OTHER));
+  const [other] = rows.splice(i, 1);
+  rows.unshift({ ...red, repo: other!.repo, repo_id: other!.repo_id, name: other!.name });
+};
+
+test('a row that is closed keeps its button under the pointer, whatever else is open', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await edit(page, twoRed);
+  await open(page, 'red');
+  await expect(page.locator('.det')).toHaveCount(2);
+  await row(page, OTHER).evaluate((e) => {
+    e.scrollIntoView({ block: 'start' });
+    // the one under it is in view too
+    e.closest('main')!.scrollTop += 60;
+  });
+  await expect(row(page, MAIN)).toBeInViewport();
+  const before = await top(page, OTHER);
+  await details(page, OTHER).click();
+  await expect(page.locator('.det')).toHaveCount(1);
+  expect(Math.abs((await top(page, OTHER)) - before)).toBeLessThanOrEqual(1);
+});
+
 test('a branch that is open by itself stays where it is when another turns red', async ({ page }) => {
   await open(page, 'red');
   await expect(row(page, MAIN).locator('.det')).toBeVisible();
   const before = await top(page, MAIN);
-  await edit(page, (rows) => {
-    const red = rows.find((h) => is(h, MAIN))!;
-    const i = rows.findIndex((h) => is(h, 'head-LaGrunge/stratim/branch/main'));
-    const [other] = rows.splice(i, 1);
-    rows.unshift({ ...red, repo: other!.repo, repo_id: other!.repo_id, name: other!.name });
-  });
+  await edit(page, twoRed);
   await becomes(page, 'red');
   await expect(page.locator('.mn-hd p')).toContainText('2 red');
   expect(await top(page, MAIN)).toBe(before);
@@ -348,12 +393,11 @@ test('once the last row is closed the worst comes first again', async ({ page })
 test('what is read in a list that is scrolled stays, with no row open', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 320 });
   await open(page, 'green');
-  const other = 'head-LaGrunge/stratim/branch/main';
-  await row(page, other).evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  const before = await top(page, other);
+  await row(page, OTHER).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const before = await top(page, OTHER);
   await becomes(page, 'once');
   await expect(row(page, MAIN)).toContainText('Red once');
-  expect(Math.abs((await top(page, other)) - before)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await top(page, OTHER)) - before)).toBeLessThanOrEqual(1);
 });
 
 test('what could not be read again is told as of when it was read', async ({ page }) => {

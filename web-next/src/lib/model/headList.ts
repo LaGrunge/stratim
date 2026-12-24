@@ -14,8 +14,8 @@
 
 // What Main alone tells of its rows: how many stand how, and what broke one.
 import type { HeadBreak, HeadView } from '../api/types';
-import { shortAgo } from '../time';
-import { clockTime, lately, standOf, type Stand } from './heads';
+import { clockTime, shortAgo } from '../time';
+import { lately, standOf, type Stand } from './heads';
 
 /** When something was, by the clock while that is of the last hours: 02:00, 3d ago. */
 export const clockOrAgo = (iso: string, now: number) => (lately(iso, now) ? clockTime(iso) : shortAgo(iso, now));
@@ -23,7 +23,10 @@ export const clockOrAgo = (iso: string, now: number) => (lately(iso, now) ? cloc
 /** The page's head line: how many rows stand how, the worst first; trouble is told in red. */
 export function headCounts(items: readonly HeadView[], now: number): { text: string; trouble: boolean }[] {
   const n = new Map<Stand, number>();
-  for (const h of items) n.set(standOf(h, now), (n.get(standOf(h, now)) ?? 0) + 1);
+  for (const h of items) {
+    const stand = standOf(h, now);
+    n.set(stand, (n.get(stand) ?? 0) + 1);
+  }
   const words: [Stand, string, boolean?][] = [
     ['red', 'red', true],
     ['missed', 'did not start', true],

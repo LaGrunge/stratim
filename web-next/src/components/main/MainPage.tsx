@@ -26,11 +26,11 @@ import { runLink } from '../../lib/links';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { atOrDay, clockOrAgo, headCounts } from '../../lib/model/headList';
-import { clockTime, headWord, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
+import { headWord, notStarted, standOf, streak, until, type Stand } from '../../lib/model/heads';
 import { clock } from '../../lib/model/words';
 import { sameTagged, type Kind } from '../../lib/model/kind';
 import { reasonOf } from '../../lib/reason';
-import { began, shortAgo } from '../../lib/time';
+import { began, shortAgo, clockTime } from '../../lib/time';
 import { useChosenScope } from '../../lib/prefs';
 import { mark, markPainted } from '../../lib/perf';
 import { Glyph } from '../glyphs';
@@ -80,6 +80,7 @@ export function MainPage() {
   const clockNow = useClock(30_000);
   const navigate = useNavigate();
   const readAt = headsQ.dataUpdatedAt;
+  const readIso = new Date(readAt).toISOString();
   const hasData = headsQ.data !== undefined;
   // rows that could not be read again are told as of when they were read
   const late = useLate(hasData && clockNow - readAt > OLD_MS);
@@ -127,7 +128,7 @@ export function MainPage() {
         <ScreenTitle icon="main">Main</ScreenTitle>
         {hasData && (
           <p aria-live="polite">
-            {old && `as of ${began(new Date(readAt).toISOString(), clockNow)}: `}
+            {old && `as of ${began(readIso, clockNow)}: `}
             {headCounts(items, now).map(({ text, trouble }, i) => (
               <span key={text.replace(/^\d+ /, '')}>
                 {i > 0 && ' · '}
@@ -150,8 +151,7 @@ export function MainPage() {
         <div className="note" role="status">
           <span>
             <b>
-              This is as of {clockTime(new Date(readAt).toISOString())},{' '}
-              {shortAgo(new Date(readAt).toISOString(), clockNow)}.
+              This is as of {clockTime(readIso)}, {shortAgo(readIso, clockNow)}.
             </b>{' '}
             {headsQ.isError
               ? `${reasonOf(headsQ.error)} It is asked again every 30 s.`
@@ -202,15 +202,22 @@ export function MainPage() {
   );
 }
 
-/** True once it has been on for LATE_MS: an answer that comes at once says nothing before it. */
+/** True once it has been on for LATE_MS before the reader's eyes: an answer that comes at once says nothing before it. */
 function useLate(on: boolean): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => setLate(true), LATE_MS);
-    return () => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const look = () => {
       clearTimeout(t);
       setLate(false);
+      if (!document.hidden) t = setTimeout(setLate, LATE_MS, true);
+    };
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', look);
     };
   }, [on]);
   return on && late;
@@ -276,7 +283,7 @@ function HeadRow({
       className={['hr', 's-' + stand, (stand === 'red' || stand === 'missed') && 'red', selected && 'sel']
         .filter(Boolean)
         .join(' ')}
-      data-testid={`head-${h.repo}/${h.kind}/${h.name}`}
+      data-testid={'head-' + headKey(h)}
       aria-current={selected ? 'true' : undefined}
     >
       <Glyph kind={kind} size={22} label={lamp} />
