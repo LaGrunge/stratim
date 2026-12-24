@@ -1,0 +1,17 @@
+[==========] Running 3 tests from 2 test suites.
+[----------] Global test environment set-up.
+opened [----------] 2 tests from A
+suite up [ RUN      ] A.One
+[       OK ] A.One (0 ms)
+[ RUN      ] A.Two
+[       OK ] A.Two (0 ms)
+suite down [----------] 2 tests from A (0 ms total)
+
+[----------] 1 test from B
+[ RUN      ] B.One
+[       OK ] B.One (0 ms)
+[----------] 1 test from B (0 ms total)
+
+[----------] Global test environment tear-down
+closed [==========] 3 tests from 2 test suites ran. (0 ms total)
+[  PASSED  ] 3 tests.

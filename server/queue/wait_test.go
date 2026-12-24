@@ -164,6 +164,7 @@ func TestQueueWaitForConcurrency(t *testing.T) {
 		return w != nil && w.reason == sli.ReasonConcurrency
 	}, 5*time.Second, 10*time.Millisecond)
 	before := queueWaitTotals()
+	assert.Empty(t, q.WaitingForAgent([]int64{1, 2}), "an agent is of no help")
 
 	clock.advance(6 * time.Second)
 	require.NoError(t, q.Done(ctx, first.ID, model.StatusSuccess))
@@ -199,4 +200,30 @@ func TestQueueWaitAgainWhenPutBack(t *testing.T) {
 	after := queueWaitTotals()
 	assert.Equal(t, uint64(1), after[sli.ReasonAgent].count-before[sli.ReasonAgent].count)
 	assert.InDelta(t, 4, after[sli.ReasonAgent].sum-before[sli.ReasonAgent].sum, 1e-9)
+}
+
+// TestWaitingForAgent: a pipeline waits for an agent while a workflow of it does,
+// since it waits for nothing else.
+func TestWaitingForAgent(t *testing.T) {
+	ctx := t.Context()
+	q, clock := newWaitQueue(t)
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+		{ID: "agent-1", PipelineID: 1},
+		{ID: "agent-2", PipelineID: 1, Dependencies: []string{"agent-1"}, DepStatus: make(map[string]model.StatusValue)},
+		{ID: "agent-3", PipelineID: 3},
+	}))
+	waits := func() map[int64]time.Time { return q.WaitingForAgent([]int64{1, 2}) }
+	require.Eventually(t, func() bool { return len(waits()) == 1 }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, map[int64]time.Time{1: {}}, waits(), "for nothing else before; the third was not asked for")
+
+	q.Pause()
+	require.Eventually(t, func() bool { return len(waits()) == 0 }, 5*time.Second, time.Millisecond, "no agent gets it")
+	clock.advance(time.Minute)
+	q.Resume()
+	require.Eventually(t, func() bool { return len(waits()) == 1 }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, clock.now(), waits()[1], "since the queue goes on")
+
+	_, err := q.Poll(ctx, 1, false, func(task *model.Task) (bool, int) { return task.PipelineID == 1, 1 })
+	require.NoError(t, err)
+	assert.Empty(t, waits(), "the second waits for the first")
 }

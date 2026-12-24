@@ -409,6 +409,7 @@ export interface HeadView {
   branch?: string;
   break?: HeadBreak;
   commit?: HeadCommit;
+  disabled?: boolean;
   failed_steps?: StepView[];
   failed_steps_total?: number;
   kind?: string;
@@ -422,6 +423,7 @@ export interface HeadView {
   runs?: RunCell[];
   schedule?: string;
   state?: string;
+  waiting_since?: string;
 }
 
 export interface LogLine {
@@ -860,6 +862,24 @@ export interface RepoError {
 
 export interface RepoList {
   items?: RepoView[];
+}
+
+export interface RepoState {
+  crons_missed?: number;
+  crons_red?: number;
+  main?: string;
+  main_running?: boolean;
+  pulls_open?: number;
+  pulls_red?: number;
+  repo?: string;
+  repo_id?: number;
+  state?: string;
+}
+
+export interface RepoStateList {
+  errors?: RepoError[];
+  event_id?: number;
+  items?: RepoState[];
 }
 
 export interface RepoView {
@@ -1538,6 +1558,15 @@ export interface Paths {
       header: never;
       body: never;
       response: RepoList;
+    };
+  };
+  '/v2/repos/state': {
+    get: {
+      path: never;
+      query: { repo?: string };
+      header: never;
+      body: never;
+      response: RepoStateList;
     };
   };
   '/v2/repos/{repo_id}/settings': {

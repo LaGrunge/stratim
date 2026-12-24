@@ -1,0 +1,31 @@
+{
+  "step_id": 1,
+  "step_status": "failure",
+  "exit_code": 1,
+  "causes": [
+    {
+      "kind": "gtest",
+      "title": "gtest: T/a.B/x y failed at a.cpp:2",
+      "line": 3,
+      "confidence": "high",
+      "excerpt": [
+        {
+          "n": 3,
+          "text": "/src/a.cpp:2: Failure"
+        },
+        {
+          "n": 4,
+          "text": "bad"
+        },
+        {
+          "n": 5,
+          "text": "[  FAILED  ] T/a.B/x y, where GetParam() = \"x y\" (0 ms)"
+        }
+      ]
+    }
+  ],
+  "line_count": 6,
+  "from": 1,
+  "whole": true,
+  "untrusted": true
+}

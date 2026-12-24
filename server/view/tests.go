@@ -108,6 +108,17 @@ func (c *TestCounts) add(s StepTestsSummary) {
 	c.PassedUnlisted = c.PassedUnlisted || s.PassedUnlisted
 }
 
+// leaveOut takes the tests another framework of the step tells off the sum.
+func (c *TestCounts) leaveOut(r model.TestCounts) {
+	c.Total -= r.Total()
+	c.Passed -= r.Passed
+	c.Failed -= r.Failed
+	c.Flaky -= r.Flaky
+	c.Skipped -= r.Skipped
+	c.Disabled -= r.Disabled
+	c.DurationMS -= r.DurationMS
+}
+
 // TestResultSummary is a test that did not pass.
 type TestResultSummary struct {
 	StepID int64 `json:"step_id"`
@@ -132,7 +143,9 @@ type TestsPage struct {
 	PipelineID int64              `json:"pipeline_id"`
 	RepoID     int64              `json:"repo_id"`
 	Steps      []StepTestsSummary `json:"steps"`
-	// Total sums the counts of the steps.
+	// Total sums the counts of the steps. A test of ctest whose program told
+	// the same of its tests of gtest is not counted again, nor is it one of the
+	// results.
 	Total   TestCounts          `json:"total"`
 	Results []TestResultSummary `json:"results"`
 	// More tells that more results than the limit are there.
@@ -189,8 +202,9 @@ func (s *Service) Tests(a *Access, q TestsQuery) (*TestsPage, error) {
 		}
 		page.Steps = append(page.Steps, s)
 		page.Total.add(s)
+		page.Total.leaveOut(t.Repeats)
 	}
-	results, err := st.TestResultsFind(stepIDs, statuses, limit+1)
+	results, err := st.TestResultsFind(stepIDs, statuses, false, limit+1)
 	if err != nil {
 		return nil, err
 	}

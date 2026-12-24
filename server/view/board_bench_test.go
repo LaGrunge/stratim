@@ -278,6 +278,17 @@ func BenchmarkHeads(b *testing.B) {
 			b.ReportMetric(float64(took[len(took)*95/100].Microseconds())/1000, "p95-ms")
 		})
 	}
+	b.Run("states", func(b *testing.B) {
+		for b.Loop() {
+			list, err := s.RepoStates(NewAccess(st, Principal{User: user}), nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := json.Marshal(list); err != nil || list.ETag() == "" || list.Items[0].CronsRed != 3 {
+				b.Fatal(err, list.Items[0])
+			}
+		}
+	})
 	b.Run("judge", func(b *testing.B) {
 		for b.Loop() {
 			if _, err := st.PullMainJudge(&model.Repo{ID: 1, ForgeRemoteID: "r0", Branch: "main"}); err != nil {

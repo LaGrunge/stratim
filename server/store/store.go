@@ -57,6 +57,10 @@ type Store interface {
 	GetRepoNameFallback(forgeID int64, remoteID model.ForgeRemoteID, fullName string) (*model.Repo, error)
 	// GetRepoName gets a repo by its full name.
 	GetRepoName(string) (*model.Repo, error)
+	// RepoFindMany gets the repos of the ids and of the full names, in any case,
+	// in one read; those there are none of are left out, a name before a repo was
+	// renamed too.
+	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
 	// CreateRepo creates a new repository.
@@ -728,8 +732,9 @@ type TestsStore interface {
 	// without their durations.
 	StepTestsOfPipeline(pipelineID int64) ([]*model.StepTests, error)
 	// TestResultsFind gives at most limit results of the steps, of the
-	// statuses if any is given, in the order of the steps and their logs.
-	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, limit int) ([]*model.TestResult, error)
+	// statuses if any is given, in the order of the steps and their logs;
+	// those that repeat others, see TestResult.Repeats, only if asked for.
+	TestResultsFind(stepIDs []int64, statuses []model.TestStatus, repeats bool, limit int) ([]*model.TestResult, error)
 	// TestHistory gives the runs of the test in the steps of the repo named
 	// as the step and its workflow, of the framework, up to the step, the
 	// newest first: at most limit.

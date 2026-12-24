@@ -99,6 +99,26 @@ func (in *Input) report(framework string) *testparse.Report {
 	return nil
 }
 
+// results are those of the tests of the framework in the whole log, by name;
+// all tells that it has no others.
+func (in *Input) results(framework string) (results map[string]*testparse.Result, all bool) {
+	results = make(map[string]*testparse.Result)
+	rep := in.report(framework)
+	if rep == nil {
+		return results, false
+	}
+	for i := range rep.Results {
+		results[rep.Results[i].Name] = &rep.Results[i]
+	}
+	return results, in.TestsRead && !rep.Truncated
+}
+
+// fails tells whether a test of the framework failed in the whole log.
+func (in *Input) fails(framework string) bool {
+	rep := in.report(framework)
+	return rep != nil && rep.Count().Failed > 0
+}
+
 // flaky are the tests of the framework that failed, then passed, in the
 // whole log.
 func (in *Input) flaky(framework string) map[string]bool {
@@ -143,6 +163,13 @@ func Analyze(ctx context.Context, in *Input) ([]Cause, error) {
 		}
 		if c := r.match(in); c != nil {
 			c.Kind = r.kind
+			causes = append(causes, finish(c))
+		}
+	}
+	if len(causes) == 0 {
+		// GoogleTest that repeats its tests fails if one failed once
+		if c := gtestFailure(in, true); c != nil {
+			c.Kind = testparse.GTest
 			causes = append(causes, finish(c))
 		}
 	}

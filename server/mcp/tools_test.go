@@ -940,8 +940,17 @@ func TestMainRed(t *testing.T) {
 		{Repo: repo, Kind: view.HeadCron, Name: "new", State: view.HeadRed, RedSince: since},
 		{Repo: repo, Kind: view.HeadCron, Name: "fine", State: view.HeadGreen, Runs: []view.RunCell{{Number: 1, Status: "failure"}, {Number: 2, Status: "success"}}},
 		{Repo: repo, Kind: view.HeadCron, Name: "never", State: view.HeadNone},
+		{Repo: repo, Kind: view.HeadCron, Name: "off", State: view.HeadNone, Disabled: true, Runs: []view.RunCell{{Number: 3, Status: "failure"}}},
+		{
+			Repo: repo, Kind: view.HeadCron, Name: "retried", State: view.HeadGreen, Runs: []view.RunCell{{Number: 4, Status: "success"}},
+			Missed: &view.HeadMissed{At: at(20 * time.Minute), Code: "forge", Text: "the forge does not answer", RetryAt: at(-5 * time.Minute)},
+		},
+		{Repo: repo, Kind: view.HeadCron, Name: "given up", State: view.HeadRed, RedSince: since, Missed: &view.HeadMissed{At: at(3 * time.Hour), Code: "forge", Text: "the forge does not answer"}},
+		{Repo: repo, Kind: view.HeadCron, Name: "late", State: view.HeadNone, Missed: &view.HeadMissed{At: at(6 * time.Minute), Code: "late", Text: "not started yet"}},
+		{Repo: repo, Kind: view.HeadCron, Name: "waits", State: view.HeadRunning, WaitingSince: at(38 * time.Minute), Runs: []view.RunCell{{Number: 5, Status: "pending"}}},
+		{Repo: repo, Kind: view.HeadCron, Name: "queued", State: view.HeadRunning, WaitingSince: at(10 * time.Minute), Runs: []view.RunCell{{Number: 6, Status: "pending"}}},
 	}}
-	golden(t, "main", h.ok("ci_main", map[string]any{"repo": repo}), 400)
+	golden(t, "main", h.ok("ci_main", map[string]any{"repo": repo}), 600)
 	assert.Equal(t, []string{repo}, h.backend.headsOf)
 	brief := h.ok("ci_main", nil)
 	assert.Contains(t, brief, "your repos, the 20 most recently active at most")

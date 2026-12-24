@@ -1,0 +1,4 @@
+== gtest, unlisted: false
+5 passed runs 1, 0 ms: A.One
+7 passed runs 1, 0 ms: A.Two
+12 passed runs 1, 0 ms: B.One

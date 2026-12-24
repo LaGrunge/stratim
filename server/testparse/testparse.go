@@ -70,11 +70,14 @@ type Result struct {
 	// MessageLine is the line Message starts at, 0 if it is Line or not
 	// told.
 	MessageLine int
+	// Repeats tells that the result is one of ctest that only tells again what
+	// those of gtest tell of its program: a sum of both leaves it out.
+	Repeats bool
 }
 
 // Report is what a framework printed of its tests.
 type Report struct {
-	// Framework names it: "mtr", "gotest".
+	// Framework names it: "mtr", "gotest", "gtest", "ctest".
 	Framework string
 	// Results are the tests in the order their first result came.
 	Results []Result
@@ -95,15 +98,6 @@ type Parser interface {
 	Report() *Report
 }
 
-// frameworks are the parsers known, by framework.
-var frameworks = []struct {
-	name string
-	make func() Parser
-}{
-	{"mtr", func() Parser { return newMTR() }},
-	{GoTest, func() Parser { return newGoTest() }},
-}
-
 // Reader feeds the lines of one log to every parser.
 type Reader struct {
 	parsers []Parser
@@ -111,11 +105,8 @@ type Reader struct {
 
 // NewReader is a Reader of a log, with a parser of each framework.
 func NewReader() *Reader {
-	r := &Reader{}
-	for _, f := range frameworks {
-		r.parsers = append(r.parsers, f.make())
-	}
-	return r
+	cpp := newCppTests()
+	return &Reader{parsers: []Parser{newMTR(), newGoTest(), gtestReport{cpp}, cpp}}
 }
 
 // Line takes the next line of the log.
@@ -145,9 +136,21 @@ type Counts struct {
 
 // Count counts the results of the report.
 func (rep *Report) Count() Counts {
+	return rep.count(func(*Result) bool { return true })
+}
+
+// CountRepeats counts those of the results that repeat others.
+func (rep *Report) CountRepeats() Counts {
+	return rep.count(func(res *Result) bool { return res.Repeats })
+}
+
+func (rep *Report) count(of func(*Result) bool) Counts {
 	var c Counts
 	for i := range rep.Results {
 		res := &rep.Results[i]
+		if !of(res) {
+			continue
+		}
 		c.Total++
 		c.DurationMS += res.DurationMS
 		switch res.Status {
@@ -167,15 +170,16 @@ func (rep *Report) Count() Counts {
 }
 
 // clip is s as a report keeps it: valid UTF-8, spaces trimmed, at most
-// MaxName (or MaxMessage, the same) bytes cut between runes.
+// MaxName (or MaxMessage, the same) bytes cut between runes. It is a copy: a
+// part of a line would keep all of it.
 func clip(s string) string {
 	s = strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(s, string(utf8.RuneError)), "\x00", ""))
 	if len(s) <= MaxMessage {
-		return s
+		return strings.Clone(s)
 	}
 	cut := MaxMessage
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
-	return s[:cut]
+	return strings.Clone(s[:cut])
 }

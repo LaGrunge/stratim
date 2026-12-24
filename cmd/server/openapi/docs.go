@@ -5592,7 +5592,7 @@ const docTemplate = `{
         },
         "/v2/heads": {
             "get": {
-                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their enabled crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits. The red rows come first, then the running,\neach with how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last\ngreen one failed the same step, and the pushes since then. A restart is as old as the run it restarts,\nonly newer than that one: that of an old push tells nothing of what is on the branch now.\nWith If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "One row for the default branch of each repo given, or of the user's repos (20 at most), and one for\neach of their crons, with their last 30 runs, the oldest first: the pushes to the branch, or\nthe runs of the cron, without those a newer push stopped. state is that of the newest run that\nended green or red, running while the newest runs or waits, with waiting_since while it waits for an\nagent. A cron that is off has disabled and the state none. The red rows come first, then the crons that\ndid not start, then the running, those off last. A red one has how it is broken: since which run, who is to repair it, confirmed once an earlier run since the last\ngreen one failed the same step, and the pushes since then. A restart is as old as the run it restarts,\nonly newer than that one: that of an old push tells nothing of what is on the branch now.\nWith If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -6744,6 +6744,63 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/repos/state": {
+            "get": {
+                "description": "One item for each repo given, or for the user's repos as /v2/repos lists them, 50 at most: whether its\ndefault branch is green, whether its crons are and started, and how many pull requests are open and red.\nAnswered from what the server keeps after each event, with no request to a forge. The pull requests of a\nrepo that are not known have no numbers; errors tells why, as the list of pull requests does. With\nIf-None-Match and the ETag of a list that did not change, 304.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Repositories"
+                ],
+                "summary": "Tell whether repos are green",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "the ids or the full names of the repos, 50 at most; may repeat or be separated by commas",
+                        "name": "repo",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RepoStateList"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -9532,6 +9589,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "disabled": {
+                    "description": "Disabled tells of a cron that is off: it is neither green nor red, its\nstate is none, and its runs are those it had.",
+                    "type": "boolean"
+                },
                 "failed_steps": {
                     "description": "FailedSteps are those of the newest red run when the row is red, the first\nMaxHeadFailedSteps of the FailedStepsTotal.",
                     "type": "array",
@@ -9586,11 +9647,15 @@ const docTemplate = `{
                     }
                 },
                 "schedule": {
-                    "description": "Schedule and NextAt are a cron's, told to those who may push.",
+                    "description": "Schedule and NextAt are a cron's, told to those who may push; one that is\noff has no next run.",
                     "type": "string"
                 },
                 "state": {
                     "description": "State is that of the newest run that ended green or red, or running\nwhile the newest run runs or waits (to start, or for an approval);\nnone without one. A restart is as old as the run it restarts, only\nnewer than that one.",
+                    "type": "string"
+                },
+                "waiting_since": {
+                    "description": "WaitingSince is since when the newest run waits for an agent, none of its\nworkflows started yet; not told while it waits for something else, as a\nconcurrency limit or a paused queue.",
                     "type": "string"
                 }
             }
@@ -11848,6 +11913,64 @@ const docTemplate = `{
                 }
             }
         },
+        "RepoState": {
+            "type": "object",
+            "properties": {
+                "crons_missed": {
+                    "type": "integer"
+                },
+                "crons_red": {
+                    "description": "CronsRed are the enabled crons that are red, CronsMissed those whose last\nrun could not start: one may be both.",
+                    "type": "integer"
+                },
+                "main": {
+                    "description": "Main is green or red as the last run of the default branch that ended so,\nalso while a newer one runs; none without one.",
+                    "type": "string"
+                },
+                "main_running": {
+                    "description": "MainRunning tells that its newest run runs, or waits to.",
+                    "type": "boolean"
+                },
+                "pulls_open": {
+                    "description": "PullsOpen are the open pull requests, PullsRed those whose head pipeline\nfailed; none told while they are not known.",
+                    "type": "integer"
+                },
+                "pulls_red": {
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "State is red when the default branch or an enabled cron is, or a cron did\nnot start; else that of the default branch.",
+                    "type": "string"
+                }
+            }
+        },
+        "RepoStateList": {
+            "type": "object",
+            "properties": {
+                "errors": {
+                    "description": "Errors tells of the repos whose pull requests are not known, or not as\nthey are now.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RepoError"
+                    }
+                },
+                "event_id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RepoState"
+                    }
+                }
+            }
+        },
         "RepoView": {
             "type": "object",
             "properties": {
@@ -13239,7 +13362,7 @@ const docTemplate = `{
                     }
                 },
                 "total": {
-                    "description": "Total sums the counts of the steps.",
+                    "description": "Total sums the counts of the steps. A test of ctest whose program told\nthe same of its tests of gtest is not counted again, nor is it one of the\nresults.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/TestCounts"

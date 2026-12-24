@@ -17,6 +17,7 @@ package view
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -254,6 +255,46 @@ func (a *Access) CachedAllowed(repoID int64) bool {
 // deny denies the repo for AccessBackoff.
 func (a *Access) deny(repoID int64) {
 	a.repos[repoID] = accessEntry{until: time.Now().Add(AccessBackoff)}
+}
+
+// finder is FindRepo for refs, their repos and permissions read at once: only one
+// not found so, as under a name it had before, is looked up by itself.
+func (a *Access) finder(refs []string) (func(ref string) (*model.Repo, error), error) {
+	if len(refs) == 1 {
+		return a.FindRepo, nil
+	}
+	if err := a.Refresh(); err != nil {
+		return nil, err
+	}
+	var ids []int64
+	var names []string
+	for _, ref := range refs {
+		if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
+			ids = append(ids, id)
+		} else {
+			names = append(names, ref)
+		}
+	}
+	repos, err := a.store.RepoFindMany(ids, names)
+	if err != nil {
+		return nil, err
+	}
+	a.primePerms(repos)
+	found := make(map[string]*model.Repo, len(repos)+len(repos))
+	for _, repo := range repos {
+		found[strconv.FormatInt(repo.ID, 10)] = repo
+		found[strings.ToLower(repo.FullName)] = repo
+	}
+	return func(ref string) (*model.Repo, error) {
+		repo, ok := found[strings.ToLower(ref)]
+		switch {
+		case !ok:
+			return a.FindRepo(ref)
+		case !a.canRead(repo):
+			return nil, ErrNotFound
+		}
+		return repo, nil
+	}, nil
 }
 
 // FindRepo finds a repo by id or full name the user may read.

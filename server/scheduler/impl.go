@@ -66,6 +66,10 @@ func (p *impl) Info(c context.Context) queue.InfoT {
 	return p.q.Info(c)
 }
 
+func (p *impl) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
+	return p.q.WaitingForAgent(pipelineIDs)
+}
+
 func (p *impl) KickAgentWorkers(agentID int64) {
 	p.q.KickAgentWorkers(agentID)
 }
