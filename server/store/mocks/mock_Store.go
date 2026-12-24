@@ -9141,6 +9141,68 @@ func (_c *MockStore_OrgList_Call) RunAndReturn(run func(listOptionsWithAll *mode
 	return _c
 }
 
+// OrgListOf provides a mock function for the type MockStore
+func (_mock *MockStore) OrgListOf(user *model.User) ([]*model.Org, error) {
+	ret := _mock.Called(user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgListOf")
+	}
+
+	var r0 []*model.Org
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User) ([]*model.Org, error)); ok {
+		return returnFunc(user)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.User) []*model.Org); ok {
+		r0 = returnFunc(user)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Org)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.User) error); ok {
+		r1 = returnFunc(user)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OrgListOf_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgListOf'
+type MockStore_OrgListOf_Call struct {
+	*mock.Call
+}
+
+// OrgListOf is a helper method to define mock.On call
+//   - user *model.User
+func (_e *MockStore_Expecter) OrgListOf(user any) *MockStore_OrgListOf_Call {
+	return &MockStore_OrgListOf_Call{Call: _e.mock.On("OrgListOf", user)}
+}
+
+func (_c *MockStore_OrgListOf_Call) Run(run func(user *model.User)) *MockStore_OrgListOf_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OrgListOf_Call) Return(orgs []*model.Org, err error) *MockStore_OrgListOf_Call {
+	_c.Call.Return(orgs, err)
+	return _c
+}
+
+func (_c *MockStore_OrgListOf_Call) RunAndReturn(run func(user *model.User) ([]*model.Org, error)) *MockStore_OrgListOf_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OrgLookup provides a mock function for the type MockStore
 func (_mock *MockStore) OrgLookup(s string) (*model.Org, error) {
 	ret := _mock.Called(s)
@@ -10310,16 +10372,16 @@ func (_c *MockStore_PermFindMany_Call) RunAndReturn(run func(user *model.User, r
 }
 
 // PermPrune provides a mock function for the type MockStore
-func (_mock *MockStore) PermPrune(userID int64, keepRepoIDs []int64) error {
-	ret := _mock.Called(userID, keepRepoIDs)
+func (_mock *MockStore) PermPrune(userID int64, keepRepoIDs []int64, before int64) error {
+	ret := _mock.Called(userID, keepRepoIDs, before)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PermPrune")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(int64, []int64) error); ok {
-		r0 = returnFunc(userID, keepRepoIDs)
+	if returnFunc, ok := ret.Get(0).(func(int64, []int64, int64) error); ok {
+		r0 = returnFunc(userID, keepRepoIDs, before)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -10334,11 +10396,12 @@ type MockStore_PermPrune_Call struct {
 // PermPrune is a helper method to define mock.On call
 //   - userID int64
 //   - keepRepoIDs []int64
-func (_e *MockStore_Expecter) PermPrune(userID any, keepRepoIDs any) *MockStore_PermPrune_Call {
-	return &MockStore_PermPrune_Call{Call: _e.mock.On("PermPrune", userID, keepRepoIDs)}
+//   - before int64
+func (_e *MockStore_Expecter) PermPrune(userID any, keepRepoIDs any, before any) *MockStore_PermPrune_Call {
+	return &MockStore_PermPrune_Call{Call: _e.mock.On("PermPrune", userID, keepRepoIDs, before)}
 }
 
-func (_c *MockStore_PermPrune_Call) Run(run func(userID int64, keepRepoIDs []int64)) *MockStore_PermPrune_Call {
+func (_c *MockStore_PermPrune_Call) Run(run func(userID int64, keepRepoIDs []int64, before int64)) *MockStore_PermPrune_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 int64
 		if args[0] != nil {
@@ -10348,9 +10411,14 @@ func (_c *MockStore_PermPrune_Call) Run(run func(userID int64, keepRepoIDs []int
 		if args[1] != nil {
 			arg1 = args[1].([]int64)
 		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -10361,7 +10429,7 @@ func (_c *MockStore_PermPrune_Call) Return(err error) *MockStore_PermPrune_Call 
 	return _c
 }
 
-func (_c *MockStore_PermPrune_Call) RunAndReturn(run func(userID int64, keepRepoIDs []int64) error) *MockStore_PermPrune_Call {
+func (_c *MockStore_PermPrune_Call) RunAndReturn(run func(userID int64, keepRepoIDs []int64, before int64) error) *MockStore_PermPrune_Call {
 	_c.Call.Return(run)
 	return _c
 }

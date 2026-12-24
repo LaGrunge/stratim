@@ -210,6 +210,8 @@ func TestStepsV2Access(t *testing.T) {
 // synced from the forge first.
 func TestStepsV2AccessSyncsAnOldPermission(t *testing.T) {
 	env := newStepsV2Env(t)
+	require.NoError(t, env.store.PermPrune(env.user.ID, nil, 1<<40))
+	require.NoError(t, env.store.UpdateUserCols(&model.User{ID: env.user.ID}, "perms_synced")) // told long ago
 	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mineRepo.ID, Pull: true, Synced: 1}))
 	forge := forge_mocks.NewMockForge(t)
 	forge.On("Repo", mock.Anything, mock.Anything, env.mineRepo.ForgeRemoteID, env.mineRepo.Owner, env.mineRepo.Name).

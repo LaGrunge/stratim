@@ -17,18 +17,22 @@
 package cache
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 func TestMembershipCacheForgeScoping(t *testing.T) {
-	cache := NewMembershipService(nil)
+	cache := NewMembershipService()
 
 	// two distinct users on two forges that happen to share the same
 	// forge-local remote id
@@ -62,4 +66,66 @@ func TestMembershipCacheForgeScoping(t *testing.T) {
 	perm2again, err := cache.Get(t.Context(), forge2, userForge2, "acme")
 	require.NoError(t, err)
 	assert.False(t, perm2again.Member)
+}
+
+func TestMembershipKnown(t *testing.T) {
+	now := time.Now()
+	cache := &membershipCache{now: func() time.Time { return now }}
+	user := &model.User{ID: 1, Login: "alice", ForgeID: 1}
+	perm, _, fresh := cache.Known(user, "acme")
+	assert.Nil(t, perm)
+	assert.False(t, fresh)
+
+	forge := forge_mocks.NewMockForge(t)
+	forge.On("OrgMembership", mock.Anything, user, "acme").Return(&model.OrgPerm{Member: true}, nil).Once()
+	_, err := cache.Get(t.Context(), forge, user, "acme")
+	require.NoError(t, err)
+	perm, at, fresh := cache.Known(user, "acme")
+	assert.Equal(t, &model.OrgPerm{Member: true}, perm)
+	assert.Equal(t, now, at)
+	assert.True(t, fresh)
+
+	told := now
+	now = now.Add(membershipTTL)
+	perm, at, fresh = cache.Known(user, "acme")
+	assert.Equal(t, &model.OrgPerm{Member: true}, perm, "what was told is kept")
+	assert.Equal(t, told, at)
+	assert.False(t, fresh, "Get asks again")
+
+	forge.On("OrgMembership", mock.Anything, user, "acme").Return(nil, errors.New("down")).Once()
+	_, err = cache.Get(t.Context(), forge, user, "acme")
+	require.Error(t, err)
+	perm, _, _ = cache.Known(user, "acme")
+	assert.NotNil(t, perm, "the forge did not answer")
+
+	forge.On("OrgMembership", mock.Anything, user, "acme").Return(nil, forge_types.ErrNotImplemented).Once()
+	perm, err = cache.Get(t.Context(), forge, user, "acme")
+	require.NoError(t, err)
+	assert.Equal(t, new(model.OrgPerm), perm)
+	_, _, fresh = cache.Known(user, "acme")
+	assert.True(t, fresh, "a forge that cannot tell is not asked over and over")
+}
+
+// TestMembershipOfWhenAsked: what the forge told is as old as the question, and an
+// answer to an earlier one does not take the place of that to a later one.
+func TestMembershipOfWhenAsked(t *testing.T) {
+	now := time.Now()
+	began := now
+	cache := &membershipCache{now: func() time.Time { return now }}
+	user := &model.User{ID: 1, Login: "alice", ForgeID: 1}
+	later := forge_mocks.NewMockForge(t)
+	later.On("OrgMembership", mock.Anything, user, "acme").Return(&model.OrgPerm{Member: true}, nil).Once()
+	slow := forge_mocks.NewMockForge(t)
+	slow.EXPECT().OrgMembership(mock.Anything, user, "acme").RunAndReturn(func(ctx context.Context, _ *model.User, _ string) (*model.OrgPerm, error) {
+		now = now.Add(time.Minute)
+		_, err := cache.Get(ctx, later, user, "acme")
+		now = now.Add(time.Minute)
+		return &model.OrgPerm{Member: true, Admin: true}, err
+	}).Once()
+	perm, err := cache.Get(t.Context(), slow, user, "acme")
+	require.NoError(t, err)
+	assert.False(t, perm.Admin)
+	perm, at, _ := cache.Known(user, "acme")
+	assert.False(t, perm.Admin)
+	assert.Equal(t, began.Add(time.Minute), at)
 }

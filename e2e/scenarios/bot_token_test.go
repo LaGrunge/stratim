@@ -66,7 +66,7 @@ func TestBotToken(t *testing.T) {
 	assert.Equal(t, env.Fixtures.Owner.Login, who.User.Login)
 	require.NotNil(t, who.Bot)
 	assert.Equal(t, created.ID, who.Bot.ID)
-	assert.Equal(t, []string{woodpecker.BotScopeRead, woodpecker.BotScopeRestart}, who.Bot.Scopes)
+	assert.Equal(t, []string{woodpecker.BotScopeRead, woodpecker.BotScopeRestart}, who.Token.Scopes)
 
 	// the events of a pipeline, and a wait for its end
 	stream := env.StreamEventsV2Bot(t, fmt.Sprintf("repo=%d", env.Fixtures.Repo.ID), created.Token)

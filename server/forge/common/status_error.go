@@ -51,6 +51,18 @@ func TokenRefused(code int, err error) error {
 	return err
 }
 
+// RepoRefused is the err of a call for a repository the forge answered with the
+// HTTP status code (0 if none): a 404 is types.ErrRepoNotFound too, and else as
+// TokenRefused tells. Any other err is no answer about the repository, a 403 neither:
+// a blocked account, a suspended app, a token without the scope and an address that
+// is not allowed get it of every repository.
+func RepoRefused(code int, err error) error {
+	if err != nil && code == http.StatusNotFound {
+		return errors.Join(err, types.ErrRepoNotFound)
+	}
+	return TokenRefused(code, err)
+}
+
 // maxRetryAfter bounds the wait a forge may ask for.
 const maxRetryAfter = time.Hour
 

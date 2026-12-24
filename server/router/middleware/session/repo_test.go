@@ -132,8 +132,8 @@ func TestSetPerm(t *testing.T) {
 		stored, err := s.PermFind(user, repo)
 		require.NoError(t, err)
 		assert.True(t, stored.Pull)
-		assert.False(t, stored.Push)
-		assert.False(t, stored.Admin)
+		assert.True(t, stored.Push, "what the forge told")
+		assert.True(t, stored.Admin)
 		// not marked as synced, so the next request asks the forge again
 		assert.Equal(t, synced, stored.Synced)
 	})
@@ -180,7 +180,7 @@ func TestSetPerm(t *testing.T) {
 		assert.False(t, perm.Admin)
 		stored, err := s.PermFind(user, repo)
 		require.NoError(t, err)
-		assert.False(t, stored.Admin, "the admin is dropped in the store too")
+		assert.True(t, stored.Admin, "what the forge told")
 	})
 
 	t.Run("a perm that cannot be stored fails the request", func(t *testing.T) {
@@ -226,7 +226,7 @@ func TestLoadPerm(t *testing.T) {
 		stored, err := s.PermFind(user, repo)
 		require.NoError(t, err)
 		assert.True(t, stored.Pull)
-		assert.False(t, stored.Push)
+		assert.True(t, stored.Push, "what the forge told")
 		assert.Equal(t, stale, stored.Synced, "asked again next time")
 	})
 
@@ -262,13 +262,15 @@ func TestLoadPerm(t *testing.T) {
 		assert.False(t, CanRead(user, repo, perm))
 	})
 
-	t.Run("a fallback that cannot be stored is an error", func(t *testing.T) {
+	t.Run("what the forge told and cannot be stored is an error", func(t *testing.T) {
 		repo := &model.Repo{ID: 3, FullName: "acme/c", ForgeID: 1}
 		failing := store_mocks.NewMockStore(t)
 		failing.On("PermFind", user, repo).Return(&model.Perm{Pull: true, Push: true, Synced: stale}, nil).Once()
 		failing.On("PermUpsert", mock.Anything).Return(errors.New("database is down")).Once()
+		_forge := forge_mocks.NewMockForge(t)
+		_forge.On("Repo", mock.Anything, user, repo.ForgeRemoteID, repo.Owner, repo.Name).Return(&model.Repo{}, nil).Once()
 
-		_, err := LoadPerm(t.Context(), failing, noForge, user, repo, now)
+		_, err := LoadPerm(t.Context(), failing, func() (forge.Forge, error) { return _forge, nil }, user, repo, now)
 		assert.Error(t, err)
 	})
 }

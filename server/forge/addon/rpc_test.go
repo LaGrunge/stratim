@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-plugin"
 	"github.com/stretchr/testify/assert"
@@ -313,4 +314,40 @@ func TestRPCErrors(t *testing.T) {
 	assertForgeErr(t, err)
 	_, _, err = f.Hook(ctx, httptest.NewRequest(http.MethodPost, "/api/hook", strings.NewReader("{}")))
 	assertForgeErr(t, err)
+}
+
+// What the forge answers of a repo is told by the addon too, and else is no answer.
+func TestRPCRepoAnswers(t *testing.T) {
+	for _, want := range []error{types.ErrRepoNotFound, types.ErrRepoDenied, nil} {
+		impl := forge_mocks.NewMockForge(t)
+		impl.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, errors.Join(errors.New("the forge says no"), want))
+		_, err := newRPCForge(t, impl).Repo(t.Context(), testUser(), "5", "octocat", "hello")
+		require.ErrorContains(t, err, "the forge says no")
+		for _, definite := range []error{types.ErrRepoNotFound, types.ErrRepoDenied} {
+			assert.Equal(t, errors.Is(want, definite), errors.Is(err, definite), "%v", want)
+		}
+	}
+}
+
+// A call to an addon that hangs ends with its context.
+func TestRPCHangs(t *testing.T) {
+	answer := make(chan time.Time)
+	impl := forge_mocks.NewMockForge(t)
+	impl.On("Repo", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).WaitUntil(answer).Return(nil, errors.New("late"))
+	t.Cleanup(func() { close(answer) })
+	f := newRPCForge(t, impl)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, err := f.Repo(ctx, testUser(), "5", "octocat", "hello")
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(5 * time.Second):
+		t.Error("it hangs")
+	}
 }

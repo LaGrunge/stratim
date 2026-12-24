@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -68,7 +69,8 @@ func TestReposV2(t *testing.T) {
 		"the newest pipeline first, without one last; neither a repo the user may not read, nor one without a permission, nor one not active")
 	assert.Equal(t, view.RepoView{
 		ID: shared.ID, FullName: "other/shared", Owner: "other", Name: "shared", DefaultBranch: "trunk",
-		ForgeURL: "https://forge.example.test/other/shared", Private: true,
+		ForgeURL: "https://forge.example.test/other/shared", Private: true, Active: true,
+		Rights: view.RepoRights{Pull: true, State: perm.Fresh, At: list.Items[0].Rights.At},
 	}, list.Items[0])
 
 	assert.Equal(t, []string{"other/shared"}, repoNames(fetchJSON[view.RepoList](t, env, "/api/v2/repos?limit=1")))
@@ -119,7 +121,7 @@ func TestReposV2Bot(t *testing.T) {
 // TestReposV2Empty: a user without repos gets an empty list, not null.
 func TestReposV2Empty(t *testing.T) {
 	env := newEventsV2Env(t)
-	require.NoError(t, env.store.PermPrune(env.user.ID, nil))
+	require.NoError(t, env.store.PermPrune(env.user.ID, nil, 1<<40))
 	status, body := env.call(t, http.MethodGet, "/api/v2/repos", userAuth(t, env.user), nil)
 	require.Equal(t, http.StatusOK, status, string(body))
 	assert.JSONEq(t, `{"items":[]}`, string(body))

@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -336,7 +335,7 @@ func TestPipelineV2Agent(t *testing.T) {
 	env := newEventsV2Env(t)
 	agent := &model.Agent{Name: "amd64-1", Token: "agent-token"}
 	require.NoError(t, env.store.AgentCreate(agent))
-	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: env.mine.ID, Pull: true, Push: true, Synced: env.synced()}))
 	for _, tc := range []struct {
 		repo *model.Repo
 		want view.AgentView

@@ -41,8 +41,10 @@ const (
 const SignerAlgo = "HS256"
 
 type Token struct {
-	Type   Type
-	claims jwt.MapClaims
+	Type Type
+	// Expires is when a token that was parsed ends, unix seconds; 0 is never.
+	Expires int64
+	claims  jwt.MapClaims
 }
 
 func Parse(allowedTypes []Type, raw string, fn SecretFunc) (*Token, error) {
@@ -176,6 +178,10 @@ func keyFunc(token *Token, fn SecretFunc) jwt.Keyfunc {
 			return nil, jwt.ErrInvalidType
 		}
 		token.Type = Type(tokenType)
+
+		if expires, err := claims.GetExpirationTime(); err == nil && expires != nil {
+			token.Expires = expires.Unix()
+		}
 
 		// copy custom claims
 		for k, v := range claims {

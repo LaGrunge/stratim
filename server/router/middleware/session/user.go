@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -52,6 +53,12 @@ func User(c *gin.Context) *model.User {
 
 // sessionKey marks a request authenticated by the session of a web browser.
 const sessionKey = "user-session"
+
+const expiresKey = "user-token-expires"
+
+// TokenExpires is when the token the user of a request is authenticated by
+// ends, unix seconds; 0 when it does not. A bot token tells its own.
+func TokenExpires(c *gin.Context) int64 { return c.GetInt64(expiresKey) }
 
 // BySession tells whether the user of the request was authenticated by the
 // session of a web browser, not by a token.
@@ -225,6 +232,7 @@ func SetUser(own *OwnTokenRoutes) gin.HandlerFunc {
 		}
 		if err == nil {
 			c.Set("user", user)
+			c.Set(expiresKey, t.Expires)
 
 			// if this is a session token (ie not the API token)
 			// this means the user is accessing with a web browser,
@@ -345,26 +353,13 @@ func MustUser() gin.HandlerFunc {
 // OrgPerm is what the user may do in the organization: all in their own, and an
 // admin of the server in every one; else what its forge tells.
 func OrgPerm(ctx context.Context, user *model.User, org *model.Org) (*model.OrgPerm, error) {
-	if (org.Name == user.Login && org.ForgeID == user.ForgeID) || user.Admin {
-		return &model.OrgPerm{Member: true, Admin: true}, nil
-	}
-
-	// orgs of other forges can share a name with orgs of the user's
-	// forge, so a membership looked up on the user's forge proves
-	// nothing about them
-	if org.ForgeID != user.ForgeID {
-		return new(model.OrgPerm), nil
-	}
-
-	_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
-	if err != nil {
-		return nil, fmt.Errorf("get the forge of the user: %w", err)
-	}
-	perm, err := server.Config.Services.Membership.Get(ctx, _forge, user, org.Name)
-	if err != nil || perm == nil {
-		return new(model.OrgPerm), err
-	}
-	return perm, nil
+	return perm.InOrg(user, org, func() (*model.OrgPerm, error) {
+		_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
+		if err != nil {
+			return nil, fmt.Errorf("get the forge of the user: %w", err)
+		}
+		return server.Config.Services.Membership.Get(ctx, _forge, user, org.Name)
+	})
 }
 
 func MustOrgMember(admin bool) gin.HandlerFunc {

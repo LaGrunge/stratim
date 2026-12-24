@@ -126,6 +126,13 @@ func TestUserFeed(t *testing.T) {
 	feed, err := store.UserFeed(user)
 	assert.NoError(t, err)
 	assert.Len(t, feed, 1)
+
+	// nor of a repo that is turned off
+	repo1.IsActive = false
+	assert.NoError(t, store.UpdateRepo(repo1))
+	feed, err = store.UserFeed(user)
+	assert.NoError(t, err)
+	assert.Empty(t, feed)
 }
 
 func TestRepoListLatest(t *testing.T) {

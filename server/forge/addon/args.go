@@ -15,6 +15,9 @@
 package addon
 
 import (
+	"errors"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -80,6 +83,33 @@ type argumentsRepos struct {
 type responseHook struct {
 	Repo     *modelRepo      `json:"repo"`
 	Pipeline *model.Pipeline `json:"pipeline"`
+}
+
+// responseRepo is a repo, or how the forge refused it: errors go as text only.
+type responseRepo struct {
+	Repo    *modelRepo `json:"repo,omitempty"`
+	Refused string     `json:"refused,omitempty"` // a key of repoRefusals
+	Error   string     `json:"error,omitempty"`
+}
+
+var repoRefusals = map[string]error{
+	"not_found": types.ErrRepoNotFound,
+	"denied":    types.ErrRepoDenied,
+}
+
+// responseRepoOf is what is told of the answer of a forge, or its error when it is
+// no answer.
+func responseRepoOf(repo *model.Repo, err error) (*responseRepo, error) {
+	for refused, is := range repoRefusals {
+		if errors.Is(err, is) {
+			return &responseRepo{Refused: refused, Error: err.Error()}, nil
+		}
+	}
+	return &responseRepo{Repo: modelRepoFromModel(repo)}, err
+}
+
+func (r *responseRepo) refusal() error {
+	return errors.Join(errors.New(r.Error), repoRefusals[r.Refused])
 }
 
 type responseLogin struct {

@@ -17,56 +17,92 @@ package cache
 import (
 	"context"
 	"errors"
-	"fmt"
+	"sync"
 	"time"
 
-	"github.com/jellydator/ttlcache/v3"
 	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 // MembershipService is a service to check for user membership.
 type MembershipService interface {
 	// Get returns if the user is a member of the organization.
 	Get(ctx context.Context, _forge forge.Forge, u *model.User, org string) (*model.OrgPerm, error)
+	// Known is what the forge last told, and when, without asking it: nil if it
+	// was not asked since the server started. Fresh tells that Get would not
+	// ask it either.
+	Known(u *model.User, org string) (perm *model.OrgPerm, at time.Time, fresh bool)
 }
 
+// membershipTTL is how long Get takes what the forge told for true.
+const membershipTTL = 10 * time.Minute
+
 type membershipCache struct {
-	cache *ttlcache.Cache[string, *model.OrgPerm]
-	store store.Store
-	ttl   time.Duration
+	// told is what the forge told of each user and organization, by
+	// membershipKey
+	told sync.Map
+	now  func() time.Time
+}
+
+type membershipKey struct {
+	// the ID of the user, as ForgeRemoteID is only unique per forge: the
+	// permissions of one forge are not those of another
+	userID int64
+	org    string
+}
+
+type membership struct {
+	perm *model.OrgPerm
+	at   time.Time
 }
 
 // NewMembershipService creates a new membership service.
-func NewMembershipService(_store store.Store) MembershipService {
-	return &membershipCache{
-		ttl:   10 * time.Minute, //nolint:mnd
-		store: _store,
-		cache: ttlcache.New(ttlcache.WithDisableTouchOnHit[string, *model.OrgPerm]()),
+func NewMembershipService() MembershipService {
+	return &membershipCache{now: time.Now}
+}
+
+func (c *membershipCache) Known(u *model.User, org string) (*model.OrgPerm, time.Time, bool) {
+	told, ok := c.told.Load(membershipKey{u.ID, org})
+	if !ok {
+		return nil, time.Time{}, false
 	}
+	is, _ := told.(membership)
+	return is.perm, is.at, c.now().Sub(is.at) < membershipTTL
 }
 
 // Get returns if the user is a member of the organization.
 func (c *membershipCache) Get(ctx context.Context, _forge forge.Forge, u *model.User, org string) (*model.OrgPerm, error) {
-	// ForgeRemoteID is only unique per forge, so the key must be scoped by
-	// the (globally unique) user ID to not leak permissions across forges
-	key := fmt.Sprintf("%d-%s", u.ID, org)
-	item := c.cache.Get(key)
-	if item != nil && !item.IsExpired() {
-		return item.Value(), nil
+	if perm, _, fresh := c.Known(u, org); fresh {
+		return perm, nil
 	}
 
+	asked := c.now()
 	perm, err := _forge.OrgMembership(ctx, u, org)
-	if errors.Is(err, forge_types.ErrNotImplemented) {
+	switch {
+	case errors.Is(err, forge_types.ErrNotImplemented):
 		log.Debug().Msg("Could not check user org membership as forge adapter did not implement it")
-		return &model.OrgPerm{}, nil
-	} else if err != nil {
+		perm = nil
+	case err != nil:
 		return nil, err
 	}
-	c.cache.Set(key, perm, c.ttl)
-	return perm, nil
+	if perm == nil {
+		perm = new(model.OrgPerm)
+	}
+	// what the forge told when it was asked later is not written over
+	key, is := membershipKey{u.ID, org}, membership{perm: perm, at: asked}
+	for {
+		old, told := c.told.LoadOrStore(key, is)
+		if !told {
+			return perm, nil
+		}
+		if newer, _ := old.(membership); newer.at.After(asked) {
+			return newer.perm, nil
+		}
+		if c.told.CompareAndSwap(key, old, is) {
+			return perm, nil
+		}
+	}
 }

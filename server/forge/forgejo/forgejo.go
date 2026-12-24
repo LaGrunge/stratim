@@ -211,8 +211,8 @@ func (c *Forgejo) Repo(ctx context.Context, u *model.User, remoteID model.ForgeR
 		}
 		repo, resp, err := client.GetRepoByID(intID)
 		if err != nil {
-			if resp != nil && resp.StatusCode == http.StatusNotFound {
-				return nil, errors.Join(err, forge_types.ErrRepoNotFound)
+			if resp != nil && resp.Response != nil {
+				err = common.RepoRefused(resp.StatusCode, err)
 			}
 			return nil, err
 		}
@@ -221,8 +221,8 @@ func (c *Forgejo) Repo(ctx context.Context, u *model.User, remoteID model.ForgeR
 
 	repo, resp, err := client.GetRepo(owner, name)
 	if err != nil {
-		if resp != nil && resp.StatusCode == http.StatusNotFound {
-			return nil, errors.Join(err, forge_types.ErrRepoNotFound)
+		if resp != nil && resp.Response != nil {
+			err = common.RepoRefused(resp.StatusCode, err)
 		}
 		return nil, err
 	}

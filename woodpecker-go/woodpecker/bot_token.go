@@ -148,13 +148,41 @@ type Whoami struct {
 		Login string `json:"login"`
 		// AvatarURL is the URL of the user's picture on the forge.
 		AvatarURL string `json:"avatar_url,omitempty"`
+		// Admin tells whether the user administers the server; false with a bot
+		// token.
+		Admin bool `json:"admin"`
+		// OrgID is the user's own organization.
+		OrgID int64 `json:"org_id,omitempty"`
 	} `json:"user"`
+	// Token is what the client is authenticated by.
+	Token WhoamiToken `json:"token"`
 	// Bot is the bot token of the client, if any.
-	Bot *BotToken `json:"bot,omitempty"`
+	Bot *WhoamiBot `json:"bot,omitempty"`
 	// Csrf is the token the web UI sends with its requests; only of a
 	// request made with the session of a web browser, never of a client
 	// with a token.
 	Csrf string `json:"csrf,omitempty"`
+}
+
+// WhoamiBot is the bot token of a client; its scopes and its end are those of
+// WhoamiToken.
+type WhoamiBot struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Prefix is the start of the token.
+	Prefix string `json:"prefix"`
+	// RepoIDs are the repos the token is restricted to, none for no restriction.
+	RepoIDs []int64 `json:"repo_ids"`
+}
+
+// WhoamiToken is the token of a client.
+type WhoamiToken struct {
+	// Kind is session, personal or bot.
+	Kind string `json:"kind"`
+	// Scopes are those of a bot token; the others may do all their user may.
+	Scopes []string `json:"scopes,omitempty"`
+	// ExpiresAt is when it ends, RFC 3339 in UTC; empty when it does not.
+	ExpiresAt string `json:"expires_at,omitempty"`
 }
 
 // PipelineRestartOptions are how to restart a pipeline over /api/v2.

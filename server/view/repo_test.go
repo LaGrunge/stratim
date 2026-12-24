@@ -57,22 +57,24 @@ func TestRepos(t *testing.T) {
 	}
 	svc := &Service{}
 
-	list, err := svc.Repos(NewAccess(s, Principal{User: user}), 0)
+	queries := datastore.CountQueries(t, s)
+	list, err := svc.Repos(NewAccess(s, Principal{User: user}), nil, 0)
 	require.NoError(t, err)
+	assert.Len(t, queries.Take(), 4, "the repos, two for their newest pipelines, and the permissions, however many repos")
 	assert.Equal(t, []string{"o/b", "o/a", "o/public"}, names(list), "a repo the user may not read left out")
 	assert.Equal(t, "main", list.Items[0].DefaultBranch)
 
-	list, err = svc.Repos(NewAccess(s, Principal{User: user, Bot: &model.BotToken{RepoIDs: []int64{a.ID, denied.ID, public.ID}}}), 1)
+	list, err = svc.Repos(NewAccess(s, Principal{User: user, Bot: &model.BotToken{RepoIDs: []int64{a.ID, denied.ID, public.ID}}}), nil, 1)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"o/a"}, names(list), "the token's repos, to the limit")
 
 	user.Admin = true
-	list, err = svc.Repos(NewAccess(s, Principal{User: user}), MaxRepoLimit)
+	list, err = svc.Repos(NewAccess(s, Principal{User: user}), nil, MaxRepoLimit)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"o/b", "o/a", "o/denied", "o/public"}, names(list), "an admin reads them all")
 
 	for _, limit := range []int{-1, MaxRepoLimit + 1} {
-		_, err = svc.Repos(NewAccess(s, Principal{User: user}), limit)
+		_, err = svc.Repos(NewAccess(s, Principal{User: user}), nil, limit)
 		var e *Error
 		require.True(t, errors.As(err, &e), limit)
 		assert.Equal(t, "limit", e.Param)

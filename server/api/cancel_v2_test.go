@@ -40,7 +40,7 @@ import (
 func (env *eventsV2Env) pushTo(t *testing.T, repo *model.Repo) {
 	t.Helper()
 	require.NoError(t, env.store.PermUpsert(&model.Perm{
-		UserID: env.user.ID, RepoID: repo.ID, Pull: true, Push: true, Synced: time.Now().Unix(),
+		UserID: env.user.ID, RepoID: repo.ID, Pull: true, Push: true, Synced: env.synced(),
 	}))
 }
 

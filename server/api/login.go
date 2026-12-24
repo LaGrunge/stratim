@@ -343,6 +343,8 @@ func HandleAuth(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, returnTo(next))
 }
 
+// updateRepoPermissions stores what the forge tells of all repos of the user, as of
+// when it was asked: what it told since of one stays.
 func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store, _forge forge.Forge, forgeID int64) error {
 	start := time.Now()
 	repos, err := utils.Paginate(func(page int) ([]*model.Repo, error) {
@@ -369,15 +371,11 @@ func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store,
 			return err
 		}
 
-		if !dbRepo.IsActive {
-			continue
-		}
-
 		log.Debug().Msgf("synced user permission for user %s and repo %s", user.Login, dbRepo.FullName)
 		perm := forgeRepo.Perm
 		perm.RepoID = dbRepo.ID
 		perm.UserID = user.ID
-		perm.Synced = time.Now().Unix()
+		perm.Synced = start.Unix()
 		if err := _store.PermUpsert(perm); err != nil {
 			return err
 		}
@@ -385,7 +383,7 @@ func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store,
 		repoIDs = append(repoIDs, dbRepo.ID)
 	}
 
-	if err := _store.PermPrune(user.ID, repoIDs); err != nil {
+	if err := _store.PermPrune(user.ID, repoIDs, start.Unix()); err != nil {
 		return err
 	}
 

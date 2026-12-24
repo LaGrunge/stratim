@@ -94,17 +94,20 @@ var errBotCopy = errors.New("the user a bot token acts as is not stored")
 // UserResetSecret changes once the user is created.
 const userHashCol = "hash"
 
+// permsSyncedCol is the column that only PermPrune changes.
+const permsSyncedCol = "perms_synced"
+
 // errUserCols refuses an update of no column, or of the secret.
 var errUserCols = errors.New("update user: want columns other than the secret")
 
-// UpdateUser updates all the columns of a user but the secret, so that a
-// copy read before a reset of the secret never writes the old one back.
+// UpdateUser updates all the columns of a user but the secret and PermsSynced, so
+// that a copy read before one of them changed never writes the old one back.
 func (s storage) UpdateUser(user *model.User) error {
 	if user.ActsForBot {
 		return errBotCopy
 	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(user.ID).AllCols().Omit(userHashCol).Update(user))
+		return wrapUpdate(s.engine.ID(user.ID).AllCols().Omit(userHashCol, permsSyncedCol).Update(user))
 	})
 }
 
