@@ -375,6 +375,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			outputsReader := api.OutputsReader(server.Config.Server.PublicOutputs)
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/outputs", read(session.BotAuditPipeline),
 				middleware.Gzip, outputsReader, api.PipelineOutputsV2)
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/inputs", read(session.BotAuditStep),
+				middleware.Gzip, outputsReader, api.StepInputsV2)
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs", read(session.BotAuditStep),
 				middleware.Gzip, outputsReader, api.StepOutputsV2)
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/outputs/:output", read(session.BotAuditStep),

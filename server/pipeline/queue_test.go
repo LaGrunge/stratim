@@ -127,6 +127,21 @@ func TestQueuePipelineFinalizeTimeout(t *testing.T) {
 	assert.Equal(t, 5*time.Minute, workflow.Config.FinalizeTimeout)
 }
 
+// The task of a workflow with files to be brought is for agents able to alone.
+func TestQueuePipelineRequires(t *testing.T) {
+	for config, want := range map[string][]string{
+		`{"pipeline": [{"steps": [{"inputs": [{"step": "build", "output": "p", "workflow": "pkg"}]}]}]}`: {rpc.CapabilityInputs},
+		`{"pipeline": [{"steps": [{"inputs": [{"step": "build", "output": "p"}]}]}]}`:                    nil,
+	} {
+		item := &builder.Item{Workflow: &builder.Workflow{ID: 1, Name: "test"}}
+		require.NoError(t, json.Unmarshal([]byte(config), &item.Config))
+		tasks, err := pipelineTasks(&model.Repo{ID: 7}, nil, &model.Pipeline{ID: 42}, []*builder.Item{item}, nil)
+		require.NoError(t, err)
+		require.Len(t, tasks, 1)
+		assert.Equal(t, want, tasks[0].Requires, config)
+	}
+}
+
 // The task carries the workflow's priority, bounded to the range the linter
 // allows.
 func TestQueuePipelinePriority(t *testing.T) {

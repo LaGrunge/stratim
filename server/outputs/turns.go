@@ -46,8 +46,8 @@ type share struct {
 	asking int
 }
 
-func newTurns(atOnce int) *turns {
-	return &turns{all: make(chan struct{}, atOnce), wait: putWait, shares: make(map[sharer]*share)}
+func newTurns() *turns {
+	return &turns{all: make(chan struct{}, putsAtOnce), wait: putWait, shares: make(map[sharer]*share)}
 }
 
 // take waits for a turn of the agent of an organization, or of the system. The

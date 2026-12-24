@@ -104,8 +104,9 @@ var (
 	ErrOver = errors.New("the outputs of the step are not taken any more")
 	// ErrGone is a blob that cannot be written: another is to be asked for.
 	ErrGone = errors.New("the blob is not to be written any more")
-	// ErrBusy is a Put whose turn did not come: it is tried again later.
-	ErrBusy = errors.New("too many files are being written")
+	// ErrBusy is a Put, or an OpenInput, whose turn did not come: it is tried
+	// again later.
+	ErrBusy = errors.New("too many files are being sent or read")
 	// ErrSlow is a Put that took too long for its size.
 	ErrSlow = errors.New("the file came too slowly")
 )
@@ -149,6 +150,7 @@ type Service struct {
 	now   func() time.Time
 
 	puts    *turns
+	gets    *turns
 	room    room
 	metrics metrics
 	// putLinks tells that the links of the store to write are what they
@@ -158,8 +160,10 @@ type Service struct {
 	storeID atomic.Pointer[string]
 }
 
-// Steps gives the steps of a workflow.
+// Steps gives the workflows of a pipeline and the steps of one.
 type Steps interface {
+	WorkflowList(pipeline *model.Pipeline) ([]*model.Workflow, error)
+	WorkflowLoad(id int64) (*model.Workflow, error)
 	StepListFromWorkflowFind(workflow *model.Workflow) ([]*model.Step, error)
 }
 
@@ -170,7 +174,7 @@ func New(s store.OutputStore, steps Steps, blobs blob.Store, opts Options) (*Ser
 	}
 	return &Service{
 		store: s, steps: steps, blobs: blobs, opts: opts, now: time.Now,
-		puts: newTurns(putsAtOnce), metrics: newMetrics(),
+		puts: newTurns(), gets: newTurns(), metrics: newMetrics(),
 	}, nil
 }
 
@@ -216,6 +220,9 @@ type Declaration struct {
 	StepUUID, Name string
 	// When is the outcome of the step its files are kept after, any if empty.
 	When string
+	// FromBase tells what the paths of its files are relative to, see
+	// model.StepOutput.
+	FromBase bool
 	// Keep is for how long its files are kept, the server's default if 0.
 	Keep time.Duration
 }
@@ -234,6 +241,10 @@ type Step struct {
 	// Declared gives what the config of the workflow declares, for when that
 	// was not kept as the workflow was handed out.
 	Declared func() ([]Declaration, error)
+	// Pipeline is that of the Workflow. Inputs gives the inputs the config of the
+	// workflow has for the step.
+	Pipeline *model.Pipeline
+	Inputs   func() ([]*Input, error)
 }
 
 // scope has the blobs the step may use.
@@ -262,7 +273,7 @@ func (s *Service) Declare(workflow *model.Workflow, declared []Declaration, able
 			}
 			row := &model.StepOutput{
 				PipelineID: step.PipelineID, StepID: step.ID, Attempt: step.Attempt, Name: o.Name, When: cmp.Or(o.When, yaml_types.OutputAlways),
-				State: model.OutputPending, Keep: int64(min(keep, maxKeep).Seconds()), Created: now, Updated: now,
+				FromBase: o.FromBase, State: model.OutputPending, Keep: int64(min(keep, maxKeep).Seconds()), Created: now, Updated: now,
 			}
 			if !able {
 				row.State, row.Reason = model.OutputFailed, model.OutputAgentTooOld

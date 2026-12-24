@@ -61,6 +61,29 @@ type Step struct {
 	RunOn []string `json:"run_on,omitempty"`
 	// Outputs are the files of the step to keep once it ended.
 	Outputs []*Output `json:"outputs,omitempty"`
+	// Inputs are outputs of other steps whose files it has before it starts.
+	Inputs []*Input `json:"inputs,omitempty"`
+}
+
+// Input is an output of another step of the pipeline.
+type Input struct {
+	Step   string `json:"step"`
+	Output string `json:"output"`
+	// Workflow is the workflow of the step, if it is another one, and Environ
+	// tells which of its matrix.
+	Workflow string            `json:"workflow,omitempty"`
+	Environ  map[string]string `json:"environ,omitempty"`
+	// Path is where the files are put, relative to the WorkspaceBase, if not
+	// where they were.
+	Path string `json:"path,omitempty"`
+	// Dir is the workflow's working directory, relative to the WorkspaceBase.
+	Dir string `json:"dir,omitempty"`
+}
+
+// InWorkspace tells that the files are in the workspace already: the step that
+// left them there is of the same workflow.
+func (i *Input) InWorkspace() bool {
+	return i.Workflow == "" && i.Path == ""
 }
 
 // Output are files of a step to keep, under a name.

@@ -1,0 +1,8 @@
+steps:
+  test:
+    image: debian
+    commands: ./test.sh
+    inputs:
+      - step: build
+        output: packages
+        into: pkg

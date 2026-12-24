@@ -16,6 +16,7 @@ package e2e_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -169,4 +170,38 @@ func TestServerAwayKeepsMachines(t *testing.T) {
 	h.reconcile(t)
 	require.Contains(t, h.provider.deployed, back.Name)
 	require.NotContains(t, h.provider.deployed, gone.Name)
+}
+
+// Agents that are not able to what a task requires are no capacity for it. If none of
+// those connected is, no machines are made for it: a new one has the same settings.
+func TestTaskAgentsAreNotAbleTo(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		agents   [][]string // what each is able to
+		deployed int
+	}{
+		"none there":   {nil, 2},
+		"none is able": {[][]string{{"outputs"}, nil}, 2},
+		"one is":       {[][]string{{"outputs"}, {"inputs"}}, 3},
+		"it is enough": {[][]string{{"inputs"}, {"inputs"}}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, testConfig(0, 9), dockerAMD64)
+			for i, capabilities := range tc.agents {
+				agent := h.addConnectedAgent(t, fmt.Sprintf("pool-e2e-agent-%d", i), dockerAMD64)
+				agent.Capabilities = capabilities
+				agent.LastWork = time.Now().Unix() // else it goes, idle
+				h.woodpecker.put(agent)
+			}
+			for _, id := range []string{"a", "b"} {
+				task := realWorkflowTask(id, "linux/amd64")
+				task.Requires = []string{"inputs"}
+				h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, task)
+			}
+			for range 3 {
+				h.reconcile(t)
+				require.Len(t, h.provider.deployed, tc.deployed)
+			}
+		})
+	}
 }

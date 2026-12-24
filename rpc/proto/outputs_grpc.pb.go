@@ -33,10 +33,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	StratimOutputs_Limits_FullMethodName  = "/proto.StratimOutputs/Limits"
-	StratimOutputs_Upload_FullMethodName  = "/proto.StratimOutputs/Upload"
-	StratimOutputs_Put_FullMethodName     = "/proto.StratimOutputs/Put"
-	StratimOutputs_Publish_FullMethodName = "/proto.StratimOutputs/Publish"
+	StratimOutputs_Limits_FullMethodName     = "/proto.StratimOutputs/Limits"
+	StratimOutputs_Upload_FullMethodName     = "/proto.StratimOutputs/Upload"
+	StratimOutputs_Put_FullMethodName        = "/proto.StratimOutputs/Put"
+	StratimOutputs_Publish_FullMethodName    = "/proto.StratimOutputs/Publish"
+	StratimOutputs_Inputs_FullMethodName     = "/proto.StratimOutputs/Inputs"
+	StratimOutputs_InputFiles_FullMethodName = "/proto.StratimOutputs/InputFiles"
+	StratimOutputs_InputGet_FullMethodName   = "/proto.StratimOutputs/InputGet"
+	StratimOutputs_InputsDone_FullMethodName = "/proto.StratimOutputs/InputsDone"
 )
 
 // StratimOutputsClient is the client API for StratimOutputs service.
@@ -59,6 +63,13 @@ const (
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
 // what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
 // too slowly, and PERMISSION_DENIED a repo that is not the agent's.
+//
+// An agent that also delivers the inputs of steps, the outputs of others, tells
+// so with "inputs". Before a step starts that has some it asks Inputs, again
+// while that tells to wait; gets the files InputFiles tells
+// of; and tells of them with InputsDone. If it cannot, the step is not started.
+// NOT_FOUND is a file, or are files, not there any more: the message tells the
+// user why.
 type StratimOutputsClient interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(ctx context.Context, in *OutputLimitsRequest, opts ...grpc.CallOption) (*OutputLimitsResponse, error)
@@ -75,6 +86,18 @@ type StratimOutputsClient interface {
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.
 	Publish(ctx context.Context, in *OutputPublishRequest, opts ...grpc.CallOption) (*OutputPublishResponse, error)
+	// Inputs tells where the inputs of a step are from. It waits for a while
+	// for outputs whose agent did not send them all yet.
+	Inputs(ctx context.Context, in *InputsRequest, opts ...grpc.CallOption) (*InputsResponse, error)
+	// InputFiles gives files of an input, a page at a time. Asked again for the
+	// same page it gives new links.
+	InputFiles(ctx context.Context, in *InputFilesRequest, opts ...grpc.CallOption) (*InputFilesResponse, error)
+	// InputGet reads a file of an input that has no link through the server.
+	// An agent has max_gets at a time, and waits as for a Put.
+	InputGet(ctx context.Context, in *InputGetRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[InputGetResponse], error)
+	// InputsDone tells what became of the inputs of a step. Told again, it is
+	// well.
+	InputsDone(ctx context.Context, in *InputsDoneRequest, opts ...grpc.CallOption) (*InputsDoneResponse, error)
 }
 
 type stratimOutputsClient struct {
@@ -128,6 +151,55 @@ func (c *stratimOutputsClient) Publish(ctx context.Context, in *OutputPublishReq
 	return out, nil
 }
 
+func (c *stratimOutputsClient) Inputs(ctx context.Context, in *InputsRequest, opts ...grpc.CallOption) (*InputsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InputsResponse)
+	err := c.cc.Invoke(ctx, StratimOutputs_Inputs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *stratimOutputsClient) InputFiles(ctx context.Context, in *InputFilesRequest, opts ...grpc.CallOption) (*InputFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InputFilesResponse)
+	err := c.cc.Invoke(ctx, StratimOutputs_InputFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *stratimOutputsClient) InputGet(ctx context.Context, in *InputGetRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[InputGetResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &StratimOutputs_ServiceDesc.Streams[1], StratimOutputs_InputGet_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[InputGetRequest, InputGetResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type StratimOutputs_InputGetClient = grpc.ServerStreamingClient[InputGetResponse]
+
+func (c *stratimOutputsClient) InputsDone(ctx context.Context, in *InputsDoneRequest, opts ...grpc.CallOption) (*InputsDoneResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InputsDoneResponse)
+	err := c.cc.Invoke(ctx, StratimOutputs_InputsDone_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // StratimOutputsServer is the server API for StratimOutputs service.
 // All implementations must embed UnimplementedStratimOutputsServer
 // for forward compatibility.
@@ -148,6 +220,13 @@ func (c *stratimOutputsClient) Publish(ctx context.Context, in *OutputPublishReq
 // Without one: RESOURCE_EXHAUSTED is a server that has no room, INVALID_ARGUMENT
 // what may not be kept, DEADLINE_EXCEEDED a Put whose bytes came
 // too slowly, and PERMISSION_DENIED a repo that is not the agent's.
+//
+// An agent that also delivers the inputs of steps, the outputs of others, tells
+// so with "inputs". Before a step starts that has some it asks Inputs, again
+// while that tells to wait; gets the files InputFiles tells
+// of; and tells of them with InputsDone. If it cannot, the step is not started.
+// NOT_FOUND is a file, or are files, not there any more: the message tells the
+// user why.
 type StratimOutputsServer interface {
 	// Limits tells what may be kept, before any file is read.
 	Limits(context.Context, *OutputLimitsRequest) (*OutputLimitsResponse, error)
@@ -164,6 +243,18 @@ type StratimOutputsServer interface {
 	// Publish tells what became of the outputs of a step, all of them or none.
 	// Told again the same, it is well.
 	Publish(context.Context, *OutputPublishRequest) (*OutputPublishResponse, error)
+	// Inputs tells where the inputs of a step are from. It waits for a while
+	// for outputs whose agent did not send them all yet.
+	Inputs(context.Context, *InputsRequest) (*InputsResponse, error)
+	// InputFiles gives files of an input, a page at a time. Asked again for the
+	// same page it gives new links.
+	InputFiles(context.Context, *InputFilesRequest) (*InputFilesResponse, error)
+	// InputGet reads a file of an input that has no link through the server.
+	// An agent has max_gets at a time, and waits as for a Put.
+	InputGet(*InputGetRequest, grpc.ServerStreamingServer[InputGetResponse]) error
+	// InputsDone tells what became of the inputs of a step. Told again, it is
+	// well.
+	InputsDone(context.Context, *InputsDoneRequest) (*InputsDoneResponse, error)
 	mustEmbedUnimplementedStratimOutputsServer()
 }
 
@@ -185,6 +276,18 @@ func (UnimplementedStratimOutputsServer) Put(grpc.ClientStreamingServer[OutputPu
 }
 func (UnimplementedStratimOutputsServer) Publish(context.Context, *OutputPublishRequest) (*OutputPublishResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Publish not implemented")
+}
+func (UnimplementedStratimOutputsServer) Inputs(context.Context, *InputsRequest) (*InputsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Inputs not implemented")
+}
+func (UnimplementedStratimOutputsServer) InputFiles(context.Context, *InputFilesRequest) (*InputFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InputFiles not implemented")
+}
+func (UnimplementedStratimOutputsServer) InputGet(*InputGetRequest, grpc.ServerStreamingServer[InputGetResponse]) error {
+	return status.Error(codes.Unimplemented, "method InputGet not implemented")
+}
+func (UnimplementedStratimOutputsServer) InputsDone(context.Context, *InputsDoneRequest) (*InputsDoneResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InputsDone not implemented")
 }
 func (UnimplementedStratimOutputsServer) mustEmbedUnimplementedStratimOutputsServer() {}
 func (UnimplementedStratimOutputsServer) testEmbeddedByValue()                        {}
@@ -268,6 +371,71 @@ func _StratimOutputs_Publish_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _StratimOutputs_Inputs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InputsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StratimOutputsServer).Inputs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StratimOutputs_Inputs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StratimOutputsServer).Inputs(ctx, req.(*InputsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _StratimOutputs_InputFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InputFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StratimOutputsServer).InputFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StratimOutputs_InputFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StratimOutputsServer).InputFiles(ctx, req.(*InputFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _StratimOutputs_InputGet_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(InputGetRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(StratimOutputsServer).InputGet(m, &grpc.GenericServerStream[InputGetRequest, InputGetResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type StratimOutputs_InputGetServer = grpc.ServerStreamingServer[InputGetResponse]
+
+func _StratimOutputs_InputsDone_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InputsDoneRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(StratimOutputsServer).InputsDone(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: StratimOutputs_InputsDone_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(StratimOutputsServer).InputsDone(ctx, req.(*InputsDoneRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // StratimOutputs_ServiceDesc is the grpc.ServiceDesc for StratimOutputs service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -287,12 +455,29 @@ var StratimOutputs_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "Publish",
 			Handler:    _StratimOutputs_Publish_Handler,
 		},
+		{
+			MethodName: "Inputs",
+			Handler:    _StratimOutputs_Inputs_Handler,
+		},
+		{
+			MethodName: "InputFiles",
+			Handler:    _StratimOutputs_InputFiles_Handler,
+		},
+		{
+			MethodName: "InputsDone",
+			Handler:    _StratimOutputs_InputsDone_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
 			StreamName:    "Put",
 			Handler:       _StratimOutputs_Put_Handler,
 			ClientStreams: true,
+		},
+		{
+			StreamName:    "InputGet",
+			Handler:       _StratimOutputs_InputGet_Handler,
+			ServerStreams: true,
 		},
 	},
 	Metadata: "outputs.proto",

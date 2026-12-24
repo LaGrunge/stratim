@@ -97,6 +97,8 @@ func (s *RPC) Next(c context.Context, agentFilter rpc.Filter) (*rpc.Workflow, er
 	}
 	maps.Copy(agentFilter.Labels, agentServerLabels)
 
+	agentFilter.Capabilities = capabilitiesOf(c)
+
 	log.Trace().Msgf("Agent %s[%d] tries to pull task with labels: %v", agent.Name, agent.ID, agentFilter.Labels)
 
 	rpcWorkflow, err := s.scheduler.Poll(c, agent.ID, agentFilter, func(task *model.Task) error {
@@ -708,6 +710,7 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 	agent.Capacity = int32(info.Capacity)
 	agent.Version = info.Version
 	agent.CustomLabels = info.CustomLabels
+	agent.Capabilities = capabilitiesOf(ctx)
 
 	err = s.store.AgentUpdate(agent)
 	if err != nil {

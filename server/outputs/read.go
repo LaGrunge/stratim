@@ -94,8 +94,12 @@ type File struct {
 // Open opens the file for as long as ctx: so that what is wrong with the store
 // is known before anything is sent. It gives ErrLost if there is no such object.
 func (s *Service) Open(ctx context.Context, file *model.StoredFile) (*File, error) {
+	return s.openAt(ctx, file, 0)
+}
+
+func (s *Service) openAt(ctx context.Context, file *model.StoredFile, offset int64) (*File, error) {
 	ctx, end := context.WithCancelCause(ctx)
-	c := &File{ctx: ctx, end: end, blobs: s.blobs, file: file}
+	c := &File{ctx: ctx, end: end, blobs: s.blobs, file: file, at: offset}
 	if err := c.reopen(); err != nil {
 		end(err)
 		return nil, err

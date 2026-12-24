@@ -61,7 +61,7 @@ func PullsV2(views *view.Service) gin.HandlerFunc {
 			}
 			query.Numbers = append(query.Numbers, number)
 		}
-		list, err := views.Pulls(c, v2Access(c), query)
+		list, err := views.Pulls(c.Request.Context(), v2Access(c), query)
 		if err != nil {
 			writeV2Error(c, err)
 			return
@@ -105,7 +105,7 @@ func PullV2(views *view.Service) gin.HandlerFunc {
 			writeV2Error(c, view.Errorf(view.NotFound, "no pull request at this path: give the owner, the name and the number"))
 			return
 		}
-		detail, err := views.Pull(c, v2Access(c), repo, number)
+		detail, err := views.Pull(c.Request.Context(), v2Access(c), repo, number)
 		if err != nil {
 			writeV2Error(c, err)
 			return

@@ -25,6 +25,8 @@ import (
 type Dependency struct {
 	Name     string `yaml:"name"`
 	Optional bool   `yaml:"optional,omitempty"`
+	// Implied is one the config does not have: it follows from an input.
+	Implied bool `yaml:"-"`
 }
 
 // DependsOn represents a list of dependencies that can be unmarshalled from:

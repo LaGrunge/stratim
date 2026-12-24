@@ -360,6 +360,46 @@ func TestLintErrors(t *testing.T) {
 			want: "Path `/woodpecker/src/github.com/octocat/hello/**` looks at every file of the workspace: start it with a directory",
 		},
 		{
+			from: "{steps: { build: { image: golang, outputs: { p: a/p } } }, services: [ { name: database, image: mysql, inputs: [ build/p ] } ] }",
+			want: "`inputs` is only allowed on steps",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p } }, serve: { image: golang, detach: true, inputs: [ build/p ] } }",
+			want: "A detached step cannot have `inputs`",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p } }, test: { image: golang, inputs: [ build/p, { step: build, output: p } ] } }",
+			want: "input \"build/p\": it is there twice",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p } }, test: { image: golang, inputs: [ build/q ] } }",
+			want: "input \"build/q\": the step has no such output",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p } }, test: { image: golang, inputs: [ make/p ] } }",
+			want: "input \"make/p\": there is no such step",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p }, inputs: [ build/p ] } }",
+			want: "input \"build/p\" is of the step itself",
+		},
+		{
+			from: "steps: [ { name: build, image: golang, outputs: { q: a/p } }, { name: build, image: golang }, { name: test, image: golang, inputs: [ build/p ] } ]",
+			want: "input \"build/p\": the step has no such output",
+		},
+		{
+			from: "steps: { logs: { image: golang, on_finish: true, outputs: { p: a/p } }, test: { image: golang, inputs: [ logs/p ] } }",
+			want: "input \"logs/p\": an `on_finish` step runs after all other steps",
+		},
+		{
+			from: "steps: { build: { image: golang, outputs: { p: a/p } }, test: { image: golang, inputs: [ { step: build, output: p, path: /etc } ] } }",
+			want: "input \"build/p\": path \"/etc\" is not in the workspace /woodpecker",
+		},
+		{
+			from: "steps: { test: { image: golang, inputs: [ build/Pkg ] } }",
+			want: "input \"build/Pkg\": no output has the name \"Pkg\"",
+		},
+		{
 			from: "{priority: 11, steps: { build: { image: golang } } }",
 			want: "`priority` must be from -10 to 10, not 11",
 		},

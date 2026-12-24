@@ -260,7 +260,7 @@ func DeletePipeline(c *gin.Context) {
 
 	_store := store.FromContext(c)
 
-	if err := deleteStoredLogs(c, _store, pl.ID); err != nil {
+	if err := deleteStoredLogs(c.Request.Context(), _store, pl.ID); err != nil {
 		c.String(http.StatusInternalServerError, "Error deleting pipeline logs. %s", err)
 		return
 	}
@@ -361,7 +361,7 @@ func GetPipelineLastByBranch(c *gin.Context) {
 func GetStepLogs(c *gin.Context) {
 	step := session.Step(c)
 
-	logs, err := server.Config.Services.LogStore.LogFind(c, step)
+	logs, err := server.Config.Services.LogStore.LogFind(c.Request.Context(), step)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -480,7 +480,7 @@ func DeleteStepLogs(c *gin.Context) {
 		return
 	}
 
-	err := service_log.DeleteAll(c, server.Config.Services.LogStore, _step)
+	err := service_log.DeleteAll(c.Request.Context(), server.Config.Services.LogStore, _step)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -847,7 +847,7 @@ func DeletePipelineLogs(c *gin.Context) {
 	}
 
 	for _, step := range steps {
-		if lErr := service_log.DeleteAll(c, server.Config.Services.LogStore, step); lErr != nil {
+		if lErr := service_log.DeleteAll(c.Request.Context(), server.Config.Services.LogStore, step); lErr != nil {
 			err = errors.Join(err, lErr)
 		}
 	}

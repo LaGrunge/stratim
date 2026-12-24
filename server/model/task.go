@@ -67,6 +67,9 @@ type Task struct {
 	// Holders are the agents attempts before were given to that named none:
 	// they do not get it again, see MayRun.
 	Holders []int64 `json:"holders,omitempty" xorm:"json 'holders'"`
+	// Requires are the capabilities an agent has to have to get it, see
+	// rpc.Filter.
+	Requires []string `json:"requires,omitempty" xorm:"json 'requires'"`
 	// Lost counts the attempts before that lost their agents.
 	Lost int `json:"-" xorm:"NOT NULL DEFAULT 0 'lost'"`
 } //	@name	Task

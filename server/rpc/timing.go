@@ -27,12 +27,12 @@ import (
 )
 
 // timingInterceptor times each RPC into sli.RPC on the clock now, by
-// method and the code it ends with; the long polls, Next and Wait, wait
+// method and the code it ends with; the long polls, Next, Wait and Inputs, wait
 // for work rather than do it and are left out.
 func timingInterceptor(now func() time.Time) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		switch info.FullMethod {
-		case proto.Woodpecker_Next_FullMethodName, proto.Woodpecker_Wait_FullMethodName:
+		case proto.Woodpecker_Next_FullMethodName, proto.Woodpecker_Wait_FullMethodName, proto.StratimOutputs_Inputs_FullMethodName:
 			return handler(ctx, req)
 		}
 		start := now()
