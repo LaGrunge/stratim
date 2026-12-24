@@ -417,3 +417,46 @@ func TestExclamationMark(t *testing.T) {
 		assert.Equal(t, []string{"!note/x"}, paths(r), r.Output.Name)
 	}
 }
+
+func TestRoom(t *testing.T) {
+	disk := NewDisk(t.TempDir(), 100)
+	disk.stat = func(string) (DiskStat, error) { return DiskStat{Free: 1 << 40, Total: 1 << 41}, nil }
+	room, _, err := disk.Room(60)
+	require.NoError(t, err)
+	assert.EqualValues(t, 60, disk.Used())
+	_, err = room.WriteAt([]byte("there"), 10)
+	require.NoError(t, err)
+
+	_, later, err := disk.Room(60)
+	require.ErrorContains(t, err, "the agent has room for 100 B")
+	assert.True(t, later, "once the other is given back")
+	_, later, err = disk.Room(101)
+	require.Error(t, err)
+	assert.False(t, later, "it never fits")
+
+	require.NoError(t, room.Close())
+	assert.Zero(t, disk.Used())
+	entries, err := os.ReadDir(disk.dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+
+	refused := errors.New("this agent keeps no files")
+	_, later, err = NoDisk(refused).Room(1)
+	assert.ErrorIs(t, err, refused)
+	assert.False(t, later)
+	assert.ErrorIs(t, NoDisk(refused).Refused(), refused)
+	assert.NoError(t, disk.Refused())
+
+	gone := NewDisk(filepath.Join(t.TempDir(), "gone"), 100)
+	gone.stat = disk.stat
+	_, later, err = gone.Room(1)
+	require.Error(t, err)
+	assert.False(t, later)
+	assert.Zero(t, gone.Used())
+}
+
+// The digest of an output is made of these lines: it is the same in the server and
+// the agent, and may not change.
+func TestDigestLine(t *testing.T) {
+	assert.Equal(t, "ab 12 755 bin/a b\n", DigestLine("ab", 12, 0o100755, "bin/a b"))
+}

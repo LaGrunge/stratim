@@ -180,6 +180,12 @@ func (e *docker) SetupWorkflow(ctx context.Context, conf *backend_types.Config, 
 }
 
 func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUUID string) error {
+	return e.startStep(ctx, step, taskUUID, nil)
+}
+
+// startStep creates the container of a step and starts it, with prepare, if there
+// is one, done between.
+func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUUID string, prepare func() error) error {
 	options, err := parseBackendOptions(step)
 	if err != nil {
 		log.Error().Err(err).Msg("could not parse backend options")
@@ -275,6 +281,12 @@ func (e *docker) StartStep(ctx context.Context, step *backend_types.Step, taskUU
 			if err != nil {
 				return err
 			}
+		}
+	}
+
+	if prepare != nil {
+		if err := prepare(); err != nil {
+			return err
 		}
 	}
 

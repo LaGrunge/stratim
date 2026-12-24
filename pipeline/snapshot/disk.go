@@ -135,6 +135,40 @@ func (d *Disk) take(n int64) error {
 	return nil
 }
 
+// Refused is why no files are kept there, nil if they are.
+func (d *Disk) Refused() error { return d.refused }
+
+// Room is a file of a Disk for files that come from elsewhere.
+type Room struct {
+	*os.File
+	disk   *Disk
+	size   int64
+	remove func() error
+}
+
+// Room gives a file with room for n bytes, or tells why there is none. The
+// second tells whether there may be some later, when others gave theirs back.
+func (d *Disk) Room(n int64) (room *Room, later bool, err error) {
+	if d.refused != nil {
+		return nil, false, d.refused
+	}
+	if err := d.take(n); err != nil {
+		return nil, n <= d.max, err
+	}
+	f, remove, err := d.create()
+	if err != nil {
+		d.give(n)
+		return nil, false, err
+	}
+	return &Room{File: f, disk: d, size: n, remove: remove}, false, nil
+}
+
+// Close gives the room back.
+func (r *Room) Close() error {
+	defer r.disk.give(r.size)
+	return errors.Join(r.File.Close(), r.remove())
+}
+
 func (d *Disk) give(n int64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

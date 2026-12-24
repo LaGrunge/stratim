@@ -59,6 +59,9 @@ type stepDaemon struct {
 	running    bool // the container keeps running after its stream ends
 	failWait   bool // the daemon cannot tell whether the container stopped
 
+	// placing is what the archives sent to it do, see delivery_test.go.
+	placing
+
 	mu       sync.Mutex
 	calls    []string
 	started  chan struct{}
@@ -94,6 +97,7 @@ func (d *stepDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasSuffix(path, "/containers/create"):
 		d.record("create")
+		d.create(r)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"Id":"c1","Warnings":[]}`))
@@ -123,6 +127,13 @@ func (d *stepDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"StatusCode":0}`))
+	case strings.HasSuffix(path, "/archive") && r.Method == http.MethodHead:
+		d.stat(w, r)
+	case strings.HasSuffix(path, "/archive"):
+		d.unpack(w, r)
+	case strings.HasSuffix(path, "/changes"), strings.HasSuffix(path, "/wp_1_files/json"):
+		d.record("GET " + path[strings.LastIndex(path, "/")+1:])
+		d.tell(w, path)
 	case strings.HasSuffix(path, "/logs"):
 		d.record("logs")
 		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")

@@ -41,6 +41,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/logger"
@@ -202,6 +203,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		return err
 	}
 	keeper := outputs.New(agentCtx, agentConn.MainConn, backendEngine.Name(), outputsDisk)
+	if bringsInputs(backendEngine, outputsDisk) {
+		agentConn.AddCapability(rpc.CapabilityInputs)
+	}
 
 	customLabels := make(map[string]string)
 	if err := stringSliceAddToMap(c.StringSlice("labels"), customLabels); err != nil {
@@ -394,6 +398,13 @@ func flushLogs(client rpc.Peer) {
 		defer cancel()
 		client.FlushLogs(ctx)
 	}
+}
+
+// bringsInputs tells whether the agent is able to have the files of others in the
+// workspace of a step before it starts: they wait on the disk until all are there.
+func bringsInputs(engine types.Backend, disk *snapshot.Disk) bool {
+	_, able := engine.(delivery.Backend)
+	return able && disk.Refused() == nil
 }
 
 // newOutputsDisk makes what the files of steps wait on to be sent. That it

@@ -50,6 +50,7 @@ func TestAuthInterceptorAttachToken(t *testing.T) {
 	t.Parallel()
 
 	interceptor := &AuthInterceptor{accessToken: "token", capabilities: []string{rpc.CapabilityOutputs}}
+	(&AgentConn{AuthInterceptor: interceptor}).AddCapability(rpc.CapabilityInputs)
 	base := metadata.AppendToOutgoingContext(t.Context(), "extra", "value")
 	ctx, token := interceptor.attachToken(base)
 
@@ -57,7 +58,7 @@ func TestAuthInterceptorAttachToken(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"token"}, md.Get("token"))
 	assert.Equal(t, []string{"value"}, md.Get("extra"))
-	assert.Equal(t, []string{"outputs"}, md.Get(rpc.CapabilitiesHeader))
+	assert.Equal(t, []string{"outputs", "inputs"}, md.Get(rpc.CapabilitiesHeader))
 	assert.Equal(t, "token", token)
 }
 

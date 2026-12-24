@@ -14,6 +14,7 @@
 
 // Package outputs keeps the files the steps of an agent leave: it has them
 // taken when a step ended, and sends them to the server beside the steps after.
+// It gets those that others kept, the inputs of a step, before that starts.
 package outputs
 
 import (
@@ -73,14 +74,18 @@ type Keeper struct {
 	disk    *snapshot.Disk
 	http    *http.Client
 	links   chan struct{}
-	stores  stores
-	endWait time.Duration
-	lateFor time.Duration
+	// getLinks are the files read by links at a time, gets those through the
+	// server.
+	getLinks chan struct{}
+	stores   stores
+	endWait  time.Duration
+	lateFor  time.Duration
 
 	mu sync.Mutex
 	// limits are those the server told last.
 	limits *proto.OutputLimitsResponse
 	puts   chan struct{}
+	gets   chan struct{}
 	// sending are the steps whose files are not sent yet, left how many.
 	sending sync.WaitGroup
 	left    atomic.Int64
@@ -91,7 +96,7 @@ type Keeper struct {
 func New(ctx context.Context, conn grpc.ClientConnInterface, backend string, disk *snapshot.Disk) *Keeper {
 	return &Keeper{
 		ctx: ctx, api: proto.NewStratimOutputsClient(conn), backend: backend, disk: disk, http: linkClient(),
-		links: make(chan struct{}, linksAtOnce), stores: stores{wait: storeWait}, endWait: endWait, lateFor: lateFor,
+		links: make(chan struct{}, linksAtOnce), getLinks: make(chan struct{}, linksAtOnce), stores: stores{wait: storeWait}, endWait: endWait, lateFor: lateFor,
 	}
 }
 

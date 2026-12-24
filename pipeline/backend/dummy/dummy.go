@@ -62,6 +62,9 @@ const (
 	// EnvKeyStepTick makes the step write "tick N" every so long while it
 	// sleeps (see EnvKeyStepSleep): SLEEP/TICK lines after its output.
 	EnvKeyStepTick = "TICK"
+	// EnvKeyStepPlaceFail makes StartStepWith fail to put the files of inputs in
+	// the workspace.
+	EnvKeyStepPlaceFail = "STEP_PLACE_FAIL"
 	// EnvKeyStepFiles are the files the step leaves in the workspace, as the
 	// JSON of a list of File.
 	EnvKeyStepFiles = "STEP_FILES"
@@ -280,7 +283,7 @@ func (e *dummy) TailStep(ctx context.Context, step *backend_types.Step, taskUUID
 	if tick, ok := step.Environment[EnvKeyStepTick]; ok {
 		return tickingOutput(ctx, step, tick)
 	}
-	return io.NopCloser(strings.NewReader(dummyExecStepOutput(step))), nil
+	return io.NopCloser(strings.NewReader(e.placed(step, taskUUID) + dummyExecStepOutput(step))), nil
 }
 
 // tickingOutput is the output of a step writing a line every tick while it

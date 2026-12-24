@@ -25,6 +25,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/state"
@@ -142,6 +143,36 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 	return nil
 }
 
+// start has the backend start a step, with the files of its inputs. The time these
+// take is not the step's, as that to pull its image.
+func (r *Runtime) start(ctx context.Context, step *backend_types.Step) error {
+	plain := func() error { return r.engine.StartStep(ctx, step, r.taskUUID) }
+	if len(step.Inputs) == 0 {
+		return plain()
+	}
+	backend, able := r.engine.(delivery.Backend)
+	able = able && r.inputs != nil
+	if !able && slices.ContainsFunc(step.Inputs, func(in *backend_types.Input) bool { return !in.InWorkspace() }) {
+		return fmt.Errorf("the step has inputs, and the %s backend cannot bring files to steps yet", r.engine.Name())
+	}
+	if r.inputs == nil {
+		return plain()
+	}
+	brought := func() {}
+	if r.isFinalizer(step) {
+		r.keeping.begin()
+		brought = sync.OnceFunc(r.keeping.end)
+		defer brought()
+	}
+	return r.inputs.Bring(ctx, step, func(files []delivery.File) error {
+		brought()
+		if len(files) == 0 {
+			return plain()
+		}
+		return backend.StartStepWith(ctx, step, r.taskUUID, files)
+	})
+}
+
 // startStep starts the step container and spawns a goroutine to stream its logs.
 // It returns:
 //   - waitForLogs: must be called before WaitStep — it blocks until the log stream
@@ -159,7 +190,7 @@ func (r *Runtime) setStepEnv(step *backend_types.Step) error {
 // ignores the context of TailStep would keep open; release frees it.
 func (r *Runtime) startStep(step *backend_types.Step) (stepCtx context.Context, release, waitForLogs func(), startTime int64, err error) {
 	ctx := r.backendCtx(step)
-	if err := r.engine.StartStep(ctx, step, r.taskUUID); err != nil {
+	if err := r.start(ctx, step); err != nil {
 		return nil, nil, nil, 0, err
 	}
 	startTime = time.Now().Unix()
