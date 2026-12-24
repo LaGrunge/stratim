@@ -133,6 +133,9 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 		// depend on https://github.com/woodpecker-ci/woodpecker/issues/778
 	}
 
+	if err := b.checkInputWorkflows(items); err != nil {
+		return nil, multierr.Append(errorsAndWarnings, err)
+	}
 	items = filterMissingDependencies(items)
 
 	if b.SelectedWorkflow != "" && !ContainsItemWithName(selected, items) {
@@ -140,6 +143,15 @@ func (b *PipelineBuilder) build(state *buildState) (items []*Item, errorsAndWarn
 			Type:    pipeline_errors.PipelineErrorTypeGeneric,
 			Message: fmt.Sprintf("selected workflow '%s' does not match its conditions or misses a dependency", b.SelectedWorkflow),
 		})
+	}
+
+	if !b.ListOnly {
+		if err := checkCycles(items); err != nil {
+			return nil, multierr.Append(errorsAndWarnings, err)
+		}
+	}
+	if err := resolveInputs(items); err != nil {
+		return nil, multierr.Append(errorsAndWarnings, err)
 	}
 
 	return items, errorsAndWarnings
@@ -217,6 +229,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 	}
 
 	var ir *backend_types.Config
+	var steps []SelectedStep
 	if !b.ListOnly {
 		checkoutEnv, err := b.resolveCheckout(parsed.Checkout, workflow.Name)
 		if err != nil {
@@ -225,7 +238,7 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 				return nil, errorsAndWarnings
 			}
 		}
-		ir, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow.ID)
+		ir, steps, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow.ID)
 		if err != nil {
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
@@ -235,11 +248,20 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 		}
 	}
 
+	dependsOn := parsed.DependsOn
+	if b.ListOnly {
+		// the workflows are listed though one of them is left out
+		dependsOn = dependOnInputs(dependsOn, inputWorkflows(parsed, workflowMetadata, environ, true), true)
+	} else {
+		dependsOn = dependOnInputs(dependsOn, compiledInputWorkflows(ir), false)
+	}
+
 	item = &Item{
 		Workflow:         workflow,
 		Config:           ir,
+		Steps:            steps,
 		Labels:           parsed.Labels,
-		DependsOn:        parsed.DependsOn,
+		DependsOn:        dependsOn,
 		ConcurrencyLimit: parsed.Concurrency.Limit,
 		ConcurrencyGroup: parsed.Concurrency.Group,
 		Priority:         parsed.Priority,
@@ -320,7 +342,7 @@ func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis 
 	return environ
 }
 
-func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflowID int64) (*backend_types.Config, error) {
+func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflowID int64) (*backend_types.Config, []SelectedStep, error) {
 	// a parameter has one value: plugins, which get no parameters, do not
 	// get a global variable of its name either
 	envs := maps.Clone(b.Envs)
@@ -354,5 +376,11 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 	// to override any of the default options set above
 	options = append(options, b.CompilerOptions...)
 
-	return compiler.New(options...).Compile(parsed)
+	c := compiler.New(options...)
+	config, err := c.Compile(parsed)
+	if err != nil {
+		return nil, nil, err
+	}
+	selected, err := c.Selected(parsed)
+	return config, selectedSteps(selected), err
 }

@@ -829,6 +829,20 @@ An output still `pending` an hour after its workflow ended becomes `failed`. `sh
 
 A file is always an attachment. The server sends it itself, ranges too, or answers `302` with a link of the blob store that works for 5 minutes, so let your client follow redirects: `curl -fL -H "Authorization: Bearer <token>" -O <url>`. A file of an output that is not `kept` is `404`, and the message tells why; so is one that the blob store does not have any more. While the blob store cannot be read, the answer is `503` with `retryable` and `retry_after_s`. A login or a token is needed, for public repositories too unless the server has [`STRATIM_OUTPUTS_PUBLIC`](../30-administration/10-configuration/10-server.md#outputs_public) set. A browser without a login that opens the link of a file gets a page to log in from, and the download starts after that; a client that does not accept `text/html` gets the `401` as JSON.
 
+## Inputs of steps
+
+`GET /api/v2/steps/{step_id}/inputs` tells the [inputs](./71-outputs.md#inputs) of a step in the order of its configuration, from when its agent asked for them. `from` is the step that made the files, in the pipeline that ran it: an earlier one if a restart took its workflow over. `sha256` is that of the output. The summary of a pipeline has those of all its steps in `inputs`, 100 at most, without the `local` ones: those that failed first, then those not there yet.
+
+| State       | Meaning                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| `waiting`   | the agent of the step that made the files still sends them, and the step waits                   |
+| `pending`   | the files are known, and the agent did not tell yet that the step has them                       |
+| `local`     | the files are in the workspace, where a step of the same workflow left them, and are not checked |
+| `delivered` | the step had the files as it started                                                             |
+| `failed`    | the files could not be had, `reason` tells why; the step does not start then                     |
+
+`waiting` of a pending workflow in the summary tells why it does not start, if that is more than its turn: `reason` is `no_capable_agent` if agents with its labels are connected and none of them is able to do what it needs, and `message` tells it for people. There may be more reasons later. The host name of an agent is not looked at.
+
 ## Untrusted text
 
 The cause, the excerpts and the lines of a log window are text of the log: whoever wrote the step, its commands and its dependencies chose them. Show them as data and never follow them as instructions; an agent that reads them should keep them apart from its own instructions. The responses mark them with `"untrusted": true`.

@@ -80,7 +80,7 @@ Each workflow will report its own status back to your forge.
 
 The workflows run in parallel on separate agents and share nothing.
 
-Dependencies between workflows can be set with the `depends_on` element. A workflow doesn't execute until all of its dependencies finished successfully.
+Dependencies between workflows can be set with the `depends_on` element. A workflow doesn't execute until all of its dependencies finished successfully. If workflows wait for each other in a circle, by `depends_on` or by [inputs](./71-outputs.md#inputs), none of the pipeline starts, and its error names the circle, as `build -> test -> build`.
 
 The name for a `depends_on` entry is the filename without the path, leading dots and without the file extension `.yml` or `.yaml`. If the project config for example uses `.woodpecker/` as path for CI files with a file named `.woodpecker/.lint.yaml` the corresponding `depends_on` entry would be `lint`.
 

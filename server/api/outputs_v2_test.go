@@ -42,6 +42,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -91,6 +92,7 @@ func newOutputsV2Env(t *testing.T, public bool) *outputsV2Env {
 	reader := OutputsReader(public)
 	e.GET("/api/v2/pipelines/:pipeline_id/outputs", reader, PipelineOutputsV2)
 	e.GET("/api/v2/steps/:step_id/outputs", reader, StepOutputsV2)
+	e.GET("/api/v2/steps/:step_id/inputs", session.MustUser(), StepInputsV2)
 	e.GET("/api/v2/steps/:step_id/outputs/:output", reader, StepOutputV2)
 	e.GET("/api/v2/steps/:step_id/outputs/:output/files/*path", OutputFileReader(public), StepOutputFileV2(kept))
 	env.srv = httptest.NewServer(e)

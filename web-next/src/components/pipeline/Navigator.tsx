@@ -29,6 +29,7 @@ import {
   type TreeFilter,
   type TreeRow,
   moveCursor,
+  noAgent,
 } from '../../lib/model/pipeline';
 import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model/outputs';
 import { clock, spanSeconds } from '../../lib/model/words';
@@ -337,6 +338,7 @@ const WorkflowNode = memo(function WorkflowNode({
         {r.wf.variant && <span className="var"> {r.wf.variant}</span>}
       </span>
       {r.wf.stopping && <span className="tag">stopping</span>}
+      {noAgent(r.wf) && <span className="tag">no agent</span>}
       {r.wf.superseded_by && <span className="tag">restarted in #{r.wf.superseded_by}</span>}
       <span className="cnt">
         {done} of {total}

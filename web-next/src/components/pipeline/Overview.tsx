@@ -25,6 +25,7 @@ import {
   stepSeconds,
   workflowKind,
   type AttentionGroup,
+  noAgent,
 } from '../../lib/model/pipeline';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { kindOf } from '../../lib/model/kind';
@@ -270,6 +271,7 @@ const WorkflowRow = memo(function WorkflowRow({
         {w.variant && <span className="var"> {w.variant}</span>}
       </span>
       {w.stopping && <span className="tag">stopping</span>}
+      {noAgent(w) && <span className="tag">no agent</span>}
       {w.superseded_by && <span className="tag">restarted in #{w.superseded_by}</span>}
       <span className="st" aria-hidden="true">
         {w.steps.map((s) => {

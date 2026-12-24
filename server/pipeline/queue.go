@@ -79,6 +79,7 @@ func pipelineTasks(repo *model.Repo, org *model.Org, activePipeline *model.Pipel
 
 		timeout := workflowTimeout(item.Timeout, repo.Timeout)
 		if item.Config != nil {
+			task.Requires = requiredCapabilities(item)
 			item.Config.FinalizeTimeout = finalizeTimeout(item.Config.FinalizeTimeout, timeout)
 			task.FinalizeTimeout = int64(item.Config.FinalizeTimeout / time.Second)
 		}

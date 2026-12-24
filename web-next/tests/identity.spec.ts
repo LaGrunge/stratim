@@ -560,6 +560,8 @@ test('at 1180: how many more causes there are is not cut, and the switches of St
 });
 
 test('two repositories with one tag have their names in the rows of Pipelines and Pull requests', async ({ page }) => {
+  // an event tells a row with the repository it really has
+  await page.route('**/api/v2/events?*', (r) => r.abort());
   const OTHER = 'mariadb-corporation/columnstore-regression-tests-of-the-enterprise-server';
   await change(page, /\/api\/v2\/(pipelines|pulls)(\?|$)/, (x, i) => (x.repo = i % 2 ? OTHER : COL));
   for (const width of [1180, 1440, 1920]) {

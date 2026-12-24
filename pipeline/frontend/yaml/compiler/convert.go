@@ -181,6 +181,11 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		return nil, err
 	}
 
+	inputs, err := stepInputs(container, workspaceBase, workspaceDir)
+	if err != nil {
+		return nil, err
+	}
+
 	failure := container.Failure
 	if container.Failure == "" {
 		failure = string(metadata.FailureFail)
@@ -224,6 +229,7 @@ func (c *Compiler) createProcess(container *yaml_types.Container, workflow *yaml
 		BackendOptions: container.BackendOptions,
 		WorkflowLabels: workflow.Labels,
 		Outputs:        outputs,
+		Inputs:         inputs,
 	}, nil
 }
 
@@ -234,7 +240,7 @@ func stepOutputs(container *yaml_types.Container, base, dir string) ([]*backend_
 		return nil, nil
 	}
 	base = path.Clean(base)
-	below := strings.TrimPrefix(strings.TrimPrefix(dir, strings.TrimSuffix(base, "/")), "/")
+	below := belowBase(base, dir)
 	var outputs []*backend_types.Output
 	for _, o := range container.Outputs {
 		if err := o.Check(); err != nil {
@@ -251,6 +257,30 @@ func stepOutputs(container *yaml_types.Container, base, dir string) ([]*backend_
 		outputs = append(outputs, &backend_types.Output{Name: o.Name, Paths: globs, Dir: below, FromBase: fromBase, When: when, Keep: time.Duration(o.Keep)})
 	}
 	return outputs, nil
+}
+
+func belowBase(base, dir string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(dir, strings.TrimSuffix(base, "/")), "/")
+}
+
+// stepInputs are the inputs of a step, base and dir as in stepOutputs. Which of
+// a matrix those of another workflow are of is not known here.
+func stepInputs(container *yaml_types.Container, base, dir string) ([]*backend_types.Input, error) {
+	if err := container.Inputs.CheckAll(); err != nil {
+		return nil, fmt.Errorf("step %q: %w", container.Name, err)
+	}
+	base = path.Clean(base)
+	var inputs []*backend_types.Input
+	for _, in := range container.Inputs {
+		at, err := in.Resolve(base, dir)
+		if err != nil {
+			return nil, fmt.Errorf("step %q: %w", container.Name, err)
+		}
+		inputs = append(inputs, &backend_types.Input{
+			Step: in.Step, Output: in.Output, Workflow: in.Workflow, Path: at, Dir: belowBase(base, dir),
+		})
+	}
+	return inputs, nil
 }
 
 // isFinalizer reports whether container is a finalizer: on_finish is for

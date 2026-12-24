@@ -133,6 +133,9 @@ type StepOutput struct {
 	When   string      `xorm:"NOT NULL DEFAULT '' VARCHAR(10) 'kept_when'"`
 	State  OutputState `xorm:"NOT NULL VARCHAR(10) INDEX 'state'"`
 	Reason string      `xorm:"TEXT 'reason'"`
+	// FromBase tells that the paths of its files are relative to the base of the
+	// workspace, not to the working directory of the workflow.
+	FromBase bool `xorm:"NOT NULL DEFAULT false 'from_base'"`
 	// Keep is for how many seconds its files are kept.
 	Keep int64 `xorm:"NOT NULL 'keep'"`
 	// SetID has the files of one kept. Digest is the SHA-256 of what is in it:

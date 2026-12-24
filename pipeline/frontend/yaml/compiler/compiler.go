@@ -123,9 +123,7 @@ func New(opts ...Option) *Compiler {
 func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, error) {
 	config := new(backend_types.Config)
 
-	whenEnv := make(map[string]string)
-	maps.Copy(whenEnv, c.env)
-	maps.Copy(whenEnv, c.nonPluginEnv)
+	whenEnv := c.whenEnv()
 
 	if match, err := conf.When.Match(c.metadata, true, whenEnv); !match && err == nil {
 		// This pipeline does not match the configured filter so return an empty config and stop further compilation.
@@ -252,18 +250,11 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	// dependency of one on another step is met by then
 	steps := make([]*dagCompilerStep, 0, len(conf.Steps.ContainerList))
 	var finalizers []*dagCompilerStep
-	for pos, container := range conf.Steps.ContainerList {
-		// Skip if local and should not run local
-		if c.local && !container.When.IsLocal() {
-			continue
-		}
-
-		if match, err := container.When.Match(c.metadata, false, whenEnv); !match && err == nil {
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-
+	selected, err := c.Selected(conf)
+	if err != nil {
+		return nil, err
+	}
+	for pos, container := range selected {
 		stepType := backend_types.StepTypeCommands
 		if container.IsPlugin() {
 			stepType = backend_types.StepTypePlugin
@@ -304,6 +295,14 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		}
 		dagStep.dependsOn = ownDeps
 		finalizers = append(finalizers, dagStep)
+	}
+
+	// a step runs after those it has the inputs of
+	if err := orderByInputs(steps, nil, stepNames, finalizerNames); err != nil {
+		return nil, err
+	}
+	if err := orderByInputs(finalizers, steps, stepNames, nil); err != nil {
+		return nil, err
 	}
 
 	// generate stages out of steps

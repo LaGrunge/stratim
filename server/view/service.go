@@ -328,7 +328,8 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
 // workflows, their steps and the causes of the failed ones; two more for one
-// with a workflow that did not pass, one for one with a workflow not ended, two for one that may name a ticket; and, once in a while, the names of its
+// with a workflow that did not pass, one for one with a workflow not ended, one or two
+// for one whose steps have files of others as input, two for one that may name a ticket; and, once in a while, the names of its
 // agents and the pipeline before it, for the ETA of one that runs.
 func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	eventID := s.head()
@@ -348,6 +349,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	in := pipelineInputs{links: s.links(repo), now: time.Now(), causes: causesOf(a.Store(), trees, []int64{p.ID})}
 	p.Workflows = trees[p.ID]
 	in.restarts = restartsOf(a.Store(), p)
+	in.waiting = waitingOf(a.Store(), p, in.now)
 	in.typical = s.Durations.Typical(a.Store(), repo, p)
 	if a.CanPush(repo) {
 		// a name is by default the name of the agent's machine: not for all
@@ -355,6 +357,7 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		in.agents = s.agents.of(a.Store(), p.Workflows, in.now)
 	}
 	sum := newSummary(repo, p, in, eventID)
+	sum.Inputs = summaryInputs(a.Store(), p)
 	sum.Tickets = ticketsOf(a.Store(), namedBy(p))[0]
 	if sum.WaitedForBy, err = waitersOf(a.Store(), p); err != nil {
 		return nil, err

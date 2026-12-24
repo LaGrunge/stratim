@@ -19,6 +19,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -47,7 +49,8 @@ func (a *Autoscaler) answered(err error) {
 }
 
 // barredAgents are the agents of a bucket whose pending tasks are all barred
-// from them, as they held them before (see woodpecker.Task.Holders).
+// from them, as they held them before (see woodpecker.Task.Holders) or are not
+// able to (see woodpecker.Task.Requires).
 func (a *Autoscaler) barredAgents(buckets []agentBucket, pending []woodpecker.Task) map[string]struct{} {
 	waiting := make([][]woodpecker.Task, len(buckets))
 	for _, task := range pending {
@@ -59,12 +62,43 @@ func (a *Autoscaler) barredAgents(buckets []agentBucket, pending []woodpecker.Ta
 	for name, agent := range a.agents {
 		i := matchAgentToBucket(agent, buckets)
 		if i >= 0 && len(waiting[i]) > 0 && !slices.ContainsFunc(waiting[i], func(task woodpecker.Task) bool {
-			return !slices.Contains(task.Holders, agent.ID)
+			return !slices.Contains(task.Holders, agent.ID) && ableTo(agent, task)
 		}) {
 			barred[name] = struct{}{}
 		}
 	}
 	return barred
+}
+
+// ableTo tells that the agent has what the task requires: one that did not
+// connect yet may.
+func ableTo(agent *woodpecker.Agent, task woodpecker.Task) bool {
+	return agent.LastContact == 0 || hasAll(agent.Capabilities, task.Requires)
+}
+
+// worthScaling are the pending tasks machines are planned for: not those that require
+// what no agent connected of their bucket is able to. A new one has the same settings.
+func (a *Autoscaler) worthScaling(buckets []agentBucket, pending []woodpecker.Task) []woodpecker.Task {
+	connected := make([][]*woodpecker.Agent, len(buckets))
+	for _, agent := range a.agents {
+		if i := matchAgentToBucket(agent, buckets); i >= 0 && agent.LastContact != 0 && !a.silent(agent) {
+			connected[i] = append(connected[i], agent)
+		}
+	}
+	var worth []woodpecker.Task
+	for _, task := range pending {
+		i := routeTaskToBucket(task, buckets)
+		if i >= 0 && len(connected[i]) > 0 && !slices.ContainsFunc(connected[i], func(agent *woodpecker.Agent) bool { return ableTo(agent, task) }) {
+			log.Warn().Str("task", task.ID).Strs("requires", task.Requires).Msg("the settings of the agents here do not let them do what a task requires: not scaling for it")
+			continue
+		}
+		worth = append(worth, task)
+	}
+	return worth
+}
+
+func hasAll(capabilities, required []string) bool {
+	return !slices.ContainsFunc(required, func(r string) bool { return !slices.Contains(capabilities, r) })
 }
 
 // isCapacity tells that the agent may take a pending task, by the last plan.

@@ -314,6 +314,8 @@ type (
 		Version      string            `json:"version"`
 		NoSchedule   bool              `json:"no_schedule"`
 		CustomLabels map[string]string `json:"custom_labels"`
+		// Capabilities are what the agent told it is able to as it connected.
+		Capabilities []string `json:"capabilities"`
 	}
 
 	// Task is the JSON data for a task.
@@ -327,6 +329,8 @@ type (
 		Priority     int               `json:"priority"`
 		// Holders are the agents that ran it before and do not get it again.
 		Holders []int64 `json:"holders,omitempty"`
+		// Requires are the capabilities an agent has to have to get it.
+		Requires []string `json:"requires,omitempty"`
 	}
 
 	// Org is the JSON data for an organization.
