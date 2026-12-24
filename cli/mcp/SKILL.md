@@ -43,6 +43,8 @@ relative, log text after `|`.
 4. **More causes:** `ci_explain step=N` for each other failed step the answer names.
    **A test step failed:** `ci_tests pipeline=N` names the tests that failed or were flaky, with their step
    and log line, in one call; then `ci_log step=S around=line:L`.
+   **What did it run?** `ci_config pipeline=N` lists the files of its config and, of a restart, which of them differ from
+   those of the pipeline before; `file=<path>` reads one, with the lines the errors are at.
    **Is it a flake?** `ci_flakes` lists the steps that failed and passed on the same code; with `flaky_step=N`, all
    that is known of one, to fix it. A step not listed may flake still: the first lines tell how much was compared.
    **Whose move is a pull request?** `ci_pulls` lists the open ones of a repo, or of the 20 most recently active, the longest waiting first, with what each waits

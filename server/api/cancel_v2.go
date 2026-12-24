@@ -110,9 +110,13 @@ func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason 
 		return nil, errors.New("api: no workflow end to cancel with")
 	}
 	_store := store.FromContext(c)
-	user := session.PrincipalOf(c).User
+	by := session.PrincipalOf(c)
+	info := &model.CancelInfo{CanceledByUser: by.User.Login}
+	if by.Bot != nil {
+		info.CanceledByToken = by.Bot.Name
+	}
 	// the cancel does not ask the forge: none is looked up for it
-	err = pipeline.Cancel(c, nil, _store, end, repo, user, pl, &model.CancelInfo{CanceledByUser: user.Login})
+	err = pipeline.Cancel(c, nil, _store, end, repo, by.User, pl, info)
 	switch {
 	case errors.Is(err, &pipeline.ErrBadRequest{}):
 		return nil, notCancelable(pl.Status)

@@ -453,7 +453,7 @@ func createNewOutOfOld(old *model.Pipeline) *model.Pipeline {
 	// a fresh run: the cancel of the old one is not its (the cancel of
 	// previous pipelines skips a pipeline canceled already), nor are its
 	// workflows
-	newPipeline.CancelInfo = nil
+	newPipeline.CancelInfo, newPipeline.CanceledByToken = nil, ""
 	newPipeline.Workflows = nil
 	return &newPipeline
 }

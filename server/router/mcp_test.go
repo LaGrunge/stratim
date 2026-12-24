@@ -88,6 +88,7 @@ func TestMCPRestrictedToken(t *testing.T) {
 
 	for tool, args := range map[string]string{
 		"ci_status":    fmt.Sprintf(`{"pipeline":%d}`, other.ID),
+		"ci_config":    fmt.Sprintf(`{"pipeline":%d}`, other.ID),
 		"ci_pipelines": `{"repo":"owner/other"}`,
 		"ci_crons":     `{"repo":"owner/other"}`,
 		"ci_settings":  `{"repo":"owner/other"}`,

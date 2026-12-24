@@ -3246,6 +3246,68 @@ func (_c *MockClient_PipelineCancel_Call) RunAndReturn(run func(pipelineID int64
 	return _c
 }
 
+// PipelineConfig provides a mock function for the type MockClient
+func (_mock *MockClient) PipelineConfig(pipelineID int64) (*woodpecker.PipelineConfig, error) {
+	ret := _mock.Called(pipelineID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineConfig")
+	}
+
+	var r0 *woodpecker.PipelineConfig
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*woodpecker.PipelineConfig, error)); ok {
+		return returnFunc(pipelineID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *woodpecker.PipelineConfig); ok {
+		r0 = returnFunc(pipelineID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.PipelineConfig)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(pipelineID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_PipelineConfig_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineConfig'
+type MockClient_PipelineConfig_Call struct {
+	*mock.Call
+}
+
+// PipelineConfig is a helper method to define mock.On call
+//   - pipelineID int64
+func (_e *MockClient_Expecter) PipelineConfig(pipelineID any) *MockClient_PipelineConfig_Call {
+	return &MockClient_PipelineConfig_Call{Call: _e.mock.On("PipelineConfig", pipelineID)}
+}
+
+func (_c *MockClient_PipelineConfig_Call) Run(run func(pipelineID int64)) *MockClient_PipelineConfig_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_PipelineConfig_Call) Return(pipelineConfig *woodpecker.PipelineConfig, err error) *MockClient_PipelineConfig_Call {
+	_c.Call.Return(pipelineConfig, err)
+	return _c
+}
+
+func (_c *MockClient_PipelineConfig_Call) RunAndReturn(run func(pipelineID int64) (*woodpecker.PipelineConfig, error)) *MockClient_PipelineConfig_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineCreate provides a mock function for the type MockClient
 func (_mock *MockClient) PipelineCreate(repoID int64, opts *woodpecker.PipelineOptions) (*woodpecker.Pipeline, error) {
 	ret := _mock.Called(repoID, opts)

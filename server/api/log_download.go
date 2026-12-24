@@ -16,14 +16,22 @@ package api
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/ansi"
 )
@@ -48,6 +56,90 @@ func appendDownloadLine(dst []byte, entry *model.LogEntry, lineNumbers, raw bool
 		dst = ansi.StripLine(dst, entry.Data)
 	}
 	return append(dst, '\n')
+}
+
+// errLogGone is of a log that was deleted; its text tells by whom or when.
+var errLogGone = errors.New("the log was deleted")
+
+type logGone struct{ explain.Gone }
+
+func (e logGone) Error() string      { return e.String() }
+func (logGone) Is(target error) bool { return target == errLogGone }
+
+// streamStepLog answers with the log of a step as a file with the name, line by line: it
+// is never in memory as a whole. With an error nothing was answered yet.
+func streamStepLog(c *gin.Context, step *model.Step, name string, lineNumbers, raw bool) error {
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": sanitizeDownloadFilename(name)}))
+	c.Header("Content-Type", "text/plain; charset=utf-8")
+	c.Header("X-Content-Type-Options", "nosniff")
+
+	ctx := c.Request.Context()
+	w := bufio.NewWriterSize(c.Writer, downloadBufferSize)
+	var line []byte
+	empty := true
+	err := server.Config.Services.LogStore.LogStream(ctx, step, func(entry *model.LogEntry) error {
+		empty = false
+		line = appendDownloadLine(line[:0], entry, lineNumbers, raw)
+		if _, err := w.Write(line); err != nil {
+			return clientError{err}
+		}
+		return nil
+	})
+	if gone := explain.GoneOf(step); err == nil && empty && gone.Deleted {
+		err = logGone{gone}
+	}
+	if err == nil {
+		if err = w.Flush(); err != nil {
+			err = clientError{err}
+		}
+	}
+
+	var clientErr clientError
+	switch {
+	case err == nil:
+		c.Status(http.StatusOK)
+	case errors.As(err, &clientErr) || ctx.Err() != nil:
+		// the client went away, nothing to answer
+		log.Debug().Err(err).Int64("step_id", step.ID).Msg("log download ended by the client")
+	case !c.Writer.Written():
+		// nothing reached the client yet, so the error can still be its answer
+		for _, name := range []string{"Content-Disposition", "Content-Type", "X-Content-Type-Options"} {
+			c.Writer.Header().Del(name)
+		}
+		return err
+	default:
+		log.Error().Err(err).Int64("step_id", step.ID).Msg("could not stream the step log")
+		abortDownload(c, w)
+	}
+	return nil
+}
+
+// downloadNameMaxLen is how long, in bytes, the name of a downloaded file may be: what
+// the file systems take.
+const downloadNameMaxLen = 200
+
+// sanitizeDownloadFilename makes a name one that every system can store a file under, in
+// the folder of the downloads: no separators, no control or invisible characters.
+func sanitizeDownloadFilename(filename string) string {
+	filename = strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || r == unicode.ReplacementChar || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '-'
+		}
+		return r
+	}, filename)
+	if len(filename) > downloadNameMaxLen {
+		// the extension stays
+		ext := path.Ext(filename)
+		if len(ext) > len(".json") {
+			ext = ""
+		}
+		cut := downloadNameMaxLen - len(ext)
+		for !utf8.RuneStart(filename[cut]) {
+			cut--
+		}
+		filename = filename[:cut] + ext
+	}
+	return strings.TrimSpace(strings.TrimRight(filename, ". "))
 }
 
 // clientError is a failed write to the client.

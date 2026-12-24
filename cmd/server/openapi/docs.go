@@ -6657,6 +6657,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/config": {
+            "get": {
+                "description": "The files of the config as they were read when the pipeline was made, before jsonnet and variables:\nof secrets they have the names only, as from_secret gives them. places are the lines the errors and\nwarnings of the pipeline are at, of those whose line is known. Of a restart, restart_of tells\nwhether it ran with the same config as the pipeline it restarts. For who may read the repo. With\nIf-None-Match and the ETag of the answer, 304 when nothing changed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Get the config of a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PipelineConfig"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/decline": {
             "post": {
                 "description": "Ends a blocked pipeline, which does not run, and answers with it. Needs push access to the repo; a\nbot token cannot decline. Of several requests at once one wins, as when it is approved.",
@@ -6730,6 +6788,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/pipelines/{pipeline_id}/metadata": {
+            "get": {
+                "description": "What the steps of the pipeline are told of it, as a file to run its workflows with on another\nmachine: ` + "`" + `woodpecker-cli exec --metadata-file` + "`" + `. What is in it is between the server and the CLI\nof the same version, no part of the API. Needs push access to the repo: 403 without it, 404\nfor who may not read the repo. Not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Download the metadata of a pipeline",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/pipelines/{pipeline_id}/outputs": {
             "get": {
                 "description": "The files its steps declare to keep, each output with what became of it: of every attempt\nof the steps, by step and attempt, in the order of the config. Those of the steps a restart credits\ncome first, each with the pipeline_number of the run it passed in. Those of the workflows that a\nrestart of the failed ones took over are not among them: taken_over tells the pipelines that have them.",
@@ -6781,6 +6906,65 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/pipelines/{pipeline_id}/prioritize": {
+            "post": {
+                "description": "Its workflows that wait are handed to agents before all others of the server. For admins of the\nserver, in a web browser: 403 for others, and for a personal or a bot token. 409 when nothing of\nthe pipeline waits in the queue.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipelines"
+                ],
+                "summary": "Put a pipeline first in the queue",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "the id of the pipeline",
+                        "name": "pipeline_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Prioritized"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -8845,6 +9029,67 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/steps/{step_id}/log/download": {
+            "get": {
+                "description": "The log as plain text, an attachment named {repo}-{number}-{workflow}-{step}.log: each line as a\nterminal shows it in the end, without escape sequences. It is streamed; of a step that runs it is\nwhat there is by now. If it cannot be read to the end the connection is closed before the end of\nthe body, or, where that cannot be, the last line starts with \"--- log truncated\". For who may\nread the log. Of a log that was deleted 404, whose message tells so.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "Pipeline logs"
+                ],
+                "summary": "Download the log of a step",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the step id",
+                        "name": "step_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the attempt of the step, the current one by default",
+                        "name": "attempt",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/steps/{step_id}/log/meta": {
             "get": {
                 "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read. Of a log that is gone deleted is true. If the\nserver deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many\ndays it was kept; if not, somebody did.",
@@ -10107,6 +10352,35 @@ const docTemplate = `{
             "properties": {
                 "reason": {
                     "description": "Reason is recorded in the audit of a call made with a bot token.",
+                    "type": "string"
+                }
+            }
+        },
+        "CanceledView": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "description": "By is what did: user, step, or newer, a pipeline that takes its place; more may come.",
+                    "type": "string",
+                    "enum": [
+                        "user",
+                        "step",
+                        "newer"
+                    ]
+                },
+                "pipeline": {
+                    "description": "Pipeline is the number of the newer pipeline.",
+                    "type": "integer"
+                },
+                "step": {
+                    "description": "Step is the name of the step that failed and has failure: cancel.",
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "user": {
+                    "description": "User is the login of who did, Token the name of the bot token of theirs it was done\nwith, if with one.",
                     "type": "string"
                 }
             }
@@ -13110,6 +13384,97 @@ const docTemplate = `{
                 }
             }
         },
+        "PipelineConfig": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "description": "Files are sorted by name; none if the config could not be read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineConfigFile"
+                    }
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "places": {
+                    "description": "Places are the lines the errors and warnings of the pipeline are at, of those whose\nline is known.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PipelineConfigPlace"
+                    }
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "repo_id": {
+                    "type": "integer"
+                },
+                "restart_of": {
+                    "description": "RestartOf compares it with that of the pipeline this one restarts; absent of others,\nand once that one was deleted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/PipelineConfigCompared"
+                        }
+                    ]
+                }
+            }
+        },
+        "PipelineConfigCompared": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "Changed are the names of the files that differ, that came or that went.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "same": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "PipelineConfigFile": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name is its path in the repo, or as the service that gave it calls it.",
+                    "type": "string"
+                }
+            }
+        },
+        "PipelineConfigPlace": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "file": {
+                    "description": "File and Field are those of the error, as the summary of the pipeline tells it.",
+                    "type": "string"
+                },
+                "line": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name is that of the file of the config, Line the line in it, from 1.",
+                    "type": "string"
+                }
+            }
+        },
         "PipelineErrorView": {
             "type": "object",
             "properties": {
@@ -13240,6 +13605,14 @@ const docTemplate = `{
                 "branch": {
                     "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
+                },
+                "canceled": {
+                    "description": "Canceled tells who canceled it, if somebody or something did.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CanceledView"
+                        }
+                    ]
                 },
                 "checkout": {
                     "description": "Checkout are the other repositories the workflows check out, at the\nrevisions the server resolved when the pipeline was created.",
@@ -13469,6 +13842,14 @@ const docTemplate = `{
                     "description": "Branch is the branch the forge tells of the pipeline: of a pull\nrequest, the one it goes into on GitHub, Gitea and Forgejo, the one it\nis from on GitLab and Bitbucket. SourceBranch and TargetBranch are\nthose of a pull request, whatever the forge.",
                     "type": "string"
                 },
+                "canceled": {
+                    "description": "Canceled tells who canceled it, if somebody or something did.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CanceledView"
+                        }
+                    ]
+                },
                 "checkout": {
                     "description": "Checkout are the other repositories the workflows check out, at the\nrevisions the server resolved when the pipeline was created.",
                     "type": "array",
@@ -13593,6 +13974,15 @@ const docTemplate = `{
                 },
                 "warnings": {
                     "description": "Warnings are how many warnings the pipeline itself has: of its config,\na deprecated or unwise field. It ran all the same.",
+                    "type": "integer"
+                }
+            }
+        },
+        "Prioritized": {
+            "type": "object",
+            "properties": {
+                "moved": {
+                    "description": "Moved is how many workflows of it wait first in the queue now.",
                     "type": "integer"
                 }
             }

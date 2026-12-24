@@ -202,6 +202,9 @@ type Client interface {
 	// PipelineDecline declines a blocked pipeline.
 	PipelineDecline(repoID, pipeline int64) (*Pipeline, error)
 
+	// PipelineConfig returns the config the pipeline with the ID ran with, from API v2.
+	PipelineConfig(pipelineID int64) (*PipelineConfig, error)
+
 	// PipelineMetadata returns metadata for a pipeline.
 	PipelineMetadata(repoID int64, pipelineNumber int) ([]byte, error)
 

@@ -21,7 +21,8 @@ export interface Applied {
   /**
    * The summary no longer matches the events: one named a workflow or step
    * it does not have, or changed what a summary does not carry. Load it
-   * again; its event_id stays at the last event that applied.
+   * again; its event_id stays at the last event that applied. So does one
+   * that was canceled: no event tells by whom.
    */
   stale: boolean;
 }
@@ -43,16 +44,19 @@ const REREAD = new Set([
  */
 export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): Applied {
   let next = p;
+  let stale = false;
   const sorted = evs.length > 1 ? [...evs].sort((a, b) => a.id - b.id) : evs;
   for (const ev of sorted) {
     if (ev.id <= next.event_id || ev.pipeline_id !== p.id) continue;
     const out = applyEvent(next, ev);
     if (!out) return { summary: next, stale: true };
     next = out;
+    if (ev.type === 'pipeline.finished' && wasCanceled(ev.status) && !next.canceled) stale = true;
   }
-  return { summary: next, stale: false };
+  return { summary: next, stale };
 }
 
+const wasCanceled = (status: string) => status === 'killed' || status === 'canceled';
 const unended = (w: Workflow) => w.status === 'running' || w.status === 'pending';
 
 function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | undefined {
@@ -64,7 +68,7 @@ function applyEvent(p: PipelineSummary, ev: PipelineEvent): PipelineSummary | un
     if (ev.type === 'pipeline.finished') {
       out.finished_at = ev.ts;
       // canceled: the workflows not ended are being stopped by their agents
-      if ((ev.status === 'killed' || ev.status === 'canceled') && p.workflows.some(unended)) {
+      if (wasCanceled(ev.status) && p.workflows.some(unended)) {
         out.workflows = p.workflows.map((w) => (unended(w) ? { ...w, stopping: true, stopping_since: ev.ts } : w));
       }
     }

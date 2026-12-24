@@ -71,12 +71,15 @@ func (o *out) dataLine(prefix string, n int, text string) {
 
 // cleanLine is a line of a log as an answer shows it: on one line, without
 // control characters, cut to MaxLineRunes.
-func cleanLine(s string) string {
+func cleanLine(s string) string { return cleanLineTo(s, MaxLineRunes) }
+
+// cleanLineTo is cleanLine cut to limit characters.
+func cleanLineTo(s string, limit int) string {
 	s = strings.TrimRight(s, "\r\n")
 	var b strings.Builder
 	runes := 0
 	for i, r := range s {
-		if runes == MaxLineRunes {
+		if runes == limit {
 			fmt.Fprintf(&b, "…+%d", utf8.RuneCountInString(s[i:]))
 			break
 		}
@@ -242,6 +245,27 @@ func approvalLine(p *view.PipelineView) string {
 			lowerFirst(strings.TrimSuffix(a.Reason, ".")), a.RequiredFor, setBy(a))
 	case p.Status == string(model.StatusDeclined) && a.By != "":
 		return "declined by " + oneLine(a.By)
+	}
+	return ""
+}
+
+// canceledLine tells who canceled a pipeline:
+//
+//	canceled by deploy-bot, a token of LaGrunge
+//	canceled by step lint (failure: cancel)
+//	canceled: #4520 is newer
+func canceledLine(c *view.CanceledView) string {
+	switch {
+	case c == nil:
+		return ""
+	case c.By == view.CanceledByUser && c.Token != "":
+		return fmt.Sprintf("canceled by %s, a token of %s", oneLine(c.Token), oneLine(c.User))
+	case c.By == view.CanceledByUser:
+		return "canceled by " + oneLine(c.User)
+	case c.By == view.CanceledByStep:
+		return fmt.Sprintf("canceled by step %s (failure: cancel)", oneLine(c.Step))
+	case c.By == view.CanceledByNewer:
+		return fmt.Sprintf("canceled: #%d is newer", c.Pipeline)
 	}
 	return ""
 }

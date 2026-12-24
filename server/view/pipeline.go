@@ -96,6 +96,8 @@ type PipelineView struct {
 	// status stays as it is. The pull requests do not tell it.
 	SupersededBy   int64 `json:"superseded_by,omitempty"`
 	SupersededByID int64 `json:"superseded_by_id,omitempty"`
+	// Canceled tells who canceled it, if somebody or something did.
+	Canceled *CanceledView `json:"canceled,omitempty"`
 	// CreatedAt, StartedAt and FinishedAt are RFC 3339 times in UTC, each
 	// left out until it is so.
 	CreatedAt  string `json:"created_at,omitempty"`
@@ -138,6 +140,42 @@ type PipelineView struct {
 	// files ask for.
 	PathScope *PathScopeView `json:"path_scope,omitempty"`
 } //	@name	PipelineView
+
+// CanceledView tells who canceled a pipeline.
+type CanceledView struct {
+	// By is what did: user, step, or newer, a pipeline that takes its place; more may come.
+	By string `enums:"user,step,newer" json:"by"`
+	// User is the login of who did, Token the name of the bot token of theirs it was done
+	// with, if with one.
+	User  string `json:"user,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Step is the name of the step that failed and has failure: cancel.
+	Step string `json:"step,omitempty"`
+	// Pipeline is the number of the newer pipeline.
+	Pipeline int64 `json:"pipeline,omitempty"`
+} //	@name	CanceledView
+
+// What By of a CanceledView tells.
+const (
+	CanceledByUser  = "user"
+	CanceledByStep  = "step"
+	CanceledByNewer = "newer"
+)
+
+func canceledOf(p *model.Pipeline) *CanceledView {
+	info := p.CancelInfo
+	switch {
+	case info == nil:
+		return nil
+	case info.CanceledByUser != "":
+		return &CanceledView{By: CanceledByUser, User: info.CanceledByUser, Token: p.CanceledByToken}
+	case info.CanceledByStep != "":
+		return &CanceledView{By: CanceledByStep, Step: info.CanceledByStep}
+	case info.SupersededBy != 0:
+		return &CanceledView{By: CanceledByNewer, Pipeline: info.SupersededBy}
+	}
+	return nil
+}
 
 // PathScopeView tells why the path filters of a pipeline matched more than the
 // changed files of its push.
@@ -661,6 +699,7 @@ func newPipelineView(repo *model.Repo, p *model.Pipeline, in pipelineInputs) Pip
 		URL: pipelineURL(l, repo, p.Number),
 	}
 	v.Approval = approvalOf(l, repo, p)
+	v.Canceled = canceledOf(p)
 	v.SourceBranch, v.TargetBranch = model.PullRequestBranches(p.Event, p.Refspec)
 	v.FromFork = p.FromFork
 	if by := in.restarts[p.ID].By; by != nil {

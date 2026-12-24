@@ -40,6 +40,8 @@ import (
 type Backend interface {
 	Pipelines(q view.PipelineQuery) (*view.PipelinePage, error)
 	Pipeline(id int64) (*view.PipelineSummary, error)
+	// Config is the config a pipeline ran with.
+	Config(id int64) (*view.PipelineConfig, error)
 	// Wait waits for a condition of a pipeline at most the timeout; it gives
 	// the context's error when the client went away.
 	Wait(ctx context.Context, id int64, until events.Until, timeout time.Duration) (*view.WaitResult, error)
@@ -220,10 +222,10 @@ func (t *Tool) listing(d Defaults) map[string]any {
 		"title":       t.Title,
 		"description": t.Description,
 		"inputSchema": schema,
+		// idempotentHint says nothing of a tool that only reads, and is false when not told
 		"annotations": map[string]bool{
 			"readOnlyHint":    t.ReadOnly,
 			"destructiveHint": t.Destructive,
-			"idempotentHint":  t.ReadOnly,
 			"openWorldHint":   false,
 		},
 	}

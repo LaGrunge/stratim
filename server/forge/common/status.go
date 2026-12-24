@@ -59,14 +59,14 @@ func GetPipelineStatusContext(repo *model.Repo, pipeline *model.Pipeline, workfl
 
 // StatusDescription is the description a forge shows with the status of a
 // workflow: its note (model.Workflow.StatusNote) on one line, or how it went on from
-// the steps of a run before, cut to limit characters; the usual description of its
-// state when there is neither or limit is 0, for a forge that shows none
-// (forge.Capabilities).
-func StatusDescription(workflow *model.Workflow, limit int) string {
+// the steps of a run before, or who canceled its pipeline, cut to limit characters; the
+// usual description of its state when there is none of them or limit is 0, for a forge
+// that shows none (forge.Capabilities).
+func StatusDescription(pipeline *model.Pipeline, workflow *model.Workflow, limit int) string {
 	if limit <= 0 {
 		return GetPipelineStatusDescription(workflow.State)
 	}
-	text := cmp.Or(model.StatusNoteText(workflow.StatusNote), wentOn(workflow), GetPipelineStatusDescription(workflow.State))
+	text := cmp.Or(model.StatusNoteText(workflow.StatusNote), wentOn(workflow), canceledBy(pipeline, workflow), GetPipelineStatusDescription(workflow.State))
 	return cutTo(text, limit)
 }
 
@@ -128,6 +128,26 @@ func wentOn(w *model.Workflow) string {
 		from = fmt.Sprintf("%d runs", len(runs))
 	}
 	return model.StatusNoteText(fmt.Sprintf("%s, %d step%s not run again (%s)", text, credited, plural, from))
+}
+
+// canceledBy tells who canceled the pipeline of a workflow the cancel stopped; "" of
+// another. Guests may read it on the forge: a token is not named.
+func canceledBy(p *model.Pipeline, w *model.Workflow) string {
+	info := p.CancelInfo
+	if info == nil || w.State != model.StatusKilled && w.State != model.StatusCanceled {
+		return ""
+	}
+	switch {
+	case info.CanceledByUser != "" && p.CanceledByToken != "":
+		return "Canceled by a token of " + info.CanceledByUser
+	case info.CanceledByUser != "":
+		return "Canceled by " + info.CanceledByUser
+	case info.CanceledByStep != "":
+		return fmt.Sprintf("Canceled by step %s (failure: cancel)", cutTo(info.CanceledByStep, maxStatusStep))
+	case info.SupersededBy != 0:
+		return fmt.Sprintf("Canceled: #%d is newer", info.SupersededBy)
+	}
+	return ""
 }
 
 // GetPipelineStatusDescription is a helper function that generates a description

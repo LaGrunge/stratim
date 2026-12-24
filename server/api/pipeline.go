@@ -17,12 +17,10 @@
 package api
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime"
 	"net/http"
 	"slices"
 	"strconv"
@@ -32,6 +30,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	pipeline_metadata "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
@@ -420,60 +419,13 @@ func DownloadStepLogs(c *gin.Context) {
 
 	repo := session.Repo(c)
 	pl := session.Pipeline(c)
-	filename := sanitizeDownloadFilename(fmt.Sprintf("%s-%s-%d-%s.log", repo.Owner, repo.Name, pl.Number, step.Name))
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
-	c.Header("Content-Type", "text/plain; charset=utf-8")
-	c.Header("X-Content-Type-Options", "nosniff")
-
-	ctx := c.Request.Context()
-	w := bufio.NewWriterSize(c.Writer, downloadBufferSize)
-	var line []byte
-	empty := true
-	err = server.Config.Services.LogStore.LogStream(ctx, step, func(entry *model.LogEntry) error {
-		empty = false
-		line = appendDownloadLine(line[:0], entry, lineNumbers, raw)
-		if _, err := w.Write(line); err != nil {
-			return clientError{err}
-		}
-		return nil
-	})
-	if gone := explain.GoneOf(step); err == nil && empty && gone.Deleted {
-		c.Header("Content-Disposition", "")
-		c.String(http.StatusGone, gone.String())
-		return
-	}
-	if err == nil {
-		if err = w.Flush(); err != nil {
-			err = clientError{err}
-		}
-	}
-
-	var clientErr clientError
+	err = streamStepLog(c, step, fmt.Sprintf("%s-%s-%d-%s.log", repo.Owner, repo.Name, pl.Number, step.Name), lineNumbers, raw)
 	switch {
-	case err == nil:
-		c.Status(http.StatusOK)
-	case errors.As(err, &clientErr) || ctx.Err() != nil:
-		// the client went away, nothing to answer
-		log.Debug().Err(err).Int64("step_id", step.ID).Msg("log download ended by the client")
-	case !c.Writer.Written():
-		// nothing reached the client yet, so the error can still be its answer
-		c.Header("Content-Disposition", "")
+	case errors.Is(err, errLogGone):
+		c.String(http.StatusGone, err.Error())
+	case err != nil:
 		handleDBError(c, err)
-	default:
-		log.Error().Err(err).Int64("step_id", step.ID).Msg("could not stream the step log")
-		abortDownload(c, w)
 	}
-}
-
-func sanitizeDownloadFilename(filename string) string {
-	filename = strings.Map(func(r rune) rune {
-		if r < ' ' || r == '\x7f' || strings.ContainsRune(`<>:"/\|?*`, r) {
-			return '-'
-		}
-		return r
-	}, filename)
-	filename = strings.TrimRight(filename, ".")
-	return strings.TrimSpace(filename)
 }
 
 // DeleteStepLogs
@@ -539,35 +491,34 @@ func GetPipelineConfig(c *gin.Context) {
 //	@Param		repo_id			path	int		true	"the repository id"
 //	@Param		pipeline_number	path	int		true	"the number of the pipeline"
 func GetPipelineMetadata(c *gin.Context) {
-	repo := session.Repo(c)
-	_store := store.FromContext(c)
-	currentPipeline := session.Pipeline(c)
+	m, err := metadataOf(store.FromContext(c), session.Repo(c), session.Pipeline(c))
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, m)
+}
 
+// metadataOf is what the steps of a pipeline are told of it, for a run of it on another
+// machine: of no workflow of it.
+func metadataOf(_store store.Store, repo *model.Repo, pl *model.Pipeline) (*pipeline_metadata.Metadata, error) {
 	forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
-		return
+		return nil, fmt.Errorf("the forge of the repo: %w", err)
 	}
-
-	prevPipeline, err := _store.GetPipelineLastBefore(repo, currentPipeline.Branch, currentPipeline.Number)
+	before, err := _store.GetPipelineLastBefore(repo, pl.Branch, pl.Number)
 	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-		handleDBError(c, err)
-		return
+		return nil, err
 	}
-
-	if err := pipeline.LoadOpenPushes(_store, currentPipeline); err != nil {
-		handleDBError(c, err)
-		return
+	if err := pipeline.LoadOpenPushes(_store, pl); err != nil {
+		return nil, err
 	}
-
 	is, err := store.SettingsOf(_store, repo)
 	if err != nil {
-		handleDBError(c, err)
-		return
+		return nil, err
 	}
-
-	m := metadata.NewServerMetadata(forge, repo, is.Trusted(), currentPipeline, prevPipeline, server.Config.Server.Host).GetWorkflowMetadata(nil)
-	c.JSON(http.StatusOK, m)
+	m := metadata.NewServerMetadata(forge, repo, is.Trusted(), pl, before, server.Config.Server.Host).GetWorkflowMetadata(nil)
+	return &m, nil
 }
 
 // CancelPipeline
@@ -615,7 +566,7 @@ func CancelPipeline(c *gin.Context) {
 //	@Param			repo_id			path	int		true	"the repository id"
 //	@Param			pipeline_number	path	int		true	"the number of the pipeline"
 func PrioritizePipeline(c *gin.Context) {
-	if err := pipeline.Prioritize(c, store.FromContext(c), session.Pipeline(c)); err != nil {
+	if _, err := pipeline.Prioritize(c, store.FromContext(c), session.Pipeline(c)); err != nil {
 		handlePipelineErr(c, err)
 		return
 	}

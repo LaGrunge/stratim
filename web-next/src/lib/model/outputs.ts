@@ -177,7 +177,7 @@ export const outputUrlPath = (o: OutputRef, as: 'files' | 'text', path: string) 
 export const fileUrl = (o: OutputRef, path: string) => API_ROOT + outputUrlPath(o, 'files', path);
 
 /** For a shell: nothing in it is run, and what is no letter is written out. */
-function quoted(s: string): string {
+export function quoted(s: string): string {
   if (/^[\w./:%@+-]+$/.test(s)) return s;
   if (!/\p{Cc}/u.test(s)) return `'${s.replaceAll("'", String.raw`'\''`)}'`;
   const code = (c: string) => '\\' + (/\p{Cc}/u.test(c) ? 'u' + c.charCodeAt(0).toString(16).padStart(4, '0') : c);

@@ -67,11 +67,13 @@ type PipelineView struct {
 	// SupersededBy is the number of the pipeline to go on with, SupersededByID
 	// its id: once this one ended, and restarts of failed workflows ran each
 	// again that did not pass, the newest of them.
-	SupersededBy   int64     `json:"superseded_by,omitempty"`
-	SupersededByID int64     `json:"superseded_by_id,omitempty"`
-	CreatedAt      time.Time `json:"created_at,omitzero"`
-	StartedAt      time.Time `json:"started_at,omitzero"`
-	FinishedAt     time.Time `json:"finished_at,omitzero"`
+	SupersededBy   int64 `json:"superseded_by,omitempty"`
+	SupersededByID int64 `json:"superseded_by_id,omitempty"`
+	// Canceled tells who canceled it, if somebody or something did.
+	Canceled   *CanceledView `json:"canceled,omitempty"`
+	CreatedAt  time.Time     `json:"created_at,omitzero"`
+	StartedAt  time.Time     `json:"started_at,omitzero"`
+	FinishedAt time.Time     `json:"finished_at,omitzero"`
 	// StepsTotal are the steps that are not skipped, StepsOK the ones that
 	// succeeded and StepsFailed the ones that failed, their failure not
 	// ignored.
@@ -103,6 +105,20 @@ type PipelineView struct {
 	// PathScope is what the path filters of a push to the default branch
 	// counted beside its own changed files, if anything.
 	PathScope *PathScopeView `json:"path_scope,omitempty"`
+}
+
+// CanceledView tells who canceled a pipeline.
+type CanceledView struct {
+	// By is what did: user, step or newer; more may come.
+	By string `json:"by"`
+	// User is the login of who did, Token the name of the bot token of theirs it was done
+	// with, if with one.
+	User  string `json:"user,omitempty"`
+	Token string `json:"token,omitempty"`
+	// Step is the name of the step that failed and has failure: cancel.
+	Step string `json:"step,omitempty"`
+	// Pipeline is the number of the newer pipeline that takes its place.
+	Pipeline int64 `json:"pipeline,omitempty"`
 }
 
 // PathScopeView tells why the path filters of a pipeline matched more than the

@@ -446,10 +446,11 @@ func TestCancelWithoutWorkflowEnd(t *testing.T) {
 func TestRestartOfCanceledPipelineIsSuperseded(t *testing.T) {
 	old := &model.Pipeline{
 		ID: 1, Number: 1, Event: model.EventPush, Branch: "main", Status: model.StatusKilled, Finished: 5,
-		CancelInfo: &model.CancelInfo{CanceledByUser: "octocat"}, Workflows: []*model.Workflow{{ID: 2}},
+		CancelInfo: &model.CancelInfo{CanceledByUser: "octocat"}, CanceledByToken: "bot", Workflows: []*model.Workflow{{ID: 2}},
 	}
 	restarted := createNewOutOfOld(old)
 	assert.Nil(t, restarted.CancelInfo)
+	assert.Empty(t, restarted.CanceledByToken)
 	assert.Nil(t, restarted.Workflows)
 	assert.NotNil(t, old.CancelInfo, "the old one keeps its cancel")
 	restarted.ID, restarted.Number, restarted.Status = 3, 2, model.StatusRunning

@@ -257,7 +257,7 @@ func TestCancelWrites(t *testing.T) {
 }
 
 // Of a cancel and an end, or two cancels, only the first is written: only
-// status, finished and cancel_info, and only from pending, running or
+// status, finished and who canceled, and only from pending, running or
 // blocked.
 func TestPipelineCancel(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step))
@@ -269,11 +269,13 @@ func TestPipelineCancel(t *testing.T) {
 
 	first := *running
 	first.Status, first.Finished, first.CancelInfo, first.Branch = model.StatusKilled, 10, &model.CancelInfo{CanceledByUser: "first"}, "stale"
+	first.CanceledByToken = "bot 🤖"
 	won, err := store.PipelineCancel(&first)
 	require.NoError(t, err)
 	assert.True(t, won)
 
 	second := *running
+	second.CanceledByToken = "second"
 	second.Status, second.Finished, second.CancelInfo = model.StatusKilled, 20, &model.CancelInfo{SupersededBy: 2}
 	won, err = store.PipelineCancel(&second)
 	require.NoError(t, err)
@@ -284,6 +286,7 @@ func TestPipelineCancel(t *testing.T) {
 	assert.Equal(t, model.StatusKilled, got.Status)
 	assert.Equal(t, int64(10), got.Finished)
 	assert.Equal(t, "first", got.CancelInfo.CanceledByUser)
+	assert.Equal(t, "bot 🤖", got.CanceledByToken)
 	assert.Equal(t, "main", got.Branch, "only the cancel's columns are written")
 
 	ended := &model.Pipeline{RepoID: 1, Number: 2, Status: model.StatusSuccess, Finished: 5}

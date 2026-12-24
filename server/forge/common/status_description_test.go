@@ -59,14 +59,41 @@ func TestStatusDescriptionOfOneThatWentOn(t *testing.T) {
 		{"from the start", model.Workflow{State: "success", Restart: &model.WorkflowRestart{WholeReason: "undeclared"}}, "Pipeline was successful"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, StatusDescription(&tt.w, 140))
+			assert.Equal(t, tt.want, StatusDescription(new(model.Pipeline), &tt.w, 140))
 		})
 	}
 	long := model.Workflow{State: "success", Restart: from(strings.Repeat("ё", 300), 1), ReusedSteps: credited(13, 4631)}
-	got := StatusDescription(&long, 140)
+	got := StatusDescription(new(model.Pipeline), &long, 140)
 	assert.LessOrEqual(t, utf8.RuneCountInString(got), 140)
 	assert.Contains(t, got, "… on, 13 steps not run again (#4631)")
-	assert.Equal(t, "Pipeline was successful", StatusDescription(&long, 0))
+	assert.Equal(t, "Pipeline was successful", StatusDescription(new(model.Pipeline), &long, 0))
+}
+
+// TestStatusDescriptionOfACancel: a workflow that a cancel stopped tells who canceled.
+func TestStatusDescriptionOfACancel(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		state model.StatusValue
+		info  *model.CancelInfo
+		token string
+		limit int
+		want  string
+	}{
+		{"by a user", model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}, "", 140, "Canceled by ann"},
+		{"before it started", model.StatusCanceled, &model.CancelInfo{CanceledByUser: "ann"}, "", 140, "Canceled by ann"},
+		{"with a token, which is not named", model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}, "deploy-bot", 140, "Canceled by a token of ann"},
+		{"by a step", model.StatusKilled, &model.CancelInfo{CanceledByStep: "lint"}, "", 140, "Canceled by step lint (failure: cancel)"},
+		{"by a newer one", model.StatusKilled, &model.CancelInfo{SupersededBy: 4520}, "", 140, "Canceled: #4520 is newer"},
+		{"by nobody known", model.StatusKilled, &model.CancelInfo{}, "", 140, "Pipeline was canceled"},
+		{"not canceled", model.StatusKilled, nil, "", 140, "Pipeline was canceled"},
+		{"it failed before", model.StatusFailure, &model.CancelInfo{CanceledByStep: "lint"}, "", 140, "Pipeline failed"},
+		{"a forge that shows none", model.StatusKilled, &model.CancelInfo{CanceledByUser: "ann"}, "", 0, "Pipeline was canceled"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &model.Pipeline{CancelInfo: tt.info, CanceledByToken: tt.token}
+			assert.Equal(t, tt.want, StatusDescription(p, &model.Workflow{State: tt.state}, tt.limit))
+		})
+	}
 }
 
 func TestStatusDescription(t *testing.T) {
@@ -89,7 +116,7 @@ func TestStatusDescription(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := StatusDescription(&model.Workflow{State: tt.state, StatusNote: tt.note}, tt.limit)
+			got := StatusDescription(new(model.Pipeline), &model.Workflow{State: tt.state, StatusNote: tt.note}, tt.limit)
 			assert.Equal(t, tt.want, got)
 			if tt.limit > 0 {
 				assert.LessOrEqual(t, utf8.RuneCountInString(got), max(tt.limit, len("Pipeline was successful")))

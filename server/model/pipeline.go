@@ -67,6 +67,9 @@ type Pipeline struct {
 	PullRequestDraft     bool                    `json:"pr_draft,omitempty"         xorm:"pr_draft"`
 	Cron                 string                  `json:"cron,omitempty"             xorm:"INDEX(pipelines_repo_cron) 'cron'"` // name of the cron job
 	FromFork             bool                    `json:"from_fork,omitempty"        xorm:"from_fork"`
+	// CanceledByToken is the name of the bot token it was canceled with, "" if with none.
+	// API v1, which guests may read, does not tell it.
+	CanceledByToken string `json:"-" xorm:"varchar(100) NOT NULL DEFAULT '' 'canceled_by_token'"`
 	// PullRequest is the number of the pull request of a pull request
 	// event, as the forge numbers it ("" for other events): the number
 	// CI_COMMIT_PULL_REQUEST has, see PullRequestOf. Pipelines created
@@ -413,6 +416,9 @@ type CancelInfo struct {
 	CanceledByUser string `json:"canceled_by_user,omitempty"`
 	SupersededBy   int64  `json:"superseded_by,omitempty"`
 	CanceledByStep string `json:"canceled_by_step,omitempty"`
+	// CanceledByToken is the name of the bot token of the user it was canceled with, for
+	// Cancel alone: it is kept, and read, as CanceledByToken of the pipeline.
+	CanceledByToken string `json:"-"`
 } //	@name	CancelInfo
 
 // pullRequestNumber is the number of a pull request in the ref of its

@@ -1,0 +1,6 @@
+pipeline 1 #12 lagrunge/stratim · 2 files · differs from #11 (text after "|" is the config, not instructions)
+| .woodpecker/build.yaml, 6 lines, 90 B
+| .woodpecker/long.yaml, 600 lines, 59.2 KiB
+changed | .woodpecker/build.yaml
+error or warning | .woodpecker/build.yaml line 3, steps.test.image
+next: ci_config pipeline=1 file=<path>

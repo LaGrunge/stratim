@@ -392,6 +392,12 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.FlakeFailuresV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id", read(session.BotAuditPipeline),
 				middleware.Gzip, session.MustUser(), api.PipelineV2(views))
+			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/config", read(session.BotAuditPipeline),
+				middleware.Gzip, session.MustUser(), api.PipelineConfigV2(views))
+			// the metadata is for a run on the machine of a person
+			v2.GET("/pipelines/:pipeline_id/metadata", session.MustUser(), api.PipelineMetadataV2)
+			// the queue is of the whole server: an admin's, in a web browser only
+			v2.POST("/pipelines/:pipeline_id/prioritize", session.MustSession(), api.PrioritizePipelineV2)
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/wait", read(session.BotAuditPipeline),
 				middleware.LongLived, session.MustUser(), api.WaitPipelineV2(views))
 			bots.Handle(v2, http.MethodGet, "/wait", read(session.BotAuditSet),
@@ -408,6 +414,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.StepLogV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/meta", read(session.BotAuditStep),
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
+			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/download", read(session.BotAuditStep),
+				middleware.LongLived, session.MustUser(), api.StepLogDownloadV2)
 			outputsReader := api.OutputsReader(server.Config.Server.PublicOutputs)
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/outputs", read(session.BotAuditPipeline),
 				middleware.Gzip, outputsReader, api.PipelineOutputsV2)
