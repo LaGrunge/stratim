@@ -44,7 +44,7 @@ const (
 	restartPlanRetry = 5 * time.Second
 )
 
-// restartPlansV2 are the plans made at a time: one of a large config keeps a
+// restartPlansV2 are the plans whose config is built at a time: a large one keeps a
 // processor busy for seconds.
 var restartPlansV2 = make(chan struct{}, 1)
 
@@ -121,14 +121,11 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, wishes pipelin
 	// not the context of gin, which another request gets once this one is answered;
 	// the forge looks for the store in it
 	ctx := store.InjectToContext(c.Request.Context(), _store)
-	release, err := acquireRestartPlan(ctx, restartPlanWait)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
 	ctx, cancel := context.WithTimeout(ctx, restartPlanTimeout)
 	defer cancel()
-	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, wishes)
+	plan, err := pipeline.PlanRestartFailed(ctx, _store, pl, owner, repo, wishes, func(ctx context.Context) (func(), error) {
+		return acquireRestartPlan(ctx, restartPlanWait)
+	})
 	if err != nil {
 		return nil, restartError(err)
 	}

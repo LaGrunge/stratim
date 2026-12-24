@@ -56,7 +56,7 @@ func (e *errUnavailable) Unwrap() error { return e.cause }
 // resolved on the forge, added to currentPipeline.Checkout, and, once the
 // pipeline is stored, stored at once (PipelineCheckoutUpdate): a pipeline
 // not stored yet keeps them in the row it is inserted with.
-func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder)) (items []*builder.Item, err error) {
+func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, currentPipeline *model.Pipeline, user *model.User, repo *model.Repo, forgeYamls []*forge_types.FileMeta, envs map[string]string, opts ...func(*builder.PipelineBuilder) error) (items []*builder.Item, err error) {
 	netrc, err := forge.Netrc(user, repo)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to generate netrc file")
@@ -186,7 +186,9 @@ func parsePipeline(ctx context.Context, forge forge.Forge, store store.Store, cu
 	}
 
 	for _, opt := range opts {
-		opt(&b)
+		if err := opt(&b); err != nil {
+			return nil, err
+		}
 	}
 
 	// config is user controlled, so a panic in parser would crash the whole server

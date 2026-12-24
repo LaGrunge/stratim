@@ -53,6 +53,8 @@ type restartOrder struct {
 	// say; else they run from the start.
 	bySteps bool
 	wishes  StepWishes
+	// turn is waited for before each build of the config, nil for at once.
+	turn Turn
 
 	// variables are those the restart runs with, files its config: see prepare.
 	variables map[string]string
@@ -112,7 +114,11 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	// the forge fetcher reuses them as they are; a config extension may replace them
 	configService := server.Config.Services.Manager.ConfigServiceFromRepo(o.repo)
 	if o.files, err = configService.Fetch(ctx, o.forge, o.user, o.repo, from, configs, true); err != nil {
-		return nil, &ErrBadRequest{Msg: fmt.Sprintf("On fetching external pipeline config: %s", err)}
+		if out := ctx.Err(); out != nil {
+			return nil, out
+		}
+		log.Error().Err(err).Str("repo", o.repo.FullName).Msg("cannot get the config of a restart")
+		return nil, (&errUnavailable{cause: err, told: "the service of the config did not answer: try again"}).toRequest()
 	}
 
 	// a restart runs with the variables of the pipeline asked for, whatever
@@ -169,7 +175,12 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 		}
 		return ctx.Err()
 	}
-	parse := func(opts ...func(*builder.PipelineBuilder)) ([]*builder.Item, error) {
+	parse := func(opts ...func(*builder.PipelineBuilder) error) ([]*builder.Item, error) {
+		if o.turn != nil {
+			turn := &buildTurn{ctx: ctx, take: o.turn}
+			defer turn.leave()
+			opts = append(slices.Clone(opts), turn.begin)
+		}
 		return parsePipeline(ctx, o.forge, o.store, pipeline, o.user, o.repo, o.files, o.envs, opts...)
 	}
 	if err := givenUp(); err != nil {
@@ -186,13 +197,16 @@ func (o *restartOrder) plan(ctx context.Context, pipeline *model.Pipeline) (_ *r
 	pipeline.ReusedWorkflows = first.reused
 
 	var steps *stepsPlanner
-	var opts []func(*builder.PipelineBuilder)
+	var opts []func(*builder.PipelineBuilder) error
 	if o.bySteps {
 		steps = newStepsPlanner(o)
 		if _, err := steps.settle(first.filter(items)); err != nil {
 			return nil, parseErr, err
 		}
-		opts = append(opts, func(b *builder.PipelineBuilder) { b.GoesOn = steps.goesOn })
+		opts = append(opts, func(b *builder.PipelineBuilder) error {
+			b.GoesOn = steps.goesOn
+			return nil
+		})
 	}
 	var plan *restartPlan
 	for settled := false; !settled; {
@@ -256,6 +270,14 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 	// its config may tell a pipeline by these, and the one before it
 	draft.Number, draft.Created = last[0].Number+1, time.Now().Unix()
 	planned, parseErr, err := o.plan(ctx, &draft)
+	if out := ctx.Err(); out != nil {
+		// first: a service may go on without what it did not get in time, and the
+		// config is not to be blamed for that
+		return out
+	}
+	if waited, ok := errors.AsType[*errNoTurn](parseErr); ok {
+		return waited.cause
+	}
 	if out, ok := errors.AsType[*errUnavailable](parseErr); ok {
 		log.Error().Err(out).Str("repo", o.repo.FullName).Msg("cannot plan a restart")
 		return out.toRequest()
@@ -269,8 +291,7 @@ func (o *restartOrder) try(ctx context.Context, made *model.Pipeline) error {
 		}
 		return &ErrConflict{Msg: "the config of the pipeline does not run now: " + strings.Join(wrong, "; ")}
 	}
-	if storeErr := (*errReadRuns)(nil); errors.As(err, &storeErr) || errors.Is(err, &ErrBadRequest{}) ||
-		(err != nil && errors.Is(err, ctx.Err())) {
+	if storeErr := (*errReadRuns)(nil); errors.As(err, &storeErr) || errors.Is(err, &ErrBadRequest{}) {
 		return err
 	}
 	if err != nil {

@@ -81,8 +81,8 @@ type WorkflowRun struct {
 }
 
 // PlanRestartFailed tells what a restart of the failed workflows of the pipeline
-// does step by step, and changes nothing.
-func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipeline, user *model.User, repo *model.Repo, wishes StepWishes) (*RestartPlan, error) {
+// does step by step, and changes nothing. Its config is built when it has the turn.
+func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipeline, user *model.User, repo *model.Repo, wishes StepWishes, turn Turn) (*RestartPlan, error) {
 	forge, err := restartForge(repo, asked)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func PlanRestartFailed(ctx context.Context, store store.Store, asked *model.Pipe
 	}
 	order := &restartOrder{
 		forge: forge, store: store, user: user, repo: repo, asked: asked,
-		source: source, bySteps: true, wishes: wishes,
+		source: source, bySteps: true, wishes: wishes, turn: turn,
 	}
 	made, err := order.prepare(ctx)
 	if err != nil {
