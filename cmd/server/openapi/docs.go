@@ -6974,7 +6974,7 @@ const docTemplate = `{
         },
         "/v2/pipelines/{pipeline_id}/restart": {
             "post": {
-                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nwith the pipeline, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline\nthat waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and\nwaits for the approval again; with a bot token that is refused: 403. With failed_only a\nworkflow goes on from the steps that did not pass: those that passed are credited, if the steps to run name\ntheir inputs, else it runs from the start, as with from_start; the answer tells which, per workflow. With the\nkey of a restart plan it does what the plan told, or answers 409 with the plan of now.",
+                "description": "Creates a new pipeline out of the pipeline, or only out of its failed workflows and those depending on\nthem, and answers with it. Needs push access to the repo; a bot token needs the restart scope and the\nrepo among those it may use. The body is optional. A request sent again with the same Idempotency-Key\nwithin an hour answers with the pipeline the first one made instead of making another; the key is kept\nwith the pipeline, per user and bot token. A pipeline whose config selects none of its workflows\nany more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that\nfailed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline\nthat waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and\nwaits for the approval again; with a bot token that is refused: 403. A restart of a deployment asks what a\ndeployment asks: 403 with a bot token, 409 if the repo allows none. With failed_only a\nworkflow goes on from the steps that did not pass: those that passed are credited, if the steps to run name\ntheir inputs, else it runs from the start, as with from_start; the answer tells which, per workflow. With the\nkey of a restart plan it does what the plan told, or answers 409 with the plan of now.",
                 "produces": [
                     "application/json"
                 ],
@@ -8056,7 +8056,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/pipelines": {
             "post": {
-                "description": "Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or\nof one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with\nthe same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,\nnone is made: 409. One whose config the forge does not give is made, and has the status error.",
+                "description": "Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or\nof one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with\nthe same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,\nnone is made: 409. One whose config the forge does not give is made, and has the status error. With deploy it\nis a deployment of a pipeline that passed, by the user of the request: 409 when the repo allows none, or the\npipeline is of a fork or did not pass.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8153,7 +8153,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/pipelines/preview": {
             "post": {
-                "description": "Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why\nthe others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the\nconfig. Nothing is started or stored. Needs push access to the repo. 429, 503 and 504 are to be asked again:\ntoo many configs at once, the forge or a service did not answer, no time was left.",
+                "description": "Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why\nthe others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the\nconfig. Nothing is started or stored. Needs push access to the repo. 429, 503 and 504 are to be asked again:\ntoo many configs at once, the forge or a service did not answer, no time was left. Of a deployment it tells the\ntargets used before too; 409 when the repo allows none, or the pipeline is of a fork or did not pass.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8217,6 +8217,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -10952,6 +10958,34 @@ const docTemplate = `{
                 },
                 "workflow": {
                     "description": "Workflow is the one it runs, with those that one needs, whatever their\nwhen says of what starts them; \"\" for all whose when lets it.",
+                    "type": "string"
+                }
+            }
+        },
+        "DeployRequest": {
+            "type": "object",
+            "properties": {
+                "pipeline": {
+                    "description": "Pipeline is the number of the one that is deployed.",
+                    "type": "integer"
+                },
+                "task": {
+                    "description": "Task, if given, is CI_PIPELINE_DEPLOY_TASK of the steps.",
+                    "type": "string"
+                },
+                "to": {
+                    "description": "To is the target: CI_PIPELINE_DEPLOY_TARGET of the steps. A preview does without.",
+                    "type": "string"
+                }
+            }
+        },
+        "DeploymentView": {
+            "type": "object",
+            "properties": {
+                "task": {
+                    "type": "string"
+                },
+                "to": {
                     "type": "string"
                 }
             }
@@ -13807,6 +13841,14 @@ const docTemplate = `{
                     "description": "Cron is the name of the cron that made it, if one did.",
                     "type": "string"
                 },
+                "deploy": {
+                    "description": "Deploy is what a deployment deploys to, absent of the others.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/DeploymentView"
+                        }
+                    ]
+                },
                 "error": {
                     "description": "Error is the first error of the pipeline itself, not of a step, cut to\n200 characters: why it did not run or stopped, as its config did not\nparse or a secret may not be used for its event; \"\u003ctype\u003e error\" when\nits text is blank. Set exactly when the pipeline has an error that is\nnot a warning. The summary tells them all, warnings too, in Errors.",
                     "type": "string"
@@ -13852,8 +13894,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/StepInput"
                     }
                 },
+                "may_deploy": {
+                    "description": "MayDeploy tells whether the reader may deploy it: they may push, its repo allows\ndeployments, and it passed. A bot token may not, and one of a fork cannot be.",
+                    "type": "boolean"
+                },
                 "may_restart": {
-                    "description": "MayRestart tells whether the reader may restart it, by their rights alone.",
+                    "description": "MayRestart tells whether the reader may restart it, by their rights alone. A restart\nof a deployment asks the rights of a deployment, and may be of one that failed.",
                     "type": "boolean"
                 },
                 "number": {
@@ -15745,6 +15791,13 @@ const docTemplate = `{
                     "description": "Starts: a start now would run something.",
                     "type": "boolean"
                 },
+                "targets": {
+                    "description": "Targets are those of the deployments of the repo before, of a deployment: the\nnewest first, a few.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "workflow": {
                     "description": "Workflow is the one picked, \"\" for all.",
                     "type": "string"
@@ -15764,6 +15817,14 @@ const docTemplate = `{
                 "branch": {
                     "description": "Branch is the default one of the repo if not given. Its newest commit runs.",
                     "type": "string"
+                },
+                "deploy": {
+                    "description": "Deploy, if given, deploys a pipeline of the repo that passed, in place of a start\nby hand: its commit runs with its config, on the event deployment. Branch,\nWorkflow and Message are not given then.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/DeployRequest"
+                        }
+                    ]
                 },
                 "message": {
                     "description": "Message is told in the lists.",

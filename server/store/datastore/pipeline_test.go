@@ -407,6 +407,37 @@ func TestGetPipelineLastBeforeUsesNumber(t *testing.T) {
 	assert.EqualValues(t, model.StatusFailure, previous.Status)
 }
 
+func TestDeployTargets(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+	for i, p := range []*model.Pipeline{
+		{Event: model.EventDeploy, DeployTo: "staging"},
+		{Event: model.EventDeploy, DeployTo: "production"},
+		{Event: model.EventDeploy},
+		{Event: model.EventPush, DeployTo: "not one"},
+		{Event: model.EventDeploy, DeployTo: "another repo", RepoID: 2},
+		{Event: model.EventDeploy, DeployTo: "old"},
+		{Event: model.EventDeploy, DeployTo: "staging"},
+	} {
+		p.RepoID, p.Number = max(p.RepoID, 1), int64(i+1)
+		require.NoError(t, wrapInsert(store.engine.Insert(p)))
+	}
+	for _, tt := range []struct {
+		repo  int64
+		limit int
+		want  []string
+	}{
+		{1, 5, []string{"staging", "old", "production"}},
+		{1, 2, []string{"staging", "old"}},
+		{2, 5, []string{"another repo"}},
+		{3, 5, nil},
+	} {
+		targets, err := store.DeployTargets(tt.repo, tt.limit)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, targets)
+	}
+}
+
 // TestPipelineCheckoutBaseline: the last pipeline before of the same pull
 // request, cron, or branch and event, that checked out other repositories.
 func TestPipelineCheckoutBaseline(t *testing.T) {

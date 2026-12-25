@@ -50,6 +50,9 @@ type RunPreview struct {
 	Params []RunParam `json:"params"`
 	// Cancels are the numbers of the pipelines it would cancel.
 	Cancels []int64 `json:"cancels,omitempty"`
+	// Targets are those of the deployments of the repo before, of a deployment: the
+	// newest first, a few.
+	Targets []string `json:"targets,omitempty"`
 	// Errors keep it from starting, but for the warnings.
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`

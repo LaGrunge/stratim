@@ -14,7 +14,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
-import { actionError, canCancel, cancelNote, restartableWorkflows, restartOffer } from './actions';
+import type { PipelineSummary } from '../api/types';
+import { actionError, canCancel, cancelNote, noRestart, restartableWorkflows, restartOffer } from './actions';
 import { approvalSetting, mayDecide } from './approval';
 
 describe('header actions', () => {
@@ -132,4 +133,33 @@ describe('header actions', () => {
     );
     expect(actionError('decline', 'o/r', new HttpError(403, 'forbidden', 'x'))).toMatch(/you need push access to o\/r/);
   });
+});
+
+describe('why it may not be restarted', () => {
+  const p = (push: boolean, more = {}) =>
+    ({
+      number: 7,
+      repo: 'a/b',
+      rights: { pull: true, push, admin: false, state: 'fresh' },
+      ...more,
+    }) as PipelineSummary;
+
+  it.each([
+    ['who may only read', p(false, { deploy: { to: 'prod' } }), 'To restart it you need push access to a/b.'],
+    [
+      'a deployment of a fork',
+      p(true, { from_fork: true }),
+      '#7 is of a fork: a pipeline of a fork cannot be deployed.',
+    ],
+    [
+      'the repository allows none',
+      p(true, { deploy: { to: 'prod' } }),
+      '#7 is a deployment to prod, and the repo does not allow deployments. Who administers the repo can allow them in its settings.',
+    ],
+    [
+      'without a target',
+      p(true, { deploy: { to: '' } }),
+      '#7 is a deployment, and the repo does not allow deployments. Who administers the repo can allow them in its settings.',
+    ],
+  ])('%s', (_, of, want) => expect(noRestart(of)).toBe(want));
 });

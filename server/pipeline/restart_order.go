@@ -141,16 +141,23 @@ func (o *restartOrder) prepare(ctx context.Context) (*model.Pipeline, error) {
 	// a restart runs with the variables of the pipeline asked for, whatever
 	// pipeline it is made out of
 	o.variables = withRestartVariables(o.asked.AdditionalVariables, o.envs)
+	made := newRestart(from, o.variables)
+	made.PartialRestart = o.source != nil
+	made.Request = o.asked.Request
+	return made, nil
+}
+
+// newRestart is the pipeline a restart of all of from makes, not stored.
+func newRestart(from *model.Pipeline, variables map[string]string) *model.Pipeline {
 	made := createNewOutOfOld(from)
 	made.Parent = from.Number
 	made.FirstNumber = cmp.Or(from.FirstNumber, from.Number)
 	made.RerunCount++
-	made.PartialRestart = o.source != nil
+	made.PartialRestart = false
 	made.ReusedWorkflows, made.EstimateS = nil, 0
 	made.Version = version.String()
-	made.AdditionalVariables = o.variables
-	made.Request = o.asked.Request
-	return made, nil
+	made.AdditionalVariables = variables
+	return made
 }
 
 func pipelineConfigs(store store.Store, pipelineID int64) ([]*forge_types.FileMeta, error) {

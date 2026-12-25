@@ -33,8 +33,8 @@ export const configLink = (p: { repo: string; number: number }, at?: { file: str
   search: { view: 'config' as const, file: at?.file, L: at?.line ? String(at.line) : undefined },
 });
 
-/** The form that starts a pipeline by hand; from: the number of one to repeat. */
-export const startLink = (repo: string, search: { branch?: string; from?: number } = {}) => ({
+/** The form that starts a pipeline by hand; from: the number of one to repeat, deploy: of one to deploy. */
+export const startLink = (repo: string, search: { branch?: string; from?: number; deploy?: number } = {}) => ({
   to: '/r/$owner/$repo/run' as const,
   params: repoParams(repo),
   search,

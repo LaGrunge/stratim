@@ -92,7 +92,7 @@ var (
 	}, true)
 	AcceptDeployments = boolean(SettingSpec{
 		Key: "accept.deployments", Section: sectionBuilds, Title: "Allow deployments", Levels: ofRepoBuilds, Holds: HoldsAtOnce, Token: true,
-		About: "Whether who may push may start a deployment from a pipeline that passed. A deployment gets the secrets of deployments.",
+		About: "Whether who may push may start a deployment from a pipeline that passed, or restart a deployment, one that the forge made too. A deployment gets the secrets of deployments.",
 		Words: []string{"deploy", "allow", "event", "production"},
 	}, false)
 	CancelPreviousEvents = events(SettingSpec{

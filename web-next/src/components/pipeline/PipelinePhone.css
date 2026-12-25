@@ -483,13 +483,14 @@
       line-height: 27px;
     }
 
-    /* who canceled it, whole, in a line of its own */
-    .ppl .meta .by-whom {
+    /* what it deploys to, and who canceled it, whole, each in a line of its own */
+    .ppl .meta :is(.deploys, .by-whom) {
       flex: 1 0 100%;
+      max-width: none;
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .ppl .meta .by-whom + .dot {
+    .ppl .meta :is(.deploys, .by-whom) + .dot {
       display: none;
     }
     .ppl .meta .by-whom .lnk {

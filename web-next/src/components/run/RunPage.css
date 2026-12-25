@@ -284,6 +284,10 @@
     line-height: 20px;
     outline: none;
   }
+  .rnp .ans h2,
+  .rnp .ans .er {
+    overflow-wrap: anywhere;
+  }
   .rnp .ans h2 {
     color: var(--ink);
   }
@@ -404,6 +408,13 @@
     margin-right: 6px;
     color: var(--ink);
     font-weight: 600;
+  }
+  /* a long target is cut */
+  .rnp .btn .to {
+    max-width: 320px;
+    overflow: hidden;
+    line-height: 20px;
+    text-overflow: ellipsis;
   }
   /* over the colours of each theme */
   .rnp .btn.pri[aria-disabled='true'][aria-disabled] {

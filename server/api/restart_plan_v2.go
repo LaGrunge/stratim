@@ -202,7 +202,16 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, how pipeline.F
 	if restarts && !perm.Push && session.PermNeedsSync(session.User(c), repo, perm, time.Now()) {
 		return nil, awayError("whether you may restart it depends on push access to the repo, and its forge does not tell now whether you have it")
 	}
-	how.Stored = !restarts || !perm.Push
+	var next string
+	how.Stored, next = !restarts || !perm.Push, view.RestartPlanOfReader
+	if !how.Stored {
+		err := view.RestartOfDeployment(store.FromContext(c), repo, pl, bot)
+		if refused, ok := errors.AsType[*view.Error](err); ok {
+			how.Stored, next = true, refused.Msg
+		} else if err != nil {
+			return nil, err
+		}
+	}
 	_store := store.FromContext(c)
 	owner, err := _store.GetUser(repo.UserID)
 	if err != nil {
@@ -236,7 +245,7 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, how pipeline.F
 		return nil, err
 	}
 	if how.Stored {
-		told.Key, told.Next = "", view.RestartPlanOfReader
+		told.Key, told.Next = "", next
 	}
 	return told, nil
 }

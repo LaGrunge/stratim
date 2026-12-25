@@ -79,6 +79,15 @@ func (s storage) GetPipelineLastByBranch(repo *model.Repo, branch string) (*mode
 		Get(pipeline))
 }
 
+func (s storage) DeployTargets(repoID int64, limit int) ([]string, error) {
+	var targets []string
+	err := s.engine.Table("pipelines").
+		Where(builder.Eq{"repo_id": repoID, "event": model.EventDeploy}.And(builder.Neq{"deploy": ""})).
+		Cols("deploy").GroupBy("deploy").OrderBy("MAX(number) DESC").Limit(limit).
+		Find(&targets)
+	return targets, err
+}
+
 // GetPipelineLastBefore returns the pipeline of a branch that precedes the
 // given pipeline number.
 func (s storage) GetPipelineLastBefore(repo *model.Repo, branch string, num int64) (*model.Pipeline, error) {

@@ -63,6 +63,12 @@ func TestStartOfABrokenConfigOnce(t *testing.T) {
 		{"deploy", repo.FullName, "2", "production"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
+			if args[0] == "deploy" { // only one that passed can be deployed; its config is read anew, as none was stored
+				second, err := env.Store.GetPipelineNumber(repo, 2)
+				require.NoError(t, err)
+				second.Status = model.StatusSuccess
+				require.NoError(t, env.Store.UpdatePipeline(second))
+			}
 			var starts atomic.Int32
 			forward := httputil.NewSingleHostReverseProxy(server)
 			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

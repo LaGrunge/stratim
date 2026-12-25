@@ -116,15 +116,17 @@ type CronNameUse struct {
 
 // RunPreview is what a pipeline would run on the newest commit of a branch.
 type RunPreview struct {
-	Branch      string              `json:"branch"`
-	Commit      string              `json:"commit"`
-	CommitURL   string              `json:"commit_url,omitempty"`
-	Workflow    string              `json:"workflow,omitempty"`
-	Starts      bool                `json:"starts"`
-	NoConfig    bool                `json:"no_config,omitempty"`
-	Workflows   []RunWorkflow       `json:"workflows"`
-	Params      []RunParam          `json:"params"`
-	Cancels     []int64             `json:"cancels,omitempty"`
+	Branch    string        `json:"branch"`
+	Commit    string        `json:"commit"`
+	CommitURL string        `json:"commit_url,omitempty"`
+	Workflow  string        `json:"workflow,omitempty"`
+	Starts    bool          `json:"starts"`
+	NoConfig  bool          `json:"no_config,omitempty"`
+	Workflows []RunWorkflow `json:"workflows"`
+	Params    []RunParam    `json:"params"`
+	Cancels   []int64       `json:"cancels,omitempty"`
+	// Targets are those of the deployments of the repo before, of a deployment.
+	Targets     []string            `json:"targets,omitempty"`
 	Errors      []PipelineErrorView `json:"errors,omitempty"`
 	ErrorsTotal int                 `json:"errors_total,omitempty"`
 }

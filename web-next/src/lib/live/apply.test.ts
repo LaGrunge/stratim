@@ -51,6 +51,15 @@ describe('applyEvents', () => {
     expect(p.event_id).toBe(103);
   });
 
+  it('reads anew one that passed, whether it can be deployed is told then', () => {
+    const passed = [event(101, 'pipeline.finished', { status: 'success' })];
+    const rights = { pull: true, push: true, admin: false, state: 'fresh' as const };
+    expect(applyEvents({ ...base(), rights }, passed).stale).toBe(true);
+    expect(applyEvents({ ...base(), rights, may_deploy: true }, passed).stale).toBe(false);
+    expect(applyEvents({ ...base(), rights, from_fork: true }, passed).stale).toBe(false);
+    expect(applyEvents({ ...base(), rights: { ...rights, push: false } }, passed).stale).toBe(false);
+  });
+
   it('shares what did not change', () => {
     const before = base();
     const { summary: p } = applyEvents(before, [event(101, 'pipeline.finished', { status: 'success' })]);

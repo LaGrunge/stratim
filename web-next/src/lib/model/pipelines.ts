@@ -106,10 +106,10 @@ export function listParam(v: unknown, ok: (s: string) => boolean, max = Infinity
 }
 
 /** A scalar param: of a repeated key, the first (lib/search.ts). */
-export function textParam(v: unknown): string | undefined {
+export function textParam(v: unknown, most = MAX_TEXT): string | undefined {
   const first = firstOf(v);
   const s = typeof first === 'string' || typeof first === 'number' ? String(first).trim() : '';
-  return s && s.length <= MAX_TEXT ? s : undefined;
+  return s && s.length <= most ? s : undefined;
 }
 
 /** The router's validateSearch of /pipelines: what is not understood is dropped. */

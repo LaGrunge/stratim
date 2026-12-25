@@ -2598,6 +2598,11 @@
               "$ref": "#/definitions/Error"
             }
           },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
           "429": {
             "schema": {
               "$ref": "#/definitions/Error"
@@ -4661,6 +4666,31 @@
           }
         },
         "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "DeployRequest": {
+      "type": "object",
+      "properties": {
+        "pipeline": {
+          "type": "integer"
+        },
+        "task": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      }
+    },
+    "DeploymentView": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "to": {
           "type": "string"
         }
       }
@@ -6738,6 +6768,13 @@
         "cron": {
           "type": "string"
         },
+        "deploy": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DeploymentView"
+            }
+          ]
+        },
         "error": {
           "type": "string"
         },
@@ -6776,6 +6813,9 @@
           "items": {
             "$ref": "#/definitions/StepInput"
           }
+        },
+        "may_deploy": {
+          "type": "boolean"
         },
         "may_restart": {
           "type": "boolean"
@@ -8007,6 +8047,12 @@
         "starts": {
           "type": "boolean"
         },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "workflow": {
           "type": "string"
         },
@@ -8023,6 +8069,13 @@
       "properties": {
         "branch": {
           "type": "string"
+        },
+        "deploy": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DeployRequest"
+            }
+          ]
         },
         "message": {
           "type": "string"

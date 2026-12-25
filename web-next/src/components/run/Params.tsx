@@ -31,6 +31,10 @@ export interface VarsProps {
   settled: boolean;
   /** some file cannot be read: it may declare more */
   unread: boolean;
+  /** said where there are none */
+  none?: string;
+  /** what runs is not known yet: nothing is told of who declares a variable */
+  undecided?: boolean;
   sorted: Sorted;
   faults: ReadonlyMap<number | string, string>;
   /** the address is without the value of it */
@@ -41,7 +45,19 @@ export interface VarsProps {
   onChange: (change: (vars: Variable[]) => Variable[], typed?: boolean) => void;
 }
 
-export function Params({ repoId, preview, settled, unread, sorted, faults, unsaid, onNaming, onChange }: VarsProps) {
+export function Params({
+  repoId,
+  preview,
+  settled,
+  unread,
+  none = 'These workflows declare no parameters.',
+  undecided = false,
+  sorted,
+  faults,
+  unsaid,
+  onNaming,
+  onChange,
+}: VarsProps) {
   const box = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const set = (name: string, value: string | undefined, typed: boolean) =>
@@ -88,7 +104,7 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, unsai
             ? 'They are not known until the files are read.'
             : unread
               ? 'They are read from the files, once these are in order.'
-              : 'These workflows declare no parameters.'}
+              : none}
         </p>
       )}
       {settled &&
@@ -97,6 +113,7 @@ export function Params({ repoId, preview, settled, unread, sorted, faults, unsai
             key={v.id}
             v={v}
             fault={faults.get(v.id)}
+            undeclared={!v.added && !undecided}
             unsaid={unsaid(v)}
             onNaming={(on) => onNaming?.(on ? v.id : undefined)}
             onChange={(to) => edit(v.id, to)}
@@ -240,6 +257,7 @@ function Param({
 function Free({
   v,
   fault,
+  undeclared,
   unsaid,
   onNaming,
   onChange,
@@ -247,6 +265,7 @@ function Free({
 }: {
   v: Variable;
   fault: string | undefined;
+  undeclared: boolean;
   unsaid: boolean;
   onNaming: (on: boolean) => void;
   onChange: (to: Partial<Variable>) => void;
@@ -290,7 +309,7 @@ function Free({
         <Icon name="x" />
       </button>
       <p id={id} className={fault ? 'bad' : 'hp'}>
-        {fault ?? [v.name && !v.added && UNDECLARED, unsaid && UNSAID].filter(Boolean).join(' ')} <NewLine />
+        {fault ?? [v.name && undeclared && UNDECLARED, unsaid && UNSAID].filter(Boolean).join(' ')} <NewLine />
       </p>
     </div>
   );

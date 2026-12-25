@@ -40,17 +40,22 @@ export interface PipelineMenu {
   metadata: boolean;
   /** put first in the queue */
   first: boolean;
+  deploy: boolean;
 }
 
 /** Whether a workflow of it waits in the queue. */
 export const waits = (p: Pick<PipelineSummary, 'workflows' | 'status'>) =>
   (p.status === 'pending' || p.status === 'running') && p.workflows.some((w) => w.status === 'pending');
 
-/** An admin of the server, signed in with a web browser, puts first what waits; who may push has the metadata. */
-export function pipelineMenu(p: Pick<PipelineSummary, 'rights' | 'workflows' | 'status'>, me?: Whoami): PipelineMenu {
+/** An admin of the server, signed in with a web browser, puts first what waits; who may push has the metadata, and deploys one that passed where the repository allows it. */
+export function pipelineMenu(
+  p: Pick<PipelineSummary, 'rights' | 'workflows' | 'status' | 'may_deploy'>,
+  me?: Whoami,
+): PipelineMenu {
   return {
     metadata: !!p.rights.push,
     first: waits(p) && !!me?.user?.admin && me.token?.kind === 'session',
+    deploy: p.status === 'success' && !!p.may_deploy,
   };
 }
 

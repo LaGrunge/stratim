@@ -246,6 +246,17 @@ export interface CronView {
   workflow?: string;
 }
 
+export interface DeployRequest {
+  pipeline?: number;
+  task?: string;
+  to?: string;
+}
+
+export interface DeploymentView {
+  task?: string;
+  to?: string;
+}
+
 export interface Error {
   error?: ErrorBody;
 }
@@ -938,6 +949,7 @@ export interface PipelineSummary {
   commit_url?: string;
   created_at?: string;
   cron?: string;
+  deploy?: DeploymentView;
   error?: string;
   errors?: PipelineErrorView[];
   errors_total?: number;
@@ -948,6 +960,7 @@ export interface PipelineSummary {
   from_fork?: boolean;
   id?: number;
   inputs?: StepInput[];
+  may_deploy?: boolean;
   may_restart?: boolean;
   number?: number;
   path_scope?: PathScopeView;
@@ -1336,12 +1349,14 @@ export interface RunPreview {
   no_config?: boolean;
   params?: RunParam[];
   starts?: boolean;
+  targets?: string[];
   workflow?: string;
   workflows?: RunWorkflow[];
 }
 
 export interface RunRequest {
   branch?: string;
+  deploy?: DeployRequest;
   message?: string;
   variables?: Record<string, string>;
   workflow?: string;

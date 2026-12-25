@@ -294,3 +294,46 @@ describe('a form filled later', () => {
     expect([g.branch, g.workflow, names(g)]).toEqual(['x', 'v', { A: '1', B: '2' }]);
   });
 });
+
+describe('a deployment', () => {
+  const base: RunBase = { workflow: '', vars: { CHANNEL: 'stable' } };
+  const at = (raw: Record<string, unknown>) => validateRunSearch(raw);
+
+  it('is told by its address, which has no branch and no workflow then', () => {
+    const s = at({ deploy: 4519, to: 'production', task: ' canary', from: 7, branch: 'main', workflow: 'mtr' });
+    expect(s).toMatchObject({ deploy: 4519, to: 'production' });
+    expect([s.from, s.branch, s.workflow]).toEqual([undefined, undefined, undefined]);
+    expect(searchOf(formOf(s, base), base)).toEqual({ deploy: 4519, to: 'production', task: 'canary' });
+    expect(at({ deploy: 'x', from: 7 })).toMatchObject({ from: 7 });
+    // the longest the server takes
+    expect(at({ deploy: 1, to: 'x'.repeat(250), task: 'y'.repeat(250) })).toMatchObject({
+      to: 'x'.repeat(250),
+      task: 'y'.repeat(250),
+    });
+    // a target of digits is a text
+    expect(at({ deploy: 1, to: 12 }).to).toBe('12');
+  });
+
+  it.each(['abc', 0, -1, 1.5])('is none for %s, which does not stay in the address', (deploy) => {
+    const s = at({ deploy, to: 'prod', task: 'x', from: 4505 });
+    expect(s).toMatchObject({ from: 4505 });
+    // the router leaves what is not told as it was
+    for (const key of ['deploy', 'to', 'task'] as const) {
+      expect(s).toHaveProperty(key);
+      expect(s[key]).toBeUndefined();
+    }
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['whole', { to: ' prod ', task: 'x' }, { pipeline: 5, to: 'prod', task: 'x' }],
+    ['without a task', { to: 'prod' }, { pipeline: 5, to: 'prod' }],
+    ['without a target yet', {}, { pipeline: 5, to: '' }],
+  ])('is asked for %s, with its variables', (_, raw, deploy) =>
+    expect(requestOf(formOf(at({ deploy: 5, ...raw }), base))).toEqual({ deploy, variables: base.vars }),
+  );
+
+  it('keeps its target when the pipeline is read later', () => {
+    const s = at({ deploy: 5, to: 'prod' });
+    expect(filled(formOf(s, EMPTY), base, touchedOf(s))).toMatchObject({ deploy: { pipeline: 5, to: 'prod' } });
+  });
+});

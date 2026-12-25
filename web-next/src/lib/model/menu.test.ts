@@ -39,12 +39,28 @@ describe('canceledParts', () => {
 
 describe('pipelineMenu', () => {
   const p = (status: string, workflows: string[], push = false) =>
-    ({ status, rights: { push }, workflows: workflows.map((s) => ({ status: s })) }) as unknown as PipelineSummary;
+    ({
+      status,
+      rights: { push },
+      may_deploy: push,
+      workflows: workflows.map((s) => ({ status: s })),
+    }) as unknown as PipelineSummary;
   const me = (admin: boolean, kind = 'session'): Whoami => ({ user: { id: 1, login: 'me', admin }, token: { kind } });
 
   it('has the metadata for who may push', () => {
-    expect(pipelineMenu(p('success', ['success']), me(false))).toEqual({ metadata: false, first: false });
+    expect(pipelineMenu(p('success', ['success']), me(false))).toEqual({
+      metadata: false,
+      first: false,
+      deploy: false,
+    });
     expect(pipelineMenu(p('success', ['success'], true), me(false)).metadata).toBe(true);
+  });
+
+  it('deploys one that passed, where it is allowed', () => {
+    expect(pipelineMenu(p('success', ['success'], true)).deploy).toBe(true);
+    expect(pipelineMenu(p('success', ['success'])).deploy).toBe(false);
+    for (const s of ['failure', 'running', 'blocked', 'killed'])
+      expect(pipelineMenu(p(s, [s], true)).deploy, s).toBe(false);
   });
 
   it.each<[string, PipelineSummary, Whoami | undefined, boolean]>([

@@ -66,6 +66,8 @@ type runEnv struct {
 	configs  map[string]string
 	fetchErr error
 	fetched  int
+	// restarts are the configs stored that the config was asked with, of each restart
+	restarts [][]*forge_types.FileMeta
 	headErr  error
 	repoErr  error // what the forge answers of a repo
 	// onHead, if set, is called as the forge is asked for the head of a branch
@@ -123,8 +125,11 @@ func newRunEnv(t *testing.T) *runEnv {
 
 	configs := config_service_mocks.NewMockService(t)
 	configs.EXPECT().Fetch(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(context.Context, forge.Forge, *model.User, *model.Repo, string, *model.Pipeline, []*forge_types.FileMeta, bool) ([]*forge_types.FileMeta, error) {
+		RunAndReturn(func(_ context.Context, _ forge.Forge, _ *model.User, _ *model.Repo, _ string, _ *model.Pipeline, stored []*forge_types.FileMeta, restart bool) ([]*forge_types.FileMeta, error) {
 			env.fetched++
+			if restart {
+				env.restarts = append(env.restarts, stored)
+			}
 			if env.fetchErr != nil {
 				return nil, env.fetchErr
 			}
@@ -715,6 +720,10 @@ func TestRunFingerprint(t *testing.T) {
 		"value":             func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "3"} },
 		"name":              func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "C": "2"} },
 		"one less":          func(r *RunRequest) { r.Variables = map[string]string{"A": "1"} },
+		"a deployment":      func(r *RunRequest) { r.Deploy = &DeployRequest{Pipeline: 1, To: "a"} },
+		"another target":    func(r *RunRequest) { r.Deploy = &DeployRequest{Pipeline: 1, To: "b"} },
+		"another task":      func(r *RunRequest) { r.Deploy = &DeployRequest{Pipeline: 1, To: "a", Task: "t"} },
+		"another pipeline":  func(r *RunRequest) { r.Deploy = &DeployRequest{Pipeline: 2, To: "a"} },
 		"one more, empty":   func(r *RunRequest) { r.Variables = map[string]string{"A": "1", "B": "2", "C": ""} },
 		"a field in a name": func(r *RunRequest) { r.Variables = map[string]string{`A"="1"/"B`: "2"} },
 	} {
@@ -734,6 +743,248 @@ func TestRepoBranchesV2(t *testing.T) {
 	status, body := env.call(t, http.MethodGet, env.path("branches"), userAuth(t, env.user), nil)
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"items":["main","a","next"]}`, string(body), "the default one first, each once")
+}
+
+const (
+	onDeploy   = "when: {event: deployment}\nparams: {CHANNEL: {default: stable, options: [stable, testing]}}\n" + runSteps
+	onStaging  = "when: {event: deployment, evaluate: 'CI_PIPELINE_DEPLOY_TARGET == \"staging\"'}\n" + runSteps
+	ofItsMaker = "when: {event: deployment, evaluate: 'CI_PIPELINE_AUTHOR == \"guest\"'}\n" + runSteps
+)
+
+// deployable is a pipeline of a push that passed, of a repo that allows deployments.
+func (env *runEnv) deployable(t *testing.T) *model.Pipeline {
+	t.Helper()
+	storetest.SetSettings(t, env.store, env.mine, model.AcceptDeployments.Patch(true))
+	env.configs = map[string]string{"build": runBuild, "publish": onDeploy, "staging": onStaging, "guest": ofItsMaker}
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), RunRequest{
+		Branch: "next", Workflow: "build", Variables: map[string]string{"OLD": "1"},
+	})
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var made view.PipelineSummary
+	require.NoError(t, json.Unmarshal(body, &made))
+	p, err := env.store.GetPipeline(made.ID)
+	require.NoError(t, err)
+	p.Status, p.Author, p.Sender = model.StatusSuccess, "guest", "guest"
+	require.NoError(t, env.store.UpdatePipeline(p))
+	return p
+}
+
+func TestDeployV2(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	ask := func(to string) RunRequest {
+		return RunRequest{Deploy: &DeployRequest{Pipeline: of.Number, To: to, Task: "a task"}, Variables: map[string]string{"CHANNEL": "testing"}}
+	}
+	states := func(p view.RunPreview) map[string]string {
+		of := make(map[string]string)
+		for _, w := range p.Workflows {
+			of[w.Name] = w.State
+		}
+		return of
+	}
+
+	p := env.preview(t, ask(""))
+	assert.True(t, p.Starts, "told before there is a target")
+	assert.Equal(t, "next", p.Branch)
+	assert.Equal(t, "sha-next", p.Commit)
+	assert.Empty(t, p.Targets)
+	require.Len(t, p.Params, 1)
+	assert.Equal(t, "CHANNEL", p.Params[0].Name)
+	assert.Equal(t, map[string]string{
+		"build": view.RunStateLeftOut, "guest": view.RunStateLeftOut, "publish": view.RunStateRuns, "staging": view.RunStateLeftOut,
+	}, states(p), "the author is who deploys")
+	assert.Equal(t, view.RunStateRuns, states(env.preview(t, ask("staging")))["staging"], "the target is known to the config")
+	require.Len(t, env.restarts, 1, "the config is read once")
+	assert.Len(t, env.restarts[0], 4, "it is the one stored with the pipeline")
+	started := env.started
+
+	auth := userAuth(t, env.user)
+	auth.Set(IdempotencyKeyHeader, "k")
+	var made view.PipelineSummary
+	for range 2 {
+		status, body := env.call(t, http.MethodPost, env.path("pipelines"), auth, ask(" production "))
+		require.Equal(t, http.StatusCreated, status, string(body))
+		require.NoError(t, json.Unmarshal(body, &made))
+	}
+	assert.Equal(t, started+1, env.started, "once for a key")
+	require.Len(t, made.Workflows, 1)
+	assert.Equal(t, "publish", made.Workflows[0].Name)
+	stored, err := env.store.GetPipeline(made.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.EventDeploy, stored.Event)
+	assert.Equal(t, "production", stored.DeployTo)
+	assert.Equal(t, "a task", stored.DeployTask)
+	assert.Equal(t, env.user.Login, stored.Author)
+	assert.Equal(t, env.user.Login, stored.Sender)
+	assert.Equal(t, "sha-next", stored.Commit)
+	assert.Equal(t, of.Number, stored.Parent)
+	assert.Empty(t, stored.SelectedWorkflow)
+	assert.Equal(t, map[string]string{"CHANNEL": "testing"}, stored.AdditionalVariables, "those of the request alone")
+	assert.Equal(t, []string{"production"}, env.preview(t, ask("")).Targets)
+
+	// nothing runs on it: told, and nothing is left
+	env.configs = map[string]string{"build": runBuild}
+	assert.True(t, env.preview(t, ask("prod")).Starts, "what was read is kept")
+	status, body := env.call(t, http.MethodPost, env.path("pipelines"), userAuth(t, env.user), ask("prod"))
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Contains(t, string(body), fmt.Sprintf("no workflow of #%d would run on a deployment to prod", of.Number))
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 2)
+}
+
+func TestDeployV2Refused(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	whole := func() RunRequest { return RunRequest{Deploy: &DeployRequest{Pipeline: of.Number, To: "prod"}} }
+	passed := func(status model.StatusValue) {
+		of.Status = status
+		require.NoError(t, env.store.UpdatePipeline(of))
+	}
+	fork := func(is bool) {
+		of.FromFork = is
+		require.NoError(t, env.store.UpdatePipeline(of))
+	}
+	allowed := func(is bool) { storetest.SetSettings(t, env.store, env.mine, model.AcceptDeployments.Patch(is)) }
+	long := strings.Repeat("a", deployTextMaxLen+1)
+	started := env.started
+	for _, tt := range []struct {
+		name   string
+		change func(*RunRequest)
+		before func()
+		status int
+		want   string
+		start  bool // a preview is not refused
+	}{
+		{"no target", func(r *RunRequest) { r.Deploy.To = " " }, nil, http.StatusBadRequest, "want a target", true},
+		{"a long target", func(r *RunRequest) { r.Deploy.To = long }, nil, http.StatusBadRequest, "at most 250 bytes", false},
+		{"a long task", func(r *RunRequest) { r.Deploy.Task = long }, nil, http.StatusBadRequest, "at most 250 bytes", false},
+		{"a NUL in the target", func(r *RunRequest) { r.Deploy.To = "pr\x00od" }, nil, http.StatusBadRequest, "no control or format characters", false},
+		{"a target read from the right", func(r *RunRequest) { r.Deploy.To = "\u202eprod" }, nil, http.StatusBadRequest, "no control or format characters", false},
+		{"two lines of a task", func(r *RunRequest) { r.Deploy.Task = "a\nb" }, nil, http.StatusBadRequest, "no control or format characters", false},
+		{"a branch", func(r *RunRequest) { r.Branch = "main" }, nil, http.StatusBadRequest, `"param":"deploy"`, false},
+		{"a workflow", func(r *RunRequest) { r.Workflow = "build" }, nil, http.StatusBadRequest, `"param":"deploy"`, false},
+		{"a message", func(r *RunRequest) { r.Message = "m" }, nil, http.StatusBadRequest, `"param":"deploy"`, false},
+		{"no such pipeline", func(r *RunRequest) { r.Deploy.Pipeline = 99 }, nil, http.StatusBadRequest, "there is no pipeline #99", false},
+		{"one of a fork", nil, func() { fork(true) }, http.StatusConflict, "a pipeline of a fork cannot be deployed", false},
+		{"one that failed", nil, func() { fork(false); passed(model.StatusFailure) }, http.StatusConflict, "did not pass", false},
+		{"one that runs", nil, func() { passed(model.StatusRunning) }, http.StatusConflict, "did not pass", false},
+		{"the repo allows none", nil, func() { passed(model.StatusSuccess); allowed(false) }, http.StatusConflict, "does not allow deployments", false},
+		{"who may only read", nil, func() { allowed(true); env.perm(t, env.mine, true) }, http.StatusForbidden, "push access", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := whole()
+			if tt.change != nil {
+				tt.change(&req)
+			}
+			if tt.before != nil {
+				tt.before()
+			}
+			for _, path := range []string{"pipelines", "pipelines/preview"} {
+				status, body := env.call(t, http.MethodPost, env.path(path), userAuth(t, env.user), req)
+				if tt.start && path == "pipelines/preview" {
+					assert.Equal(t, http.StatusOK, status, string(body))
+					continue
+				}
+				assert.Equal(t, tt.status, status, string(body))
+				assert.Contains(t, string(body), tt.want)
+			}
+		})
+	}
+	assert.Equal(t, started, env.started)
+}
+
+// The preview of a deployment tells what the config stored has wrong, and the deployments
+// it cancels: to its target only.
+func TestPreviewDeployV2(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventDeploy}))
+	for i, p := range []*model.Pipeline{
+		{Event: model.EventDeploy, DeployTo: "production"}, {Event: model.EventDeploy, DeployTo: "staging"}, {Event: model.EventManual},
+	} {
+		p.RepoID, p.Number, p.Status, p.Branch = env.mine.ID, of.Number+int64(i)+1, model.StatusRunning, of.Branch
+		require.NoError(t, env.store.CreatePipeline(p))
+	}
+	ask := RunRequest{Deploy: &DeployRequest{Pipeline: of.Number, To: "production"}}
+	p := env.preview(t, ask)
+	assert.True(t, p.Starts)
+	assert.Equal(t, []int64{of.Number + 1}, p.Cancels)
+
+	broken := env.deployable(t)
+	ask.Deploy.Pipeline = broken.Number
+	env.configs = map[string]string{"publish": "steps: [{name: a, image: b, unknown: {from_secret: [}]"}
+	p = env.preview(t, ask)
+	assert.False(t, p.Starts)
+	assert.Empty(t, p.Cancels, "nothing starts")
+	require.NotEmpty(t, p.Errors)
+	assert.False(t, p.Errors[0].IsWarning)
+	assert.Equal(t, "next", p.Branch, "what is deployed is told all the same")
+}
+
+// A target that a start is refused is not offered: the forge may have made a deployment
+// to one.
+func TestPreviewDeployV2Targets(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	for i, to := range []string{
+		"0", "1", "2", "3", "4", "5", "pr\u202eod", "a\nb", " spaced", strings.Repeat("a", deployTextMaxLen+1), strings.Repeat("b", deployTextMaxLen),
+	} {
+		require.NoError(t, env.store.CreatePipeline(&model.Pipeline{
+			RepoID: env.mine.ID, Number: of.Number + int64(i) + 1, Event: model.EventDeploy, DeployTo: to, Status: model.StatusSuccess,
+		}))
+	}
+	p := env.preview(t, RunRequest{Deploy: &DeployRequest{Pipeline: of.Number}})
+	assert.Equal(t, []string{strings.Repeat("b", deployTextMaxLen), "5", "4", "3", "2"}, p.Targets)
+}
+
+func TestMayDeployV2(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	may := func(header http.Header) bool {
+		t.Helper()
+		status, body := env.call(t, http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d", of.ID), header, nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		var p view.PipelineSummary
+		require.NoError(t, json.Unmarshal(body, &p))
+		return p.MayDeploy
+	}
+	bot := env.createBot(t, BotTokenRequest{Name: "b", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeRestart}})
+	assert.True(t, may(userAuth(t, env.user)))
+	assert.False(t, may(botAuth(bot.Token)), "a bot token cannot")
+	storetest.SetSettings(t, env.store, env.mine, model.AcceptDeployments.Patch(false))
+	assert.False(t, may(userAuth(t, env.user)), "the repo allows none")
+	storetest.SetSettings(t, env.store, env.mine, model.AcceptDeployments.Patch(true))
+	for _, status := range []model.StatusValue{model.StatusFailure, model.StatusRunning} {
+		of.Status = status
+		require.NoError(t, env.store.UpdatePipeline(of))
+		assert.False(t, may(userAuth(t, env.user)), "one that did not pass: %s", status)
+	}
+	of.Event, of.Status = model.EventPull, model.StatusSuccess
+	require.NoError(t, env.store.UpdatePipeline(of))
+	assert.True(t, may(userAuth(t, env.user)), "one of a pull request of the repo itself")
+	of.FromFork = true
+	require.NoError(t, env.store.UpdatePipeline(of))
+	assert.False(t, may(userAuth(t, env.user)), "one of a fork")
+	of.FromFork = false
+	require.NoError(t, env.store.UpdatePipeline(of))
+	env.perm(t, env.mine, true)
+	assert.False(t, may(userAuth(t, env.user)), "who may only read")
+}
+
+// A restart whose config has nothing to run any more is not made: nothing would end it.
+func TestRestartV2OfNothing(t *testing.T) {
+	env := newRunEnv(t)
+	of := env.deployable(t)
+	of.SelectedWorkflow = ""
+	require.NoError(t, env.store.UpdatePipeline(of))
+	env.configs = map[string]string{"nightly": runCron}
+	status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/restart", of.ID), userAuth(t, env.user), RestartRequest{})
+	assert.Equal(t, http.StatusConflict, status)
+	assert.Contains(t, string(body), "selects none of its workflows any more")
+	pipelines, err := env.store.GetPipelineList(env.mine, &model.ListOptionsWithAll{All: true}, nil)
+	require.NoError(t, err)
+	assert.Len(t, pipelines, 1)
 }
 
 func TestRunV2Refused(t *testing.T) {
