@@ -12829,6 +12829,77 @@ func (_c *MockStore_PipelinesRunning_Call) RunAndReturn(run func(afterID int64, 
 	return _c
 }
 
+// PipelinesUnfinished provides a mock function for the type MockStore
+func (_mock *MockStore) PipelinesUnfinished(repoIDs ...int64) ([]*model.Pipeline, error) {
+	var tmpRet mock.Arguments
+	if len(repoIDs) > 0 {
+		tmpRet = _mock.Called(repoIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelinesUnfinished")
+	}
+
+	var r0 []*model.Pipeline
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) ([]*model.Pipeline, error)); ok {
+		return returnFunc(repoIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) []*model.Pipeline); ok {
+		r0 = returnFunc(repoIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Pipeline)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(repoIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelinesUnfinished_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelinesUnfinished'
+type MockStore_PipelinesUnfinished_Call struct {
+	*mock.Call
+}
+
+// PipelinesUnfinished is a helper method to define mock.On call
+//   - repoIDs ...int64
+func (_e *MockStore_Expecter) PipelinesUnfinished(repoIDs ...any) *MockStore_PipelinesUnfinished_Call {
+	return &MockStore_PipelinesUnfinished_Call{Call: _e.mock.On("PipelinesUnfinished",
+		append([]any{}, repoIDs...)...)}
+}
+
+func (_c *MockStore_PipelinesUnfinished_Call) Run(run func(repoIDs ...int64)) *MockStore_PipelinesUnfinished_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelinesUnfinished_Call) Return(pipelines []*model.Pipeline, err error) *MockStore_PipelinesUnfinished_Call {
+	_c.Call.Return(pipelines, err)
+	return _c
+}
+
+func (_c *MockStore_PipelinesUnfinished_Call) RunAndReturn(run func(repoIDs ...int64) ([]*model.Pipeline, error)) *MockStore_PipelinesUnfinished_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullApply provides a mock function for the type MockStore
 func (_mock *MockStore) PullApply(repo *model.Repo, number int64, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (*model.Pull, *model.Pull, error) {
 	ret := _mock.Called(repo, number, read, change, settle)

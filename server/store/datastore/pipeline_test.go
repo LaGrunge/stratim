@@ -773,3 +773,47 @@ func TestPipelinesHeldOfRepos(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, heads)
 }
+
+// TestPipelinesUnfinished: those of the repos asked for that are not over, by what they are
+// and by what an agent still runs of them.
+func TestPipelinesUnfinished(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline), new(model.Step), new(model.Workflow))
+	defer closer()
+	none, err := store.PipelinesUnfinished()
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	ids := make(map[int64][]int64)
+	for repoID := int64(1); repoID <= 3; repoID++ {
+		require.NoError(t, store.CreateRepo(&model.Repo{Owner: "o", Name: fmt.Sprint(repoID), FullName: fmt.Sprint("o/", repoID), ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(repoID))}))
+		for _, of := range []struct {
+			status, workflow model.StatusValue
+			left             bool
+		}{
+			{model.StatusCreated, "", true},
+			{model.StatusPending, model.StatusPending, true},
+			{model.StatusRunning, model.StatusSuccess, true},
+			{model.StatusBlocked, "", true},
+			{model.StatusKilled, model.StatusRunning, true},
+			{model.StatusKilled, model.StatusKilled, false},
+			{model.StatusSuccess, model.StatusSuccess, false},
+			{model.StatusDeclined, "", false},
+		} {
+			pl := &model.Pipeline{RepoID: repoID, Status: of.status}
+			require.NoError(t, store.CreatePipeline(pl))
+			if of.workflow != "" {
+				require.NoError(t, store.WorkflowsCreate([]*model.Workflow{{PipelineID: pl.ID, PID: 1, State: of.workflow}}))
+			}
+			if of.left {
+				ids[repoID] = append([]int64{pl.ID}, ids[repoID]...)
+			}
+		}
+	}
+	left, err := store.PipelinesUnfinished(1, 3)
+	require.NoError(t, err)
+	var told []int64
+	for _, pl := range left {
+		told = append(told, pl.ID)
+	}
+	assert.Equal(t, append(ids[1], ids[3]...), told)
+	assert.Equal(t, []any{int64(1), int64(5), model.StatusKilled}, []any{left[0].RepoID, left[0].Number, left[0].Status})
+}

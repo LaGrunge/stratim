@@ -1271,6 +1271,7 @@ export interface RepoContents {
   pipelines?: number;
   registries?: number;
   secrets?: number;
+  unfinished?: UnfinishedPipeline[];
 }
 
 export interface RepoError {
@@ -1983,6 +1984,12 @@ export interface TextLine {
 export interface Ticket {
   key?: string;
   url?: string;
+}
+
+export interface UnfinishedPipeline {
+  canceled?: boolean;
+  id?: number;
+  number?: number;
 }
 
 export interface WaitResult {

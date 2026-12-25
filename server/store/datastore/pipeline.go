@@ -704,6 +704,19 @@ func (s storage) PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error) {
 		Find(&pipelines)
 }
 
+func (s storage) PipelinesUnfinished(repoIDs ...int64) ([]*model.Pipeline, error) {
+	pipelines := make([]*model.Pipeline, 0)
+	if len(repoIDs) == 0 {
+		return pipelines, nil
+	}
+	return pipelines, s.engine.Cols("id", "repo_id", "number", "status").
+		In("repo_id", repoIDs).
+		And(builder.In("status", model.StatusCreated, model.StatusPending, model.StatusRunning, model.StatusBlocked).
+			Or(builder.In("id", builder.Select("pipeline_id").From("workflows").Where(builder.In("state", unfinished))))).
+		Asc("repo_id").Desc("number").
+		Find(&pipelines)
+}
+
 func (s storage) ReposHeld() ([]int64, error) {
 	ids := make([]int64, 0)
 	return ids, s.engine.Table("pipelines").Where("status = ?", model.StatusBlocked).Distinct("repo_id").Asc("repo_id").Find(&ids)

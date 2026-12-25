@@ -18,8 +18,8 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { isBroken } from '../model/repositoryMark';
 import { reasonOf } from '../reason';
-import { get, HttpError, keys } from './client';
-import type { RepoContents } from './generated';
+import { cancelPipeline, get, HttpError, keys } from './client';
+import type { RepoContents, UnfinishedPipeline } from './generated';
 import { readRepo, type RepoView } from './repository';
 import { allSettings } from './settings';
 import { askV1, sendV1 } from './v1';
@@ -39,6 +39,26 @@ export const contentsQ = (id: number) =>
     staleTime: 0,
     retry: false,
   });
+
+/** Those that no cancel reached yet; what an agent still runs goes on to its end. The answer is why one was not. */
+export async function cancelUnfinished(
+  qc: QueryClient,
+  repo: number,
+  left: readonly UnfinishedPipeline[],
+): Promise<string | undefined> {
+  let why: string | undefined;
+  for (const { id, canceled } of left) {
+    if (canceled) continue;
+    try {
+      await cancelPipeline(qc, id!);
+    } catch (e) {
+      // it finished meanwhile
+      if (!(e instanceof HttpError && [404, 409].includes(e.status))) why ??= whyNot(e);
+    }
+  }
+  await qc.invalidateQueries({ queryKey: contentsQ(repo).queryKey });
+  return why;
+}
 
 /** A repository of the forge, as API v1 lists it. */
 export interface ForgeRepo {
@@ -91,7 +111,7 @@ const failed = (e: unknown, known = !isLost(e)): Went => ({
 /** What is told of the repositories may be otherwise now. */
 const changed = (qc: QueryClient) =>
   Promise.all(
-    [keys.repos, ['repository'], ['orgs'], ['repoStates'], allSettings].map((queryKey) =>
+    [keys.repos, ['repo-contents'], ['repository'], ['orgs'], ['repoStates'], allSettings].map((queryKey) =>
       qc.invalidateQueries({ queryKey }),
     ),
   );

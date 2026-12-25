@@ -156,6 +156,10 @@ type Store interface {
 	// PipelinesActive are those of the repos that are pending, running or blocked,
 	// the newest first of each repo, in one read.
 	PipelinesActive(repoIDs ...int64) ([]*model.Pipeline, error)
+	// PipelinesUnfinished are those of the repos that are not over, the newest first of each
+	// repo, with their id, repo, number and status only: also one that was canceled, while an
+	// agent runs a workflow of it.
+	PipelinesUnfinished(repoIDs ...int64) ([]*model.Pipeline, error)
 	// ReposHeld are the ids of the repos with a pipeline that waits for an approval.
 	ReposHeld() ([]int64, error)
 	// PipelinesCreated tells when the pipelines with the numbers, by repo, were made. One

@@ -15,7 +15,7 @@
 // The section Repository in words: how it stands with its forge, its badge, and
 // what is lost with it; and the list of those to turn on.
 import type { ForgeRepo } from '../api/changeRepo';
-import type { RepoContents, RepoForge } from '../api/generated';
+import type { RepoContents, RepoForge, UnfinishedPipeline } from '../api/generated';
 import { shortAgo } from '../time';
 import { joined } from './held';
 import { isBroken } from './repositoryMark';
@@ -119,6 +119,14 @@ export function lossOf({ pipelines, secrets, registries, crons }: RepoContents, 
     held.length ? `${joined(held)} made here` : '',
     settings ? `${many(settings, 'setting')} set here` : '',
   ].filter(Boolean);
+}
+
+/** Why it is not to be done now. what: “turned off”, “deleted”. */
+export function unfinishedText(left: readonly UnfinishedPipeline[], what: string): string {
+  const one = left.length === 1;
+  if (left.every((p) => p.canceled))
+    return `${many(left.length, 'canceled pipeline')} ${one ? 'is' : 'are'} still to stop on ${one ? 'its agent' : 'the agents'}: this goes by itself, within minutes.`;
+  return `${many(left.length, 'pipeline')} ${one ? 'has' : 'have'} not finished: it can be ${what} once ${one ? 'that is' : 'they are'} over.`;
 }
 
 /** owner/name, or the address of its page; none when it is neither. */

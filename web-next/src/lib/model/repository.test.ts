@@ -24,6 +24,7 @@ import {
   forgeSays,
   forgeTitle,
   lossOf,
+  unfinishedText,
   repoNameIn,
   turnState,
 } from './repository';
@@ -111,4 +112,14 @@ it('tells what can be done with each of the forge', () => {
   const all = ['b/two', 'a/one', 'a/two'].map((full_name) => r({ full_name }));
   expect(findRepos(all, 'TWO a').map((x) => x.full_name)).toEqual(['a/two']);
   expect(findRepos(all, '').map((x) => x.full_name)).toEqual(['a/one', 'a/two', 'b/two']);
+});
+
+it('tells what of its pipelines is not over', () => {
+  const [runs, stops] = [{ id: 1 }, { id: 2, canceled: true }];
+  expect(unfinishedText([runs], 'deleted')).toBe('1 pipeline has not finished: it can be deleted once that is over.');
+  expect(unfinishedText([runs, stops], 'turned off')).toMatch(
+    /^2 pipelines have not finished: it can be turned off once/,
+  );
+  expect(unfinishedText([stops], 'deleted')).toMatch(/^1 canceled pipeline is still to stop on its agent/);
+  expect(unfinishedText([stops, stops], 'deleted')).toMatch(/^2 canceled pipelines are still to stop on the agents/);
 });

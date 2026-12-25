@@ -17,17 +17,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import {
-  connect,
-  contentsQ,
-  forgetRepo,
-  move,
-  remove,
-  takeOver,
-  turnOff,
-  turnOnAgain,
-  type Went,
-} from '../../lib/api/changeRepo';
+import { connect, forgetRepo, move, remove, takeOver, turnOff, turnOnAgain, type Went } from '../../lib/api/changeRepo';
 import { repositoryQ, type RepoView } from '../../lib/api/repository';
 import type { LevelSettings } from '../../lib/api/types';
 import { apiPath } from '../../lib/base';
@@ -50,6 +40,7 @@ import { Badge } from './Badge';
 import { SectionHead } from './Frame';
 import type { HeldProps } from './HeldCard';
 import { NotDone } from './NotDone';
+import { Unfinished, useContents } from './Unfinished';
 import { useLevel } from './level';
 import './Held.css';
 import './Repository.css';
@@ -309,11 +300,10 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
               >
                 <p>No pipelines from then on. Everything stays, and it can be turned on again.</p>
                 {asking === 'off' && (
-                  <Ask
-                    title={`Turn off ${name}?`}
-                    no="Cancel"
-                    yes="Turn off"
-                    doing="Turning off…"
+                  <TurnOff
+                    repo={repo}
+                    name={name}
+                    forge={forge}
                     busy={busy === 'off'}
                     failed={fail('off', 'turned off', true)}
                     onNo={() => ask(undefined)}
@@ -325,9 +315,7 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
                         () => `${name} is turned off: nothing starts from now on.`,
                       )
                     }
-                  >
-                    Its webhook is taken off {forge}, its crons stop, and pull requests get no checks.
-                  </Ask>
+                  />
                 )}
               </Row>
             )}
@@ -504,6 +492,37 @@ function Move({
   );
 }
 
+function TurnOff({
+  repo,
+  name,
+  forge,
+  onYes,
+  ...rest
+}: {
+  repo: RepoView;
+  name: string;
+  forge: string;
+  busy: boolean;
+  failed: ReactNode;
+  onYes: () => void;
+  onNo: () => void;
+}) {
+  const { waits } = useContents(repo.id!);
+  return (
+    <Ask
+      title={`Turn off ${name}?`}
+      no="Cancel"
+      yes="Turn off"
+      doing="Turning off…"
+      onYes={waits ? undefined : onYes}
+      {...rest}
+    >
+      Its webhook is taken off {forge}, its crons stop, and pull requests get no checks.
+      <Unfinished id={repo.id!} off />
+    </Ask>
+  );
+}
+
 function Delete({
   repo,
   name,
@@ -523,11 +542,12 @@ function Delete({
   onYes: () => void;
   onNo: () => void;
 }) {
-  const { data, error, isFetching, refetch } = useQuery(contentsQ(repo.id!));
+  const { data, error, isFetching, refetch, waits } = useContents(repo.id!);
   const [typed, setTyped] = useState('');
   const [fault, setFault] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const yes = () => {
+    if (waits) return;
     if (typed.trim().toLowerCase() === name.toLowerCase()) return onYes();
     setFault(true);
     input.current?.focus();
@@ -541,7 +561,7 @@ function Delete({
       bad
       busy={busy}
       failed={failed}
-      onYes={yes}
+      onYes={waits ? undefined : yes}
       onNo={onNo}
     >
       <span className="lo">
@@ -563,6 +583,7 @@ function Delete({
       <span className="lo">
         The repository on {forge} stays.{repo.active !== false && ' To stop the pipelines only, turn it off instead.'}
       </span>
+      <Unfinished id={repo.id!} />
       <label htmlFor="delete-name">Type its name to delete it</label>
       <input
         {...field}

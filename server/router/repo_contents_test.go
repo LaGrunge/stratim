@@ -47,7 +47,7 @@ func TestRepoContentsToldToAdmins(t *testing.T) {
 			auth := personalAuth(t, env.person(t, name, false, is.perm))
 			require.Equal(t, is.code, env.do(http.MethodGet, path, auth).Code)
 			if is.code == http.StatusOK {
-				assert.Equal(t, view.RepoContents{Pipelines: 1, Secrets: 1}, tell[view.RepoContents](t, env, path, auth))
+				assert.Equal(t, view.RepoContents{Pipelines: 1, Secrets: 1, Unfinished: []view.UnfinishedPipeline{}}, tell[view.RepoContents](t, env, path, auth))
 			}
 		})
 	}

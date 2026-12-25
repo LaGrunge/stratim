@@ -223,6 +223,44 @@ test('follows a rename, to its own new page', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Repositories' })).toContainText('mariadb-corporation/columnstore');
 });
 
+for (const { open: ask, yes, over } of [
+  { open: 'Turn off…', yes: 'Turn off', over: 'Turned off' },
+  { open: 'Delete…', yes: 'Delete for good', over: undefined },
+])
+  test(`${yes}: not before its pipelines are over, which it can cancel`, async ({ page }) => {
+    await fixture(page, 'running=2');
+    const sent = changes(page);
+    await open(page);
+    await button(page, ask).click();
+    const asked = page.getByRole('group', { name: new RegExp(`^${yes.split(' ')[0]!}.*\\?$`) });
+    await expect(asked).toContainText('2 pipelines have not finished');
+    await expect(button(page, yes)).toHaveCount(0);
+    await heardAgain(page);
+    if (!over) {
+      await page.getByLabel('Type its name to delete it').fill(REPO);
+      await page.keyboard.press('Enter');
+    }
+    await button(page, 'Cancel them').click();
+    await expect(asked).toContainText('1 canceled pipeline is still to stop on its agent');
+    await expect(button(page, yes)).toHaveCount(0);
+    expect(sent).toEqual([]);
+    // read again by itself
+    await button(page, yes).click({ timeout: 10_000 });
+    if (over) await expect(row(page, over)).toBeVisible();
+    else await expect(page).toHaveURL('/settings');
+  });
+
+test('one whose pipelines began meanwhile is refused in words, then tells of them', async ({ page }) => {
+  await open(page);
+  await button(page, 'Turn off…').click();
+  await heardAgain(page);
+  await expect(button(page, 'Turn off')).toBeVisible();
+  await fixture(page, 'running=1');
+  await button(page, 'Turn off').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'not turned off' })).toContainText('have not finished');
+  await expect(button(page, 'Cancel it')).toBeVisible();
+});
+
 test('one that has its new name but no webhook is told so on its new page; another one is not followed', async ({
   page,
 }) => {

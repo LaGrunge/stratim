@@ -432,6 +432,70 @@ func TestDeletedRepoTellsOfItsWebhook(t *testing.T) {
 	}
 }
 
+// TestRepoWithUnfinishedPipelinesStays: it is neither turned off nor deleted while one of its
+// pipelines runs, waits, is held for an approval, or was canceled and is still to stop.
+func TestRepoWithUnfinishedPipelinesStays(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", UserID: user.ID, IsActive: true}
+	require.NoError(t, s.CreateRepo(repo))
+	ask := func(query string) (int, string) {
+		f := moveRepoForge(t) // asked for nothing but, once they are over, to take the webhook off
+		f.EXPECT().Deactivate(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		now, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(now, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/"+query, nil)
+		DeleteRepo(tc.Ctx)
+		return tc.Ctx.Writer.Status(), tc.Recorder.Body.String()
+	}
+	var made []*model.Pipeline
+	for _, status := range []model.StatusValue{model.StatusRunning, model.StatusPending, model.StatusBlocked} {
+		pl := &model.Pipeline{RepoID: repo.ID, Status: status}
+		require.NoError(t, s.CreatePipeline(pl))
+		made = append(made, pl)
+	}
+	workflow := &model.Workflow{PipelineID: made[0].ID, PID: 1, State: model.StatusRunning}
+	require.NoError(t, s.WorkflowsCreate([]*model.Workflow{workflow}))
+	for _, says := range []string{
+		"3 pipelines have not finished: cancel them first, or wait for them",
+		"2 pipelines have not finished: cancel them first, or wait for them",
+		"1 pipeline has not finished: cancel it first, or wait for it",
+	} {
+		for _, query := range []string{"", "?remove=true"} {
+			code, told := ask(query)
+			assert.Equal(t, http.StatusConflict, code)
+			assert.Equal(t, says, told)
+		}
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []any{true, user.ID}, []any{is.IsActive, is.UserID})
+		// the one that runs is the last: its agent is still to stop
+		last := made[len(made)-1]
+		last.Status, last.Finished = model.StatusKilled, 1
+		won, err := s.PipelineCancel(last)
+		require.NoError(t, err)
+		require.True(t, won)
+		if len(made) > 1 {
+			made = made[:len(made)-1]
+		}
+		if says[0] == '1' {
+			break
+		}
+	}
+	code, _ := ask("")
+	assert.Equal(t, http.StatusConflict, code, "canceled, but an agent runs it")
+	workflow.State = model.StatusKilled
+	require.NoError(t, s.WorkflowUpdate(workflow))
+	code, _ = ask("")
+	assert.Equal(t, http.StatusOK, code)
+	code, _ = ask("?remove=true")
+	assert.Equal(t, http.StatusOK, code)
+}
+
 // TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
 // again when that fails.
 func TestDisableRepoFirstHere(t *testing.T) {

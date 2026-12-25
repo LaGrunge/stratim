@@ -8081,6 +8081,12 @@
         },
         "secrets": {
           "type": "integer"
+        },
+        "unfinished": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/UnfinishedPipeline"
+          }
         }
       }
     },
@@ -10230,6 +10236,20 @@
         },
         "url": {
           "type": "string"
+        }
+      }
+    },
+    "UnfinishedPipeline": {
+      "type": "object",
+      "properties": {
+        "canceled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
         }
       }
     },

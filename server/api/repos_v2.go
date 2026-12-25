@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -132,7 +133,7 @@ func RepoStatesV2(views *view.Service) gin.HandlerFunc {
 //
 //	@Summary		Tell what is lost with a repo
 //	@Description	How many pipelines there are of the repo, and how many secrets, registries and crons were made in it: they
-//	@Description	are deleted with it. Needs admin access to the repo.
+//	@Description	are deleted with it. Also which pipelines have not finished: it is not turned off nor deleted before. Needs admin access to the repo.
 //	@Router			/v2/repos/{repo_id}/contents [get]
 //	@Produce		json
 //	@Success		200	{object}	view.RepoContents
@@ -164,5 +165,18 @@ func RepoContentsV2(c *gin.Context) {
 		writeV2Error(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, view.RepoContents(*has))
+	left, err := access.Store().PipelinesUnfinished(repo.ID)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
+	unfinished := make([]view.UnfinishedPipeline, 0, len(left))
+	for _, pl := range left {
+		unfinished = append(unfinished, view.UnfinishedPipeline{
+			ID: pl.ID, Number: pl.Number, Canceled: pl.Status == model.StatusKilled || pl.Status == model.StatusCanceled,
+		})
+	}
+	c.JSON(http.StatusOK, view.RepoContents{
+		Pipelines: has.Pipelines, Secrets: has.Secrets, Registries: has.Registries, Crons: has.Crons, Unfinished: unfinished,
+	})
 }

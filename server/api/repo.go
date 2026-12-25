@@ -528,6 +528,10 @@ func DeleteRepo(c *gin.Context) {
 		return
 	}
 	defer unlock()
+	if err := refuseUnfinished(_store, repo.ID); err != nil {
+		abortUnfinished(c, err)
+		return
+	}
 	// off here first: what comes meanwhile finds it so
 	was := *repo
 	repo.IsActive = false
@@ -573,6 +577,31 @@ func DeleteRepo(c *gin.Context) {
 	}
 
 	answerRepo(c, repo)
+}
+
+// refuseUnfinished is a conflict in words while pipelines of the repos are not over: they
+// report with the access that goes with the repo. Its caller holds the repos, see lockRepo.
+func refuseUnfinished(_store store.Store, repoIDs ...int64) error {
+	left, err := _store.PipelinesUnfinished(repoIDs...)
+	switch {
+	case err != nil:
+		return err
+	case len(left) == 1:
+		return view.Errorf(view.Conflict, "1 pipeline has not finished: cancel it first, or wait for it")
+	case len(left) > 1:
+		return view.Errorf(view.Conflict, "%d pipelines have not finished: cancel them first, or wait for them", len(left))
+	}
+	return nil
+}
+
+// abortUnfinished answers with what refuseUnfinished tells.
+func abortUnfinished(c *gin.Context, err error) {
+	if refused, ok := errors.AsType[*view.Error](err); ok {
+		c.String(http.StatusConflict, refused.Msg)
+		c.Abort()
+		return
+	}
+	_ = c.AbortWithError(http.StatusInternalServerError, err)
 }
 
 // deletedInPart answers that what did not delete all of the repo that it has.

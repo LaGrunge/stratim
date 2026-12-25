@@ -7972,7 +7972,7 @@ const docTemplate = `{
         },
         "/v2/repos/{repo_id}/contents": {
             "get": {
-                "description": "How many pipelines there are of the repo, and how many secrets, registries and crons were made in it: they\nare deleted with it. Needs admin access to the repo.",
+                "description": "How many pipelines there are of the repo, and how many secrets, registries and crons were made in it: they\nare deleted with it. Also which pipelines have not finished: it is not turned off nor deleted before. Needs admin access to the repo.",
                 "produces": [
                     "application/json"
                 ],
@@ -15708,6 +15708,13 @@ const docTemplate = `{
                 "secrets": {
                     "description": "Secrets and Registries are those set in the repo itself, Crons those made by\nhand: the ones of its config stay in its files.",
                     "type": "integer"
+                },
+                "unfinished": {
+                    "description": "Unfinished are its pipelines that are not over, the newest first: it is neither\nturned off nor deleted before they are.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UnfinishedPipeline"
+                    }
                 }
             }
         },
@@ -18666,6 +18673,21 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "UnfinishedPipeline": {
+            "type": "object",
+            "properties": {
+                "canceled": {
+                    "description": "Canceled: only the agents that run it are still to stop.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "number": {
+                    "type": "integer"
                 }
             }
         },

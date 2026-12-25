@@ -68,6 +68,7 @@ import { forgesApi, forgesDown, forgesV2, setForges, type ForgesMode } from './f
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import {
+  cancelOf,
   contentsOf,
   forgeRepos,
   idOf,
@@ -1027,6 +1028,8 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && cancelOf(Number(m[1])))
+    return send(req, res, 200, {});
   if (
     req.method === 'POST' &&
     (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline|prioritize)$/.exec(path))

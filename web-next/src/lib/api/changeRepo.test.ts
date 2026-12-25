@@ -14,7 +14,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connect, move, remove, takeOver, turnOff, turnOn, turnOnAgain, whyNot } from './changeRepo';
+import { cancelUnfinished, connect, move, remove, takeOver, turnOff, turnOn, turnOnAgain, whyNot } from './changeRepo';
 import { HttpError, keys } from './client';
 import type { RepoView } from './repository';
 
@@ -137,4 +137,16 @@ it('tells why in words', () => {
   expect(of(403, 'You need to administer o/m on the forge.')).toBe('You need to administer o/m on the forge.');
   expect(of(409, 'the forge refused')).toBe('The forge refused.');
   expect(whyNot(new TypeError('Failed to fetch'))).toBe('The server cannot be reached.');
+});
+
+it('cancels those that no cancel reached, and tells why one was not', async () => {
+  const at = (id: number) => `POST v2/pipelines/${id}/cancel`;
+  const left = [{ id: 1 }, { id: 2, canceled: true }, { id: 3 }, { id: 4 }];
+  const over = { [at(1)]: {}, [at(3)]: [409, 'It has finished'] as [number, string], [at(4)]: {} };
+  const { qc, asked } = server(over);
+  expect(await cancelUnfinished(qc, 7, left)).toBeUndefined();
+  expect(asked.filter((a) => a.endsWith('/cancel'))).toEqual([at(1), at(3), at(4)]);
+  const refused = server({ ...over, [at(1)]: [403, 'needs push access'] as [number, string] });
+  expect(await cancelUnfinished(refused.qc, 7, left)).toBe('Only an admin of the repository may do that.');
+  expect(refused.asked).toContain(at(4));
 });

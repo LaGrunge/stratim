@@ -267,6 +267,14 @@ func newestPipelines(repoIDs []int64, read func(repoIDs []int64) ([]*model.Pipel
 	return newest, nil
 }
 
+// UnfinishedPipeline is one that is not over.
+type UnfinishedPipeline struct {
+	ID     int64 `json:"id"`
+	Number int64 `json:"number"`
+	// Canceled: only the agents that run it are still to stop.
+	Canceled bool `json:"canceled"`
+} //	@name	UnfinishedPipeline
+
 // RepoContents are how many things there are of a repo that go with it when it is
 // deleted.
 type RepoContents struct {
@@ -276,4 +284,7 @@ type RepoContents struct {
 	Secrets    int64 `json:"secrets"`
 	Registries int64 `json:"registries"`
 	Crons      int64 `json:"crons"`
+	// Unfinished are its pipelines that are not over, the newest first: it is neither
+	// turned off nor deleted before they are.
+	Unfinished []UnfinishedPipeline `json:"unfinished"`
 } //	@name	RepoContents

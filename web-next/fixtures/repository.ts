@@ -56,10 +56,26 @@ let others: { forge_remote_id: string; full_name: string; id?: number; kind?: 'c
 /** What does not go: hook=stuck the webhook, neither made nor taken off; logs=down the store of the logs. */
 let fails: { hook?: string; logs?: string } = {};
 
-/** state, as: whose access; off=1, private=1; renamed: to what, on the forge; last=none: of the repository of the pipelines; many=1: on the forge. */
+/** of the repository of the pipelines; until: when its agent has stopped */
+let unfinished: { id: number; number: number; canceled: boolean; until?: number }[] = [];
+const left = () => (unfinished = unfinished.filter((p) => !p.until || p.until > Date.now()));
+
+/** A cancel of one of them: the first waits for its agent. */
+export function cancelOf(id: number): boolean {
+  const p = unfinished.find((p) => p.id === id);
+  if (p) Object.assign(p, { canceled: true, until: Date.now() + (p === unfinished[0] ? 4000 : 0) });
+  return !!p;
+}
+
+/** running: how many of its pipelines are not over; state, as: whose access; off=1, private=1; renamed: to what, on the forge; last=none: of the repository of the pipelines; many=1: on the forge. */
 export function setRepository(given: Record<string, string>) {
   const now = Date.now();
   fails = given;
+  unfinished = Array.from({ length: Number(given.running ?? 0) }, (_, i) => ({
+    id: 990_002 - i,
+    number: 5002 - i,
+    canceled: false,
+  }));
   all = new Map(
     Object.entries(REPOS).map(([name, id]) => {
       const mine = id === REPO_ID ? given : {};
@@ -118,8 +134,14 @@ export function standsOf(id: number, push: boolean) {
 
 export const contentsOf = (id: number) =>
   id === REPO_ID
-    ? { pipelines: 1482, secrets: 34, registries: 3, crons: 8 }
-    : { pipelines: 0, secrets: 0, registries: 0, crons: 1 };
+    ? {
+        pipelines: 1482,
+        secrets: 34,
+        registries: 3,
+        crons: 8,
+        unfinished: left().map(({ id, number, canceled }) => ({ id, number, canceled })),
+      }
+    : { pipelines: 0, secrets: 0, registries: 0, crons: 1, unfinished: [] };
 
 const v1 = (r: Is) => ({
   id: r.id,
@@ -164,6 +186,11 @@ export function repositoryApi(method: string, path: string, u: URLSearchParams):
   if (!is || is.gone) return { status: 404, body: '' };
   if (method === 'GET') return { status: 200, body: v1(is) };
   if (method === 'DELETE') {
+    if (is.id === REPO_ID && left().length)
+      return {
+        status: 409,
+        body: `${left().length} pipelines have not finished: cancel them first, or wait for them.`,
+      };
     is.off = true;
     if (u.get('remove') !== 'true') return { status: 200, body: v1(is) };
     if (fails.logs)
