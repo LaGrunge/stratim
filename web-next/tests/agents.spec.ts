@@ -287,6 +287,27 @@ test('an admin of the server opens the agents of anybody, others are not led the
   await expect(page.getByText('Not found')).toBeVisible();
 });
 
+test('an organization of another forge is named without a link: its name leads to one of this forge', async ({
+  page,
+}) => {
+  await fixture(page, 'far=1');
+  await open(page);
+  await expect(row(page, 31)).toContainText('only for somebody, of another forge');
+  await expect(row(page, 31).getByRole('link', { name: 'somebody' })).toHaveCount(0);
+});
+
+test('the user has the agents next to the tokens, and one page of the old UI is left', async ({ page }) => {
+  await page.goto('/settings/you/agents');
+  await expect(page.getByRole('navigation', { name: 'Sections' }).getByRole('link')).toHaveText([
+    /^Tokens/,
+    /^Agents/,
+    /^Secrets/,
+    /^Registries/,
+    // in the old UI
+    /^Language and theme/,
+  ]);
+});
+
 test('both workflows of a matrix are listed, though they have one name', async ({ page }) => {
   const wrong: string[] = [];
   page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()));

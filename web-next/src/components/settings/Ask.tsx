@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the rows of the settings share: the question before something is done
-// to one, in its place, and the menu of a narrow window.
+// What the sections of the settings share: the question before something is done
+// to a row, in its place, that at the end of a card, and the menu of a row.
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useSecondClick } from '../../lib/secondClick';
 import { Menu } from '../crons/CronMenu';
@@ -40,7 +40,8 @@ export function Ask({
   bad?: boolean;
   busy: boolean;
   failed?: ReactNode;
-  onYes: () => void;
+  /** none: it cannot be done now */
+  onYes?: () => void;
   onNo: () => void;
   children: ReactNode;
 }) {
@@ -79,13 +80,63 @@ export function Ask({
       <button type="button" className="btn sm" ref={first} aria-disabled={busy} onClick={() => !busy && onNo()}>
         {no}
       </button>
-      <button
-        type="button"
-        className={'btn sm ' + (bad ? 'bad' : 'pri')}
-        aria-disabled={busy}
-        onClick={() => !busy && onYes()}
-      >
-        {busy ? doing : yes}
+      {onYes && (
+        <button
+          type="button"
+          className={'btn sm ' + (bad ? 'bad' : 'pri')}
+          aria-disabled={busy}
+          onClick={() => !busy && onYes()}
+        >
+          {busy ? doing : yes}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What is asked at the end of the card, in view wherever the page is. */
+export function Bar({
+  title,
+  no,
+  yes,
+  busy,
+  esc,
+  onNo,
+  onYes,
+  children,
+}: {
+  title: string;
+  no: string;
+  yes: string;
+  busy?: boolean;
+  /** Escape is No */
+  esc?: boolean;
+  onNo: () => void;
+  onYes: () => void;
+  children: ReactNode;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useSecondClick();
+  useEffect(() => button.current?.focus({ preventScroll: true }), [title]);
+  return (
+    <div
+      className="foot chg h-b"
+      role="group"
+      aria-label={title}
+      onKeyDown={(e) => {
+        if (!esc || e.key !== 'Escape') return;
+        e.preventDefault();
+        onNo();
+      }}
+    >
+      <span>
+        <b>{title}</b> {children}
+      </span>
+      <button type="button" className="btn quiet" aria-disabled={busy} onClick={() => !busy && onYes()}>
+        {yes}
+      </button>
+      <button type="button" className="btn" ref={button} onClick={onNo}>
+        {no}
       </button>
     </div>
   );

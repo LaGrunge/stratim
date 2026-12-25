@@ -76,9 +76,7 @@ const OLD: Record<Level, readonly OldSection[]> = {
     { title: 'Repair and delete', about: 'Its webhook made anew; turn off, delete', path: '/actions' },
   ],
   org: [],
-  you: [
-    { title: 'Language and theme', about: 'Of the old UI', path: '' },
-  ],
+  you: [{ title: 'Language and theme', about: 'Of the old UI', path: '' }],
   server: [
     { title: 'Queue', about: 'What runs and what waits, over all repositories', path: '/queue' },
     { title: 'Users', about: 'Who has logged in, and who is an admin of the server', path: '/users' },

@@ -320,18 +320,18 @@ func (s storage) OrgLookup(name string) (*model.Org, error) {
 	return orgs[0], nil
 }
 
-func (s storage) OrgNames(ids ...int64) (map[int64]string, error) {
-	names := make(map[int64]string, len(ids))
+func (s storage) OrgNames(ids ...int64) (map[int64]*model.Org, error) {
+	orgs := make(map[int64]*model.Org, len(ids))
 	for batch := range slices.Chunk(ids, pipelinesBatch) {
 		var found []*model.Org
-		if err := s.engine.Cols("id", "name").In("id", batch).Find(&found); err != nil {
+		if err := s.engine.Cols("id", "forge_id", "name").In("id", batch).Find(&found); err != nil {
 			return nil, err
 		}
 		for _, org := range found {
-			names[org.ID] = org.Name
+			orgs[org.ID] = org
 		}
 	}
-	return names, nil
+	return orgs, nil
 }
 
 func (s storage) OrgRepoList(org *model.Org, p *model.ListOptionsWithAll) ([]*model.Repo, error) {

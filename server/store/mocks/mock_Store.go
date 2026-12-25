@@ -9688,7 +9688,7 @@ func (_c *MockStore_OrgLookup_Call) RunAndReturn(run func(s string) (*model.Org,
 }
 
 // OrgNames provides a mock function for the type MockStore
-func (_mock *MockStore) OrgNames(ids ...int64) (map[int64]string, error) {
+func (_mock *MockStore) OrgNames(ids ...int64) (map[int64]*model.Org, error) {
 	var tmpRet mock.Arguments
 	if len(ids) > 0 {
 		tmpRet = _mock.Called(ids)
@@ -9701,16 +9701,16 @@ func (_mock *MockStore) OrgNames(ids ...int64) (map[int64]string, error) {
 		panic("no return value specified for OrgNames")
 	}
 
-	var r0 map[int64]string
+	var r0 map[int64]*model.Org
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]string, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]*model.Org, error)); ok {
 		return returnFunc(ids...)
 	}
-	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]string); ok {
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]*model.Org); ok {
 		r0 = returnFunc(ids...)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(map[int64]string)
+			r0 = ret.Get(0).(map[int64]*model.Org)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
@@ -9748,12 +9748,12 @@ func (_c *MockStore_OrgNames_Call) Run(run func(ids ...int64)) *MockStore_OrgNam
 	return _c
 }
 
-func (_c *MockStore_OrgNames_Call) Return(int64ToString map[int64]string, err error) *MockStore_OrgNames_Call {
-	_c.Call.Return(int64ToString, err)
+func (_c *MockStore_OrgNames_Call) Return(int64ToOrg map[int64]*model.Org, err error) *MockStore_OrgNames_Call {
+	_c.Call.Return(int64ToOrg, err)
 	return _c
 }
 
-func (_c *MockStore_OrgNames_Call) RunAndReturn(run func(ids ...int64) (map[int64]string, error)) *MockStore_OrgNames_Call {
+func (_c *MockStore_OrgNames_Call) RunAndReturn(run func(ids ...int64) (map[int64]*model.Org, error)) *MockStore_OrgNames_Call {
 	_c.Call.Return(run)
 	return _c
 }

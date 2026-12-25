@@ -4146,6 +4146,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "other_forge": {
+          "type": "boolean"
         }
       }
     },

@@ -44,9 +44,9 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.1 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.1 },
   settings: { name: 'the page of all settings', js: 7.9, css: 1.75 },
-  'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 20.7, css: 2 },
-  'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 20.7, css: 2 },
-  'o._org.settings._-_section_': { name: 'the settings of an organization', js: 20.7, css: 2 },
+  'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 20.5, css: 2 },
+  'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 20.5, css: 2 },
+  'o._org.settings._-_section_': { name: 'the settings of an organization', js: 20.5, css: 2 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
@@ -76,7 +76,7 @@ export const BUDGETS: Record<string, Budget> = {
   },
   Registries: {
     name: 'the registries in the settings',
-    js: 12.3,
+    js: 12.1,
     css: 1.7,
     within: 'r._owner._repo.settings._-_section_',
   },
@@ -96,7 +96,7 @@ export const BUDGETS: Record<string, Budget> = {
   JumpTo: { name: 'Jump to', js: 1.3, css: 0.6 },
   RunTip: { name: 'a run of a strip, told to a finger', js: 1.65, css: 0.46 },
   pullsLive: { name: 'the lists of pull requests, by the events', js: 1.55 },
-  tabLive: { name: 'the event stream of the tab', js: 4.7 },
+  tabLive: { name: 'the event stream of the tab', js: 4.6 },
 };
 
 /**
@@ -115,7 +115,7 @@ export const NARROW_BUDGETS: Record<string, { name: string; css: number }> = {
   PullPhone: { name: 'a pull request', css: 0.2 },
   CronsPhone: { name: 'the crons of a repository', css: 0.84 },
   CronFormPhone: { name: 'the form of a cron', css: 0.56 },
-  SettingsPhone: { name: 'the settings', css: 1.82 },
+  SettingsPhone: { name: 'the settings', css: 1.78 },
   StatsPhone: { name: 'Stats', css: 0.24 },
   FlakesPhone: { name: 'Flakes', css: 0.2 },
   PipelinesPhone: { name: 'Pipelines', css: 1 },

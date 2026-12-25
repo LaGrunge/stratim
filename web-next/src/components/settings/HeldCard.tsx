@@ -28,7 +28,8 @@ import { Item } from '../crons/CronMenu';
 import { Find } from '../filters/Find';
 import { Sheet, SheetHead } from '../Sheet';
 import { From } from './From';
-import { CardEnd, How, Question, RowMenu } from './HeldParts';
+import { Ask, RowMenu } from './Ask';
+import { CardEnd, How, NotDone } from './HeldParts';
 import { useAddress, useCard } from './useCard';
 import './Held.css';
 
@@ -330,15 +331,18 @@ export function HeldCard<T extends Held, D extends object>({
         </div>
         <div className="dos">{actions(row)}</div>
         {asking === row.name && (
-          <Question
-            what={row.name}
+          <Ask
+            title={`Delete ${row.name}?`}
+            yes="Delete"
+            doing="Deleting…"
+            bad
             busy={busy}
-            failed={went?.is === 'failed' ? went : undefined}
+            failed={went?.is === 'failed' && <NotDone went={went} what="deleted" />}
             onYes={() => void remove(row)}
             onNo={the.keep}
           >
             {loses(row)}
-          </Question>
+          </Ask>
         )}
       </li>
     );

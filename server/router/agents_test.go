@@ -61,6 +61,9 @@ func TestAgentLists(t *testing.T) {
 	pooled := agent("pool-1-agent-x7Ab", model.IDNotSet, func(a *model.Agent) { a.NoSchedule = true })
 	shared := agent("shared", model.IDNotSet, func(a *model.Agent) { a.OwnerID, a.Capacity = model.IDNotSet, -1 })
 	lost := agent("lost", 9999, func(*model.Agent) {})
+	far := &model.Org{Name: "acme", ForgeID: acme.ForgeID + 1}
+	require.NoError(t, env.store.OrgCreate(far))
+	agent("far", far.ID, func(*model.Agent) {})
 
 	q := queue_mocks.NewMockQueue(t)
 	task := func(id, name string, repo *model.Repo, a *model.Agent) *model.Task {
@@ -123,7 +126,8 @@ func TestAgentLists(t *testing.T) {
 	}
 
 	list := tell[view.AgentList](t, env, all, admin)
-	require.Len(t, list.Items, 4)
+	require.Len(t, list.Items, 5)
+	assert.Equal(t, &view.AgentOrg{ID: acme.ID, Name: "acme"}, list.Items[0].Org)
 	assert.Len(t, list.Items[0].Runs, 4)
 	assert.Equal(t, pooled.Name, list.Items[1].Name)
 	assert.Equal(t, "1", list.Items[1].Pool)
@@ -134,6 +138,7 @@ func TestAgentLists(t *testing.T) {
 	assert.Zero(t, list.Items[2].Capacity, "not told yet")
 	assert.Equal(t, []view.AgentRun{{ID: "1", Repo: "owner/other", PipelineID: env.pipelines[env.other.ID].ID, Pipeline: 1, Workflow: "web"}}, list.Items[2].Runs)
 	assert.Equal(t, &view.AgentOrg{ID: lost.OrgID}, list.Items[3].Org, "its organization is deleted")
+	assert.Equal(t, &view.AgentOrg{ID: far.ID, Name: "acme", OtherForge: true}, list.Items[4].Org)
 
 	for _, path := range []string{all, ofOrg} {
 		w := env.do(http.MethodGet, path, admin)

@@ -24,6 +24,8 @@ interface Stored {
   name: string;
   /** none: of the server */
   org?: number;
+  /** the organization is of another forge */
+  far?: boolean;
   no_schedule: boolean;
   filters: Record<string, string>;
   /** s ago */
@@ -100,7 +102,7 @@ const POOL = (): Stored[] =>
   );
 
 /** gone: an id; silent, busy, idle: likewise; renamed: id=name; only: id of an organization;
- * other: one of an organization the user is not in; matrix, off: an id; labels: id=zone. */
+ * other: one of an organization the user is not in; far: one of another forge's; matrix, off: an id; labels: id=zone. */
 export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (to) {
     mode = to;
@@ -116,6 +118,7 @@ export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (given.idle) Object.assign(one('idle')!, { runs: undefined, hidden: undefined });
   if (given.renamed) one('renamed')!.name = given.renamed.split('=')[1]!;
   if (given.other) all.push(of(30, 'laptop', { org: OTHER.id }));
+  if (given.far) all.push(of(31, 'attic', { org: OTHER.id, far: true }));
   // two of a matrix, which have one name
   if (given.matrix) one('matrix')!.runs = [run('tests'), run('tests')];
   if (given.labels) one('labels')!.filters = { zone: given.labels.split('=')[1]! };
@@ -132,7 +135,7 @@ export function agentsV2(level: Level, id: number) {
     items: ownOf(level, id).map((a) => ({
       id: a.id,
       name: a.name,
-      ...(a.org && { org: { id: a.org, name: nameOf(a.org) } }),
+      ...(a.org && { org: { id: a.org, name: nameOf(a.org), other_forge: a.far } }),
       state: a.state ?? (a.heard === undefined ? (a.added > 900 ? 'never' : 'new') : a.heard > 60 ? 'silent' : 'here'),
       turned_off: a.no_schedule,
       ...(a.heard !== undefined && { last_contact_at: ago(a.heard) }),

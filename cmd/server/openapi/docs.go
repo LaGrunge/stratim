@@ -10298,6 +10298,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "other_forge": {
+                    "description": "OtherForge: it is of another forge than the user, who does not find it by its name.",
+                    "type": "boolean"
                 }
             }
         },

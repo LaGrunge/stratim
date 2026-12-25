@@ -25,16 +25,19 @@ import (
 func TestOrgNames(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Org))
 	defer closer()
-	acme, own := &model.Org{Name: "acme"}, &model.Org{Name: "somebody", IsUser: true}
+	acme, own := &model.Org{Name: "acme", ForgeID: 1}, &model.Org{Name: "somebody", ForgeID: 2, IsUser: true}
 	assert.NoError(t, store.OrgCreate(acme))
 	assert.NoError(t, store.OrgCreate(own))
 
-	names, err := store.OrgNames(acme.ID, own.ID, own.ID+100)
+	orgs, err := store.OrgNames(acme.ID, own.ID, own.ID+100)
 	assert.NoError(t, err)
-	assert.Equal(t, map[int64]string{acme.ID: "acme", own.ID: "somebody"}, names)
-	names, err = store.OrgNames()
+	assert.Equal(t, map[int64]*model.Org{
+		acme.ID: {ID: acme.ID, ForgeID: 1, Name: "acme"},
+		own.ID:  {ID: own.ID, ForgeID: 2, Name: "somebody"},
+	}, orgs)
+	orgs, err = store.OrgNames()
 	assert.NoError(t, err)
-	assert.Empty(t, names)
+	assert.Empty(t, orgs)
 }
 
 func TestOrgCRUD(t *testing.T) {

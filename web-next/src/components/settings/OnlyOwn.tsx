@@ -24,7 +24,7 @@ import { ignoreSecondClick } from '../../lib/secondClick';
 import { ONLY } from '../../lib/settingsLinks';
 import { Segments } from '../Segments';
 import { Unread } from '../Unread';
-import { Question } from './HeldParts';
+import { Ask } from './Ask';
 
 const ON_OFF = [
   ['on', 'On'],
@@ -97,10 +97,11 @@ export function OnlyOwn({ place, agents, aim }: { place: Place; agents: readonly
         }}
       />
       {asks && (
-        <Question
-          what="Only on these agents"
+        <Ask
           title="Turn it on?"
-          act="Turn it on"
+          yes="Turn it on"
+          doing=""
+          bad
           busy={false}
           no="Leave it off"
           onYes={() => {
@@ -110,7 +111,7 @@ export function OnlyOwn({ place, agents, aim }: { place: Place; agents: readonly
           onNo={() => setAsks(false)}
         >
           None of these agents is at work: every new pipeline would wait until one is.
-        </Question>
+        </Ask>
       )}
       <p role={failed ? 'alert' : 'status'} className={failed ? 'er' : 'st'}>
         {failed ? (

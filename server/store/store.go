@@ -600,9 +600,9 @@ type Store interface {
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
 	OrgFindByName(string, int64) (*model.Org, error)
-	// OrgNames gives the names of the organizations with the ids, by id; those deleted
-	// are left out.
-	OrgNames(ids ...int64) (map[int64]string, error)
+	// OrgNames gives the organizations with the ids, by id, with their names and forges
+	// only; those deleted are left out.
+	OrgNames(ids ...int64) (map[int64]*model.Org, error)
 	// OrgOfOwner is the organization of the owner with the ID on the forge, whatever its
 	// name: that with the ID, else that of the user with it, if it has no ID and no other
 	// user, which is given the ID.

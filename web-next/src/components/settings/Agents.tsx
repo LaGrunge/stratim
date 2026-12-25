@@ -62,7 +62,8 @@ import type { AgentFormProps } from './AgentForm';
 import { AgentToken } from './AgentToken';
 import { SectionHead } from './Frame';
 import type { HeldProps } from './HeldCard';
-import { CardEnd, How, Question, RowMenu } from './HeldParts';
+import { Ask, RowMenu } from './Ask';
+import { CardEnd, How, NotDone } from './HeldParts';
 import { useAgents } from './level';
 import { OnlyOwn } from './OnlyOwn';
 import { useAddress, useCard } from './useCard';
@@ -269,15 +270,17 @@ function Card({
           </Link>
           {a.org && level === 'server' && (
             <small>
-              {a.org.name ? (
+              {!a.org.name ? (
+                'only for an organization that is deleted'
+              ) : a.org.other_forge ? (
+                `only for ${a.org.name}, of another forge`
+              ) : (
                 <>
                   only for{' '}
                   <Link className="lnk" {...orgSettingsLink(a.org.name, 'agents')}>
                     {a.org.name}
                   </Link>
                 </>
-              ) : (
-                'only for an organization that is deleted'
               )}
             </small>
           )}
@@ -330,20 +333,19 @@ function Card({
         </div>
         {unfolded && taken && <Runs of={a} />}
         {asked && off && (
-          <Question
-            what={called}
+          <Ask
             title={`Turn off ${called}?`}
-            act="Turn off"
+            yes="Turn off"
             doing="Turning off…"
-            failure="turned off"
+            bad
             busy={busy}
-            failed={went?.is === 'failed' ? went : undefined}
+            failed={went?.is === 'failed' && <NotDone went={went} what="turned off" />}
             onYes={() => void turn(a, true)}
             onNo={the.keep}
           >
             The autoscaler made it, and removes the machine of one that is turned off once that has nothing to do. If
             there is work it may turn it on again instead.
-          </Question>
+          </Ask>
         )}
         {asked && !off && <Delete of={a} busy={busy} went={went} onDelete={remove} onOff={turn} onNo={the.keep} />}
       </li>
@@ -555,31 +557,39 @@ function Delete({
   const failed = went?.is === 'failed' ? went : undefined;
   if (of.running)
     return (
-      <Question
+      <Ask
         // the button is another one, once it has ended them
         key="off"
-        what={called}
         title={`${called} runs ${count(of.running, 'workflow')}.`}
-        act="Turn off"
+        yes="Turn off"
         doing="Turning off…"
-        failure="turned off"
+        bad
         busy={busy}
-        failed={failed}
+        failed={failed && <NotDone went={failed} what="turned off" />}
         onYes={of.turned_off ? undefined : () => void onOff(of, true)}
         onNo={onNo}
       >
         {of.turned_off
           ? 'It is turned off, and can be deleted once it runs nothing.'
           : 'An agent is deleted only when it runs nothing. Turned off, it ends what it runs and is given no more; then delete it.'}
-      </Question>
+      </Ask>
     );
   return (
-    <Question what={called} busy={busy} failed={failed} onYes={() => void onDelete(of)} onNo={onNo}>
+    <Ask
+      title={`Delete ${called}?`}
+      yes="Delete"
+      doing="Deleting…"
+      bad
+      busy={busy}
+      failed={failed && <NotDone went={failed} what="deleted" />}
+      onYes={() => void onDelete(of)}
+      onNo={onNo}
+    >
       {of.pool
         ? 'The autoscaler made it: it removes the machine too, and makes another one if there is work.'
         : of.shared_token
           ? 'It added itself with the token that agents share with the server: started anew without the id it keeps, it adds itself again.'
           : 'Its token stops to work, and its machine cannot connect any more. To have it back, add an agent and give the machine the new token.'}
-    </Question>
+    </Ask>
   );
 }

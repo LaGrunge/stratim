@@ -22,6 +22,7 @@ export interface AgentList {
 export interface AgentOrg {
   id?: number;
   name?: string;
+  other_forge?: boolean;
 }
 
 export interface AgentRow {
