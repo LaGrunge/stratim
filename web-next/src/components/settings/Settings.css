@@ -80,6 +80,16 @@
     color: var(--ink2);
     font: 500 14px/20px var(--sans);
   }
+  /* with what it is about */
+  .stg .sn a:has(small) {
+    height: auto;
+    padding-block: 7px;
+  }
+  .stg .sn a small {
+    display: block;
+    color: var(--ink3);
+    font: 400 13px/18px var(--sans);
+  }
   .stg .sn a:hover {
     color: var(--ink);
   }
@@ -98,11 +108,14 @@
     line-height: 20px;
   }
   .stg .own {
-    color: var(--run-ink);
+    color: var(--ink2);
     font: 600 13px/20px var(--sans);
   }
   .stg .own.bad {
     color: var(--fail-ink);
+  }
+  .stg .own.n {
+    font-weight: 450;
   }
   @media (width >= 1360px) {
     .stg .fr {
@@ -193,9 +206,6 @@
     color: var(--ink);
     font-weight: 600;
   }
-  .stg .foot b.here {
-    color: var(--run-ink);
-  }
   .stg .foot.chg {
     background: color-mix(in srgb, var(--accent) 7%, var(--s1));
   }
@@ -236,8 +246,7 @@
   }
   .stg :is(.ad, .hp) b,
   .stg .here {
-    color: var(--run-ink);
-    font-weight: 600;
+    font-weight: 500;
   }
   /* on one line, where the address is broken */
   .stg .ad b {
@@ -335,6 +344,42 @@
   .stg .hp .ad {
     font-size: 13px;
   }
+  /* some of a few */
+  .stg .cks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stg .ck {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    margin: 0;
+    padding: 0 12px 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    color: var(--ink2);
+    font: 500 13.5px/20px var(--sans);
+    cursor: pointer;
+  }
+  .stg .ck:hover {
+    background: var(--s2);
+  }
+  .stg .ck:has(:checked) {
+    color: var(--ink);
+  }
+  .stg .ck:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .stg .ck input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    outline: none;
+    accent-color: var(--accent);
+  }
   .stg .pv {
     margin-top: 16px;
     padding: 12px 16px;
@@ -367,7 +412,7 @@
     line-height: 20px;
   }
 
-  /* whose to set, and what is not here yet: rows that lead there */
+  /* whose to set: rows that lead there */
   .stg .hub {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -381,7 +426,7 @@
   .stg .hub section + section {
     margin-top: 20px;
   }
-  .stg :is(.hub .card, .olds) > :is(a, p) {
+  .stg .hub .card > :is(a, p) {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -390,32 +435,31 @@
     font-size: 14.5px;
     line-height: 20px;
   }
-  .stg :is(.hub .card, .olds) > * + * {
+  .stg .hub .card > * + * {
     border-top: 1px solid var(--line);
   }
-  .stg :is(.hub .card, .olds) > a:hover {
+  .stg .hub .card > a:hover {
     background: var(--s2);
   }
-  .stg :is(.hub .card, .olds) > a:focus-visible {
+  .stg .hub .card > a:focus-visible {
     outline-offset: -2px;
   }
-  .stg :is(.hub .card, .olds) > p,
-  .stg :is(.hub, .olds) a > span:last-of-type:not(.tag) {
+  .stg .hub .card > p,
+  .stg .hub a > span:last-of-type:not(.tag) {
     color: var(--ink2);
     font-size: 13.5px;
   }
-  .stg :is(.hub, .olds) b {
+  .stg .hub b {
     min-width: 0;
     font-weight: 450;
     overflow-wrap: anywhere;
   }
   .stg .hub a > span:last-of-type:not(.tag),
-  .stg .hub a > .ic,
-  .stg .olds .ic {
+  .stg .hub a > .ic {
     margin-left: auto;
     text-align: right;
   }
-  .stg :is(.hub, .olds) .ic {
+  .stg .hub .ic {
     flex: none;
     color: var(--ink3);
   }
@@ -424,13 +468,5 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
-  }
-  .stg .olds {
-    margin-top: 22px;
-  }
-  .stg .olds b {
-    width: 160px;
-    flex: none;
-    font-weight: 600;
   }
 }

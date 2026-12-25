@@ -74,7 +74,7 @@ func PostSecret(c *gin.Context) {
 		Note:   in.Note,
 	}
 	if err := secret.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting secret. %s", err)
+		c.String(invalidStatus(err), "Error inserting secret. %s", err)
 		return
 	}
 

@@ -21,6 +21,7 @@ import { APP_BASE } from '../../lib/base';
 import { cronLink, newCronLink, runLink } from '../../lib/links';
 import type { Met } from '../../lib/model/cronForm';
 import { sentence } from '../../lib/model/crons';
+import { useSecondClick } from '../../lib/secondClick';
 import type { useCronDo } from './useCronDo';
 import { Item, Menu } from '../crons/CronMenu';
 
@@ -46,6 +47,7 @@ export function CronHead({
   const { act, busy, error, lost, started, unsay } = does;
   const menu = useRef<HTMLButtonElement>(null);
   const no = useRef<HTMLButtonElement>(null);
+  useSecondClick(asks);
   useEffect(() => {
     if (asks) no.current?.focus();
   }, [asks]);
@@ -209,6 +211,7 @@ export function Meanwhile({ met, onTake }: { met: readonly Met[]; onTake: (key: 
 /** The page is to be left with something unsaved. */
 export function Leaving({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
   const stay = useRef<HTMLButtonElement>(null);
+  useSecondClick();
   useEffect(() => stay.current?.focus(), []);
   return (
     <div

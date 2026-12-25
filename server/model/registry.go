@@ -17,8 +17,8 @@ package model
 
 import (
 	"errors"
-	"net/url"
-	"strings"
+	"fmt"
+	"regexp"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/utils"
 )
@@ -27,7 +27,12 @@ var (
 	errRegistryAddressInvalid  = errors.New("invalid registry address")
 	errRegistryUsernameInvalid = errors.New("invalid registry username")
 	errRegistryPasswordInvalid = errors.New("invalid registry password")
+	// ErrRegistryNotAHost is of an address that no image can begin with.
+	ErrRegistryNotAHost = errors.New("it is a host as an image begins with, and may have a port")
 )
+
+// registryHost is a host by its name or its IP address, with or without a port.
+var registryHost = regexp.MustCompile(`(?i)^([a-z\d]([a-z\d.-]*[a-z\d])?|\[[a-f\d:.]+\])(:\d{1,5})?$`)
 
 // Registry represents a docker registry with credentials.
 type Registry struct {
@@ -74,15 +79,10 @@ func (r *Registry) Validate() error {
 	case len(r.Password) == 0:
 		return errRegistryPasswordInvalid
 	}
-
-	// Registry addresses are usually bare hosts as they appear in image references
-	// (e.g. "10.0.1.32:5000"), which url.Parse rejects or misreads without a scheme.
-	address := r.Address
-	if !strings.Contains(address, "://") {
-		address = "//" + address
+	if !registryHost.MatchString(r.Address) {
+		return fmt.Errorf("%w: %w", errRegistryAddressInvalid, ErrRegistryNotAHost)
 	}
-	_, err := url.Parse(address)
-	return err
+	return nil
 }
 
 // Copy makes a copy of the registry without the password.

@@ -12,12 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createFileRoute } from '@tanstack/react-router';
-import { loadScreen } from '../lib/routeData';
-import { OwnSettings } from '../components/settings/LevelPages';
-import narrow from '../components/settings/SettingsPhone.css?url';
+import type { Page } from '@playwright/test';
 
-export const Route = createFileRoute('/settings_/$level')({
-  loader: () => loadScreen(narrow),
-  component: OwnSettings,
-});
+/**
+ * After something was brought under the pointer by a click: from now on a click
+ * at the same place is heard again (src/lib/secondClick.ts). A test is faster
+ * than a person who has seen what came.
+ */
+export const heardAgain = (page: Page) => page.waitForTimeout(450);

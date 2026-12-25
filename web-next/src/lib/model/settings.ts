@@ -17,7 +17,9 @@
 // they are, and what is set in words.
 import type { HeadView, LevelSettings, Repo, RepoState, SettingsPatch, SettingValue } from '../api/types';
 import { standOf } from './heads';
-import { isOther, TRACKERS_KEY, trackersOf } from './trackers';
+import type { HeldKind } from '../api/held';
+import { TRACKERS_KEY, trackersOf } from './trackers';
+import { joined } from './held';
 
 export type Level = 'repo' | 'org' | 'you' | 'server';
 
@@ -27,6 +29,8 @@ export interface Section {
   title: string;
   /** a setting of it: who is not told of that does not see the section */
   needs?: string;
+  /** it is a list of what is set by name, not of settings */
+  held?: HeldKind;
 }
 
 /** A section of the old UI. */
@@ -48,33 +52,31 @@ const PULLS: Section = { key: 'pull-requests', title: 'Pull requests' };
 const BUILDS: Section = { key: 'builds', title: 'Builds' };
 const ACCESS: Section = { key: 'access', title: 'Access', needs: 'approval.required_for' };
 const EXTENSIONS: Section = { key: 'extensions', title: 'Extensions', needs: 'extensions.config.url' };
+const SECRETS: Section = { key: 'secrets', title: 'Secrets', held: 'secrets' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
 export const SECTIONS: Record<Level, readonly Section[]> = {
-  repo: [PULLS, BUILDS, ACCESS, CRONS, EXTENSIONS],
-  org: [PULLS, BUILDS, ACCESS],
-  you: [],
-  server: [],
+  repo: [PULLS, BUILDS, ACCESS, SECRETS, CRONS, EXTENSIONS],
+  org: [PULLS, BUILDS, ACCESS, SECRETS],
+  you: [SECRETS],
+  server: [SECRETS],
 };
 
 /** Those the reader sees. */
 export const sectionsOf = (level: Level, s: LevelSettings | undefined) =>
   SECTIONS[level].filter((of) => !of.needs || (s && of.needs in s.settings));
 
-const SECRETS = { title: 'Secrets', path: '/secrets' };
 const REGISTRIES = { title: 'Registries', path: '/registries' };
 const LOGINS = 'Logins that steps pull their images with';
 
 const OLD: Record<Level, readonly OldSection[]> = {
   repo: [
-    { ...SECRETS, about: 'Values that steps get by name' },
     { ...REGISTRIES, about: LOGINS },
     { title: 'Badge', about: 'The state of a branch, for a README', path: '/badge' },
     { title: 'Repair and delete', about: 'Its webhook made anew; turn off, delete', path: '/actions' },
   ],
   org: [
-    { ...SECRETS, about: 'Values that the steps of its repositories get by name' },
     { ...REGISTRIES, about: LOGINS },
     { title: 'Agents', about: 'Machines that run the pipelines of its repositories only', path: '/agents' },
   ],
@@ -82,7 +84,6 @@ const OLD: Record<Level, readonly OldSection[]> = {
     { title: 'Language and theme', about: 'Of the old UI', path: '' },
     { title: 'Tokens for bots', about: 'Each with its own rights, repositories and end', path: '/bot-tokens' },
     { title: 'Your own token', about: 'For the command line and the API', path: '/cli-and-api' },
-    { ...SECRETS, about: 'Values that the steps of your own repositories get by name' },
     { ...REGISTRIES, about: LOGINS },
     { title: 'Agents', about: 'Machines that run the pipelines of your own repositories only', path: '/agents' },
   ],
@@ -93,7 +94,6 @@ const OLD: Record<Level, readonly OldSection[]> = {
     { title: 'Organizations', about: 'Those of the repositories on this server', path: '/orgs' },
     { title: 'Repositories', about: 'All that are turned on, and their repair', path: '/repos' },
     { title: 'Forges', about: 'Where the repositories are, and the logins come from', path: '/forges' },
-    { ...SECRETS, about: 'Values that the steps of every repository get by name' },
     { ...REGISTRIES, about: LOGINS },
     { title: 'About', about: 'The version of the server', path: '' },
   ],
@@ -146,48 +146,24 @@ export const madeAnew = (patch: SettingsPatch, was: LevelSettings | undefined, n
 
 /** Whether a pull request waits for a review before it is merged. */
 export const REVIEW_KEY = 'review_before_merge';
-/** How long a workflow may run. */
-const TIMEOUT_KEY = 'timeout_minutes';
 export const reviewOf = (s: LevelSettings) => s.settings[REVIEW_KEY] as SettingValue<string> | undefined;
 
 /** A section with something to tell: how much is set there, or is broken. */
 export interface Mark {
   text: string;
   bad?: boolean;
+  /** how many there are: nothing to look at */
+  plain?: boolean;
 }
 
-interface Own {
-  /** in a few words; none of what only its number is told of */
-  words?: string;
-  /** it is not as it is inherited */
-  other: boolean;
-}
-
-/** What the level sets itself of the settings of these keys, or of all it is told of. */
-function ownOf(s: LevelSettings, keys = Object.keys(s.settings)): Own[] {
-  return keys.flatMap((key): Own[] => {
-    if (key === TRACKERS_KEY)
-      return trackersOf(s).flatMap((t) =>
-        t.own
-          ? {
-              words: `${t.prefix} ${t.own.off ? 'has no links' : t.inherited ? 'has its own address' : 'has links'}`,
-              other: isOther(t),
-            }
-          : [],
-      );
+/** How much the level sets itself of the settings of these keys, or of all it is told of. */
+function ownOf(s: LevelSettings, keys = Object.keys(s.settings)): number {
+  const own = keys.flatMap((key): unknown[] => {
+    if (key === TRACKERS_KEY) return trackersOf(s).map((t) => t.own);
     const is = s.settings[key];
-    return (is?.entries ? Object.values(is.entries) : is ? [is] : [])
-      .filter((v) => v.own !== undefined)
-      .map(({ own, inherited }) => ({
-        words:
-          key === REVIEW_KEY
-            ? `review is ${own === 'required' ? 'required' : 'not required'}`
-            : key === TIMEOUT_KEY
-              ? `the timeout is ${own === 1 ? '1 minute' : `${String(own)} minutes`}`
-              : undefined,
-        other: !same(own, inherited),
-      }));
+    return (is?.entries ? Object.values(is.entries) : is ? [is] : []).map((v) => v.own);
   });
+  return own.filter((v) => v !== undefined).length;
 }
 
 /** The settings of the section Pull requests, which are known without the schema. */
@@ -201,7 +177,7 @@ export function setHere(s: LevelSettings | undefined, keys: readonly string[] | 
     ownOf(
       s,
       keys.filter((key) => key in s.settings),
-    ).length;
+    );
   return n ? { text: `${n} set here` } : undefined;
 }
 
@@ -230,29 +206,19 @@ export const repoCount = (repos: readonly Repo[], org: number) =>
 /** What a page of settings tells first: in a few words, and the rest. */
 export type Summary = readonly [string, string];
 
-/** Phrases told of a repository; the others are counted. */
-const TOLD = 4;
+/** How many of each kind the level has of its own; none of what the reader is not told of. */
+export type HeldHere = Record<HeldKind, number | undefined>;
 
-export function summaryOf(level: 'repo' | 'org', s: LevelSettings): Summary {
-  const own = ownOf(s);
-  if (level === 'org')
-    return own.length
-      ? [
-          own.length === 1 ? '1 setting is set here.' : `${own.length} settings are set here.`,
-          `${own.length === 1 ? 'It holds' : 'They hold'} for every repository of the organization that sets nothing itself.`,
-        ]
-      : ['Nothing is set here.', 'The repositories of the organization have the defaults of the server.'];
-  const other = own.filter((o) => o.other);
-  if (!own.length) return ['Nothing is set here.', 'Everything is inherited.'];
-  if (!other.length) return ['Nothing differs from what is inherited.', ''];
-  const words = other.flatMap((o) => o.words ?? []).slice(0, TOLD);
-  const more = other.length - words.length;
-  const n =
-    other.length === 1
-      ? '1 setting differs from what is inherited'
-      : `${other.length} settings differ from what is inherited`;
-  if (!words.length) return [n + '.', ''];
-  return [n + ':', `${words.join(', ')}${more ? `, and ${more} more` : ''}.`];
+export function summaryOf(s: LevelSettings, held: HeldHere): Summary {
+  const n = ownOf(s);
+  const here = [
+    held.secrets && plural(held.secrets, 'secret', 'secrets'),
+    n && plural(n, 'setting', 'settings'),
+  ].filter((of) => typeof of === 'string');
+  const all = !Object.values(held).includes(undefined);
+  if (!here.length) return all ? ['Nothing is set here.', 'Everything is inherited.'] : ['No setting is set here.', ''];
+  const one = here.length === 1 && here[0]!.startsWith('1 ');
+  return [`${joined(here)} ${one ? 'is' : 'are'} set here.`, all ? 'The rest is inherited.' : ''];
 }
 
 export const REVIEW: readonly (readonly [string, string])[] = [

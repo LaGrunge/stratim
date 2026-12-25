@@ -31,6 +31,7 @@ import {
 } from '../../lib/api/cronActions';
 import { NotKnown } from '../../lib/api/kept';
 import { cronFormLink, newCronLink, runLink } from '../../lib/links';
+import { useSecondClick } from '../../lib/secondClick';
 import {
   inWords,
   lastDone,
@@ -426,6 +427,7 @@ const Code = ({ text }: { text: string }) =>
 
 function Question({ name, busy, onYes, onNo }: { name: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   const no = useRef<HTMLButtonElement>(null);
+  useSecondClick();
   useEffect(() => no.current?.focus(), []);
   return (
     <div

@@ -15,19 +15,11 @@
 // What is done with a cron from the list: run, turned off and on, deleted.
 import type { QueryClient } from '@tanstack/react-query';
 import { isUnknown } from '../reason';
-import { HttpError, keys, postHeaders, withCsrf } from './client';
-import { askCrons, cronPath, cronsKey, type Cron } from './crons';
+import { HttpError, keys, postHeaders } from './client';
+import { cronPath, cronsKey, type Cron } from './crons';
 import { forget, sendOnce, useKept } from './kept';
 import type { HeadList } from './types';
-
-const send = <T>(qc: QueryClient, method: string, url: string, body?: unknown) =>
-  withCsrf(qc, (csrf) =>
-    askCrons<T>(url, {
-      method,
-      headers: postHeaders(csrf),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  );
+import { askV1, sendV1 } from './v1';
 
 /** API v1 gives no codes: its 500 tells that nothing started, and any later one is of a proxy, or of a start not known. */
 const unknownRun = (e: unknown, again?: boolean) =>
@@ -50,15 +42,16 @@ export const runCron = async (qc: QueryClient, repoId: number, cron: number): Pr
       qc,
       runOf(cron),
       (csrf, key) =>
-        askCrons<{ number: number }>(cronPath(repoId, cron), { method: 'POST', headers: postHeaders(csrf, key) }),
+        askV1<{ number: number }>(cronPath(repoId, cron), { method: 'POST', headers: postHeaders(csrf, key) }),
       { unknown: unknownRun },
     )
   )?.number;
 
 export const enableCron = (qc: QueryClient, repoId: number, cron: number, enabled: boolean) =>
-  send<Cron>(qc, 'PATCH', cronPath(repoId, cron), { enabled });
+  sendV1<Cron>(qc, 'PATCH', cronPath(repoId, cron), { enabled });
 
-export const deleteCron = (qc: QueryClient, repoId: number, cron: number) => send(qc, 'DELETE', cronPath(repoId, cron));
+export const deleteCron = (qc: QueryClient, repoId: number, cron: number) =>
+  sendV1(qc, 'DELETE', cronPath(repoId, cron));
 
 /** Takes one that is gone out of what was read, before it is read again. */
 export function dropCron(qc: QueryClient, repoId: number, name: string): void {

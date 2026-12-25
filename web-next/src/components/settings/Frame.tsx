@@ -20,7 +20,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
-import { settingsQ, type SetsAt } from '../../lib/api/settings';
+import { settingsQ } from '../../lib/api/settings';
 import { APP_BASE } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
@@ -30,23 +30,23 @@ import {
   oldPath,
   oldSections,
   PULLS_KEYS,
-  SECTIONS,
   sectionsOf,
   setHere,
   summaryOf,
   TITLES,
   type Level,
   type Mark,
+  type Section,
   type Summary,
 } from '../../lib/model/settings';
 import { repoName } from '../../lib/model/kind';
-import { orgSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { settingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 import { NotFound } from '../notfound/NotFound';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
-import { UNREAD, useLevel, useOwnAgents, type LevelRead } from './level';
+import { UNREAD, useLevel, useOwnAgents, useSecrets, type LevelRead } from './level';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -98,20 +98,20 @@ export function OrgFrame({ org, section, children }: { org: string; section?: st
   );
 }
 
-/** A level with nothing here yet: where all of it is. */
-export function OldFrame({ level, name, summary }: { level: 'you' | 'server'; name: string; summary: Summary }) {
-  return <Frame level={level} name={name} summary={summary} />;
-}
-
-const link = (level: Level, name: string, section?: string) =>
-  level === 'org' ? orgSettingsLink(name, section) : repoSettingsLink(name, section);
+export const OwnFrame = (props: {
+  level: 'you' | 'server';
+  name: string;
+  section?: string;
+  summary: Summary;
+  children: ReactNode;
+}) => <Frame {...props} />;
 
 function Frame({
   level,
   of: { id, settings, error, retry } = {},
   name,
   section,
-  summary = settings && summaryOf(level as SetsAt, settings),
+  summary,
   marks = {},
   children,
 }: {
@@ -126,17 +126,25 @@ function Frame({
 }) {
   const agents = useOwnAgents(level === 'you' || (level === 'org' && !!settings?.can_change));
   const schema = useQuery({ ...settingsQ.schema(), enabled: !!settings }).data;
+  const secrets = useSecrets(level, name);
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
   const phone = useLayout() === 'phone';
   const title = TITLES[level];
   if (!styled) return <Unstyled title={title} />;
-  const sections = sectionsOf(level, settings);
+  const sections = sectionsOf(level, settings).filter((s) => !s.held || !secrets.refused);
+  const own = level === 'you' || level === 'server';
   // where the old UI lets nobody else in, they are not led
-  const old = settings?.can_change || !SECTIONS[level].length ? oldSections(level, agents) : [];
-  const mark = (key: string) =>
+  const old = own || settings?.can_change ? oldSections(level, agents) : [];
+  const held = secrets.read.data?.items;
+  const { place, read } = secrets;
+  // not till all of it is known: it would not be true yet
+  if (settings && !summary && (!place || held || read.error))
+    summary = summaryOf(settings, { secrets: place && held?.filter((s) => s.mine).length });
+  const mark = ({ key, held: list }: Section): Mark | undefined =>
     marks[key] ??
+    (list && held?.length ? { text: String(held.length), plain: true } : undefined) ??
     setHere(
       settings,
       key === sections[0]?.key
@@ -147,16 +155,16 @@ function Frame({
     <nav className="sn" aria-label="Sections">
       <div className="lst">
         {sections.map((s) => {
-          const m = mark(s.key);
+          const m = mark(s);
           return (
             <Link
               key={s.key}
-              {...link(level, name, s.key)}
+              {...settingsLink(level, name, s.key)}
               className={s.key === section ? 'on' : undefined}
               aria-current={s.key === section ? 'page' : undefined}
             >
               {s.title}
-              {m && <span className={m.bad ? 'own bad' : 'own'}>{m.text}</span>}
+              {m && <span className={'own' + (m.bad ? ' bad' : m.plain ? ' n' : '')}>{m.text}</span>}
               {phone && <Icon name="chev-r" size={14} />}
             </Link>
           );
@@ -167,8 +175,15 @@ function Frame({
           <p>Still in the old UI</p>
           <div className="lst">
             {old.map((o) => (
-              <a key={o.title} href={APP_BASE + oldPath(level, id) + o.path} title={o.about}>
-                {o.title}
+              <a key={o.title} href={APP_BASE + oldPath(level, id) + o.path} title={own ? undefined : o.about}>
+                {own ? (
+                  <span>
+                    {o.title}
+                    <small>{o.about}</small>
+                  </span>
+                ) : (
+                  o.title
+                )}
                 <Icon name="ext" size={13} />
               </a>
             ))}
@@ -183,7 +198,7 @@ function Frame({
     <div className="stg ph-full" data-testid="settings">
       {alone ? (
         <p className="up">
-          <Link {...link(level, name)}>
+          <Link {...settingsLink(level, name)}>
             <Icon name="chev-r" size={14} />
             {title}
           </Link>
@@ -227,24 +242,11 @@ function Frame({
           )}
         </>
       )}
-      {!sections.length ? (
-        <div className="card olds">
-          <p>Still in the old UI</p>
-          {old.map((o) => (
-            <a key={o.title} href={APP_BASE + oldPath(level, id) + o.path}>
-              <b>{o.title}</b>
-              <span>{o.about}</span>
-              <Icon name="ext" size={13} />
-            </a>
-          ))}
-        </div>
-      ) : (
-        // the section stays as it is, with what is typed there, as the window gets narrow or wide
-        <div className={alone ? undefined : 'fr'}>
-          {!alone && list}
-          {(!phone || alone) && <div>{children}</div>}
-        </div>
-      )}
+      {/* the section stays as it is, with what is typed there, as the window gets narrow or wide */}
+      <div className={alone ? undefined : 'fr'}>
+        {!alone && list}
+        {(!phone || alone) && <div>{children}</div>}
+      </div>
     </div>
   );
 }

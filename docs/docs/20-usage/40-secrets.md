@@ -95,7 +95,7 @@ For example, an image without a tag will allow all tags, even if it contains ano
 
 `woodpecker-cli repo secret ls --all <owner/name>` lists the secrets that hold in a repository, those of its organization and the server too, for who may push to it: where each is set, which others of the name it overrides, and the workflows whose steps ask for it. No value is shown.
 
-The nearest secret of a name overrides the others whole: that of the repository, then of the organization, then of the server. If the repository has a `token` for pushes only, a step that asks for it on a pull request does not get the `TOKEN` of the organization: the pipeline ends in an error. Names are the same in upper and lower case, so one place cannot have both `token` and `TOKEN`.
+The nearest secret of a name overrides the others whole: that of the repository, then of the organization, then of the server. If the repository has a `token` for pushes only, a step that asks for it on a pull request does not get the `TOKEN` of the organization: the pipeline ends in an error. Names are the same in upper and lower case, so one place cannot have both `token` and `TOKEN`. A secret or a registry cannot be named `.` or `..`. The address of a registry is a host, with its port if it has one, in lower case, with no scheme and no path.
 
 [`GET /api/v2/repos/{repo_id}/secrets`](./95-events-api.md#secrets-and-registries) tells the same, and so does `ci_settings` of the [MCP server](./97-mcp.md).
 

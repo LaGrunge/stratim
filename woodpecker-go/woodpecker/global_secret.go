@@ -27,8 +27,11 @@ const (
 // GlobalSecret returns an global secret by name.
 func (c *client) GlobalSecret(secret string) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathGlobalSecret, c.addr, secret)
-	err := c.get(uri, out)
+	uri, err := namedURI(secret, pathGlobalSecret, c.addr)
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -52,13 +55,19 @@ func (c *client) GlobalSecretCreate(in *Secret) (*Secret, error) {
 // GlobalSecretUpdate updates a global secret.
 func (c *client) GlobalSecretUpdate(in *Secret) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathGlobalSecret, c.addr, in.Name)
-	err := c.patch(uri, in, out)
+	uri, err := namedURI(in.Name, pathGlobalSecret, c.addr)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
 // GlobalSecretDelete deletes a global secret.
 func (c *client) GlobalSecretDelete(secret string) error {
-	uri := fmt.Sprintf(pathGlobalSecret, c.addr, secret)
+	uri, err := namedURI(secret, pathGlobalSecret, c.addr)
+	if err != nil {
+		return err
+	}
 	return c.delete(uri)
 }

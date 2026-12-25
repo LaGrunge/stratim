@@ -16,6 +16,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -59,7 +60,7 @@ func GetGlobalRegistryList(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		registry		path	string	true	"the registry's name"
 func GetGlobalRegistry(c *gin.Context) {
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 	registryService := server.Config.Services.Manager.RegistryService()
 	registry, err := registryService.GlobalRegistryFind(addr)
 	if err != nil {
@@ -85,7 +86,7 @@ func PostGlobalRegistry(c *gin.Context) {
 		return
 	}
 	registry := &model.Registry{
-		Address:  in.Address,
+		Address:  strings.ToLower(in.Address),
 		Username: in.Username,
 		Password: in.Password,
 	}
@@ -113,7 +114,7 @@ func PostGlobalRegistry(c *gin.Context) {
 //	@Param		registry		path	string		true	"the registry's name"
 //	@Param		registryData	body	Registry	true	"the registry's data"
 func PatchGlobalRegistry(c *gin.Context) {
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	in := new(model.Registry)
 	err := c.Bind(in)
@@ -145,7 +146,7 @@ func PatchGlobalRegistry(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		registry		path	string	true	"the registry's name"
 func DeleteGlobalRegistry(c *gin.Context) {
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 	registryService := server.Config.Services.Manager.RegistryService()
 	if err := registryService.GlobalRegistryDelete(addr, changedBy(c)); err != nil {
 		handleDBError(c, err)

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -71,6 +72,15 @@ func handleDBError(c *gin.Context, err error) {
 // invalidError is of a change that would leave something invalid.
 type invalidError struct{ error }
 
+// invalidStatus is 400 for a name that no path can have and for an address that is no
+// host, else 422.
+func invalidStatus(err error) int {
+	if errors.Is(err, model.ErrNameNotInPath) || errors.Is(err, model.ErrRegistryNotAHost) {
+		return http.StatusBadRequest
+	}
+	return http.StatusUnprocessableEntity
+}
+
 // patchSecret is the change of a secret that a request asks for.
 func patchSecret(in *model.SecretPatch) func(*model.Secret) error {
 	return func(secret *model.Secret) error {
@@ -93,14 +103,18 @@ func patchSecret(in *model.SecretPatch) func(*model.Secret) error {
 	}
 }
 
+// registryAddress is that of the path as it is stored: a host is the same in upper and
+// lower case.
+func registryAddress(c *gin.Context) string { return strings.ToLower(c.Param("registry")) }
+
 // patchRegistry is the change of a registry that a request asks for.
 func patchRegistry(in *model.Registry) func(*model.Registry) error {
 	return func(registry *model.Registry) error {
-		if in.Address != "" && in.Address != registry.Address {
+		if address := strings.ToLower(in.Address); address != "" && address != registry.Address {
 			if in.Password == "" { // that of one registry is not for another
 				return invalidError{errors.New("password: another address needs it given anew")}
 			}
-			registry.Address = in.Address
+			registry.Address = address
 		}
 		if in.Username != "" {
 			registry.Username = in.Username
@@ -116,8 +130,8 @@ func patchRegistry(in *model.Registry) func(*model.Registry) error {
 }
 
 // handleUpdateErrorf answers 404 for what was deleted meanwhile, 422 with what is
-// wrong for a change that is invalid, and with the text 409 for one to what there is
-// already, else 500.
+// wrong for a change that is invalid (400 for what invalidStatus tells), and with the
+// text 409 for one to what there is already, else 500.
 func handleUpdateErrorf(c *gin.Context, err error, format string, args ...any) {
 	if errors.Is(err, types.ErrRecordNotExist) {
 		c.AbortWithStatus(http.StatusNotFound)
@@ -125,7 +139,7 @@ func handleUpdateErrorf(c *gin.Context, err error, format string, args ...any) {
 	}
 	status := http.StatusInternalServerError
 	if invalid, ok := errors.AsType[invalidError](err); ok {
-		c.String(http.StatusUnprocessableEntity, "%s", invalid)
+		c.String(invalidStatus(invalid.error), "%s", invalid)
 		return
 	}
 	if errors.Is(err, types.ErrInsertDuplicateDetected) {

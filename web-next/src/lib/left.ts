@@ -15,9 +15,11 @@
 // Changes of settings that were on their way when their page was left: one that
 // fails is told over the page that is open then, as nothing else is there to tell it.
 
+import type { Level } from './model/settings';
+
 export interface Lost {
-  at: 'repo' | 'org';
-  /** of the repository or the organization */
+  at: Level;
+  /** of the repository or the organization, else whose they are */
   name: string;
   section: string;
   /** the key of the setting; none of several */

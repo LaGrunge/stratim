@@ -21,6 +21,7 @@ import type { SetsAt } from '../../lib/api/settings';
 import type { LevelSettings, PullView, Tracker } from '../../lib/api/types';
 import { useLayout } from '../../lib/layout';
 import { SECTIONS } from '../../lib/model/settings';
+import { useSecondClick } from '../../lib/secondClick';
 import {
   addressFault,
   addressParts,
@@ -314,6 +315,7 @@ function Form({
   const px = useRef<HTMLInputElement>(null);
   useEffect(() => url.current?.focus(), []);
   const form = useRef<HTMLFormElement>(null);
+  useSecondClick();
 
   const typed = readAddress(address, own);
   const prefix = own ?? typed.prefix ?? '';

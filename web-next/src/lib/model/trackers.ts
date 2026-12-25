@@ -28,9 +28,6 @@ export const trackersOf = (s: LevelSettings): TrackerRow[] =>
     .map(([prefix, is]) => ({ prefix, ...is }))
     .sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
 
-/** Whether what the level sets is other than what it would have without that; no tracker is no links. */
-export const isOther = (t: TrackerSetting) => !!t.own && (t.own.url ?? '') !== (t.inherited?.url ?? '');
-
 /** The address in its parts: those between are where the ticket goes. */
 export const addressParts = (url: string) => url.split(/(\{(?:key|number)\})/);
 

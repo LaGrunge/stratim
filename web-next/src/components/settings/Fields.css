@@ -146,41 +146,6 @@
   }
 
   /* some of a few, and the entries of a list */
-  .stg .cks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .stg .ck {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 34px;
-    margin: 0;
-    padding: 0 12px 0 10px;
-    border: 1px solid var(--line2);
-    border-radius: 8px;
-    color: var(--ink2);
-    font: 500 13.5px/20px var(--sans);
-    cursor: pointer;
-  }
-  .stg .ck:hover {
-    background: var(--s2);
-  }
-  .stg .ck:has(:checked) {
-    color: var(--ink);
-  }
-  .stg .ck:has(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .stg .ck input {
-    width: 15px;
-    height: 15px;
-    margin: 0;
-    outline: none;
-    accent-color: var(--accent);
-  }
   .stg .cks .btn {
     max-width: 100%;
   }

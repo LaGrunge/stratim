@@ -230,8 +230,11 @@ func (c *client) RepoMove(repoID int64, opt RepoMoveOptions) error {
 // Registry returns a registry by hostname.
 func (c *client) Registry(repoID int64, hostname string) (*Registry, error) {
 	out := new(Registry)
-	uri := fmt.Sprintf(pathRepoRegistry, c.addr, repoID, hostname)
-	err := c.get(uri, out)
+	uri, err := namedURI(hostname, pathRepoRegistry, c.addr, repoID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -255,22 +258,31 @@ func (c *client) RegistryCreate(repoID int64, in *Registry) (*Registry, error) {
 // RegistryUpdate updates a registry.
 func (c *client) RegistryUpdate(repoID int64, in *Registry) (*Registry, error) {
 	out := new(Registry)
-	uri := fmt.Sprintf(pathRepoRegistry, c.addr, repoID, in.Address)
-	err := c.patch(uri, in, out)
+	uri, err := namedURI(in.Address, pathRepoRegistry, c.addr, repoID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
 // RegistryDelete deletes a registry.
 func (c *client) RegistryDelete(repoID int64, hostname string) error {
-	uri := fmt.Sprintf(pathRepoRegistry, c.addr, repoID, hostname)
+	uri, err := namedURI(hostname, pathRepoRegistry, c.addr, repoID)
+	if err != nil {
+		return err
+	}
 	return c.delete(uri)
 }
 
 // Secret returns a secret by name.
 func (c *client) Secret(repoID int64, secret string) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathRepoSecret, c.addr, repoID, secret)
-	err := c.get(uri, out)
+	uri, err := namedURI(secret, pathRepoSecret, c.addr, repoID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -294,14 +306,20 @@ func (c *client) SecretCreate(repoID int64, in *Secret) (*Secret, error) {
 // SecretUpdate updates a secret.
 func (c *client) SecretUpdate(repoID int64, in *Secret) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathRepoSecret, c.addr, repoID, in.Name)
-	err := c.patch(uri, in, out)
+	uri, err := namedURI(in.Name, pathRepoSecret, c.addr, repoID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
 // SecretDelete deletes a secret.
 func (c *client) SecretDelete(repoID int64, secret string) error {
-	uri := fmt.Sprintf(pathRepoSecret, c.addr, repoID, secret)
+	uri, err := namedURI(secret, pathRepoSecret, c.addr, repoID)
+	if err != nil {
+		return err
+	}
 	return c.delete(uri)
 }
 

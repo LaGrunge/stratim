@@ -23,6 +23,7 @@ import { tellLost, type Lost } from '../../lib/left';
 import { APPROVAL_KEY, askedAbout, faultOf, VISIBILITY_KEY } from '../../lib/model/fields';
 import { Saver, type Saving } from '../../lib/saver';
 import { reasonOf } from '../../lib/reason';
+import { useSecondClick } from '../../lib/secondClick';
 
 /**
  * One for each setting. The button that was pressed may be gone once it is
@@ -132,6 +133,7 @@ const QUESTIONS: Record<string, { ask: string; yes: string; comes: string }> = {
 function Ask({ of, onYes, onNo }: { of: string; onYes: () => void; onNo: () => void }) {
   const { ask, yes, comes } = QUESTIONS[of]!;
   const button = useRef<HTMLButtonElement>(null);
+  useSecondClick();
   useEffect(() => button.current?.focus(), []);
   return (
     <div

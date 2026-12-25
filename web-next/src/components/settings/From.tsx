@@ -18,11 +18,17 @@ import { Link } from '@tanstack/react-router';
 import { settingsQ } from '../../lib/api/settings';
 import { orgSettingsLink } from '../../lib/settingsLinks';
 
-/** A link for who may read it there. */
-export function From({ name = 'the organization' }: { name?: string }) {
+/** A link for who may read it there; to: the section and the setting it leads to. */
+export function From({
+  name = 'the organization',
+  to = [],
+}: {
+  name?: string;
+  to?: [section?: string, setting?: string];
+}) {
   const orgs = useQuery(settingsQ.orgs()).data;
   return orgs?.items.some((o) => o.name === name) ? (
-    <Link className="lnk" {...orgSettingsLink(name)}>
+    <Link className="lnk" {...orgSettingsLink(name, ...to)}>
       {name}
     </Link>
   ) : (

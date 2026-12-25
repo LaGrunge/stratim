@@ -15,8 +15,12 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useLayout } from '../lib/layout';
 import { focusAgain } from '../lib/focus';
+import { useSecondClick } from '../lib/secondClick';
 import { useBackCloses } from '../lib/sheets';
 import { Icon } from './glyphs';
+
+/** So long the veil of a sheet that opens takes no click. */
+const VEIL_MS = 400;
 
 /**
  * A sheet over the page of a narrow window: from the bottom of a phone, from
@@ -30,10 +34,13 @@ export function Sheet({
   ...rest
 }: { onClose: () => void } & Omit<ComponentPropsWithRef<'dialog'>, 'ref' | 'onClose'>) {
   const ref = useRef<HTMLDialogElement>(null);
+  const since = useRef(0);
+  useSecondClick();
   useLayoutEffect(() => {
     const dialog = ref.current!;
     const from = document.activeElement;
     dialog.showModal();
+    since.current = new Event('open').timeStamp;
     // the field it is opened for; the browser takes the first button, Close
     dialog.querySelector<HTMLElement>('[data-first]')?.focus();
     return () => {
@@ -62,6 +69,8 @@ export function Sheet({
       onClick={(e) => {
         // of the veil the dialog itself is told, as of its own padding
         if (e.target !== e.currentTarget) return;
+        // meant for what was there before the sheet
+        if (e.detail && e.timeStamp - since.current < VEIL_MS) return;
         const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
         if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) onClose();
       }}

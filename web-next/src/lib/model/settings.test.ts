@@ -39,43 +39,35 @@ const of = (own?: string, inherited = 'required'): LevelSettings => ({
 });
 
 describe('summaryOf', () => {
-  it('tells what differs from what is inherited', () => {
-    expect(summaryOf('repo', of('not_required'))).toEqual([
-      '1 setting differs from what is inherited:',
-      'review is not required.',
+  const none = { secrets: 0 };
+  it('counts what is set here of each kind, without those there are none of', () => {
+    expect(summaryOf(of('required'), { secrets: 33 })).toEqual([
+      '33 secrets and 1 setting are set here.',
+      'The rest is inherited.',
     ]);
-  });
-  it('does not call different what is set as it is inherited', () => {
-    expect(summaryOf('repo', of('required'))[0]).toBe('Nothing differs from what is inherited.');
+    expect(summaryOf(of('required'), none)[0]).toBe('1 setting is set here.');
+    expect(summaryOf(of(), { secrets: 1 })[0]).toBe('1 secret is set here.');
+    expect(summaryOf(of(), { secrets: 21 })[0]).toBe('21 secrets are set here.');
     expect(setHere(of('required'), PULLS_KEYS)?.text).toBe('1 set here');
   });
-  it('tells that nothing is set', () => {
-    expect(summaryOf('repo', of())[0]).toBe('Nothing is set here.');
-    expect(summaryOf('org', of())[0]).toBe('Nothing is set here.');
+  it('tells that nothing is set, but not to who does not see all', () => {
+    expect(summaryOf(of(), none)).toEqual(['Nothing is set here.', 'Everything is inherited.']);
+    expect(summaryOf(of(), { secrets: undefined })).toEqual(['No setting is set here.', '']);
+    expect(summaryOf(of('required'), { secrets: undefined })).toEqual(['1 setting is set here.', '']);
     expect(setHere(of(), PULLS_KEYS)).toBeUndefined();
     expect(setHere(undefined, PULLS_KEYS)).toBeUndefined();
   });
-  it('counts those it has no words for, of whatever section', () => {
+  it('counts the settings of whatever section, and the entries of a map', () => {
     const s = of('not_required');
     s.settings.timeout_minutes = { value: 240, from: 'repo', own: 240, inherited: 60, can_change: true };
     s.settings['accept.pull_requests'] = { value: false, from: 'repo', own: false, inherited: true, can_change: true };
-    expect(summaryOf('repo', s)).toEqual([
-      '3 settings differ from what is inherited:',
-      'review is not required, the timeout is 240 minutes, and 1 more.',
-    ]);
+    s.settings.map = { can_change: true, entries: { A: { value: 1, own: 1, can_change: true } } };
+    expect(summaryOf(s, none)[0]).toBe('4 settings are set here.');
     // only its own are of the section
     expect(setHere(s, PULLS_KEYS)?.text).toBe('1 set here');
-    s.settings.map = { can_change: true, entries: { A: { value: 1, own: 1, can_change: true } } };
-    expect(summaryOf('repo', s)[0]).toBe('4 settings differ from what is inherited:');
-    delete s.settings.map;
-    delete s.settings.review_before_merge;
-    delete s.settings.timeout_minutes;
-    s.settings.other = { value: 1, own: 1, inherited: 0, can_change: true };
-    expect(summaryOf('repo', s)).toEqual(['2 settings differ from what is inherited.', '']);
   });
-  it('tells of the trackers, each by its prefix', () => {
+  it('counts the trackers, also those that are turned off', () => {
     const jira = { url: 'https://a.example/{key}' };
-    const other = { url: 'https://b.example/{key}' };
     const off = { off: true };
     const can_change = true;
     const s = of();
@@ -83,23 +75,12 @@ describe('summaryOf', () => {
       can_change,
       entries: {
         TEST: { value: off, own: off, inherited: jira, can_change },
-        MDEV: { value: other, own: other, inherited: jira, can_change },
         SAME: { value: jira, own: jira, inherited: jira, can_change },
-        GONE: { value: off, own: off, can_change },
-        DOC: { value: jira, own: jira, can_change },
         MCOL: { value: jira, from: 'org', inherited: jira, can_change },
       },
     };
-    expect(summaryOf('repo', s)).toEqual([
-      '3 settings differ from what is inherited:',
-      'DOC has links, MDEV has its own address, TEST has no links.',
-    ]);
-    expect(setHere(s, PULLS_KEYS)?.text).toBe('5 set here');
-  });
-  it('tells of an organization for whom it holds', () => {
-    expect(summaryOf('org', of('required')).join(' ')).toBe(
-      '1 setting is set here. It holds for every repository of the organization that sets nothing itself.',
-    );
+    expect(summaryOf(s, none)[0]).toBe('2 settings are set here.');
+    expect(setHere(s, PULLS_KEYS)?.text).toBe('2 set here');
   });
 });
 

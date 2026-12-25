@@ -18,6 +18,7 @@
 // page; the router is not told of it. It is always the last one: a page opened
 // from a sheet takes its place, and with nothing open it is stepped off.
 import { useLayoutEffect, useRef } from 'react';
+import { forgetClick } from './secondClick';
 
 interface Entry {
   sheet?: true;
@@ -85,6 +86,7 @@ function within(): boolean {
   }
   if (!open.length) return false;
   if (at === page) {
+    forgetClick();
     open.pop()!();
     if (open.length) go('on');
     return true;

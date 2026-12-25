@@ -1,0 +1,200 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* What is set by name at a level: a row for each, its form in its place. */
+@layer components {
+  /* the menu of the last row goes over its edge */
+  .stg .held {
+    overflow: visible;
+  }
+  .stg .h-f {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px 10px 20px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .stg .h-f .find {
+    display: flex;
+    font: inherit;
+    flex: 0 1 260px;
+    min-width: 0;
+    margin: 0;
+  }
+  .stg .h-f input {
+    width: 100%;
+    min-width: 0;
+  }
+  .stg .h-f .btn {
+    margin-left: auto;
+  }
+  .stg .h-f .btn[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--s3);
+  }
+  .stg .h-n {
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .h-n b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .held > .fm {
+    border-bottom: 1px solid var(--line);
+  }
+  .stg .h-l:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg .h-r {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 190px 136px;
+    gap: 2px 16px;
+    align-items: center;
+    min-height: 46px;
+    padding: 6px 12px 6px 20px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .stg .h-r.aim {
+    background: color-mix(in srgb, var(--accent) 7%, var(--s1));
+  }
+  .stg .h-r .nm a {
+    font: 600 13.5px/19px var(--mono);
+    overflow-wrap: anywhere;
+  }
+  .stg .h-r .nm a:hover {
+    text-decoration: underline;
+  }
+  .stg .h-r small {
+    display: block;
+    color: var(--ink3);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .stg .h-r small.nt {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stg .h-r small:empty {
+    display: none;
+  }
+  .stg .h-r small.no {
+    color: var(--ink2);
+    font-weight: 600;
+  }
+  .stg .h-r .src {
+    overflow-wrap: anywhere;
+  }
+  .stg .held .dos {
+    gap: 0;
+  }
+  .stg .held [aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .stg .held .pop {
+    min-width: 180px;
+  }
+  .stg .held .pop-i.bad {
+    color: var(--fail-ink);
+  }
+  .stg .held .btn.bad {
+    border-color: color-mix(in srgb, var(--fail) 70%, transparent);
+    color: var(--fail-ink);
+  }
+  .stg .h-q {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0;
+    padding: 9px 8px 9px 14px;
+    border-radius: 8px;
+    background: var(--fail-t);
+    color: var(--ink);
+    line-height: 20px;
+  }
+  .stg .h-q > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .stg .h-q .er {
+    margin-top: 4px;
+    color: var(--fail-ink);
+  }
+  /* how it went, and what is asked: in view wherever the page is */
+  .stg :is(.h-s, .h-b) {
+    position: sticky;
+    /* the room the page leaves at its end */
+    bottom: -40px;
+    z-index: 1;
+    border-radius: 0 0 11px 11px;
+    background: var(--s1);
+  }
+  .stg .h-s {
+    overflow-wrap: anywhere;
+  }
+  .stg .h-b.chg {
+    background: color-mix(in srgb, var(--accent) 12%, var(--s1));
+  }
+
+  /* the form */
+  .stg .fd,
+  .stg .bx {
+    margin-top: 16px;
+  }
+  .stg h3 + .fd {
+    margin-top: 12px;
+  }
+  .stg .fm .lb {
+    display: block;
+    margin-bottom: 6px;
+    font: 600 13.5px/20px var(--sans);
+  }
+  .stg .fm textarea.in {
+    display: block;
+    height: auto;
+    min-height: 40px;
+    padding: 9px 12px;
+    resize: vertical;
+    field-sizing: content;
+    max-height: 320px;
+  }
+  .stg .bx {
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--s2);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .bx b,
+  .stg .hp b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+}

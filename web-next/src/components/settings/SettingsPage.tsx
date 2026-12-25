@@ -24,7 +24,7 @@ import { apiPath, APP_BASE } from '../../lib/base';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { cronsNote, repoCount } from '../../lib/model/settings';
-import { orgSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { orgSettingsLink, ownSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
 import { clearSnapshots } from '../../lib/snapshot';
 import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
@@ -80,9 +80,7 @@ export function SettingsPage() {
             </Rows>
           </List>
           <List title="You">
-            <Link to="/settings/$level" params={{ level: 'you' }}>
-              Tokens, secrets, registries and more
-            </Link>
+            <Link {...ownSettingsLink('you')}>Tokens, secrets, registries and more</Link>
             {/* what this tab keeps is of who leaves */}
             <a href={apiPath('logout')} onClick={clearSnapshots}>
               Log out
@@ -90,9 +88,7 @@ export function SettingsPage() {
           </List>
           {admin && (
             <List title="Server">
-              <Link to="/settings/$level" params={{ level: 'server' }}>
-                Queue, agents, users, forges and more
-              </Link>
+              <Link {...ownSettingsLink('server')}>Queue, agents, users, forges and more</Link>
             </List>
           )}
         </div>

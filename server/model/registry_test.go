@@ -27,13 +27,15 @@ func TestRegistryValidateAddress(t *testing.T) {
 		"registry.example.com:5000",
 		"10.0.1.32:5000",
 		"localhost:5000",
-		"https://registry.example.com",
+		"ghcr.io:443",
+		"[::1]:5000",
+		"registry",
 	} {
 		r := Registry{Address: address, Username: "user", Password: "pass"}
 		assert.NoError(t, r.Validate(), address)
 	}
 
-	for _, address := range []string{"", "registry.example.com:port", "10.0.1.32:5000/%zz"} {
+	for _, address := range []string{"", "registry.example.com:port", ".", "..", "../x", "ghcr.io/acme", "https://registry.example.com", "ghcr.io?a", "ghcr.io ", "-a.b"} {
 		r := Registry{Address: address, Username: "user", Password: "pass"}
 		assert.Error(t, r.Validate(), address)
 	}
