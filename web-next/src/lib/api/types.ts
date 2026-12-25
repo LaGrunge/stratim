@@ -509,6 +509,7 @@ export type MissedCode =
   | 'branch'
   | 'repo'
   | 'owner'
+  | 'unsettled'
   | 'store'
   | 'no_config'
   | 'filtered'
