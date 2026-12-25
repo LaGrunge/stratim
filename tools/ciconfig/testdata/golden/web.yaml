@@ -4,78 +4,13 @@ steps:
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm install --frozen-lockfile
-  directory: web/
-  image: docker.io/node:26-alpine
-  name: install-dependencies
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web/**
-    - server/api/**
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm lint
-  depends_on:
-  - install-dependencies
+  depends_on: []
   directory: web/
   image: docker.io/node:26-alpine
+  inputs: []
   name: lint
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web/**
-    - server/api/**
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
-  - pnpm format:check
-  depends_on:
-  - install-dependencies
-  directory: web/
-  image: docker.io/node:26-alpine
-  name: format-check
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web/**
-    - server/api/**
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
-  - pnpm typecheck
-  depends_on:
-  - install-dependencies
-  directory: web/
-  image: docker.io/node:26-alpine
-  name: typecheck
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web/**
-    - server/api/**
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
-  - pnpm test
-  depends_on:
-  - install-dependencies
-  - format-check
-  directory: web/
-  image: docker.io/node:26-alpine
-  name: test
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -88,60 +23,108 @@ steps:
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm install --frozen-lockfile
-  directory: web-next/
-  image: docker.io/node:26-alpine
-  name: next-install-dependencies
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web-next/**
-    - cmd/server/testdata/api-v2.contract.json
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
-  - pnpm typecheck
-  depends_on:
-  - next-install-dependencies
-  directory: web-next/
-  image: docker.io/node:26-alpine
-  name: next-typecheck
-  when:
-    path:
-    - .woodpecker/web.jsonnet
-    - .woodpecker/ci.libsonnet
-    - .woodpecker/secrets.libsonnet
-    - web-next/**
-    - cmd/server/testdata/api-v2.contract.json
-- commands:
-  - npx get-pnpm
-  - export PNPM_HOME='/root/.local/share/pnpm'
-  - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm format:check
-  depends_on:
-  - next-install-dependencies
-  directory: web-next/
+  depends_on: []
+  directory: web/
   image: docker.io/node:26-alpine
-  name: next-format-check
+  inputs: []
+  name: format-check
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
     - .woodpecker/ci.libsonnet
     - .woodpecker/secrets.libsonnet
-    - web-next/**
-    - cmd/server/testdata/api-v2.contract.json
+    - web/**
+    - server/api/**
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
+  - pnpm typecheck
+  depends_on: []
+  directory: web/
+  image: docker.io/node:26-alpine
+  inputs: []
+  name: typecheck
+  outputs: {}
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web/**
+    - server/api/**
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
   - pnpm test
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
+  directory: web/
+  image: docker.io/node:26-alpine
+  inputs: []
+  name: test
+  outputs: {}
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web/**
+    - server/api/**
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
+  - pnpm typecheck
+  depends_on: []
   directory: web-next/
   image: docker.io/node:26-alpine
+  inputs: []
+  name: next-typecheck
+  outputs: {}
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
+  - pnpm format:check
+  depends_on: []
+  directory: web-next/
+  image: docker.io/node:26-alpine
+  inputs: []
+  name: next-format-check
+  outputs: {}
+  when:
+    path:
+    - .woodpecker/web.jsonnet
+    - .woodpecker/ci.libsonnet
+    - .woodpecker/secrets.libsonnet
+    - web-next/**
+    - cmd/server/testdata/api-v2.contract.json
+- commands:
+  - npx get-pnpm
+  - export PNPM_HOME='/root/.local/share/pnpm'
+  - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
+  - pnpm test
+  depends_on: []
+  directory: web-next/
+  image: docker.io/node:26-alpine
+  inputs: []
   name: next-test
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -153,12 +136,14 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
   - pnpm gen:types --check
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: docker.io/node:26-alpine
+  inputs: []
   name: next-gen-types-check
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -170,12 +155,14 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
+  - pnpm install --frozen-lockfile
   - pnpm size
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: docker.io/node:26-alpine
+  inputs: []
   name: next-size
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -187,18 +174,15 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
-  - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
-    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
-  - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
   - scripts/e2e-part.sh 1 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
+  inputs: []
   name: next-e2e-1
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -210,18 +194,15 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
-  - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
-    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
-  - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
   - scripts/e2e-part.sh 2 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
+  inputs: []
   name: next-e2e-2
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -233,18 +214,15 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
-  - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
-    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
-  - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
   - scripts/e2e-part.sh 3 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
+  inputs: []
   name: next-e2e-3
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -256,18 +234,15 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
-  - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
-    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
-  - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
   - scripts/e2e-part.sh 4 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
+  inputs: []
   name: next-e2e-4
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
@@ -279,18 +254,15 @@ steps:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
-  - mkdir -p /tmp/e2e
-  - tar -c --exclude=./node_modules --exclude=./tsconfig.tsbuildinfo --exclude=./dist
-    --exclude=./dist-fixtures --exclude=./test-results . | tar -x -C /tmp/e2e
-  - cd /tmp/e2e
   - pnpm install --frozen-lockfile
   - pnpm build:fixtures
   - scripts/e2e-part.sh 5 5 'tests/(?!(budgets)\.)[^/]+\.spec\.ts$'
-  depends_on:
-  - next-install-dependencies
+  depends_on: []
   directory: web-next/
   image: mcr.microsoft.com/playwright:v1.65.1-noble
+  inputs: []
   name: next-e2e-5
+  outputs: {}
   when:
     path:
     - .woodpecker/web.jsonnet
