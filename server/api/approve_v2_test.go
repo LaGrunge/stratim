@@ -101,6 +101,7 @@ func newApprovals(t *testing.T) *approvals {
 	org, err := env.store.OrgFindByName(env.user.Login, env.mine.ForgeID)
 	require.NoError(t, err)
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	storetest.SetSettings(t, env.store, env.mine, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventPull}))
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 

@@ -58,10 +58,12 @@ type RepoView struct {
 type RepoForge struct {
 	// State is ok; restored, when the server put the webhook right within the last
 	// day; no_access, when the forge does not let the owner of the repo here look or
-	// change it; not_found, when there is no such repo or no webhook that works; or
-	// unchecked, when it is not known: the server does not check on every forge.
+	// change it; not_found, when there is no such repo or no webhook that works;
+	// unsettled, when the forge tells another name or owner that a person is to settle:
+	// no pipelines are made of its webhooks until then; or unchecked, when it is not
+	// known: the server does not check on every forge, or the forge does not answer.
 	State model.ForgeState `json:"state" swaggertype:"string"`
-	// Reason tells what was put right, or what is wrong; absent when nothing is.
+	// Reason tells what was put right, or what is wrong and what to do; absent when nothing is.
 	Reason string `json:"reason,omitempty"`
 	// CheckedAt is when the server last looked, RestoredAt when it last put the
 	// webhook right, LastEventAt when the last webhook came that is still kept: they

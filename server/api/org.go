@@ -204,11 +204,10 @@ func PatchOrg(c *gin.Context) {
 
 	if in.RequireOrgAgents != nil {
 		org.RequireOrgAgents = *in.RequireOrgAgents
-	}
-
-	if err := _store.OrgUpdate(org); err != nil {
-		handleDBError(c, err)
-		return
+		if err := _store.OrgUpdate(org, "require_org_agents"); err != nil {
+			handleDBError(c, err)
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, org)

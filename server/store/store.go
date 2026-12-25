@@ -66,6 +66,7 @@ type Store interface {
 	// CreateRepo creates a new repository.
 	CreateRepo(*model.Repo) error
 	// UpdateRepo updates a user repository.
+	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does
 	UpdateRepo(*model.Repo) error
 	// RepoForgeChecked writes how the repo stands with its forge, and the entry into
 	// its journal unless that is nil, both or neither.
@@ -79,8 +80,6 @@ type Store interface {
 	DeleteRepo(*model.Repo) error
 
 	// Redirections
-	// CreateRedirection creates a redirection
-	CreateRedirection(redirection *model.Redirection) error
 	// HasRedirectionForRepo checks if there's a redirection for the given repo and full name
 	HasRedirectionForRepo(int64, string) (bool, error)
 
@@ -589,14 +588,21 @@ type Store interface {
 	OrgFindByName(string, int64) (*model.Org, error)
 	// OrgFindByRemoteID finds the organization by the ID it has on the forge.
 	OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error)
-	// OrgSetRemoteID writes the ID the organization has on its forge. One that has an ID
-	// keeps it: ErrRecordNotExist.
+	// OrgSetRemoteID writes the ID the organization has on its forge. One that has
+	// another keeps it: ErrRecordNotExist. ErrInsertDuplicateDetected when another
+	// organization has the ID.
 	OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error
 	// OrgIsEmpty tells whether nothing here is of the organization: no repo, agent,
-	// secret or registry, no user but the one with the ID on the forge, and no settings.
+	// secret or registry, no user with another ID on the forge than that, and no settings.
 	OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error)
 	OrgLookup(string) (*model.Org, error)
-	OrgUpdate(*model.Org) error
+	// OrgUpdate writes the columns of the organization, by default all but the settings
+	// and the ID on the forge.
+	OrgUpdate(org *model.Org, cols ...string) error
+	// OrgOfUser is the organization of the user: that with their ID on the forge, which
+	// takes their login; else that with their login, if nothing is of it; else one that
+	// is made. ErrOrgNameTaken when another one has the login.
+	OrgOfUser(*model.User) (*model.Org, error)
 	OrgDelete(int64) error
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)
 	// OrgListOf lists by name the organization of the user itself, and those,

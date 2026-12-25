@@ -50,6 +50,19 @@ func abortFollow(c *gin.Context, err error) {
 	c.String(http.StatusInternalServerError, "Could not take over the owner and the name of the repository from the forge.")
 }
 
+// lockRepo holds the repo as webhook.LockRepo does, and reads it again.
+func lockRepo(_store store.Store, repo *model.Repo) (unlock func(), err error) {
+	unlock = webhook.LockRepo(repo.ID)
+	now, err := _store.GetRepo(repo.ID)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	now.Perm = repo.Perm
+	*repo = *now
+	return unlock, nil
+}
+
 // PostRepo
 //
 //	@Summary	Activate a repository
@@ -78,6 +91,12 @@ func PostRepo(c *gin.Context) {
 	}
 
 	repo, err := _store.GetRepoForgeID(user.ForgeID, forgeRemoteID)
+	if err == nil {
+		var unlock func()
+		if unlock, err = lockRepo(_store, repo); err == nil {
+			defer unlock()
+		}
+	}
 	enabledOnce := err == nil // if there's no error, the repo was found and enabled once already
 	if enabledOnce && repo.IsActive {
 		c.String(http.StatusConflict, "Repository is already active.")
@@ -385,6 +404,21 @@ func DeleteRepo(c *gin.Context) {
 
 	forge.Refresh(c, _forge, _store, user)
 
+	unlock, err := lockRepo(_store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
+	// off here first: what comes meanwhile finds it so
+	was := *repo
+	repo.IsActive = false
+	repo.UserID = 0
+	if err := _store.UpdateRepo(repo); err != nil {
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
 	if err := _forge.Deactivate(c, user, repo, server.Config.Server.WebhookHost); err != nil {
 		log.Error().Err(err).Msgf("could not deactivate repo [%d] on forge", repo.ID)
 
@@ -393,6 +427,9 @@ func DeleteRepo(c *gin.Context) {
 		if errors.Is(err, forge_types.ErrRepoNotFound) || remove {
 			log.Debug().Msg("ignore deactivating repo on forge")
 		} else {
+			if err := _store.UpdateRepo(&was); err != nil {
+				log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again whose webhook is still there")
+			}
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return
 		}
@@ -408,17 +445,8 @@ func DeleteRepo(c *gin.Context) {
 			handleDBError(c, err)
 			return
 		}
-	} else {
-		repo.IsActive = false
-		repo.UserID = 0
-
-		if err := _store.UpdateRepo(repo); err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
-			return
-		}
-		if err := _store.CronsOweNone(repo); err != nil {
-			log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot drop the runs the crons of a disabled repo owe")
-		}
+	} else if err := _store.CronsOweNone(repo); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot drop the runs the crons of a disabled repo owe")
 	}
 
 	answerRepo(c, repo)
@@ -508,6 +536,13 @@ func MoveRepo(c *gin.Context) {
 		_ = c.AbortWithError(http.StatusInternalServerError, errParse)
 		return
 	}
+
+	unlock, err := lockRepo(_store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
 
 	asked := time.Now()
 	from, err := _forge.Repo(c, user, "", owner, name)
@@ -635,6 +670,12 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 		log.Error().Err(err).Msg("Cannot get forge from repo")
 		return err
 	}
+
+	unlock, err := lockRepo(_store, repo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	repoUser, err := repairRepoUser(c, repo, _store)
 	if err != nil {

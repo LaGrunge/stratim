@@ -99,7 +99,7 @@ func TestUsers(t *testing.T) {
 }
 
 func TestCreateUserWithExistingOrg(t *testing.T) {
-	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Perm))
+	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Perm), new(model.Repo), new(model.Agent), new(model.Secret), new(model.Registry))
 	defer closer()
 
 	existingOrg := &model.Org{

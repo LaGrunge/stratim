@@ -28,6 +28,10 @@ const (
 	ForgeNoAccess ForgeState = "no_access"
 	// ForgeNotFound: the forge has no such repo, or no webhook of it that works.
 	ForgeNotFound ForgeState = "not_found"
+	// ForgeUnsettled: the forge tells another name or owner of the repo, that the
+	// server cannot take over: a person is to settle it. Nothing is changed, and no
+	// pipeline is made of its webhooks.
+	ForgeUnsettled ForgeState = "unsettled"
 	// ForgeUnchecked: not looked yet, or it cannot be told.
 	ForgeUnchecked ForgeState = "unchecked"
 )
@@ -38,7 +42,7 @@ type ForgeCheck struct {
 	// State is "" until it is looked at first.
 	State ForgeState `xorm:"varchar(20) 'forge_state'"`
 	// Reason is a sentence for people: what was put right, or what is wrong.
-	Reason string `xorm:"varchar(255) 'forge_reason'"`
+	Reason string `xorm:"varchar(500) 'forge_reason'"`
 	// CheckedAt and RestoredAt are unix seconds, 0 for never: when it was
 	// looked, and when the webhook was last put right.
 	CheckedAt  int64 `xorm:"NOT NULL DEFAULT 0 'forge_checked_at'"`

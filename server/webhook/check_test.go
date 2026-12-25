@@ -21,6 +21,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,10 +29,14 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
+	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 )
 
@@ -43,6 +48,7 @@ type checkedForge struct {
 	repo       model.Repo
 	repoErr    error
 	owners     map[string]string                   // the ids of the owners there are, by name
+	person     string                              // the one of them that is no organization
 	others     map[model.ForgeRemoteID]*model.Repo // those told besides repo, nil of one that is not found
 	othersErr  error
 	hooks      []*types.Hook
@@ -74,14 +80,7 @@ func (f *checkedForge) Org(_ context.Context, _ *model.User, name string) (*mode
 	if !ok {
 		return nil, errors.New("bad gateway")
 	}
-	return &model.Org{Name: name, ForgeRemoteID: model.ForgeRemoteID(id)}, nil
-}
-
-func (f *checkedForge) HookEvents() string { return "push" }
-
-func (f *checkedForge) EnsureHookEvents(context.Context, *model.User, *model.Repo, string) ([]string, error) {
-	f.did("events")
-	return nil, f.mendErr
+	return &model.Org{Name: name, ForgeRemoteID: model.ForgeRemoteID(id), IsUser: name == f.person}, nil
 }
 
 func (f *checkedForge) ServerHooks(context.Context, *model.User, *model.Repo, string) ([]*types.Hook, error) {
@@ -107,6 +106,7 @@ func (f *checkedForge) EditHook(_ context.Context, _ *model.User, _ *model.Repo,
 		hook.URL = edit.URL
 	}
 	hook.Active = hook.Active || edit.Activate
+	hook.Partial = hook.Partial && !edit.Events
 	return nil
 }
 
@@ -127,6 +127,12 @@ type checkFixture struct {
 	r     *Reconciler
 	org   *model.Org
 }
+
+// What is told of an owner that is another, or not known to be the same.
+const (
+	toldOther    = "is of another owner of the forge"
+	toldNotKnown = "The server cannot tell that the organization"
+)
 
 func newCheckFixture(t *testing.T) *checkFixture {
 	t.Helper()
@@ -186,8 +192,21 @@ func TestCheckHook(t *testing.T) {
 		"off":                        {func(f *checkedForge, _ string) { f.hooks[0].Active = false }, model.ForgeRestored, "The webhook was turned off.", []string{"hooks", "edit 1"}, true},
 		"signed with another secret": {func(f *checkedForge, _ string) { f.hooks[0].URL = hookURL(t, other) }, model.ForgeRestored, "The webhook had a wrong token.", []string{"hooks", "edit 1"}, true},
 		"signed for another repo":    {func(f *checkedForge, _ string) { f.hooks[0].URL = hookURL(t, another) }, model.ForgeRestored, "The webhook had a wrong token.", []string{"hooks", "edit 1"}, true},
-		"both":                       {func(f *checkedForge, _ string) { f.hooks[0].URL, f.hooks[0].Active = hookURL(t, other), false }, model.ForgeRestored, "The webhook had a wrong token.", []string{"hooks", "edit 1"}, true},
-		"not all events":             {func(f *checkedForge, _ string) { f.hooks[0].Partial = true }, model.ForgeRestored, "The webhook did not send all events.", []string{"hooks", "events"}, true},
+		"both":                       {func(f *checkedForge, _ string) { f.hooks[0].URL, f.hooks[0].Active = hookURL(t, other), false }, model.ForgeRestored, "The webhook had a wrong token and was turned off.", []string{"hooks", "edit 1"}, true},
+		"not all events":             {func(f *checkedForge, _ string) { f.hooks[0].Partial = true }, model.ForgeRestored, "The webhook did not send all events.", []string{"hooks", "edit 1"}, true},
+		"off, and not all events":    {func(f *checkedForge, _ string) { f.hooks[0].Active, f.hooks[0].Partial = false, true }, model.ForgeRestored, "The webhook was turned off and did not send all events.", []string{"hooks", "edit 1"}, true},
+		"all of it": {func(f *checkedForge, _ string) {
+			f.hooks[0] = &types.Hook{ID: "1", URL: hookURL(t, other), Partial: true}
+		}, model.ForgeRestored, "The webhook had a wrong token and was turned off and did not send all events.", []string{"hooks", "edit 1"}, true},
+		"the one that needs the least": {func(f *checkedForge, right string) {
+			f.hooks = []*types.Hook{{ID: "0", URL: hookURL(t, other), Active: true}, {ID: "2", URL: right}, {ID: "1", URL: right, Active: true, Partial: true}}
+		}, model.ForgeRestored, "The webhook did not send all events.", []string{"hooks", "edit 1"}, true},
+		"one off before one of a wrong token": {func(f *checkedForge, right string) {
+			f.hooks = []*types.Hook{{ID: "0", URL: hookURL(t, other), Active: true}, {ID: "1", URL: right}}
+		}, model.ForgeRestored, "The webhook was turned off.", []string{"hooks", "edit 1"}, true},
+		"one that is hidden before one of a wrong token": {func(f *checkedForge, _ string) {
+			f.hooks = []*types.Hook{{ID: "0", URL: hookURL(t, other), Active: true}, {ID: "1", URL: checkLink + "/api/hook", Active: true}}
+		}, model.ForgeUnchecked, reasonUntold, []string{"hooks"}, false},
 		"one of two works": {func(f *checkedForge, right string) {
 			f.hooks = []*types.Hook{{ID: "0", URL: hookURL(t, other), Active: true}, {ID: "1", URL: right, Active: true}}
 		}, model.ForgeOK, "", []string{"hooks"}, false},
@@ -247,6 +266,7 @@ func TestCheckRepo(t *testing.T) {
 		calls  []string
 	}{
 		"gone":        {func(_ *testing.T, fx *checkFixture) { fx.forge.repoErr = types.ErrRepoNotFound }, model.ForgeNotFound, reasonNoRepo, []string{"repo 10"}},
+		"denied":      {func(_ *testing.T, fx *checkFixture) { fx.forge.repoErr = types.ErrRepoDenied }, model.ForgeNoAccess, reasonDenied, []string{"repo 10"}},
 		"token taken": {func(_ *testing.T, fx *checkFixture) { fx.forge.repoErr = types.ErrTokenRefused }, model.ForgeNoAccess, reasonDenied, []string{"repo 10"}},
 		"limited":     {func(_ *testing.T, fx *checkFixture) { fx.forge.repoErr = &types.RateLimitError{} }, "", "", []string{"repo 10"}},
 		"no answer":   {func(_ *testing.T, fx *checkFixture) { fx.forge.repoErr = errors.New("bad gateway") }, "", "", []string{"repo 10"}},
@@ -321,7 +341,7 @@ func TestCheckWhen(t *testing.T) {
 	is, calls = fx.look(t)
 	assert.Equal(t, both, calls, "not twice a day")
 	assert.Equal(t, model.ForgeNotFound, is.State)
-	assert.Contains(t, is.Reason, "The webhook is missing again")
+	assert.Contains(t, is.Reason, "The webhook is missing, though the server put it right less than a day ago")
 	fx.clock.Add(5 * time.Minute)
 	_, calls = fx.look(t)
 	assert.Empty(t, calls, "known: not asked sooner")
@@ -336,38 +356,129 @@ func TestCheckWhen(t *testing.T) {
 	assert.Empty(t, is.Reason)
 }
 
-// changingForge has the repo changed here while its webhooks are listed.
-type changingForge struct {
-	*checkedForge
-	change func()
+// TestCheckTakesTurns: a repo that somebody connects or turns off just now is left alone,
+// and one is looked at as it is after that.
+func TestCheckTakesTurns(t *testing.T) {
+	fx := newCheckFixture(t)
+	unlock := LockRepo(fx.repo.ID)
+	is, calls := fx.look(t)
+	assert.Empty(t, calls)
+	assert.Empty(t, is.State)
+	unlock()
+	is, _ = fx.look(t)
+	assert.Equal(t, model.ForgeOK, is.State)
+
+	// after the repos were listed
+	during := func(change func(*model.Repo)) {
+		fx.clock.Add(checkEvery)
+		fx.r.forgeOf = func(*model.Repo) (forge.Forge, error) {
+			repo := fx.stored(t)
+			change(repo)
+			require.NoError(t, fx.store.UpdateRepo(repo))
+			return fx.forge, nil
+		}
+	}
+	during(func(repo *model.Repo) { repo.WebhookSecret = "newer" })
+	is, _ = fx.look(t)
+	assert.Equal(t, model.ForgeRestored, is.State)
+	assert.Equal(t, hookURL(t, fx.stored(t)), fx.forge.hooks[0].URL)
+	during(func(repo *model.Repo) { repo.IsActive = false })
+	_, calls = fx.look(t)
+	assert.Empty(t, calls)
 }
 
-func (f changingForge) ServerHooks(ctx context.Context, u *model.User, r *model.Repo, link string) ([]*types.Hook, error) {
-	f.change()
-	return f.checkedForge.ServerHooks(ctx, u, r, link)
+// TestCheckAfterRestore: that the webhook was put right is told until something else is
+// found.
+func TestCheckAfterRestore(t *testing.T) {
+	for name, test := range map[string]struct {
+		fail, heal func(*checkedForge)
+		state      model.ForgeState
+	}{
+		"no access":             {func(f *checkedForge) { f.repoErr = types.ErrRepoDenied }, func(f *checkedForge) { f.repoErr = nil }, model.ForgeNoAccess},
+		"put right by somebody": {func(f *checkedForge) { f.hooks[0].Active = false }, func(f *checkedForge) { f.hooks[0].Active = true }, model.ForgeNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newCheckFixture(t)
+			fx.forge.hooks[0].Active = false
+			is, _ := fx.look(t)
+			require.Equal(t, model.ForgeRestored, is.State)
+			fx.clock.Add(checkEvery)
+			test.fail(fx.forge)
+			is, _ = fx.look(t)
+			assert.Equal(t, test.state, is.State)
+			fx.clock.Add(checkEvery)
+			test.heal(fx.forge)
+			is, _ = fx.look(t)
+			assert.Equal(t, model.ForgeOK, is.State)
+			assert.Empty(t, is.Reason)
+			assert.NotZero(t, is.RestoredAt, "still counts for the once a day")
+		})
+	}
 }
 
-func TestCheckLeavesWhatChangesMeanwhile(t *testing.T) {
-	for name, change := range map[string]func(*checkFixture, *model.Repo) error{
-		"turned off": func(fx *checkFixture, repo *model.Repo) error {
-			repo.IsActive = false
-			return fx.store.UpdateRepo(repo)
-		},
-		"connected again": func(fx *checkFixture, repo *model.Repo) error {
-			repo.WebhookSecret = "newer"
-			Connected(fx.store, fx.forge, repo)
-			return fx.store.UpdateRepo(repo)
+// TestCheckWithoutAnswer: the forge is asked again after a while, and that the repo stood
+// well is not told for ever.
+func TestCheckWithoutAnswer(t *testing.T) {
+	fx := newCheckFixture(t)
+	is, _ := fx.look(t)
+	looked := is.CheckedAt
+	fx.forge.repoErr = errors.New("bad gateway")
+	fx.clock.Add(checkEvery)
+	_, calls := fx.look(t)
+	assert.Equal(t, []string{"repo 10"}, calls)
+	fx.clock.Add(ReconcileEvery)
+	_, calls = fx.look(t)
+	assert.Empty(t, calls, "not each time")
+	fx.clock.Add(askAgain)
+	is, calls = fx.look(t)
+	assert.Equal(t, []string{"repo 10"}, calls)
+	assert.Equal(t, model.ForgeOK, is.State)
+
+	fx.clock.Add(noAnswerFor)
+	is, _ = fx.look(t)
+	assert.Equal(t, model.ForgeCheck{State: model.ForgeUnchecked, Reason: reasonNoAnswer, CheckedAt: looked}, is)
+	fx.forge.repoErr = nil
+	fx.clock.Add(askAgain)
+	is, _ = fx.look(t)
+	assert.Equal(t, model.ForgeOK, is.State)
+}
+
+// TestCheckLimited: when the forge limits the calls of the owner while a webhook is put
+// right, or another repo is asked for, the owner's other repos wait.
+func TestCheckLimited(t *testing.T) {
+	limited := &types.RateLimitError{}
+	for name, limit := range map[string]func(*testing.T, *checkFixture){
+		"to put it right": func(_ *testing.T, fx *checkFixture) { fx.forge.hooks, fx.forge.mendErr = nil, limited },
+		"to prove the owner": func(t *testing.T, fx *checkFixture) {
+			acme := &model.Org{ForgeID: 1, Name: "acme"}
+			require.NoError(t, fx.store.OrgCreate(acme))
+			fx.other(t, acme, nil)
+			fx.forge.othersErr = limited
+			fx.moved("acme", "6", "repo")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newCheckFixture(t)
-			fx.forge.hooks = nil
-			f := changingForge{fx.forge, func() { require.NoError(t, change(fx, fx.stored(t))) }}
-			fx.r.forgeOf = func(*model.Repo) (forge.Forge, error) { return f, nil }
-			_, calls := fx.look(t)
-			assert.Equal(t, []string{"repo 10", "hooks"}, calls)
-			assert.Empty(t, fx.journal(t))
+			limit(t, fx)
+			require.NoError(t, fx.store.CreateRepo(&model.Repo{
+				ForgeID: 1, ForgeRemoteID: "12", Owner: "owner", Name: "yet", FullName: "owner/yet", OrgID: fx.org.ID, UserID: fx.user.ID, IsActive: true, WebhookSecret: "s",
+			}))
+			is, calls := fx.look(t)
+			assert.Empty(t, is.State)
+			assert.NotContains(t, calls, "repo 12")
+			assert.Equal(t, "owner/repo", fx.stored(t).FullName)
 		})
+	}
+}
+
+func TestReasonsFit(t *testing.T) {
+	const most = 500 // of the column
+	long := strings.Repeat("x", 250)
+	all := "The webhook has a wrong token and is turned off and does not send all events. "
+	for _, reason := range []string{
+		all + reasonForbidden, nameTaken(long).Error(), orgNameTaken(long).Error(), ownerUntold(long).Error(), nameWentOn(long).Error(),
+	} {
+		assert.LessOrEqual(t, len(reason), most, reason)
 	}
 }
 
@@ -404,8 +515,8 @@ func TestCheckLearnsTheOwner(t *testing.T) {
 	fx.clock.Add(checkEvery)
 	fx.moved("owner", "6", "repo")
 	is, _ := fx.look(t)
-	assert.Equal(t, model.ForgeUnchecked, is.State)
-	assert.Equal(t, errOtherOwner.Reason, is.Reason)
+	assert.Equal(t, model.ForgeUnsettled, is.State)
+	assert.Contains(t, is.Reason, toldOther)
 	assert.Equal(t, model.ForgeRemoteID("5"), fx.orgOf(t, fx.org.ID).ForgeRemoteID)
 }
 
@@ -500,17 +611,18 @@ func TestCheckMoveUntold(t *testing.T) {
 
 	acme := &model.Org{ForgeID: 1, Name: "acme", ForgeRemoteID: "7"}
 	require.NoError(t, fx.store.OrgCreate(acme))
+	fx.clock.Add(askAgain)
 	is, _ = fx.look(t)
-	assert.Equal(t, model.ForgeUnchecked, is.State)
-	assert.Equal(t, errOtherOwner.Reason, is.Reason)
+	assert.Equal(t, model.ForgeUnsettled, is.State)
+	assert.Contains(t, is.Reason, toldOther)
 	stays()
 
 	fx.clock.Add(checkEvery)
 	fx.moved("acme", "7", "repo")
 	require.NoError(t, fx.store.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "11", Owner: "acme", Name: "repo", FullName: "acme/repo"}))
 	is, _ = fx.look(t)
-	assert.Equal(t, model.ForgeUnchecked, is.State)
-	assert.Equal(t, errNameTaken.Reason, is.Reason)
+	assert.Equal(t, model.ForgeUnsettled, is.State)
+	assert.Equal(t, nameTaken("acme/repo").Error(), is.Reason)
 	stays()
 }
 
@@ -533,26 +645,34 @@ func TestCheckMoveToOneThereIs(t *testing.T) {
 		}, id: "6", moves: true, known: "6"},
 		"another repo of it is of another by now": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			fx.other(t, acme, &model.Repo{Owner: "renamed", Name: "other", FullName: "renamed/other", OwnerRemoteID: "7"})
-		}, id: "6", reason: errOwnerUntold.Reason},
+		}, id: "6", reason: toldNotKnown},
 		"another repo of it is gone": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			fx.other(t, acme, nil)
-		}, id: "6", reason: errOwnerUntold.Reason},
+		}, id: "6", reason: toldNotKnown},
+		"the user may not see another repo of it": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
+			fx.other(t, acme, acmeIs("6"))
+			fx.forge.othersErr = types.ErrRepoDenied
+		}, id: "6", reason: toldNotKnown},
+		"the token is refused of another repo of it": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
+			fx.other(t, acme, acmeIs("6"))
+			fx.forge.othersErr = types.ErrTokenRefused
+		}, id: "6", reason: toldNotKnown},
 		"the forge fails to tell of another repo of it": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			fx.other(t, acme, acmeIs("6"))
 			fx.forge.othersErr = errors.New("bad gateway")
 		}, id: "6"},
 		"it has a secret": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			require.NoError(t, fx.store.SecretCreate(&model.Secret{OrgID: acme.ID, Name: "s", Value: "1", Events: []model.WebhookEvent{model.EventPush}}, model.ChangedBy{}))
-		}, id: "6", reason: errOwnerUntold.Reason},
+		}, id: "6", reason: toldNotKnown},
 		"another organization has the id": {change: func(t *testing.T, fx *checkFixture, _ *model.Org) {
 			require.NoError(t, fx.store.OrgCreate(&model.Org{ForgeID: 1, Name: "was", ForgeRemoteID: "6"}))
-		}, id: "6", reason: errOtherOwner.Reason},
+		}, id: "6", reason: toldOther},
 		"no id is told, another repo has the owner": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			fx.other(t, acme, acmeIs(""))
 		}, moves: true},
 		"no id is told, it has a secret": {change: func(t *testing.T, fx *checkFixture, acme *model.Org) {
 			require.NoError(t, fx.store.SecretCreate(&model.Secret{OrgID: acme.ID, Name: "s", Value: "1", Events: []model.WebhookEvent{model.EventPush}}, model.ChangedBy{}))
-		}, reason: errOwnerUntold.Reason},
+		}, reason: toldNotKnown},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newCheckFixture(t)
@@ -562,7 +682,7 @@ func TestCheckMoveToOneThereIs(t *testing.T) {
 			fx.moved("acme", test.id, "repo")
 			is, _ := fx.look(t)
 			assert.Equal(t, model.ForgeRemoteID(test.known), fx.orgOf(t, acme.ID).ForgeRemoteID)
-			assert.Equal(t, test.reason, is.Reason)
+			assert.Contains(t, is.Reason, test.reason)
 			if test.moves {
 				assert.Equal(t, model.ForgeOK, is.State)
 				assert.Equal(t, acme.ID, fx.stored(t).OrgID)
@@ -570,7 +690,7 @@ func TestCheckMoveToOneThereIs(t *testing.T) {
 				return
 			}
 			if test.reason != "" {
-				assert.Equal(t, model.ForgeUnchecked, is.State)
+				assert.Equal(t, model.ForgeUnsettled, is.State)
 			} else {
 				assert.Empty(t, is.State, "asked again")
 			}
@@ -606,7 +726,7 @@ func TestOrgOfNew(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, acme.ID, again.ID, "the check gives it the name")
 	_, err = of("acme", "7")
-	require.ErrorIs(t, err, errOtherOwner)
+	require.ErrorContains(t, err, toldOther)
 	again, err = of("acme", "")
 	require.NoError(t, err)
 	assert.Equal(t, acme.ID, again.ID, "a forge that tells no id")
@@ -615,7 +735,7 @@ func TestOrgOfNew(t *testing.T) {
 	fx.user.ForgeRemoteID = "5"
 	require.NoError(t, fx.store.UpdateUserCols(fx.user, "forge_remote_id"))
 	_, err = of("owner", "5")
-	require.ErrorIs(t, err, errOwnerUntold, "that it is the organization of the user tells nothing of what is in it")
+	require.ErrorContains(t, err, toldNotKnown, "that it is the organization of the user tells nothing of what is in it")
 
 	own := &model.User{ForgeID: 1, ForgeRemoteID: "8", Login: "bob", Hash: "bob"}
 	require.NoError(t, fx.store.CreateUser(own))
@@ -633,8 +753,8 @@ func TestFollowAnotherRepo(t *testing.T) {
 	follow := func() error {
 		return Follow(t.Context(), fx.store, fx.forge, fx.user, fx.stored(t), &told, model.ChangedBy{Login: "alice"})
 	}
-	require.ErrorIs(t, follow(), errOwnerUntold, "it is not told to be the same owner")
-	assert.Equal(t, errOwnerUntold.Reason, fx.stored(t).ForgeCheck.Reason)
+	require.ErrorContains(t, follow(), toldNotKnown, "it is not told to be the same owner")
+	assert.Contains(t, fx.stored(t).ForgeCheck.Reason, toldNotKnown)
 	assert.Empty(t, fx.orgOf(t, fx.org.ID).ForgeRemoteID)
 
 	require.NoError(t, fx.store.OrgSetRemoteID(fx.org.ID, "6"))
@@ -667,7 +787,7 @@ func TestProcessAsksTheForge(t *testing.T) {
 		"only the webhook has another id":   {known: "5", hooked: place{"owner", "6", "repo", "owner/repo"}, told: was, asks: true, is: "owner/repo", org: "5"},
 		"only the webhook has another name": {known: "5", hooked: place{"owner", "5", "x", "owner/x"}, told: was, asks: true, is: "owner/repo", org: "5"},
 		"the names of the webhook differ":   {known: "5", hooked: place{"owner", "5", "repo", "acme/repo"}, told: was, asks: true, is: "owner/repo", org: "5"},
-		"another owner has the name":        {known: "5", hooked: place{"owner", "6", "repo", "owner/repo"}, told: place{"owner", "6", "repo", "owner/repo"}, asks: true, is: "owner/repo", org: "5", reason: errOtherOwner.Reason},
+		"another owner has the name":        {known: "5", hooked: place{"owner", "6", "repo", "owner/repo"}, told: place{"owner", "6", "repo", "owner/repo"}, asks: true, is: "owner/repo", org: "5", reason: toldOther},
 		"the names of the forge differ":     {known: "5", hooked: place{"owner", "5", "x", "owner/x"}, told: place{"owner", "5", "x", "acme/x"}, asks: true, is: "owner/repo", org: "5", reason: "-"},
 		"renamed":                           {known: "5", hooked: place{"owner", "5", "x", "owner/x"}, told: place{"owner", "5", "x", "owner/x"}, asks: true, is: "owner/x", org: "5"},
 	} {
@@ -690,12 +810,17 @@ func TestProcessAsksTheForge(t *testing.T) {
 			d := fx.delivery(t, "one")
 			assert.Zero(t, d.PipelineID)
 			if test.reason != "" {
-				assert.Equal(t, model.DeliveryPending, d.State)
+				state := model.DeliveryFailed // a refusal holds back no other
+				if test.reason == "-" {
+					state = model.DeliveryPending
+				}
+				assert.Equal(t, state, d.State)
 			} else {
 				assert.Equal(t, model.DeliveryIgnored, d.State)
 			}
 			if test.reason != "-" {
-				assert.Equal(t, test.reason, fx.stored(t).ForgeCheck.Reason)
+				assert.Contains(t, fx.stored(t).ForgeCheck.Reason, test.reason)
+				assert.Equal(t, test.reason != "", fx.stored(t).ForgeCheck.State == model.ForgeUnsettled)
 			}
 			if test.asks {
 				require.Len(t, fx.forge.calls, 1)
@@ -708,6 +833,79 @@ func TestProcessAsksTheForge(t *testing.T) {
 			assert.Equal(t, model.ForgeRemoteID(test.org), fx.orgOf(t, fx.org.ID).ForgeRemoteID)
 		})
 	}
+}
+
+func TestFollowLearnsInAnyCase(t *testing.T) {
+	fx := newCheckFixture(t)
+	fx.moved("Owner", "5", "repo")
+	is, _ := fx.look(t)
+	assert.Equal(t, model.ForgeOK, is.State)
+	assert.Equal(t, model.ForgeRemoteID("5"), fx.orgOf(t, fx.org.ID).ForgeRemoteID)
+	assert.Equal(t, fx.org.ID, fx.stored(t).OrgID)
+}
+
+// TestFollowToAnAccount: to the account of a person, whose organization is made; the pull
+// requests are judged by its settings.
+func TestFollowToAnAccount(t *testing.T) {
+	fx := newCheckFixture(t)
+	reader := pulls.New(fx.store, nil, nil)
+	runner, err := jobs.New(fx.store, jobs.Options{})
+	require.NoError(t, err)
+	require.NoError(t, reader.Register(runner, nil))
+	server.Config.Services.Pulls = reader
+	t.Cleanup(func() { server.Config.Services.Pulls = nil })
+	judged := func() int {
+		queued, err := fx.store.JobsOfKind(pulls.JudgeJobKind)
+		require.NoError(t, err)
+		return len(queued)
+	}
+	fx.moved("owner", "5", "engine")
+	fx.look(t)
+	assert.Zero(t, judged(), "the organization is the same")
+
+	fx.forge.owners["ann"], fx.forge.person = "6", "ann"
+	fx.moved("ann", "6", "engine")
+	fx.clock.Add(checkEvery)
+	fx.look(t)
+	assert.True(t, fx.orgOf(t, fx.stored(t).OrgID).IsUser)
+	assert.Equal(t, 1, judged())
+}
+
+func TestFollowNameWentOn(t *testing.T) {
+	fx := newCheckFixture(t)
+	fx.moved("acme", "6", "repo")
+	fx.forge.owners["acme"] = "7"
+	is, _ := fx.look(t)
+	assert.Equal(t, model.ForgeUnsettled, is.State)
+	assert.Equal(t, nameWentOn("acme").Error(), is.Reason)
+	_, err := fx.store.OrgFindByName("acme", 1)
+	require.ErrorIs(t, err, store_types.ErrRecordNotExist)
+}
+
+// TestProcessAfterARefusal: the forge is asked again by the next webhook, though that
+// tells nothing new; once it is settled that is told no more, and the repo is looked at.
+func TestProcessAfterARefusal(t *testing.T) {
+	fx := newCheckFixture(t)
+	require.NoError(t, fx.store.OrgSetRemoteID(fx.org.ID, "5"))
+	fx.inbox.forgeOf = func(*model.Repo) (forge.Forge, error) { return fx.forge, nil }
+	hooked := func(guid, id string) *model.WebhookDelivery {
+		fx.moved("owner", id, "repo")
+		repo := fx.forge.repo
+		fx.forge.calls = nil
+		fx.fixture.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(&repo, skipped(), nil).Once()
+		fx.receive(t, guid)
+		fx.run(t)
+		return fx.delivery(t, guid)
+	}
+	assert.Equal(t, model.DeliveryFailed, hooked("refused", "6").State)
+	assert.Equal(t, model.ForgeUnsettled, fx.stored(t).ForgeCheck.State)
+	assert.Equal(t, model.DeliveryIgnored, hooked("settled", "5").State)
+	assert.Equal(t, []string{"repo 10ownerrepo"}, fx.forge.calls)
+	assert.Equal(t, model.ForgeCheck{}, fx.stored(t).ForgeCheck)
+	assert.Equal(t, model.DeliveryIgnored, hooked("again", "5").State)
+	assert.Empty(t, fx.forge.calls)
+	is, _ := fx.look(t)
+	assert.Equal(t, model.ForgeOK, is.State)
 }
 
 // uncheckedForge is checkedForge as one the server does not check repos on: it tells no

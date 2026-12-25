@@ -2258,57 +2258,6 @@ func (_c *MockStore_CreatePipeline_Call) RunAndReturn(run func(pipeline *model.P
 	return _c
 }
 
-// CreateRedirection provides a mock function for the type MockStore
-func (_mock *MockStore) CreateRedirection(redirection *model.Redirection) error {
-	ret := _mock.Called(redirection)
-
-	if len(ret) == 0 {
-		panic("no return value specified for CreateRedirection")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Redirection) error); ok {
-		r0 = returnFunc(redirection)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_CreateRedirection_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateRedirection'
-type MockStore_CreateRedirection_Call struct {
-	*mock.Call
-}
-
-// CreateRedirection is a helper method to define mock.On call
-//   - redirection *model.Redirection
-func (_e *MockStore_Expecter) CreateRedirection(redirection any) *MockStore_CreateRedirection_Call {
-	return &MockStore_CreateRedirection_Call{Call: _e.mock.On("CreateRedirection", redirection)}
-}
-
-func (_c *MockStore_CreateRedirection_Call) Run(run func(redirection *model.Redirection)) *MockStore_CreateRedirection_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *model.Redirection
-		if args[0] != nil {
-			arg0 = args[0].(*model.Redirection)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_CreateRedirection_Call) Return(err error) *MockStore_CreateRedirection_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_CreateRedirection_Call) RunAndReturn(run func(redirection *model.Redirection) error) *MockStore_CreateRedirection_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // CreateRepo provides a mock function for the type MockStore
 func (_mock *MockStore) CreateRepo(repo *model.Repo) error {
 	ret := _mock.Called(repo)
@@ -9725,6 +9674,68 @@ func (_c *MockStore_OrgLookup_Call) RunAndReturn(run func(s string) (*model.Org,
 	return _c
 }
 
+// OrgOfUser provides a mock function for the type MockStore
+func (_mock *MockStore) OrgOfUser(user *model.User) (*model.Org, error) {
+	ret := _mock.Called(user)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgOfUser")
+	}
+
+	var r0 *model.Org
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User) (*model.Org, error)); ok {
+		return returnFunc(user)
+	}
+	if returnFunc, ok := ret.Get(0).(func(*model.User) *model.Org); ok {
+		r0 = returnFunc(user)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Org)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(*model.User) error); ok {
+		r1 = returnFunc(user)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OrgOfUser_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgOfUser'
+type MockStore_OrgOfUser_Call struct {
+	*mock.Call
+}
+
+// OrgOfUser is a helper method to define mock.On call
+//   - user *model.User
+func (_e *MockStore_Expecter) OrgOfUser(user any) *MockStore_OrgOfUser_Call {
+	return &MockStore_OrgOfUser_Call{Call: _e.mock.On("OrgOfUser", user)}
+}
+
+func (_c *MockStore_OrgOfUser_Call) Run(run func(user *model.User)) *MockStore_OrgOfUser_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OrgOfUser_Call) Return(org *model.Org, err error) *MockStore_OrgOfUser_Call {
+	_c.Call.Return(org, err)
+	return _c
+}
+
+func (_c *MockStore_OrgOfUser_Call) RunAndReturn(run func(user *model.User) (*model.Org, error)) *MockStore_OrgOfUser_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OrgRegistryFind provides a mock function for the type MockStore
 func (_mock *MockStore) OrgRegistryFind(n int64, s string) (*model.Registry, error) {
 	ret := _mock.Called(n, s)
@@ -10123,16 +10134,22 @@ func (_c *MockStore_OrgSetRemoteID_Call) RunAndReturn(run func(id int64, remoteI
 }
 
 // OrgUpdate provides a mock function for the type MockStore
-func (_mock *MockStore) OrgUpdate(org *model.Org) error {
-	ret := _mock.Called(org)
+func (_mock *MockStore) OrgUpdate(org *model.Org, cols ...string) error {
+	var tmpRet mock.Arguments
+	if len(cols) > 0 {
+		tmpRet = _mock.Called(org, cols)
+	} else {
+		tmpRet = _mock.Called(org)
+	}
+	ret := tmpRet
 
 	if len(ret) == 0 {
 		panic("no return value specified for OrgUpdate")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*model.Org) error); ok {
-		r0 = returnFunc(org)
+	if returnFunc, ok := ret.Get(0).(func(*model.Org, ...string) error); ok {
+		r0 = returnFunc(org, cols...)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -10146,18 +10163,27 @@ type MockStore_OrgUpdate_Call struct {
 
 // OrgUpdate is a helper method to define mock.On call
 //   - org *model.Org
-func (_e *MockStore_Expecter) OrgUpdate(org any) *MockStore_OrgUpdate_Call {
-	return &MockStore_OrgUpdate_Call{Call: _e.mock.On("OrgUpdate", org)}
+//   - cols ...string
+func (_e *MockStore_Expecter) OrgUpdate(org any, cols ...any) *MockStore_OrgUpdate_Call {
+	return &MockStore_OrgUpdate_Call{Call: _e.mock.On("OrgUpdate",
+		append([]any{org}, cols...)...)}
 }
 
-func (_c *MockStore_OrgUpdate_Call) Run(run func(org *model.Org)) *MockStore_OrgUpdate_Call {
+func (_c *MockStore_OrgUpdate_Call) Run(run func(org *model.Org, cols ...string)) *MockStore_OrgUpdate_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 *model.Org
 		if args[0] != nil {
 			arg0 = args[0].(*model.Org)
 		}
+		var arg1 []string
+		var variadicArgs []string
+		if len(args) > 1 {
+			variadicArgs = args[1].([]string)
+		}
+		arg1 = variadicArgs
 		run(
 			arg0,
+			arg1...,
 		)
 	})
 	return _c
@@ -10168,7 +10194,7 @@ func (_c *MockStore_OrgUpdate_Call) Return(err error) *MockStore_OrgUpdate_Call 
 	return _c
 }
 
-func (_c *MockStore_OrgUpdate_Call) RunAndReturn(run func(org *model.Org) error) *MockStore_OrgUpdate_Call {
+func (_c *MockStore_OrgUpdate_Call) RunAndReturn(run func(org *model.Org, cols ...string) error) *MockStore_OrgUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }

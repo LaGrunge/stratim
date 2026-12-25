@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -44,19 +45,24 @@ const (
 	// RestoreEvery is how often the webhook of a repo is put right at most: one that
 	// somebody keeps changing is theirs to settle.
 	restoreEvery = 24 * time.Hour
+	// AskAgain is how long the server waits after the forge gave no answer.
+	askAgain = 15 * time.Minute
+	// NoAnswerFor is how long that a repo stands well is told without another answer.
+	noAnswerFor = 3 * time.Hour
 )
 
-// What is told of a repo that does not stand well with its forge.
+// What is told of a repo that does not stand well with its forge, and what to do.
 const (
-	reasonNoCheck   = "The server does not check repositories on this forge."
-	reasonNoOwner   = "The repository has no owner here whose access to the forge the server could use."
-	reasonNoRepo    = "The forge has no such repository, or its owner here may not see it any more."
-	reasonDenied    = "The forge refused the access of the repository's owner here."
-	reasonForbidden = "The forge does not let the repository's owner here read or change the webhook, or the repository is archived."
-	reasonNoID      = "The server does not know the repository's ID on the forge."
-	reasonNoSecret  = "The server has no secret to make the webhook with."
-	reasonNoAddress = "The server does not know the address the webhook is to send to."
-	reasonUntold    = "The forge does not tell the address of the webhook in full: the server cannot tell whether it works."
+	reasonNoCheck   = "The server does not check repositories on this forge. If no webhooks come, press \"Connect again\"."
+	reasonNoOwner   = "The repository has no owner here whose access to the forge the server could use. Somebody who administers it on the forge is to press \"Connect again\"."
+	reasonNoRepo    = "The forge has no such repository, or its owner here may not see it any more. If it was made anew, press \"Connect again\"; if it is gone, remove it here."
+	reasonDenied    = "The forge refused the access of the repository's owner here. They are to sign in here again."
+	reasonForbidden = "The forge does not let the repository's owner here read or change the webhook, or the repository is archived. They need to administer it on the forge, and to sign in here again."
+	reasonNoID      = "The server does not know the repository's ID on the forge. Press \"Connect again\"."
+	reasonNoSecret  = "The server has no secret to make the webhook with. Press \"Connect again\"."
+	reasonNoAddress = "The server does not know the address the webhook is to send to. An administrator of the server is to set WOODPECKER_HOST, or WOODPECKER_EXPERT_WEBHOOK_HOST."
+	reasonUntold    = "The forge does not tell the address of the webhook in full: the server cannot tell whether it works. If no webhooks come, press \"Connect again\"."
+	reasonNoAnswer  = "The forge has not answered the server for hours: how the repository stands with it is not known. The server keeps asking."
 )
 
 // HookURL is the URL the forge sends the webhooks of the repo to, of the server at
@@ -151,7 +157,11 @@ func (c *checking) standingOf(h *types.Hook) standing {
 // fault is what is wrong with the webhook of a repo.
 type fault struct {
 	is, was string
-	mend    func(ctx context.Context) error
+	// hook is the webhook to edit, "" when there is none.
+	hook string
+	// readdress has it send to the address with the token of the repo.
+	readdress bool
+	edit      types.HookEdit
 }
 
 // checking is a look at one repo.
@@ -185,7 +195,7 @@ func (c *checking) check(ctx context.Context) error {
 	}
 	err = Follow(ctx, c.store, c.forge, c.user, c.repo, told, model.ByServer)
 	if refused, ok := errors.AsType[*OwnerRefused](err); ok {
-		return c.note(model.ForgeUnchecked, refused.Reason)
+		return c.note(model.ForgeUnsettled, refused.Reason)
 	}
 	if err != nil {
 		return err
@@ -204,16 +214,6 @@ func (c *checking) checkHook(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// as it is now: somebody may have turned it off or connected it again since it was
-	// listed, with another secret
-	now, err := c.store.GetRepo(c.repo.ID)
-	if errors.Is(err, store_types.ErrRecordNotExist) || err == nil && (!now.IsActive || now.ForgeCheck != c.repo.ForgeCheck) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	c.repo = now
 	if c.repo.WebhookSecret == "" {
 		return c.note(model.ForgeNotFound, reasonNoSecret)
 	}
@@ -223,15 +223,15 @@ func (c *checking) checkHook(ctx context.Context) error {
 	switch {
 	case untold:
 		return c.note(model.ForgeUnchecked, reasonUntold)
-	case found == nil && restored:
+	case found == nil && restored && c.repo.ForgeCheck.State == model.ForgeRestored:
 		return c.note(model.ForgeRestored, c.repo.ForgeCheck.Reason)
 	case found == nil:
 		return c.note(model.ForgeOK, "")
 	case restored:
-		return c.note(model.ForgeNotFound, found.is+" again: the server put it right less than a day ago.")
+		return c.note(model.ForgeNotFound, found.is+", though the server put it right less than a day ago. See who changes it on the forge, and press \"Connect again\".")
 	}
 
-	err = found.mend(ctx)
+	err = c.mend(ctx, found)
 	logger := log.With().Str("repo", c.repo.FullName).Str("fault", found.is).Logger()
 	switch {
 	case errors.Is(err, types.ErrRateLimited):
@@ -250,42 +250,49 @@ func (c *checking) checkHook(ctx context.Context) error {
 	}, model.WebhookEntry(found.was))
 }
 
-// faultOf is what is wrong with the webhooks to the server, nil when one of them works;
-// or it cannot be told.
+// faultOf is what is wrong with the webhooks to the server, all that is with the one that
+// needs the least; nil when one of them works; or it cannot be told.
 func (c *checking) faultOf(hooks []*types.Hook) (found *fault, untold bool) {
 	if len(hooks) == 0 {
-		return &fault{is: "The webhook is missing", was: "The webhook was missing", mend: func(ctx context.Context) error {
-			address, err := HookURL(c.repo, c.link)
-			if err != nil {
-				return err
-			}
-			return c.on.CreateHook(ctx, c.user, c.repo, address)
-		}}, false
+		return &fault{is: "The webhook is missing", was: "The webhook was missing"}, false
 	}
 	best := slices.MinFunc(hooks, func(a, b *types.Hook) int { return cmp.Compare(c.standingOf(a), c.standingOf(b)) })
-	edit := func(edit types.HookEdit) func(context.Context) error {
-		return func(ctx context.Context) error { return c.on.EditHook(ctx, c.user, c.repo, best.ID, edit) }
-	}
-	switch c.standingOf(best) {
+	standing := c.standingOf(best)
+	switch standing {
 	case hookWorks:
 		return nil, false
-	case hookPartial:
-		return &fault{is: "The webhook does not send all events", was: "The webhook did not send all events", mend: func(ctx context.Context) error {
-			_, err := c.on.EnsureHookEvents(ctx, c.user, c.repo, c.link)
-			return err
-		}}, false
-	case hookOff:
-		return &fault{is: "The webhook is turned off", was: "The webhook was turned off", mend: edit(types.HookEdit{Activate: true})}, false
 	case hookUntold:
 		return nil, true
 	}
-	return &fault{is: "The webhook has a wrong token", was: "The webhook had a wrong token", mend: func(ctx context.Context) error {
+	found = &fault{hook: best.ID, readdress: standing == hookWrong, edit: types.HookEdit{Activate: !best.Active, Events: best.Partial}}
+	var is, was []string
+	if found.readdress {
+		is, was = append(is, "has a wrong token"), append(was, "had a wrong token")
+	}
+	if found.edit.Activate {
+		is, was = append(is, "is turned off"), append(was, "was turned off")
+	}
+	if found.edit.Events {
+		is, was = append(is, "does not send all events"), append(was, "did not send all events")
+	}
+	found.is, found.was = "The webhook "+strings.Join(is, " and "), "The webhook "+strings.Join(was, " and ")
+	return found, false
+}
+
+// mend puts the webhook right, all of it at once.
+func (c *checking) mend(ctx context.Context, found *fault) error {
+	edit := found.edit
+	if found.hook == "" || found.readdress {
 		address, err := HookURL(c.repo, c.link)
 		if err != nil {
 			return err
 		}
-		return edit(types.HookEdit{URL: address, Activate: !best.Active})(ctx)
-	}}, false
+		if found.hook == "" {
+			return c.on.CreateHook(ctx, c.user, c.repo, address)
+		}
+		edit.URL = address
+	}
+	return c.on.EditHook(ctx, c.user, c.repo, found.hook, edit)
 }
 
 func (c *checking) note(state model.ForgeState, reason string) error {
@@ -304,7 +311,24 @@ func (r *Reconciler) noteOf(repo *model.Repo, state model.ForgeState, reason str
 
 // checkDue tells whether the repo is to be compared with its forge again.
 func (r *Reconciler) checkDue(repo *model.Repo) bool {
-	return r.now().Sub(time.Unix(repo.ForgeCheck.CheckedAt, 0)) >= checkEvery
+	return r.now().Sub(time.Unix(repo.ForgeCheck.CheckedAt, 0)) >= checkEvery && r.now().Sub(r.unanswered[repo.ID]) >= askAgain
+}
+
+// outdate notes of a repo that stood well that it is not known any more, when the forge
+// did not answer for long.
+func (r *Reconciler) outdate(repo *model.Repo) {
+	is := repo.ForgeCheck
+	if is.State != model.ForgeOK && is.State != model.ForgeRestored || r.now().Sub(time.Unix(is.CheckedAt, 0)) < noAnswerFor {
+		return
+	}
+	now, err := r.store.GetRepo(repo.ID)
+	if err == nil && now.ForgeCheck == is {
+		is.State, is.Reason = model.ForgeUnchecked, reasonNoAnswer
+		err = r.store.RepoForgeChecked(repo.ID, is, nil)
+	}
+	if err != nil && !errors.Is(err, store_types.ErrRecordNotExist) {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("webhook check: cannot note that the forge does not answer")
+	}
 }
 
 // checkEarly tells whether the repo is to be compared before that, as its webhook seems

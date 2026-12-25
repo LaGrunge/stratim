@@ -29,7 +29,6 @@ import (
 // limits the calls and types.ErrHookForbidden of a user who may not read or change
 // the webhooks: any other is no answer.
 type RepoChecker interface {
-	HookUpdater
 	// ServerHooks are the webhooks of the repo to link, the server's webhook URL as
 	// Activate took it, without those of others, on the same host too.
 	ServerHooks(ctx context.Context, u *model.User, r *model.Repo, link string) ([]*types.Hook, error)

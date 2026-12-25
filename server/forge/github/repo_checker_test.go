@@ -15,6 +15,7 @@
 package github
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,10 +23,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-github/v93/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // checkedClient is a client of a fake GitHub that answers the calls by method and path,
@@ -84,21 +87,63 @@ func TestServerHooks(t *testing.T) {
 }
 
 func TestChangeHook(t *testing.T) {
-	const create, edit = "POST /repos/acme/engine/hooks", "PATCH /repos/acme/engine/hooks/4"
-	answers := map[string]string{create: `{}`, edit: `{}`, edit + "/config": `{}`}
+	const hook = "/repos/acme/engine/hooks/4"
+	const create, get, edit = "POST /repos/acme/engine/hooks", "GET " + hook, "PATCH " + hook
+	answers := map[string]string{create: `{}`, edit: `{}`, get: `{"id":4,"config":{"url":"https://old","content_type":"json","insecure_ssl":"1"}}`}
 	c, sent := checkedClient(t, answers, http.StatusOK)
 	require.NoError(t, c.CreateHook(t.Context(), graphUserModel, graphRepoModel, "https://ci.example.com/api/hook?access_token=x"))
 	require.Len(t, *sent, 1, "none is deleted, nor looked for")
 	assert.Contains(t, (*sent)[0], `"url":"https://ci.example.com/api/hook?access_token=x"`)
 
 	*sent = nil
-	require.NoError(t, c.EditHook(t.Context(), graphUserModel, graphRepoModel, "4", forge_types.HookEdit{URL: "https://new", Activate: true}))
-	require.NoError(t, c.EditHook(t.Context(), graphUserModel, graphRepoModel, "4", forge_types.HookEdit{Activate: true}))
-	assert.Equal(t, []string{edit + `/config {"url":"https://new"}`, edit + ` {"active":true}`, edit + ` {"active":true}`}, *sent, "nothing else of it")
+	change := func(edit forge_types.HookEdit) error {
+		return c.EditHook(t.Context(), graphUserModel, graphRepoModel, "4", edit)
+	}
+	events, err := json.Marshal(hookEvents)
+	require.NoError(t, err)
+	require.NoError(t, change(forge_types.HookEdit{URL: "https://new", Activate: true, Events: true}))
+	require.NoError(t, change(forge_types.HookEdit{Activate: true, Events: true}))
+	require.NoError(t, change(forge_types.HookEdit{Activate: true}))
+	assert.Equal(t, []string{
+		edit + ` {"active":true,"add_events":` + string(events) + `,"config":{"content_type":"form","insecure_ssl":"1","url":"https://new"}}`,
+		edit + ` {"active":true,"add_events":` + string(events) + `}`,
+		edit + ` {"active":true}`,
+	}, *sent, "all of it at once, nothing else")
 	assert.Error(t, c.EditHook(t.Context(), graphUserModel, graphRepoModel, "x", forge_types.HookEdit{Activate: true}))
 
 	// one of an archived repo, or without the right to
 	c, _ = checkedClient(t, answers, http.StatusForbidden)
 	require.ErrorIs(t, c.CreateHook(t.Context(), graphUserModel, graphRepoModel, "https://new"), forge_types.ErrHookForbidden)
-	require.ErrorIs(t, c.EditHook(t.Context(), graphUserModel, graphRepoModel, "4", forge_types.HookEdit{URL: "https://new"}), forge_types.ErrHookForbidden)
+	require.ErrorIs(t, change(forge_types.HookEdit{URL: "https://new"}), forge_types.ErrHookForbidden)
+	require.ErrorIs(t, change(forge_types.HookEdit{Activate: true}), forge_types.ErrHookForbidden)
+	c, _ = checkedClient(t, answers, http.StatusTooManyRequests)
+	require.ErrorIs(t, change(forge_types.HookEdit{Activate: true}), forge_types.ErrRateLimited)
+}
+
+func TestOrgAnswers(t *testing.T) {
+	const org, user = "GET /orgs/acme", "GET /users/acme"
+	for status, want := range map[int]error{http.StatusTooManyRequests: forge_types.ErrRateLimited, http.StatusBadGateway: nil} {
+		c, _ := checkedClient(t, map[string]string{org: `{}`}, status)
+		_, err := c.Org(t.Context(), graphUserModel, "acme") // asking for the user fails the test
+		require.Error(t, err)
+		if want != nil {
+			require.ErrorIs(t, err, want)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/users/acme" {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	_, err := (&client{API: srv.URL + "/"}).Org(t.Context(), graphUserModel, "acme")
+	require.ErrorIs(t, err, forge_types.ErrRateLimited, user)
+}
+
+func TestOwnerOfAPush(t *testing.T) {
+	id := int64(5)
+	assert.Equal(t, model.ForgeRemoteID("5"), convertRepoHook(&github.PushEventRepository{Owner: &github.User{ID: &id}}).OwnerRemoteID)
+	assert.Empty(t, convertRepoHook(&github.PushEventRepository{Owner: &github.User{}}).OwnerRemoteID)
 }

@@ -554,24 +554,27 @@ func (c *client) Org(ctx context.Context, u *model.User, owner string) (*model.O
 		return nil, err
 	}
 
-	org, _, err := client.Organizations.Get(ctx, owner)
+	org, resp, err := client.Organizations.Get(ctx, owner)
 	log.Trace().Msgf("GitHub organization for owner %s = %v", owner, org)
-	if org != nil && err == nil {
+	if err == nil {
 		return &model.Org{
 			ForgeRemoteID: ownerID(org.GetID()),
 			Name:          org.GetLogin(),
 			IsUser:        false,
 		}, nil
 	}
+	if !isNotFound(err) {
+		return nil, rateLimited(resp, err)
+	}
 
-	user, _, err := client.Users.Get(ctx, owner)
+	user, resp, err := client.Users.Get(ctx, owner)
 	log.Trace().Msgf("GitHub user for owner %s = %v", owner, user)
 	if err != nil {
-		return nil, err
+		return nil, rateLimited(resp, err)
 	}
 
 	return &model.Org{
-		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(user.GetID())),
+		ForgeRemoteID: ownerID(user.GetID()),
 		Name:          user.GetLogin(),
 		IsUser:        true,
 	}, nil

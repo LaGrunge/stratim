@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"errors"
 	"fmt"
 
 	"xorm.io/builder"
@@ -96,6 +97,9 @@ func renameOrg(sess *xorm.Session, to model.RepoPlace) error {
 	if !exist {
 		return fmt.Errorf("the organization to rename to %s: %w", to.Owner, types.ErrRecordNotExist)
 	}
-	_, err = sess.Table("orgs").Where(is).Update(map[string]any{"name": to.Owner})
+	err = wrapInsert(sess.Table("orgs").Where(is).Update(map[string]any{"name": to.Owner}))
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		return types.ErrOrgNameTaken
+	}
 	return err
 }

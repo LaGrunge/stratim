@@ -26,6 +26,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/api"
@@ -34,6 +35,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -52,8 +55,9 @@ func TestHandleAuth(t *testing.T) {
 		Admin:         false,
 	}
 	org := &model.Org{
-		ID:   1,
-		Name: user.Login,
+		ID:            1,
+		Name:          user.Login,
+		ForgeRemoteID: user.ForgeRemoteID,
 	}
 
 	server.Config.Server.SessionExpires = time.Hour
@@ -176,8 +180,8 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(nil, types.ErrRecordNotExist)
 		_store.On("GetUserByLogin", user.ForgeID, user.Login).Return(nil, types.ErrRecordNotExist)
 		_store.On("CreateUser", mock.Anything).Return(nil)
-		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, nil)
-		_store.On("OrgCreate", mock.Anything).Return(nil)
+		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, types.ErrRecordNotExist)
+		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -255,7 +259,7 @@ func TestHandleAuth(t *testing.T) {
 		assert.Equal(t, "/login?error=registration_closed", c.Writer.Header().Get("Location"))
 		// a rejected login must not persist any (broken) user/org row, see #6769
 		_store.AssertNotCalled(t, "CreateUser", mock.Anything)
-		_store.AssertNotCalled(t, "OrgCreate", mock.Anything)
+		_store.AssertNotCalled(t, "OrgOfUser", mock.Anything)
 	})
 
 	t.Run("should deny a login if the forge cannot be loaded", func(t *testing.T) {
@@ -384,7 +388,7 @@ func TestHandleAuth(t *testing.T) {
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
 		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, types.ErrRecordNotExist)
-		_store.On("OrgCreate", mock.Anything).Return(nil)
+		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -421,7 +425,7 @@ func TestHandleAuth(t *testing.T) {
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
 		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(org, nil)
-		_store.On("OrgUpdate", mock.Anything).Return(nil)
+		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -458,7 +462,7 @@ func TestHandleAuth(t *testing.T) {
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
 		_store.On("OrgGet", user.OrgID).Return(org, nil)
-		_store.On("OrgUpdate", mock.Anything).Return(nil)
+		_store.On("OrgUpdate", mock.Anything, []string{"name"}).Return(nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -535,7 +539,7 @@ func TestHandleAuthUpdatesTokenExpiry(t *testing.T) {
 			_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 			_forge.On("Login", mock.Anything, mock.Anything).Return(&fromForge, "", nil)
 			_store.On("GetUserByRemoteID", stored.ForgeID, stored.ForgeRemoteID).Return(stored, nil)
-			_store.On("OrgGet", stored.OrgID).Return(&model.Org{ID: stored.OrgID, Name: stored.Login}, nil)
+			_store.On("OrgGet", stored.OrgID).Return(&model.Org{ID: stored.OrgID, Name: stored.Login, ForgeRemoteID: stored.ForgeRemoteID}, nil)
 			_store.On("UpdateUserCols", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				updated, ok := args.Get(0).(*model.User)
 				assert.True(t, ok)
@@ -578,8 +582,9 @@ func TestHandleAuthAllowedOrgs(t *testing.T) {
 		Email:         "test@example.com",
 	}
 	org := &model.Org{
-		ID:   1,
-		Name: user.Login,
+		ID:            1,
+		Name:          user.Login,
+		ForgeRemoteID: user.ForgeRemoteID,
 	}
 
 	server.Config.Server.SessionExpires = time.Hour
@@ -716,6 +721,123 @@ func TestHandleAuthAllowedOrgs(t *testing.T) {
 				assert.Equal(t, "/", c.Writer.Header().Get("Location"))
 			} else {
 				assert.Equal(t, "/login?error=org_access_denied", c.Writer.Header().Get("Location"))
+			}
+		})
+	}
+}
+
+// TestSignInTakesTheOwnOrg: who signs in has the organization with their ID on the forge,
+// or that with their name once it is told to be theirs; else they are refused, and
+// nothing is changed.
+func TestSignInTakesTheOwnOrg(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	server.Config.Server.SessionExpires = time.Hour
+	const refused = "is of another user or organization here"
+	secret := func(t *testing.T, s store.Store, org *model.Org) {
+		require.NoError(t, s.SecretCreate(&model.Secret{OrgID: org.ID, Name: "s", Value: "1", Events: []model.WebhookEvent{model.EventPush}}, model.ChangedBy{}))
+	}
+	for name, test := range map[string]struct {
+		org     *model.Org  // that there is, with a secret
+		empty   bool        // it has none
+		user    *model.User // that there is, of org if that is told
+		linked  bool
+		owner   string // that the forge tells of a repo of org
+		ownerID string
+		refused bool
+		orgName string // of the organization there was, then
+		orgID   string
+		own     bool // the user has it
+	}{
+		"nobody has the name":                {},
+		"it is theirs by the ID":             {org: &model.Org{Name: "was", ForgeRemoteID: "9"}, orgName: "ann", orgID: "9", own: true},
+		"it has another ID":                  {org: &model.Org{Name: "ann", ForgeRemoteID: "5"}, refused: true, orgName: "ann", orgID: "5"},
+		"it has another ID, though empty":    {org: &model.Org{Name: "ann", ForgeRemoteID: "5"}, empty: true, refused: true, orgName: "ann", orgID: "5"},
+		"it is empty":                        {org: &model.Org{Name: "ann"}, empty: true, orgName: "ann", orgID: "9", own: true},
+		"it is not known whose it is":        {org: &model.Org{Name: "ann"}, refused: true, orgName: "ann"},
+		"a repo of it is theirs":             {org: &model.Org{Name: "ann"}, owner: "ann", ownerID: "9", orgName: "ann", orgID: "9", own: true},
+		"a repo of it is theirs by the name": {org: &model.Org{Name: "ann"}, owner: "ann", orgName: "ann", orgID: "9", own: true},
+		"a repo of it is of another ID":      {org: &model.Org{Name: "ann"}, owner: "ann", ownerID: "5", refused: true, orgName: "ann"},
+		"a user made by an admin":            {org: &model.Org{Name: "ann"}, empty: true, linked: true, user: &model.User{Login: "ann", ForgeRemoteID: "0"}, orgName: "ann", orgID: "9", own: true},
+		"another user has the name":          {user: &model.User{Login: "ann", ForgeRemoteID: "5"}, refused: true},
+		"renamed":                            {org: &model.Org{Name: "was", ForgeRemoteID: "9"}, linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, orgName: "ann", orgID: "9", own: true},
+		"the ID of theirs is learned":        {org: &model.Org{Name: "ann"}, linked: true, owner: "ann", ownerID: "9", user: &model.User{Login: "ann", ForgeRemoteID: "9"}, orgName: "ann", orgID: "9", own: true},
+		"theirs cannot be told to be":        {org: &model.Org{Name: "ann"}, linked: true, user: &model.User{Login: "ann", ForgeRemoteID: "9"}, orgName: "ann", own: true},
+		"theirs is of another ID":            {org: &model.Org{Name: "was", ForgeRemoteID: "5"}, linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, refused: true, orgName: "was", orgID: "5"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := datastore.NewTestStore(t)
+			forgeRow := &model.Forge{Type: model.ForgeTypeGithub}
+			require.NoError(t, s.ForgeCreate(forgeRow))
+			require.EqualValues(t, 1, forgeRow.ID)
+			if test.org != nil {
+				test.org.ForgeID = 1
+				require.NoError(t, s.OrgCreate(test.org))
+				if !test.empty {
+					secret(t, s, test.org)
+				}
+				if test.owner != "" {
+					require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: test.org.Name, Name: "r", FullName: test.org.Name + "/r", OrgID: test.org.ID}))
+				}
+			}
+			if test.user != nil {
+				test.user.ForgeID, test.user.Hash = 1, "hash"
+				_, engineErr := s.OrgFindByName(test.user.Login, 1)
+				if test.linked && engineErr == nil {
+					// by the ID, or as it was when nothing was of it
+					id := test.user.ForgeRemoteID
+					test.user.ForgeRemoteID = "0"
+					require.NoError(t, s.CreateUser(test.user))
+					test.user.ForgeRemoteID, test.user.OrgID = id, test.org.ID
+					require.NoError(t, s.UpdateUserCols(test.user, "forge_remote_id", "org_id"))
+				} else {
+					require.NoError(t, s.CreateUser(test.user))
+				}
+			}
+
+			f, manager := forge_mocks.NewMockForge(t), manager_mocks.NewMockManager(t)
+			manager.EXPECT().ForgeByID(int64(1)).Return(f, nil)
+			server.Config.Services.Manager = manager
+			server.Config.Permissions.Open = true
+			server.Config.Permissions.Orgs = permissions.NewOrgs(nil)
+			server.Config.Permissions.Admins = permissions.NewAdmins(nil)
+			f.EXPECT().Login(mock.Anything, mock.Anything).Return(&model.User{Login: "ann", ForgeRemoteID: "9", AccessToken: "new"}, "", nil)
+			f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+			f.EXPECT().Repo(mock.Anything, mock.MatchedBy(func(u *model.User) bool { return u.AccessToken == "new" }), model.ForgeRemoteID("20"), mock.Anything, mock.Anything).
+				Return(&model.Repo{ForgeRemoteID: "20", Owner: test.owner, Name: "r", FullName: test.owner + "/r", OwnerRemoteID: model.ForgeRemoteID(test.ownerID)}, nil).Maybe()
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("store", s)
+			c.Request = httptest.NewRequest(http.MethodGet, "/authorize", nil)
+			api.HandleAuth(c)
+
+			to, err := url.Parse(w.Header().Get("Location"))
+			require.NoError(t, err)
+			user, err := s.GetUserByRemoteID(1, "9")
+			if test.refused {
+				assert.Equal(t, "access_denied", to.Query().Get("error"))
+				assert.Contains(t, to.Query().Get("error_description"), refused)
+				assert.Empty(t, w.Header().Get("Set-Cookie"))
+				if test.user == nil {
+					require.ErrorIs(t, err, types.ErrRecordNotExist)
+				} else {
+					is, err := s.GetUser(test.user.ID)
+					require.NoError(t, err)
+					assert.Equal(t, test.user, is, "nothing is changed")
+				}
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, "/", to.String())
+				org, err := s.OrgGet(user.OrgID)
+				require.NoError(t, err)
+				assert.Equal(t, "ann", org.Name)
+				assert.Equal(t, test.own, test.org != nil && org.ID == test.org.ID)
+			}
+			if test.org != nil {
+				org, err := s.OrgGet(test.org.ID)
+				require.NoError(t, err)
+				assert.Equal(t, test.orgName, org.Name)
+				assert.Equal(t, model.ForgeRemoteID(test.orgID), org.ForgeRemoteID)
 			}
 		})
 	}

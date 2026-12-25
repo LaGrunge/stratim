@@ -266,6 +266,38 @@ func TestRepoOfAnotherOwner(t *testing.T) {
 	}
 }
 
+// TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
+// again when that fails.
+func TestDisableRepoFirstHere(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: user.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	stored := func() *model.Repo {
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		return is
+	}
+	for _, fails := range []error{errors.New("bad gateway"), nil} {
+		moveRepoForge(t).EXPECT().Deactivate(mock.Anything, user, mock.Anything, mock.Anything).
+			RunAndReturn(func(context.Context, *model.User, *model.Repo, string) error {
+				assert.False(t, stored().IsActive)
+				return fails
+			})
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(stored(), &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
+		DeleteRepo(tc.Ctx)
+		assert.Equal(t, fails != nil, stored().IsActive)
+		assert.Equal(t, fails != nil, stored().UserID == user.ID)
+	}
+}
+
 func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 	s := newTestStore(t)
 

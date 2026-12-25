@@ -14884,14 +14884,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reason": {
-                    "description": "Reason tells what was put right, or what is wrong; absent when nothing is.",
+                    "description": "Reason tells what was put right, or what is wrong and what to do; absent when nothing is.",
                     "type": "string"
                 },
                 "restored_at": {
                     "type": "string"
                 },
                 "state": {
-                    "description": "State is ok; restored, when the server put the webhook right within the last\nday; no_access, when the forge does not let the owner of the repo here look or\nchange it; not_found, when there is no such repo or no webhook that works; or\nunchecked, when it is not known: the server does not check on every forge.",
+                    "description": "State is ok; restored, when the server put the webhook right within the last\nday; no_access, when the forge does not let the owner of the repo here look or\nchange it; not_found, when there is no such repo or no webhook that works;\nunsettled, when the forge tells another name or owner that a person is to settle:\nno pipelines are made of its webhooks until then; or unchecked, when it is not\nknown: the server does not check on every forge, or the forge does not answer.",
                     "type": "string"
                 }
             }

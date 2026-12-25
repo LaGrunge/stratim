@@ -18,8 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rs/zerolog/log"
 
@@ -37,17 +37,55 @@ type OwnerRefused struct{ Reason string }
 
 func (e *OwnerRefused) Error() string { return e.Reason }
 
-var (
-	errNameTaken   = &OwnerRefused{"The repository has another name on the forge, which another repository has here."}
-	errOtherOwner  = &OwnerRefused{"The repository has an owner on the forge whose name another owner has here. If that one is gone, delete its organization here."}
-	errOwnerUntold = &OwnerRefused{"The server cannot tell that the organization with the name of the repository's owner is that owner's. Delete that organization here if it is another's, else remove the repository here and enable it again."}
-)
+func nameTaken(fullName string) error {
+	return &OwnerRefused{"The repository is called " + fullName + " on the forge, and another repository has that name here. If that one is gone, remove it here; if it has another name too, press \"Connect again\" in its settings."}
+}
+
+func orgNameTaken(name string) error {
+	return &OwnerRefused{"The organization of the repository is called " + name + " on the forge, and another organization has that name here. An administrator of the server is to settle which one is to have it."}
+}
+
+func ownerUntold(name string) error {
+	return &OwnerRefused{"The server cannot tell that the organization " + name + " here is of the owner the repository has on the forge. An administrator of the server is to settle whose it is."}
+}
+
+func nameWentOn(name string) error {
+	return &OwnerRefused{"The name " + name + " went to another owner on the forge while the server looked. Press \"Connect again\" in the settings of the repository."}
+}
+
+// otherOwner tells of the organization that has the name of the owner told of a repo,
+// and is of another; id is that of the owner told.
+func otherOwner(s store.Store, org *model.Org, id model.ForgeRemoteID) error {
+	empty, err := s.OrgIsEmpty(org.ID, id)
+	if err != nil {
+		return err
+	}
+	what := "An administrator of the server is to settle whose it is."
+	if empty {
+		what = "Nothing is of it: an administrator of the server can delete it."
+	}
+	return &OwnerRefused{"The organization " + org.Name + " here is of another owner of the forge than the repository, who had the name before. " + what}
+}
 
 // provers is how many repos of an organization the forge is asked for to tell whose it is.
 const provers = 5
 
-// refusals are the reasons Follow notes, until it succeeds.
-var refusals = []string{errNameTaken.Reason, errOtherOwner.Reason, errOwnerUntold.Reason}
+// repoLocks has a *sync.Mutex of each repo, by id.
+var repoLocks sync.Map
+
+func repoLock(id int64) *sync.Mutex {
+	lock, _ := repoLocks.LoadOrStore(id, new(sync.Mutex))
+	mutex, _ := lock.(*sync.Mutex)
+	return mutex
+}
+
+// LockRepo holds back others that connect the repo with its forge or turn it off, until
+// unlock: the repo is to be read again after it.
+func LockRepo(id int64) (unlock func()) {
+	lock := repoLock(id)
+	lock.Lock()
+	return lock.Unlock
+}
 
 // Follow takes over the name and the owner a repo has on its forge: each change of them
 // here goes through it. Told is the answer of the forge to the server, never what a
@@ -58,9 +96,13 @@ func Follow(ctx context.Context, s store.Store, f forge.Forge, user *model.User,
 	err := follow(ctx, s, f, user, repo, told, by)
 	is := repo.ForgeCheck
 	if refused, ok := errors.AsType[*OwnerRefused](err); ok {
-		is.State, is.Reason = model.ForgeUnchecked, refused.Reason
-	} else if _, checks := f.(forge.RepoChecker); err == nil && !checks && slices.Contains(refusals, is.Reason) {
-		is.Reason = reasonNoCheck
+		is.State, is.Reason = model.ForgeUnsettled, refused.Reason
+	} else if err == nil && is.State == model.ForgeUnsettled {
+		// settled: looked at again as soon as can be
+		is.State, is.Reason, is.CheckedAt = "", "", 0
+		if _, checks := f.(forge.RepoChecker); !checks {
+			is.State, is.Reason = model.ForgeUnchecked, reasonNoCheck
+		}
 	}
 	if is != repo.ForgeCheck {
 		if err := s.RepoForgeChecked(repo.ID, is, nil); err != nil {
@@ -84,8 +126,11 @@ func follow(ctx context.Context, s store.Store, f forge.Forge, user *model.User,
 		to.OrgRenamed = org.ForgeRemoteID
 	}
 	err = s.RepoMove(repo.ID, to, by)
-	if errors.Is(err, store_types.ErrInsertDuplicateDetected) {
-		err = errNameTaken
+	switch {
+	case errors.Is(err, store_types.ErrOrgNameTaken):
+		err = orgNameTaken(to.Owner)
+	case errors.Is(err, store_types.ErrInsertDuplicateDetected):
+		err = nameTaken(to.FullName)
 	}
 	if err != nil {
 		return fmt.Errorf("cannot take over the name %s: %w", to.FullName, err)
@@ -125,7 +170,7 @@ func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, 
 	if id.IsValid() {
 		org, err = s.OrgFindByRemoteID(told.ForgeID, id)
 		if err == nil && isNamed && named.ID != org.ID {
-			return nil, false, errOtherOwner
+			return nil, false, otherOwner(s, named, id)
 		}
 		if !errors.Is(err, store_types.ErrRecordNotExist) {
 			return org, !isNamed, err
@@ -136,13 +181,13 @@ func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, 
 		org, err = makeOrg(ctx, s, f, user, told)
 		return org, false, err
 	case id.IsValid() && named.ForgeRemoteID.IsValid():
-		return nil, false, errOtherOwner
+		return nil, false, otherOwner(s, named, id)
 	case !id.IsValid() && (repo.ID == 0 || repo.OrgID == named.ID):
 		return named, false, nil // the forge tells no more than the name
 	case repo.OrgID == named.ID && repo.ForgeRemoteID == told.ForgeRemoteID && strings.EqualFold(repo.Owner, told.Owner):
 		// the first ID told of the owner it has
 	default:
-		if err := proveOwner(ctx, s, f, user, named, repo, told); err != nil {
+		if err := proveOwner(ctx, s, f, user, named, repo.ID, told.Owner, id); err != nil {
 			return nil, false, err
 		}
 	}
@@ -159,7 +204,7 @@ func makeOrg(ctx context.Context, s store.Store, f forge.Forge, user *model.User
 	}
 	if told.OwnerRemoteID.IsValid() {
 		if org.ForgeRemoteID.IsValid() && org.ForgeRemoteID != told.OwnerRemoteID {
-			return nil, errOtherOwner // the name went on meanwhile
+			return nil, nameWentOn(told.Owner)
 		}
 		org.ForgeRemoteID = told.OwnerRemoteID
 	}
@@ -168,11 +213,17 @@ func makeOrg(ctx context.Context, s store.Store, f forge.Forge, user *model.User
 	return org, s.OrgCreate(org)
 }
 
-// proveOwner is nil when the organization, which has the name of the owner told of the
-// repo, is that owner's: as nothing is of another in it, or as the forge tells the same
-// owner of another repo of it now.
-func proveOwner(ctx context.Context, s store.Store, f forge.Forge, user *model.User, org *model.Org, repo, told *model.Repo) error {
-	if empty, err := s.OrgIsEmpty(org.ID, told.OwnerRemoteID); err != nil || empty {
+// OwnsOrg is nil when the organization is told to be the user's, who the forge just told
+// of; an OwnerRefused when it is not.
+func OwnsOrg(ctx context.Context, s store.Store, f forge.Forge, user *model.User, org *model.Org) error {
+	return proveOwner(ctx, s, f, user, org, 0, user.Login, user.ForgeRemoteID)
+}
+
+// proveOwner is nil when the organization is of the owner that has the name and the ID on
+// the forge: as nothing is of another in it, or as the forge tells that owner of a repo
+// of it now, but the one with repoID.
+func proveOwner(ctx context.Context, s store.Store, f forge.Forge, user *model.User, org *model.Org, repoID int64, owner string, id model.ForgeRemoteID) error {
+	if empty, err := s.OrgIsEmpty(org.ID, id); err != nil || empty {
 		return err
 	}
 	repos, err := s.OrgRepoList(org, &model.ListOptionsWithAll{ListOptions: &model.ListOptions{Page: 1, PerPage: provers + 1}})
@@ -180,7 +231,7 @@ func proveOwner(ctx context.Context, s store.Store, f forge.Forge, user *model.U
 		return err
 	}
 	for _, other := range repos {
-		if other.ID == repo.ID || !other.ForgeRemoteID.IsValid() {
+		if other.ID == repoID || !other.ForgeRemoteID.IsValid() {
 			continue
 		}
 		is, err := repoToldBy(ctx, f, user, other, other.Owner, other.Name)
@@ -191,9 +242,9 @@ func proveOwner(ctx context.Context, s store.Store, f forge.Forge, user *model.U
 			continue // the user may not see it
 		case err != nil:
 			return err
-		case strings.EqualFold(is.Owner, told.Owner) && is.OwnerRemoteID == told.OwnerRemoteID:
-			return nil
+		case strings.EqualFold(is.Owner, owner) && (is.OwnerRemoteID == id || !is.OwnerRemoteID.IsValid()):
+			return nil // a name is of one owner at a time, where no ID is told
 		}
 	}
-	return errOwnerUntold
+	return ownerUntold(org.Name)
 }

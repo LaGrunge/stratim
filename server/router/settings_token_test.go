@@ -183,7 +183,7 @@ func TestBotTokenSettingsSaved(t *testing.T) {
 	assert.NotContains(t, text, "visibility")
 
 	items := env.history(env.repo+"/history", env.root).Items
-	require.Len(t, items, 1)
+	require.Len(t, items, 2, "and that the repo is of the organization")
 	assert.Equal(t, []string{"owner", "bot"}, []string{items[0].By, items[0].Token})
 	text, _ = env.mcpTool(t, "/api/v2/mcp/readonly", secret, "ci_settings", `{"repo":"owner/mine","show":"history"}`)
 	assert.Contains(t, text, "owner with the bot token bot")

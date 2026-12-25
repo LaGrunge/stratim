@@ -56,34 +56,16 @@ func (s storage) GetUserCount() (int64, error) {
 
 func (s storage) CreateUser(user *model.User) error {
 	sess := s.engine.NewSession()
-	org := &model.Org{
-		Name:    user.Login,
-		ForgeID: user.ForgeID,
-		IsUser:  true,
-
-		ForgeRemoteID: user.ForgeRemoteID,
+	defer sess.Close()
+	org, err := s.orgOfUser(sess, user)
+	switch {
+	case errors.Is(err, types.ErrOrgNameTaken) && !user.ForgeRemoteID.IsValid():
+		// whose it is is told when they sign in
+	case err != nil:
+		return fmt.Errorf("cannot give the user an organization: %w", err)
+	default:
+		user.OrgID = org.ID
 	}
-
-	existingOrg, err := s.orgFindByName(sess, org.Name, user.ForgeID)
-	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-		return fmt.Errorf("failed to check if org exists: %w", err)
-	}
-
-	if !errors.Is(err, types.ErrRecordNotExist) {
-		org = existingOrg
-		org.IsUser = true
-		org.Name = user.Login
-		err = s.orgUpdate(sess, org)
-		if err != nil {
-			return fmt.Errorf("failed to update existing org: %w", err)
-		}
-	} else {
-		err = s.orgCreate(org, sess)
-		if err != nil {
-			return fmt.Errorf("failed to create new org: %w", err)
-		}
-	}
-	user.OrgID = org.ID
 	// only Insert set auto created ID back to object
 	return wrapInsert(sess.Insert(user))
 }

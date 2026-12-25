@@ -26,12 +26,6 @@ func (s storage) getRedirection(e *xorm.Session, fullName string) (*model.Redire
 	return repo, wrapGet(e.Where("repo_full_name = ?", fullName).Get(repo))
 }
 
-func (s storage) CreateRedirection(redirect *model.Redirection) error {
-	sess := s.engine.NewSession()
-	defer sess.Close()
-	return s.createRedirection(sess, redirect)
-}
-
 func (s storage) createRedirection(e *xorm.Session, redirect *model.Redirection) error {
 	// only Insert set auto created ID back to object
 	return wrapInsert(e.Insert(redirect))

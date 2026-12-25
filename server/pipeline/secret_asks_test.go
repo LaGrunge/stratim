@@ -89,6 +89,7 @@ func TestCreateKeepsSecretAsks(t *testing.T) {
 func TestNearestSecretIsAlone(t *testing.T) {
 	p := newPlanned(t)
 	p.repo.OrgID = 7
+	storetest.SetPlace(t, p.store, p.repo)
 	require.NoError(t, p.store.UpdateRepo(p.repo))
 	all := []model.WebhookEvent{model.EventPush, model.EventPull}
 	for _, s := range []*model.Secret{

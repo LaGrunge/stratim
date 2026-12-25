@@ -49,7 +49,7 @@ type RepoView struct {
 
 // RepoForge is how a repo stands with its forge, as the server last found it.
 type RepoForge struct {
-	// State is ok, restored, no_access, not_found or unchecked.
+	// State is ok, restored, no_access, not_found, unsettled or unchecked.
 	State string `json:"state"`
 	// Reason tells what was put right, or what is wrong.
 	Reason string `json:"reason,omitempty"`

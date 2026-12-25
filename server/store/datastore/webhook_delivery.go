@@ -135,7 +135,9 @@ func (s storage) WebhookDeliveriesKnown(forgeID, repoID int64, guids []string) (
 }
 
 // WebhookLastReceived tells when the last delivery kept of each repo was received.
-// The ids grow with the time: the largest of a repo is found by the index on it.
+// The ids grow with the time: the last is that with the largest. To find it the entries of
+// the index of all deliveries kept of the repos may be read, those of a week, and then
+// one row of each repo.
 func (s storage) WebhookLastReceived(repoIDs ...int64) (map[int64]int64, error) {
 	received := make(map[int64]int64, len(repoIDs))
 	if len(repoIDs) == 0 {

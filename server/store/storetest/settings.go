@@ -38,6 +38,13 @@ func SetSettings(t testing.TB, s store.Store, repo *model.Repo, patches ...model
 	repo.Settings = stored.Settings
 }
 
+// SetPlace writes the owner, the name and the organization the repo has.
+func SetPlace(t testing.TB, s store.Store, repo *model.Repo) {
+	t.Helper()
+	to := model.RepoPlace{Owner: repo.Owner, Name: repo.Name, FullName: repo.FullName, OrgID: repo.OrgID}
+	require.NoError(t, s.RepoMove(repo.ID, to, model.ByServer))
+}
+
 // InForce are the settings that hold of a repo that sets those given, for tests
 // without a store.
 func InForce(t testing.TB, patches ...model.SettingsPatch) model.SettingsInForce {

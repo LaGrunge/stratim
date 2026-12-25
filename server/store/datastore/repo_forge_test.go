@@ -35,6 +35,12 @@ func newRepoForgeStore(t *testing.T) (*storage, *model.Org, *model.Repo) {
 	return store, org, repo
 }
 
+func setOrg(t *testing.T, store *storage, repo *model.Repo) {
+	t.Helper()
+	_, err := store.engine.ID(repo.ID).Cols("org_id").Update(&model.Repo{OrgID: repo.OrgID})
+	require.NoError(t, err)
+}
+
 func forgeLog(t *testing.T, store *storage, repo *model.Repo) []*model.SettingsEntry {
 	t.Helper()
 	log, err := store.SettingsLog(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, model.SettingsLogQuery{Keys: []string{model.SectionForge}, Limit: 9})
@@ -148,6 +154,7 @@ func TestOrgRemoteID(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrRecordNotExist, "one that has none is not found by that")
 
 	require.NoError(t, store.OrgSetRemoteID(other.ID, "6"))
+	require.NoError(t, store.OrgSetRemoteID(other.ID, "6"), "it is given already")
 	require.ErrorIs(t, store.OrgSetRemoteID(other.ID, "7"), types.ErrRecordNotExist, "it has one: that stays")
 	require.NoError(t, store.OrgUpdate(other), "read before")
 	found, err := store.OrgFindByRemoteID(1, "6")
@@ -209,4 +216,60 @@ func TestOrgIsEmpty(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, org.ForgeRemoteID)
 	}
+}
+
+// TestOrgRemoteIDUnique: an ID is of one organization of a forge, and many have none.
+func TestOrgRemoteIDUnique(t *testing.T) {
+	store, _, _ := newRepoForgeStore(t)
+	var none []*model.Org
+	for _, name := range []string{"one", "two"} {
+		org := &model.Org{ForgeID: 1, Name: name}
+		require.NoError(t, store.OrgCreate(org))
+		none = append(none, org)
+	}
+	require.NoError(t, store.engine.Sync(new(model.Org)), "with rows that have none")
+	require.ErrorIs(t, store.OrgCreate(&model.Org{ForgeID: 1, Name: "three", ForgeRemoteID: "5"}), types.ErrInsertDuplicateDetected)
+	require.NoError(t, store.OrgCreate(&model.Org{ForgeID: 2, Name: "three", ForgeRemoteID: "5"}), "of another forge")
+	require.ErrorIs(t, store.OrgSetRemoteID(none[0].ID, "5"), types.ErrInsertDuplicateDetected)
+	require.NoError(t, store.OrgSetRemoteID(none[0].ID, "7"))
+	org, err := store.OrgGet(none[1].ID)
+	require.NoError(t, err)
+	assert.Empty(t, org.ForgeRemoteID)
+}
+
+// TestUpdateRepoLeavesThePlace: a copy read before a move does not take it back.
+func TestUpdateRepoLeavesThePlace(t *testing.T) {
+	store, _, repo := newRepoForgeStore(t)
+	other := &model.Org{ForgeID: 1, Name: "other"}
+	require.NoError(t, store.OrgCreate(other))
+	stale := *repo
+	require.NoError(t, store.RepoMove(repo.ID, model.RepoPlace{Owner: "other", Name: "b", FullName: "other/b", OrgID: other.ID}, model.ByServer))
+	stale.Branch = "trunk"
+	require.NoError(t, store.UpdateRepo(&stale))
+	is, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"other", "b", "other/b", other.ID, "trunk"}, []any{is.Owner, is.Name, is.FullName, is.OrgID, is.Branch})
+}
+
+func TestRepoMoveOrgNameTaken(t *testing.T) {
+	store, org, repo := newRepoForgeStore(t)
+	require.NoError(t, store.OrgCreate(&model.Org{ForgeID: 1, Name: "other"}))
+	err := store.RepoMove(repo.ID, model.RepoPlace{Owner: "other", Name: "a", FullName: "other/a", OrgID: org.ID, OrgRenamed: "5"}, model.ByServer)
+	require.ErrorIs(t, err, types.ErrOrgNameTaken)
+	is, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "acme/a", is.FullName)
+}
+
+func TestOrgUpdateOfColumns(t *testing.T) {
+	store, org, _ := newRepoForgeStore(t)
+	stale := *org
+	org.Name = "renamed"
+	require.NoError(t, store.OrgUpdate(org, "name"))
+	stale.RequireOrgAgents = true
+	require.NoError(t, store.OrgUpdate(&stale, "require_org_agents"))
+	is, err := store.OrgGet(org.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", is.Name)
+	assert.True(t, is.RequireOrgAgents)
 }

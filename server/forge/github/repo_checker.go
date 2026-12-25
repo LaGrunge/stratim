@@ -70,8 +70,7 @@ func createHook(ctx context.Context, client *github.Client, r *model.Repo, link 
 	return err
 }
 
-// EditHook changes a webhook (forge.RepoChecker). The address is changed by the call
-// that leaves the rest of the config: the one for the webhook drops its secret.
+// EditHook changes all that is asked for in one call.
 func (c *client) EditHook(ctx context.Context, u *model.User, r *model.Repo, id string, edit forge_types.HookEdit) error {
 	hookID, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
@@ -81,13 +80,24 @@ func (c *client) EditHook(ctx context.Context, u *model.User, r *model.Repo, id 
 	if err != nil {
 		return err
 	}
-	if edit.URL != "" {
-		if _, resp, err := client.Repositories.UpdateHookConfiguration(ctx, r.Owner, r.Name, hookID, github.HookConfig{URL: &edit.URL}); err != nil {
-			return forbidden(rateLimited(resp, err))
-		}
-	}
+	fields := make(map[string]any)
 	if edit.Activate {
-		return patchHook(ctx, client, r, hookID, map[string]any{"active": true})
+		fields["active"] = true
 	}
-	return nil
+	if edit.Events {
+		fields["add_events"] = hookEvents
+	}
+	if edit.URL != "" {
+		// a config is replaced as a whole: what it has besides the URL is given again
+		hook, _, err := client.Repositories.GetHook(ctx, r.Owner, r.Name, hookID)
+		if err != nil {
+			return forbidden(rateLimited(nil, err))
+		}
+		config := &github.HookConfig{URL: &edit.URL, ContentType: new("form")}
+		if hook.Config != nil {
+			config.InsecureSSL = hook.Config.InsecureSSL
+		}
+		fields["config"] = config
+	}
+	return patchHook(ctx, client, r, hookID, fields)
 }

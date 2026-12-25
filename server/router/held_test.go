@@ -33,6 +33,7 @@ import (
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -41,6 +42,7 @@ import (
 func TestHeldToldByRight(t *testing.T) {
 	env := newBotRouterEnv(t)
 	env.mine.OrgID, env.mine.Branch = 7, "main"
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	file := filepath.Join(t.TempDir(), "docker.json")
 	require.NoError(t, os.WriteFile(file, []byte(`{"auths":{"file.io":{"username":"private-user","password":"private-value"}}}`), 0o600))

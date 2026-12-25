@@ -140,6 +140,7 @@ func TestSettingsRights(t *testing.T) {
 	org := &model.Org{Name: "acme"}
 	require.NoError(t, env.store.OrgCreate(org))
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 
 	headers := map[string]http.Header{"nobody": nil}
@@ -209,6 +210,7 @@ func TestSettingsAPI(t *testing.T) {
 	org := &model.Org{Name: "acme"}
 	require.NoError(t, env.store.OrgCreate(org))
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	admin := &model.User{Login: "root", ForgeRemoteID: "9", Hash: "root", Admin: true}
 	require.NoError(t, env.store.CreateUser(admin))
@@ -310,6 +312,7 @@ func TestTrackersAPI(t *testing.T) {
 	org := &model.Org{Name: "acme"}
 	require.NoError(t, env.store.OrgCreate(org))
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	admin := &model.User{Login: "root", ForgeRemoteID: "9", Hash: "root", Admin: true}
 	require.NoError(t, env.store.CreateUser(admin))
@@ -547,6 +550,7 @@ func TestSettingsOverV1(t *testing.T) {
 	org := &model.Org{Name: "owner", ForgeID: 1}
 	require.NoError(t, env.store.OrgCreate(org))
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	path := fmt.Sprintf("/api/repos/%d", env.mine.ID)
 	patch := func(body, stored string) {

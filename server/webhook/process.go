@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"time"
 
@@ -146,6 +145,9 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 			return retry(fmt.Errorf("cannot tell what the repo is called now: %w", err))
 		}
 		if err := Follow(ctx, in.store, _forge, user, repo, repoFromForge, model.ByServer); err != nil {
+			if _, ok := errors.AsType[*OwnerRefused](err); ok {
+				return failed(err) // a person is to settle it: the next ones do not wait
+			}
 			return retry(err)
 		}
 	}
@@ -199,7 +201,7 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 // tellsAnother tells whether the webhook says that the repo has another name or owner
 // than here, an ID of the owner that is not known here, or its place was refused before.
 func (in *Inbox) tellsAnother(repo, hooked *model.Repo) (bool, error) {
-	if repo.Owner != hooked.Owner || repo.Name != hooked.Name || repo.FullName != hooked.FullName || slices.Contains(refusals, repo.ForgeCheck.Reason) {
+	if repo.Owner != hooked.Owner || repo.Name != hooked.Name || repo.FullName != hooked.FullName || repo.ForgeCheck.State == model.ForgeUnsettled {
 		return true, nil
 	}
 	if !hooked.OwnerRemoteID.IsValid() {

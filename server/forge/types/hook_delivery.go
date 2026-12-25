@@ -55,4 +55,6 @@ type HookEdit struct {
 	URL string
 	// Activate turns it on.
 	Activate bool
+	// Events has it send all events the server takes, besides those it sends.
+	Events bool
 }
