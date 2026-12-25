@@ -13,29 +13,40 @@
 // limitations under the License.
 
 // That a change met the end of the session, with the login in another tab: see lib/signedOut.ts.
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { q, toLogin } from '../lib/api/client';
+import { apiPath } from '../lib/base';
 import { loginUrl } from '../lib/login';
-import { onSignedOut, SIGNED_OUT, signedIn, signedOut } from '../lib/signedOut';
+import { onSignedOut, otherThan, signedIn, signedOut } from '../lib/signedOut';
 
-/** Why something failed, with the login when it is for that. */
-export function Why({ text }: { text: string }) {
-  const [before, after] = text.split(SIGNED_OUT);
-  if (after === undefined) return text;
+const LINK = /^(.*?)(sign (in again|out) in another tab)(.*)$/s;
+
+/** What is told, with its words of the login or the logout as a link. */
+function Linked({ text }: { text: string }) {
+  const [, before, link, does, after] = LINK.exec(text) ?? [];
+  if (!link) return text;
   return (
-    <span className="signed-out">
-      {before}You are signed out: <SignIn />, then try again here.{after}
-    </span>
+    <>
+      {before}
+      <a className="lnk" href={does === 'out' ? apiPath('logout') : loginUrl()} target="_blank" rel="noreferrer">
+        {link}
+      </a>
+      {after}
+    </>
   );
 }
 
-const SignIn = () => (
-  <a className="lnk" href={loginUrl()} target="_blank" rel="noreferrer">
-    sign in again in another tab
-  </a>
-);
+/** Why something failed; a page that tells it is not told it by SignedOut besides. */
+export const Why = ({ text }: { text: string }) =>
+  LINK.test(text) ? (
+    <span className="signed-out">
+      <Linked text={text} />
+    </span>
+  ) : (
+    text
+  );
 
 /** Over a page that does not tell it itself (index.html). */
 export function SignedOut() {
@@ -54,16 +65,46 @@ export function SignedOut() {
   // back from the other tab: whether somebody signed in there
   useEffect(() => {
     if (!met) return;
-    const ask = () => void qc.fetchQuery({ ...q.whoami(), staleTime: 0 }).then(signedIn, () => undefined);
+    const ask = () =>
+      void qc.fetchQuery({ ...q.whoami(), staleTime: 0 }).then(
+        (w) => otherThan(w.user) ?? signedIn(),
+        () => undefined,
+      );
     window.addEventListener('focus', ask);
     return () => window.removeEventListener('focus', ask);
   }, [met, qc]);
+  // what the page did not read meanwhile
+  const away = !!met;
+  useEffect(() => {
+    if (away) return () => void qc.refetchQueries({ type: 'active' });
+  }, [away, qc]);
+  return <Notice />;
+}
+
+/** In a sheet too, which is over all else (Sheet.tsx). */
+export function Notice() {
+  const met = useSyncExternalStore(onSignedOut, signedOut, signedOut);
+  const ref = useRef<HTMLDivElement>(null);
+  // not over the field somebody types in: under it then
+  useLayoutEffect(() => {
+    if (!met) return;
+    const clear = () => {
+      const [note, field] = [ref.current, document.activeElement];
+      if (!note || !field?.matches('input, textarea, select')) return;
+      note.style.top = '';
+      const [n, f] = [note.getBoundingClientRect(), field.getBoundingClientRect()];
+      if (n.bottom > f.top && n.top < f.bottom) note.style.top = `${f.bottom + 8}px`;
+    };
+    clear();
+    document.addEventListener('focusin', clear);
+    return () => document.removeEventListener('focusin', clear);
+  }, [met]);
   if (!met) return null;
   return (
-    <div className="over-page over-out">
+    <div className="over-page over-out" ref={ref}>
       <div className="card unread" role="alert">
         <p>
-          <b>You are signed out.</b> What is on this page stays: <SignIn />, then try again here.
+          <b>What is on this page stays.</b> <Linked text={met} />
         </p>
       </div>
     </div>

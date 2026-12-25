@@ -1075,7 +1075,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (
       m[2] === 'prioritize' &&
       isServerAdmin() &&
-      req.headers['x-csrf-token'] === CSRF &&
+      req.headers['x-csrf-token'] === csrf() &&
       putFirstInQueue(Number(m[1]))
     )
       return send(req, res, 200, { moved: 1 });
@@ -1086,7 +1086,8 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
   if ((m = /^\/api\/queue\/(pause|resume)$/.exec(path))) {
-    const no = req.headers['x-csrf-token'] !== CSRF ? 401 : settingsMode() === 'refused' || !isServerAdmin() ? 403 : 0;
+    const no =
+      req.headers['x-csrf-token'] !== csrf() ? 401 : settingsMode() === 'refused' || !isServerAdmin() ? 403 : 0;
     if (!no) setPausedInQueue(m[1] === 'pause');
     return void res.writeHead(no || 204).end();
   }

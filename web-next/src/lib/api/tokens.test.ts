@@ -14,9 +14,9 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnotherUser, cliPage, cliPort, decline, signIn } from './cliLogin';
+import { cliPage, cliPort, decline, signIn } from './cliLogin';
 import { logins, whoIsIn } from './logins';
-import { keys } from './client';
+import { AnotherUser, keys } from './client';
 import { tokensQ } from './tokenList';
 import { makeToken, ownToken, renewToken, ValueLost } from './tokens';
 import type { BotToken } from './types';

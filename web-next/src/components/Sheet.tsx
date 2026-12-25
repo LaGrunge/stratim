@@ -18,6 +18,7 @@ import { focusAgain } from '../lib/focus';
 import { useSecondClick } from '../lib/secondClick';
 import { useBackCloses } from '../lib/sheets';
 import { Icon } from './glyphs';
+import { Notice } from './SignedOut';
 
 /** So long the veil of a sheet that opens takes no click. */
 const VEIL_MS = 400;
@@ -74,7 +75,10 @@ export function Sheet({
         const { left, right, top, bottom } = e.currentTarget.getBoundingClientRect();
         if (e.clientX < left || e.clientX > right || e.clientY < top || e.clientY > bottom) onClose();
       }}
-    />
+    >
+      {rest.children}
+      <Notice />
+    </dialog>
   );
 }
 

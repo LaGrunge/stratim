@@ -83,6 +83,26 @@ test('of a pull request', async ({ page }) => {
   sameOnce(lost);
 });
 
+test('of a session that ended: it is told that nothing was done, and is done after a login', async ({ page }) => {
+  const who = page.waitForResponse(/whoami$/);
+  await page.goto(REPO + '/p/4518');
+  await who;
+  await page.getByTestId('restart').waitFor();
+  // what the page reads by itself would lead to the login before the click
+  const ended = /\/api\/v2\/(whoami|pipelines\/\d+\/restart)$/;
+  await page.route(ended, (r) =>
+    r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'sign in' } } }),
+  );
+  await page.getByTestId('restart').click();
+  await expect(page.getByTestId('action-error')).toHaveText('Sign in to restart pipelines.');
+  await expect(page.locator('.over-out')).toContainText('You are signed out: sign in again in another tab');
+  await expect(page).toHaveURL(/4518$/);
+  await page.unroute(ended);
+  await page.getByTestId('restart').click();
+  await expect(page).not.toHaveURL(/4518$/);
+  await expect(page.locator('.over-out')).toHaveCount(0);
+});
+
 /** Its words are not cut. */
 async function whole(el: Locator) {
   const cut = await el.evaluate((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight);

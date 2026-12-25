@@ -105,7 +105,7 @@ export async function save<T extends Held>(
     await sendV1(c.qc, was ? 'PATCH' : 'POST', heldPath(c.kind, c.place, was && called), body);
   } catch (e) {
     // refused for what is given, or for who asks: nothing of it came through
-    if (e instanceof HttpError && [400, 401, 403, 422].includes(e.status)) return failed(e);
+    if (e instanceof HttpError && [400, 401, 403, 412, 422].includes(e.status)) return failed(e);
     const now = await read(c).then(
       (all) => ({ one: find(all, called) }),
       () => undefined,

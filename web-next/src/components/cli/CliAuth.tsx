@@ -16,8 +16,8 @@
 // CLI on this computer have their token, or not.
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AnotherUser, cliPage, cliPort, decline, signIn } from '../../lib/api/cliLogin';
-import { HttpError } from '../../lib/api/client';
+import { cliPage, cliPort, decline, signIn } from '../../lib/api/cliLogin';
+import { AnotherUser, HttpError } from '../../lib/api/client';
 import { whoQ } from '../../lib/api/logins';
 import { whyNot } from '../../lib/api/tokens';
 import { Door, Logins, Say } from '../Door';
@@ -42,6 +42,8 @@ export function CliAuth({ asked }: { asked: unknown }) {
     </Door>
   );
 }
+
+const ANOTHER = 'Another user is signed in by now: look whose token it is, and answer again.';
 
 function Ask({ port }: { port: number }) {
   const qc = useQueryClient();
@@ -85,7 +87,7 @@ function Ask({ port }: { port: number }) {
     } catch (e) {
       // signed out meanwhile: the logins take the place of the question; another user: they are asked
       if (e instanceof AnotherUser || (e instanceof HttpError && e.status === 401)) await who.refetch();
-      setWhy(whyNot(e));
+      setWhy(e instanceof AnotherUser ? ANOTHER : whyNot(e));
       setState('asks');
     }
   };

@@ -38,6 +38,7 @@
       "/login",
       "/login?return_to=/",
       "/logout",
+      "/logout#\u2028",
       "/log%6Fut",
       "/logout/",
       "//logout",

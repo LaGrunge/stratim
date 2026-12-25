@@ -22,7 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { loginUrl } from '../login';
-import { forChange, signedIn, stays } from '../signedOut';
+import { forChange, otherThan, ownedFirst, rests, signedIn, signedOut, stays } from '../signedOut';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -64,7 +64,11 @@ export class HttpError extends Error {
   }
 }
 
+const WHOAMI = 'api/v2/whoami';
+
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  // who is signed in is what tells the end of it
+  if (rests() && path !== WHOAMI) throw new HttpError(401, 'unauthorized', '');
   const res = await fetch(apiPath(path), {
     signal,
     headers: { Accept: 'application/json' },
@@ -86,10 +90,11 @@ let leaving = false;
 /**
  * The session ended (a read answered 401): to the login, which leads back
  * here, in the place of this page. Once: a page's other reads that fail
- * meanwhile do not start it again. Not while a change waits for it.
+ * meanwhile do not start it again. Not while a change waits for it, or
+ * something is typed.
  */
 export function toLogin() {
-  if (leaving || typeof window === 'undefined' || stays()) return;
+  if (leaving || stays() || typeof window === 'undefined') return;
   leaving = true;
   clearSnapshots();
   window.location.replace(loginUrl());
@@ -238,7 +243,7 @@ export const api = {
   pipelineByNumber: async (repo: string, number: number, signal?: AbortSignal): Promise<Pipeline | undefined> =>
     (await api.pipelines({ repo: [repo], number }, signal)).items.find((p) => p.number === number),
   pipeline: (id: number, signal?: AbortSignal) => get<PipelineSummary>(`api/v2/pipelines/${id}`, signal),
-  whoami: (signal?: AbortSignal) => get<Whoami>('api/v2/whoami', signal),
+  whoami: (signal?: AbortSignal) => get<Whoami>(WHOAMI, signal),
   repos: (signal?: AbortSignal) => get<RepoList>('api/v2/repos', signal),
   repoStates: (query: { repo?: string[] }, signal?: AbortSignal) =>
     get<RepoStateList>('api/v2/repos/state' + qs({ ...query }), signal),
@@ -278,14 +283,30 @@ export type Decision = 'approve' | 'decline';
 
 /**
  * The CSRF token to send with a POST: whoami is read once, lazily, right
- * before the first one, never before the page's content.
+ * before the first one, never before the page's content. Throws when it tells
+ * of another user than the page is of.
  */
 export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
-  try {
-    return (await qc.fetchQuery(q.whoami())).csrf || undefined;
-  } catch {
-    // no whoami: the POST goes without, and its answer says why it failed
-    return undefined;
+  // somebody may have signed in in another tab since
+  if (signedOut()) await qc.invalidateQueries({ queryKey: keys.whoami, refetchType: 'none' });
+  // no whoami: the POST goes without, and its answer says why it failed
+  const who = await qc.fetchQuery(q.whoami()).catch(() => undefined);
+  const other = otherThan(who?.user);
+  if (other) throw new AnotherUser(other);
+  return who?.csrf || undefined;
+}
+
+/** What to tell when another is signed in than the one the page is of. */
+export const otherUser = (qc: QueryClient) =>
+  csrfOf(qc).then(
+    () => undefined,
+    (e: Error) => e.message,
+  );
+
+/** Another is signed in than the one the page is of: nothing was sent. */
+export class AnotherUser extends HttpError {
+  constructor(why: string) {
+    super(412, 'another_user', why);
   }
 }
 
@@ -402,7 +423,15 @@ export const q = {
       staleTime: Infinity,
     }),
   whoami: () =>
-    queryOptions({ queryKey: keys.whoami, queryFn: ({ signal }) => api.whoami(signal), staleTime: Infinity }),
+    queryOptions({
+      queryKey: keys.whoami,
+      queryFn: async ({ signal }) => {
+        const who = await api.whoami(signal);
+        ownedFirst(who.user);
+        return who;
+      },
+      staleTime: Infinity,
+    }),
   /** Whether the repositories are green; none given: the user's. */
   repoStates: (repo: readonly string[]) =>
     queryOptions({

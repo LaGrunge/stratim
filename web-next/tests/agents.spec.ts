@@ -16,6 +16,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { endsWhileAway, outNotice, session, signsInElsewhere } from './session.ts';
 
 const SERVER = '/settings/server/agents';
 const ORG = '/o/mariadb-corporation/settings/agents';
@@ -485,4 +486,42 @@ test('its text can be read in every theme', async ({ page }) => {
     for (const at of ['.s-bad > b', '.s-off > b', '.s-ok > b', '.nm small', '.ab small', '.pool > button small'])
       expect(await contrast(card(page).locator(at).first()), `${theme} ${at}`).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test.describe('a session that ends while something is typed', () => {
+  test.afterEach(({ page }) => session(page));
+  for (const width of [1440, 360])
+    test(`at ${width}: the page stays, reads no more until a login, and is saved after it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      if (width === 360) {
+        await page
+          .getByRole('button', { name: /^More for / })
+          .first()
+          .click();
+        await heardAgain(page);
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+      } else await card(page).getByRole('button', { name: /^Edit/ }).first().click();
+      await field(page, 'Name').fill('typed');
+      await endsWhileAway(page);
+      const link = outNotice(page).getByRole('link', { name: 'sign in again in another tab' });
+      await expect(link).toBeInViewport();
+      // of a phone it is in the sheet, which takes no click beside it
+      await link.click({ trial: true });
+
+      const asked: string[] = [];
+      page.on('request', (r) => void (r.url().includes('/api/') && asked.push(new URL(r.url()).pathname)));
+      await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(500);
+      expect(asked.filter((a) => a !== '/api/v2/whoami')).toEqual([]);
+      await expect(field(page, 'Name')).toHaveValue('typed');
+      await expect(page).toHaveURL(new RegExp(SERVER));
+
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${width}-agent-signed-out.png` });
+      await signsInElsewhere(page);
+      await expect(field(page, 'Name')).toHaveValue('typed');
+      await button(page, 'Save').click();
+      await expect(said(page)).toContainText('typed');
+      await expect(form(page)).toHaveCount(0);
+    });
 });

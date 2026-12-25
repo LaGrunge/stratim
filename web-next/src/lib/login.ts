@@ -35,7 +35,7 @@ export function ownAddress(asked: unknown, base = APP_BASE): string | undefined 
   if (typeof asked !== 'string' || new TextEncoder().encode(asked).length > MOST) return undefined;
   // a browser reads a \ as a /, passes over a line break, and takes what comes after two slashes for a host
   if (!/^\/(?!\/)/.test(asked) || /[\x00-\x20\x7f\\]/.test(asked)) return undefined;
-  const [, inPath = '', hash = ''] = /^([^?#]*)(?:\?[^#]*)?(#.*)?$/.exec(asked) ?? [];
+  const [, inPath = '', hash = ''] = /^([^?#]*)(?:\?[^#]*)?(#.*)?$/s.exec(asked) ?? [];
   let path: string;
   try {
     path = decodeURIComponent(inPath);

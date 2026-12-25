@@ -17,8 +17,8 @@
 // to that port of localhost and to nowhere else.
 import type { QueryClient } from '@tanstack/react-query';
 import { APP_BASE } from '../base';
-import { HttpError, keys } from './client';
-import type { Whoami } from './types';
+import { setOwner, signedIn } from '../signedOut';
+import { AnotherUser, HttpError, keys } from './client';
 import { whoIsIn } from './logins';
 import { ownToken } from './tokens';
 
@@ -47,13 +47,6 @@ async function tell(port: number, token: string): Promise<boolean> {
   return ((await res.json()) as { ok?: string }).ok === 'true';
 }
 
-/** Another is signed in than the one who was asked. */
-export class AnotherUser extends Error {
-  constructor() {
-    super('Another user is signed in by now: look whose token it is, and answer again.');
-  }
-}
-
 /**
  * Gives the CLI the token of the user who was asked, by their id. Throws when the server does not tell it, or
  * another is signed in by now; false when the CLI did not take it.
@@ -63,11 +56,11 @@ export async function signIn(qc: QueryClient, port: number, asked: number | unde
   const who = await whoIsIn();
   if (!who) throw new HttpError(401, 'unauthorized', '');
   qc.setQueryData(keys.whoami, who);
-  const same = (now: Whoami | undefined) => asked !== undefined && now?.user?.id === asked;
-  if (!same(who)) throw new AnotherUser();
-  const token = await ownToken(qc);
-  // whoami is read again when the session is another since
-  if (!same(qc.getQueryData(keys.whoami))) throw new AnotherUser();
+  if (asked === undefined || who.user?.id !== asked) throw new AnotherUser('');
+  // it throws that too when the session is another since
+  setOwner(who.user);
+  // the page tells itself how it went, and reads on: the logins, or who is signed in
+  const token = await ownToken(qc).finally(signedIn);
   return tell(port, token).catch(() => false);
 }
 

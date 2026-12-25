@@ -18,6 +18,7 @@
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
 import { heardAgain } from './heardAgain.ts';
+import { endsWhileAway, outNotice, session } from './session.ts';
 
 const AT = '/r/mariadb-corporation/mariadb-columnstore-engine/settings/crons';
 const NEW = AT + '/new';
@@ -946,4 +947,26 @@ test.describe('on a phone', () => {
     const tops = await Promise.all(order.map(top));
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
   });
+});
+
+test.describe('a session that ends while a cron is typed', () => {
+  test.afterEach(({ page }) => session(page));
+  for (const width of [360, 390, 1440])
+    test(`at ${width}: it is told beside the field that has the focus`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(NEW);
+      await name(page).fill('typed');
+      await endsWhileAway(page);
+      const apart = async (field: Locator) => {
+        await field.focus();
+        const [f, n] = [(await field.boundingBox())!, (await outNotice(page).boundingBox())!];
+        expect(n.y >= f.y + f.height || n.y + n.height <= f.y).toBe(true);
+        await expect(outNotice(page)).toBeInViewport({ ratio: 1 });
+      };
+      await apart(name(page));
+      await apart(expression(page));
+      await expect(name(page)).toHaveValue('typed');
+      await expect(page).toHaveURL(NEW);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${width}-cron-signed-out.png` });
+    });
 });

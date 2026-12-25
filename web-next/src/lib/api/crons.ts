@@ -15,6 +15,7 @@
 // The crons of a repository as its settings have them, for who may push.
 import { queryOptions } from '@tanstack/react-query';
 import { apiPath } from '../base';
+import { signedOut } from '../signedOut';
 import { HttpError } from './client';
 import { allV1 } from './v1';
 
@@ -39,7 +40,8 @@ export async function readCrons(repoId: number, signal?: AbortSignal): Promise<C
   try {
     return await allV1<Cron>(cronPath(repoId), signal);
   } catch (e) {
-    if (e instanceof HttpError && REFUSED.includes(e.status)) return null;
+    // what was read stays while the page does
+    if (e instanceof HttpError && !signedOut() && REFUSED.includes(e.status)) return null;
     throw e;
   }
 }
