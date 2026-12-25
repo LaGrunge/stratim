@@ -164,10 +164,11 @@ func OrgOfNew(ctx context.Context, s store.Store, f forge.Forge, user *model.Use
 	return org, err
 }
 
-// orgOf tells whose the repo is, as the forge told the server of it: the organization
-// of its owner by the ID, see OrgOfOwner of the store, renamed when it has another name here; else that with the
-// name of the owner, once it is told to be the owner's, whose ID it is given; else one
-// that is made. An OwnerRefused when that is not known.
+// orgOf tells whose the repo is, as the forge told the server of it: the one it is of, as
+// long as nothing but the first ID of its owner is new; the organization of its owner by
+// the ID, see OrgOfOwner of the store, renamed when it has another name here; else that
+// with the name of the owner, once it is told to be the owner's, whose ID it is given;
+// else one that is made. An OwnerRefused when that is not known.
 func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, repo, told *model.Repo) (org *model.Org, renamed bool, err error) {
 	if told.Owner == "" || told.FullName != told.Owner+"/"+told.Name {
 		return nil, false, fmt.Errorf("the forge told the name %q of %q of the owner %q", told.FullName, told.Name, told.Owner)
@@ -177,6 +178,16 @@ func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, 
 	isNamed := err == nil
 	if err != nil && !errors.Is(err, store_types.ErrRecordNotExist) {
 		return nil, false, err
+	}
+	if id.IsValid() && isNamed && !named.ForgeRemoteID.IsValid() && repo.ID != 0 && repo.OrgID == named.ID &&
+		repo.ForgeRemoteID == told.ForgeRemoteID && strings.EqualFold(repo.Owner, told.Owner) {
+		// the first ID told of the owner it has: it stays, also when that person has another
+		// organization here, with the ID or without
+		err = s.OrgSetRemoteID(named.ID, id)
+		if errors.Is(err, store_types.ErrInsertDuplicateDetected) {
+			err = nil
+		}
+		return named, false, err
 	}
 	if id.IsValid() {
 		org, err = s.OrgOfOwner(told.ForgeID, id)
@@ -195,8 +206,6 @@ func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, 
 		return nil, false, otherOwner(s, named, id)
 	case !id.IsValid() && (repo.ID == 0 || repo.OrgID == named.ID):
 		return named, false, nil // the forge tells no more than the name
-	case repo.OrgID == named.ID && repo.ForgeRemoteID == told.ForgeRemoteID && strings.EqualFold(repo.Owner, told.Owner):
-		// the first ID told of the owner it has
 	default:
 		if err := proveOwner(ctx, s, f, user, named, repo.ID, told.Owner, id); err != nil {
 			return nil, false, err

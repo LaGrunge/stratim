@@ -956,6 +956,29 @@ func TestFollowARenamedUser(t *testing.T) {
 	assert.Equal(t, []string{"rob", "7"}, []string{org.Name, string(org.ForgeRemoteID)})
 }
 
+// TestFollowOfTwoOrganizations: a person may have two organizations here, as their login
+// was another once. A repo stays in the one it is in, whichever has the ID.
+func TestFollowOfTwoOrganizations(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		fx := newCheckFixture(t)
+		was := &model.Org{Name: "was", ForgeID: 1, IsUser: true}
+		require.NoError(t, fx.store.OrgCreate(was))
+		fx.user.OrgID, fx.user.ForgeRemoteID = was.ID, "5"
+		require.NoError(t, fx.store.UpdateUserCols(fx.user, "org_id", "forge_remote_id"))
+		if first {
+			require.NoError(t, fx.store.OrgSetRemoteID(was.ID, "5"))
+		}
+		told := *fx.repo
+		told.OwnerRemoteID = "5"
+		for range 2 {
+			require.NoError(t, Follow(t.Context(), fx.store, fx.forge, fx.user, fx.stored(t), &told, model.ByServer))
+			assert.Equal(t, fx.org.ID, fx.stored(t).OrgID)
+			assert.NotEqual(t, model.ForgeUnsettled, fx.stored(t).ForgeCheck.State)
+		}
+		assert.Equal(t, "was", fx.orgOf(t, was.ID).Name)
+	}
+}
+
 func TestFollowNameWentOn(t *testing.T) {
 	fx := newCheckFixture(t)
 	fx.moved("acme", "6", "repo")
