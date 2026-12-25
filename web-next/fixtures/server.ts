@@ -43,7 +43,7 @@
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
-// POST /__fixture/tokens?mode=&out=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
+// POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -58,7 +58,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
-import { hasDocs, ownNow, resetOwn, setTokens, signedOut, tokensApi, type TokensMode } from './tokens.ts';
+import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
 import {
   buildErrored,
@@ -1214,7 +1214,9 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if (path === '/api/v2/whoami') {
     if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
-    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin(), org_id: 2 };
+    const login = signedAs() || ME;
+    const id = signedAs() ? 9 : 1;
+    const user = { id, login, avatar_url: avatarURL(req, login), admin: isServerAdmin(), org_id: 2 };
     return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {

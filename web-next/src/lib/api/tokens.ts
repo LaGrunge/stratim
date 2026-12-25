@@ -54,41 +54,60 @@ const send = <T>(qc: QueryClient, method: string, path: string, body?: unknown) 
 export class ValueLost extends Error {
   readonly made: BotToken;
   constructor(made: BotToken) {
-    super('It was made, but its value did not come. Revoke it and make another.');
+    super(`The new token, ${made.prefix}…, was made, but its value did not come. Renew it to get one that does.`);
     this.made = made;
   }
 }
 
-/** Has a token made; without an answer the list tells whether it was. */
-async function make(qc: QueryClient, name: string, ask: () => Promise<BotTokenMade>): Promise<BotTokenMade> {
-  const had = new Set(qc.getQueryData(tokensQ().queryKey)?.map((t) => t.id));
+/** Has a token made; without an answer the list tells which it is, if one was: from what it is now, and was before. */
+async function make(
+  qc: QueryClient,
+  ask: () => Promise<BotTokenMade>,
+  which: (now: BotToken[], had: BotToken[] | undefined) => BotToken | undefined | 'unknown',
+): Promise<BotTokenMade> {
+  const had = qc.getQueryData(tokensQ().queryKey);
   try {
     return await ask();
   } catch (e) {
     if (!isUnknown(e)) throw e;
     const now = await qc.fetchQuery({ ...tokensQ(), staleTime: 0 }).catch(() => undefined);
-    // the newest is first
-    const made = now?.find((t) => !had.has(t.id) && t.name === name);
+    const made = now ? which(now, had) : 'unknown';
+    if (made === 'unknown')
+      throw new Error('It is not known whether it was made: no answer came. Look in the list before you try again.');
     if (made) throw new ValueLost(made);
-    if (now) throw new Error('No answer came, and it is not in the list. Try again.');
-    throw e;
+    throw new Error('No answer came, and it is not in the list. Try again.');
   } finally {
     void qc.invalidateQueries({ queryKey: tokensQ().queryKey });
   }
 }
 
 export const makeToken = (qc: QueryClient, { name, scopes, repos, days }: TokenDraft) =>
-  make(qc, name.trim(), () =>
-    send(qc, 'POST', PATH, {
-      name: name.trim(),
-      scopes,
-      repo_ids: repos.map((r) => r.id),
-      expires_in_days: days,
-    }),
+  make(
+    qc,
+    () =>
+      send(qc, 'POST', PATH, {
+        name: name.trim(),
+        scopes,
+        repo_ids: repos.map((r) => r.id),
+        expires_in_days: days,
+      }),
+    (now, had) => {
+      // the newest is first; one that was not in a list that was never read may be an old one
+      const made = now.find((t) => t.name === name.trim() && !had?.some((o) => o.id === t.id));
+      return made && !had ? 'unknown' : made;
+    },
   );
 
-export const renewToken = (qc: QueryClient, { id, name }: BotToken, days: number) =>
-  make(qc, name, () => send(qc, 'POST', `${PATH}/${id}/renew`, { expires_in_days: days }));
+export const renewToken = (qc: QueryClient, { id }: BotToken, days: number) =>
+  make(
+    qc,
+    () => send(qc, 'POST', `${PATH}/${id}/renew`, { expires_in_days: days }),
+    (now) => {
+      // the old one names the new
+      const by = now.find((t) => t.id === id)?.renewed_by;
+      return by ? now.find((t) => t.id === by) : undefined;
+    },
+  );
 
 /** One that is revoked already is. */
 export async function revokeToken(qc: QueryClient, id: number): Promise<void> {

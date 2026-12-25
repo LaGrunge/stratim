@@ -60,8 +60,7 @@ export function TokenForm({
     return () => void (alive.current = false);
   }, []);
   useEffect(() => {
-    if (asked)
-      form.current?.querySelector<HTMLElement>('[aria-invalid="true"], .cks:has(~ .er) input, .er ~ * button')?.focus();
+    if (asked) form.current?.querySelector<HTMLElement>('[data-bad] :is(input, button)')?.focus();
   }, [asked]);
   const set = (to: Partial<TokenDraft>) => {
     if (busy) return;
@@ -103,13 +102,13 @@ export function TokenForm({
             void send();
           }}
         >
-          <div className="fd">
+          <div className="fd" data-bad={told.name && ''}>
             <label htmlFor={id}>Name</label>
             <input
               id={id}
               className={told.name ? 'in bad' : 'in'}
               aria-invalid={!!told.name}
-              aria-describedby={id + 'n'}
+              aria-describedby={told.name && id + 'n'}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -117,11 +116,19 @@ export function TokenForm({
               value={draft.name}
               onChange={(e) => set({ name: e.target.value })}
             />
-            <p id={id + 'n'} className="er">
-              {told.name}
-            </p>
+            {told.name && (
+              <p id={id + 'n'} className="er" role="alert">
+                {told.name}
+              </p>
+            )}
           </div>
-          <div className="fd" role="group" aria-label="What it may do">
+          <div
+            className="fd"
+            role="group"
+            aria-label="What it may do"
+            aria-describedby={id + 's'}
+            data-bad={told.scopes && ''}
+          >
             <span className="lb">What it may do</span>
             {SCOPES.map(([scope, about]) => (
               <div className="sc" key={scope}>
@@ -137,15 +144,21 @@ export function TokenForm({
                 <p id={id + scope}>{about}.</p>
               </div>
             ))}
-            <p className={told.scopes ? 'er' : 'hp'}>
+            <p key={told.scopes} id={id + 's'} className={told.scopes ? 'er' : 'hp'} role={told.scopes && 'alert'}>
               {told.scopes ??
                 'Never with a token: the value of a secret, Access, Extensions, an organization, the server, other tokens.'}
             </p>
           </div>
-          <div className="fd" role="group" aria-label="In which repositories">
+          <div
+            className="fd"
+            role="group"
+            aria-label="In which repositories"
+            aria-describedby={id + 'r'}
+            data-bad={told.repos && ''}
+          >
             <span className="lb">In which repositories</span>
             <Repos picked={draft.repos} onPick={(repos) => set({ repos })} />
-            <p className={told.repos ? 'er' : 'hp'}>
+            <p key={told.repos} id={id + 'r'} className={told.repos ? 'er' : 'hp'} role={told.repos && 'alert'}>
               {told.repos ??
                 (draft.repos.length
                   ? ''

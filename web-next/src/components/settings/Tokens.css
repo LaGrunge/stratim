@@ -60,6 +60,11 @@
     border: 1px solid var(--line);
   }
 
+  .stg .hh [aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   /* its calls */
   .stg .cl {
     grid-column: 1 / -1;

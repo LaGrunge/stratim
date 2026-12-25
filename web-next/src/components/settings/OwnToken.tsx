@@ -24,7 +24,8 @@ import { count } from '../../lib/format';
 import { clearSnapshots } from '../../lib/snapshot';
 import { Icon } from '../glyphs';
 import { SectionHead } from './Frame';
-import { Ask, Code } from './tokenParts';
+import { Ask } from './Ask';
+import { Code } from './tokenParts';
 
 const CLI = 'https://github.com/woodpecker-ci/woodpecker/releases';
 

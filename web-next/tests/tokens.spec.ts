@@ -31,6 +31,29 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const made = (page: Page) => page.getByRole('region', { name: /^The value of/ });
 const own = (page: Page) => page.locator('.own-token');
 
+/** Copies the value that is shown, and is done with it. */
+async function take(page: Page) {
+  await made(page).getByRole('button', { name: 'Copy the token' }).click();
+  await expect(made(page)).toContainText('It is copied.');
+  await made(page).getByRole('button', { name: 'Done' }).click();
+  await expect(made(page)).toHaveCount(0);
+}
+/** The changes wait until they are let go on. */
+async function hold(page: Page) {
+  let go = () => {};
+  const held = new Promise<void>((ok) => (go = ok));
+  await page.route(/\/api\/v2\/bot-tokens/, async (r) => {
+    if (r.request().method() !== 'GET') await held;
+    await r.fallback();
+  });
+  return () => go();
+}
+const leave = (page: Page) =>
+  page
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: /^Secrets/ })
+    .click();
+
 /** What the page asks to have changed. */
 function changes(page: Page) {
   const sent: { method: string; path: string; body: unknown }[] = [];
@@ -137,7 +160,7 @@ test('is made with what is picked, shown once, and nowhere kept', async ({ page 
   const asks = page.getByRole('group', { name: 'Leave without the token?' });
   await asks.getByRole('button', { name: 'Stay' }).click();
   await expect(made(page)).toContainText(value);
-  await made(page).getByRole('button', { name: 'Done' }).click();
+  await take(page);
   await expect(row(page, 6)).toContainText('my agent');
   expect(await page.content()).not.toContain(value);
   expect(await kept()).not.toContain(value);
@@ -161,7 +184,7 @@ test('is renewed: the new one is shown, the old one works on for a day', async (
   expect(sent).toEqual([{ method: 'POST', path: '/api/v2/bot-tokens/5/renew', body: { expires_in_days: 30 } }]);
   // a value that is shown is not taken by the next
   await expect(button(page, 'Renew birdwatcher')).toHaveAttribute('aria-disabled', 'true');
-  await made(page).getByRole('button', { name: 'Done' }).click();
+  await take(page);
   await expect(button(page, 'Renew birdwatcher')).toHaveAttribute('aria-disabled', 'false');
   // the renewed one does not end soon, nor does the old one matter any more
   await expect(page.getByRole('navigation', { name: 'Sections' })).not.toContainText('soon');
@@ -202,10 +225,96 @@ test('one whose value was lost on the way is told of', async ({ page }) => {
   await lose(page);
   await page.getByRole('group', { name: 'Renew claude-review?' }).getByRole('button', { name: 'Renew' }).click();
   await expect(page.locator('p[role=alert]')).toHaveText(
-    'claude-review: It was made, but its value did not come. Revoke it and make another.',
+    'claude-review: The new token, stb_xxx6…, was made, but its value did not come. Renew it to get one that does.',
   );
   await expect(row(page, 6)).toBeVisible();
   expect(sent).toHaveLength(1);
+  await button(page, 'Renew claude-review').click();
+  await page.getByRole('group', { name: 'Renew claude-review?' }).getByRole('button', { name: 'Renew' }).click();
+  await expect(made(page)).toContainText('claude-review is renewed');
+  expect(sent.map((x) => x.path)).toEqual(['/api/v2/bot-tokens/5/renew', '/api/v2/bot-tokens/6/renew']);
+});
+
+test('the page is held while one is renewed, and nothing else is begun', async ({ page }) => {
+  await open(page);
+  const go = await hold(page);
+  await button(page, 'Renew claude-review').click();
+  await page.getByRole('group', { name: 'Renew claude-review?' }).getByRole('button', { name: 'Renew' }).click();
+  await leave(page);
+  const asks = page.getByRole('group', { name: 'Leave without the new token?' });
+  await expect(asks).toContainText('would be lost');
+  await expect(page).toHaveURL(AT);
+  await expect(page.getByRole('link', { name: 'Make a token' })).toHaveAttribute('aria-disabled', 'true');
+  await asks.getByRole('button', { name: 'Stay' }).click();
+  // the address of a row leaves nothing
+  await row(page, 4).getByRole('link', { name: 'birdwatcher' }).click();
+  await expect(page).toHaveURL(AT + '#4');
+  await expect(asks).toHaveCount(0);
+  go();
+  await expect(made(page)).toContainText(VALUE);
+  await take(page);
+  await leave(page);
+  await expect(page).toHaveURL('/settings/you/secrets');
+});
+
+test('one that was made after a list that could not be read is not taken for an old one', async ({ page }) => {
+  await fixture(page, 'mode=down');
+  await page.goto(AT + '?new');
+  await page.getByLabel('Name', { exact: true }).fill('birdwatcher');
+  await button(page, 'Add one').click();
+  await button(page, REPO).click();
+  await page.route(/\/api\/v2\/bot-tokens$/, async (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    await fixture(page, 'mode=few');
+    await r.abort();
+  });
+  await button(page, 'Make it').click();
+  await expect(form(page).getByRole('alert')).toContainText('It is not known whether it was made');
+  await expect(form(page)).not.toContainText(/revoke|renew/i);
+});
+
+test('the first thing that is wrong has the focus', async ({ page }) => {
+  await page.goto(AT + '?new');
+  await button(page, 'Make it').click();
+  await expect(page.getByLabel('Name', { exact: true })).toBeFocused();
+  await expect(form(page).getByRole('alert')).toHaveCount(2);
+  await page.getByLabel('Name', { exact: true }).fill('a');
+  await page.getByLabel('read', { exact: true }).uncheck();
+  await button(page, 'Make it').click();
+  await expect(page.getByLabel('read', { exact: true })).toBeFocused();
+  await page.keyboard.press('Space');
+  await button(page, 'Make it').click();
+  await expect(button(page, 'Add one')).toBeFocused();
+  await expect(form(page).getByRole('alert')).toContainText('has to name its repositories');
+});
+
+test('a value that could not be copied is not let go of without a word', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    document.execCommand = () => false;
+  });
+  await open(page);
+  await button(page, 'Renew claude-review').click();
+  await page.getByRole('group', { name: 'Renew claude-review?' }).getByRole('button', { name: 'Renew' }).click();
+  await made(page).getByRole('button', { name: 'Copy the token' }).click();
+  await expect(made(page).getByRole('alert')).toContainText('It could not be copied');
+  const asks = made(page).getByRole('group', { name: 'Do you have the token?' });
+  await button(page, 'Done').click();
+  await asks.getByRole('button', { name: 'Back' }).click();
+  await expect(button(page, 'Done')).toBeFocused();
+  await expect(made(page)).toContainText(VALUE);
+  await button(page, 'Done').click();
+  await asks.getByRole('button', { name: 'I have it' }).click();
+  await expect(made(page)).toHaveCount(0);
+});
+
+test('the form tells that who asks could not be read', async ({ page }) => {
+  await page.route('**/api/v2/whoami', (r) => r.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }));
+  await page.goto(AT + '?new');
+  await expect(page.getByRole('alert')).toContainText('Who you are could not be read.');
+  await page.unroute('**/api/v2/whoami');
+  await button(page, 'Try again').click();
+  await expect(form(page)).toBeVisible();
 });
 
 test('its calls are told, the older ones when asked', async ({ page }) => {
@@ -323,6 +432,8 @@ for (const width of [360, 390, 820, 1440])
     await expect(made(page)).toBeVisible();
     await fits('the value');
     await made(page).getByRole('button', { name: 'Done' }).click();
+    await fits('the question of the value');
+    await made(page).getByRole('button', { name: 'I have it' }).click();
     await button(page, 'Show the token').click();
     await expect(own(page)).toContainText(OWN);
     await fits('the own token');

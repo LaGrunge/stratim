@@ -12,82 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the section Tokens is made of: a question in a row, a value with its
-// button to copy it, and what is asked before something is lost.
+// What the section Tokens is made of: how long one lives, a value with its
+// button to copy it, and what is asked before the page is left.
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useCopy } from '../../lib/clipboard';
 import { DAYS } from '../../lib/model/tokens';
 import { useSecondClick } from '../../lib/secondClick';
-
-/** Asked in the row it is about; Escape and the first button leave all as it is. */
-export function Ask({
-  title,
-  yes,
-  doing,
-  bad,
-  busy,
-  failed,
-  onYes,
-  onNo,
-  children,
-}: {
-  title: string;
-  yes: string;
-  /** the same while it is done */
-  doing: string;
-  bad?: boolean;
-  busy: boolean;
-  failed?: string;
-  onYes: () => void;
-  onNo: () => void;
-  children: ReactNode;
-}) {
-  const no = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useSecondClick();
-  useEffect(() => {
-    // a menu that closes gives the focus back after this
-    const t = setTimeout(() => no.current?.focus({ preventScroll: true }));
-    box.current?.scrollIntoView({ block: 'nearest' });
-    return () => clearTimeout(t);
-  }, []);
-  return (
-    <div
-      className={'h-q' + (bad ? '' : ' calm')}
-      ref={box}
-      role="group"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        if (!busy) onNo();
-      }}
-    >
-      <div>
-        <p>
-          <b>{title}</b> {children}
-        </p>
-        {failed && (
-          <p className="er" role="alert">
-            {failed}
-          </p>
-        )}
-      </div>
-      <button type="button" className="btn sm" ref={no} aria-disabled={busy} onClick={() => !busy && onNo()}>
-        Keep
-      </button>
-      <button
-        type="button"
-        className={'btn sm ' + (bad ? 'bad' : 'pri')}
-        aria-disabled={busy}
-        onClick={() => !busy && onYes()}
-      >
-        {busy ? doing : yes}
-      </button>
-    </div>
-  );
-}
 
 /** How long a token is to live. */
 export const Days = ({ name, value, onPick }: { name: string; value: number; onPick: (days: number) => void }) => (
@@ -111,12 +42,13 @@ export function Code({
   text: string;
   what: string;
   main?: boolean;
-  onCopied?: () => void;
+  /** whether it was, each time */
+  onCopied?: (ok: boolean) => void;
 }) {
   const { copy, state } = useCopy();
   const is = state('it');
   useEffect(() => {
-    if (is === 'copied') onCopied?.();
+    if (is) onCopied?.(is === 'copied');
   }, [is]);
   return (
     <div className="cd">
@@ -138,7 +70,8 @@ export function Leaving({ on, title, children }: { on: () => boolean; title: str
   const lost = useRef(on);
   useEffect(() => void (lost.current = on));
   const leaving = useBlocker({
-    shouldBlockFn: () => lost.current(),
+    // the address of a row keeps the page
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname && lost.current(),
     enableBeforeUnload: () => lost.current(),
     withResolver: true,
   });

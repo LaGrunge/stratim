@@ -349,6 +349,47 @@ func TestBotTokenRenew(t *testing.T) {
 	assert.Contains(t, string(body), "has to name its repos")
 }
 
+// TestBotTokenRenewLimit: a renewed token takes no place among those a user
+// may have, and one that expired gets one only if there is room.
+func TestBotTokenRenewLimit(t *testing.T) {
+	env := newEventsV2Env(t)
+	me := browserAuth(t, env.user)
+	req := BotTokenRequest{Name: "agent", Scopes: []model.BotScope{model.BotScopeRead}}
+	renew := func(id int64) (int, string) {
+		status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/bot-tokens/%d/renew", id), me, BotTokenRenewRequest{})
+		return status, string(body)
+	}
+	now := time.Now()
+	_, hash, shown := model.NewBotTokenSecret()
+	expired := &model.BotToken{
+		OwnerID: env.user.ID, Name: "expired", Hash: hash, Prefix: shown, Scopes: req.Scopes,
+		Created: now.Add(-time.Hour).Unix(), Expires: now.Add(-time.Minute).Unix(),
+	}
+	require.NoError(t, env.store.BotTokenCreate(expired, env.user.Hash, botTokensPerUser, now.Unix()))
+
+	first := env.createBot(t, req)
+	status, body := renew(first.ID)
+	require.Equal(t, http.StatusCreated, status, body)
+	// with the new one as many as there may be: the old one does not count
+	var last BotTokenCreated
+	for range botTokensPerUser - 1 {
+		last = env.createBot(t, req)
+	}
+	status, _ = env.call(t, http.MethodPost, "/api/v2/bot-tokens", me, req)
+	assert.Equal(t, http.StatusConflict, status)
+
+	status, body = renew(expired.ID)
+	assert.Equal(t, http.StatusConflict, status, "one that expired is one more")
+	assert.Contains(t, body, "at most 20 active bot tokens")
+	status, body = renew(last.ID)
+	assert.Equal(t, http.StatusCreated, status, "one that is active keeps its place: %s", body)
+
+	_, err := env.store.BotTokenRevoke(first.ID+1, now.Unix())
+	require.NoError(t, err)
+	status, body = renew(expired.ID)
+	assert.Equal(t, http.StatusCreated, status, body)
+}
+
 func TestEventsV2BotToken(t *testing.T) {
 	env := newEventsV2Env(t)
 	for _, repo := range []*model.Repo{env.mine, env.theirs, env.open} {

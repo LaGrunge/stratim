@@ -14,7 +14,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cliPort, decline, logins, signIn, whoIsIn } from './cliLogin';
+import { AnotherUser, cliPort, decline, logins, signIn, whoIsIn } from './cliLogin';
 import { keys } from './client';
 import { tokensQ } from './tokenList';
 import { makeToken, ownToken, renewToken, ValueLost } from './tokens';
@@ -30,7 +30,7 @@ const draft = { name: ' bot ', scopes: ['read'], repos: [{ id: 2, name: 'a/b' }]
 
 function client() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(keys.whoami, { user: { login: 'me' }, csrf: 'c' } as never);
+  qc.setQueryData(keys.whoami, { user: { id: 1, login: 'me' }, csrf: 'c' } as never);
   return qc;
 }
 beforeEach(() => {
@@ -70,15 +70,44 @@ describe('a new token', () => {
     expect(kept(qc)).not.toContain(SECRET);
   });
 
+  const lost = (list: () => Response) =>
+    (answers = (_, { method }) => (method === 'POST' ? new TypeError('lost') : list()));
+  const failed = (p: Promise<unknown>) => p.then(() => undefined).catch((e: unknown) => e as Error);
+
   it('whose answer was lost is looked for in the list', async () => {
     const qc = client();
     qc.setQueryData(tokensQ().queryKey, [token(1)]);
-    answers = (_, { method }) => (method === 'POST' ? new TypeError('lost') : json({ items: [token(2), token(1)] }));
-    const lost = await renewToken(qc, token(1), 30).catch((e: unknown) => e);
-    expect(lost).toBeInstanceOf(ValueLost);
-    expect((lost as ValueLost).made.id).toBe(2);
+    lost(() => json({ items: [token(2), token(1)] }));
+    const e = await failed(makeToken(qc, draft));
+    expect(e).toBeInstanceOf(ValueLost);
+    expect((e as ValueLost).made.id).toBe(2);
     qc.setQueryData(tokensQ().queryKey, [token(2), token(1)]);
     await expect(makeToken(qc, draft)).rejects.toThrow('not in the list');
+  });
+
+  it('is not told to be made when nothing tells the old ones from it', async () => {
+    lost(() => json({ items: [token(1)] }));
+    const e = await failed(makeToken(client(), draft));
+    expect(e).not.toBeInstanceOf(ValueLost);
+    expect(e!.message).toMatch(/^It is not known whether it was made/);
+    lost(() => json({}, 500));
+    expect((await failed(makeToken(client(), draft)))!.message).toMatch(/^It is not known/);
+    // none of the name: it was not
+    lost(() => json({ items: [token(1, 'another')] }));
+    expect((await failed(makeToken(client(), draft)))!.message).toContain('not in the list');
+  });
+
+  it('in place of another is the one that names, and is to be renewed itself', async () => {
+    const qc = client();
+    // of the same name and as new to the list, but not in its place
+    lost(() => json({ items: [token(4), { ...token(3), prefix: 'stb_new' }, { ...token(1), renewed_by: 3 }] }));
+    const e = await failed(renewToken(qc, token(1), 30));
+    expect((e as ValueLost).made.id).toBe(3);
+    expect(e!.message).toContain('stb_new…');
+    expect(e!.message).toContain('Renew it');
+    expect(e!.message).not.toMatch(/revoke/i);
+    lost(() => json({ items: [token(4), token(1)] }));
+    expect((await failed(renewToken(qc, token(1), 30)))!.message).toContain('not in the list');
   });
 });
 
@@ -95,9 +124,9 @@ describe('the login of the CLI', () => {
       url.startsWith('http://localhost:')
         ? json({ ok: 'true' })
         : url.endsWith('whoami')
-          ? json({ user: { login: 'me' }, csrf: 'c' })
+          ? json({ user: { id: 1, login: 'me' }, csrf: 'c' })
           : new Response(SECRET);
-    expect(await signIn(qc, 12345)).toBe(true);
+    expect(await signIn(qc, 12345, 1)).toBe(true);
     const last = calls.at(-1)!;
     expect(last.url).toBe('http://localhost:12345/token');
     expect(last.init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' });
@@ -112,11 +141,30 @@ describe('the login of the CLI', () => {
       url.startsWith('http://localhost:')
         ? cli
         : url.endsWith('whoami')
-          ? json({ user: { login: 'me' }, csrf: 'c' })
+          ? json({ user: { id: 1, login: 'me' }, csrf: 'c' })
           : new Response(SECRET);
-    expect(await signIn(client(), 12345)).toBe(false);
+    expect(await signIn(client(), 12345, 1)).toBe(false);
     cli = new TypeError('refused');
-    expect(await signIn(client(), 12345)).toBe(false);
+    expect(await signIn(client(), 12345, 1)).toBe(false);
+  });
+
+  it('sends nothing of another user than the one who was asked', async () => {
+    const who = (id: number, csrf: string) => json({ user: { id, login: 'x' }, csrf });
+    answers = (url) => (url.endsWith('whoami') ? who(2, 'c') : new Response(SECRET));
+    await expect(signIn(client(), 12345, 1)).rejects.toBeInstanceOf(AnotherUser);
+    expect(calls).toHaveLength(1);
+    await expect(signIn(client(), 12345, undefined)).rejects.toBeInstanceOf(AnotherUser);
+    // signed in between the two reads: the token of the second is let go of
+    let reads = 0;
+    answers = (url, { headers }) =>
+      url.endsWith('whoami')
+        ? who(++reads, 'c' + reads)
+        : (headers as Record<string, string>)['X-CSRF-TOKEN'] === 'c2'
+          ? new Response(SECRET)
+          : new Response('', { status: 401 });
+    await expect(signIn(client(), 12345, 1)).rejects.toBeInstanceOf(AnotherUser);
+    expect(reads).toBe(2);
+    expect(calls.some((c) => c.url.startsWith('http://localhost'))).toBe(false);
   });
 
   it('declines with no token, and asks the server for none', async () => {
@@ -129,7 +177,7 @@ describe('the login of the CLI', () => {
   it('sends nothing for nobody', async () => {
     answers = () => json({}, 401);
     expect(await whoIsIn()).toBeNull();
-    await expect(signIn(client(), 12345)).rejects.toMatchObject({ status: 401 });
+    await expect(signIn(client(), 12345, 1)).rejects.toMatchObject({ status: 401 });
     expect(calls.every((c) => c.url.endsWith('whoami'))).toBe(true);
   });
 

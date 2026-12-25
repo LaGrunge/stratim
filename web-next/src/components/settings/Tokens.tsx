@@ -27,13 +27,14 @@ import { useLayout } from '../../lib/layout';
 import { calledAt, daysOf, endWord, usedWord } from '../../lib/model/tokens';
 import { endsSoon, isLive } from '../../lib/model/tokensMark';
 import { ownSettingsLink } from '../../lib/settingsLinks';
-import { Item, Menu } from '../crons/CronMenu';
+import { Item } from '../crons/CronMenu';
 import { Unread } from '../Unread';
+import { Ask, RowMenu } from './Ask';
 import { SectionHead } from './Frame';
 import type { HeldProps } from './HeldCard';
 import { OwnToken, serverAddress } from './OwnToken';
 import { TokenForm } from './TokenForm';
-import { Ask, Code, Days, Leaving } from './tokenParts';
+import { Code, Days, Leaving } from './tokenParts';
 import './Held.css';
 import './Tokens.css';
 
@@ -43,7 +44,8 @@ const names = new Map<number, string>();
 export default function Tokens(_: HeldProps) {
   const navigate = useNavigate();
   const fresh = useRouterState({ select: (s) => 'new' in s.location.search });
-  const who = useQuery(q.whoami()).data;
+  const whoQ = useQuery(q.whoami());
+  const who = whoQ.data;
   const [made, setMade] = useState<{ token: BotTokenMade; renewed: boolean }>();
   const [lost, setLost] = useState<string>();
   const close = () => void navigate({ ...HERE, replace: true });
@@ -61,6 +63,8 @@ export default function Tokens(_: HeldProps) {
         }}
         onCancel={close}
       />
+    ) : whoQ.error && !whoQ.isFetching ? (
+      <Unread title="Who you are could not be read." error={whoQ.error} onRetry={() => void whoQ.refetch()} />
     ) : (
       <div className="card wait" aria-busy="true" />
     );
@@ -82,13 +86,21 @@ export default function Tokens(_: HeldProps) {
 
 /** The value of a token just made: here, this once. */
 function Made({ token, renewed, onDone }: { token: BotTokenMade; renewed: boolean; onDone: () => void }) {
+  /** whether the last try to copy it went well, and whether one ever did */
+  const [last, setLast] = useState<boolean>();
   const [copied, setCopied] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const done = useRef<HTMLButtonElement>(null);
   const over = useRef(false);
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
     box.current?.querySelector('button')?.focus({ preventScroll: true });
     box.current?.scrollIntoView({ block: 'nearest' });
   }, []);
+  const finish = () => {
+    over.current = true;
+    onDone();
+  };
   return (
     <section className="made" ref={box} aria-label={`The value of ${token.name}`}>
       <div className="card held">
@@ -100,26 +112,54 @@ function Made({ token, renewed, onDone }: { token: BotTokenMade; renewed: boolea
             <b>Copy the token now: it is not shown again.</b>
             {renewed && ' The one before works for a day more, or till its own end: put this one in its place by then.'}
           </p>
-          <Code text={token.token} what="the token" main onCopied={() => setCopied(true)} />
+          <Code
+            text={token.token}
+            what="the token"
+            main
+            onCopied={(ok) => {
+              setLast(ok);
+              if (!ok) return;
+              setCopied(true);
+              setAsking(false);
+            }}
+          />
           <p>To try it, with the token in STRATIM_BOT_TOKEN:</p>
           <Code
             text={`curl -H "X-Stratim-Token: $STRATIM_BOT_TOKEN" "${serverAddress()}/api/v2/whoami"`}
             what="the example"
           />
         </div>
-        <div className="foot">
-          <span>{copied ? 'It is copied.' : 'It is not copied yet.'}</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              over.current = true;
-              onDone();
-            }}
-          >
-            Done
-          </button>
-        </div>
+        {asking ? (
+          <div className="pt">
+            <Ask
+              title="Do you have the token?"
+              no="Back"
+              yes="I have it"
+              doing=""
+              busy={false}
+              onYes={finish}
+              onNo={() => {
+                setAsking(false);
+                setTimeout(() => done.current?.focus());
+              }}
+            >
+              It was not copied here, and is not shown again.
+            </Ask>
+          </div>
+        ) : (
+          <div className="foot">
+            <span role={last === false ? 'alert' : undefined} className={last === false ? 'er' : undefined}>
+              {last === false
+                ? 'It could not be copied: select it above and copy it yourself.'
+                : copied
+                  ? 'It is copied.'
+                  : 'It is not copied yet.'}
+            </span>
+            <button type="button" className="btn" ref={done} onClick={() => (copied ? finish() : setAsking(true))}>
+              Done
+            </button>
+          </div>
+        )}
         <Leaving title="Leave without the token?" on={() => !over.current && !copied}>
           It is not copied yet, and is not shown again.
         </Leaving>
@@ -323,7 +363,7 @@ function List({
   };
 
   const add = (kind: string) => (
-    <Link {...HERE} search={{ new: '1' }} className={kind} disabled={blocked}>
+    <Link {...HERE} search={{ new: '1' }} className={kind} disabled={blocked || busy}>
       Make a token
     </Link>
   );
@@ -373,6 +413,9 @@ function List({
                 {old && <ul aria-label="Tokens that ended">{over.map(row)}</ul>}
               </>
             )}
+            <Leaving title="Leave without the new token?" on={() => busy && act?.is === 'renew'}>
+              It is on its way. Its value is shown here once, and would be lost.
+            </Leaving>
             <p role="status" className={said ? 'foot h-s' : 'vh'}>
               {said}
             </p>
@@ -381,15 +424,6 @@ function List({
       </section>
       <OwnToken bots={live.length} />
     </>
-  );
-}
-
-function RowMenu({ children, ...rest }: Pick<Parameters<typeof Menu>[0], 'name' | 'busy' | 'children'>) {
-  const button = useRef<HTMLButtonElement>(null);
-  return (
-    <Menu {...rest} button={button}>
-      {children}
-    </Menu>
   );
 }
 

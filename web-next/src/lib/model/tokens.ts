@@ -25,7 +25,7 @@ export const SCOPES: readonly (readonly [string, string])[] = [
   ['restart', 'Restart and cancel pipelines'],
   [
     'settings',
-    'Change the settings of Pull requests and Builds, but the configuration file, where you are an admin of the repository, and the crons where you may push. Each change is in the history with the name of the token. It needs read',
+    'Change Pull requests, Builds and crons in the settings of a repository, as far as you may yourself. The configuration file stays for people, and each change is in the history with the name of the token',
   ],
 ];
 

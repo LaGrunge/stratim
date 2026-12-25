@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { APP_BASE } from '../../lib/base';
-import { cliPort, decline, logins, signIn, whoIsIn } from '../../lib/api/cliLogin';
+import { AnotherUser, cliPort, decline, logins, signIn, whoIsIn } from '../../lib/api/cliLogin';
 import { HttpError } from '../../lib/api/client';
 import { whyNot } from '../../lib/api/tokens';
 import { Unread } from '../Unread';
@@ -98,10 +98,10 @@ function Ask({ port }: { port: number }) {
     setState('sends');
     setWhy(undefined);
     try {
-      setState((await signIn(qc, port)) ? 'done' : 'failed');
+      setState((await signIn(qc, port, who.data?.user?.id)) ? 'done' : 'failed');
     } catch (e) {
-      // signed out meanwhile: the logins take the place of the question
-      if (e instanceof HttpError && e.status === 401) await who.refetch();
+      // signed out meanwhile: the logins take the place of the question; another user: they are asked
+      if (e instanceof AnotherUser || (e instanceof HttpError && e.status === 401)) await who.refetch();
       setWhy(whyNot(e));
       setState('asks');
     }

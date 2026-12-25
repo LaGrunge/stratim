@@ -101,6 +101,23 @@ test('a login that ended meanwhile does not lose the page', async ({ page }) => 
   expect(got).toEqual([]);
 });
 
+test('another user who signed in since, in another tab, is asked first', async ({ page, context }) => {
+  const got = await cli(page);
+  await page.goto(AT);
+  await expect(page.getByRole('main')).toContainText('may do all that LaGrunge may');
+  await page.request.post('/__fixture/tokens?as=bob');
+  const other = await context.newPage();
+  await other.goto(AT);
+  await expect(other.getByRole('main')).toContainText('may do all that bob may');
+  await button(page, 'Sign in').click();
+  await expect(page.getByRole('alert')).toContainText('Another user is signed in by now');
+  await expect(page.getByRole('main')).toContainText('may do all that bob may');
+  expect(got).toEqual([]);
+  await button(page, 'Sign in').click();
+  await expect(title(page)).toHaveText('The CLI is signed in');
+  expect(got).toEqual([{ token: OWN + '-of-bob' }]);
+});
+
 for (const port of ['', '?port=', '?port=99999', '?port=80@evil.example', '?port=80%2Fx', '?port=0'])
   test(`an address with ${port || 'no port'} gives nothing to anybody`, async ({ page }) => {
     const urls: string[] = [];
