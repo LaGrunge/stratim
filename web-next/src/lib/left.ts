@@ -25,6 +25,8 @@ export interface Lost {
   /** the key of the setting; none of several */
   key?: string;
   title: string;
+  /** what did not happen, as a sentence, where nothing is set: “x was not turned off.” */
+  what?: string;
   /** no: there was no answer, and nothing could be read since */
   known: boolean;
   why: string;

@@ -22,18 +22,20 @@ import { queueQ } from '../../lib/api/queueRead';
 import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import type { RepoState } from '../../lib/api/types';
-import { apiPath, APP_BASE } from '../../lib/base';
+import { apiPath } from '../../lib/base';
+import { forgeName } from '../../lib/forge';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { queueMark } from '../../lib/model/queueMark';
 import { cronsNote, repoCount } from '../../lib/model/settings';
 import { tokensMark } from '../../lib/model/tokensMark';
+import { useSaid } from '../../lib/said';
 import { orgSettingsLink, ownSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
 import { clearSnapshots } from '../../lib/snapshot';
-import { Icon } from '../glyphs';
 import { RepoTag } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
+import { ReadAgain } from './ReadAgain';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -47,6 +49,7 @@ export function SettingsPage() {
   const queue = queueMark(useQuery({ ...queueQ(), enabled: !!admin }).data);
   const repos = reposQ.data?.items;
   const by = new Map<string, RepoState>(states?.items.map((s) => [s.repo, s]));
+  const said = useSaid('/settings');
   const live = useLive();
   useEffect(() => live.start(), [live]);
   if (!useStyled(narrow)) return <Unstyled title="Settings" />;
@@ -56,8 +59,11 @@ export function SettingsPage() {
         <ScreenTitle icon="gear">Settings</ScreenTitle>
       </div>
       <p className="sum">Pick what to set. The gear on a page of a repository leads straight to its own.</p>
+      <p role="status" className={said ? 'ok-said' : 'vh'}>
+        {said}
+      </p>
       <div className="hub">
-        <List title="Repositories">
+        <List title="Repositories" action={<ReadAgain forge={forgeName(repos?.find((r) => r.forge_url)?.forge_url)} />}>
           <Rows q={reposQ} what="The repositories could not be read.">
             {repos?.map((r) => (
               <Link key={r.id} {...repoSettingsLink(r.full_name)}>
@@ -68,10 +74,7 @@ export function SettingsPage() {
             ))}
             {repos?.length === MOST_REPOS && <p>These are the newest {MOST_REPOS}: another opens by its address.</p>}
           </Rows>
-          <a href={`${APP_BASE}legacy/repos/add`}>
-            Turn on another repository…
-            <Icon name="ext" size={13} />
-          </a>
+          <Link to="/settings/turn-on">Turn on another repository…</Link>
         </List>
         <div>
           <List title="Organizations">
@@ -111,9 +114,12 @@ export function SettingsPage() {
   );
 }
 
-const List = ({ title, children }: { title: string; children: ReactNode }) => (
+const List = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (
   <section aria-label={title}>
-    <h2>{title}</h2>
+    <div className="hd">
+      <h2>{title}</h2>
+      {action}
+    </div>
     <div className="card">{children}</div>
   </section>
 );

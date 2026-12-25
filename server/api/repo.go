@@ -50,6 +50,35 @@ func abortFollow(c *gin.Context, err error) {
 	c.String(http.StatusInternalServerError, "Could not take over the owner and the name of the repository from the forge.")
 }
 
+// abortForge answers why the forge did not do what the user asked for; login is whose
+// access the server used.
+func abortForge(c *gin.Context, err error, login string) {
+	status := http.StatusConflict
+	var reason string
+	switch {
+	case errors.Is(err, forge_types.ErrRateLimited):
+		reason = "The forge takes no more calls of " + login + " for now. Try again later."
+	case errors.Is(err, forge_types.ErrRepoNotFound):
+		reason = "The forge has no such repository, or does not show it to " + login + "."
+	case errors.Is(err, forge_types.ErrRepoDenied), errors.Is(err, forge_types.ErrTokenRefused):
+		reason = "The forge refused the access of " + login + ", who is to sign in here again."
+	default:
+		status = http.StatusInternalServerError
+		reason = "The forge did not answer as it should, or does not let " + login + " change the webhooks of the repository."
+	}
+	log.Error().Err(err).Str("user", login).Msg("the forge did not do what was asked for a repo")
+	c.String(status, reason)
+	c.Abort()
+}
+
+// forgeFailed is an error of the forge, with the login whose access the server used.
+type forgeFailed struct {
+	error
+	login string
+}
+
+func (e *forgeFailed) Unwrap() error { return e.error }
+
 // lockedTimeout is how long the forge is waited for while a repo is locked, all calls
 // together.
 const lockedTimeout = time.Minute
@@ -453,7 +482,7 @@ func DeleteRepo(c *gin.Context) {
 			if err := _store.UpdateRepo(&was); err != nil {
 				log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again whose webhook is still there")
 			}
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			abortForge(c, err, user.Login)
 			return
 		}
 	}
@@ -517,6 +546,10 @@ func RepairRepo(c *gin.Context) {
 			abortFollow(c, err)
 			return
 		}
+		if failed, ok := errors.AsType[*forgeFailed](err); ok {
+			abortForge(c, failed.error, failed.login)
+			return
+		}
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
@@ -549,14 +582,13 @@ func MoveRepo(c *gin.Context) {
 
 	to, exists := c.GetQuery("to")
 	if !exists {
-		err := fmt.Errorf("missing required to query value")
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		c.String(http.StatusBadRequest, "to: give the owner and the name of the repository on the forge")
 		return
 	}
 
 	owner, name, errParse := model.ParseRepo(to)
 	if errParse != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, errParse)
+		c.String(http.StatusBadRequest, "to: want an owner and a name, as owner/name")
 		return
 	}
 
@@ -570,12 +602,12 @@ func MoveRepo(c *gin.Context) {
 	asked := time.Now()
 	from, err := _forge.Repo(ctx, user, "", owner, name)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		abortForge(c, err, user.Login)
 		return
 	}
 	from.ForgeID = repo.ForgeID
 	if !from.Perm.Admin {
-		c.AbortWithStatus(http.StatusUnauthorized)
+		c.String(http.StatusForbidden, "You need to administer %s on the forge.", from.FullName)
 		return
 	}
 
@@ -613,7 +645,7 @@ func MoveRepo(c *gin.Context) {
 		log.Trace().Err(err).Msgf("deactivate repo '%s' for move to activate later, got an error", strconv.FormatInt(repo.ID, 10))
 	}
 	if err := _forge.Activate(ctx, user, repo, hookURL); err != nil {
-		c.String(http.StatusInternalServerError, err.Error())
+		abortForge(c, err, user.Login)
 		return
 	}
 	webhook.Connected(_store, _forge, repo)
@@ -725,7 +757,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 	if err != nil {
 		log.Error().Err(err).Msgf("get repo '%s/%s' from forge", repo.Owner, repo.Name)
-		return fmt.Errorf("fetching repo from forge: %w", err)
+		return &forgeFailed{fmt.Errorf("fetching repo from forge: %w", err), repoUser.Login}
 	}
 
 	from.ForgeID = repo.ForgeID
@@ -766,7 +798,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 
 	if err := _forge.Activate(ctx, repoUser, repo, hookURL); err != nil {
-		return err
+		return &forgeFailed{err, repoUser.Login}
 	}
 	webhook.Connected(_store, _forge, repo)
 	return nil

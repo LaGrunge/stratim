@@ -200,6 +200,27 @@ func (s storage) RepoTold(repo *model.Repo) error {
 	})
 }
 
+func (s storage) RepoContents(repoID int64) (*model.RepoContents, error) {
+	has := new(model.RepoContents)
+	for _, of := range []struct {
+		n     *int64
+		where builder.Eq
+		bean  any
+	}{
+		{&has.Pipelines, builder.Eq{}, new(model.Pipeline)},
+		{&has.Secrets, builder.Eq{}, new(model.Secret)},
+		{&has.Registries, builder.Eq{}, new(model.Registry)},
+		{&has.Crons, builder.Eq{"managed": false}, new(model.Cron)},
+	} {
+		n, err := s.engine.Where(builder.Eq{"repo_id": repoID}).And(of.where).Count(of.bean)
+		if err != nil {
+			return nil, err
+		}
+		*of.n = n
+	}
+	return has, nil
+}
+
 func (s storage) DeleteRepo(repo *model.Repo) error {
 	return retryWrite(func() error {
 		return s.deleteRepo(s.engine.NewSession(), repo)

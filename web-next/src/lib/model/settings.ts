@@ -59,11 +59,12 @@ export const AGENTS: Section = { key: 'agents', title: 'Agents' };
 export const QUEUE: Section = { key: 'queue', title: 'Queue' };
 const ABOUT: Section = { key: 'about', title: 'About' };
 export const FORGES: Section = { key: 'forges', title: 'Forges' };
+export const REPOSITORY: Section = { key: 'repository', title: 'Repository' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
 export const SECTIONS: Record<Level, readonly Section[]> = {
-  repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS],
+  repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS, REPOSITORY],
   org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, AGENTS],
   you: [TOKENS, AGENTS, SECRETS, REGISTRIES],
   server: [QUEUE, SECRETS, REGISTRIES, AGENTS, FORGES, ABOUT],
@@ -74,10 +75,7 @@ export const sectionsOf = (level: Level, s: LevelSettings | undefined) =>
   SECTIONS[level].filter((of) => !of.needs || (s && of.needs in s.settings));
 
 const OLD: Record<Level, readonly OldSection[]> = {
-  repo: [
-    { title: 'Badge', about: 'The state of a branch, for a README', path: '/badge' },
-    { title: 'Repair and delete', about: 'Its webhook made anew; turn off, delete', path: '/actions' },
-  ],
+  repo: [],
   org: [],
   you: [{ title: 'Language and theme', about: 'Of the old UI', path: '' }],
   server: [
@@ -143,7 +141,7 @@ export interface Mark {
 }
 
 /** How much the level sets itself of the settings of these keys, or of all it is told of. */
-function ownOf(s: LevelSettings, keys = Object.keys(s.settings)): number {
+export function ownOf(s: LevelSettings, keys = Object.keys(s.settings)): number {
   const own = keys.flatMap((key): unknown[] => {
     if (key === TRACKERS_KEY) return trackersOf(s).map((t) => t.own);
     const is = s.settings[key];

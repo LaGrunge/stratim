@@ -2359,6 +2359,55 @@
         }
       }
     },
+    "/v2/repos/{repo_id}/contents": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/RepoContents"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos/{repo_id}/crons": {
       "get": {
         "produces": [
@@ -8018,6 +8067,23 @@
         }
       }
     },
+    "RepoContents": {
+      "type": "object",
+      "properties": {
+        "crons": {
+          "type": "integer"
+        },
+        "pipelines": {
+          "type": "integer"
+        },
+        "registries": {
+          "type": "integer"
+        },
+        "secrets": {
+          "type": "integer"
+        }
+      }
+    },
     "RepoError": {
       "type": "object",
       "properties": {
@@ -8032,6 +8098,9 @@
     "RepoForge": {
       "type": "object",
       "properties": {
+        "acts_as": {
+          "type": "string"
+        },
         "checked_at": {
           "type": "string"
         },

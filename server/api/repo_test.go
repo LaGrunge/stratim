@@ -32,6 +32,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
@@ -320,6 +321,53 @@ func TestDisableRepoFirstHere(t *testing.T) {
 		DeleteRepo(tc.Ctx)
 		assert.Equal(t, fails != nil, stored().IsActive)
 		assert.Equal(t, fails != nil, stored().UserID == user.ID)
+	}
+}
+
+// TestRepoToldWhyTheForgeDidNot: what the forge refuses is told in words, with whose access
+// the server used.
+func TestRepoToldWhyTheForgeDidNot(t *testing.T) {
+	s := newTestStore(t)
+	owner := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	other := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "2", Hash: "hash-2"}
+	require.NoError(t, s.CreateUser(owner))
+	require.NoError(t, s.CreateUser(other))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: owner.OrgID, UserID: owner.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	for _, test := range []struct {
+		name, target string
+		call         func(*gin.Context)
+		fails        error
+		code         int
+		says         string
+	}{
+		{"repair, gone", "/", RepairRepo, forge_types.ErrRepoNotFound, http.StatusConflict, "does not show it to alice"},
+		{"repair, refused", "/", RepairRepo, forge_types.ErrTokenRefused, http.StatusConflict, "the access of alice"},
+		{"repair, too many", "/", RepairRepo, forge_types.ErrRateLimited, http.StatusConflict, "Try again later"},
+		{"repair, silent", "/", RepairRepo, errors.New("bad gateway"), http.StatusInternalServerError, "did not answer as it should"},
+		{"move, gone", "/?to=alice/new", MoveRepo, forge_types.ErrRepoNotFound, http.StatusConflict, "does not show it to bob"},
+		{"move, no admin", "/?to=alice/new", MoveRepo, nil, http.StatusForbidden, "administer alice/new"},
+		{"move, no name", "/?to=new", MoveRepo, nil, http.StatusBadRequest, "owner/name"},
+		{"move, nowhere", "/", MoveRepo, nil, http.StatusBadRequest, "give the owner"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := moveRepoForge(t)
+			var told *model.Repo
+			if test.fails == nil {
+				told = &model.Repo{ForgeRemoteID: "10", Owner: "alice", Name: "new", FullName: "alice/new", Perm: &model.Perm{Push: true}}
+			}
+			f.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(told, test.fails).Maybe()
+			tc := newTestContext(t, s)
+			withUser(other)(tc)
+			withRepo(repo, &model.Perm{Admin: true})(tc)
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, test.target, nil)
+			test.call(tc.Ctx)
+			assert.Equal(t, test.code, tc.Ctx.Writer.Status())
+			assert.Contains(t, tc.Recorder.Body.String(), test.says)
+		})
 	}
 }
 

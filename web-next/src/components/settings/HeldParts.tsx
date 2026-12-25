@@ -17,12 +17,7 @@ import type { Went } from '../../lib/api/changeHeld';
 import { Bar } from './Ask';
 import type { useCard } from './useCard';
 
-/** What was asked of one did not go; what: that it was not. */
-export const NotDone = ({ went, what }: { went: { known: boolean; why: string }; what: string }) => (
-  <>
-    <b>{went.known ? `It was not ${what}.` : `It is not known whether it was ${what}.`}</b> {went.why}
-  </>
-);
+export { NotDone } from './NotDone';
 
 /** How the last try went. */
 export function How<T>({ went, now, fresh }: { went: Went<T>; now: (key: string, of: T) => string; fresh: boolean }) {

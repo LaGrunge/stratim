@@ -309,3 +309,8 @@ type RepoLastPipeline struct {
 	*APIRepo
 	LastPipeline *APIPipeline `json:"last_pipeline,omitempty"`
 } //	@name	RepoLastPipeline
+
+// RepoContents counts what is deleted with a repo.
+type RepoContents struct {
+	Pipelines, Secrets, Registries, Crons int64
+}

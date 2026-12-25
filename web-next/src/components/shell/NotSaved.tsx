@@ -43,7 +43,8 @@ export function NotSaved() {
           <div className="card unread" role="alert" key={i}>
             <p>
               <b>
-                {l.known ? `${what} was not changed` : `It is not known whether ${what} was changed`} in {l.name}.
+                {l.what ??
+                  `${l.known ? `${what} was not changed` : `It is not known whether ${what} was changed`} in ${l.name}.`}
               </b>{' '}
               {l.why}
             </p>

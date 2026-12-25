@@ -69,6 +69,9 @@ type Store interface {
 	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
+	// RepoContents counts what a deletion of the repo takes with it: its pipelines, and
+	// the secrets, the registries and the crons made in it, not those of its config.
+	RepoContents(repoID int64) (*model.RepoContents, error)
 	// CreateRepo creates a new repository.
 	CreateRepo(*model.Repo) error
 	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does.

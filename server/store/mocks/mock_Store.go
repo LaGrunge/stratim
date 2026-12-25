@@ -16906,6 +16906,68 @@ func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.R
 	return _c
 }
 
+// RepoContents provides a mock function for the type MockStore
+func (_mock *MockStore) RepoContents(repoID int64) (*model.RepoContents, error) {
+	ret := _mock.Called(repoID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoContents")
+	}
+
+	var r0 *model.RepoContents
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (*model.RepoContents, error)); ok {
+		return returnFunc(repoID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) *model.RepoContents); ok {
+		r0 = returnFunc(repoID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.RepoContents)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) error); ok {
+		r1 = returnFunc(repoID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_RepoContents_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoContents'
+type MockStore_RepoContents_Call struct {
+	*mock.Call
+}
+
+// RepoContents is a helper method to define mock.On call
+//   - repoID int64
+func (_e *MockStore_Expecter) RepoContents(repoID any) *MockStore_RepoContents_Call {
+	return &MockStore_RepoContents_Call{Call: _e.mock.On("RepoContents", repoID)}
+}
+
+func (_c *MockStore_RepoContents_Call) Run(run func(repoID int64)) *MockStore_RepoContents_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoContents_Call) Return(repoContents *model.RepoContents, err error) *MockStore_RepoContents_Call {
+	_c.Call.Return(repoContents, err)
+	return _c
+}
+
+func (_c *MockStore_RepoContents_Call) RunAndReturn(run func(repoID int64) (*model.RepoContents, error)) *MockStore_RepoContents_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RepoFindMany provides a mock function for the type MockStore
 func (_mock *MockStore) RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error) {
 	ret := _mock.Called(ids, fullNames)

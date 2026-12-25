@@ -20,6 +20,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import { repositoryQ } from '../../lib/api/repository';
 import { settingsQ } from '../../lib/api/settings';
 import { APP_BASE } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
@@ -32,6 +33,7 @@ import {
   oldPath,
   oldSections,
   PULLS_KEYS,
+  REPOSITORY,
   sectionsOf,
   setHere,
   summaryOf,
@@ -42,6 +44,7 @@ import {
   type Summary,
 } from '../../lib/model/settings';
 import { repoName } from '../../lib/model/kind';
+import { repositoryMark } from '../../lib/model/repositoryMark';
 import { settingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 import { NotFound } from '../notfound/NotFound';
@@ -82,9 +85,16 @@ export function SectionHead({
 export function RepoFrame({ repo, section, children }: { repo: string; section?: string; children: ReactNode }) {
   const of = useLevel('repo', repo);
   const headsQ = useQuery(q.heads([repo]));
+  const stands = repositoryMark(useQuery(repositoryQ(repo)).data);
   if (of.gone) return <NotFound />;
   return (
-    <Frame level="repo" of={of} name={repo} section={section} marks={{ [CRONS.key]: brokenCrons(headsQ.data?.items) }}>
+    <Frame
+      level="repo"
+      of={of}
+      name={repo}
+      section={section}
+      marks={{ [CRONS.key]: brokenCrons(headsQ.data?.items), [REPOSITORY.key]: stands }}
+    >
       {children}
     </Frame>
   );
