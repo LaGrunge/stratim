@@ -645,7 +645,8 @@ func (q *fifo) process() {
 
 		q.Lock()
 		if q.paused {
-			q.trackWaits()
+			// nothing is handed out, but the order holds, and who waits for whom
+			q.arrange()
 			q.Unlock()
 			continue
 		}
@@ -730,6 +731,9 @@ func (q *fifo) filterWaiting() {
 		if _, ok := blocked[element]; !ok {
 			task, _ := element.Value.(*model.Task)
 			task.Queued = nextStamp()
+			if w := q.waits[task.ID]; w != nil {
+				w.queued = q.clock()
+			}
 			q.dirty = true
 		}
 	}

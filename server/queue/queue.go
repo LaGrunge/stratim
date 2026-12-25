@@ -257,8 +257,10 @@ type WaitingTask struct {
 	Task *model.Task
 	// Limited: it waits for a place among those of its concurrency limit.
 	Limited bool
-	// Since is when it began to wait for that.
+	// Since is when it began to wait for that, whether the queue was paused meanwhile or not.
 	Since time.Time
+	// Queued is since when it waits for no other task, whatever it waited for since.
+	Queued time.Time
 }
 
 // Config holds the configuration for the queue.

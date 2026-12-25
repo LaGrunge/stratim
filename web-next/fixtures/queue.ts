@@ -22,14 +22,18 @@ let paused = false;
 /** the pipelines put first, the last one first */
 let firsts: number[] = [];
 let from = Date.now();
+/** how far the clock of the server is ahead of the one of the browser, ms */
+let skew = 0;
 
-export function setQueue(m: QueueMode | undefined, given: { paused?: string } = {}) {
+export function setQueue(m: QueueMode | undefined, given: { paused?: string; skew?: string } = {}) {
   if (m) {
     mode = m;
     firsts = [];
+    skew = 0;
     paused = false;
     from = Date.now();
   }
+  if (given.skew) from = Date.now() + (skew = Number(given.skew));
   if (given.paused) paused = given.paused === '1';
 }
 export const queueDown = () => mode === 'down';
@@ -44,6 +48,7 @@ const waits = (reason: string, title: string, message: string, min: number, more
   title,
   message,
   since: new Date(from - min * 60_000).toISOString(),
+  queued_at: new Date(from - min * 60_000).toISOString(),
   settings_of: 'server',
   ...more,
 });
@@ -63,7 +68,7 @@ const row = (repo: string, pipeline: number, workflows: string[], waiting?: Wait
   repo,
   pipeline_id: 900_000 + pipeline,
   pipeline,
-  workflows,
+  workflows: workflows.map((name, i) => ({ pid: i + 1, name })),
   waiting,
   labels,
 });
@@ -111,14 +116,19 @@ function few(): QueueWait[] {
 const many = () =>
   Array.from({ length: 500 }, (_, i) => row(i % 3 ? ENGINE : OWN, 5000 + i, ['build', 'mtr'], busy(i * 2, 90), [ARM]));
 
+/** n workflows, 8 of a pipeline; the last one is alone. */
 const runs = (n: number): QueueRun[] =>
-  Array.from({ length: n }, (_, i) => ({
-    repo: i % 4 ? ENGINE : OWN,
-    pipeline_id: 904_000 + Math.floor(i / 8),
-    pipeline: 4000 + Math.floor(i / 8),
-    workflow: i % 8 ? `mtr-${i % 8}` : 'build',
-    agent_id: 1 + (i % 2),
-    agent: i % 2 ? 'arm64-metal-2' : 'arm64-metal-1',
+  Array.from({ length: Math.ceil(n / 8) + 1 }, (_, i) => ({
+    repo: i % 2 ? OWN : ENGINE,
+    pipeline_id: 904_000 + i,
+    pipeline: 4000 + i,
+    workflows: Array.from({ length: i * 8 < n ? Math.min(8, n - i * 8) : 1 }, (_, w) => ({
+      pid: w + 1,
+      name: w ? 'mtr' : 'build',
+      labels: [ARM],
+      agent_id: 1 + (w % 2),
+      agent: w % 2 ? 'arm64-metal-2' : 'arm64-metal-1',
+    })),
   }));
 
 export function queueV2(): QueueView {
@@ -131,22 +141,32 @@ export function queueV2(): QueueView {
     .sort((a, b) => (place(a.w) === place(b.w) ? a.i - b.i : place(a.w) - place(b.w)))
     .map(({ w }) => ({
       ...w,
-      first: firsts.includes(w.pipeline_id) || undefined,
+      first: firsts[0] === w.pipeline_id || undefined,
       waiting:
-        paused && w.waiting
-          ? waits(
-              'queue_paused',
-              'The queue is paused.',
-              'An admin of the server paused it: nothing starts until it goes on.',
-              1,
-            )
+        // those no agent takes are told all the same
+        paused && w.waiting && w.waiting.reason !== 'no_matching_agent'
+          ? {
+              ...w.waiting,
+              reason: 'queue_paused',
+              title: 'The queue is paused.',
+              message: 'An admin of the server paused it: nothing starts until it goes on.',
+            }
           : w.waiting,
     }));
-  const others = none ? [] : [after(OWN, 963, ['web'], 'build'), after(ENGINE, 4518, ['packages', 'publish'], 'mtr')];
-  const running = none ? [] : runs(long ? 300 : 12);
+  const others = (
+    none
+      ? []
+      : [
+          after(OWN, 963, ['web'], 'build'),
+          after(ENGINE, 4518, ['packages', 'publish'], 'mtr'),
+          after(OWN, 964, ['report'], 'sign'),
+        ]
+  ).map((w) => ({ ...w, first: firsts[0] === w.pipeline_id || undefined }));
+  const running = none ? [] : runs(long ? 600 : 11);
   return {
+    now: new Date(Date.now() + skew).toISOString(),
     paused,
-    running: running.length,
+    running: running.reduce((n, r) => n + r.workflows.length, 0),
     waiting: long ? 1800 : all.reduce((n, w) => n + w.workflows.length, 0),
     after: others.reduce((n, w) => n + w.workflows.length, 0),
     agents: 6,

@@ -15076,13 +15076,6 @@ const docTemplate = `{
         "QueueRun": {
             "type": "object",
             "properties": {
-                "agent": {
-                    "description": "Agent is the name of its agent; left out if that was deleted.",
-                    "type": "string"
-                },
-                "agent_id": {
-                    "type": "integer"
-                },
                 "pipeline": {
                     "type": "integer"
                 },
@@ -15092,8 +15085,36 @@ const docTemplate = `{
                 "repo": {
                     "type": "string"
                 },
-                "workflow": {
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueRunning"
+                    }
+                }
+            }
+        },
+        "QueueRunning": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "description": "Agent is the name of its agent; left out if that was deleted.",
                     "type": "string"
+                },
+                "agent_id": {
+                    "type": "integer"
+                },
+                "labels": {
+                    "description": "Labels are those it asked an agent for, as name=value.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
                 }
             }
         },
@@ -15113,6 +15134,10 @@ const docTemplate = `{
                     "description": "Agents is how many agents are at work, Places how many workflows they take at once,\nand PlacesFree how many more they would take now, by their platform.",
                     "type": "integer"
                 },
+                "now": {
+                    "description": "Now is the time of the server, which the times of the rows are of.",
+                    "type": "string"
+                },
                 "paused": {
                     "description": "Paused: an admin paused it, and nothing is handed out until it goes on.",
                     "type": "boolean"
@@ -15131,7 +15156,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "runs": {
-                    "description": "Runs are those that run, the oldest pipeline first, 500 at most.",
+                    "description": "Runs are the pipelines of those that run, the oldest first, 500 at most.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/QueueRun"
@@ -15153,7 +15178,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "first": {
-                    "description": "First: an admin put the pipeline first.",
+                    "description": "First: an admin put the pipeline first, and none after it.",
                     "type": "boolean"
                 },
                 "labels": {
@@ -15173,7 +15198,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "waiting": {
-                    "description": "Waiting is why they do not start, with what holds for the first of them; left out if\nan agent takes them at once.",
+                    "description": "Waiting is why they do not start, with what holds for the first of them; left out if\nan agent takes them at once. While the queue is paused it is queue_paused, but for\nthose no agent takes when it goes on.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/Waiting"
@@ -15183,8 +15208,19 @@ const docTemplate = `{
                 "workflows": {
                     "type": "array",
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/QueueWorkflow"
                     }
+                }
+            }
+        },
+        "QueueWorkflow": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
                 }
             }
         },
@@ -18484,6 +18520,10 @@ const docTemplate = `{
                 },
                 "places_taken": {
                     "type": "integer"
+                },
+                "queued_at": {
+                    "description": "QueuedAt is since when it waits for no other workflow, whatever it waited for since:\na pause of the queue or another reason does not change it.",
+                    "type": "string"
                 },
                 "reason": {
                     "description": "Reason is no_matching_agent, org_agents_only, agents_offline, no_capable_agent,\nagent_starting, host, all_busy, concurrency_limit, workflow or queue_paused. There\nmay be more later.",

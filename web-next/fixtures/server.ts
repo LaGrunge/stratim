@@ -46,7 +46,7 @@
 // POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
 // POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
-// POST /__fixture/queue?mode=&paused=&free= what the queue of the server holds (QueueMode),
+// POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -1057,7 +1057,6 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if (path === '/api/forges')
     return send(req, res, 200, [{ id: 1, type: 'github', url: 'https://github.com', client: '' }]);
-  if (path === '/api/v2/meta') return send(req, res, 200, { features: { api_docs: hasDocs() } });
   if ((m = /^\/api\/v2\/(?:orgs\/(\d+)\/)?agents$/.exec(path))) {
     const org = m[1] === undefined ? undefined : Number(m[1]);
     if (org === undefined ? !isServerAdmin() : settingsMode() === 'reader')
@@ -1264,6 +1263,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         url: 'https://ci.example.com',
         started_at: iso(Date.now() - 26 * 3600_000),
       },
+      features: { api_docs: hasDocs() },
     });
   if (path === '/api/v2/queue') {
     if (!isServerAdmin())

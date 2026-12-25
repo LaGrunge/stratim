@@ -46,7 +46,7 @@ export function waitGroups(p: Pick<PipelineSummary, 'workflows'>, now: number): 
 export function waitsSince(p: PipelineSummary, groups: WaitGroup[]): string | undefined {
   if (!p.started_at) return queuedAt(p);
   return groups
-    .flatMap((g) => g.why.since ?? [])
+    .flatMap((g) => g.why.queued_at ?? g.why.since ?? [])
     .sort()
     .at(0);
 }

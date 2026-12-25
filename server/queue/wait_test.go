@@ -15,6 +15,8 @@
 package queue
 
 import (
+	"context"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -343,6 +345,121 @@ func TestLine(t *testing.T) {
 	assert.Equal(t, []string{"1"}, ids(line.Runs))
 	assert.Equal(t, map[int64]int{7: 1}, line.Running)
 	assert.False(t, line.Paused)
+	// one to skip ends without an agent
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+		{ID: "skip", PipelineID: 3, RunOn: []string{"failure"}, DepStatus: map[string]model.StatusValue{"0": model.StatusSuccess}},
+		{ID: "5", PipelineID: 3},
+	}))
+	require.Eventually(t, func() bool { return len(q.Line().Tasks) == 3 }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, "5", q.Line().Tasks[2].Task.ID)
 	q.Pause()
 	assert.True(t, q.Line().Paused)
+}
+
+// TestLinePaused: a paused queue tells the order, and who waits for others, as one that
+// runs does; after a restart too.
+func TestLinePaused(t *testing.T) {
+	s := newSQLiteStore(t)
+	dep, gate := createDepAndGate(t, s, []string{string(model.StatusSuccess)})
+	hi := &model.Task{ID: "900", Name: "hi", RepoID: dep.RepoID, PipelineID: dep.PipelineID, Priority: 9}
+	queued := time.Now().Add(-time.Hour).Truncate(time.Second)
+	dep.Queued, gate.Queued, hi.Queued = queued.UnixNano(), queued.UnixNano()+1, queued.UnixNano()+2
+	is := func(q Queue) {
+		t.Helper()
+		ids := func() (tasks, after []string) {
+			line := q.Line()
+			for _, w := range line.Tasks {
+				tasks = append(tasks, w.Task.ID)
+			}
+			for _, one := range line.After {
+				after = append(after, one.ID)
+			}
+			return tasks, after
+		}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			tasks, after := ids()
+			assert.Equal(c, []string{hi.ID, dep.ID}, tasks)
+			assert.Equal(c, []string{gate.ID}, after)
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	ctx1, stop1 := context.WithCancelCause(t.Context())
+	q1 := WithTaskStore(ctx1, NewMemoryQueue(ctx1), s)
+	q1.Pause()
+	require.NoError(t, q1.PushAtOnce(ctx1, []*model.Task{dep, gate, hi}))
+	is(q1)
+	assert.WithinDuration(t, queued, q1.Line().Tasks[1].Queued, 0)
+	stop1(nil)
+
+	q2 := WithTaskStore(t.Context(), NewMemoryQueue(t.Context()), s)
+	is(q2)
+	line := q2.Line()
+	assert.True(t, line.Paused)
+	assert.WithinDuration(t, queued, line.Tasks[1].Queued, 0, "since it was queued, not since the restart")
+}
+
+// TestQueuedSince: how long a task waits counts from when it waits for no other, and its
+// need of an agent from when it began: a pause leaves both.
+func TestQueuedSince(t *testing.T) {
+	q, clock := newWaitQueue(t)
+	require.NoError(t, q.PushAtOnce(t.Context(), []*model.Task{
+		{ID: "first", PipelineID: 1},
+		{ID: "next", PipelineID: 1, RunOn: []string{"killed"}, Dependencies: []string{"first"}, DepStatus: make(map[string]model.StatusValue)},
+		{ID: "limited", PipelineID: 2, ConcurrencyGroup: "g", ConcurrencyLimit: 1},
+		{ID: "after limited", PipelineID: 3, ConcurrencyGroup: "g", ConcurrencyLimit: 1},
+	}))
+	told := func(id string) (found WaitingTask) {
+		for _, w := range q.Line().Tasks {
+			if w.Task.ID == id {
+				found = w
+			}
+		}
+		return found
+	}
+	reason := func(id, want string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			q.Lock()
+			defer q.Unlock()
+			return q.waits[id] != nil && q.waits[id].reason == want
+		}, 5*time.Second, time.Millisecond)
+	}
+	start := clock.now()
+	reason("next", sli.ReasonDeps)
+	reason("after limited", sli.ReasonConcurrency)
+	clock.advance(time.Minute)
+	q.Pause()
+	reason("first", sli.ReasonPaused)
+	assert.Equal(t, []time.Time{start, start}, []time.Time{told("first").Queued, told("first").Since})
+	clock.advance(time.Minute)
+	q.Resume()
+	reason("first", sli.ReasonAgent)
+	assert.Equal(t, []time.Time{start, start}, []time.Time{told("first").Queued, told("first").Since})
+
+	clock.advance(time.Minute)
+	require.NoError(t, q.ErrorAtOnce(t.Context(), []string{"first", "limited"}, ErrCancel))
+	reason("next", sli.ReasonAgent)
+	reason("after limited", sli.ReasonAgent)
+	assert.Equal(t, clock.now(), told("next").Queued, "since the first is over")
+	assert.Equal(t, start, told("after limited").Queued)
+	assert.Equal(t, clock.now(), told("after limited").Since, "it waits for an agent only now")
+}
+
+// TestQueuedSinceRestart: one its dependencies let go before a restart waits since then.
+func TestQueuedSinceRestart(t *testing.T) {
+	s := newSQLiteStore(t)
+	dep, gate := createDepAndGate(t, s, []string{string(model.StatusSuccess)})
+	ended := time.Now().Add(-time.Hour).Truncate(time.Second)
+	gate.Queued = ended.Add(-time.Hour).UnixNano()
+	require.NoError(t, s.TaskInsert(gate))
+	id, err := strconv.ParseInt(dep.ID, 10, 64)
+	require.NoError(t, err)
+	w, err := s.WorkflowLoad(id)
+	require.NoError(t, err)
+	w.State, w.Finished = model.StatusSuccess, ended.Unix()
+	require.NoError(t, s.WorkflowUpdate(w))
+
+	q := WithTaskStore(t.Context(), NewMemoryQueue(t.Context()), s)
+	line := q.Line()
+	require.Len(t, line.Tasks, 1)
+	assert.WithinDuration(t, ended, line.Tasks[0].Queued, 0)
 }

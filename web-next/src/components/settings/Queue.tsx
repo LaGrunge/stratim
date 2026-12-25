@@ -13,21 +13,21 @@
 // limitations under the License.
 // What waits in the queue of the server and why, in the words the page of a
 // pipeline has, and what runs where. An admin pauses it here, and puts a pipeline first.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { first, setPaused, type QueueWent } from '../../lib/api/queue';
-import { queueQ } from '../../lib/api/queueRead';
-import type { QueueRun, QueueView, QueueWait } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
+import { isShut, queueQ } from '../../lib/api/queueRead';
+import type { QueueRun, QueueRunning, QueueView, QueueWait } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { useClock } from '../../lib/hooks';
 import { tellLost } from '../../lib/left';
-import { runLink } from '../../lib/links';
+import { runLink, workflowLink } from '../../lib/links';
 import { ago } from '../../lib/model/days';
 import { repoName } from '../../lib/model/kind';
-import { freeWord, inOrder, isOf, isStuck, keyed, leftOut, namesOf, sinceWord } from '../../lib/model/queue';
+import { freeWord, inOrder, isOf, isStuck, keyed, leftOut, namesOf, sinceWord, whereWord } from '../../lib/model/queue';
 import { ignoreSecondClick } from '../../lib/secondClick';
+import { ownSettingsLink } from '../../lib/settingsLinks';
 import { Find } from '../filters/Find';
 import { WaitPlace } from '../pipeline/WaitPlace';
 import { Unread } from '../Unread';
@@ -45,6 +45,17 @@ const NAMED = 3;
 
 export default function Queue() {
   const read = useQuery(queueQ(true));
+  if (isShut(read.error))
+    return (
+      <section>
+        <Head />
+        <div className="card unread" role="alert">
+          <p>
+            <b>You are no admin of the server any more.</b> Only they see its queue.
+          </p>
+        </div>
+      </section>
+    );
   if (read.data) return <Card q={read.data} at={read.dataUpdatedAt} old={!!read.error} />;
   return (
     <section>
@@ -70,7 +81,9 @@ type Failed = Extract<QueueWent, { is: 'failed' }> & { of: Doing; what: string }
 
 function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
   const qc = useQueryClient();
-  const now = useClock(10_000);
+  const clock = useClock(10_000);
+  // its times are of the server, whatever the clock of this machine is
+  const now = clock - at + Date.parse(q.now);
   const [asked, setAsked] = useState(false);
   const [doing, setDoing] = useState<Doing>();
   const [failed, setFailed] = useState<Failed>();
@@ -139,9 +152,11 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
     setAsked(false);
     setFailed(undefined);
   };
-  // somebody else paused it meanwhile
+  // somebody else paused it meanwhile, or let it go on
   useEffect(() => {
-    if (q.paused && !sending.current) setAsked(false);
+    if (sending.current) return;
+    if (q.paused) setAsked(false);
+    setFailed((was) => (typeof was?.of === 'number' ? was : undefined));
   }, [q.paused]);
 
   const told = failed && (
@@ -158,14 +173,17 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
   const [typed, setTyped] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const [showsAfter, setShowsAfter] = useState(false);
-  const [top] = q.waits;
   const lists = useMemo(() => {
     const wait = (w: QueueWait) =>
-      isOf(typed, ...w.workflows, w.repo, `#${w.pipeline}`, ...(w.labels ?? []), w.waiting?.title);
+      isOf(typed, ...w.workflows.map((x) => x.name), w.repo, `#${w.pipeline}`, ...(w.labels ?? []), w.waiting?.title);
     return {
       waits: keyed(inOrder(q.waits, now).filter(wait)),
       after: keyed(q.after_others.filter(wait)),
-      runs: keyed(q.runs.filter((r) => isOf(typed, r.workflow, r.repo, `#${r.pipeline}`, r.agent))),
+      runs: keyed(
+        q.runs.filter((r) =>
+          isOf(typed, r.repo, `#${r.pipeline}`, ...r.workflows.flatMap((w) => [w.name, w.agent, ...(w.labels ?? [])])),
+        ),
+      ),
     };
   }, [q, now, typed]);
   const narrowed = !!typed.trim();
@@ -176,7 +194,6 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
       w={w}
       now={now}
       paused={q.paused}
-      isTop={!!top?.first && top.pipeline_id === w.pipeline_id}
       busy={busy}
       doing={doing === w.pipeline_id}
       onFirst={() => put(w)}
@@ -209,10 +226,10 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
         <div className="card qp" role="region" aria-label="The queue is paused">
           <p>
             <b>The queue is paused.</b> What runs goes on to its end; nothing else starts in any repository, also after
-            a restart of the server, till it goes on.
+            a restart of the server, until it is resumed.
           </p>
           <button type="button" className="btn pri" ref={pause} aria-disabled={busy} onClick={() => turn(false)}>
-            {doing === 'resume' ? 'Going on…' : 'Let it go on'}
+            {doing === 'resume' ? 'Resuming…' : 'Resume'}
           </button>
         </div>
       )}
@@ -229,7 +246,7 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
               onYes={() => turn(true)}
               onNo={keep}
             >
-              Nothing more starts in any repository till an admin lets it go on, also after a restart of the server.
+              Nothing more starts in any repository until an admin resumes it, also after a restart of the server.
               {q.running > 0 && ` What runs, ${count(q.running, 'workflow')}, goes on to its end.`}
             </Ask>
           </div>
@@ -250,7 +267,7 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
               onEscape={(i) => (typed ? setTyped('') : i.blur())}
             />
             {old && (
-              <span className="er">Could not be read again: this is of {ago(new Date(at).toISOString(), now)}.</span>
+              <span className="er">Could not be read again, read last {ago(new Date(at).toISOString(), clock)}.</span>
             )}
           </div>
         )}
@@ -292,7 +309,7 @@ function Card({ q, at, old }: { q: QueueView; at: number; old: boolean }) {
           title="Running"
           rows={lists.runs}
           none={narrowed ? 'Nothing that runs is found.' : 'Nothing runs.'}
-          more={narrowed ? 0 : q.running - q.runs.length}
+          more={narrowed ? 0 : leftOut(q.running, q.runs)}
         >
           {([key, r]) => <Run key={key} r={r} />}
         </Rows>
@@ -364,11 +381,28 @@ const Of = ({ of }: { of: Pick<QueueWait, 'repo' | 'pipeline'> }) => (
   </div>
 );
 
+/** The names of workflows, each with the way to it on the page of the pipeline. */
+const Names = ({ of, names }: { of: Pick<QueueWait, 'repo' | 'pipeline'>; names: { pid: number; text: string }[] }) => (
+  <b>
+    {names.map(({ pid, text }, i) => (
+      <Fragment key={pid}>
+        {i > 0 && ', '}
+        {of.pipeline ? (
+          <Link className="wl" {...workflowLink(of.repo, of.pipeline, pid)}>
+            {text}
+          </Link>
+        ) : (
+          text
+        )}
+      </Fragment>
+    ))}
+  </b>
+);
+
 function Wait({
   w,
   now,
   paused,
-  isTop,
   busy,
   doing,
   onFirst,
@@ -376,8 +410,6 @@ function Wait({
   w: QueueWait;
   now: number;
   paused: boolean;
-  /** an admin put its pipeline first, and none was since */
-  isTop: boolean;
   busy: boolean;
   doing: boolean;
   onFirst: () => void;
@@ -390,7 +422,7 @@ function Wait({
   return (
     <li className={'h-r' + (stuck ? ' bad' : '')}>
       <div className="nm">
-        <b>{(all ? names : names.slice(0, NAMED)).join(', ')}</b>{' '}
+        <Names of={w} names={all ? names : names.slice(0, NAMED)} />{' '}
         {names.length > NAMED && (
           <button type="button" className="lnk" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'fewer' : `and ${names.length - NAMED} more`}
@@ -416,7 +448,7 @@ function Wait({
         )}
       </div>
       <div className="dos">
-        {isTop ? (
+        {w.first ? (
           <span className="top">First</span>
         ) : (
           !!w.pipeline && (
@@ -437,23 +469,59 @@ function Wait({
   );
 }
 
-const Run = ({ r }: { r: QueueRun }) => (
-  <li className="h-r">
-    <div className="nm">
-      <b>{r.workflow}</b>
-    </div>
-    <Of of={r} />
-    <div className="wh">
-      {r.agent ? (
-        <>
-          on{' '}
-          <a className="lnk" href={`${APP_BASE}legacy/admin/agents`}>
-            {r.agent}
-          </a>
-        </>
-      ) : (
-        'on an agent that is deleted'
+const On = ({ w }: { w: QueueRunning }) =>
+  w.agent ? (
+    <>
+      on{' '}
+      <Link className="lnk" {...ownSettingsLink('server', 'agents', String(w.agent_id))}>
+        {w.agent}
+      </Link>
+    </>
+  ) : (
+    'on an agent that is deleted'
+  );
+
+/** The workflows of a pipeline that run: told in a row, and each with its agent and labels once it is open. */
+function Run({ r }: { r: QueueRun }) {
+  const [open, setOpen] = useState(false);
+  const names = namesOf(r.workflows);
+  const [only] = r.workflows;
+  const n = r.workflows.length;
+  return (
+    <li className="h-r">
+      <div className="nm">
+        <Names of={r} names={names.slice(0, NAMED)} />
+        {names.length > NAMED && <small>and {names.length - NAMED} more</small>}
+        {n === 1 && only?.labels && <small>{only.labels.join(', ')}</small>}
+      </div>
+      <Of of={r} />
+      <div className="wh">{n === 1 && only ? <On w={only} /> : `${count(n, 'workflow')} ${whereWord(r)}`}</div>
+      <div className="dos">
+        {n > 1 && (
+          <button
+            type="button"
+            className="btn sm quiet"
+            aria-expanded={open}
+            aria-label={`${open ? 'Hide' : 'Show'} the workflows of #${r.pipeline} of ${repoName(r.repo)}`}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? 'Hide' : 'Show'}
+          </button>
+        )}
+      </div>
+      {open && n > 1 && (
+        <ul className="ea" aria-label={`Running of #${r.pipeline}`}>
+          {r.workflows.map((w) => (
+            <li key={w.pid}>
+              <Names of={r} names={[{ pid: w.pid, text: w.name }]} />
+              <span>
+                <On w={w} />
+              </span>
+              {w.labels && <small>{w.labels.join(', ')}</small>}
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
-  </li>
-);
+    </li>
+  );
+}

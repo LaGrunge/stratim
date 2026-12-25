@@ -24,9 +24,9 @@ import { sendV1 } from './v1';
 /** How it went; none: nothing of the pipeline waits any more. known: it did not come through. */
 export type QueueWent = { is: 'done' } | { is: 'none' } | { is: 'failed'; known: boolean; why: string };
 
-const failedBy = (e: unknown, known = !isLost(e)): QueueWent => ({
+const failedBy = (e: unknown): QueueWent => ({
   is: 'failed',
-  known,
+  known: !isLost(e),
   why: whyOf(e, { level: 'server' }),
 });
 
@@ -43,7 +43,8 @@ export async function setPaused(qc: QueryClient, to: boolean): Promise<QueueWent
   } catch (e) {
     const now = await readAnew(qc);
     if (!isLost(e) || !now) return failedBy(e);
-    return now.paused === to ? { is: 'done' } : failedBy(e, true);
+    // it may come to the server yet
+    return now.paused === to ? { is: 'done' } : failedBy(e);
   }
   // it is so, whether it can be read or not
   if (!(await readAnew(qc))) qc.setQueryData(queueQ().queryKey, (was) => was && { ...was, paused: to });
@@ -56,7 +57,8 @@ export async function first(qc: QueryClient, pipeline: number): Promise<QueueWen
     await readAnew(qc);
     return { is: moved ? 'done' : 'none' };
   } catch (e) {
-    const [top] = (await readAnew(qc))?.waits ?? [];
-    return isLost(e) && top?.first && top.pipeline_id === pipeline ? { is: 'done' } : failedBy(e);
+    const now = await readAnew(qc);
+    const top = now && [...now.waits, ...now.after_others].find((w) => w.first);
+    return isLost(e) && top?.pipeline_id === pipeline ? { is: 'done' } : failedBy(e);
   }
 }

@@ -46,7 +46,10 @@ test('tells what waits, for how long and why, and what runs where', async ({ pag
   // the one no agent takes is before those that wait for their turn
   await expect(waiting(page).first()).toContainText('No agent has the label perf=yes.');
   await expect(waiting(page).first()).toContainText('waits 1h');
-  await expect(waiting(page).first().getByRole('link', { name: 'Agents of the server' })).toBeVisible();
+  await expect(waiting(page).first().getByRole('link', { name: 'Agents of the server' })).toHaveAttribute(
+    'href',
+    '/settings/server/agents',
+  );
   const mtr = waiting(page).nth(1);
   await expect(mtr).toContainText('mtr ×6, regression, cmapi');
   await expect(mtr).toContainText('All places for linux/arm64 are taken, 32 of 32.');
@@ -57,10 +60,63 @@ test('tells what waits, for how long and why, and what runs where', async ({ pag
   );
   await mtr.getByRole('button', { name: 'and 1 more' }).click();
   await expect(mtr).toContainText('upgrade');
-  await expect(running(page)).toHaveCount(12);
-  await expect(running(page).first()).toContainText('arm64-metal-1');
-  await button(page, 'Show the 3 that wait for others of the pipeline').click();
+  await button(page, 'Show the 4 that wait for others of the pipeline').click();
   await expect(card(page).getByRole('list', { name: 'After others' })).toContainText('It waits for mtr.');
+});
+
+test('a pipeline that runs is a row, each of its workflows is told once it is open', async ({ page }) => {
+  await open(page);
+  await expect(running(page)).toHaveCount(3);
+  const first = running(page).first();
+  await expect(first).toContainText('build, mtr ×7');
+  await expect(first).toContainText('8 workflows on 2 agents');
+  await button(page, 'Show the workflows of #4000 of mariadb-columnstore-engine').click();
+  const each = page.getByRole('list', { name: 'Running of #4000' }).getByRole('listitem');
+  await expect(each).toHaveCount(8);
+  await expect(each.nth(1)).toContainText('mtr');
+  await expect(each.nth(1)).toContainText('on arm64-metal-2');
+  await expect(each.nth(1).getByRole('link', { name: 'arm64-metal-2' })).toHaveAttribute(
+    'href',
+    '/settings/server/agents#2',
+  );
+  await expect(each.nth(1)).toContainText('platform=linux/arm64');
+  await expect(each.nth(1).getByRole('link', { name: 'mtr' })).toHaveAttribute('href', /\/p\/4000\?workflow=2$/);
+  // one alone has nothing to open
+  await expect(running(page).last()).toContainText('platform=linux/arm64');
+  await expect(running(page).last()).toContainText('on arm64-metal-1');
+  await expect(running(page).last().getByRole('button')).toHaveCount(0);
+});
+
+test('how long it waits is of the clock of the server, not of this machine', async ({ page }) => {
+  await fixture(page, 'skew=7200000');
+  await open(page);
+  await expect(waiting(page).nth(1)).toContainText('waits 6 min');
+  await expect(waiting(page).first().locator('.wh b')).toHaveText('No agent has the label perf=yes.');
+});
+
+test('one no agent takes is told all the same while the queue is paused, and for how long each waits', async ({
+  page,
+}) => {
+  await fixture(page, 'paused=1');
+  await open(page);
+  await expect(waiting(page).first()).toHaveClass(/bad/);
+  await expect(waiting(page).first()).toContainText('No agent has the label perf=yes.');
+  await expect(waiting(page).first().getByRole('link', { name: 'Agents of the server' })).toBeVisible();
+  await expect(waiting(page).nth(1)).toContainText('waits 6 min');
+});
+
+test('who is no admin any more is told so, and it is not asked for again', async ({ page }) => {
+  let reads = 0;
+  page.on('request', (r) => void (new URL(r.url()).pathname === '/api/v2/queue' && reads++));
+  await open(page);
+  await page.route('**/api/v2/queue', (route) =>
+    route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'only an admin' } } }),
+  );
+  await expect(page.getByRole('alert')).toContainText('You are no admin of the server any more.', { timeout: 10_000 });
+  await expect(card(page)).toHaveCount(0);
+  const was = reads;
+  await page.waitForTimeout(6_000);
+  expect(reads).toBe(was);
 });
 
 test('is read again by itself while it is looked at, and only then', async ({ page }) => {
@@ -105,14 +161,14 @@ test('is paused after a question, tells so wherever it is told of, and goes on',
   await heardAgain(page);
   await button(page, 'Pause it').click();
   await expect(banner(page)).toBeVisible();
-  await expect(button(page, 'Let it go on')).toBeFocused();
+  await expect(button(page, 'Resume')).toBeFocused();
   await expect(nav(page)).toHaveText(/^Queue\s*paused$/);
   await expect(page.locator('.sum')).toContainText('The queue is paused.');
-  await expect(waiting(page).first()).not.toContainText('The queue is paused.');
+  await expect(waiting(page).nth(1)).not.toContainText('The queue is paused.');
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Server' })).toContainText('the queue is paused');
   await open(page);
-  await button(page, 'Let it go on').click();
+  await button(page, 'Resume').click();
   await expect(banner(page)).toHaveCount(0);
   await expect(card(page).getByRole('status')).toHaveText('The queue runs again.');
   await expect(button(page, 'Pause the queue…')).toBeFocused();
@@ -162,7 +218,8 @@ test('a refusal is told, and of a lost answer what became of it', async ({ page 
   await page.request.post('/__fixture/settings?mode=admin');
   await page.route('**/api/queue/pause', (route) => route.abort());
   await pause();
-  await expect(page.getByRole('alert')).toContainText('The queue was not paused.');
+  // it may come to the server yet
+  await expect(page.getByRole('alert')).toContainText('It is not known whether the queue was paused.');
   await page.route('**/api/v2/queue', (route) => route.abort());
   await pause();
   await expect(page.getByRole('alert')).toContainText('It is not known whether the queue was paused.');
@@ -207,9 +264,17 @@ test('a pipeline is put first', async ({ page }) => {
   await expect(waiting(page).nth(1).getByText('First', { exact: true })).toBeVisible();
   await expect(button(page, 'Put #4521 of mariadb-columnstore-engine first')).toHaveCount(0);
   await expect(card(page)).toBeFocused();
+  // one of which all wait for others
+  await button(page, 'Show the 4 that wait for others of the pipeline').click();
+  await heardAgain(page);
+  await button(page, 'Put #964 of stratim first').click();
+  const after = card(page).getByRole('list', { name: 'After others' }).getByRole('listitem');
+  await expect(after.last().getByText('First', { exact: true })).toBeVisible();
+  await expect(button(page, 'Put #964 of stratim first')).toHaveCount(0);
+  await expect(button(page, 'Put #4521 of mariadb-columnstore-engine first')).toBeVisible();
   await fixture(page, 'mode=none');
   await heardAgain(page);
-  await button(page, 'Put #4518 of mariadb-columnstore-engine first').click();
+  await waiting(page).getByRole('button', { name: 'Put #4518 of' }).click();
   await expect(page.getByRole('alert')).toContainText('The pipeline was not put first.');
 });
 
@@ -233,7 +298,7 @@ test('one that cannot be read tells so, and what was read stays', async ({ page 
   await button(page, 'Try again').click();
   await expect(waiting(page)).toHaveCount(4);
   await fixture(page, 'mode=down');
-  await expect(card(page)).toContainText('Could not be read again', { timeout: 10_000 });
+  await expect(card(page)).toContainText('Could not be read again, read last', { timeout: 10_000 });
   await expect(waiting(page)).toHaveCount(4);
 });
 
@@ -264,14 +329,15 @@ for (const width of [320, 360, 390, 768, 1180, 1360])
         await fixture(page, `paused=${paused}`);
         await page.goto(at);
         await expect(page.locator('.stg :is(.q, .abt)')).toBeVisible();
-        if (at === AT) await button(page, 'Show the 3 that wait for others of the pipeline').click();
+        if (at === AT) await button(page, 'Show the 4 that wait for others of the pipeline').click();
+        if (at === AT) await button(page, 'Show the workflows of #4000 of mariadb-columnstore-engine').click();
         if (at === AT && !paused) await button(page, 'Pause the queue…').click();
         const faults = await page.locator('.stg').evaluate((root, narrow) => {
           const out = root.scrollWidth > root.clientWidth ? ['the page scrolls sideways'] : [];
           for (const e of root.querySelectorAll('a, button')) {
             const { height, right } = e.getBoundingClientRect();
             if (right > innerWidth) out.push('over the edge: ' + e.textContent);
-            if (narrow && height < 43.9 && !e.closest('.crumbs') && !e.matches('.lnk'))
+            if (narrow && height < 43.9 && !e.closest('.crumbs') && !e.matches('.lnk, .wl'))
               out.push(`${height} high: ${e.textContent}`);
           }
           return out;

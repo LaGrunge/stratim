@@ -80,7 +80,7 @@ func waitingTask(id, of int64, asks map[string]string, change ...func(*model.Tas
 	for _, c := range change {
 		c(t)
 	}
-	return queue.WaitingTask{Task: t, Since: waitNow.Add(-time.Minute)}
+	return queue.WaitingTask{Task: t, Since: waitNow.Add(-time.Minute), Queued: waitNow.Add(-time.Hour)}
 }
 
 func TestWaitingOf(t *testing.T) {
@@ -226,7 +226,7 @@ func TestWaitingOf(t *testing.T) {
 			want: &Waiting{Reason: WaitingAgentsOffline, Title: "No agent with its labels is at work.", Message: "1 agent is silent."},
 		},
 		"its limit": {
-			task: queue.WaitingTask{Task: &model.Task{ID: "2", PipelineID: 1, ConcurrencyLimit: 1}, Limited: true, Since: waitNow.Add(-time.Minute)},
+			task: queue.WaitingTask{Task: &model.Task{ID: "2", PipelineID: 1, ConcurrencyLimit: 1}, Limited: true, Since: waitNow.Add(-time.Minute), Queued: waitNow.Add(-time.Hour)},
 			want: &Waiting{Reason: WaitingLimit, Title: "Its limit is reached: 1 at once.", Message: "The file of the workflow sets the limit; others of its group run or come first."},
 		},
 	} {
@@ -241,7 +241,7 @@ func TestWaitingOf(t *testing.T) {
 			a := &Access{store: &agentRows{agents: c.agents}, user: c.user}
 			p := &model.Pipeline{ID: 1, Workflows: []*model.Workflow{{ID: 2, State: model.StatusPending}, {ID: 3, State: model.StatusRunning}}}
 			if c.want != nil {
-				c.want.Since = TimeAt(waitNow.Add(-time.Minute).Unix())
+				c.want.Since, c.want.QueuedAt = TimeAt(waitNow.Add(-time.Minute).Unix()), TimeAt(waitNow.Add(-time.Hour).Unix())
 			}
 			assert.Equal(t, c.want, s.waitingOf(a, &model.Repo{OrgID: org, Owner: "acme"}, p, waitNow)[2])
 		})

@@ -99,6 +99,10 @@
     position: absolute;
     inset: -13px -4px;
   }
+  /* one under another: a finger has the row between them */
+  .stg .q .ea li {
+    padding: 12px 0;
+  }
   @media (width < 1000px) {
     .stg .rad button {
       padding-block: 12px;

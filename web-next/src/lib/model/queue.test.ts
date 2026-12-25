@@ -13,17 +13,18 @@
 // limitations under the License.
 import { expect, test } from 'vitest';
 import type { QueueView, QueueWait, Waiting } from '../api/types';
-import { freeWord, inOrder, isOf, keyed, leftOut, namesOf, sinceWord } from './queue';
+import { freeWord, inOrder, isOf, keyed, leftOut, namesOf, sinceWord, whereWord } from './queue';
 import { queueMark, queueSum } from './queueMark';
 
 const NOW = Date.parse('2026-12-25T12:00:00Z');
 const at = (min: number) => new Date(NOW - min * 60_000).toISOString();
 const why = (reason: string, min = 10): Waiting => ({ reason, title: reason, message: '', since: at(min) });
+const named = (...names: string[]) => names.map((name, i) => ({ pid: i + 1, name }));
 const row = (pipeline_id: number, waiting?: Waiting): QueueWait => ({
   repo: 'acme/engine',
   pipeline_id,
   pipeline: pipeline_id,
-  workflows: ['mtr'],
+  workflows: named('mtr'),
   waiting,
 });
 
@@ -44,7 +45,18 @@ test('rows of one pipeline have keys of their own', () => {
 });
 
 test('those of a matrix are told once', () => {
-  expect(namesOf(['mtr', 'build', 'mtr', 'mtr'])).toEqual(['mtr ×3', 'build']);
+  expect(namesOf(named('mtr', 'build', 'mtr', 'mtr'))).toEqual([
+    { pid: 1, text: 'mtr ×3' },
+    { pid: 2, text: 'build' },
+  ]);
+});
+
+test('where the workflows of a pipeline run', () => {
+  const on = (...agents: [number, string?][]) =>
+    whereWord({ workflows: agents.map(([agent_id, agent], i) => ({ pid: i, name: 'mtr', agent_id, agent })) });
+  expect(on([1, 'box'], [1, 'box'])).toBe('on box');
+  expect(on([1, 'box'], [2, 'big'], [1, 'box'])).toBe('on 2 agents');
+  expect(on([1])).toBe('on an agent that is deleted');
 });
 
 test('how long it waits', () => {
@@ -58,6 +70,8 @@ test('the free places and their platforms', () => {
   const of = (...free: [string, number][]) =>
     freeWord({ places: 8, places_free: free.map(([platform, n]) => ({ platform, free: n })) });
   expect(of()).toEqual({ n: 0, text: 'of 8 places free' });
+  expect(freeWord({ places: 1, places_free: [] }).text).toBe('of 1 place free');
+  expect(freeWord({ places: 0, places_free: [] })).toEqual({ n: 0, text: 'places' });
   expect(of(['linux/amd64', 1])).toEqual({ n: 1, text: 'place free, linux/amd64' });
   expect(of(['linux/amd64', 3])).toEqual({ n: 3, text: 'places free, all linux/amd64' });
   expect(of(['', 1], ['linux/arm64', 2])).toEqual({
@@ -74,8 +88,8 @@ test('what is typed is looked for in all words of a row', () => {
 });
 
 test('those without a row are counted', () => {
-  expect(leftOut(5, [{ workflows: ['a', 'b'] }, { workflows: ['c'] }])).toBe(2);
-  expect(leftOut(1, [{ workflows: ['a', 'b'] }])).toBe(0);
+  expect(leftOut(5, [{ workflows: named('a', 'b') }, { workflows: named('c') }])).toBe(2);
+  expect(leftOut(1, [{ workflows: named('a', 'b') }])).toBe(0);
 });
 
 test('what the queue tells of itself elsewhere', () => {

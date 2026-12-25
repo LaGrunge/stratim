@@ -71,6 +71,9 @@ type Waiting struct {
 	Message string `json:"message"`
 	// Since is when it began to wait for an agent, or for the limit.
 	Since string `json:"since,omitempty"`
+	// QueuedAt is since when it waits for no other workflow, whatever it waited for since:
+	// a pause of the queue or another reason does not change it.
+	QueuedAt string `json:"queued_at,omitempty"`
 	// Labels are those no agent has, as name=value, of no_matching_agent.
 	Labels []string `json:"labels,omitempty"`
 	// Places are how many workflows the agents it may run on take at once, and
@@ -136,16 +139,25 @@ func (s *Service) waitingOf(a *Access, repo *model.Repo, p *model.Pipeline, now 
 			why.agents = agentsPolling(agents)
 		}
 		if told := why.of(i, t); told != nil {
-			told.Since = TimeAt(t.Since.Unix())
+			told.at(t)
 			waiting[w.ID] = told
 		}
 	}
 	return waiting
 }
 
+func (w *Waiting) at(t queue.WaitingTask) {
+	w.Since, w.QueuedAt = TimeAt(t.Since.Unix()), TimeAt(t.Queued.Unix())
+}
+
+// waitsForOthers: names are those that are known, if any is.
 func waitsForOthers(names []string) *Waiting {
+	of := "others"
+	if len(names) > 0 {
+		of = listOf(names)
+	}
 	return &Waiting{
-		Reason: WaitingWorkflow, Title: fmt.Sprintf("It waits for %s.", listOf(names)), Message: "What it depends on has to end first.", Workflows: names,
+		Reason: WaitingWorkflow, Title: fmt.Sprintf("It waits for %s.", of), Message: "What it depends on has to end first.", Workflows: names,
 	}
 }
 
@@ -239,11 +251,7 @@ func allAsks(tasks []queue.WaitingTask) []string {
 func (y *whyWaits) of(i int, t queue.WaitingTask) *Waiting {
 	switch {
 	case y.Paused:
-		told := &Waiting{Reason: WaitingPaused, Title: "The queue is paused.", Message: "An admin of the server paused it: nothing starts until it goes on."}
-		if y.see.server {
-			told.SettingsOf = string(model.SettingsServer)
-		}
-		return told
+		return y.paused()
 	case t.Limited:
 		return &Waiting{
 			Reason: WaitingLimit, Title: fmt.Sprintf("Its limit is reached: %d at once.", t.Task.ConcurrencyLimit),
@@ -268,6 +276,14 @@ func (y *whyWaits) of(i int, t queue.WaitingTask) *Waiting {
 		told.Message = aheadWords(told.Ahead)
 	}
 	return &told
+}
+
+func (y *whyWaits) paused() *Waiting {
+	told := &Waiting{Reason: WaitingPaused, Title: "The queue is paused.", Message: "An admin of the server paused it: nothing starts until it goes on."}
+	if y.see.server {
+		told.SettingsOf = string(model.SettingsServer)
+	}
+	return told
 }
 
 func aheadWords(n int) string {

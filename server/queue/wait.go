@@ -28,6 +28,13 @@ type waiting struct {
 	reason string
 	since  time.Time
 	spent  map[string]time.Duration
+	// queued is since when it waits for no other task: from its push, or the end of the
+	// last one it depended on. Neither a pause nor another reason changes it.
+	queued time.Time
+	// needs is what it waits for but for a pause, and needsSince since when: a pause
+	// leaves them.
+	needs      string
+	needsSince time.Time
 	// tick is the last tick of the queue that saw the task queued.
 	tick uint64
 }
@@ -42,7 +49,12 @@ func (q *fifo) startWaiting(tasks []*model.Task) {
 	}
 	for _, task := range tasks {
 		if _, ok := q.waits[task.ID]; !ok {
-			q.waits[task.ID] = &waiting{reason: sli.ReasonAgent, since: now}
+			w := &waiting{reason: sli.ReasonAgent, since: now, queued: now, needs: sli.ReasonAgent, needsSince: now}
+			// one restored was queued before
+			if stamp := time.Unix(0, task.Queued); task.Queued != 0 && stamp.Before(now) {
+				w.queued = stamp
+			}
+			q.waits[task.ID] = w
 		}
 	}
 }
@@ -61,11 +73,14 @@ func (q *fifo) trackWaits() {
 		switch {
 		case !ok:
 			// queued again, its lease expired, say
-			w = &waiting{reason: reason, since: now}
+			w = &waiting{reason: reason, since: now, queued: now, needsSince: now}
 			q.waits[task.ID] = w
 		case w.reason != reason:
 			w.add(now)
 			w.reason = reason
+		}
+		if reason != sli.ReasonPaused && reason != w.needs {
+			w.needs, w.needsSince = reason, now
 		}
 		w.tick = q.waitTick
 	}
@@ -91,6 +106,17 @@ func (q *fifo) trackWaits() {
 	for id, w := range q.waits {
 		if w.tick != q.waitTick {
 			delete(q.waits, id)
+		}
+	}
+}
+
+// queuedSince has the restored tasks wait since then, if that is after they were queued.
+func (q *fifo) queuedSince(since map[string]time.Time) {
+	q.Lock()
+	defer q.Unlock()
+	for id, at := range since {
+		if w := q.waits[id]; w != nil && at.After(w.queued) {
+			w.queued = at
 		}
 	}
 }
@@ -170,7 +196,7 @@ func copyOf(task *model.Task) *model.Task {
 }
 
 func (w *waiting) tell(task *model.Task) WaitingTask {
-	return WaitingTask{Task: copyOf(task), Limited: w.reason == sli.ReasonConcurrency, Since: w.since}
+	return WaitingTask{Task: copyOf(task), Limited: w.reason == sli.ReasonConcurrency, Since: w.needsSince, Queued: w.queued}
 }
 
 // runningOn is how many tasks each agent runs, by its id.

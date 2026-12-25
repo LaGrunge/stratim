@@ -14,7 +14,10 @@
 
 package woodpecker
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 const pathQueueV2 = "%s/api/v2/queue"
 
@@ -22,6 +25,8 @@ type (
 	// QueueState is what the queue of the server holds: the twin of the server's
 	// view.QueueView.
 	QueueState struct {
+		// Now is the time of the server, which the times of the rows are of.
+		Now time.Time `json:"now,omitzero"`
 		// Paused: an admin paused it, and nothing is handed out until it goes on.
 		Paused bool `json:"paused"`
 		// Running, Waiting and After are how many workflows run, wait for an agent or for
@@ -54,23 +59,35 @@ type (
 		Pipeline   int64  `json:"pipeline"`
 	}
 
+	// QueueWorkflow is a workflow of a row; its pid tells those of a matrix apart.
+	QueueWorkflow struct {
+		PID  int    `json:"pid"`
+		Name string `json:"name"`
+	}
+
 	// QueueWait are the workflows of a pipeline that wait for the same.
 	QueueWait struct {
 		QueueOf
-		Workflows []string `json:"workflows"`
-		Labels    []string `json:"labels,omitempty"`
-		// First: an admin put the pipeline first.
+		Workflows []QueueWorkflow `json:"workflows"`
+		Labels    []string        `json:"labels,omitempty"`
+		// First: an admin put the pipeline first, and none after it.
 		First bool `json:"first,omitempty"`
 		// Waiting is why they do not start; nil if an agent takes them at once.
 		Waiting *Waiting `json:"waiting,omitempty"`
 	}
 
-	// QueueRun is a workflow that runs.
+	// QueueRun are the workflows of a pipeline that run.
 	QueueRun struct {
 		QueueOf
-		Workflow string `json:"workflow"`
-		AgentID  int64  `json:"agent_id"`
-		Agent    string `json:"agent,omitempty"`
+		Workflows []QueueRunning `json:"workflows"`
+	}
+
+	// QueueRunning is a workflow that runs.
+	QueueRunning struct {
+		QueueWorkflow
+		Labels  []string `json:"labels,omitempty"`
+		AgentID int64    `json:"agent_id"`
+		Agent   string   `json:"agent,omitempty"`
 	}
 )
 

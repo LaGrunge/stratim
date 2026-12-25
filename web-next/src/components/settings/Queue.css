@@ -38,9 +38,6 @@
     padding: 6px 12px;
     border-bottom: 1px solid var(--line);
   }
-  .stg .h-q.calm {
-    background: var(--s2);
-  }
   .stg .qn {
     display: flex;
     flex-wrap: wrap;
@@ -64,6 +61,31 @@
     font: 600 13.5px/19px var(--mono);
     color: var(--ink);
     overflow-wrap: anywhere;
+  }
+  .stg .q .wl:hover {
+    text-decoration: underline;
+  }
+  /* each of the workflows of a pipeline that run */
+  .stg .q .ea {
+    grid-column: 1 / -1;
+    margin: 4px 0 2px;
+    padding-left: 12px;
+    border-left: 2px solid var(--line2);
+    font-size: 13.5px;
+  }
+  .stg .q .ea li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 12px;
+    padding: 5px 0;
+    color: var(--ink2);
+    overflow-wrap: anywhere;
+  }
+  .stg .q .ea b {
+    min-width: 160px;
+    font: 600 13.5px/19px var(--mono);
+    color: var(--ink);
   }
   .stg .q .ab {
     overflow-wrap: anywhere;

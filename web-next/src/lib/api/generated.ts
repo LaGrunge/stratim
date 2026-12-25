@@ -1186,18 +1186,25 @@ export interface QueuePlaces {
 }
 
 export interface QueueRun {
-  agent?: string;
-  agent_id?: number;
   pipeline?: number;
   pipeline_id?: number;
   repo?: string;
-  workflow?: string;
+  workflows?: QueueRunning[];
+}
+
+export interface QueueRunning {
+  agent?: string;
+  agent_id?: number;
+  labels?: string[];
+  name?: string;
+  pid?: number;
 }
 
 export interface QueueView {
   after?: number;
   after_others?: QueueWait[];
   agents?: number;
+  now?: string;
   paused?: boolean;
   places?: number;
   places_free?: QueuePlaces[];
@@ -1214,7 +1221,12 @@ export interface QueueWait {
   pipeline_id?: number;
   repo?: string;
   waiting?: Waiting;
-  workflows?: string[];
+  workflows?: QueueWorkflow[];
+}
+
+export interface QueueWorkflow {
+  name?: string;
+  pid?: number;
 }
 
 export interface RegistryList {
@@ -1969,6 +1981,7 @@ export interface Waiting {
   org_agents_only?: boolean;
   places?: number;
   places_taken?: number;
+  queued_at?: string;
   reason?: string;
   settings_of?: string;
   since?: string;

@@ -61,7 +61,7 @@ func TestQueueV2(t *testing.T) {
 	require.Len(t, told.Waits, 1)
 	assert.Equal(t, is, told.Waits[0].QueueOf)
 	assert.Equal(t, "No agent has the label sign=yes.", told.Waits[0].Waiting.Title)
-	assert.Equal(t, []view.QueueRun{{QueueOf: is, Workflow: "build", AgentID: box.ID, Agent: "box"}}, told.Runs)
+	assert.Equal(t, []view.QueueRun{{QueueOf: is, Workflows: []view.QueueRunning{{Name: "build", Labels: []string{"sign=yes"}, AgentID: box.ID, Agent: "box"}}}}, told.Runs)
 	w := env.do(http.MethodGet, path, admin)
 	assert.NotContains(t, w.Body.String(), "TOKEN-")
 	assert.Contains(t, w.Header().Get("Cache-Control"), "no-store")

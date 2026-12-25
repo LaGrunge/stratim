@@ -32,6 +32,8 @@ const MaxQueueRows = 500
 
 // QueueView is what the queue of the server holds.
 type QueueView struct {
+	// Now is the time of the server, which the times of the rows are of.
+	Now string `json:"now"`
 	// Paused: an admin paused it, and nothing is handed out until it goes on.
 	Paused bool `json:"paused"`
 	// Running, Waiting and After are how many workflows run, wait for an agent or for
@@ -49,7 +51,7 @@ type QueueView struct {
 	// handed out; AfterOthers those that wait for others. 500 rows each at most.
 	Waits       []QueueWait `json:"waits"`
 	AfterOthers []QueueWait `json:"after_others"`
-	// Runs are those that run, the oldest pipeline first, 500 at most.
+	// Runs are the pipelines of those that run, the oldest first, 500 at most.
 	Runs []QueueRun `json:"runs"`
 } //	@name	QueueView
 
@@ -66,40 +68,55 @@ type QueueOf struct {
 	Pipeline   int64  `json:"pipeline"`
 } //	@name	QueueOf
 
+// QueueWorkflow is a workflow of a row; its pid tells those of a matrix apart.
+type QueueWorkflow struct {
+	PID  int    `json:"pid"`
+	Name string `json:"name"`
+} //	@name	QueueWorkflow
+
 // QueueWait are the workflows of a pipeline that wait for the same.
 type QueueWait struct {
 	QueueOf
-	Workflows []string `json:"workflows"`
+	Workflows []QueueWorkflow `json:"workflows"`
 	// Labels are those they ask an agent for, as name=value.
 	Labels []string `json:"labels,omitempty"`
-	// First: an admin put the pipeline first.
+	// First: an admin put the pipeline first, and none after it.
 	First bool `json:"first,omitempty"`
 	// Waiting is why they do not start, with what holds for the first of them; left out if
-	// an agent takes them at once.
+	// an agent takes them at once. While the queue is paused it is queue_paused, but for
+	// those no agent takes when it goes on.
 	Waiting *Waiting `json:"waiting,omitempty"`
 } //	@name	QueueWait
 
-// QueueRun is a workflow that runs.
+// QueueRun are the workflows of a pipeline that run.
 type QueueRun struct {
 	QueueOf
-	Workflow string `json:"workflow"`
-	AgentID  int64  `json:"agent_id"`
+	Workflows []QueueRunning `json:"workflows"`
+} //	@name	QueueRun
+
+// QueueRunning is a workflow that runs.
+type QueueRunning struct {
+	QueueWorkflow
+	// Labels are those it asked an agent for, as name=value.
+	Labels  []string `json:"labels,omitempty"`
+	AgentID int64    `json:"agent_id"`
 	// Agent is the name of its agent; left out if that was deleted.
 	Agent string `json:"agent,omitempty"`
-} //	@name	QueueRun
+} //	@name	QueueRunning
 
 // Queue tells what the queue holds, to an admin of the server. It reads the agents, and
 // the repos and the numbers of the pipelines in it, whatever their number.
 func (s *Service) Queue(a *Access) (*QueueView, error) {
 	v := &QueueView{PlacesFree: []QueuePlaces{}, Waits: []QueueWait{}, AfterOthers: []QueueWait{}, Runs: []QueueRun{}}
-	if s.Line == nil {
-		return v, nil
-	}
-	line := s.Line.Line()
 	now := time.Now()
 	if s.Now != nil {
 		now = s.Now()
 	}
+	v.Now = TimeAt(now.Unix())
+	if s.Line == nil {
+		return v, nil
+	}
+	line := s.Line.Line()
 	agents, err := a.Store().AgentList(&model.ListOptionsWithAll{All: true})
 	if err != nil {
 		return nil, err
@@ -112,11 +129,12 @@ func (s *Service) Queue(a *Access) (*QueueView, error) {
 	v.agentsAtWork(agents, line.Running, now)
 
 	why := s.whyInLine(line, agents, in.repos, now)
-	waits := make(waitRows)
+	top := topOf(line)
+	waits := waitRows{at: make(map[string]int), top: top}
 	for i, t := range line.Tasks {
 		told := why(i)
 		if told != nil {
-			told.Since = TimeAt(t.Since.Unix())
+			told.at(t)
 		}
 		v.Waits = waits.add(v.Waits, in.of(t.Task), t.Task, told)
 	}
@@ -127,7 +145,7 @@ func (s *Service) Queue(a *Access) (*QueueView, error) {
 	for _, t := range slices.Concat(line.After, line.Runs) {
 		names[t.ID] = t.Name
 	}
-	after := make(waitRows)
+	after := waitRows{at: make(map[string]int), top: top}
 	for _, t := range line.After {
 		var others []string
 		for _, id := range t.Dependencies {
@@ -135,11 +153,7 @@ func (s *Service) Queue(a *Access) (*QueueView, error) {
 				others = append(others, name)
 			}
 		}
-		var told *Waiting
-		if len(others) > 0 {
-			told = waitsForOthers(others)
-		}
-		v.AfterOthers = after.add(v.AfterOthers, in.of(t), t, told)
+		v.AfterOthers = after.add(v.AfterOthers, in.of(t), t, waitsForOthers(others))
 	}
 	called := make(map[int64]string, len(agents))
 	for _, agent := range agents {
@@ -148,10 +162,31 @@ func (s *Service) Queue(a *Access) (*QueueView, error) {
 	slices.SortFunc(line.Runs, func(x, y *model.Task) int {
 		return cmp.Or(cmp.Compare(x.PipelineID, y.PipelineID), cmp.Compare(x.PID, y.PID), cmp.Compare(x.ID, y.ID))
 	})
-	for _, t := range line.Runs[:min(len(line.Runs), MaxQueueRows)] {
-		v.Runs = append(v.Runs, QueueRun{QueueOf: in.of(t), Workflow: t.Name, AgentID: t.AgentID, Agent: called[t.AgentID]})
+	for _, t := range line.Runs {
+		last := len(v.Runs) - 1
+		if last < 0 || v.Runs[last].PipelineID != t.PipelineID {
+			if len(v.Runs) == MaxQueueRows {
+				break
+			}
+			v.Runs = append(v.Runs, QueueRun{QueueOf: in.of(t)})
+			last++
+		}
+		v.Runs[last].Workflows = append(v.Runs[last].Workflows, QueueRunning{
+			QueueWorkflow: QueueWorkflow{t.PID, t.Name}, Labels: labelsAsked(t), AgentID: t.AgentID, Agent: called[t.AgentID],
+		})
 	}
 	return v, nil
+}
+
+// topOf is the boost of the pipeline put first last, 0 if none that waits was.
+func topOf(line *queue.Line) (top int64) {
+	for _, t := range line.Tasks {
+		top = max(top, t.Task.Boost)
+	}
+	for _, t := range line.After {
+		top = max(top, t.Boost)
+	}
+	return top
 }
 
 func (v *QueueView) agentsAtWork(agents []*model.Agent, running map[int64]int, now time.Time) {
@@ -172,7 +207,11 @@ func (v *QueueView) agentsAtWork(agents []*model.Agent, running map[int64]int, n
 	}
 }
 
-// whyInLine tells why the i-th task that waits does, as the page of its pipeline does.
+// noAgentTakes: they wait for more than their turn.
+var noAgentTakes = []string{WaitingNoMatchingAgent, WaitingOrgAgentsOnly, WaitingAgentsOffline, WaitingNoCapableAgent}
+
+// whyInLine tells why the i-th task that waits does, as the page of its pipeline does; of
+// a paused queue also which of them no agent takes when it goes on.
 func (s *Service) whyInLine(line *queue.Line, agents []*model.Agent, repos map[int64]*model.Repo, now time.Time) func(i int) *Waiting {
 	byRepo := make(map[int64]*whyWaits)
 	var asks []string
@@ -180,6 +219,8 @@ func (s *Service) whyInLine(line *queue.Line, agents []*model.Agent, repos map[i
 	agents = slices.Clone(agents)
 	slices.SortStableFunc(agents, func(x, y *model.Agent) int { return cmp.Compare(y.LastContact, x.LastContact) })
 	polling := agentsPolling(agents)
+	waits := line.Waits
+	waits.Paused = false
 	return func(i int) *Waiting {
 		t := line.Tasks[i]
 		y := byRepo[t.Task.RepoID]
@@ -191,12 +232,16 @@ func (s *Service) whyInLine(line *queue.Line, agents []*model.Agent, repos map[i
 			if asks == nil {
 				asks = allAsks(line.Tasks)
 			}
-			y = &whyWaits{Waits: &line.Waits, repo: repo, now: now, orgAgents: s.OrgAgents, groups: make(map[string]*waitGroup), asks: asks}
+			y = &whyWaits{Waits: &waits, repo: repo, now: now, orgAgents: s.OrgAgents, groups: make(map[string]*waitGroup), asks: asks}
 			y.see.org, y.see.server = true, true
 			y.agents = filter(polling, func(a *seenAgent) bool { return a.OrgID == model.IDNotSet || a.OrgID == repo.OrgID })
 			byRepo[t.Task.RepoID] = y
 		}
-		return y.of(i, t)
+		told := y.of(i, t)
+		if line.Paused && (told == nil || !slices.Contains(noAgentTakes, told.Reason)) {
+			return y.paused()
+		}
+		return told
 	}
 }
 
@@ -238,30 +283,39 @@ func (in tasksIn) of(t *model.Task) QueueOf {
 	return of
 }
 
-// waitRows are the places of the rows in their list, by the pipeline and what they wait for.
-type waitRows map[string]int
+// waitRows are the places of the rows in their list, by the pipeline and what they wait
+// for; top is the boost of the pipeline that is first.
+type waitRows struct {
+	at  map[string]int
+	top int64
+}
+
+// labelsAsked are the labels the task asks an agent for, as name=value.
+func labelsAsked(t *model.Task) (labels []string) {
+	for _, name := range labelsOf(t) {
+		labels = append(labels, name+"="+t.Labels[name])
+	}
+	return labels
+}
 
 // add puts the task into the row of its pipeline that waits for the same, or into a new
 // one while there is room.
 func (r waitRows) add(rows []QueueWait, of QueueOf, t *model.Task, why *Waiting) []QueueWait {
-	var labels []string
-	for _, name := range labelsOf(t) {
-		labels = append(labels, name+"="+t.Labels[name])
-	}
+	labels := labelsAsked(t)
 	key := []string{strconv.FormatInt(of.PipelineID, 10), strings.Join(labels, "\n")}
 	if why != nil {
 		key = append(key, why.Reason, why.Title)
 	}
 	at := strings.Join(key, "\n\n")
-	i, ok := r[at]
+	i, ok := r.at[at]
 	if !ok {
 		if len(rows) == MaxQueueRows {
 			return rows
 		}
 		i = len(rows)
-		r[at] = i
-		rows = append(rows, QueueWait{QueueOf: of, Labels: labels, First: t.Boost != 0, Waiting: why})
+		r.at[at] = i
+		rows = append(rows, QueueWait{QueueOf: of, Labels: labels, First: t.Boost != 0 && t.Boost == r.top, Waiting: why})
 	}
-	rows[i].Workflows = append(rows[i].Workflows, t.Name)
+	rows[i].Workflows = append(rows[i].Workflows, QueueWorkflow{t.PID, t.Name})
 	return rows
 }

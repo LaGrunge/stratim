@@ -622,9 +622,15 @@ export type AgentList = Omit<G.AgentList, 'items'> & { items: Agent[] };
 
 type QueueOf = 'repo' | 'pipeline_id' | 'pipeline';
 /** G.QueueWait: the workflows of a pipeline that wait for the same; pipeline: its number, 0 when it was deleted. */
-export type QueueWait = Omit<Req<G.QueueWait, QueueOf | 'workflows'>, 'waiting'> & { waiting?: Waiting };
-/** G.QueueRun: a workflow that runs. */
-export type QueueRun = Req<G.QueueRun, QueueOf | 'workflow' | 'agent_id'>;
+export type QueueWait = Omit<Req<G.QueueWait, QueueOf>, 'waiting' | 'workflows'> & {
+  waiting?: Waiting;
+  workflows: QueueWorkflow[];
+};
+export type QueueWorkflow = Required<G.QueueWorkflow>;
+/** G.QueueRunning: a workflow that runs. */
+export type QueueRunning = Req<G.QueueRunning, 'pid' | 'name' | 'agent_id'>;
+/** G.QueueRun: the workflows of a pipeline that run. */
+export type QueueRun = Omit<Req<G.QueueRun, QueueOf>, 'workflows'> & { workflows: QueueRunning[] };
 /** G.QueueView: GET /api/v2/queue */
 export type QueueView = Omit<Required<G.QueueView>, 'waits' | 'after_others' | 'runs' | 'places_free'> & {
   waits: QueueWait[];

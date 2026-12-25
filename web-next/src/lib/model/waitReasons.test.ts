@@ -57,12 +57,13 @@ describe('waitsSince', () => {
   it('is that of the pipeline until it ran, then that of the first workflow', () => {
     const p = { created_at: '2026-12-24T09:00:00Z', workflows: [] as Workflow[] } as unknown as PipelineSummary;
     p.workflows = [
-      waits(1, 'all_busy', { since: '2026-12-24T10:02:00Z' }),
+      // queued before the pause, or before its reason was another one
+      waits(1, 'all_busy', { since: '2026-12-24T10:02:00Z', queued_at: '2026-12-24T09:50:00Z' }),
       waits(2, 'agents_offline', { since: '2026-12-24T10:01:00Z' }),
     ];
     const groups = waitGroups(p, NOW);
     expect(waitsSince(p, groups)).toBe('2026-12-24T09:00:00Z');
-    expect(waitsSince({ ...p, started_at: '2026-12-24T09:01:00Z' }, groups)).toBe('2026-12-24T10:01:00Z');
+    expect(waitsSince({ ...p, started_at: '2026-12-24T09:01:00Z' }, groups)).toBe('2026-12-24T09:50:00Z');
     const approval = { ...p.approval!, at: '2026-12-24T09:30:00Z' };
     expect(waitsSince({ ...p, approval }, groups), 'approved').toBe('2026-12-24T09:30:00Z');
   });

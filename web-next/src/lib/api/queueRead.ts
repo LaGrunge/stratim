@@ -13,18 +13,21 @@
 // limitations under the License.
 // What the queue of the server holds, for its admins.
 import { queryOptions } from '@tanstack/react-query';
-import { get } from './client';
+import { get, HttpError } from './client';
 import type { QueueView } from './types';
 
 /** What waits changes without an event: it is read again while it is looked at, in a tab that is shown. */
 const POLL_MS = 5_000;
+
+/** Whoever reads it is no admin of the server any more: it is not asked for again. */
+export const isShut = (e: unknown) => e instanceof HttpError && e.status === 403;
 
 export const queueQ = (live = false) =>
   queryOptions({
     queryKey: ['queue'],
     queryFn: ({ signal }) => get<QueueView>('api/v2/queue', signal),
     staleTime: 4_000,
-    refetchInterval: live ? POLL_MS : false,
+    refetchInterval: ({ state }) => live && !isShut(state.error) && POLL_MS,
     refetchOnWindowFocus: live,
     retry: false,
   });
