@@ -78,8 +78,8 @@ func TestAgentLists(t *testing.T) {
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 
 	server.Config.Services.Membership = cache.NewMembershipService()
-	members := map[string]*model.OrgPerm{"org admin": {Member: true, Admin: true}, "member": {Member: true}, "stranger": {}}
-	env.forge(t).EXPECT().OrgMembership(mock.Anything, mock.Anything, "acme").
+	members := map[string]*model.OrgPerm{"org admin": {Member: true, Admin: true}, "member": {Member: true}, "stranger": {}, "passer-by": {}}
+	env.forge(t).EXPECT().OrgMembership(mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, u *model.User, _ string) (*model.OrgPerm, error) { return members[u.Login], nil }).Maybe()
 
 	const all = "/api/v2/agents"
@@ -156,6 +156,10 @@ func TestAgentLists(t *testing.T) {
 	for _, path := range []string{"settings", "agents"} {
 		assert.Equal(t, http.StatusOK, env.do(http.MethodGet, fmt.Sprintf("/api/v2/orgs/%d/%s", theirs.ID, path), admin).Code, path)
 	}
+	// nobody else does
+	passer := personalAuth(t, env.person(t, "passer-by", false, nil))
+	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, fmt.Sprintf("/api/v2/orgs/%d/agents", theirs.ID), passer).Code)
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, fmt.Sprintf("/api/orgs/%d/agents", theirs.ID), passer).Code)
 
 	orig := server.Config.Agent.DisableUserRegisteredAgentRegistration
 	t.Cleanup(func() { server.Config.Agent.DisableUserRegisteredAgentRegistration = orig })
