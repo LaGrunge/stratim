@@ -351,6 +351,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.RegistriesV2)
 			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
+			v2.GET("/forges", middleware.Gzip, session.MustUser(), api.ForgesV2)
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			bots.Handle(v2, http.MethodPatch, "/repos/:repo_id/settings", settings, session.MustUser(), api.PatchRepoSettingsV2)
 			previews := pipeline.NewPreviewer()

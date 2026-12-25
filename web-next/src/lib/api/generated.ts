@@ -565,6 +565,27 @@ export interface FlakyStepReport {
   without_cause?: number;
 }
 
+export interface ForgeList {
+  items?: ForgeRow[];
+  redirect_url?: string;
+}
+
+export interface ForgeRow {
+  client_id?: string;
+  from_env?: boolean;
+  has_git_password?: boolean;
+  has_secret?: boolean;
+  id?: number;
+  oauth_host?: string;
+  options?: Record<string, unknown>;
+  orgs?: string[];
+  repos?: number;
+  skip_verify?: boolean;
+  type?: 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'bitbucket' | 'bitbucket-dc' | 'addon';
+  url?: string;
+  users?: number;
+}
+
 export interface GoneOutput {
   expired_at?: string;
   name?: string;
@@ -2180,6 +2201,15 @@ export interface Paths {
       header: never;
       body: never;
       response: FlakeFailurePage;
+    };
+  };
+  '/v2/forges': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: ForgeList;
     };
   };
   '/v2/heads': {

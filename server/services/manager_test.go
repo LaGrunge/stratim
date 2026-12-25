@@ -201,6 +201,19 @@ func TestForgeByID(t *testing.T) {
 		assert.Equal(t, 2, setups)
 	})
 
+	t.Run("a changed forge is set up anew", func(t *testing.T) {
+		s := store_mocks.NewMockStore(t)
+		s.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil).Twice()
+		m := newManager(s, func(*model.Forge) (forge.Forge, error) { return forge_mocks.NewMockForge(t), nil })
+
+		first, err := m.ForgeByID(1)
+		require.NoError(t, err)
+		m.ForgeChanged(1)
+		next, err := m.ForgeByID(1)
+		require.NoError(t, err)
+		assert.NotSame(t, first, next)
+	})
+
 	t.Run("store error", func(t *testing.T) {
 		s := store_mocks.NewMockStore(t)
 		s.On("ForgeGet", int64(2)).Return(nil, assert.AnError)

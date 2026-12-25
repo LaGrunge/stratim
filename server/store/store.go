@@ -345,6 +345,9 @@ type Store interface {
 	ForgeList(p *model.ListOptionsWithAll) ([]*model.Forge, error)
 	ForgeUpdate(*model.Forge) error
 	ForgeDelete(*model.Forge) error
+	// ForgeUses counts the repos and the users of each forge, by its id; a forge
+	// without any is left out.
+	ForgeUses() (map[int64]model.ForgeUse, error)
 
 	// Agent
 	AgentCreate(*model.Agent) error

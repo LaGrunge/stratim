@@ -669,7 +669,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a new forge with a random token",
+                "description": "Creates a new forge",
                 "produces": [
                     "application/json"
                 ],
@@ -687,7 +687,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "the forge's data (only 'name' and 'no_schedule' are read)",
+                        "description": "the forge's data",
                         "name": "forge",
                         "in": "body",
                         "required": true,
@@ -741,6 +741,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
+                "description": "Its repos and users stay, without a forge to ask. The one set by the environment of the server is not\ndeleted.",
                 "produces": [
                     "text/plain"
                 ],
@@ -766,12 +767,16 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK"
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "409": {
+                        "description": "Conflict"
                     }
                 }
             },
             "patch": {
+                "description": "Writes all of its fields. An empty client secret keeps the stored one, and so does an empty git-password of\na Bitbucket Data Center, while type, url and oauth_host stay and skip_verify is not turned on. Else they are\nto be given again: without them nothing is written.",
                 "produces": [
                     "application/json"
                 ],
@@ -811,6 +816,9 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Forge"
                         }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity"
                     }
                 }
             }
@@ -5842,6 +5850,48 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/forges": {
+            "get": {
+                "description": "Where the repos are and the users come from: each forge as it is set, with how many repos and users are of\nit. Never a secret: whether one is set is told. Of admins of the server only. They are changed by\n/forges.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Forges"
+                ],
+                "summary": "Forges of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ForgeList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -12429,6 +12479,87 @@ const docTemplate = `{
                 },
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "ForgeList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items are in the order they were added.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ForgeRow"
+                    }
+                },
+                "redirect_url": {
+                    "description": "RedirectURL is where a forge sends back who logs in: its OAuth application is\nto have it.",
+                    "type": "string"
+                }
+            }
+        },
+        "ForgeRow": {
+            "type": "object",
+            "properties": {
+                "client_id": {
+                    "description": "ClientID is of its OAuth application.",
+                    "type": "string"
+                },
+                "from_env": {
+                    "description": "FromEnv: it is set by the environment of the server, and written anew at each\nstart, but for its orgs.",
+                    "type": "boolean"
+                },
+                "has_git_password": {
+                    "description": "HasGitPassword tells whether the options have a git password, which is left out\nof them.",
+                    "type": "boolean"
+                },
+                "has_secret": {
+                    "description": "HasSecret tells whether the secret of the application is set.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "oauth_host": {
+                    "description": "OAuthHost is the address who logs in is sent to, when it is not the URL.",
+                    "type": "string"
+                },
+                "options": {
+                    "description": "Options are what only forges of its type have, by the keys of API v1.",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "orgs": {
+                    "description": "Orgs are those whose members may log in, besides those of the whole server.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "repos": {
+                    "description": "Repos and Users are how many of this server are of it.",
+                    "type": "integer"
+                },
+                "skip_verify": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "github",
+                        "gitlab",
+                        "gitea",
+                        "forgejo",
+                        "bitbucket",
+                        "bitbucket-dc",
+                        "addon"
+                    ]
+                },
+                "url": {
+                    "type": "string"
+                },
+                "users": {
+                    "type": "integer"
                 }
             }
         },

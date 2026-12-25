@@ -47,6 +47,8 @@ type Manager interface {
 	ForgeFromRepo(repo *model.Repo) (forge.Forge, error)
 	ForgeFromUser(user *model.User) (forge.Forge, error)
 	ForgeByID(forgeID int64) (forge.Forge, error)
+	// ForgeChanged has the forge set up anew as it is stored, when it is asked for next.
+	ForgeChanged(forgeID int64)
 }
 
 type manager struct {
@@ -166,4 +168,8 @@ func (m *manager) ForgeByID(id int64) (forge.Forge, error) {
 	m.forgeCache.Set(id, forge, forgeCacheTTL)
 
 	return forge, nil
+}
+
+func (m *manager) ForgeChanged(id int64) {
+	m.forgeCache.Delete(id)
 }

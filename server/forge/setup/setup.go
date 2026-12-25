@@ -211,3 +211,9 @@ func setupAddon(forge *model.Forge) (forge.Forge, error) {
 	log.Debug().Str("executable", executable).Msg("setting up forge")
 	return addon.Load(executable)
 }
+
+// TakesClientSecret tells whether a forge of the type is set up with an OAuth client secret.
+func TakesClientSecret(t model.ForgeType) bool { return t != model.ForgeTypeAddon }
+
+// TakesGitPassword tells whether a forge of the type is set up with model.ForgeOptionGitPassword.
+func TakesGitPassword(t model.ForgeType) bool { return t == model.ForgeTypeBitbucketDatacenter }

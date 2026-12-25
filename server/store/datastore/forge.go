@@ -54,3 +54,28 @@ func (s storage) ForgeDelete(forge *model.Forge) error {
 		return sess.Commit()
 	})
 }
+
+func (s storage) ForgeUses() (map[int64]model.ForgeUse, error) {
+	uses := make(map[int64]model.ForgeUse)
+	for _, of := range []struct {
+		table any
+		add   func(use *model.ForgeUse, count int64)
+	}{
+		{new(model.Repo), func(use *model.ForgeUse, count int64) { use.Repos = count }},
+		{new(model.User), func(use *model.ForgeUse, count int64) { use.Users = count }},
+	} {
+		var counts []struct {
+			ForgeID int64 `xorm:"forge_id"`
+			Count   int64 `xorm:"count"`
+		}
+		if err := s.engine.Table(of.table).Select("forge_id, COUNT(*) AS count").GroupBy("forge_id").Find(&counts); err != nil {
+			return nil, err
+		}
+		for _, c := range counts {
+			use := uses[c.ForgeID]
+			of.add(&use, c.Count)
+			uses[c.ForgeID] = use
+		}
+	}
+	return uses, nil
+}

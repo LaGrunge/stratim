@@ -69,3 +69,26 @@ func TestForgeCRUD(t *testing.T) {
 	_, err = store.ForgeGet(forge1.ID)
 	assert.Error(t, err)
 }
+
+func TestForgeUses(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.User), new(model.Org))
+	defer closer()
+
+	uses, err := store.ForgeUses()
+	assert.NoError(t, err)
+	assert.Empty(t, uses)
+
+	for _, r := range []*model.Repo{
+		{ForgeID: 1, ForgeRemoteID: "1", Owner: "acme", Name: "a", FullName: "acme/a", IsActive: true},
+		{ForgeID: 1, ForgeRemoteID: "2", Owner: "acme", Name: "b", FullName: "acme/b"},
+		{ForgeID: 2, ForgeRemoteID: "1", Owner: "acme", Name: "a", FullName: "acme/a"},
+	} {
+		assert.NoError(t, store.CreateRepo(r))
+	}
+	assert.NoError(t, store.CreateUser(&model.User{ForgeID: 1, ForgeRemoteID: "1", Login: "ann", Hash: "a"}))
+	assert.NoError(t, store.CreateUser(&model.User{ForgeID: 3, ForgeRemoteID: "1", Login: "ann", Hash: "b"}))
+
+	uses, err = store.ForgeUses()
+	assert.NoError(t, err)
+	assert.Equal(t, map[int64]model.ForgeUse{1: {Repos: 2, Users: 1}, 2: {Repos: 1}, 3: {Users: 1}}, uses)
+}

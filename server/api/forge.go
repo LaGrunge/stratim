@@ -15,11 +15,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -44,6 +47,9 @@ func GetForges(c *gin.Context) {
 
 	user := session.User(c)
 	if user != nil && user.Admin {
+		for i, forge := range forges {
+			forges[i], _ = forge.WithoutGitPassword()
+		}
 		c.JSON(http.StatusOK, forges)
 		return
 	}
@@ -80,7 +86,7 @@ func GetForge(c *gin.Context) {
 
 	user := session.User(c)
 	if user != nil && user.Admin {
-		c.JSON(http.StatusOK, forge)
+		writeForge(c, forge)
 	} else {
 		c.JSON(http.StatusOK, forge.PublicCopy())
 	}
@@ -88,14 +94,18 @@ func GetForge(c *gin.Context) {
 
 // PatchForge
 //
-//	@Summary	Update a forge
-//	@Router		/forges/{forge_id} [patch]
-//	@Produce	json
-//	@Success	200	{object}	Forge
-//	@Tags		Forges
-//	@Param		Authorization	header	string						true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		forge_id		path	int							true	"the forge's id"
-//	@Param		forgeData		body	ForgeWithOAuthClientSecret	true	"the forge's data"
+//	@Summary		Update a forge
+//	@Description	Writes all of its fields. An empty client secret keeps the stored one, and so does an empty git-password of
+//	@Description	a Bitbucket Data Center, while type, url and oauth_host stay and skip_verify is not turned on. Else they are
+//	@Description	to be given again: without them nothing is written.
+//	@Router			/forges/{forge_id} [patch]
+//	@Produce		json
+//	@Success		200	{object}	Forge
+//	@Failure		422
+//	@Tags			Forges
+//	@Param			Authorization	header	string						true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			forge_id		path	int							true	"the forge's id"
+//	@Param			forgeData		body	ForgeWithOAuthClientSecret	true	"the forge's data"
 func PatchForge(c *gin.Context) {
 	_store := store.FromContext(c)
 
@@ -117,6 +127,10 @@ func PatchForge(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
+	if err = keepForgeSecrets(forge, in); err != nil {
+		c.String(http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	forge.URL = in.URL
 	forge.Type = in.Type
 	forge.OAuthClientID = in.OAuthClientID
@@ -124,29 +138,61 @@ func PatchForge(c *gin.Context) {
 	forge.SkipVerify = in.SkipVerify
 	forge.Orgs = in.Orgs
 	forge.AdditionalOptions = in.AdditionalOptions
-	if in.OAuthClientSecret != "" {
-		forge.OAuthClientSecret = in.OAuthClientSecret
-	}
+	forge.OAuthClientSecret = in.OAuthClientSecret
 
 	err = _store.ForgeUpdate(forge)
 	if err != nil {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
+	server.Config.Services.Manager.ForgeChanged(forgeID)
 
-	c.JSON(http.StatusOK, forge)
+	writeForge(c, forge)
+}
+
+// errForgeSecretsAnew is of a change of a forge that needs its secrets with it.
+var errForgeSecretsAnew = errors.New("the secrets of a forge are kept only while its type, url and oauth_host stay " +
+	"and skip_verify is not turned on: give them again")
+
+// keepForgeSecrets puts the stored secrets into a change that gives none, if they are for
+// the same forge still. One that its type has no use for is not kept.
+func keepForgeSecrets(stored *model.Forge, in *model.ForgeWithOAuthClientSecret) error {
+	same := stored.SameTarget(&in.Forge)
+	if in.OAuthClientSecret == "" && stored.OAuthClientSecret != "" && setup.TakesClientSecret(in.Type) {
+		if !same {
+			return errForgeSecretsAnew
+		}
+		in.OAuthClientSecret = stored.OAuthClientSecret
+	}
+
+	if !setup.TakesGitPassword(in.Type) {
+		return nil
+	}
+	given, ok := in.AdditionalOptions[model.ForgeOptionGitPassword]
+	password, has := stored.AdditionalOptions[model.ForgeOptionGitPassword]
+	if (ok && given != "" && given != nil) || !has || password == "" {
+		return nil
+	}
+	if !same {
+		return errForgeSecretsAnew
+	}
+	if in.AdditionalOptions == nil {
+		in.AdditionalOptions = make(map[string]any)
+	}
+	in.AdditionalOptions[model.ForgeOptionGitPassword] = password
+	return nil
 }
 
 // PostForge
 //
 //	@Summary		Create a new forge
-//	@Description	Creates a new forge with a random token
+//	@Description	Creates a new forge
 //	@Router			/forges [post]
 //	@Produce		json
 //	@Success		200	{object}	Forge
 //	@Tags			Forges
 //	@Param			Authorization	header	string						true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			forge			body	ForgeWithOAuthClientSecret	true	"the forge's data (only 'name' and 'no_schedule' are read)"
+//	@Param			forge			body	ForgeWithOAuthClientSecret	true	"the forge's data"
 func PostForge(c *gin.Context) {
 	in := &model.ForgeWithOAuthClientSecret{}
 	err := c.Bind(in)
@@ -169,24 +215,38 @@ func PostForge(c *gin.Context) {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}
-	c.JSON(http.StatusOK, forge)
+	writeForge(c, forge)
+}
+
+// writeForge answers an admin with the forge.
+func writeForge(c *gin.Context, forge *model.Forge) {
+	told, _ := forge.WithoutGitPassword()
+	c.JSON(http.StatusOK, told)
 }
 
 // DeleteForge
 //
-//	@Summary	Delete a forge
-//	@Router		/forges/{forge_id} [delete]
-//	@Produce	plain
-//	@Success	200
-//	@Tags		Forges
-//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param		forge_id		path	int		true	"the forge's id"
+//	@Summary		Delete a forge
+//	@Description	Its repos and users stay, without a forge to ask. The one set by the environment of the server is not
+//	@Description	deleted.
+//	@Router			/forges/{forge_id} [delete]
+//	@Produce		plain
+//	@Success		204
+//	@Failure		409
+//	@Tags			Forges
+//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			forge_id		path	int		true	"the forge's id"
 func DeleteForge(c *gin.Context) {
 	_store := store.FromContext(c)
 
 	forgeID, err := strconv.ParseInt(c.Param("forge_id"), 10, 64)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusBadRequest, err)
+		return
+	}
+
+	if forgeID == model.ForgeOfEnv {
+		c.String(http.StatusConflict, "this forge is set by the environment of the server")
 		return
 	}
 
@@ -197,8 +257,9 @@ func DeleteForge(c *gin.Context) {
 	}
 
 	if err = _store.ForgeDelete(forge); err != nil {
-		c.String(http.StatusInternalServerError, "Error deleting user. %s", err)
+		c.String(http.StatusInternalServerError, "Error deleting forge. %s", err)
 		return
 	}
+	server.Config.Services.Manager.ForgeChanged(forgeID)
 	c.Status(http.StatusNoContent)
 }

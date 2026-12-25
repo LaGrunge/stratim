@@ -91,6 +91,8 @@ export const BUDGETS: Record<string, Budget> = {
   AgentForm: { name: 'the form of an agent', js: 3, within: 'Agents' },
   Queue: { name: 'the queue in the settings', js: 11, css: 2.35, within: 'settings_._level._-_section_' },
   About: { name: 'the version in the settings', js: 1.4, css: 0.7, within: 'settings_._level._-_section_' },
+  Forges: { name: 'the forges in the settings', js: 12, css: 2.2, within: 'settings_._level._-_section_' },
+  ForgeForm: { name: 'the form of a forge', js: 5.1, within: 'Forges' },
   RegistryForm: { name: 'the form of a registry', js: 2.5, within: 'Registries' },
   SecretForm: { name: 'the form of a secret', js: 2.95, within: 'Secrets' },
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },

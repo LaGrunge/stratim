@@ -697,6 +697,39 @@
         }
       }
     },
+    "/v2/forges": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/ForgeList"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/heads": {
       "get": {
         "produces": [
@@ -5822,6 +5855,77 @@
           "type": "integer"
         },
         "without_cause": {
+          "type": "integer"
+        }
+      }
+    },
+    "ForgeList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ForgeRow"
+          }
+        },
+        "redirect_url": {
+          "type": "string"
+        }
+      }
+    },
+    "ForgeRow": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "from_env": {
+          "type": "boolean"
+        },
+        "has_git_password": {
+          "type": "boolean"
+        },
+        "has_secret": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "oauth_host": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "orgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "repos": {
+          "type": "integer"
+        },
+        "skip_verify": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "github",
+            "gitlab",
+            "gitea",
+            "forgejo",
+            "bitbucket",
+            "bitbucket-dc",
+            "addon"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "users": {
           "type": "integer"
         }
       }

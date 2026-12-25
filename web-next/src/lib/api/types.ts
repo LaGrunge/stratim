@@ -644,3 +644,8 @@ export type Org = Req<G.OrgView, 'id' | 'name'>;
 export interface OrgList {
   items: Org[];
 }
+
+/** G.ForgeRow: a forge, without its secrets. */
+export type Forge = Omit<Req<G.ForgeRow, keyof G.ForgeRow>, 'oauth_host'> & Pick<G.ForgeRow, 'oauth_host'>;
+/** G.ForgeList: GET /api/v2/forges */
+export type ForgeList = Omit<Req<G.ForgeList, 'redirect_url'>, 'items'> & { items: Forge[] };

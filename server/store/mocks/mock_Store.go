@@ -5387,6 +5387,61 @@ func (_c *MockStore_ForgeUpdate_Call) RunAndReturn(run func(forge *model.Forge) 
 	return _c
 }
 
+// ForgeUses provides a mock function for the type MockStore
+func (_mock *MockStore) ForgeUses() (map[int64]model.ForgeUse, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForgeUses")
+	}
+
+	var r0 map[int64]model.ForgeUse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (map[int64]model.ForgeUse, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() map[int64]model.ForgeUse); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]model.ForgeUse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_ForgeUses_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgeUses'
+type MockStore_ForgeUses_Call struct {
+	*mock.Call
+}
+
+// ForgeUses is a helper method to define mock.On call
+func (_e *MockStore_Expecter) ForgeUses() *MockStore_ForgeUses_Call {
+	return &MockStore_ForgeUses_Call{Call: _e.mock.On("ForgeUses")}
+}
+
+func (_c *MockStore_ForgeUses_Call) Run(run func()) *MockStore_ForgeUses_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_ForgeUses_Call) Return(int64ToForgeUse map[int64]model.ForgeUse, err error) *MockStore_ForgeUses_Call {
+	_c.Call.Return(int64ToForgeUse, err)
+	return _c
+}
+
+func (_c *MockStore_ForgeUses_Call) RunAndReturn(run func() (map[int64]model.ForgeUse, error)) *MockStore_ForgeUses_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetActivePipelineList provides a mock function for the type MockStore
 func (_mock *MockStore) GetActivePipelineList(repo *model.Repo) ([]*model.Pipeline, error) {
 	ret := _mock.Called(repo)

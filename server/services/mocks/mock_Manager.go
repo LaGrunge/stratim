@@ -213,6 +213,46 @@ func (_c *MockManager_ForgeByID_Call) RunAndReturn(run func(forgeID int64) (forg
 	return _c
 }
 
+// ForgeChanged provides a mock function for the type MockManager
+func (_mock *MockManager) ForgeChanged(forgeID int64) {
+	_mock.Called(forgeID)
+	return
+}
+
+// MockManager_ForgeChanged_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgeChanged'
+type MockManager_ForgeChanged_Call struct {
+	*mock.Call
+}
+
+// ForgeChanged is a helper method to define mock.On call
+//   - forgeID int64
+func (_e *MockManager_Expecter) ForgeChanged(forgeID any) *MockManager_ForgeChanged_Call {
+	return &MockManager_ForgeChanged_Call{Call: _e.mock.On("ForgeChanged", forgeID)}
+}
+
+func (_c *MockManager_ForgeChanged_Call) Run(run func(forgeID int64)) *MockManager_ForgeChanged_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockManager_ForgeChanged_Call) Return() *MockManager_ForgeChanged_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockManager_ForgeChanged_Call) RunAndReturn(run func(forgeID int64)) *MockManager_ForgeChanged_Call {
+	_c.Run(run)
+	return _c
+}
+
 // ForgeFromRepo provides a mock function for the type MockManager
 func (_mock *MockManager) ForgeFromRepo(repo *model.Repo) (forge.Forge, error) {
 	ret := _mock.Called(repo)

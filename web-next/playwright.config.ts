@@ -43,7 +43,7 @@ export default defineConfig({
             name: 'webkit',
             use: { browserName: 'webkit' as const },
             testMatch:
-              /(agents|back|cli-auth|cron-form|crons|live|log-groups|menus|phone|phone-lists|phone-map|phone-pipeline|queue|recover|registries|run|second-click|secrets|settings|settings-fields|text-file|tokens)\.spec\.ts/,
+              /(agents|back|cli-auth|cron-form|crons|forges|live|log-groups|menus|phone|phone-lists|phone-map|phone-pipeline|queue|recover|registries|run|second-click|secrets|settings|settings-fields|text-file|tokens)\.spec\.ts/,
           },
         ]
       : []),

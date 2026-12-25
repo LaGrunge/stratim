@@ -14,6 +14,12 @@
 
 package model
 
+import (
+	"cmp"
+	"maps"
+	"strings"
+)
+
 type ForgeType string
 
 const (
@@ -25,6 +31,19 @@ const (
 	ForgeTypeBitbucketDatacenter ForgeType = "bitbucket-dc"
 	ForgeTypeAddon               ForgeType = "addon"
 )
+
+// ForgeOfEnv is the id of the forge set by the environment of the server: each start
+// writes it anew, but for its Orgs.
+const ForgeOfEnv int64 = 1
+
+// ForgeOptionGitPassword is the key of AdditionalOptions that is told to nobody.
+const ForgeOptionGitPassword = "git-password"
+
+// ForgeUse is how many of the server's repos and users are of a forge.
+type ForgeUse struct {
+	Repos int64
+	Users int64
+}
 
 type Forge struct {
 	ID                int64          `json:"id"                           xorm:"pk autoincr 'id'"`
@@ -53,6 +72,32 @@ func (f *Forge) PublicCopy() *Forge {
 
 	return forge
 }
+
+// WithoutGitPassword returns a copy of the forge whose options do not have the git
+// password, and whether they had one.
+func (f *Forge) WithoutGitPassword() (*Forge, bool) {
+	forge := *f
+	password, ok := f.AdditionalOptions[ForgeOptionGitPassword]
+	if ok {
+		forge.AdditionalOptions = maps.Clone(f.AdditionalOptions)
+		delete(forge.AdditionalOptions, ForgeOptionGitPassword)
+	}
+	return &forge, ok && password != ""
+}
+
+// SameTarget tells whether the server talks to the same forge as before, in the same way
+// or a stricter one, once f is changed to to.
+func (f *Forge) SameTarget(to *Forge) bool {
+	return f.Type == to.Type &&
+		trimURL(f.URL) == trimURL(to.URL) &&
+		f.loginURL() == to.loginURL() &&
+		(f.SkipVerify || !to.SkipVerify)
+}
+
+func trimURL(url string) string { return strings.TrimRight(url, "/") }
+
+// loginURL is where people log in: the URL if there is no other address for it.
+func (f *Forge) loginURL() string { return cmp.Or(trimURL(f.OAuthHost), trimURL(f.URL)) }
 
 // ForgeWithOAuthClientSecret allows to update the client secret.
 type ForgeWithOAuthClientSecret struct {
