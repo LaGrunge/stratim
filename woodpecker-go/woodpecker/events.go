@@ -57,6 +57,8 @@ const (
 	StepStalled PipelineEventType = "step.stalled"
 	// StepResumed is a stalled step that wrote to its log again.
 	StepResumed PipelineEventType = "step.resumed"
+	// StepLogDeleted is a step that ended whose log somebody deleted.
+	StepLogDeleted PipelineEventType = "step.log_deleted"
 	// PullUpdated is a pull request that changed: it was opened, pushed to,
 	// renamed, closed or merged, or its CI, its review or what it waits for
 	// changed. It is of no pipeline.
@@ -69,7 +71,7 @@ var PipelineEventTypes = []PipelineEventType{
 	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
 	StepStarted, StepAfterBegan, StepFinished, StepFailed, StepExplained,
-	StepStalled, StepResumed,
+	StepStalled, StepResumed, StepLogDeleted,
 	PullUpdated,
 }
 

@@ -76,6 +76,8 @@ func (l *Store) LogFind(ctx context.Context, step *model.Step) ([]*model.LogEntr
 	return entries, err
 }
 
+// LogStream, as all that reads a log here, gives no line of one that was deleted, though
+// some may be left: those of a deletion that did not end, or that came during it.
 func (l *Store) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
 	return l.stream(ctx, step, 0, fn, func(from int, fn func(*model.LogEntry) error) error {
 		if from == 0 {
@@ -99,6 +101,9 @@ func (l *Store) LogStreamFrom(ctx context.Context, step *model.Step, from int, f
 func (l *Store) stream(ctx context.Context, step *model.Step, from int, fn func(*model.LogEntry) error,
 	rest func(from int, fn func(*model.LogEntry) error) error,
 ) error {
+	if step.LogGone(step.Attempt) {
+		return nil
+	}
 	object, err := l.objects.LogObjectFind(ctx, step.ID, step.Attempt, true)
 	if err != nil {
 		return err
@@ -211,6 +216,9 @@ func (l *Store) sealed(ctx context.Context, step *model.Step, object *model.LogO
 // LogLastLine looks at the store it wraps first: what is deleted there by then
 // is in an object already.
 func (l *Store) LogLastLine(ctx context.Context, step *model.Step) (int, error) {
+	if step.LogGone(step.Attempt) {
+		return -1, nil
+	}
 	last, err := l.Service.LogLastLine(ctx, step)
 	if err != nil {
 		return 0, err
@@ -228,6 +236,9 @@ func (l *Store) LogLastLine(ctx context.Context, step *model.Step) (int, error) 
 // LogMeta looks at the store it wraps first, as LogLastLine does. The bytes of
 // an object are those of its text: they are the most that it has.
 func (l *Store) LogMeta(ctx context.Context, step *model.Step) (service_log.Meta, error) {
+	if step.LogGone(step.Attempt) {
+		return service_log.Meta{}, nil
+	}
 	meta, err := service_log.ReadMeta(ctx, l.Service, step)
 	if err != nil {
 		return service_log.Meta{}, err

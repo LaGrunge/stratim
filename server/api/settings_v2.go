@@ -112,7 +112,8 @@ func settingsHistoryQuery(c *gin.Context) (view.SettingsHistoryQuery, error) {
 //	@Description	asks for the next page. Those of the settings of its organization are told too, overridden where the repo
 //	@Description	sets its own. Told are those of what the user may see. Of a secret, a password or a variable it is told that
 //	@Description	it is new, never the value; of the address of a service the host alone. A cron of the config is changed
-//	@Description	there: only that it was turned on or off is told.
+//	@Description	there: only that it was turned on or off is told. Of the logs of steps, admins of the repo are told which
+//	@Description	somebody deleted.
 //	@Router			/v2/repos/{repo_id}/settings/history [get]
 //	@Produce		json
 //	@Success		200	{object}	view.SettingsHistory
@@ -123,7 +124,7 @@ func settingsHistoryQuery(c *gin.Context) (view.SettingsHistoryQuery, error) {
 //	@Tags			Settings
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			repo_id			path	int		true	"the id of the repo"
-//	@Param			key				query	string	false	"a setting, or secrets, registries or crons"
+//	@Param			key				query	string	false	"a setting, or secrets, registries, crons or logs"
 //	@Param			by				query	string	false	"the login of who changed it"
 //	@Param			cursor			query	string	false	"the next_cursor of the page before"
 //	@Param			limit			query	int		false	"changes on a page, 1 to 100"	default(50)

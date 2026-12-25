@@ -80,16 +80,23 @@ type Lines interface {
 	StepLogForget(ctx context.Context, step *model.Step) error
 }
 
-// ForgetDeleted wraps a log store so that deleting the log of a step drops
-// what the explainer keeps of it, and clears the lines kept from it.
-func ForgetDeleted(logs log.Service, x *Explainer, kept Lines) log.Service {
-	return forgetting{Service: logs, explainer: x, kept: kept}
+// Told are the events that have lines of logs, as events.Hub keeps them.
+type Told interface {
+	DropExcerpts(stepID int64, through int)
+}
+
+// ForgetDeleted wraps a log store so that deleting the log of a step, whatever for, drops
+// what the explainer keeps of it, and clears the lines kept from it, those of the events
+// told too.
+func ForgetDeleted(logs log.Service, x *Explainer, kept Lines, told Told) log.Service {
+	return forgetting{Service: logs, explainer: x, kept: kept, told: told}
 }
 
 type forgetting struct {
 	log.Service
 	explainer *Explainer
 	kept      Lines
+	told      Told
 }
 
 // ReadsWhole is that of the store it wraps.
@@ -104,8 +111,11 @@ func (f forgetting) LogMeta(ctx context.Context, step *model.Step) (log.Meta, er
 
 func (f forgetting) LogDelete(ctx context.Context, step *model.Step) error {
 	// first: once the log is gone, nobody asks to delete it again
-	if err := f.kept.StepLogForget(ctx, step); err != nil {
-		return err
+	forgot := f.kept.StepLogForget(ctx, step)
+	// after that: a cause found from then on is told without its lines
+	f.told.DropExcerpts(step.ID, step.Attempt)
+	if forgot != nil {
+		return forgot
 	}
 	err := f.Service.LogDelete(ctx, step)
 	f.explainer.Forget(step.ID)

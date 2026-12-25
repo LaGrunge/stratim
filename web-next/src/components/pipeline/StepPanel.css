@@ -144,6 +144,10 @@
     color: var(--ink2);
   }
 
+  .ppl .pop-i.del {
+    color: var(--fail-ink);
+  }
+
   /* the selected lines, and what can be done with them */
   .ppl .sel-bar {
     display: flex;

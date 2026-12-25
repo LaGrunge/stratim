@@ -19,7 +19,7 @@
 // runs in tests without a browser (stream.test.ts).
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { asOf } from './asOf';
-import { keys } from '../api/client';
+import { forgetLog, keys } from '../api/client';
 import { EVENT_TYPES, type PipelineEvent, type PipelineSummary, type StreamEnd } from '../api/types';
 import { applyEvents } from './apply';
 import { apiPath } from '../base';
@@ -118,6 +118,7 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
       keys.allPull,
       keys.allHeads,
       keys.allApprovals,
+      keys.allLogMeta,
     ])
       void qc.invalidateQueries({ queryKey });
   };
@@ -192,6 +193,8 @@ export function createLiveStream(deps: LiveDeps): LiveStream {
     pending = [];
     const requeued = batch.filter((ev) => ev.type === 'workflow.requeued');
     if (requeued.length) forgetRuns(requeued);
+    // of any pipeline: the page of one that took the step over shows its log too
+    for (const ev of batch) if (ev.type === 'step.log_deleted' && ev.step_id) void forgetLog(qc, ev.step_id);
     const byPipeline = new Map<number, PipelineEvent[]>();
     for (const ev of batch) {
       const list = byPipeline.get(ev.pipeline_id);

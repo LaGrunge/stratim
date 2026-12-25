@@ -445,6 +445,32 @@ func TestForgetDropsTheResult(t *testing.T) {
 	assert.EqualValues(t, 2, logs.streams.Load())
 }
 
+// An explanation that began before the log was deleted may be kept after: it is not told of
+// the log deleted.
+func TestExplainOfADeletedLogIsNotTheOneBefore(t *testing.T) {
+	for name, step := range map[string]*model.Step{
+		"deleted":               {LogDeleted: true},
+		"deleted, all attempts": {LogDeletedThrough: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, "a.cc:1:2: error: boom\n")})
+			x := New(logs, Options{})
+			before, err := x.Explain(t.Context(), failedStep(1))
+			require.NoError(t, err)
+			require.NotEmpty(t, before.Causes[0].Excerpt)
+			logs.set(1, nil)
+			gone := *failedStep(1)
+			gone.LogDeleted, gone.LogDeletedThrough = step.LogDeleted, step.LogDeletedThrough
+			after, err := x.Explain(t.Context(), &gone)
+			require.NoError(t, err)
+			assert.True(t, after.Deleted)
+			for _, c := range after.Causes {
+				assert.Empty(t, c.Excerpt)
+			}
+		})
+	}
+}
+
 func TestExplainDoesNotKeepAFailure(t *testing.T) {
 	logs := newFakeLogs(map[int64][]*model.LogEntry{1: entries(1, "a\n")})
 	logs.delay = time.Hour

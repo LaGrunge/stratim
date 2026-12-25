@@ -16,10 +16,12 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -45,6 +47,7 @@ import (
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 var fakePipeline = &model.Pipeline{
@@ -134,63 +137,76 @@ func TestGetPipelines(t *testing.T) {
 	})
 }
 
-func TestDeleteStepLogs(t *testing.T) {
+// deleteLogsWith calls the handler for a pipeline and its steps, and gives the status. The
+// steps with lines have one in each attempt; LogDelete of a step gives its error.
+func deleteLogsWith(t *testing.T, handler gin.HandlerFunc, pl *model.Pipeline, steps []*model.Step, lines map[int64]bool, deleting, marked map[int64]error) (int, string) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
-
-	setLogStore := func(t *testing.T) *log_mocks.MockService {
-		mockLogStore := log_mocks.NewMockService(t)
-		originalLogStore := server.Config.Services.LogStore
-		server.Config.Services.LogStore = mockLogStore
-		t.Cleanup(func() {
-			server.Config.Services.LogStore = originalLogStore
-		})
-		return mockLogStore
+	mockStore, mockLogStore := store_mocks.NewMockStore(t), log_mocks.NewMockService(t)
+	original := server.Config.Services.LogStore
+	server.Config.Services.LogStore = mockLogStore
+	t.Cleanup(func() { server.Config.Services.LogStore = original })
+	mockStore.On("StepList", pl.ID).Return(steps, nil).Maybe()
+	mockStore.On("JobsOfKind", testresults.Kind).Return([]*model.Job{{Key: "step:77"}}, nil).Maybe()
+	mockStore.On("StepLoad", mock.Anything, int64(77)).Return(nil, assert.AnError).Maybe()
+	mockStore.On("WorkflowByStep", mock.Anything).Return(&model.Workflow{ID: 7, Name: "build"}, nil).Maybe()
+	mockLogStore.On("LogStreamFrom", mock.Anything, mock.Anything, 0, mock.Anything).Return(
+		func(_ context.Context, step *model.Step, _ int, fn func(*model.LogEntry) error) error {
+			if !lines[step.ID] {
+				return nil
+			}
+			return fn(new(model.LogEntry))
+		},
+	).Maybe()
+	for id, err := range marked {
+		mockStore.On("StepLogDeleted", mock.Anything, mock.MatchedBy(func(s *model.Step) bool { return s.ID == id }), int64(5),
+			model.ChangedBy{UserID: 1, Login: "ann"}, mock.Anything).Return(err).Once()
+	}
+	for _, step := range steps {
+		if err, ok := deleting[step.ID]; ok {
+			for attempt := 1; attempt <= step.Attempt; attempt++ {
+				mockLogStore.On("LogDelete", mock.Anything, atAttempt(&model.Step{ID: step.ID, Attempt: attempt})).Return(err).Once()
+			}
+		}
 	}
 
-	t.Run("deletes through the log store", func(t *testing.T) {
-		step := &model.Step{ID: 3, State: model.StatusSuccess, Attempt: 1}
-		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, atAttempt(step)).Return(nil)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
+	c.Set("store", mockStore)
+	c.Set("user", &model.User{ID: 1, Login: "ann"})
+	c.Set("repo", &model.Repo{ID: 5})
+	c.Set("pipeline", pl)
+	c.Set("step", steps[0])
+	handler(c)
+	return c.Writer.Status(), w.Body.String()
+}
 
-		// the store must not be used to delete logs, the configured log store may not be the database
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
-		c.Set("store", store_mocks.NewMockStore(t))
-		c.Set("step", step)
-
-		DeleteStepLogs(c)
-
-		assert.Equal(t, http.StatusNoContent, c.Writer.Status())
-	})
-
-	t.Run("returns the log store error", func(t *testing.T) {
-		step := &model.Step{ID: 3, State: model.StatusFailure, Attempt: 1}
-		mockLogStore := setLogStore(t)
-		mockLogStore.On("LogDelete", mock.Anything, atAttempt(step)).Return(assert.AnError)
-
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
-		c.Set("store", store_mocks.NewMockStore(t))
-		c.Set("step", step)
-
-		DeleteStepLogs(c)
-
-		assert.Equal(t, http.StatusInternalServerError, c.Writer.Status())
-	})
-
-	t.Run("does not delete logs of a running step", func(t *testing.T) {
-		step := &model.Step{ID: 3, State: model.StatusRunning}
-		setLogStore(t)
-
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
-		c.Set("store", store_mocks.NewMockStore(t))
-		c.Set("step", step)
-
-		DeleteStepLogs(c)
-
-		assert.Equal(t, http.StatusUnprocessableEntity, c.Writer.Status())
-	})
+func TestDeleteStepLogs(t *testing.T) {
+	is := func(state model.StatusValue, deleted bool) *model.Step {
+		return &model.Step{ID: 3, State: state, Attempt: 2, LogDeleted: deleted}
+	}
+	for name, tt := range map[string]struct {
+		step             *model.Step
+		lines            bool
+		deleting, marked map[int64]error
+		want             int
+	}{
+		"who is kept, then all attempts go":     {is(model.StatusSuccess, false), true, map[int64]error{3: nil}, map[int64]error{3: nil}, http.StatusNoContent},
+		"the log store fails":                   {is(model.StatusFailure, false), true, map[int64]error{3: assert.AnError}, map[int64]error{3: nil}, http.StatusInternalServerError},
+		"it is not kept who: nothing goes":      {is(model.StatusFailure, false), true, nil, map[int64]error{3: assert.AnError}, http.StatusInternalServerError},
+		"one that runs":                         {is(model.StatusRunning, false), true, nil, nil, http.StatusUnprocessableEntity},
+		"one that waits":                        {is(model.StatusPending, false), true, nil, nil, http.StatusUnprocessableEntity},
+		"one that runs again since it was read": {is(model.StatusFailure, false), true, nil, map[int64]error{3: types.ErrStepRuns}, http.StatusUnprocessableEntity},
+		"no lines: nothing is done":             {is(model.StatusSuccess, false), false, nil, nil, http.StatusNoContent},
+		"its tests are not read yet":            {&model.Step{ID: 77, State: model.StatusFailure, Attempt: 1}, true, nil, nil, http.StatusConflict},
+		"deleted halfway before: the rest goes": {is(model.StatusSuccess, true), true, map[int64]error{3: nil}, nil, http.StatusNoContent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _ := deleteLogsWith(t, DeleteStepLogs, &model.Pipeline{ID: 2, Number: 9}, []*model.Step{tt.step}, map[int64]bool{tt.step.ID: tt.lines}, tt.deleting, tt.marked)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestDeletePipeline(t *testing.T) {
@@ -814,46 +830,35 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 }
 
 func TestDeletePipelineLogs(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	pipeline := &model.Pipeline{ID: 2, Status: model.StatusFailure}
-	steps := []*model.Step{{ID: 3, PipelineID: 2, Attempt: 1}, {ID: 4, PipelineID: 2, Attempt: 1}}
-
-	run := func(t *testing.T, firstErr, secondErr error) int {
-		mockStore := store_mocks.NewMockStore(t)
-		storetest.MockSettings(t, mockStore)
-		mockStore.On("StepList", pipeline.ID).Return(steps, nil)
-
-		mockLogStore := log_mocks.NewMockService(t)
-		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[0])).Return(firstErr)
-		mockLogStore.On("LogDelete", mock.Anything, atAttempt(steps[1])).Return(secondErr)
-		originalLogStore := server.Config.Services.LogStore
-		server.Config.Services.LogStore = mockLogStore
-		t.Cleanup(func() {
-			server.Config.Services.LogStore = originalLogStore
-		})
-
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = httptest.NewRequest(http.MethodDelete, "/", nil)
-		c.Set("store", mockStore)
-		c.Set("pipeline", pipeline)
-
-		DeletePipelineLogs(c)
-
-		return c.Writer.Status()
+	steps := []*model.Step{
+		{ID: 3, PipelineID: 2, Attempt: 1, State: model.StatusSuccess},
+		{ID: 4, PipelineID: 2, Attempt: 1, State: model.StatusFailure},
+		{ID: 5, PipelineID: 2, Attempt: 1, State: model.StatusSkipped},
 	}
-
-	t.Run("deletes the logs of every step", func(t *testing.T) {
-		assert.Equal(t, http.StatusNoContent, run(t, nil, nil))
-	})
-
-	t.Run("reports a failed delete and still tries every step", func(t *testing.T) {
-		assert.Equal(t, http.StatusInternalServerError, run(t, assert.AnError, nil))
-	})
-
-	t.Run("reports a failed delete of the last step", func(t *testing.T) {
-		assert.Equal(t, http.StatusInternalServerError, run(t, nil, assert.AnError))
-	})
+	for name, tt := range map[string]struct {
+		first, second error
+		more          []*model.Step
+		want          int
+		left          string
+	}{
+		"deletes the logs of every step that has one":        {want: http.StatusNoContent},
+		"reports a failed delete and still tries every step": {first: assert.AnError, want: http.StatusInternalServerError},
+		"reports a failed delete of the last step":           {second: assert.AnError, want: http.StatusInternalServerError},
+		"names those it leaves, and deletes the others": {
+			more: []*model.Step{
+				{ID: 6, Name: "cleanup", PipelineID: 2, Attempt: 1, State: model.StatusRunning},
+				{ID: 77, Name: "mtr", PipelineID: 2, Attempt: 1, State: model.StatusFailure},
+			},
+			want: http.StatusUnprocessableEntity, left: "cleanup (it has not ended), mtr (its tests are not read yet)",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, text := deleteLogsWith(t, DeletePipelineLogs, &model.Pipeline{ID: 2, Status: model.StatusFailure}, append(slices.Clone(steps), tt.more...),
+				map[int64]bool{3: true, 4: true, 6: true, 77: true}, map[int64]error{3: tt.first, 4: tt.second}, map[int64]error{3: nil, 4: nil})
+			assert.Equal(t, tt.want, got)
+			assert.Contains(t, text, tt.left)
+		})
+	}
 }
 
 func TestGetRepoWorkflows(t *testing.T) {

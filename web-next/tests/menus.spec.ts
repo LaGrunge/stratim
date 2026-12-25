@@ -205,6 +205,96 @@ test('the menu of a step has its log as a file', async ({ page }) => {
   await expect(page.getByTestId('log')).toBeVisible();
 });
 
+const ask = (page: Page) => page.getByTestId('delete-log');
+const openStep = async (page: Page, step = UNIT, number = 4518) => {
+  await page.goto(`${REPO}${number}?step=${step}`);
+  await page.getByTestId('step-menu').click();
+};
+
+test('the log of a step is deleted, once asked, and who did it is told', async ({ page }) => {
+  await openStep(page);
+  await item(page, 'Delete the log…').click();
+  await expect(ask(page)).toContainText(
+    /Delete the log of unit-tests in #4518\? [\d\s]+ lines\. The cause, the test results and the files it kept stay: if a secret leaked, it may be there too\. This cannot be undone\./,
+  );
+  const keep = ask(page).getByRole('button', { name: 'Keep' });
+  await expect(keep).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask(page)).toHaveCount(0);
+  await expect(page.getByTestId('step-menu')).toBeFocused();
+  await expect(page.getByTestId('log')).toBeVisible();
+
+  await page.getByTestId('step-menu').click();
+  await item(page, 'Delete the log…').click();
+  await page.getByTestId('delete-yes').click();
+  await expect(page.locator('.log-none')).toHaveText(
+    /^LaGrunge deleted this log on \d+ [A-Z][a-z]{2}, \d\d:\d\d\.The step still counts as failed\.$/,
+  );
+  await expect(ask(page)).toHaveCount(0);
+  await expect(page.getByTestId('log')).toHaveCount(0);
+  await expect(page.getByTestId('step-menu')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Log' })).toBeFocused();
+  await expect(page.getByTestId('log-note')).toHaveText('deleted');
+  await expect(page.getByTestId('cause-banner')).not.toContainText(' line ');
+  // and after a new start of the page
+  await page.reload();
+  await expect(page.locator('.log-none')).toContainText('LaGrunge deleted this log on');
+});
+
+test('a log somebody else deletes goes from the page that shows it', async ({ page }) => {
+  await page.request.post('/__fixture/reset?live=0');
+  await openStep(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('log')).toBeVisible();
+  await page.request.post(`/__fixture/delete-log?step=${UNIT}&by=anna`);
+  await expect(page.locator('.log-none')).toContainText('anna deleted this log on');
+});
+
+test('a log that was not deleted is told why, and stays', async ({ page }) => {
+  await openStep(page);
+  await item(page, 'Delete the log…').click();
+  await page.request.post('/__fixture/rights?mode=push');
+  await page.getByTestId('delete-yes').click();
+  await expect(ask(page).getByRole('alert')).toHaveText('Only an admin of the repository deletes a log.');
+  await expect(ask(page).getByRole('button', { name: 'Keep' })).toBeFocused();
+  await page.route('**/api/v2/steps/*/log', (r) =>
+    r.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'the tests are not read yet' } } }),
+  );
+  await page.getByTestId('delete-yes').click();
+  await expect(ask(page).getByRole('alert')).toHaveText('The tests are not read yet.');
+  await ask(page).getByRole('button', { name: 'Keep' }).click();
+  await expect(page.getByTestId('log')).toBeVisible();
+});
+
+test('only an admin is offered to delete a log, and none of a step that runs', async ({ page }) => {
+  await page.request.post('/__fixture/reset?live=0');
+  await page.request.post('/__fixture/rights?mode=push');
+  await openStep(page);
+  await expect(item(page, 'Download log')).toBeVisible();
+  await expect(item(page, 'Delete the log…')).toHaveCount(0);
+  await page.request.post('/__fixture/rights?mode=admin');
+  const { workflows } = (await (await page.request.get('/api/v2/pipelines/9119')).json()) as {
+    workflows: { steps: { id: number; status: string }[] }[];
+  };
+  const step = workflows.flatMap((w) => w.steps).find((s) => s.status === 'running')!;
+  await openStep(page, step.id, 4519);
+  await expect(item(page, 'Download log')).toBeVisible();
+  await expect(item(page, 'Delete the log…')).toHaveCount(0);
+});
+
+for (const width of [360, 390])
+  test(`the question fits a phone, ${width} px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openStep(page);
+    await item(page, 'Delete the log…').click();
+    await ask(page).waitFor();
+    await sized(ask(page).getByRole('button'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByTestId('delete-yes').click();
+    await expect(page.locator('.log-none')).toContainText('LaGrunge deleted this log on');
+    await expect(page.locator('.log-none')).toBeInViewport();
+  });
+
 test('a step that did not run has no menu', async ({ page }) => {
   await page.route('**/api/v2/pipelines/9118', async (route) => {
     const res = await route.fetch();
@@ -404,6 +494,14 @@ test('all of it can be read in the four themes', async ({ page }) => {
       await read(config(page).locator(':is([data-n="22"], [data-n="23"], [data-n="24"]) :is(.n, .x)'));
       await page.goto(REPO + '4518?view=config');
       await read(config(page).locator('.cbar b, .cbar a'));
+      await openStep(page);
+      await read(item(page, 'Delete the log…').locator('.pop-t'));
+      await item(page, 'Delete the log…').click();
+      await read(ask(page).locator('p, .btn'));
+      await page.route('**/steps/*/log', (r) => (r.request().method() === 'DELETE' ? r.abort() : r.continue()));
+      await page.getByTestId('delete-yes').click();
+      await read(ask(page).getByRole('alert'));
+      await page.unroute('**/steps/*/log');
     }
 });
 

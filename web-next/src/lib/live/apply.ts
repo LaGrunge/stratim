@@ -131,6 +131,10 @@ function applyStep(s: Step, ev: PipelineEvent): Step {
     case 'step.explained':
       if (ev.cause) ns.cause = ev.cause;
       break;
+    case 'step.log_deleted':
+      // the lines of the cause went with it
+      if (s.cause) ns.cause = { ...s.cause, excerpt: undefined, line: undefined };
+      break;
   }
   return ns;
 }

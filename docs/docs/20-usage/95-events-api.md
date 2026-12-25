@@ -92,6 +92,7 @@ Names longer than 48 bytes are cut, end with `…` and mark the event `truncated
 | `step.explained`    | the cause of a `step.failed` was found                                           | that of its `step.failed`                                                                                 |
 | `step.stalled`      | a running step wrote nothing for long                                            | warning                                                                                                   |
 | `step.resumed`      | a stalled step wrote again                                                       | notice                                                                                                    |
+| `step.log_deleted`  | somebody [deleted](#delete-a-log) the log of a step that ended                   | notice                                                                                                    |
 | `pr.updated`        | a pull request changed                                                           | notice                                                                                                    |
 
 A `pr.updated` tells that a pull request was opened, pushed to, renamed, closed or merged, or that its reviewers changed, their verdicts, its open threads, or that it conflicts with its base or is behind it, or that it waits for something else or for somebody else ([`group`](#whose-move)), or that another pipeline is the newest of its head now, or that one waits for an approval or no longer does. How far that pipeline is, its own events tell, which name the pull request too; its `status` is `open`, `closed`, `merged`, or `unknown` when the forge no longer tells of it. It has no `branch`, so a stream of one branch or pipeline does not carry it. Its [row](#pull-requests) is read with it in: a list whose `event_id` is that of the event or later has the change.
@@ -677,7 +678,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 
 ### Who changed what
 
-`GET /api/v2/repos/{repo_id}/settings/history` tells the changes of the settings, secrets, registries and crons of a repository, the newest first:
+`GET /api/v2/repos/{repo_id}/settings/history` tells the changes of the settings, secrets, registries and crons of a repository, and which logs were deleted, the newest first:
 
 ```json
 {
@@ -715,12 +716,13 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 }
 ```
 
-- `key` is a setting, or `secrets`, `registries` or `crons`, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
+- `key` is a setting, or `secrets`, `registries`, `crons` or `logs`, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
 - `action` is `made`, `changed` or `deleted`; a setting is always `changed`.
 - `was` and `is` are what held and what held then, of a setting; of the others, the fields that are others. A secret value is never told: `value` of a secret and `password` of a registry are `new` whenever one was given, `variables` of a cron are the names of those that changed, and of the address of a service only the host is told, with a `note` when the rest of it changed.
 - The changes of the settings of the organization are told too, with `level` as `org`. `overridden` is `true` for one that does not hold here, as the repository sets its own now. The secrets and registries of the organization are not.
 - You are told of what you may see, as with the settings; a bot token, whatever its scopes, is told what those who may push see, if its owner may, and never what is for admins. Of a secret or a registry it is told the name or the address, and that there is a new value; of the rest only that it is another, as those lists are closed to it.
 - A cron of the [configuration](./45-cron.md) is changed there: only that it was turned on or off is told.
+- `logs` are those of steps that somebody [deleted](#delete-a-log), told to the admins of the repository: `entry` is as `#4518 unit-tests`, and `was` has the `pipeline`, the `workflow`, the `step`, the `lines` of the log and its `attempts` if there were several.
 
 `key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
@@ -1085,6 +1087,12 @@ The titles are [text of the log](#untrusted-text). Of a log with more than 2000 
 The groups are found in the background and kept when the step ends. While they are not known `groups_pending` is true: ask again a moment later. The groups of a step that runs may lack the last ones, and with the addon log store there are none until it ended. Logs of steps that ended before the server kept their groups have none but the `after`.
 
 `GET /api/v2/steps/{step_id}/log/download` gives the whole log as a file, `{repo}-{number}-{workflow}-{step}.log`: plain text, each line as a terminal shows it in the end, without escape sequences. `attempt` asks for that of an earlier attempt of the step. It is streamed; of a step that still runs it is what there is by now. When it cannot be read to the end the connection is closed before the body ended, or the last line starts with `--- log truncated`: take neither for the whole log. The answer for a log that was deleted is 404 and tells so.
+
+#### Delete a log
+
+`DELETE /api/v2/steps/{step_id}/log` deletes the log of a step that ended, that of all its attempts, with its groups and the lines of its cause. It needs an admin of the repository, and is not for [bot tokens](./96-bot-tokens.md). The state of the step, the title of its cause, its test results and its files stay: what must not be read may be there too. It cannot be undone. The answer is 204, or 409 for a step that did not end, and, with `retry_after_s`, for one whose tests cannot be read from its log yet. Lines its agent sends later are not kept. `woodpecker-cli pipeline log purge` does the same, for a step or for all of a pipeline.
+
+From then on `log/meta`, the windows of the log and `explain` have `deleted` as `true`, `deleted_by`, the login of who did it, and `deleted_at`. A log the server deleted for its age has `expired_at` and `kept_days` instead. A `step.log_deleted` event goes out, and the [history](#who-changed-what) of the repository has it.
 
 A log keeps the first entry of each line number, in both log stores: a batch the agent sends again, or the output of a workflow run again from line 0 after its agent lost it, does not replace what the log has. The database refuses a batch with a line it has as a whole; the file store adds the lines of a batch after the last one the file has and drops the others, so the file stays in the order of its lines.
 

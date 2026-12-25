@@ -363,6 +363,7 @@ export const EVENT_TYPES = [
   'step.explained',
   'step.stalled',
   'step.resumed',
+  'step.log_deleted',
   'pr.updated',
 ] as const;
 

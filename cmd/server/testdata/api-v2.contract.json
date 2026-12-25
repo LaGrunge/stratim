@@ -3134,6 +3134,59 @@
       }
     },
     "/v2/steps/{step_id}/log": {
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      },
       "get": {
         "produces": [
           "application/json"
@@ -5700,6 +5753,12 @@
         "deleted": {
           "type": "boolean"
         },
+        "deleted_at": {
+          "type": "string"
+        },
+        "deleted_by": {
+          "type": "string"
+        },
         "expired_at": {
           "type": "string"
         },
@@ -5743,6 +5802,12 @@
         },
         "deleted": {
           "type": "boolean"
+        },
+        "deleted_at": {
+          "type": "string"
+        },
+        "deleted_by": {
+          "type": "string"
         },
         "eof": {
           "type": "boolean"
@@ -9069,6 +9134,12 @@
         },
         "deleted": {
           "type": "boolean"
+        },
+        "deleted_at": {
+          "type": "string"
+        },
+        "deleted_by": {
+          "type": "string"
         },
         "exit_code": {
           "type": "integer"

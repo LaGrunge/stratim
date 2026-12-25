@@ -357,7 +357,7 @@ func (b *builder) base(t Type, severity Severity, at int64) Event {
 }
 
 func (b *builder) add(e Event, subject, what string) {
-	e.Summary = truncateRunes(fmt.Sprintf("#%d %s%s", b.p.Number, subject, what), maxSummaryRunes)
+	e.Summary = cutSummary(fmt.Sprintf("#%d %s%s", b.p.Number, subject, what))
 	b.events = append(b.events, e)
 }
 

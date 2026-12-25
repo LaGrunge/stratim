@@ -97,6 +97,19 @@ func TestStepTests(t *testing.T) {
 	require.Len(t, found, 1)
 	assert.Equal(t, 1, found[0].Failed)
 
+	// read again of a log that was deleted: what is there stays
+	_, err = store.engine.Exec("UPDATE steps SET log_deleted = ? WHERE id = ?", true, 11)
+	require.NoError(t, err)
+	saved, err := store.StepTestsSave(t.Context(), 11, 1, nil, nil)
+	require.NoError(t, err)
+	assert.True(t, saved, "there is nothing to try again")
+	found, err = store.StepTestsOfStep(11)
+	require.NoError(t, err)
+	assert.Len(t, found, 1)
+	results, err = store.TestResultsFind([]int64{11}, nil, true, 10)
+	require.NoError(t, err)
+	assert.Len(t, results, 1)
+
 	// read again with none: none kept
 	require.NoError(t, errOf(store.StepTestsSave(t.Context(), 12, 1, nil, nil)))
 	found, err = store.StepTestsOfStep(12)

@@ -85,7 +85,7 @@ func streamStepLog(c *gin.Context, step *model.Step, name string, lineNumbers, r
 		}
 		return nil
 	})
-	if gone := explain.GoneOf(step); err == nil && empty && gone.Deleted {
+	if gone := goneFor(c, step); err == nil && empty && gone.Deleted {
 		err = logGone{gone}
 	}
 	if err == nil {

@@ -149,10 +149,9 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 
 					repo.GET("/logs/:pipeline_number/:step_id", session.SetPipeline(), session.SetStep(), api.GetStepLogs)
 					repo.GET("/logs/:pipeline_number/:step_id/download", session.SetPipeline(), session.SetStep(), api.DownloadStepLogs)
-					repo.DELETE("/logs/:pipeline_number/:step_id", session.MustPush, session.SetPipeline(), session.SetStep(), api.DeleteStepLogs)
+					repo.DELETE("/logs/:pipeline_number/:step_id", session.MustRepoAdmin(), session.SetPipeline(), session.SetStep(), api.DeleteStepLogs)
 
-					// requires push permissions
-					repo.DELETE("/logs/:pipeline_number", session.MustPush, session.SetPipeline(), api.DeletePipelineLogs)
+					repo.DELETE("/logs/:pipeline_number", session.MustRepoAdmin(), session.SetPipeline(), api.DeletePipelineLogs)
 
 					// requires push permissions
 					repo.GET("/secrets", session.MustPush, api.GetSecretList)
@@ -416,6 +415,8 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				session.MustUser(), api.StepLogMetaV2(server.Config.Services.LogWindows))
 			bots.Handle(v2, http.MethodGet, "/steps/:step_id/log/download", read(session.BotAuditStep),
 				middleware.LongLived, session.MustUser(), api.StepLogDownloadV2)
+			// what a log held is gone for good: an admin of the repo decides on it
+			v2.DELETE("/steps/:step_id/log", session.MustUser(), api.DeleteStepLogV2)
 			outputsReader := api.OutputsReader(server.Config.Server.PublicOutputs)
 			bots.Handle(v2, http.MethodGet, "/pipelines/:pipeline_id/outputs", read(session.BotAuditPipeline),
 				middleware.Gzip, outputsReader, api.PipelineOutputsV2)

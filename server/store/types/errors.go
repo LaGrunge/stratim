@@ -51,6 +51,9 @@ var (
 	// ErrLogDeleted is a step whose log was deleted: nothing of it is kept.
 	ErrLogDeleted = errors.New("the log of the step was deleted")
 
+	// ErrStepRuns is a step that did not end yet, or runs again: its log is not deleted.
+	ErrStepRuns = errors.New("the step has not ended: its log can be deleted once it has")
+
 	// ErrBlobLimit is a step that wants to write more than it may.
 	ErrBlobLimit = errors.New("the step has more to write than it may")
 

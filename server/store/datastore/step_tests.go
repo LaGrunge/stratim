@@ -31,7 +31,7 @@ const testResultsBatch = 200
 
 // StepTestsSave keeps the tests read of a step, replacing those it had:
 // none of them, tests nil, when it ran none. Nothing is kept of a step that
-// is gone.
+// is gone, and nothing changed of one whose log was deleted.
 func (s storage) StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, _ error) {
 	err := retryWriteCtx(ctx, func() error {
 		saved = false
@@ -48,11 +48,16 @@ func (s storage) StepTestsSave(ctx context.Context, stepID int64, attempt int, t
 			return lockErr(err)
 		}
 		step := new(model.Step)
-		exist, err := sess.ID(stepID).Cols("id", "name", "pipeline_id", "ppid", "attempt").Get(step)
+		exist, err := sess.ID(stepID).Cols("id", "name", "pipeline_id", "ppid", "attempt", "log_deleted").Get(step)
 		if err != nil {
 			return lockErr(err)
 		}
 		if exist && step.Attempt != attempt {
+			return nil
+		}
+		if exist && step.LogDeleted {
+			// read while the log was deleted: it may be of a part of it
+			saved = true
 			return nil
 		}
 		if err := stepTestsDelete(sess, "step_id", stepID); err != nil {

@@ -39,7 +39,7 @@ func (s storage) logObjectsTx(ctx context.Context, stepID int64, fn func(sess *x
 			return lockErr(err)
 		}
 		step := new(model.Step)
-		exist, err := sess.ID(stepID).Cols("id", "attempt", "log_deleted").Get(step)
+		exist, err := sess.ID(stepID).Cols("id", "attempt", "state", "log_deleted", "log_deleted_through").Get(step)
 		if err != nil {
 			return lockErr(err)
 		}
@@ -59,7 +59,7 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 		switch {
 		case step == nil:
 			return fmt.Errorf("step %d: %w", object.StepID, types.ErrRecordNotExist)
-		case step.LogDeleted:
+		case step.LogGone(object.Attempt):
 			return fmt.Errorf("step %d: %w", object.StepID, types.ErrLogDeleted)
 		}
 		object.ID, object.State = 0, model.LogObjectPending
@@ -71,7 +71,7 @@ func (s storage) LogObjectCreate(ctx context.Context, object *model.LogObject) e
 func (s storage) LogObjectLeave(ctx context.Context, object *model.LogObject) error {
 	object.Attempt = max(object.Attempt, 1)
 	return s.logObjectsTx(ctx, object.StepID, func(sess *xorm.Session, step *model.Step) error {
-		if step == nil || step.LogDeleted {
+		if step == nil || step.LogGone(object.Attempt) {
 			return nil
 		}
 		has, err := sess.Where("step_id = ? AND attempt = ?", object.StepID, object.Attempt).
@@ -103,7 +103,7 @@ func (s storage) LogObjectSeal(ctx context.Context, object *model.LogObject, fro
 			return nil
 		}
 		before := slices.IndexFunc(rows, func(o *model.LogObject) bool { return o.State == model.LogObjectSealed })
-		if step == nil || step.LogDeleted || before < 0 && from != 0 || before >= 0 && (rows[before].ID != from || !more(object, rows[before])) {
+		if step == nil || step.LogGone(object.Attempt) || before < 0 && from != 0 || before >= 0 && (rows[before].ID != from || !more(object, rows[before])) {
 			return logObjectsDie(sess, "id = ?", object.ID)
 		}
 		if before >= 0 {
@@ -177,6 +177,13 @@ func (s storage) LogSteps(ctx context.Context, after int64, limit int) ([]*model
 	p.status AS pipeline_status, p.created AS pipeline_created, p.updated AS pipeline_updated
 FROM steps s INNER JOIN pipelines p ON p.id = s.pipeline_id
 WHERE s.id > ? ORDER BY s.id LIMIT ?`, after, limit).Find(&steps)
+	return steps, err
+}
+
+func (s storage) StepsLogDeleted(ctx context.Context, since, after int64, limit int) ([]*model.Step, error) {
+	var steps []*model.Step
+	err := s.engine.Context(ctx).Where("log_deleted_at >= ? AND log_deleted_through > 0 AND id > ?", since, after).
+		Asc("id").Limit(limit).Find(&steps)
 	return steps, err
 }
 

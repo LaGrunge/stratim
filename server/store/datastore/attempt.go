@@ -171,7 +171,8 @@ func (s storage) attemptEnd(sess *xorm.Session, workflow *model.Workflow, reason
 
 // stepsReset puts the steps, locked and at their next attempt already, as
 // before they ran. What was read of the logs of the attempt goes with it if it
-// lost its agent: they are not whole.
+// lost its agent: they are not whole. That the log of the attempt was deleted, when and by whom, stays
+// known, see model.Step.LogGone.
 func (s storage) stepsReset(sess *xorm.Session, steps []*model.Step, reason model.AttemptEnd) error {
 	if len(steps) == 0 {
 		return nil

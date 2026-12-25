@@ -26,6 +26,7 @@
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/after?step= sends the event that the after of a step began;
 // POST /__fixture/groups?step=&log=&pending=&exit=&cause= gives a step a log with groups (GroupsMode in groups.ts);
+// POST /__fixture/delete-log?step=&by= has somebody delete the log of a step, with its event;
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
 // a key of its config that is none, or has the one of ?number= fail by a config that is no YAML, with its event;
@@ -137,6 +138,7 @@ const restarts = new Map<string, number>();
 function init() {
   const now = Date.now();
   logs.clear();
+  deleted.clear();
   pipelines.clear();
   restarts.clear();
   resetPlans();
@@ -238,6 +240,24 @@ function emit(p: PipelineSummary, type: string, severity: string, extra: Partial
   };
   p.event_id = ev.id;
   send_(ev);
+}
+
+/** The logs somebody deleted, by step. */
+const deleted = new Map<number, { deleted: true; deleted_by: string; deleted_at: string }>();
+
+function deleteLog(id: number, by: string) {
+  deleted.set(id, { deleted: true, deleted_by: by, deleted_at: new Date().toISOString() });
+  for (const p of pipelines.values())
+    for (const w of p.workflows)
+      for (const s of w.steps)
+        if (s.id === id)
+          emit(
+            p,
+            'step.log_deleted',
+            'notice',
+            { workflow: w.name, workflow_id: w.id, step: s.name, step_id: id, status: s.status },
+            `#${p.number} ${w.name}/${s.name}: its log was deleted`,
+          );
 }
 
 /** The event of a pull request of the engine's repository. */
@@ -1009,6 +1029,19 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (typeof a.body === 'object') return send(req, res, a.status, a.body);
     return void res.writeHead(a.status, { 'Content-Type': 'text/plain' }).end(a.body);
   }
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/log$/.exec(path)) && req.method === 'DELETE') {
+    const step = stepById(Number(m[1]));
+    if (!step) return notFound(req, res);
+    if (!rights().admin)
+      return send(req, res, 403, {
+        error: { code: 'forbidden', message: 'deleting a log needs an admin of the repo' },
+      });
+    if (!step.finished_at)
+      return send(req, res, 409, { error: { code: 'conflict', message: 'the step has not ended' } });
+    deleteLog(step.id, 'LaGrunge');
+    res.writeHead(204);
+    return void res.end();
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(req, res);
   if (path === '/api/v2/events') return events_(req, res, u);
   if (path === '/api/v2/pipelines') return list(req, res, u);
@@ -1230,6 +1263,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       const expired_at = new Date(Date.now() - 86_400_000).toISOString();
       return send(req, res, 200, { step_id: step.id, line_count: 0, deleted: true, expired_at, kept_days: 30 });
     }
+    const gone = deleted.get(step.id);
+    if (gone && m[2] === 'explain') {
+      const e = explainOf(step);
+      const causes = e.causes.map((c) => ({ ...c, line: undefined, excerpt: [] }));
+      return send(req, res, 200, { ...e, causes, line_count: 0, ...gone });
+    }
+    if (gone)
+      return send(req, res, 200, {
+        step_id: step.id,
+        step_status: step.status,
+        line_count: 0,
+        lines: [],
+        eof: true,
+        ...gone,
+      });
     if (m[2] === 'explain') return send(req, res, 200, explainOf(step));
     if (m[2] === 'log/meta')
       return send(req, res, 200, {
@@ -1311,6 +1359,11 @@ createServer((req, res) => {
     const p = [...pipelines.values()].find((x) => x.number === 4524)!;
     const to = u.searchParams.get('now');
     (to === 'taken' ? take : to === 'lost' ? lose : queue)(p, Date.now());
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/delete-log' && req.method === 'POST') {
+    deleteLog(Number(u.searchParams.get('step')), u.searchParams.get('by') ?? 'anna');
     res.writeHead(204).end();
     return;
   }

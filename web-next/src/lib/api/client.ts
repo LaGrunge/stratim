@@ -110,6 +110,7 @@ async function answer<T>(res: Response): Promise<T> {
     }
     throw new HttpError(res.status, code, message, plan, settings);
   }
+  if (res.status === 204) return undefined as T;
   const body = (await res.json()) as T;
   // of an answer that did not change (304) the browser gives the body it kept:
   // only the header tells the event it is as of now
@@ -312,6 +313,17 @@ export async function decidePipeline(qc: QueryClient, id: number, decision: Deci
   return withCsrf(qc, (csrf) => api.decide(id, decision, csrf));
 }
 
+/** The log of a step was deleted: what was read of it is let go of, and what is shown read again. */
+export async function forgetLog(qc: QueryClient, stepId: number): Promise<void> {
+  for (const queryKey of [keys.logMeta(stepId), keys.explain(stepId), keys.log(stepId)])
+    qc.removeQueries({ queryKey, type: 'inactive' });
+  await Promise.all([
+    qc.invalidateQueries({ queryKey: keys.logMeta(stepId) }),
+    qc.invalidateQueries({ queryKey: keys.explain(stepId) }),
+  ]);
+  qc.removeQueries({ queryKey: keys.log(stepId) });
+}
+
 /** Keeps the answer to an action, unless what is kept has later events in it. */
 export function keepAnswer(qc: QueryClient, s: PipelineSummary) {
   qc.setQueryData<PipelineSummary>(keys.pipeline(s.id), (old) => (old && old.event_id > s.event_id ? old : s));
@@ -332,6 +344,7 @@ export const keys = {
   repos: ['repos'] as const,
   repoStates: (repo: readonly string[]) => ['repoStates', repo] as const,
   explain: (stepId: number) => ['explain', stepId] as const,
+  allLogMeta: ['logMeta'] as const,
   logMeta: (stepId: number) => ['logMeta', stepId] as const,
   tests: (stepId: number, status: string) => ['tests', stepId, status] as const,
   pipelineTests: (pipelineId: number) => ['pipeline-tests', pipelineId] as const,

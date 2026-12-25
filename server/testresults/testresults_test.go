@@ -17,6 +17,7 @@ package testresults
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/loggroup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	"go.woodpecker-ci.org/woodpecker/v3/server/testparse"
@@ -251,6 +253,89 @@ func TestReadGone(t *testing.T) {
 	gone := *step
 	gone.ID = 9
 	assert.NoError(t, h.handle(t.Context(), job(t, &gone)))
+}
+
+// What was read of a log stays once it is deleted: read again, and by a reading that the
+// deletion overtook.
+func TestReadDeleted(t *testing.T) {
+	s, step := setup(t, model.StatusFailure, mtrLog)
+	h := &reader{store: s, logs: s, now: time.Now}
+	require.NoError(t, h.handle(t.Context(), job(t, step)))
+	delete := func() {
+		t.Helper()
+		require.NoError(t, s.StepLogDeleted(t.Context(), step, 1, model.ChangedBy{Login: "ann"}, model.DeletedLogEntry(1, "build", step, 7)))
+		require.NoError(t, s.LogDelete(t.Context(), step))
+	}
+	for name, logs := range map[string]log.Service{"during": deletedWhileRead{s, delete}, "before": s} {
+		h.logs = logs
+		require.NoError(t, h.handle(t.Context(), job(t, step)), name)
+		found, err := s.StepTestsOfStep(step.ID)
+		require.NoError(t, err)
+		require.Len(t, found, 1, name)
+		assert.Equal(t, 3, found[0].Total, name)
+		results, err := s.TestResultsFind([]int64{step.ID}, nil, true, 10)
+		require.NoError(t, err)
+		assert.Len(t, results, 2, name)
+	}
+}
+
+// deletedWhileRead is a log deleted before its first line is read.
+type deletedWhileRead struct {
+	log.Service
+	delete func()
+}
+
+func (l deletedWhileRead) LogStream(ctx context.Context, step *model.Step, fn func(*model.LogEntry) error) error {
+	l.delete()
+	return l.Service.LogStream(ctx, step, fn)
+}
+
+// failingLogs are logs that cannot be read.
+type failingLogs struct{ log.Service }
+
+func (failingLogs) LogStream(context.Context, *model.Step, func(*model.LogEntry) error) error {
+	return errors.New("away")
+}
+
+func TestReadNow(t *testing.T) {
+	for name, tt := range map[string]struct {
+		queued, broken, givenUp bool
+		want                    error
+		read                    int
+	}{
+		"queued: read at once":          {queued: true, read: 1},
+		"read before: not again":        {},
+		"cannot be read yet":            {queued: true, broken: true, want: ErrNotRead},
+		"given up: nothing to wait for": {queued: true, broken: true, givenUp: true},
+		"no job, and it cannot be read": {broken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, step := setup(t, model.StatusFailure, mtrLog)
+			if tt.queued {
+				r, err := jobs.New(s, jobs.Options{})
+				require.NoError(t, err)
+				require.NoError(t, Register(r, s, s))
+				require.NoError(t, Enqueue(r, step))
+			}
+			if tt.givenUp {
+				now := time.Now().Add(time.Hour).UnixMilli()
+				claimed, err := s.JobsClaim([]string{Kind}, now, now+1000, 1, false)
+				require.NoError(t, err)
+				require.Len(t, claimed, 1)
+				ok, err := s.JobFail(claimed[0], now, 3, "away")
+				require.NoError(t, err)
+				require.True(t, ok)
+			}
+			var logs log.Service = s
+			if tt.broken {
+				logs = failingLogs{s}
+			}
+			require.ErrorIs(t, ReadNow(t.Context(), s, logs, step), tt.want)
+			found, err := s.StepTestsOfStep(step.ID)
+			require.NoError(t, err)
+			assert.Len(t, found, tt.read)
+		})
+	}
 }
 
 // The job is queued for a step, once.

@@ -19438,6 +19438,81 @@ func (_c *MockStore_StepLoad_Call) RunAndReturn(run func(pipelineID int64, stepI
 	return _c
 }
 
+// StepLogDeleted provides a mock function for the type MockStore
+func (_mock *MockStore) StepLogDeleted(ctx context.Context, step *model.Step, repoID int64, by model.ChangedBy, entry *model.SettingsEntry) error {
+	ret := _mock.Called(ctx, step, repoID, by, entry)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepLogDeleted")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *model.Step, int64, model.ChangedBy, *model.SettingsEntry) error); ok {
+		r0 = returnFunc(ctx, step, repoID, by, entry)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_StepLogDeleted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepLogDeleted'
+type MockStore_StepLogDeleted_Call struct {
+	*mock.Call
+}
+
+// StepLogDeleted is a helper method to define mock.On call
+//   - ctx context.Context
+//   - step *model.Step
+//   - repoID int64
+//   - by model.ChangedBy
+//   - entry *model.SettingsEntry
+func (_e *MockStore_Expecter) StepLogDeleted(ctx any, step any, repoID any, by any, entry any) *MockStore_StepLogDeleted_Call {
+	return &MockStore_StepLogDeleted_Call{Call: _e.mock.On("StepLogDeleted", ctx, step, repoID, by, entry)}
+}
+
+func (_c *MockStore_StepLogDeleted_Call) Run(run func(ctx context.Context, step *model.Step, repoID int64, by model.ChangedBy, entry *model.SettingsEntry)) *MockStore_StepLogDeleted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *model.Step
+		if args[1] != nil {
+			arg1 = args[1].(*model.Step)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 model.ChangedBy
+		if args[3] != nil {
+			arg3 = args[3].(model.ChangedBy)
+		}
+		var arg4 *model.SettingsEntry
+		if args[4] != nil {
+			arg4 = args[4].(*model.SettingsEntry)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepLogDeleted_Call) Return(err error) *MockStore_StepLogDeleted_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_StepLogDeleted_Call) RunAndReturn(run func(ctx context.Context, step *model.Step, repoID int64, by model.ChangedBy, entry *model.SettingsEntry) error) *MockStore_StepLogDeleted_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepLogForget provides a mock function for the type MockStore
 func (_mock *MockStore) StepLogForget(ctx context.Context, step *model.Step) error {
 	ret := _mock.Called(ctx, step)
@@ -19887,6 +19962,86 @@ func (_c *MockStore_StepsByID_Call) Return(int64ToStep map[int64]*model.Step, er
 }
 
 func (_c *MockStore_StepsByID_Call) RunAndReturn(run func(ids ...int64) (map[int64]*model.Step, error)) *MockStore_StepsByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepsLogDeleted provides a mock function for the type MockStore
+func (_mock *MockStore) StepsLogDeleted(ctx context.Context, since int64, after int64, limit int) ([]*model.Step, error) {
+	ret := _mock.Called(ctx, since, after, limit)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepsLogDeleted")
+	}
+
+	var r0 []*model.Step
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) ([]*model.Step, error)); ok {
+		return returnFunc(ctx, since, after, limit)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, int64, int) []*model.Step); ok {
+		r0 = returnFunc(ctx, since, after, limit)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*model.Step)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, int64, int) error); ok {
+		r1 = returnFunc(ctx, since, after, limit)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepsLogDeleted_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepsLogDeleted'
+type MockStore_StepsLogDeleted_Call struct {
+	*mock.Call
+}
+
+// StepsLogDeleted is a helper method to define mock.On call
+//   - ctx context.Context
+//   - since int64
+//   - after int64
+//   - limit int
+func (_e *MockStore_Expecter) StepsLogDeleted(ctx any, since any, after any, limit any) *MockStore_StepsLogDeleted_Call {
+	return &MockStore_StepsLogDeleted_Call{Call: _e.mock.On("StepsLogDeleted", ctx, since, after, limit)}
+}
+
+func (_c *MockStore_StepsLogDeleted_Call) Run(run func(ctx context.Context, since int64, after int64, limit int)) *MockStore_StepsLogDeleted_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepsLogDeleted_Call) Return(steps []*model.Step, err error) *MockStore_StepsLogDeleted_Call {
+	_c.Call.Return(steps, err)
+	return _c
+}
+
+func (_c *MockStore_StepsLogDeleted_Call) RunAndReturn(run func(ctx context.Context, since int64, after int64, limit int) ([]*model.Step, error)) *MockStore_StepsLogDeleted_Call {
 	_c.Call.Return(run)
 	return _c
 }

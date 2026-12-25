@@ -67,6 +67,9 @@ const (
 	StepStalled Type = "step.stalled"
 	// StepResumed is a stalled step that wrote to its log again.
 	StepResumed Type = "step.resumed"
+	// StepLogDeleted is a step that ended whose log somebody deleted: its status is what it
+	// was, and the log tells by whom and when.
+	StepLogDeleted Type = "step.log_deleted"
 	// PullUpdated is a pull request that changed: it was opened, pushed to,
 	// renamed, closed or merged, or its CI, its review or what it waits for
 	// changed. It is of no pipeline.
@@ -78,7 +81,7 @@ var Types = []Type{
 	PipelineCreated, PipelineBlocked, PipelineApproved, PipelineStarted, PipelineFinished,
 	WorkflowStarted, WorkflowFinished, WorkflowRequeued,
 	StepStarted, StepAfterBegan, StepFinished, StepFailed, StepExplained,
-	StepStalled, StepResumed,
+	StepStalled, StepResumed, StepLogDeleted,
 	PullUpdated,
 }
 
@@ -368,8 +371,7 @@ func Explained(failed *Event, cause Cause, at time.Time) Event {
 	e.Type = StepExplained
 	e.TS = at.UTC().Format(time.RFC3339)
 	e.Cause = &cause
-	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s failed: %s", e.PipelineNumber, short(e.Workflow), short(e.Step), cause.Kind),
-		maxSummaryRunes)
+	e.Summary = cutSummary(fmt.Sprintf("#%d %s/%s failed: %s", e.PipelineNumber, short(e.Workflow), short(e.Step), cause.Kind))
 	return e
 }
 
@@ -384,6 +386,15 @@ func Stalled(started *Event, silent time.Duration, at time.Time) Event {
 // again after being silent for the time given.
 func Resumed(started *Event, silent time.Duration, at time.Time) Event {
 	return silence(started, StepResumed, Notice, silent, at, "output again after %s")
+}
+
+// LogDeleted is the step.log_deleted event of the step of a pipeline, at the time given. It
+// gets its id when it is appended.
+func LogDeleted(repo *model.Repo, p *model.Pipeline, w *model.Workflow, s *model.Step, at time.Time) Event {
+	e := StepOf(repo, p, w, s, at)
+	e.Type, e.Severity, e.TS = StepLogDeleted, Notice, at.UTC().Format(time.RFC3339)
+	e.Summary = cutSummary(fmt.Sprintf("#%d %s/%s: its log was deleted", e.PipelineNumber, short(e.Workflow), short(e.Step)))
+	return e
 }
 
 // PullChanged is the pr.updated event of the pull request of the repo with the
@@ -412,8 +423,8 @@ func silence(started *Event, t Type, severity Severity, silent time.Duration, at
 	e.ExitCode, e.DurationS, e.Ignored, e.Cause = nil, nil, false, nil
 	seconds := int64(silent / time.Second)
 	e.SilentS = &seconds
-	e.Summary = truncateRunes(fmt.Sprintf("#%d %s/%s "+what, e.PipelineNumber, short(e.Workflow), short(e.Step),
-		time.Duration(seconds)*time.Second), maxSummaryRunes)
+	e.Summary = cutSummary(fmt.Sprintf("#%d %s/%s "+what, e.PipelineNumber, short(e.Workflow), short(e.Step),
+		time.Duration(seconds)*time.Second))
 	return e
 }
 
@@ -536,11 +547,11 @@ func truncateBytes(s string, n int) string {
 	return s[:cut] + ellipsis
 }
 
-// truncateRunes cuts s to at most n runes, marking the cut with an ellipsis.
-func truncateRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+// cutSummary cuts a summary to maxSummaryRunes, marking the cut with an ellipsis.
+func cutSummary(s string) string {
+	if utf8.RuneCountInString(s) <= maxSummaryRunes {
 		return s
 	}
 	runes := []rune(s)
-	return string(runes[:n-1]) + ellipsis
+	return string(runes[:maxSummaryRunes-1]) + ellipsis
 }

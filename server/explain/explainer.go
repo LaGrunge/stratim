@@ -166,7 +166,7 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 
 	// the explanations of a step asked at once are found once, with the
 	// context of the first that asked
-	key := fmt.Sprintf("%d/%d/%s/%d", step.ID, step.Attempt, step.State, step.Finished)
+	key := fmt.Sprintf("%d/%d/%s/%d/%t", step.ID, step.Attempt, step.State, step.Finished, step.LogGone(step.Attempt))
 	v, err, _ := x.flight.Do(key, func() (any, error) { return x.explain(ctx, step) })
 	if err != nil {
 		return nil, err
@@ -177,7 +177,8 @@ func (x *Explainer) Explain(ctx context.Context, step *model.Step) (r *Result, e
 
 // explain is Explain without its guards.
 func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, error) {
-	final := !step.Running() && step.Failing()
+	// what is kept of a log that is deleted may be of one that began before
+	final := !step.Running() && step.Failing() && !step.LogGone(step.Attempt)
 	if final {
 		if cached, last, at, whole, ok := x.cache.get(step.ID, step.Attempt); ok {
 			switch {

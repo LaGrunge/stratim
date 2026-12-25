@@ -654,6 +654,12 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 		return err
 	}
 
+	if step.LogGone(step.Attempt) {
+		// late lines of a log that somebody deleted: taken, so that they are not sent
+		// again, and not kept
+		return nil
+	}
+
 	if s.stepJobs != nil && step.State.IsDone() {
 		// lines held back by the agent, after the step's end: what was read
 		// of its log is read again
@@ -684,6 +690,9 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 	}
 
 	err = server.Config.Services.LogStore.LogAppend(c, step, logEntries)
+	if s.deletedMeanwhile(context.WithoutCancel(c), step, stepUUID) {
+		return nil
+	}
 	if transient.Is(err) {
 		// the agent sends the lines again, which drops the ones written already
 		return logNotStoredError{fmt.Errorf("store log entries: %w", err)}
@@ -705,6 +714,26 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 	s.logsStored(rpcLogEntries)
 
 	return nil
+}
+
+// deletedMeanwhile tells whether the log of the attempt of the step was deleted since the
+// step was read, and deletes the lines written since then. Lines written before the step is
+// marked are deleted by who marks it, those after it here.
+func (s *RPC) deletedMeanwhile(ctx context.Context, step *model.Step, uuid string) bool {
+	now, err := s.store.StepByUUID(uuid)
+	if err != nil {
+		// nobody reads them if it was, and the scan of the logs deletes them
+		log.Warn().Err(err).Int64("step", step.ID).Msg("rpc.log: cannot tell whether the log was deleted meanwhile")
+		return false
+	}
+	if !now.LogGone(step.Attempt) {
+		return false
+	}
+	now.Attempt = step.Attempt // it may run again since
+	if err := server.Config.Services.LogStore.LogDelete(ctx, now); err != nil {
+		log.Error().Err(err).Int64("step", step.ID).Msg("rpc.log: cannot delete the lines that came while the log was deleted, the scan of the logs does")
+	}
+	return true
 }
 
 func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, error) {
