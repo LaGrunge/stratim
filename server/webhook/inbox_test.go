@@ -439,6 +439,9 @@ func TestProcessChangedMeanwhile(t *testing.T) {
 				changed = *repo
 				return &hooked, skipped(), nil
 			}).Once()
+			if name == "connected again" {
+				fx.forge.EXPECT().Repo(mock.Anything, mock.Anything, fx.repo.ForgeRemoteID, "owner", "repo").Return(&hooked, nil).Once()
+			}
 			res := fx.inbox.process(t.Context(), d)
 			assert.EqualError(t, res.err, test.why)
 			assert.False(t, res.retry)
@@ -449,7 +452,10 @@ func TestProcessChangedMeanwhile(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, []any{changed.IsActive, changed.UserID, changed.WebhookSecret, "trunk"}, []any{is.IsActive, is.UserID, is.WebhookSecret, is.Branch})
+			if name == "connected again" {
+				changed.Branch = "trunk"
+			}
+			assert.Equal(t, []any{changed.IsActive, changed.UserID, changed.WebhookSecret, changed.Branch}, []any{is.IsActive, is.UserID, is.WebhookSecret, is.Branch})
 		})
 	}
 }

@@ -1046,9 +1046,21 @@ func TestRunV2Refused(t *testing.T) {
 		assert.Equal(t, http.StatusConflict, status)
 		assert.Contains(t, string(body), "turned off")
 	})
-	t.Run("who may only read", func(t *testing.T) {
+	t.Run("a repo to be settled first", func(t *testing.T) {
 		env.mine.IsActive = true
 		require.NoError(t, env.store.UpdateRepo(env.mine))
+		unsettled := model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}
+		require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, unsettled, nil))
+		env.headErr = errors.New("the forge was asked")
+		for _, path := range []string{start, preview} {
+			status, body := env.call(t, http.MethodPost, path, userAuth(t, env.user), map[string]any{"branch": "main"})
+			assert.Equal(t, http.StatusConflict, status, path)
+			assert.Contains(t, string(body), "settle it", path)
+		}
+		env.headErr = nil
+		require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, model.ForgeCheck{}, nil))
+	})
+	t.Run("who may only read", func(t *testing.T) {
 		env.perm(t, env.mine, true)
 		for _, path := range []string{start, preview} {
 			status, body := env.call(t, http.MethodPost, path, userAuth(t, env.user), RunRequest{})

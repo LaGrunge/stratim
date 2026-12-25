@@ -28,6 +28,9 @@ const (
 	CronMissedRepo CronMissed = "repo"
 	// CronMissedOwner: the repo's user is not known any more.
 	CronMissedOwner CronMissed = "owner"
+	// CronMissedUnsettled: the repo has another name or owner on the forge, that a
+	// person is to settle.
+	CronMissedUnsettled CronMissed = "unsettled"
 	// CronMissedStore: the database failed.
 	CronMissedStore CronMissed = "store"
 	// CronMissedNoConfig: there is no config.
@@ -56,6 +59,8 @@ func (m CronMissed) Text() string {
 		return "the forge has no such repository, or the access token may not read it"
 	case CronMissedOwner:
 		return "the user the repository was enabled by is gone: repair the repository in its settings"
+	case CronMissedUnsettled:
+		return "the repository has another name or owner on the forge, which could not be taken over: its settings tell what to do"
 	case CronMissedStore:
 		return "the server's database failed"
 	case CronMissedNoConfig:

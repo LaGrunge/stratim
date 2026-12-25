@@ -85,6 +85,9 @@ func createPipeline(c *gin.Context, keys IdempotencyKeys) {
 		return
 	}
 	answerStart(c, keys, fmt.Sprintf("create/%d/%s", repo.ID, asked), func(request *model.RequestKey) (int64, error) {
+		if err := pipeline.Unsettled(repo); err != nil {
+			return 0, err
+		}
 		lastCommit, err := _forge.BranchHead(c, user, repo, opts.Branch)
 		if errors.Is(err, forge_types.ErrBranchNotFound) {
 			return 0, &pipeline.ErrBadRequest{Msg: fmt.Sprintf("there is no branch %s", opts.Branch)}

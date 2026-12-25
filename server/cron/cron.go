@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -96,6 +97,9 @@ func CreatePipeline(ctx context.Context, store store.Store, cron *model.Cron, du
 	repo, err := store.GetRepo(cron.RepoID)
 	if err != nil {
 		return nil, nil, missed(model.CronMissedStore, err)
+	}
+	if err := pipeline.Unsettled(repo); err != nil {
+		return nil, nil, missed(model.CronMissedUnsettled, err)
 	}
 
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)

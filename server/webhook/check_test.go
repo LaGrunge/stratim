@@ -901,6 +901,115 @@ func TestProcessAsksTheForge(t *testing.T) {
 	}
 }
 
+// TestProcessToldOfTheRepo: a webhook that tells another branch, address or visibility than
+// is known has the forge asked, whose answer is what is written; what it leaves out it
+// does not tell.
+func TestProcessToldOfTheRepo(t *testing.T) {
+	was := model.Repo{
+		Branch: "main", ForgeURL: "https://f/r", Clone: "https://f/r.git", CloneSSH: "git@f:r",
+		ForgeVisibility: model.VisibilityPrivate, IsSCMPrivate: true,
+	}
+	set := func(r *model.Repo, is model.Repo) {
+		r.Branch, r.ForgeURL, r.Clone, r.CloneSSH = is.Branch, is.ForgeURL, is.Clone, is.CloneSSH
+		r.ForgeVisibility, r.IsSCMPrivate = is.ForgeVisibility, is.IsSCMPrivate
+	}
+	with := func(change func(*model.Repo)) model.Repo {
+		is := was
+		change(&is)
+		return is
+	}
+	public := with(func(r *model.Repo) { r.ForgeVisibility, r.IsSCMPrivate = model.VisibilityPublic, false })
+	trunk := with(func(r *model.Repo) { r.Branch = "trunk" })
+	for name, test := range map[string]struct {
+		hooked, told, is model.Repo
+		asks             bool
+	}{
+		"nothing is another":                    {hooked: was, told: trunk, is: was},
+		"it tells nothing of it":                {told: trunk, is: was},
+		"the branch":                            {hooked: trunk, told: trunk, is: trunk, asks: true},
+		"only the webhook tells it":             {hooked: trunk, told: was, is: was, asks: true},
+		"the visibility":                        {hooked: public, told: public, is: public, asks: true},
+		"only the webhook tells the visibility": {hooked: public, told: was, is: was, asks: true},
+		"the forge leaves it out": {
+			hooked: trunk, told: with(func(r *model.Repo) { r.Branch, r.ForgeVisibility, r.IsSCMPrivate = "trunk", "", false }), is: trunk, asks: true,
+		},
+		"the address":        {hooked: with(func(r *model.Repo) { r.ForgeURL = "https://x" }), told: was, is: was, asks: true},
+		"that to clone":      {hooked: with(func(r *model.Repo) { r.Clone = "https://x" }), told: was, is: was, asks: true},
+		"that to clone, ssh": {hooked: with(func(r *model.Repo) { r.CloneSSH = "git@x" }), told: was, is: was, asks: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newCheckFixture(t)
+			require.NoError(t, fx.store.OrgSetRemoteID(fx.org.ID, "5"))
+			set(fx.repo, was)
+			require.NoError(t, fx.store.RepoTold(fx.repo))
+			hooked := *fx.repo
+			set(&hooked, test.hooked)
+			set(&fx.forge.repo, test.told)
+			fx.inbox.forgeOf = func(*model.Repo) (forge.Forge, error) { return fx.forge, nil }
+			fx.fixture.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(&hooked, skipped(), nil).Once()
+			fx.receive(t, "one")
+			fx.run(t)
+			assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "one").State)
+			if test.asks {
+				assert.Equal(t, []string{"repo 10ownerrepo"}, fx.forge.calls)
+			} else {
+				assert.Empty(t, fx.forge.calls)
+			}
+			var is model.Repo
+			set(&is, *fx.stored(t))
+			assert.Equal(t, test.is, is)
+		})
+	}
+}
+
+// TestProcessTakesTurns: a webhook that has something to write does not wait for who
+// connects the repo just now, and is tried again; another is not held back.
+func TestProcessTakesTurns(t *testing.T) {
+	fx := newCheckFixture(t)
+	require.NoError(t, fx.store.OrgSetRemoteID(fx.org.ID, "5"))
+	fx.inbox.forgeOf = func(*model.Repo) (forge.Forge, error) { return fx.forge, nil }
+	fx.moved("owner", "5", "engine")
+	unlock := LockRepo(fx.repo.ID)
+
+	same := *fx.repo
+	fx.fixture.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(&same, skipped(), nil).Once()
+	fx.receive(t, "same")
+	fx.run(t)
+	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "same").State)
+
+	renamed := fx.forge.repo
+	fx.fixture.forge.EXPECT().Hook(mock.Anything, mock.Anything).Return(&renamed, skipped(), nil).Twice()
+	fx.receive(t, "renamed")
+	fx.run(t)
+	d := fx.delivery(t, "renamed")
+	assert.Equal(t, model.DeliveryPending, d.State)
+	assert.Equal(t, errConnecting.Error(), d.Error)
+	assert.Empty(t, fx.forge.calls)
+	assert.Equal(t, "owner/repo", fx.stored(t).FullName)
+
+	unlock()
+	fx.clock.Add(firstRetryDelay)
+	fx.run(t)
+	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "renamed").State)
+	assert.Equal(t, "owner/engine", fx.stored(t).FullName)
+	LockRepo(fx.repo.ID)() // it is free again
+}
+
+// TestProcessAsTheNewUser: the forge is not asked as who the repo was of before.
+func TestProcessAsTheNewUser(t *testing.T) {
+	fx := newCheckFixture(t)
+	was := *fx.repo
+	other := &model.User{ForgeID: 1, ForgeRemoteID: "8", Login: "bob", Hash: "b"}
+	require.NoError(t, fx.store.CreateUser(other))
+	repo := fx.stored(t)
+	repo.UserID = other.ID
+	require.NoError(t, fx.store.UpdateRepo(repo))
+	hooked := was
+	hooked.Branch = "trunk"
+	require.ErrorIs(t, fx.inbox.askForge(t.Context(), fx.forge, fx.user, &was, &hooked), errConnecting)
+	assert.Empty(t, fx.forge.calls)
+}
+
 func TestFollowLearnsInAnyCase(t *testing.T) {
 	fx := newCheckFixture(t)
 	fx.moved("Owner", "5", "repo")

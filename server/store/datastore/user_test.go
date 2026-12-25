@@ -191,6 +191,7 @@ func TestUserWithoutOrg(t *testing.T) {
 	is, err := store.GetUser(user.ID)
 	require.NoError(t, err)
 	assert.Equal(t, org.ID, is.OrgID)
+	require.NoError(t, store.UpdateUserCols(&told, "forge_remote_id"))
 	require.NoError(t, store.DeleteUser(user), "though the copy has none")
 	_, err = store.OrgGet(org.ID)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
@@ -208,4 +209,59 @@ func TestGetUserByLoginInAnyCase(t *testing.T) {
 	}
 	_, err := store.GetUserByLogin(2, "ann")
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// TestDeleteUserAndOrg: the organization is deleted with its user when it is theirs alone.
+func TestDeleteUserAndOrg(t *testing.T) {
+	for name, test := range map[string]struct {
+		id     model.ForgeRemoteID // of the organization
+		shared bool
+		gone   bool
+	}{
+		"its ID is not known": {gone: true},
+		"it has theirs":       {id: "9", gone: true},
+		"it has another":      {id: "5"},
+		"another user has it": {id: "9", shared: true},
+		"both by the name":    {shared: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := NewTestStore(t)
+			org := &model.Org{ForgeID: 1, Name: "acme", ForgeRemoteID: test.id}
+			require.NoError(t, store.OrgCreate(org))
+			repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: "acme", Name: "r", FullName: "acme/r", OrgID: org.ID}
+			require.NoError(t, store.CreateRepo(repo))
+			made := func(login string, id model.ForgeRemoteID) *model.User {
+				user := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: login, Hash: login}
+				require.NoError(t, store.CreateUser(user))
+				user.OrgID = org.ID
+				require.NoError(t, store.UpdateUserCols(user, "org_id"))
+				return user
+			}
+			user := made("ann", "9")
+			if test.shared {
+				made("bob", "8")
+			}
+			require.NoError(t, store.DeleteUser(user))
+			_, err := store.GetUser(user.ID)
+			require.ErrorIs(t, err, types.ErrRecordNotExist)
+			_, orgErr := store.OrgGet(org.ID)
+			_, repoErr := store.GetRepo(repo.ID)
+			if test.gone {
+				require.ErrorIs(t, orgErr, types.ErrRecordNotExist)
+				require.ErrorIs(t, repoErr, types.ErrRecordNotExist)
+			} else {
+				require.NoError(t, orgErr)
+				require.NoError(t, repoErr)
+			}
+		})
+	}
+}
+
+// TestDeleteUserAfterTheOrg: the user goes though the organization is gone already.
+func TestDeleteUserAfterTheOrg(t *testing.T) {
+	store := NewTestStore(t)
+	user := &model.User{ForgeID: 1, ForgeRemoteID: "9", Login: "ann", Hash: "a"}
+	require.NoError(t, store.CreateUser(user))
+	require.NoError(t, store.OrgDelete(user.OrgID))
+	require.NoError(t, store.DeleteUser(user))
 }

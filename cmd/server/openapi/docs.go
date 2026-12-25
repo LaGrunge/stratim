@@ -12149,7 +12149,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "code": {
-                    "description": "Code is why: forge, token, repo, branch, owner, store, no_config, filtered,\nschedule, stopped, or late when the server has not tried yet. More may come.",
+                    "description": "Code is why: forge, token, repo, branch, owner, unsettled, store, no_config,\nfiltered, schedule, stopped, or late when the server has not tried yet. More may\ncome.",
                     "type": "string"
                 },
                 "retry_at": {

@@ -947,6 +947,24 @@ func TestSignInWithoutAnAnswer(t *testing.T) {
 	}
 }
 
+// TestSignInWithoutAnID: who the forge tells no ID of is not signed in, nor as the user of
+// the name an admin made.
+func TestSignInWithoutAnID(t *testing.T) {
+	for _, id := range []model.ForgeRemoteID{"", "0"} {
+		t.Run(string(id), func(t *testing.T) {
+			s, f := signInStore(t)
+			f.ExpectedCalls = nil
+			f.EXPECT().Login(mock.Anything, mock.Anything).Return(&model.User{Login: "ann", ForgeRemoteID: id}, "", nil)
+			made := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: "ann", Hash: "a"}
+			require.NoError(t, s.CreateUser(made))
+			assert.Equal(t, "oauth_error", signInAnn(t, s).Query().Get("error"))
+			is, err := s.GetUser(made.ID)
+			require.NoError(t, err)
+			assert.Equal(t, made, is)
+		})
+	}
+}
+
 func TestSignInAfterTheOrgWasDeleted(t *testing.T) {
 	s, _ := signInStore(t)
 	require.Equal(t, "/", signInAnn(t, s).String())

@@ -342,6 +342,9 @@ func runOf(c *gin.Context) (*manualRun, error) {
 	if !repo.IsActive {
 		return nil, view.Errorf(view.Conflict, "the repo is turned off")
 	}
+	if err := pipeline.Unsettled(repo); err != nil {
+		return nil, conflictError(err)
+	}
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
 		return nil, err
