@@ -287,13 +287,13 @@ test('an admin of the server opens the agents of anybody, others are not led the
   await expect(page.getByText('Not found')).toBeVisible();
 });
 
-test('an organization of another forge is named without a link: its name leads to one of this forge', async ({
-  page,
-}) => {
+test('an organization of another forge opens by its forge too: its name may be of one of this', async ({ page }) => {
   await fixture(page, 'far=1');
   await open(page);
-  await expect(row(page, 31)).toContainText('only for somebody, of another forge');
-  await expect(row(page, 31).getByRole('link', { name: 'somebody' })).toHaveCount(0);
+  await expect(row(page, 31)).toContainText('only for mariadb-corporation, of another forge');
+  await row(page, 31).getByRole('link', { name: 'mariadb-corporation' }).click();
+  await expect(page).toHaveURL('/o/mariadb-corporation/settings/agents?forge=2');
+  await expect(row(page, 31)).toContainText('attic');
 });
 
 test('the user has the agents next to the tokens, and one page of the old UI is left', async ({ page }) => {

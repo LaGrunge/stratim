@@ -49,6 +49,8 @@
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
 // POST /__fixture/forges?mode=&gone=&client= the forges of the server (ForgesMode), and what others do,
 // POST /__fixture/repository?state=&as=&off=&private=&last= how the repositories stand with the forge (setRepository),
+// POST /__fixture/people?mode=&gone=&org=&admin=&open=&answers=&refuses= the users, organizations and repositories of
+// the server (PeopleMode), and what others do,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -65,6 +67,17 @@ import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } f
 import { agentsApi, agentsDown, agentsV2, orgApi, setAgents, type AgentsMode } from './agents.ts';
 import { putFirstInQueue, queueDown, queueV2, setPausedInQueue, setQueue, type QueueMode } from './queue.ts';
 import { forgesApi, forgesDown, forgesV2, setForges, type ForgesMode } from './forges.ts';
+import {
+  dropOrg,
+  handOver,
+  peopleChange,
+  peopleDown,
+  peopleV2,
+  setPeople,
+  usersApi,
+  type Answer,
+  type PeopleMode,
+} from './people.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import {
@@ -123,6 +136,7 @@ import {
   orgList,
   ORGS,
   OTHER,
+  FAR,
   orgOf,
   setSettings,
   settingsMode,
@@ -183,6 +197,7 @@ function init() {
   setTokens('few');
   setForges('few');
   setRepository({});
+  setPeople('some');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -1124,7 +1139,11 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
     return send(req, res, 200, agentsV2(org === undefined ? 'server' : 'org', org ?? 0));
   }
-  if ((m = /^\/api\/(?:orgs\/(\d+)\/)?agents(?:\/(\d+))?$/.exec(path) ?? /^\/api\/orgs\/(\d+)$/.exec(path))) {
+  if (
+    (m =
+      /^\/api\/(?:orgs\/(\d+)\/)?agents(?:\/(\d+))?$/.exec(path) ??
+      (req.method === 'DELETE' ? null : /^\/api\/orgs\/(\d+)$/.exec(path)))
+  ) {
     const read = req.method === 'GET';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
@@ -1152,6 +1171,35 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
     const a = forgesApi(req.method!, m[1] ? Number(m[1]) : undefined, read ? {} : await body(req));
     return typeof a.body === 'object' ? send(req, res, a.status, a.body) : say(a.status, String(a.body ?? ''));
+  }
+  if ((m = /^\/api\/v2\/(users(?:\/\d+\/contents)?|orgs\/\d+\/contents|server\/(?:orgs|repos))$/.exec(path))) {
+    if (!isServerAdmin())
+      return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin of the server may do that' } });
+    if (peopleDown())
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    const is = peopleV2(m[1]!);
+    return is ? send(req, res, 200, is) : notFound(req, res);
+  }
+  if (
+    req.method !== 'GET' &&
+    (m = /^\/api\/(?:users(?:\/([^/]+)(\/token)?)?|orgs\/(\d+)|v2\/repos\/(\d+)\/acts-as)$/.exec(path))
+  ) {
+    const [, login = '', token, org, repo] = m;
+    const asked = req.method === 'DELETE' ? {} : await body(req);
+    const signed = req.headers['x-csrf-token'] === CSRF;
+    const a: Answer = signed
+      ? await peopleChange(() =>
+          org
+            ? dropOrg(Number(org))
+            : repo
+              ? handOver(Number(repo), Number(asked.user_id))
+              : usersApi(req.method!, decodeURIComponent(login), !!token, u.searchParams, asked),
+        )
+      : { status: 401, body: 'Unauthorized' };
+    // as of a proxy; a socket that is closed the browser would ask anew by itself
+    if (!a.status) return void res.writeHead(504, { 'Content-Type': 'text/html' }).end('<html>');
+    if (typeof a.body === 'object') return send(req, res, a.status, a.body);
+    return void res.writeHead(a.status, { 'Content-Type': 'text/plain' }).end(a.body as string | undefined);
   }
   if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?(secrets|registries)(?:\/([^/]+))?$/.exec(path))) {
     const read = req.method === 'GET';
@@ -1349,8 +1397,11 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if ((m = /^\/api\/orgs\/lookup\/([^/]+)$/.exec(path))) {
-    const org = [...ORGS, OTHER].find((o) => o.name === decodeURIComponent(m![1]!));
-    if (org && (org !== OTHER || isServerAdmin())) return send(req, res, 200, org);
+    const forge = Number(u.searchParams.get('forge_id') ?? 1);
+    const org = (forge === 1 ? [...ORGS, OTHER] : forge === FAR.forge_id ? [FAR] : []).find(
+      (o) => o.name === decodeURIComponent(m![1]!),
+    );
+    if (org && (org.id < OTHER.id || isServerAdmin())) return send(req, res, 200, org);
     return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('');
   }
   if (path === '/api/v2/whoami') {
@@ -1654,6 +1705,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/secrets' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setSecrets(mode as SecretsMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/people' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setPeople(mode as PeopleMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

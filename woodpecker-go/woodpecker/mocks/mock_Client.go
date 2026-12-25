@@ -5246,6 +5246,63 @@ func (_c *MockClient_Repo_Call) RunAndReturn(run func(repoID int64) (*woodpecker
 	return _c
 }
 
+// RepoActsAs provides a mock function for the type MockClient
+func (_mock *MockClient) RepoActsAs(repoID int64, userID int64) error {
+	ret := _mock.Called(repoID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoActsAs")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64) error); ok {
+		r0 = returnFunc(repoID, userID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockClient_RepoActsAs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoActsAs'
+type MockClient_RepoActsAs_Call struct {
+	*mock.Call
+}
+
+// RepoActsAs is a helper method to define mock.On call
+//   - repoID int64
+//   - userID int64
+func (_e *MockClient_Expecter) RepoActsAs(repoID any, userID any) *MockClient_RepoActsAs_Call {
+	return &MockClient_RepoActsAs_Call{Call: _e.mock.On("RepoActsAs", repoID, userID)}
+}
+
+func (_c *MockClient_RepoActsAs_Call) Run(run func(repoID int64, userID int64)) *MockClient_RepoActsAs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_RepoActsAs_Call) Return(err error) *MockClient_RepoActsAs_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockClient_RepoActsAs_Call) RunAndReturn(run func(repoID int64, userID int64) error) *MockClient_RepoActsAs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RepoChown provides a mock function for the type MockClient
 func (_mock *MockClient) RepoChown(repoID int64) (*woodpecker.Repo, error) {
 	ret := _mock.Called(repoID)

@@ -350,7 +350,7 @@ func TestBotTokenCallPurgeBatches(t *testing.T) {
 }
 
 func TestDeleteUserDeletesBotTokens(t *testing.T) {
-	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Secret), new(model.Registry), new(model.Agent), new(model.Repo), new(model.Perm), new(model.BotToken), new(model.PullLimit))
 	defer closer()
 
 	user := botOwner(t, s, "bot-owner")

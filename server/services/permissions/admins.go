@@ -63,3 +63,10 @@ func (a *Admins) Revoke(login string) {
 		a.revoked[login] = true
 	}
 }
+
+// Restore undoes Revoke.
+func (a *Admins) Restore(login string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.revoked, strings.ToLower(login))
+}

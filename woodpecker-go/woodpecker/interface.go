@@ -67,6 +67,10 @@ type Client interface {
 	// RepoChown updates a repository owner.
 	RepoChown(repoID int64) (*Repo, error)
 
+	// RepoActsAs has the server use the access of the user to the forge for the repository.
+	// Needs an admin of the server.
+	RepoActsAs(repoID, userID int64) error
+
 	// RepoRepair repairs the repository hooks.
 	RepoRepair(repoID int64) error
 

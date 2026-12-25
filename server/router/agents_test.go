@@ -138,7 +138,7 @@ func TestAgentLists(t *testing.T) {
 	assert.Zero(t, list.Items[2].Capacity, "not told yet")
 	assert.Equal(t, []view.AgentRun{{ID: "1", Repo: "owner/other", PipelineID: env.pipelines[env.other.ID].ID, Pipeline: 1, Workflow: "web"}}, list.Items[2].Runs)
 	assert.Equal(t, &view.AgentOrg{ID: lost.OrgID}, list.Items[3].Org, "its organization is deleted")
-	assert.Equal(t, &view.AgentOrg{ID: far.ID, Name: "acme", OtherForge: true}, list.Items[4].Org)
+	assert.Equal(t, &view.AgentOrg{ID: far.ID, Name: "acme", OtherForge: true, ForgeID: far.ForgeID}, list.Items[4].Org)
 
 	for _, path := range []string{all, ofOrg} {
 		w := env.do(http.MethodGet, path, admin)

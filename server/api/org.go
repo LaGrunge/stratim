@@ -15,7 +15,9 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +28,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // GetOrgs
@@ -123,14 +126,32 @@ func GetOrgPermissions(c *gin.Context) {
 //	@Tags		Orgs
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		org_full_name	path	string	true	"the organizations full name / slug"
+//	@Param		forge_id		query	int		false	"the forge it is of: another than one's own for admins of the server alone"
 func LookupOrg(c *gin.Context) {
 	_store := store.FromContext(c)
 	user := session.User(c)
 	orgFullName := strings.TrimLeft(c.Param("org_full_name"), "/")
 
+	var forgeID int64
+	if asked := c.Query("forge_id"); asked != "" {
+		id, err := strconv.ParseInt(asked, 10, 64)
+		if err != nil {
+			c.AbortWithStatus(http.StatusBadRequest)
+			return
+		}
+		forgeID = id
+	}
+	if user != nil && !user.Admin && forgeID != 0 && forgeID != user.ForgeID {
+		c.AbortWithStatus(http.StatusNotFound)
+		return
+	}
+	if user != nil && forgeID == 0 {
+		forgeID = user.ForgeID
+	}
+
 	var org *model.Org
 	var err error
-	if user == nil {
+	if forgeID == 0 {
 		org, err = _store.OrgLookup(orgFullName)
 		if err != nil {
 			if err.Error() == "found more than one org with this name" {
@@ -141,7 +162,7 @@ func LookupOrg(c *gin.Context) {
 			return
 		}
 	} else {
-		org, err = _store.OrgFindByName(orgFullName, user.ForgeID)
+		org, err = _store.OrgFindByName(orgFullName, forgeID)
 		if err != nil {
 			handleDBError(c, err)
 			return
@@ -217,7 +238,8 @@ func PatchOrg(c *gin.Context) {
 // DeleteOrg
 //
 //	@Summary		Delete an organization
-//	@Description	Deletes the given org. Requires admin rights.
+//	@Description	Deletes the given org with its repos, their pipelines and logs, and its secrets, registries
+//	@Description	and agents. Requires admin rights.
 //	@Router			/orgs/{org_id} [delete]
 //	@Produce		plain
 //	@Success		204
@@ -228,10 +250,55 @@ func DeleteOrg(c *gin.Context) {
 	_store := store.FromContext(c)
 	org := session.Org(c)
 
-	if err := _store.OrgDelete(org.ID); err != nil {
+	if err := withoutOrg(c, org, func() error { return _store.OrgDelete(org.ID) }); err != nil {
 		handleDBError(c, err)
 		return
 	}
 
 	c.Status(http.StatusNoContent)
+}
+
+// withoutOrg has deletes delete the organization in the store, and all of it that is not
+// there: before, the logs of its repos, which are turned off; after, the work of its agents.
+func withoutOrg(c *gin.Context, org *model.Org, deletes func() error) error {
+	_store, all := store.FromContext(c), &model.ListOptionsWithAll{All: true}
+	repos, err := _store.OrgRepoList(org, all)
+	if err != nil {
+		return err
+	}
+	for _, repo := range repos {
+		if err := turnOffForGood(c, _store, repo); err != nil {
+			return err
+		}
+	}
+	agents, err := _store.AgentListForOrg(org.ID, all)
+	if err != nil {
+		return err
+	}
+	if err := deletes(); err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		server.Config.Services.Scheduler.KickAgentWorkers(agent.ID)
+	}
+	return nil
+}
+
+// turnOffForGood turns the repo off, so that it gets no more logs, and deletes those it has.
+func turnOffForGood(c *gin.Context, _store store.Store, repo *model.Repo) error {
+	_, unlock, err := lockRepo(c, _store, repo)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil // deleted meanwhile
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if repo.IsActive {
+		repo.IsActive = false
+		if err := _store.UpdateRepo(repo); err != nil {
+			return err
+		}
+	}
+	return deleteStoredRepoLogs(c, _store, repo)
 }

@@ -26,10 +26,21 @@ export const repoSettingsLink = (repo: string, section?: string, setting?: strin
   hash: setting,
 });
 
-export const orgSettingsLink = (org: string, section?: string, setting?: string) => ({
+/** In the address of an organization of another forge than the user's: the id of that. */
+export interface OrgSearch {
+  forge?: number;
+}
+export function validateOrgSearch({ forge }: Record<string, unknown>): OrgSearch {
+  const id = Number(forge);
+  return Number.isInteger(id) && id > 0 ? { forge: id } : {};
+}
+
+/** forge: the id of its forge, when it is another than the user's. */
+export const orgSettingsLink = (org: string, section?: string, setting?: string, forge?: number) => ({
   to: '/o/$org/settings/{-$section}' as const,
   params: { org, section },
   hash: setting,
+  search: (forge ? { forge } : {}) as OrgSearch,
 });
 
 export const ownSettingsLink = (level: 'you' | 'server', section?: string, setting?: string) => ({
@@ -38,10 +49,10 @@ export const ownSettingsLink = (level: 'you' | 'server', section?: string, setti
   hash: setting,
 });
 
-/** name: of the repository or the organization. */
+/** name: of the repository, or of the organization whose page is open: it stays that of its forge. */
 export const settingsLink = (level: Level, name: string, section?: string, setting?: string) =>
   level === 'repo'
     ? repoSettingsLink(name, section, setting)
     : level === 'org'
-      ? orgSettingsLink(name, section, setting)
+      ? { ...orgSettingsLink(name, section, setting), search: ({ forge }: OrgSearch) => ({ forge }) }
       : ownSettingsLink(level, section, setting);

@@ -37,7 +37,7 @@ type logged struct {
 }
 
 func newLogged(t *testing.T) *logged {
-	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Secret), new(model.Registry), new(model.Cron))
+	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Secret), new(model.Registry), new(model.Agent), new(model.Cron))
 	t.Cleanup(closer)
 	l := &logged{storage: store, org: &model.Org{Name: "acme"}, by: model.ChangedBy{UserID: 3, Login: "Ann", TokenID: 5, Token: "agent"}}
 	require.NoError(t, store.OrgCreate(l.org))

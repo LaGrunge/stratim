@@ -69,8 +69,9 @@ type AgentRow struct {
 type AgentOrg struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	// OtherForge: it is of another forge than the user, who does not find it by its name.
-	OtherForge bool `json:"other_forge,omitempty"`
+	// OtherForge: it is of another forge than the user, who finds it by its name and ForgeID.
+	OtherForge bool  `json:"other_forge,omitempty"`
+	ForgeID    int64 `json:"forge_id,omitempty"`
 } //	@name	AgentOrg
 
 // AgentRun is a workflow that an agent runs.
@@ -126,7 +127,7 @@ func (s *Service) Agents(ctx context.Context, a *Access) (*AgentList, error) {
 		return nil, err
 	}
 	for id, org := range named {
-		orgs[id].Name, orgs[id].OtherForge = org.Name, org.ForgeID != a.user.ForgeID
+		orgs[id].Name, orgs[id].OtherForge, orgs[id].ForgeID = org.Name, org.ForgeID != a.user.ForgeID, org.ForgeID
 	}
 	return s.agentList(ctx, a, agents, orgs)
 }

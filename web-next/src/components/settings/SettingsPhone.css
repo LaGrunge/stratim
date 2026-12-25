@@ -601,6 +601,61 @@
       height: 48px;
       justify-content: center;
     }
+    .stg .server .h-r {
+      grid-template-columns: minmax(0, 1fr) 44px;
+    }
+    .stg .server .h-r > .nm {
+      grid-area: 1 / 1;
+    }
+    .stg .server .h-r > .ab,
+    .stg .server .h-r > .st {
+      grid-column: 1 / -1;
+    }
+    .stg .server .h-r > .ab:empty,
+    .stg .server .to-s,
+    .stg .server .h-r > .st:empty {
+      display: none;
+    }
+    .stg .server .h-r > .dos {
+      display: contents;
+    }
+    .stg .server .dos .pop-anchor {
+      grid-area: 1 / 2;
+    }
+    .stg .server .dos .ask-h {
+      grid-column: 1 / -1;
+      height: 48px;
+      margin: 8px 8px 4px 0;
+      border-color: var(--line2);
+      justify-content: center;
+    }
+    .stg .server .nm small {
+      margin-top: -8px;
+    }
+    .stg .server .st .lnk {
+      position: relative;
+    }
+    .stg .server .st .lnk::after {
+      content: '';
+      position: absolute;
+      inset: -14px -4px;
+    }
+    .stg .p-h {
+      margin: 8px 8px 4px 0;
+      padding: 14px 12px;
+    }
+    .stg .p-h li,
+    .stg .p-h .to {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stg .p-h select {
+      height: 48px;
+    }
+    .stg .p-h .bt .btn {
+      flex: 1 1 auto;
+      height: 48px;
+      justify-content: center;
+    }
     .stg :is(.h-s, .h-b) {
       bottom: -24px;
     }

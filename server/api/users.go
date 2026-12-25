@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -34,6 +35,9 @@ import (
 )
 
 const defaultForgeID = 1
+
+// lastAdmin tells why a user stays an admin.
+const lastAdmin = "%s is the only admin of the server: make somebody else one first"
 
 // GetUsers
 //
@@ -71,45 +75,57 @@ func GetUsers(c *gin.Context) {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			login			path	string	true	"the user's login name"
 //	@Param			forge_id		query	string	true	"specify forge (else default will be used)"
-//	@Param			forge_remote_id	query	string	false	"specify user id at forge (else fallback to login)"
+//	@Param			forge_remote_id	query	string	false	"the user's id at the forge: found by it alone if given, else by the login"
 func GetUser(c *gin.Context) {
-	forgeID, err := strconv.ParseInt(c.DefaultQuery("forge_id", fmt.Sprint(defaultForgeID)), 10, 64)
-	if err != nil {
-		c.AbortWithStatus(http.StatusBadRequest)
-		return
-	}
-	forgeRemoteID := model.ForgeRemoteID(c.Query("forge_remote_id"))
-
-	var user *model.User
-
-	if forgeRemoteID.IsValid() {
-		user, err = store.FromContext(c).GetUserByRemoteID(forgeID, forgeRemoteID)
-	} else {
-		user, err = store.FromContext(c).GetUserByLogin(forgeID, c.Param("login"))
-	}
-	if err != nil {
-		handleDBError(c, err)
+	user, ok := userOfQuery(c)
+	if !ok {
 		return
 	}
 	c.JSON(http.StatusOK, user)
 }
 
+// findUser finds the user of the forge by the ID there, and by the login only if none is
+// given: a login may be another's by now.
+func findUser(_store store.Store, forgeID int64, remoteID model.ForgeRemoteID, login string) (*model.User, error) {
+	if remoteID.IsValid() {
+		return _store.GetUserByRemoteID(forgeID, remoteID)
+	}
+	return _store.GetUserByLogin(forgeID, login)
+}
+
+// userOfQuery is the user the path and the query name; the request is answered if there
+// is none.
+func userOfQuery(c *gin.Context) (*model.User, bool) {
+	forgeID, err := strconv.ParseInt(c.DefaultQuery("forge_id", fmt.Sprint(defaultForgeID)), 10, 64)
+	if err != nil {
+		c.AbortWithStatus(http.StatusBadRequest)
+		return nil, false
+	}
+	user, err := findUser(store.FromContext(c), forgeID, model.ForgeRemoteID(c.Query("forge_remote_id")), c.Param("login"))
+	if err != nil {
+		handleDBError(c, err)
+		return nil, false
+	}
+	return user, true
+}
+
 // PatchUser
 //
 //	@Summary		Update a user
-//	@Description	Changes the data of an existing user. Requires admin rights.
+//	@Description	Changes the data of an existing user, only what is given. The only admin of the server stays
+//	@Description	one: 409. Requires admin rights.
 //	@Router			/users/{login} [patch]
 //	@Produce		json
 //	@Accept			json
 //	@Success		200	{object}	User
 //	@Tags			Users
-//	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
-//	@Param			login			path	string	true	"the user's login name"
-//	@Param			user			body	User	true	"the user's data"
+//	@Param			Authorization	header	string		true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			login			path	string		true	"the user's login name"
+//	@Param			user			body	UserPatch	true	"what to change"
 func PatchUser(c *gin.Context) {
 	_store := store.FromContext(c)
 
-	in := &model.User{}
+	in := &model.UserPatch{}
 	err := c.Bind(in)
 	if err != nil {
 		c.AbortWithStatus(http.StatusBadRequest)
@@ -120,38 +136,52 @@ func PatchUser(c *gin.Context) {
 		in.ForgeID = defaultForgeID
 	}
 
-	user, err := store.FromContext(c).GetUserByRemoteID(in.ForgeID, in.ForgeRemoteID)
-	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+	user, err := findUser(_store, in.ForgeID, in.ForgeRemoteID, c.Param("login"))
+	if err != nil {
 		handleDBError(c, err)
 		return
 	}
 
-	if user == nil {
-		user, err = _store.GetUserByLogin(in.ForgeID, c.Param("login"))
-		if err != nil {
-			handleDBError(c, err)
-			return
+	var cols []string
+	admins, revoked := server.Config.Permissions.Admins, ""
+	if in.Admin != nil {
+		user.Admin = *in.Admin
+		cols = append(cols, "admin")
+		// they would be an admin again at the next sign in
+		if !user.Admin && admins.IsAdmin(user) {
+			revoked = user.Login
+			admins.Revoke(revoked)
 		}
 	}
-
-	// a revoked admin from WOODPECKER_ADMIN would get admin back at the next sign in
-	admins := server.Config.Permissions.Admins
-	if !in.Admin && admins.IsAdmin(user) {
-		admins.Revoke(user.Login)
-		log.Warn().Str("user", user.Login).Msg("admin from WOODPECKER_ADMIN is revoked until the server restarts, also remove the user from WOODPECKER_ADMIN")
+	// TODO: disallow to change login, email, avatar if the user is using oauth
+	for _, of := range []struct {
+		col    string
+		is, to *string
+	}{{"login", &user.Login, in.Login}, {"email", &user.Email, in.Email}, {"avatar", &user.Avatar, in.Avatar}} {
+		if of.to != nil {
+			*of.is = *of.to
+			cols = append(cols, of.col)
+		}
+	}
+	if len(cols) == 0 {
+		c.JSON(http.StatusOK, user)
+		return
 	}
 
-	// TODO: disallow to change login, email, avatar if the user is using oauth
-	user.Login = in.Login
-	user.Email = in.Email
-	user.Avatar = in.Avatar
-	user.Admin = in.Admin
-
-	// only what is changed here: they may have signed in since the user was read
-	err = _store.UpdateUserCols(user, "login", "email", "avatar", "admin")
-	if err != nil {
+	err = _store.UpdateUserCols(user, cols...)
+	if err != nil && revoked != "" {
+		admins.Restore(revoked)
+	}
+	switch {
+	case errors.Is(err, types.ErrLastAdmin):
+		c.String(http.StatusConflict, lastAdmin, user.Login)
+		return
+	case err != nil:
 		c.AbortWithStatus(http.StatusConflict)
 		return
+	}
+	if revoked != "" {
+		log.Warn().Str("user", revoked).Msg("admin from WOODPECKER_ADMIN is revoked until the server restarts, also remove the user from WOODPECKER_ADMIN")
 	}
 
 	c.JSON(http.StatusOK, user)
@@ -186,14 +216,19 @@ func PostUser(c *gin.Context) {
 		Hash: base32.StdEncoding.EncodeToString(
 			random.GetRandomBytes(32),
 		),
-		ForgeID:       in.ForgeID,
-		ForgeRemoteID: model.ForgeRemoteID("0"), // TODO: search for the user in the forge and get the remote id
+		ForgeID: in.ForgeID,
+		Admin:   in.Admin,
 	}
 	if err = user.Validate(); err != nil {
 		c.String(http.StatusBadRequest, err.Error())
 		return
 	}
-	if err = store.FromContext(c).CreateUser(user); err != nil {
+	err = store.FromContext(c).CreateUser(user)
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		c.String(http.StatusConflict, "There is a user %s of this forge here already.", in.Login)
+		return
+	}
+	if err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -203,7 +238,8 @@ func PostUser(c *gin.Context) {
 // DeleteUser
 //
 //	@Summary		Delete a user
-//	@Description	Deletes the given user. Requires admin rights.
+//	@Description	Deletes the given user, and the organization that is theirs alone with all of it. The only
+//	@Description	admin of the server stays: 409. Requires admin rights.
 //	@Router			/users/{login} [delete]
 //	@Produce		plain
 //	@Success		204
@@ -211,33 +247,42 @@ func PostUser(c *gin.Context) {
 //	@Param			Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param			login			path	string	true	"the user's login name"
 //	@Param			forge_id		query	string	true	"specify forge (else default will be used)"
-//	@Param			forge_remote_id	query	string	false	"specify user id at forge (else fallback to login)"
+//	@Param			forge_remote_id	query	string	false	"the user's id at the forge: found by it alone if given, else by the login"
 func DeleteUser(c *gin.Context) {
-	_store := store.FromContext(c)
-
-	forgeID, err := strconv.ParseInt(c.DefaultQuery("forge_id", fmt.Sprint(defaultForgeID)), 10, 64)
-	if err != nil {
-		c.AbortWithStatus(http.StatusBadRequest)
+	user, ok := userOfQuery(c)
+	if !ok {
 		return
 	}
-	forgeRemoteID := model.ForgeRemoteID(c.Query("forge_remote_id"))
-
-	var user *model.User
-
-	if forgeRemoteID.IsValid() {
-		user, err = store.FromContext(c).GetUserByRemoteID(forgeID, forgeRemoteID)
-	} else {
-		user, err = store.FromContext(c).GetUserByLogin(forgeID, c.Param("login"))
-	}
-	if err != nil {
-		handleDBError(c, err)
+	if err := deleteUser(c, user); errors.Is(err, types.ErrLastAdmin) {
+		c.String(http.StatusConflict, lastAdmin, user.Login)
 		return
-	}
-	if err = _store.DeleteUser(user); err != nil {
+	} else if err != nil {
 		handleDBError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func deleteUser(c *gin.Context, user *model.User) error {
+	_store := store.FromContext(c)
+	if user.Admin {
+		// before the logs of the repos go; the store looks again as it deletes
+		users, err := _store.GetUserList(&model.ListOptionsWithAll{All: true})
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(users, func(u *model.User) bool { return u.Admin && u.ID != user.ID }) {
+			return types.ErrLastAdmin
+		}
+	}
+	org, err := _store.OrgLostWithUser(user)
+	if err != nil {
+		return err
+	}
+	if org == nil {
+		return _store.DeleteUser(user)
+	}
+	return withoutOrg(c, org, func() error { return _store.DeleteUser(user) })
 }
 
 // DeleteUserToken
@@ -251,25 +296,12 @@ func DeleteUser(c *gin.Context) {
 //	@Tags			Users
 //	@Param			login			path	string	true	"the user's login name"
 //	@Param			forge_id		query	string	true	"specify forge (else default will be used)"
-//	@Param			forge_remote_id	query	string	false	"specify user id at forge (else fallback to login)"
+//	@Param			forge_remote_id	query	string	false	"the user's id at the forge: found by it alone if given, else by the login"
 func DeleteUserToken(c *gin.Context) {
 	_store := store.FromContext(c)
 
-	forgeID, err := strconv.ParseInt(c.DefaultQuery("forge_id", fmt.Sprint(defaultForgeID)), 10, 64)
-	if err != nil {
-		c.AbortWithStatus(http.StatusBadRequest)
-		return
-	}
-	forgeRemoteID := model.ForgeRemoteID(c.Query("forge_remote_id"))
-
-	var user *model.User
-	if forgeRemoteID.IsValid() {
-		user, err = _store.GetUserByRemoteID(forgeID, forgeRemoteID)
-	} else {
-		user, err = _store.GetUserByLogin(forgeID, c.Param("login"))
-	}
-	if err != nil {
-		handleDBError(c, err)
+	user, ok := userOfQuery(c)
+	if !ok {
 		return
 	}
 	if _, err := _store.UserResetSecret(user.ID, time.Now().Unix()); err != nil {

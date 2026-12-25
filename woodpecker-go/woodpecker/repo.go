@@ -30,6 +30,7 @@ const (
 	pathRepoLookup     = "%s/api/repos/lookup/%s"
 	pathRepoMove       = "%s/api/repos/%d/move"
 	pathChown          = "%s/api/repos/%d/chown"
+	pathActsAs         = "%s/api/v2/repos/%d/acts-as"
 	pathRepair         = "%s/api/repos/%d/repair"
 	pathPipelines      = "%s/api/repos/%d/pipelines"
 	pathPipeline       = "%s/api/repos/%d/pipelines/%v"
@@ -205,6 +206,11 @@ func (c *client) RepoChown(repoID int64) (*Repo, error) {
 	uri := fmt.Sprintf(pathChown, c.addr, repoID)
 	err := c.post(uri, nil, out)
 	return out, err
+}
+
+// RepoActsAs has the server use the access of the user to the forge for the repository.
+func (c *client) RepoActsAs(repoID, userID int64) error {
+	return c.do(fmt.Sprintf(pathActsAs, c.addr, repoID), http.MethodPut, map[string]int64{"user_id": userID}, nil)
 }
 
 // RepoRepair repairs the repository hooks.

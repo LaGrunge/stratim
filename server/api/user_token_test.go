@@ -18,6 +18,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -166,5 +167,45 @@ func TestLookupOrgGuest(t *testing.T) {
 			LookupOrg(ctx.Ctx)
 			assert.Equal(t, tc.want, ctx.Recorder.Code, ctx.Recorder.Body.String())
 		})
+	}
+}
+
+// Of two orgs with one name on two forges that of one's own is found, and the other by its
+// forge, for an admin of the server alone.
+func TestLookupOrgOfForge(t *testing.T) {
+	s := newTestStore(t)
+	orgs := map[int64]*model.Org{1: {Name: "acme", ForgeID: 1}, 2: {Name: "acme", ForgeID: 2}}
+	for _, org := range orgs {
+		require.NoError(t, s.OrgCreate(org))
+	}
+	for _, tc := range []struct {
+		user  *model.User
+		query string
+		want  int64
+		code  int
+	}{
+		{&model.User{Admin: true, ForgeID: 1}, "", 1, http.StatusOK},
+		{&model.User{Admin: true, ForgeID: 1}, "?forge_id=2", 2, http.StatusOK},
+		{&model.User{Admin: true, ForgeID: 2}, "", 2, http.StatusOK},
+		{&model.User{Admin: true, ForgeID: 1}, "?forge_id=3", 0, http.StatusNotFound},
+		{&model.User{Admin: true, ForgeID: 1}, "?forge_id=x", 0, http.StatusBadRequest},
+		{&model.User{ForgeID: 1}, "?forge_id=1", 1, http.StatusOK},
+		{&model.User{ForgeID: 1}, "?forge_id=2", 0, http.StatusNotFound},
+		{nil, "?forge_id=2", 2, http.StatusOK},
+		{nil, "", 0, http.StatusBadRequest},
+	} {
+		ctx := newTestContext(t, s)
+		ctx.Ctx.Request = httptest.NewRequest(http.MethodGet, "/"+tc.query, nil)
+		if tc.user != nil {
+			withUser(tc.user)(ctx)
+		}
+		withParam("org_full_name", "/acme")(ctx)
+		LookupOrg(ctx.Ctx)
+		assert.Equal(t, tc.code, ctx.Ctx.Writer.Status(), "%+v", tc)
+		if tc.want != 0 {
+			var org model.Org
+			ctx.decodeJSON(t, &org)
+			assert.Equal(t, orgs[tc.want].ID, org.ID, "%+v", tc)
+		}
 	}
 }

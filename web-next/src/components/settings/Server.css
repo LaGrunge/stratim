@@ -1,0 +1,121 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The users, organizations and repositories of the server, over what Held.css has. */
+@layer components {
+  .stg .server .h-f .er,
+  .stg .server .no {
+    color: var(--fail-ink);
+  }
+  .stg .server .h-r {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 210px 176px;
+  }
+  .stg .server .nm {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .stg .server .nm > div {
+    min-width: 0;
+  }
+  .stg .server .nm .av {
+    flex: none;
+  }
+  .stg .server .h-r :is(.ab, .st) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .stg .server:is(.users, .organizations) .h-r .nm a {
+    font-family: var(--sans);
+  }
+  .stg :is(.server, .sheet) select.in {
+    font-family: var(--sans);
+  }
+  .stg .server .h-r b {
+    font-weight: 600;
+  }
+  .stg .server .dos {
+    align-items: center;
+  }
+
+  /* the name to type before an organization is deleted */
+  .stg .nm-q {
+    display: grid;
+    gap: 6px;
+    max-width: 420px;
+    margin-top: 8px;
+  }
+  .stg .nm-q .er {
+    margin: 0;
+  }
+
+  .stg .p-h {
+    grid-column: 1 / -1;
+    margin: 6px 8px 8px 0;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: var(--inset);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .p-h:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg .p-h h3 {
+    color: var(--ink);
+  }
+  .stg .p-h > p {
+    max-width: 680px;
+    margin-top: 4px;
+  }
+  .stg .p-h .er {
+    color: var(--fail-ink);
+  }
+  .stg .p-h ul {
+    max-height: 320px;
+    margin-top: 10px;
+    overflow-y: auto;
+  }
+  .stg .p-h li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px 16px;
+    padding: 6px 0;
+    overflow-wrap: anywhere;
+  }
+  .stg .p-h code {
+    color: var(--ink);
+    font: 450 13px/20px var(--mono);
+  }
+  .stg .p-h .ok {
+    color: var(--ok-ink);
+  }
+  .stg .p-h .to {
+    display: grid;
+    grid-template-columns: auto minmax(0, 320px) 1fr;
+    gap: 6px 12px;
+    align-items: center;
+    margin-top: 12px;
+  }
+  .stg .p-h .bt {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+  }
+}

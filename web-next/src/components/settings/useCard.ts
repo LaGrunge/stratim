@@ -15,12 +15,13 @@
 // What the cards of the settings do alike, of secrets, registries and agents: one
 // form at a time, whose typed text is lost to nothing; a change that goes on
 // without its page; and where the focus goes when what had it is gone.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useBlocker, useRouterState } from '@tanstack/react-router';
 import type { Went } from '../../lib/api/changeHeld';
 import { tellLost } from '../../lib/left';
 import { changedIn, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
+import { OrgForge } from './level';
 
 export interface Open<T> {
   /** the one that is changed; none of a new one */
@@ -153,6 +154,7 @@ export function useCard<T, D extends object>(k: Of<T, D>) {
     else setOpen({ ...open, of });
   });
 
+  const forge = useContext(OrgForge);
   const alive = useRef(true);
   /** another page was asked for meanwhile: this one is there till that is loaded, but nobody reads it */
   const going = useRef(false);
@@ -173,6 +175,7 @@ export function useCard<T, D extends object>(k: Of<T, D>) {
       tellLost({
         at: k.level,
         name: k.name,
+        forge,
         section: k.section,
         title,
         known: r.is === 'failed' ? r.known : r.is !== 'unsure',

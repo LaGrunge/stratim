@@ -17,15 +17,21 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"path/filepath"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/file"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 func TestPostUser(t *testing.T) {
@@ -61,6 +67,30 @@ func TestPostUser(t *testing.T) {
 		tc.decodeJSON(t, created)
 		assert.EqualValues(t, 2, created.ForgeID)
 	})
+
+	t.Run("several wait for their first sign in, an admin too; one is there once", func(t *testing.T) {
+		post := func(user *model.User) *testContext {
+			tc := newTestContext(t, s)
+			withRequest(http.MethodPost, user)(tc)
+			PostUser(tc.Ctx)
+			return tc
+		}
+		require.Equal(t, http.StatusOK, post(&model.User{Login: "heidi", Admin: true}).Recorder.Code)
+		require.Equal(t, http.StatusOK, post(&model.User{Login: "ivan"}).Recorder.Code)
+		assert.Equal(t, http.StatusConflict, post(&model.User{Login: "ivan"}).Recorder.Code)
+
+		// a change of one is not of another without an ID too
+		tc := newTestContext(t, s)
+		withRequest(http.MethodPatch, &model.User{Login: "ivan", ForgeID: defaultForgeID, ForgeRemoteID: "0", Admin: true})(tc)
+		withParam("login", "ivan")(tc)
+		PatchUser(tc.Ctx)
+		require.Equal(t, http.StatusOK, tc.Recorder.Code)
+		for _, login := range []string{"heidi", "ivan"} {
+			is, err := s.GetUserByLogin(defaultForgeID, login)
+			require.NoError(t, err)
+			assert.True(t, is.Admin, login)
+		}
+	})
 }
 
 func TestPatchUser(t *testing.T) {
@@ -69,7 +99,7 @@ func TestPatchUser(t *testing.T) {
 	admins := server.Config.Permissions.Admins
 	t.Cleanup(func() { server.Config.Permissions.Admins = admins })
 
-	patch := func(t *testing.T, login string, in *model.User) {
+	patch := func(t *testing.T, login string, in map[string]any) {
 		t.Helper()
 		tc := newTestContext(t, s)
 		withRequest(http.MethodPatch, in)(tc)
@@ -80,11 +110,13 @@ func TestPatchUser(t *testing.T) {
 		require.Equal(t, http.StatusOK, tc.Recorder.Code, tc.Recorder.Body.String())
 	}
 
+	require.NoError(t, s.CreateUser(&model.User{Login: "root", ForgeID: defaultForgeID, ForgeRemoteID: "1", Hash: "root", Admin: true}))
+
 	t.Run("revoking a listed admin stops admin at sign in but keeps them listed", func(t *testing.T) {
 		server.Config.Permissions.Admins = permissions.NewAdmins([]string{"Erin"})
 		require.NoError(t, s.CreateUser(&model.User{Login: "erin", ForgeID: defaultForgeID, ForgeRemoteID: "5", Hash: "erin", Admin: true}))
 
-		patch(t, "erin", &model.User{Login: "erin", ForgeID: defaultForgeID, ForgeRemoteID: "5", Admin: false})
+		patch(t, "erin", map[string]any{"forge_remote_id": "5", "admin": false})
 
 		// the next sign in must not grant admin again
 		assert.False(t, server.Config.Permissions.Admins.IsAdmin(&model.User{Login: "erin"}))
@@ -133,8 +165,174 @@ func TestPatchUser(t *testing.T) {
 		server.Config.Permissions.Admins = permissions.NewAdmins([]string{"frank"})
 		require.NoError(t, s.CreateUser(&model.User{Login: "frank", ForgeID: defaultForgeID, ForgeRemoteID: "6", Hash: "frank", Admin: true}))
 
-		patch(t, "frank", &model.User{Login: "frank", ForgeID: defaultForgeID, ForgeRemoteID: "6", Admin: true})
+		patch(t, "frank", map[string]any{"forge_remote_id": "6", "admin": true})
 
 		assert.True(t, server.Config.Permissions.Admins.IsAdmin(&model.User{Login: "frank"}))
 	})
+
+	t.Run("only what is given is written", func(t *testing.T) {
+		was := &model.User{Login: "nina", ForgeID: defaultForgeID, ForgeRemoteID: "8", Hash: "nina", Email: "n@example.com", Avatar: "a.png"}
+		require.NoError(t, s.CreateUser(was))
+		is := func() *model.User {
+			user, err := s.GetUser(was.ID)
+			require.NoError(t, err)
+			return user
+		}
+		patch(t, "nina", map[string]any{"admin": true})
+		was.Admin = true
+		assert.Equal(t, was, is())
+		patch(t, "nina", map[string]any{"email": ""})
+		was.Email = ""
+		assert.Equal(t, was, is())
+		patch(t, "nina", nil)
+		assert.Equal(t, was, is())
+	})
+}
+
+// TestUserOfAnotherID: a user whose ID is given is found by that alone, though another has
+// the login.
+func TestUserOfAnotherID(t *testing.T) {
+	s := newTestStore(t)
+	require.NoError(t, s.CreateUser(&model.User{Login: "ann", ForgeID: defaultForgeID, ForgeRemoteID: "1", Hash: "ann"}))
+	was, err := s.GetUserByLogin(defaultForgeID, "ann")
+	require.NoError(t, err)
+	for name, call := range map[string]struct {
+		method, query string
+		body          any
+		handler       func(*gin.Context)
+	}{
+		"change": {http.MethodPatch, "", map[string]any{"forge_remote_id": "2", "admin": true}, PatchUser},
+		"get":    {http.MethodGet, "forge_remote_id=2", nil, GetUser},
+		"delete": {http.MethodDelete, "forge_remote_id=2", nil, DeleteUser},
+		"token":  {http.MethodDelete, "forge_remote_id=2", nil, DeleteUserToken},
+		"forge":  {http.MethodPatch, "", map[string]any{"forge_id": 2, "admin": true}, PatchUser},
+	} {
+		tc := newTestContext(t, s)
+		withRequest(call.method, call.body)(tc)
+		tc.Ctx.Request.URL.RawQuery = call.query
+		withParam("login", "ann")(tc)
+		call.handler(tc.Ctx)
+		assert.Equal(t, http.StatusNotFound, tc.Ctx.Writer.Status(), name)
+		is, err := s.GetUserByLogin(defaultForgeID, "ann")
+		require.NoError(t, err, name)
+		assert.Equal(t, was, is, name)
+	}
+}
+
+// TestLastAdmin: the only admin of the server stays one, and stays; one whom the
+// configuration names counts once they are an admin here.
+func TestLastAdmin(t *testing.T) {
+	s := newTestStore(t)
+	admins := server.Config.Permissions.Admins
+	t.Cleanup(func() { server.Config.Permissions.Admins = admins })
+	server.Config.Permissions.Admins = permissions.NewAdmins([]string{"root", "later"})
+	for i, login := range []string{"root", "later", "bob"} {
+		require.NoError(t, s.CreateUser(&model.User{Login: login, ForgeID: defaultForgeID, ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(i + 1)), Hash: login, Admin: login == "root"}))
+	}
+	patch := func(login string, admin bool) *testContext {
+		tc := newTestContext(t, s)
+		withRequest(http.MethodPatch, map[string]any{"admin": admin})(tc)
+		withParam("login", login)(tc)
+		PatchUser(tc.Ctx)
+		return tc
+	}
+	remove := func(login string) *testContext {
+		tc := newTestContext(t, s)
+		withRequest(http.MethodDelete, nil)(tc)
+		withParam("login", login)(tc)
+		DeleteUser(tc.Ctx)
+		tc.Ctx.Writer.WriteHeaderNow()
+		return tc
+	}
+	for _, tc := range []*testContext{patch("root", false), remove("root")} {
+		assert.Equal(t, http.StatusConflict, tc.Recorder.Code)
+		assert.Contains(t, tc.Recorder.Body.String(), "root is the only admin")
+	}
+	root, err := s.GetUserByLogin(defaultForgeID, "root")
+	require.NoError(t, err)
+	assert.True(t, root.Admin)
+	assert.True(t, server.Config.Permissions.Admins.IsAdmin(root), "nothing is revoked")
+
+	require.Equal(t, http.StatusOK, patch("bob", true).Recorder.Code)
+	require.Equal(t, http.StatusOK, patch("root", false).Recorder.Code)
+	assert.True(t, server.Config.Permissions.Admins.IsRevoked(root))
+	assert.Equal(t, http.StatusConflict, patch("bob", false).Recorder.Code)
+	assert.Equal(t, http.StatusNoContent, remove("root").Recorder.Code)
+	assert.Equal(t, http.StatusConflict, remove("bob").Recorder.Code)
+}
+
+// TestDeleteWithLogs: with an organization, and with a user it is of alone, go the logs of
+// its repos and the work of its agents; what is of others stays.
+func TestDeleteWithLogs(t *testing.T) {
+	for name, ofUser := range map[string]bool{"an organization": false, "a user": true} {
+		t.Run(name, func(t *testing.T) {
+			s, dir := newTestStore(t), t.TempDir()
+			logs, err := file.NewLogStore(dir)
+			require.NoError(t, err)
+			services := server.Config.Services
+			t.Cleanup(func() { server.Config.Services = services })
+			server.Config.Services.LogStore = logs
+			agents := scheduler_mocks.NewMockScheduler(t)
+			server.Config.Services.Scheduler = agents
+
+			ann := &model.User{Login: "ann", ForgeID: 1, ForgeRemoteID: "7", Hash: "ann"}
+			require.NoError(t, s.CreateUser(ann))
+			other := &model.Org{Name: "other", ForgeID: 1}
+			require.NoError(t, s.OrgCreate(other))
+			var kept, gone []*model.Step
+			for i, org := range []int64{ann.OrgID, ann.OrgID, other.ID} {
+				name := fmt.Sprint("r", i)
+				repo := &model.Repo{ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "o", Name: name, FullName: "o/" + name, OrgID: org, UserID: ann.ID, IsActive: i != 1}
+				require.NoError(t, s.CreateRepo(repo))
+				step := &model.Step{PID: 1, Name: "build"}
+				require.NoError(t, s.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Number: 1, Status: model.StatusSuccess}, step))
+				require.NoError(t, logs.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Line: 1, Data: []byte("said")}}))
+				if org == other.ID {
+					kept = append(kept, step)
+				} else {
+					gone = append(gone, step)
+				}
+			}
+			for _, org := range []int64{ann.OrgID, other.ID, model.IDNotSet} {
+				agent := &model.Agent{Name: "a", OrgID: org, Token: fmt.Sprint("t", org)}
+				require.NoError(t, s.AgentCreate(agent))
+				if org == ann.OrgID {
+					agents.EXPECT().KickAgentWorkers(agent.ID).Once()
+				}
+			}
+
+			tc := newTestContext(t, s)
+			withRequest(http.MethodDelete, nil)(tc)
+			if ofUser {
+				withParam("login", "ann")(tc)
+				DeleteUser(tc.Ctx)
+			} else {
+				org, err := s.OrgGet(ann.OrgID)
+				require.NoError(t, err)
+				tc.Ctx.Set("org", org)
+				DeleteOrg(tc.Ctx)
+			}
+			require.Equal(t, http.StatusNoContent, tc.Ctx.Writer.Status(), tc.Recorder.Body.String())
+
+			_, err = s.OrgGet(ann.OrgID)
+			require.ErrorIs(t, err, types.ErrRecordNotExist)
+			for _, step := range gone {
+				assert.Empty(t, filesOf(t, dir, step))
+			}
+			for _, step := range kept {
+				assert.NotEmpty(t, filesOf(t, dir, step))
+			}
+			left, err := s.AgentList(&model.ListOptionsWithAll{All: true})
+			require.NoError(t, err)
+			assert.Len(t, left, 2)
+		})
+	}
+}
+
+// filesOf are the files of the log of the step.
+func filesOf(t *testing.T, dir string, step *model.Step) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, fmt.Sprintf("%d.*", step.ID)))
+	require.NoError(t, err)
+	return files
 }

@@ -272,14 +272,21 @@ function Card({
             <small>
               {!a.org.name ? (
                 'only for an organization that is deleted'
-              ) : a.org.other_forge ? (
-                `only for ${a.org.name}, of another forge`
               ) : (
                 <>
                   only for{' '}
-                  <Link className="lnk" {...orgSettingsLink(a.org.name, 'agents')}>
+                  <Link
+                    className="lnk"
+                    {...orgSettingsLink(
+                      a.org.name,
+                      'agents',
+                      undefined,
+                      a.org.other_forge ? a.org.forge_id : undefined,
+                    )}
+                  >
                     {a.org.name}
                   </Link>
+                  {a.org.other_forge && ', of another forge'}
                 </>
               )}
             </small>

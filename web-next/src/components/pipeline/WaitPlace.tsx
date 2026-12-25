@@ -29,7 +29,9 @@ export function WaitPlace({ why, owner, text }: { why: Waiting; owner: string; t
   return (
     <Link
       className="lnk"
-      {...(org ? orgSettingsLink(owner, 'agents', text && ONLY) : ownSettingsLink('server', 'agents'))}
+      {...(org
+        ? orgSettingsLink(owner, 'agents', text && ONLY, why.settings_forge)
+        : ownSettingsLink('server', 'agents'))}
     >
       {text ?? `Agents of ${org ? owner : 'the server'}`}
     </Link>

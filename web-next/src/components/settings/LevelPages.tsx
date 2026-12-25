@@ -29,12 +29,14 @@ import { FORGES, QUEUE, SECTIONS, TOKENS, type Level, type Summary } from '../..
 import { tokensMark } from '../../lib/model/tokensMark';
 import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
+import { OrgForge } from './level';
 import { Unread } from '../Unread';
 import { NotFound } from '../notfound/NotFound';
 import { OrgFrame, OwnFrame, RepoFrame } from './Frame';
 import type { FieldsProps } from './Fields';
 import type { HeldProps } from './HeldCard';
 import { Pulls } from './Pulls';
+import { usePeopleMarks } from './peopleMarks';
 
 const Fields = lazyPart<FieldsProps>(
   'The settings could not be shown.',
@@ -81,6 +83,21 @@ const Repository = lazyPart<HeldProps>(
   () => import('./Repository'),
   <div className="card wait" aria-busy="true" />,
 );
+const Users = lazyPart<HeldProps>(
+  'The users could not be shown.',
+  () => import('./Users'),
+  <div className="card wait" aria-busy="true" />,
+);
+const Orgs = lazyPart<HeldProps>(
+  'The organizations could not be shown.',
+  () => import('./Orgs'),
+  <div className="card wait" aria-busy="true" />,
+);
+const Repos = lazyPart<HeldProps>(
+  'The repositories could not be shown.',
+  () => import('./Repos'),
+  <div className="card wait" aria-busy="true" />,
+);
 const HELD: Partial<Record<string, typeof Secrets>> = {
   secrets: Secrets,
   registries: Registries,
@@ -90,6 +107,9 @@ const HELD: Partial<Record<string, typeof Secrets>> = {
   about: About,
   forges: Forges,
   repository: Repository,
+  users: Users,
+  organizations: Orgs,
+  repositories: Repos,
 };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
@@ -140,12 +160,15 @@ export function RepoSettings() {
 
 export function OrgSettings() {
   const { org, section: asked } = orgRoute.useParams();
+  const { forge } = orgRoute.useSearch();
   const section = useSection('org', org, asked);
   if (!isHere('org', section)) return <NotFound />;
   return (
-    <OrgFrame key={org} org={org} section={section}>
-      <Open at="org" name={org} section={section} />
-    </OrgFrame>
+    <OrgForge value={forge} key={org + (forge ?? '')}>
+      <OrgFrame org={org} section={section}>
+        <Open at="org" name={org} section={section} />
+      </OrgFrame>
+    </OrgForge>
   );
 }
 
@@ -168,6 +191,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const admin = level === 'server' && !!whoQ.data?.user?.admin;
   const queue = useQuery({ ...queueQ(), enabled: admin }).data;
   const forges = useQuery({ ...forgesQ(), enabled: admin }).data?.items.length;
+  const marks = usePeopleMarks(admin);
   if (level === 'server') {
     // told to its admins alone
     if (!whoQ.data)
@@ -187,6 +211,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       section={section}
       summary={(level === 'server' && queueSum(queue)) || SUMMARY[level]}
       marks={{
+        ...marks,
         [TOKENS.key]: tokensMark(tokens, Date.now()),
         [QUEUE.key]: queueMark(queue),
         [FORGES.key]: forges ? { text: String(forges), plain: true } : undefined,

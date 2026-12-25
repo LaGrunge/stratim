@@ -14,7 +14,7 @@
 
 // A setting that is saved as it is picked (Saver), and the line that tells how
 // that goes.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError } from '../../lib/api/client';
 import { changeSettings, readSettings } from '../../lib/api/changeSettings';
@@ -24,6 +24,7 @@ import { APPROVAL_KEY, askedAbout, faultOf, VISIBILITY_KEY } from '../../lib/mod
 import { Saver, type Saving } from '../../lib/saver';
 import { reasonOf } from '../../lib/reason';
 import { useSecondClick } from '../../lib/secondClick';
+import { OrgForge } from './level';
 
 /**
  * One for each setting. The button that was pressed may be gone once it is
@@ -51,7 +52,7 @@ export const whyOf = ({ error, keys }: Failed) =>
   reasonOf(error instanceof HttpError ? faultOf(error.message, keys).fault || error : error);
 
 /** focus: what gets it when what was pressed is gone, the first of these that is there. */
-export function useSaving(at: SetsAt, id: number, focus: readonly string[], of: Omit<Where, 'at' | 'name'>) {
+export function useSaving(at: SetsAt, id: number, focus: readonly string[], of: Omit<Where, 'at' | 'name' | 'forge'>) {
   const qc = useQueryClient();
   const [saver] = useState(() => {
     const now = () => qc.getQueryData(settingsQ.of(at, id).queryKey);
@@ -69,7 +70,8 @@ export function useSaving(at: SetsAt, id: number, focus: readonly string[], of: 
   const { data } = useQuery({ ...settingsQ.of(at, id), enabled: false });
   useEffect(() => saver.check(), [saver, data]);
   const where = useRef<Where>(undefined);
-  useEffect(() => void (where.current = data && { ...of, at, name: data.name }));
+  const forge = useContext(OrgForge);
+  useEffect(() => void (where.current = data && { ...of, at, name: data.name, forge }));
   const saving = useSyncExternalStore(saver.listen, saver.get);
   const { failed } = saving;
   /** since when it is told here that it failed */

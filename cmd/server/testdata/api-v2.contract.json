@@ -993,6 +993,55 @@
         }
       }
     },
+    "/v2/orgs/{org_id}/contents": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/OrgContents"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/orgs/{org_id}/settings": {
       "get": {
         "produces": [
@@ -2300,6 +2349,69 @@
         }
       }
     },
+    "/v2/repos/{repo_id}/acts-as": {
+      "put": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "repo_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "to",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/ActsAs"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos/{repo_id}/branches": {
       "get": {
         "produces": [
@@ -3155,6 +3267,72 @@
             }
           },
           "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/server/orgs": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/ServerOrgList"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/server/repos": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/ServerRepoList"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -4107,6 +4285,88 @@
         }
       }
     },
+    "/v2/users": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/UserList"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/users/{user_id}/contents": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/UserContents"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/wait": {
       "get": {
         "produces": [
@@ -4204,6 +4464,31 @@
     }
   },
   "definitions": {
+    "ActingRepo": {
+      "type": "object",
+      "properties": {
+        "full_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "lost": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "ActsAs": {
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "integer"
+        }
+      }
+    },
     "AfterView": {
       "type": "object",
       "properties": {
@@ -4256,6 +4541,9 @@
     "AgentOrg": {
       "type": "object",
       "properties": {
+        "forge_id": {
+          "type": "integer"
+        },
         "id": {
           "type": "integer"
         },
@@ -5922,6 +6210,17 @@
         }
       }
     },
+    "ForgeName": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "ForgeRow": {
       "type": "object",
       "properties": {
@@ -6753,6 +7052,29 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "OrgContents": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pipelines": {
+          "type": "integer"
+        },
+        "registries": {
+          "type": "integer"
+        },
+        "repos": {
+          "type": "integer"
+        },
+        "secrets": {
+          "type": "integer"
         }
       }
     },
@@ -9014,6 +9336,81 @@
         }
       }
     },
+    "ServerOrg": {
+      "type": "object",
+      "properties": {
+        "forge": {
+          "type": "string"
+        },
+        "forge_id": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "other_forge": {
+          "type": "boolean"
+        },
+        "repos": {
+          "type": "integer"
+        },
+        "repos_off": {
+          "type": "integer"
+        }
+      }
+    },
+    "ServerOrgList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServerOrg"
+          }
+        }
+      }
+    },
+    "ServerRepo": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "acts_as_id": {
+          "type": "integer"
+        },
+        "forge": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RepoForge"
+            }
+          ]
+        },
+        "forge_id": {
+          "type": "integer"
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        }
+      }
+    },
+    "ServerRepoList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServerRepo"
+          }
+        }
+      }
+    },
     "SettingChange": {
       "type": "object",
       "properties": {
@@ -10253,6 +10650,91 @@
         }
       }
     },
+    "UserContents": {
+      "type": "object",
+      "properties": {
+        "org": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/OrgContents"
+            }
+          ]
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActingRepo"
+          }
+        },
+        "tokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "UserList": {
+      "type": "object",
+      "properties": {
+        "forges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ForgeName"
+          }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/UserRow"
+          }
+        },
+        "open": {
+          "type": "boolean"
+        }
+      }
+    },
+    "UserRow": {
+      "type": "object",
+      "properties": {
+        "admin": {
+          "type": "boolean"
+        },
+        "admin_again": {
+          "type": "boolean"
+        },
+        "admin_by_config": {
+          "type": "boolean"
+        },
+        "avatar_url": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "forge_id": {
+          "type": "integer"
+        },
+        "forge_remote_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "login": {
+          "type": "string"
+        },
+        "refused": {
+          "type": "integer"
+        },
+        "repos": {
+          "type": "integer"
+        },
+        "signed_in": {
+          "type": "boolean"
+        },
+        "tokens": {
+          "type": "integer"
+        }
+      }
+    },
     "WaitResult": {
       "type": "object",
       "properties": {
@@ -10335,6 +10817,9 @@
         },
         "reason": {
           "type": "string"
+        },
+        "settings_forge": {
+          "type": "integer"
         },
         "settings_of": {
           "type": "string"

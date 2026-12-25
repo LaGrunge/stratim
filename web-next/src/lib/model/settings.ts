@@ -60,6 +60,9 @@ export const QUEUE: Section = { key: 'queue', title: 'Queue' };
 const ABOUT: Section = { key: 'about', title: 'About' };
 export const FORGES: Section = { key: 'forges', title: 'Forges' };
 export const REPOSITORY: Section = { key: 'repository', title: 'Repository' };
+export const USERS: Section = { key: 'users', title: 'Users' };
+export const ORGS: Section = { key: 'organizations', title: 'Organizations' };
+export const REPOS: Section = { key: 'repositories', title: 'Repositories' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
@@ -67,7 +70,7 @@ export const SECTIONS: Record<Level, readonly Section[]> = {
   repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS, REPOSITORY],
   org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, AGENTS],
   you: [TOKENS, AGENTS, SECRETS, REGISTRIES],
-  server: [QUEUE, SECRETS, REGISTRIES, AGENTS, FORGES, ABOUT],
+  server: [QUEUE, SECRETS, REGISTRIES, AGENTS, USERS, ORGS, REPOS, FORGES, ABOUT],
 };
 
 /** Those the reader sees. */
@@ -78,11 +81,7 @@ const OLD: Record<Level, readonly OldSection[]> = {
   repo: [],
   org: [],
   you: [{ title: 'Language and theme', about: 'Of the old UI', path: '' }],
-  server: [
-    { title: 'Users', about: 'Who has logged in, and who is an admin of the server', path: '/users' },
-    { title: 'Organizations', about: 'Those of the repositories on this server', path: '/orgs' },
-    { title: 'Repositories', about: 'All that are turned on, and their repair', path: '/repos' },
-  ],
+  server: [],
 };
 
 export const oldSections = (level: Level) => OLD[level];

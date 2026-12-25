@@ -108,9 +108,6 @@ func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
 	if id == 0 {
 		return fmt.Errorf("delete no organization: %w", types.ErrRecordNotExist) // the secrets of the server have it
 	}
-	if _, err := sess.Where("org_id = ?", id).Delete(new(model.Secret)); err != nil {
-		return err
-	}
 
 	var repos []*model.Repo
 	if err := sess.Where("org_id = ?", id).Find(&repos); err != nil {
@@ -138,6 +135,11 @@ func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
 	// the row first: a change of the settings locks it, and makes no entry once it is gone
 	if err := wrapDelete(sess.ID(id).Delete(new(model.Org))); err != nil {
 		return err
+	}
+	for _, of := range []any{new(model.Secret), new(model.Registry), new(model.Agent)} {
+		if _, err := sess.Where("org_id = ?", id).Delete(of); err != nil {
+			return err
+		}
 	}
 	return deleteSettingsLog(sess, model.SettingsOf{Level: model.SettingsOrg, ID: id})
 }
