@@ -141,6 +141,11 @@ func HandleAuth(c *gin.Context) {
 		http.Redirect(c.Writer, c.Request, redirectURL, http.StatusSeeOther)
 		return
 	}
+	if !userFromForge.ForgeRemoteID.IsValid() {
+		log.Error().Msgf("cannot sign in %s: the forge told no ID of the user", userFromForge.Login)
+		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=oauth_error")
+		return
+	}
 
 	// if organization filter is enabled, we need to check if the user is a member of one
 	// of the configured organizations
@@ -183,7 +188,7 @@ func HandleAuth(c *gin.Context) {
 
 	var user *model.User
 
-	// get the user from the database
+	// the user is known by the ID on the forge alone
 	user, err = _store.GetUserByRemoteID(forgeID, userFromForge.ForgeRemoteID)
 	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
 		log.Error().Err(err).Msgf("cannot get user %s", userFromForge.Login)
@@ -191,11 +196,21 @@ func HandleAuth(c *gin.Context) {
 		return
 	}
 	// update user login (in case forge supports renaming)
-	if user != nil {
+	if err == nil && user.Login != userFromForge.Login {
+		named, err := _store.GetUserByLogin(forgeID, userFromForge.Login)
+		switch {
+		case err == nil && named.ID != user.ID:
+			refuseName(c, userFromForge.Login)
+			return
+		case err != nil && !errors.Is(err, types.ErrRecordNotExist):
+			log.Error().Err(err).Msgf("cannot get user %s", userFromForge.Login)
+			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+			return
+		}
 		user.Login = userFromForge.Login
 	}
 
-	// re-try with login name
+	// by the name only one an admin made is found, who has no ID until this first sign in
 	if user == nil || errors.Is(err, types.ErrRecordNotExist) {
 		user, err = _store.GetUserByLogin(forgeID, userFromForge.Login)
 		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
@@ -237,7 +252,7 @@ func HandleAuth(c *gin.Context) {
 	told.ForgeID, told.ForgeRemoteID, told.Login, told.AccessToken = forgeID, userFromForge.ForgeRemoteID, userFromForge.Login, userFromForge.AccessToken
 	err = giveUserOrg(c, _store, _forge, &told)
 	switch {
-	case errors.Is(err, types.ErrOrgNameTaken):
+	case errors.Is(err, types.ErrOrgNameTaken), errors.Is(err, types.ErrInsertDuplicateDetected):
 		refuseName(c, told.Login)
 		return
 	case errors.Is(err, errOwnerUnanswered):
@@ -278,7 +293,10 @@ func HandleAuth(c *gin.Context) {
 
 	// only the columns of the sign in: the secret of the user may have been
 	// reset since the user was read
-	if err := _store.UpdateUserCols(user, userSignInCols...); err != nil {
+	if err := _store.UpdateUserCols(user, userSignInCols...); errors.Is(err, types.ErrInsertDuplicateDetected) {
+		refuseName(c, user.Login)
+		return
+	} else if err != nil {
 		log.Error().Err(err).Msgf("cannot update user %s", user.Login)
 		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
 		return

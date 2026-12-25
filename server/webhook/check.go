@@ -299,10 +299,14 @@ func (c *checking) note(state model.ForgeState, reason string) error {
 	return c.noteOf(c.repo, state, reason)
 }
 
-// noteOf writes how the repo stands with its forge, keeping when it was put right.
+// noteOf writes how the repo stands with its forge, keeping when it was put right. What
+// a person is to settle stays until Follow finds it settled, whatever else is found.
 func (r *Reconciler) noteOf(repo *model.Repo, state model.ForgeState, reason string) error {
 	if was := repo.ForgeCheck; was.State != state && state != model.ForgeOK && state != model.ForgeRestored && reason != reasonNoCheck {
 		log.Warn().Str("repo", repo.FullName).Str("state", string(state)).Msg("webhook check: " + reason)
+	}
+	if repo.ForgeCheck.State == model.ForgeUnsettled {
+		state, reason = model.ForgeUnsettled, repo.ForgeCheck.Reason
 	}
 	return r.store.RepoForgeChecked(repo.ID, model.ForgeCheck{
 		State: state, Reason: reason, CheckedAt: r.now().Unix(), RestoredAt: repo.ForgeCheck.RestoredAt,

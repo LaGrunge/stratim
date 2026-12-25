@@ -122,8 +122,16 @@ func (s storage) UpdateUserCols(user *model.User, cols ...string) error {
 		return errUserCols
 	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(user.ID).Cols(cols...).Update(user))
+		return userColsErr(s.engine.ID(user.ID).Cols(cols...).Update(user))
 	})
+}
+
+// userColsErr is wrapUpdate that tells when another user has the login or the ID.
+func userColsErr(n int64, err error) error {
+	if errors.Is(wrapInsert(n, err), types.ErrInsertDuplicateDetected) {
+		return types.ErrInsertDuplicateDetected
+	}
+	return wrapUpdate(n, err)
 }
 
 // userSecretBytes is how many random bytes make the secret of a user.
@@ -198,7 +206,32 @@ func (s storage) DeleteUser(user *model.User) error {
 	})
 }
 
-// userDelete deletes the user in the transaction of sess. Their row is locked first, as
+// orgOfUserAlone tells whether the organization the user is given is theirs, by its ID on
+// the forge, and of no other user. One whose ID is not known is when nothing is of it.
+func orgOfUserAlone(sess *xorm.Session, user *model.User) (bool, error) {
+	org := new(model.Org)
+	err := wrapGet(sess.ID(user.OrgID).Get(org))
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if org.ForgeRemoteID.IsValid() && (org.ForgeID != user.ForgeID || org.ForgeRemoteID != user.ForgeRemoteID) {
+		return false, nil
+	}
+	shared, err := sess.Where("org_id = ? AND id <> ?", org.ID, user.ID).Exist(new(model.User))
+	if err != nil || shared {
+		return false, err
+	}
+	if org.ForgeRemoteID.IsValid() {
+		return true, nil
+	}
+	return orgHasNothing(sess, org.ID)
+}
+
+// userDelete deletes the user in the transaction of sess, and the organization that is
+// theirs alone. Their row is locked first, as
 // permWrite does: in another order the two would wait for each other.
 func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 	now, err := s.lockUser(sess, user.ID)
@@ -208,8 +241,14 @@ func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
 
 	// one made by an admin may have none until they sign in
 	if now.OrgID != 0 {
-		if err := s.orgDelete(sess, now.OrgID); err != nil {
-			return fmt.Errorf("failed to delete org: %w", err)
+		own, err := orgOfUserAlone(sess, now)
+		if err != nil {
+			return fmt.Errorf("failed to tell whose the org is: %w", err)
+		}
+		if own {
+			if err := s.orgDelete(sess, now.OrgID); err != nil {
+				return fmt.Errorf("failed to delete org: %w", err)
+			}
 		}
 	}
 

@@ -376,7 +376,7 @@ func previewCron(c *gin.Context, previews *pipeline.Previewer, repo *model.Repo,
 		case model.CronMissedBranch:
 			// checkCron looks for another branch only
 			problem("branch", "", reason.Text(), cron.Branch != "" && cron.Branch != branch)
-		case model.CronMissedToken, model.CronMissedRepo, model.CronMissedOwner:
+		case model.CronMissedToken, model.CronMissedRepo, model.CronMissedOwner, model.CronMissedUnsettled:
 			problem("repo", "", reason.Text(), false)
 		case model.CronMissedForge:
 			return nil, forgeOutage(ctx, repo, err, "a cron")

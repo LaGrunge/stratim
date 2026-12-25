@@ -126,3 +126,17 @@ func TestForgeIsNotWaitedForLong(t *testing.T) {
 	assert.Equal(t, model.CronMissedForge, cron.MissedReason)
 	assert.Equal(t, 1, cron.Tries, "tried again: the server does not stop")
 }
+
+// TestUnsettledRepo: a cron of a repo a person is to settle first cannot start, and the
+// forge is not asked.
+func TestUnsettledRepo(t *testing.T) {
+	store := store_mocks.NewMockStore(t)
+	repo := &model.Repo{ID: 1, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
+	store.On("GetRepo", int64(1)).Return(repo, nil)
+	_, _, err := CreatePipeline(t.Context(), store, &model.Cron{RepoID: 1}, 0)
+	assert.EqualError(t, err, "settle it")
+	reason, ok := MissedReason(err)
+	assert.True(t, ok)
+	assert.Equal(t, model.CronMissedUnsettled, reason)
+	assert.Contains(t, reason.Text(), "its settings tell what to do")
+}

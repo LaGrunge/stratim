@@ -163,3 +163,31 @@ func TestCreateWorkflowSaveErrorReturnsError(t *testing.T) {
 	assert.Nil(t, created)
 	assert.ErrorContains(t, err, "database is locked")
 }
+
+// TestUnsettledRepo: no pipeline is made of a repo a person is to settle first, however it
+// is asked for, and the forge is not asked.
+func TestUnsettledRepo(t *testing.T) {
+	repo := &model.Repo{ID: 1, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
+	store, old, user := store_mocks.NewMockStore(t), &model.Pipeline{Status: model.StatusFailure}, new(model.User)
+	for name, start := range map[string]func() error{
+		"create":  func() error { _, err := Create(t.Context(), store, repo, new(model.Pipeline)); return err },
+		"restart": func() error { _, err := Restart(t.Context(), store, old, user, repo, nil); return err },
+		"restart what failed": func() error {
+			_, err := RestartFailed(t.Context(), store, old, user, repo, FailedRestart{})
+			return err
+		},
+		"the plan of it": func() error {
+			_, err := PlanRestartFailed(t.Context(), store, old, user, repo, FailedRestart{})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := start()
+			require.ErrorIs(t, err, &ErrConflict{})
+			assert.EqualError(t, err, "settle it")
+		})
+	}
+	for _, state := range []model.ForgeState{"", model.ForgeOK, model.ForgeNoAccess, model.ForgeUnchecked} {
+		assert.NoError(t, Unsettled(&model.Repo{ForgeCheck: model.ForgeCheck{State: state, Reason: "-"}}))
+	}
+}

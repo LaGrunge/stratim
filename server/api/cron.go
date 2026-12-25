@@ -26,6 +26,7 @@ import (
 
 	cron_scheduler "go.woodpecker-ci.org/woodpecker/v3/server/cron"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -127,6 +128,9 @@ type cronStartError struct{ error }
 func startCron(c *gin.Context, cron *model.Cron, request *model.RequestKey) (int64, error) {
 	_store := store.FromContext(c)
 	repo, newPipeline, err := cron_scheduler.CreatePipeline(c, _store, cron, time.Now().Unix())
+	if errors.Is(err, &pipeline.ErrConflict{}) {
+		return 0, err
+	}
 	if err != nil {
 		return 0, cronStartError{err}
 	}

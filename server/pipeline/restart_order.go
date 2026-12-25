@@ -83,6 +83,9 @@ type triedRestart struct {
 
 // restartForge is the forge to restart the pipeline with.
 func restartForge(repo *model.Repo, asked *model.Pipeline) (forge.Forge, error) {
+	if err := Unsettled(repo); err != nil {
+		return nil, err
+	}
 	forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
 	if err != nil {
 		msg := fmt.Sprintf("failure to load forge for repo '%s'", repo.FullName)

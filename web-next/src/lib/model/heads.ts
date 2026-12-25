@@ -90,6 +90,7 @@ const MISSED: Record<MissedCode, string> = {
   branch: 'the forge has no such branch',
   repo: 'the forge has no such repository',
   owner: 'its user is gone',
+  unsettled: 'its name or owner on the forge is to be settled',
   store: 'the database failed',
   no_config: 'the branch has no config',
   filtered: 'no workflow runs on it',

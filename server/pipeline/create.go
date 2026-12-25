@@ -68,6 +68,9 @@ func Create(ctx context.Context, _store store.Store, repo *model.Repo, pipeline 
 	for _, opt := range opts {
 		opt(&options)
 	}
+	if err := Unsettled(repo); err != nil {
+		return nil, err
+	}
 
 	repoUser, err := _store.GetUser(repo.UserID)
 	if err != nil {

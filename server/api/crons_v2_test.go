@@ -336,6 +336,12 @@ func TestPreviewCronV2(t *testing.T) {
 	assert.Nil(t, p.Run, "the forge is not asked")
 	status, body = env.cron(t, http.MethodPost, "/preview", userAuth(t, env.user), map[string]any{"name": "a", "schedule": "@daily"}, nil)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)
+	require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}, nil))
+	p = env.previewCron(t, map[string]any{"name": "a", "schedule": "@daily"}) // the forge would not answer
+	assert.Equal(t, []view.CronProblem{{Field: "repo", Message: model.CronMissedUnsettled.Text()}}, p.Problems)
+	assert.Len(t, p.Next, 5)
+	assert.Nil(t, p.Run)
+	require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, model.ForgeCheck{}, nil))
 	env.headErr = forge_types.ErrTokenRefused
 	assert.Equal(t, "repo?", fields(env.previewCron(t, map[string]any{"name": "a", "schedule": "@daily"})))
 	env.headErr = nil

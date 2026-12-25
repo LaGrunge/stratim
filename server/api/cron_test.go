@@ -400,6 +400,30 @@ func TestRunCron(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, tc.Recorder.Code)
 	})
 
+	t.Run("a repo to be settled first returns why", func(t *testing.T) {
+		cron := seedCron(t, s, repo.ID, "run-unsettled")
+		cronForgeManager(t) // it is not asked
+		require.NoError(t, s.RepoForgeChecked(repo.ID, model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}, nil))
+		unsettled, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+
+		tc := newTestContext(t, s)
+		withRepo(unsettled, &model.Perm{})(tc)
+		withParam("cron", strItoa(cron.ID))(tc)
+		RunCron(NewIdempotencyKeys())(tc.Ctx)
+		assert.Equal(t, http.StatusConflict, tc.Recorder.Code)
+		assert.Equal(t, "settle it", tc.Recorder.Body.String())
+
+		tc = newTestContext(t, s)
+		withRepo(unsettled, &model.Perm{})(tc)
+		withUser(&model.User{Login: "u"})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"branch":"main"}`))
+		CreatePipeline(NewIdempotencyKeys())(tc.Ctx)
+		assert.Equal(t, http.StatusConflict, tc.Recorder.Code)
+		assert.Equal(t, "settle it", tc.Recorder.Body.String())
+		require.NoError(t, s.RepoForgeChecked(repo.ID, model.ForgeCheck{}, nil))
+	})
+
 	t.Run("pipeline creation failure returns internal error", func(t *testing.T) {
 		cron := seedCron(t, s, repo.ID, "run-fail")
 		// CreatePipeline resolves repo+user from the store, then asks the forge

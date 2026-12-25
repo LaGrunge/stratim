@@ -29,8 +29,9 @@ const cronLate = 5 * time.Minute
 type HeadMissed struct {
 	// At is when it was due.
 	At string `json:"at"`
-	// Code is why: forge, token, repo, branch, owner, store, no_config, filtered,
-	// schedule, stopped, or late when the server has not tried yet. More may come.
+	// Code is why: forge, token, repo, branch, owner, unsettled, store, no_config,
+	// filtered, schedule, stopped, or late when the server has not tried yet. More may
+	// come.
 	Code string `json:"code"`
 	// Text says so in words.
 	Text string `json:"text"`

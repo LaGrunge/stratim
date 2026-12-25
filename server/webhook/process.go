@@ -141,23 +141,15 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	}
 	forge.Refresh(ctx, _forge, in.store, user)
 
-	if another, err := in.tellsAnother(repo, repoFromForge); err != nil {
+	if other, err := in.tellsOther(repo, repoFromForge); err != nil {
 		return retry(err)
-	} else if another {
-		// the webhook may be from before a change, and is no answer of the forge
-		if repoFromForge, err = repoToldBy(ctx, _forge, user, repo, repoFromForge.Owner, repoFromForge.Name); err != nil {
-			return retry(fmt.Errorf("cannot tell what the repo is called now: %w", err))
-		}
-		if err := Follow(ctx, in.store, _forge, user, repo, repoFromForge, model.ByServer); err != nil {
+	} else if other {
+		if err := in.askForge(ctx, _forge, user, repo, repoFromForge); err != nil {
 			if _, ok := errors.AsType[*OwnerRefused](err); ok {
 				return failed(err) // a person is to settle it: the next ones do not wait
 			}
 			return retry(err)
 		}
-	}
-	repo.Update(repoFromForge)
-	if err := in.store.RepoTold(repo); err != nil {
-		return retry(err)
 	}
 	// it may have been turned off or connected again meanwhile
 	repo, err = in.store.GetRepo(repo.ID)
@@ -212,6 +204,66 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		// the pipeline was stored and ended in error: its config, say
 		return result{state: model.DeliveryDone, pipeline: d.PipelineID}
 	}
+}
+
+// errConnecting has a webhook tried again soon: waiting for the lock would hold back
+// those of other repos.
+var errConnecting = errors.New("the repo is being connected with its forge just now")
+
+// askForge has the forge tell of the repo what the webhook tells otherwise than it is
+// here, and writes the answer: a webhook may be from before a change, and is no answer of
+// the forge. The caller reads the repo again.
+func (in *Inbox) askForge(ctx context.Context, f forge.Forge, user *model.User, was, hooked *model.Repo) error {
+	lock := repoLock(was.ID)
+	if !lock.TryLock() {
+		return errConnecting
+	}
+	defer lock.Unlock()
+	// people who connect the repo wait meanwhile
+	ctx, cancel := context.WithTimeout(ctx, repoTimeout)
+	defer cancel()
+
+	repo, err := in.store.GetRepo(was.ID)
+	switch {
+	case errors.Is(err, store_types.ErrRecordNotExist):
+		return nil
+	case err != nil:
+		return err
+	case !repo.IsActive || repo.ForgeRemoteID != was.ForgeRemoteID:
+		return nil // the caller tells
+	case repo.UserID != was.UserID:
+		return errConnecting // the next time as its new user
+	}
+	if other, err := in.tellsOther(repo, hooked); err != nil || !other {
+		return err
+	}
+	told, err := repoToldBy(ctx, f, user, repo, hooked.Owner, hooked.Name)
+	if err != nil {
+		return fmt.Errorf("cannot tell how the repo is on the forge now: %w", err)
+	}
+	if err := Follow(ctx, in.store, f, user, repo, told, model.ByServer); err != nil {
+		return err
+	}
+	repo.Update(told)
+	return in.store.RepoTold(repo)
+}
+
+// tellsOther tells whether the webhook says anything of the repo that is not so here: of
+// its place, its default branch, its addresses or who may see it. What a webhook leaves
+// out, as some forges do, it does not tell.
+func (in *Inbox) tellsOther(repo, hooked *model.Repo) (bool, error) {
+	for _, of := range [][2]string{
+		{hooked.Branch, repo.Branch},
+		{hooked.ForgeURL, repo.ForgeURL},
+		{hooked.Clone, repo.Clone},
+		{hooked.CloneSSH, repo.CloneSSH},
+		{string(hooked.ForgeVisibility), string(repo.ForgeVisibility)},
+	} {
+		if of[0] != "" && of[0] != of[1] {
+			return true, nil
+		}
+	}
+	return in.tellsAnother(repo, hooked)
 }
 
 // tellsAnother tells whether the webhook says that the repo has another name or owner
