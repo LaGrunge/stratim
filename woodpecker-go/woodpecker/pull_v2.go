@@ -386,6 +386,17 @@ func (c *client) Pull(owner, name string, number int64) (*PullDetail, error) {
 	return out, c.get(fmt.Sprintf(pathPullV2, c.addr, escapeSegments(owner), url.PathEscape(name), number), out)
 }
 
+// namedURI is the address of what the API has by a name, which is the last of the
+// path. A name that no path can have is refused.
+func namedURI(name, format string, args ...any) (string, error) {
+	if name == "" || name == "." || name == ".." {
+		return "", fmt.Errorf("%q cannot be the name in an address", name)
+	}
+	// a plus may be read as a space
+	name = strings.ReplaceAll(url.PathEscape(name), "+", "%2B")
+	return fmt.Sprintf(format, append(args, name)...), nil
+}
+
 // escapeSegments escapes each segment of a path, keeping its slashes.
 func escapeSegments(path string) string {
 	segments := strings.Split(path, "/")

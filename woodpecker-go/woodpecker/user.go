@@ -23,7 +23,7 @@ const (
 	pathSelf  = "%s/api/user"
 	pathRepos = "%s/api/user/repos"
 	pathUsers = "%s/api/users"
-	pathUser  = "%s/api/users/%s?forge_id=%d"
+	pathUser  = "%s/api/users/%s"
 )
 
 type RepoListOptions struct {
@@ -51,6 +51,11 @@ func (c *client) Self() (*User, error) {
 	return out, err
 }
 
+func userURI(addr, login string, forgeID int64) (string, error) {
+	uri, err := namedURI(login, pathUser, addr)
+	return fmt.Sprintf("%s?forge_id=%d", uri, forgeID), err
+}
+
 // User returns a user by login.
 // It is recommended to specify forgeID (default is 1).
 func (c *client) User(login string, forgeID ...int64) (*User, error) {
@@ -58,7 +63,11 @@ func (c *client) User(login string, forgeID ...int64) (*User, error) {
 	if len(forgeID) == 0 {
 		forgeID = []int64{defaultForgeID}
 	}
-	err := c.get(fmt.Sprintf(pathUser, c.addr, login, forgeID[0]), out)
+	uri, err := userURI(c.addr, login, forgeID[0])
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -85,8 +94,11 @@ func (c *client) UserPatch(in *User) (*User, error) {
 		in.ForgeID = defaultForgeID
 	}
 	out := new(User)
-	uri := fmt.Sprintf(pathUser, c.addr, in.Login, in.ForgeID)
-	err := c.patch(uri, in, out)
+	uri, err := userURI(c.addr, in.Login, in.ForgeID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
@@ -96,7 +108,11 @@ func (c *client) UserDel(login string, forgeID ...int64) error {
 	if len(forgeID) == 0 {
 		forgeID = []int64{defaultForgeID}
 	}
-	return c.delete(fmt.Sprintf(pathUser, c.addr, login, forgeID[0]))
+	uri, err := userURI(c.addr, login, forgeID[0])
+	if err != nil {
+		return err
+	}
+	return c.delete(uri)
 }
 
 // RepoList returns a list of all repositories to which

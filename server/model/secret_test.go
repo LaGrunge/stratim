@@ -104,3 +104,15 @@ func TestSecretValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretNameInPath(t *testing.T) {
+	for name, ok := range map[string]bool{".": false, "..": false, "a/b": true, "../a": true, "...": true, ".a": true, "a..b": true, `a\b`: true, "a b?#%": true} {
+		err := (&Secret{Name: name, Value: "x", Events: []WebhookEvent{EventPush}}).Validate()
+		if ok {
+			assert.NoError(t, err, name)
+			continue
+		}
+		assert.ErrorIs(t, err, ErrSecretNameInvalid, name)
+		assert.ErrorIs(t, err, ErrNameNotInPath, name)
+	}
+}

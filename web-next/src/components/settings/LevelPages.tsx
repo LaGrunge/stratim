@@ -21,13 +21,14 @@ import { q } from '../../lib/api/client';
 import type { SetsAt } from '../../lib/api/settings';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
-import { SECTIONS } from '../../lib/model/settings';
-import { orgSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
+import { SECTIONS, type Level, type Summary } from '../../lib/model/settings';
+import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
 import { Unread } from '../Unread';
 import { NotFound } from '../notfound/NotFound';
-import { OldFrame, OrgFrame, RepoFrame } from './Frame';
+import { OrgFrame, OwnFrame, RepoFrame } from './Frame';
 import type { FieldsProps } from './Fields';
+import type { SecretsProps } from './Secrets';
 import { Pulls } from './Pulls';
 
 const Fields = lazyPart<FieldsProps>(
@@ -35,31 +36,41 @@ const Fields = lazyPart<FieldsProps>(
   () => import('./Fields'),
   <div className="card wait" aria-busy="true" />,
 );
+const Secrets = lazyPart<SecretsProps>(
+  'The secrets could not be shown.',
+  () => import('./Secrets'),
+  <div className="card wait" aria-busy="true" />,
+);
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
 const orgRoute = getRouteApi('/o/$org/settings/{-$section}');
-const ownRoute = getRouteApi('/settings_/$level');
+const ownRoute = getRouteApi('/settings_/$level/{-$section}');
 
-/** The crons have a page of their own: the first section is the one this page has. */
-const FIRST = SECTIONS.repo[0]!.key;
-/** go: to the address of the section, in place of the one that names none. */
-const useSection = (asked: string | undefined, go: (section: string) => void) => {
+/** What a wide page opens with. */
+const firstOf = (level: Level) => SECTIONS[level][0]!.key;
+/** The section to show: on a phone none till one is asked for. */
+const useSection = (level: Level, name: string, asked: string | undefined) => {
+  const navigate = useNavigate();
+  const first = firstOf(level);
   const phone = useLayout() === 'phone';
   // a window that gets narrow keeps what it shows
   const [wide, setWide] = useState(!phone);
   useEffect(() => {
     if (!phone) setWide(true);
     else if (asked) setWide(false);
-    else if (wide) go(FIRST);
+    // the address of the section takes the place of the one that names none
+    else if (wide) void navigate({ ...settingsLink(level, name, first), replace: true });
   }, [phone, asked, wide]);
-  return asked ?? (phone && !wide ? undefined : FIRST);
+  return asked ?? (phone && !wide ? undefined : first);
 };
 
-const isHere = (at: SetsAt, section: string | undefined) => !section || SECTIONS[at].some((s) => s.key === section);
+const isHere = (at: Level, section: string | undefined) => !section || SECTIONS[at].some((s) => s.key === section);
 
 const Open = ({ at, name, section }: { at: SetsAt; name: string; section?: string }) =>
-  !section || section === FIRST ? (
+  !section || section === firstOf(at) ? (
     <Pulls at={at} name={name} />
+  ) : section === 'secrets' ? (
+    <Secrets key={at + name} level={at} name={name} />
   ) : (
     <Fields key={section} at={at} name={name} section={section} />
   );
@@ -67,8 +78,7 @@ const Open = ({ at, name, section }: { at: SetsAt; name: string; section?: strin
 export function RepoSettings() {
   const { owner, repo, section: asked } = repoRoute.useParams();
   const full = `${owner}/${repo}`;
-  const navigate = useNavigate();
-  const section = useSection(asked, (to) => void navigate({ ...repoSettingsLink(full, to), replace: true }));
+  const section = useSection('repo', full, asked);
   if (!isHere('repo', section)) return <NotFound />;
   return (
     <RepoFrame key={full} repo={full} section={section}>
@@ -79,8 +89,7 @@ export function RepoSettings() {
 
 export function OrgSettings() {
   const { org, section: asked } = orgRoute.useParams();
-  const navigate = useNavigate();
-  const section = useSection(asked, (to) => void navigate({ ...orgSettingsLink(org, to), replace: true }));
+  const section = useSection('org', org, asked);
   if (!isHere('org', section)) return <NotFound />;
   return (
     <OrgFrame key={org} org={org} section={section}>
@@ -90,25 +99,34 @@ export function OrgSettings() {
 }
 
 export function OwnSettings() {
-  const { level } = ownRoute.useParams();
+  const { level, section } = ownRoute.useParams();
+  if ((level !== 'you' && level !== 'server') || !isHere(level, section)) return <NotFound />;
+  return <Own key={level} level={level} asked={section} />;
+}
+
+const SUMMARY: Record<'you' | 'server', Summary> = {
+  you: ['What only you use:', 'your tokens, and what the pipelines of your own repositories get.'],
+  server: ['The whole server.', 'Only its admins see this page.'],
+};
+
+function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const me = useMe();
   const whoQ = useQuery(q.whoami());
-  if (level === 'you')
-    return (
-      <OldFrame
-        level="you"
-        name={me ?? 'You'}
-        summary={['What only you use:', 'your tokens, and what the pipelines of your own repositories get.']}
-      />
-    );
-  if (level !== 'server') return <NotFound />;
-  // told to its admins alone
-  if (!whoQ.data)
-    return whoQ.error && !whoQ.isFetching ? (
-      <Unread title="Who you are could not be read." error={whoQ.error} onRetry={() => void whoQ.refetch()} />
-    ) : (
-      <p aria-busy="true" />
-    );
-  if (!whoQ.data.user?.admin) return <NotFound />;
-  return <OldFrame level="server" name="Server" summary={['The whole server.', 'Only its admins see this page.']} />;
+  const section = useSection(level, '', asked);
+  if (level === 'server') {
+    // told to its admins alone
+    if (!whoQ.data)
+      return whoQ.error && !whoQ.isFetching ? (
+        <Unread title="Who you are could not be read." error={whoQ.error} onRetry={() => void whoQ.refetch()} />
+      ) : (
+        <p aria-busy="true" />
+      );
+    if (!whoQ.data.user?.admin) return <NotFound />;
+  }
+  const name = level === 'server' ? 'Server' : (me ?? 'You');
+  return (
+    <OwnFrame level={level} name={name} section={section} summary={SUMMARY[level]}>
+      <Secrets level={level} name={name} />
+    </OwnFrame>
+  );
 }

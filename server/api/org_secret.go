@@ -102,7 +102,7 @@ func PostOrgSecret(c *gin.Context) {
 		Note:   in.Note,
 	}
 	if err := secret.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting org %q secret. %s", org.ID, err)
+		c.String(invalidStatus(err), "Error inserting org %q secret. %s", org.ID, err)
 		return
 	}
 

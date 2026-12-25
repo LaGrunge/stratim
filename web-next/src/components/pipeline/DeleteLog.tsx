@@ -19,6 +19,7 @@ import { forgetLog, HttpError, post, postHeaders, withCsrf } from '../../lib/api
 import { logQ } from '../../lib/api/logs';
 import type { Step } from '../../lib/api/types';
 import { num } from '../../lib/model/words';
+import { useSecondClick } from '../../lib/secondClick';
 import './DeleteLog.css';
 
 /** Why a log was not deleted. */
@@ -45,6 +46,7 @@ export default function DeleteLog({ step, number, onClose }: { step: Step; numbe
   const keep = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const gone = useRef(false);
+  useSecondClick();
   // the focus goes back to the menu, and to the tab once the log and its menu are gone
   useLayoutEffect(() => {
     const from = document.activeElement;

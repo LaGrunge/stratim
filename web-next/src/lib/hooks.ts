@@ -18,6 +18,7 @@ import { q } from './api/client';
 import type { Whoami } from './api/types';
 import { useStyled } from './layout';
 import { moveCursor } from './model/cursor';
+import { ignoreSecondClick, lastClickIn } from './secondClick';
 
 /** True once the first content is painted: what is not needed for it waits until then. */
 export function useAfterPaint(): boolean {
@@ -131,7 +132,12 @@ export function usePopover<T extends HTMLElement>(): {
       document.removeEventListener('keydown', key, true);
     };
   }, [open]);
-  return { open, setOpen, ref };
+  const set = useCallback((v: boolean) => {
+    // the button that opens it stays where it is, and may be pressed again at once
+    if (!v && lastClickIn('.pop')) ignoreSecondClick();
+    setOpen(v);
+  }, []);
+  return { open, setOpen: set, ref };
 }
 
 /** Whether a key event is typing into a field. */

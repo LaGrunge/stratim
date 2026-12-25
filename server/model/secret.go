@@ -95,6 +95,17 @@ var validDockerImageString = regexp.MustCompile(
 		`$`,
 )
 
+// ErrNameNotInPath is of a name that cannot be a part of a path.
+var ErrNameNotInPath = errors.New("neither . nor .. can be a name")
+
+// checkInPath tells whether one can be read, changed and deleted by the name once made.
+func checkInPath(name string) error {
+	if name == "." || name == ".." {
+		return ErrNameNotInPath
+	}
+	return nil
+}
+
 // Validate validates the required fields and formats.
 func (s *Secret) Validate() error {
 	for _, event := range s.Events {
@@ -120,9 +131,11 @@ func (s *Secret) Validate() error {
 		return fmt.Errorf("%w: empty name", ErrSecretNameInvalid)
 	case len(s.Value) == 0:
 		return fmt.Errorf("%w: empty value", ErrSecretValueInvalid)
-	default:
-		return nil
 	}
+	if err := checkInPath(s.Name); err != nil {
+		return fmt.Errorf("%w: %w", ErrSecretNameInvalid, err)
+	}
+	return nil
 }
 
 // Copy makes a copy of the secret without the value.

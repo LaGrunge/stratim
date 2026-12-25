@@ -16,6 +16,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -36,7 +37,7 @@ import (
 //	@Param		registry		path	string	true	"the registry name"
 func GetRegistry(c *gin.Context) {
 	repo := session.Repo(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	registryService := server.Config.Services.Manager.RegistryService()
 	registry, err := registryService.RegistryFind(repo, addr)
@@ -67,7 +68,7 @@ func PostRegistry(c *gin.Context) {
 	}
 	registry := &model.Registry{
 		RepoID:   repo.ID,
-		Address:  in.Address,
+		Address:  strings.ToLower(in.Address),
 		Username: in.Username,
 		Password: in.Password,
 	}
@@ -81,7 +82,7 @@ func PostRegistry(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Error inserting registry %q. %s", in.Address, err)
 		return
 	}
-	c.JSON(http.StatusOK, in.Copy())
+	c.JSON(http.StatusOK, registry.Copy())
 }
 
 // PatchRegistry
@@ -97,7 +98,7 @@ func PostRegistry(c *gin.Context) {
 //	@Param		registryData	body	Registry	true	"the attributes for the registry"
 func PatchRegistry(c *gin.Context) {
 	repo := session.Repo(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	in := new(model.Registry)
 	err := c.Bind(in)
@@ -158,7 +159,7 @@ func GetRegistryList(c *gin.Context) {
 //	@Param		registry		path	string	true	"the registry name"
 func DeleteRegistry(c *gin.Context) {
 	repo := session.Repo(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	registryService := server.Config.Services.Manager.RegistryService()
 	err := registryService.RegistryDelete(repo, addr, changedBy(c))

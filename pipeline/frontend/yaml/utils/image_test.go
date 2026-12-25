@@ -341,6 +341,11 @@ func TestMatchHostname(t *testing.T) {
 			want:     true,
 		},
 		{
+			image:    "GHCR.io/acme/tools",
+			hostname: "ghcr.IO",
+			want:     true,
+		},
+		{
 			image:    "docker.io/library/golang:1.0.0",
 			hostname: "docker.io",
 			want:     true,

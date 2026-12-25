@@ -15,10 +15,12 @@
 // The settings of a repository or an organization by its name, for the frame
 // and for a section in it alike.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { HttpError } from '../../lib/api/client';
+import { HttpError, q } from '../../lib/api/client';
 import { runRepoQ } from '../../lib/api/runRepo';
+import { secretsQ, type Place } from '../../lib/api/held';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { LevelSettings } from '../../lib/api/types';
+import type { Level } from '../../lib/model/settings';
 
 export const UNREAD = 'The settings could not be read.';
 
@@ -48,6 +50,40 @@ export function useLevel(at: SetsAt, name: string): LevelRead {
     error: failed?.error ?? undefined,
     retry: () => void failed?.refetch(),
   };
+}
+
+/** Not for the reader to see. */
+const isRefused = (e: unknown) => e instanceof HttpError && [403, 404].includes(e.status);
+
+export interface Lists {
+  /** whose they are; none until that is known */
+  place?: Place;
+  /** the reader may not see them */
+  refused: boolean;
+}
+
+/** The lists of what is set by name at a level: for who may push, or is an admin of the organization. */
+export function useLists(level: Level, name: string): Lists {
+  const repo = useQuery({ ...runRepoQ(useQueryClient(), name), enabled: level === 'repo' }).data;
+  const orgs = useQuery({ ...settingsQ.orgs(), enabled: level === 'org' }).data;
+  const you = useQuery({ ...q.whoami(), enabled: level === 'you' }).data?.user;
+  const org = orgs?.items.find((o) => o.name === name)?.id;
+  const ofOrg = useQuery({ ...settingsQ.of('org', org ?? 0), enabled: org !== undefined }).data;
+  const { push, state } = repo?.rights ?? {};
+  const refused =
+    level === 'repo'
+      ? push === false && state === 'fresh'
+      : level === 'org' && ofOrg?.can_change === false && ofOrg.rights_state === 'fresh';
+  const id = { repo: repo?.id, org: ofOrg?.can_change ? org : undefined, you: you?.org_id, server: 0 }[level];
+  return { place: refused || id === undefined ? undefined : { level, id }, refused };
+}
+
+/** Its secrets, for the count of the section and for the section alike. */
+export function useSecrets(level: Level, name: string) {
+  const { place, refused } = useLists(level, name);
+  const read = useQuery({ ...secretsQ(place ?? { level, id: 0 }), enabled: !!place });
+  // one that is there stays, with what is typed in it: the next change tells why it is refused
+  return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
 }
 
 /** Whether organizations and users may have agents of their own; not told until it is known. */

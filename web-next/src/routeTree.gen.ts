@@ -18,7 +18,7 @@ import { Route as PullsRouteImport } from './routes/pulls'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StatsRouteImport } from './routes/stats'
 import { Route as TeamRouteImport } from './routes/team'
-import { Route as SettingsLevelRouteImport } from './routes/settings_.$level'
+import { Route as SettingsLevelChar123SectionChar125RouteImport } from './routes/settings_.$level.{-$section}'
 import { Route as OOrgSettingsChar123SectionChar125RouteImport } from './routes/o.$org.settings.{-$section}'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
 import { Route as ROwnerRepoRunRouteImport } from './routes/r.$owner.$repo.run'
@@ -74,11 +74,12 @@ const TeamRoute = TeamRouteImport.update({
   path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SettingsLevelRoute = SettingsLevelRouteImport.update({
-  id: '/settings_/$level',
-  path: '/settings/$level',
-  getParentRoute: () => rootRouteImport,
-} as any)
+const SettingsLevelChar123SectionChar125Route =
+  SettingsLevelChar123SectionChar125RouteImport.update({
+    id: '/settings_/$level/{-$section}',
+    path: '/settings/$level/{-$section}',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const OOrgSettingsChar123SectionChar125Route =
   OOrgSettingsChar123SectionChar125RouteImport.update({
     id: '/o/$org/settings/{-$section}',
@@ -139,7 +140,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
-  '/settings/$level': typeof SettingsLevelRoute
+  '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
@@ -160,7 +161,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
-  '/settings/$level': typeof SettingsLevelRoute
+  '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo': typeof ROwnerRepoIndexRoute
@@ -182,7 +183,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
-  '/settings_/$level': typeof SettingsLevelRoute
+  '/settings_/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
   '/r/$owner/$repo/': typeof ROwnerRepoIndexRoute
@@ -205,7 +206,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
-    | '/settings/$level'
+    | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
@@ -226,7 +227,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
-    | '/settings/$level'
+    | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo'
@@ -247,7 +248,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
-    | '/settings_/$level'
+    | '/settings_/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
     | '/r/$owner/$repo/'
@@ -269,7 +270,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   StatsRoute: typeof StatsRoute
   TeamRoute: typeof TeamRoute
-  SettingsLevelRoute: typeof SettingsLevelRoute
+  SettingsLevelChar123SectionChar125Route: typeof SettingsLevelChar123SectionChar125Route
   OOrgSettingsChar123SectionChar125Route: typeof OOrgSettingsChar123SectionChar125Route
   ROwnerRepoRunRoute: typeof ROwnerRepoRunRoute
   ROwnerRepoIndexRoute: typeof ROwnerRepoIndexRoute
@@ -346,11 +347,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/settings_/$level': {
-      id: '/settings_/$level'
-      path: '/settings/$level'
-      fullPath: '/settings/$level'
-      preLoaderRoute: typeof SettingsLevelRouteImport
+    '/settings_/$level/{-$section}': {
+      id: '/settings_/$level/{-$section}'
+      path: '/settings/$level/{-$section}'
+      fullPath: '/settings/$level/{-$section}'
+      preLoaderRoute: typeof SettingsLevelChar123SectionChar125RouteImport
       parentRoute: typeof rootRouteImport
     }
     '/o/$org/settings/{-$section}': {
@@ -429,7 +430,8 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   StatsRoute: StatsRoute,
   TeamRoute: TeamRoute,
-  SettingsLevelRoute: SettingsLevelRoute,
+  SettingsLevelChar123SectionChar125Route:
+    SettingsLevelChar123SectionChar125Route,
   OOrgSettingsChar123SectionChar125Route:
     OOrgSettingsChar123SectionChar125Route,
   ROwnerRepoRunRoute: ROwnerRepoRunRoute,

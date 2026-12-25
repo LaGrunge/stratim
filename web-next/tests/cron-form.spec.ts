@@ -608,6 +608,8 @@ test('a new one whose run fails is made once: it has its address, and is saved a
   await expect(failed).toContainText('The forge is away.');
   await expect(page).toHaveURL(/settings\/crons\/\d+$/);
   await expect(page.locator('.cnf h1')).toHaveText('just-made');
+  // at once it would be taken for the second click of two
+  await page.waitForTimeout(450);
   await saveRun(page).click();
   await expect(failed).toContainText('no workflow runs on this cron');
   await saveRun(page).click();

@@ -17,7 +17,7 @@ import { loadScreen } from '../lib/routeData';
 import { OwnSettings } from '../components/settings/LevelPages';
 import narrow from '../components/settings/SettingsPhone.css?url';
 
-export const Route = createFileRoute('/settings_/$level')({
+export const Route = createFileRoute('/settings_/$level/{-$section}')({
   loader: () => loadScreen(narrow),
   component: OwnSettings,
 });

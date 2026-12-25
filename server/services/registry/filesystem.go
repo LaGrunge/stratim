@@ -121,7 +121,7 @@ func (f *filesystem) GlobalRegistryFind(addr string) (*model.Registry, error) {
 	}
 
 	for _, reg := range registries {
-		if reg.Address == addr {
+		if strings.EqualFold(reg.Address, addr) {
 			return reg, nil
 		}
 	}

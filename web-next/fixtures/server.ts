@@ -42,6 +42,7 @@
 // POST /__fixture/flakes?mode= what the flakes tell (FlakesMode),
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
+// POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -55,6 +56,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
+import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
 import {
   buildErrored,
   buildPipeline,
@@ -148,6 +150,7 @@ function init() {
   setTeam(new URLSearchParams());
   setCrons('few');
   setSettings('admin');
+  setSecrets('many');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -1003,6 +1006,27 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const a = cronsV2(req.method!, m[2] ?? '', DEFAULT_BRANCHES[repo] ?? 'stable-23.10', asked);
     return send(req, res, a.status, a.body ?? {});
   }
+  if ((m = /^\/api\/v2\/repos\/(\d+)\/secrets$/.exec(path))) {
+    if (!settingsName('repo', Number(m[1]))) return notFound(req, res);
+    if (settingsMode() === 'reader')
+      return send(req, res, 403, { error: { code: 'forbidden', message: 'the secrets need push access to the repo' } });
+    if (secretsDown())
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    return send(req, res, 200, secretsV2(Number(m[1])));
+  }
+  if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?secrets(?:\/([^/]+))?$/.exec(path))) {
+    const read = req.method === 'GET';
+    const level = (m[1] ?? 'server') as 'repo' | 'org' | 'server';
+    const say = (status: number, text: string) =>
+      void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
+    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
+    const name = m[3] === undefined ? undefined : decodeURIComponent(m[3]);
+    const page = Number(u.searchParams.get('page') ?? 1);
+    const a = secretsApi(req.method!, level, Number(m[2] ?? 0), name, page, read ? {} : await body(req));
+    if (typeof a.body === 'object') return send(req, res, a.status, a.body);
+    return say(a.status, String(a.body ?? ''));
+  }
   if ((m = /^\/api\/v2\/(repo|org)s\/(\d+)\/settings$/.exec(path))) {
     const level = m[1] as 'repo' | 'org';
     const id = Number(m[2]);
@@ -1167,7 +1191,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if (path === '/api/v2/whoami') {
-    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin() };
+    const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin(), org_id: 2 };
     return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
@@ -1458,6 +1482,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/crons' && req.method === 'POST') {
     const { mode, ...change } = Object.fromEntries(u.searchParams);
     setCrons((mode ?? 'few') as CronsMode, change);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/secrets' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setSecrets(mode as SecretsMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

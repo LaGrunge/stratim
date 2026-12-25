@@ -16,6 +16,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -36,7 +37,7 @@ import (
 //	@Param		registry		path	string	true	"the registry's address"
 func GetOrgRegistry(c *gin.Context) {
 	org := session.Org(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	registryService := server.Config.Services.Manager.RegistryService()
 	registry, err := registryService.OrgRegistryFind(org.ID, addr)
@@ -95,12 +96,12 @@ func PostOrgRegistry(c *gin.Context) {
 	}
 	registry := &model.Registry{
 		OrgID:    org.ID,
-		Address:  in.Address,
+		Address:  strings.ToLower(in.Address),
 		Username: in.Username,
 		Password: in.Password,
 	}
 	if err := registry.Validate(); err != nil {
-		c.String(http.StatusUnprocessableEntity, "Error inserting org %q registry. %s", org.ID, err)
+		c.String(invalidStatus(err), "Error inserting org %q registry. %s", org.ID, err)
 		return
 	}
 
@@ -125,7 +126,7 @@ func PostOrgRegistry(c *gin.Context) {
 //	@Param		registryData	body	Registry	true	"the update registry data"
 func PatchOrgRegistry(c *gin.Context) {
 	org := session.Org(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	in := new(model.Registry)
 	if err := c.Bind(in); err != nil {
@@ -158,7 +159,7 @@ func PatchOrgRegistry(c *gin.Context) {
 //	@Param		registry		path	string	true	"the registry's name"
 func DeleteOrgRegistry(c *gin.Context) {
 	org := session.Org(c)
-	addr := c.Param("registry")
+	addr := registryAddress(c)
 
 	registryService := server.Config.Services.Manager.RegistryService()
 	if err := registryService.OrgRegistryDelete(org.ID, addr, changedBy(c)); err != nil {

@@ -15,6 +15,7 @@
 // Where the settings are, as the router's Link and navigate take it. None of a
 // section leads to all of them; a setting is brought into view.
 import { repoParams } from './model/pipelines';
+import type { Level } from './model/settings';
 
 export const repoSettingsLink = (repo: string, section?: string, setting?: string) => ({
   to: '/r/$owner/$repo/settings/{-$section}' as const,
@@ -22,7 +23,22 @@ export const repoSettingsLink = (repo: string, section?: string, setting?: strin
   hash: setting,
 });
 
-export const orgSettingsLink = (org: string, section?: string) => ({
+export const orgSettingsLink = (org: string, section?: string, setting?: string) => ({
   to: '/o/$org/settings/{-$section}' as const,
   params: { org, section },
+  hash: setting,
 });
+
+export const ownSettingsLink = (level: 'you' | 'server', section?: string, setting?: string) => ({
+  to: '/settings/$level/{-$section}' as const,
+  params: { level, section },
+  hash: setting,
+});
+
+/** name: of the repository or the organization. */
+export const settingsLink = (level: Level, name: string, section?: string, setting?: string) =>
+  level === 'repo'
+    ? repoSettingsLink(name, section, setting)
+    : level === 'org'
+      ? orgSettingsLink(name, section, setting)
+      : ownSettingsLink(level, section, setting);

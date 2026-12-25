@@ -60,9 +60,11 @@ func TestFilesystem(t *testing.T) {
 			{Address: "ghcr.io", Username: "bot", Password: "pass:with:colons", ReadOnly: true},
 		}, regs)
 
-		reg, err := fs.GlobalRegistryFind("ghcr.io")
-		require.NoError(t, err)
-		assert.Equal(t, "bot", reg.Username)
+		for _, address := range []string{"ghcr.io", "GHCR.io"} {
+			reg, err := fs.GlobalRegistryFind(address)
+			require.NoError(t, err)
+			assert.Equal(t, "bot", reg.Username)
+		}
 
 		_, err = fs.GlobalRegistryFind("quay.io")
 		assert.ErrorIs(t, err, types.ErrRecordNotExist)

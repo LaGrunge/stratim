@@ -19,6 +19,10 @@
   .stg .sn a {
     height: 44px;
   }
+  .stg .sn a:has(small) {
+    height: auto;
+    min-height: 44px;
+  }
   .stg .sn p {
     padding-block: 12px;
   }
@@ -34,6 +38,38 @@
       margin-left: -10px;
       justify-content: flex-start;
     }
+  }
+  /* what is set by name */
+  .stg .h-f .find {
+    height: 44px;
+  }
+  .stg .held .btn {
+    height: 44px;
+  }
+  .stg .fd .in {
+    min-height: 44px;
+  }
+  .stg .h-r {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 160px 44px;
+  }
+  .stg .held .dos {
+    grid-column: auto;
+    margin: 0;
+  }
+  .stg .h-r .nm a {
+    display: inline-block;
+    padding: 13px 0;
+    margin: -6px 0;
+  }
+  .stg .h-r .src .lnk,
+  .stg .h-n .lnk,
+  .stg .fm .er .lnk {
+    position: relative;
+  }
+  .stg :is(.h-r .src, .h-n, .fm .er) .lnk::after {
+    content: '';
+    position: absolute;
+    inset: -14px -4px;
   }
   @media (width < 1000px) {
     .stg .rad button {
@@ -74,6 +110,11 @@
       color: var(--ink);
       font-size: 16px;
     }
+    .stg .sn a:has(small) {
+      height: auto;
+      min-height: 52px;
+      padding-block: 8px;
+    }
     .stg .sn a + a {
       border-top: 1px solid var(--line);
     }
@@ -95,7 +136,7 @@
     }
 
     /* a section, a page of its own */
-    .stg .up {
+    .stg > .up {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -104,7 +145,7 @@
       font-size: 14px;
       line-height: 20px;
     }
-    .stg .up a {
+    .stg > .up a {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -112,10 +153,10 @@
       flex: none;
       color: var(--ink2);
     }
-    .stg .up a .ic {
+    .stg > .up a .ic {
       transform: rotate(180deg);
     }
-    .stg .up span:last-child {
+    .stg > .up span:last-child {
       min-width: 0;
       overflow-wrap: anywhere;
     }
@@ -298,23 +339,73 @@
     .stg .hub {
       grid-template-columns: minmax(0, 1fr);
     }
-    .stg :is(.hub .card, .olds) > :is(a, p) {
+    .stg .hub .card > :is(a, p) {
       min-height: 52px;
     }
-    .stg .olds > a {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 10px;
-      padding-block: 10px;
+
+    .stg .h-f {
+      padding: 12px 16px;
     }
-    .stg .olds b {
-      width: auto;
+    .stg .h-f .find {
+      flex: 1 0 100%;
+      height: 48px;
     }
-    .stg .olds span {
-      grid-row: 2;
+    .stg .h-f .btn {
+      margin-left: 0;
     }
-    .stg .olds .ic {
-      grid-area: 1 / 2 / 3;
+    .stg .h-n {
+      padding: 12px 16px;
+    }
+    .stg .h-r {
+      grid-template-columns: minmax(0, 1fr) fit-content(40%) 44px;
+      gap: 4px 8px;
+      padding: 12px 8px 12px 16px;
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .stg .h-r > .src {
+      grid-area: 1 / 2;
+      text-align: right;
+    }
+    .stg .h-r > .src .lnk::after {
+      right: 0;
+    }
+    .stg .h-r > .ab {
+      grid-area: 2 / 1 / auto / 3;
+    }
+    .stg .h-r > .dos {
+      grid-area: 1 / 3 / 3;
+      margin: 0;
+    }
+    .stg .held .dos .btn {
+      border-color: transparent;
+    }
+    .stg .h-q {
+      flex-wrap: wrap;
+      margin: 8px 8px 4px 0;
+      padding: 12px;
+    }
+    .stg .h-q > div {
+      flex: 1 0 100%;
+    }
+    .stg .h-q .btn {
+      flex: 1;
+      height: 48px;
+      justify-content: center;
+    }
+    .stg :is(.h-s, .h-b) {
+      bottom: -24px;
+    }
+    .stg .h-b .btn {
+      flex: 1;
+      height: 48px;
+      justify-content: center;
+    }
+    .stg .sheet :is(.fd, .bx) {
+      margin-top: 18px;
+    }
+    .stg .sheet .fm > :is(.fd, .bx):first-child {
+      margin-top: 0;
     }
   }
 }

@@ -583,6 +583,13 @@ export type LevelSettings = Req<Omit<G.SettingsView, 'settings'>, 'id' | 'name' 
 export type SettingsPatch = Record<string, unknown>;
 export type SettingsSchema = G.SettingsSchema;
 
+/** G.SecretView: a secret that holds in a repository, and who asks for it. */
+export type SecretView = Req<G.SecretView, 'name' | 'source' | 'events' | 'images' | 'asked'>;
+export type SecretAskedBy = Req<G.SecretAskedBy, 'workflow' | 'steps' | 'branch'>;
+export type SecretUnsure = Req<G.SecretAsksUnsureView, 'reason'>;
+/** G.SecretList: GET /api/v2/repos/{id}/secrets */
+export type SecretList = Omit<G.SecretList, 'items' | 'unsure'> & { items: SecretView[]; unsure?: SecretUnsure[] };
+
 /** G.OrgView: an organization of the user. */
 export type Org = Req<G.OrgView, 'id' | 'name'>;
 export interface OrgList {

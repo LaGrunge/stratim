@@ -64,8 +64,11 @@ func (c *client) OrgList(opt ListOptions) ([]*Org, error) {
 // OrgSecret returns an organization secret by name.
 func (c *client) OrgSecret(orgID int64, secret string) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathOrgSecret, c.addr, orgID, secret)
-	err := c.get(uri, out)
+	uri, err := namedURI(secret, pathOrgSecret, c.addr, orgID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -89,22 +92,31 @@ func (c *client) OrgSecretCreate(orgID int64, in *Secret) (*Secret, error) {
 // OrgSecretUpdate updates an organization secret.
 func (c *client) OrgSecretUpdate(orgID int64, in *Secret) (*Secret, error) {
 	out := new(Secret)
-	uri := fmt.Sprintf(pathOrgSecret, c.addr, orgID, in.Name)
-	err := c.patch(uri, in, out)
+	uri, err := namedURI(in.Name, pathOrgSecret, c.addr, orgID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
 // OrgSecretDelete deletes an organization secret.
 func (c *client) OrgSecretDelete(orgID int64, secret string) error {
-	uri := fmt.Sprintf(pathOrgSecret, c.addr, orgID, secret)
+	uri, err := namedURI(secret, pathOrgSecret, c.addr, orgID)
+	if err != nil {
+		return err
+	}
 	return c.delete(uri)
 }
 
 // OrgRegistry returns an organization registry by address.
 func (c *client) OrgRegistry(orgID int64, registry string) (*Registry, error) {
 	out := new(Registry)
-	uri := fmt.Sprintf(pathOrgRegistry, c.addr, orgID, registry)
-	err := c.get(uri, out)
+	uri, err := namedURI(registry, pathOrgRegistry, c.addr, orgID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.get(uri, out)
 	return out, err
 }
 
@@ -128,13 +140,19 @@ func (c *client) OrgRegistryCreate(orgID int64, in *Registry) (*Registry, error)
 // OrgRegistryUpdate updates an organization registry.
 func (c *client) OrgRegistryUpdate(orgID int64, in *Registry) (*Registry, error) {
 	out := new(Registry)
-	uri := fmt.Sprintf(pathOrgRegistry, c.addr, orgID, in.Address)
-	err := c.patch(uri, in, out)
+	uri, err := namedURI(in.Address, pathOrgRegistry, c.addr, orgID)
+	if err != nil {
+		return nil, err
+	}
+	err = c.patch(uri, in, out)
 	return out, err
 }
 
 // OrgRegistryDelete deletes an organization registry.
 func (c *client) OrgRegistryDelete(orgID int64, registry string) error {
-	uri := fmt.Sprintf(pathOrgRegistry, c.addr, orgID, registry)
+	uri, err := namedURI(registry, pathOrgRegistry, c.addr, orgID)
+	if err != nil {
+		return err
+	}
 	return c.delete(uri)
 }

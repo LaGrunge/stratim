@@ -21,6 +21,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { createAppRouter } from './router';
 import { createLiveLater } from './lib/live/later';
 import { mark } from './lib/perf';
+import { ignoreSecondClick, watchClicks } from './lib/secondClick';
 import { watchSheets } from './lib/sheets';
 
 // the app's code starts: the budget of a page painted from a snapshot is timed from here
@@ -45,6 +46,8 @@ const live = createLiveLater(queryClient, {
 // it hears of a step in the history before the router, as it captures; older browsers go by the order alone
 watchSheets(() => router.history.location);
 const router = createAppRouter(queryClient, live);
+watchClicks();
+router.subscribe('onRendered', ({ pathChanged }) => pathChanged && ignoreSecondClick());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

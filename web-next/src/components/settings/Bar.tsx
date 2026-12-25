@@ -26,6 +26,7 @@ import { useWhoami } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
 import { faultOf, followers, holdsWord, textOf, typedValue, type Spec } from '../../lib/model/fields';
 import { reasonOf } from '../../lib/reason';
+import { useSecondClick } from '../../lib/secondClick';
 import { Foot, told, useSaving, whyOf } from './saving';
 
 /** So long after the last key the server is asked what it says to it. */
@@ -169,6 +170,8 @@ export function Bar({ drafts, overrides }: { drafts: Drafts; overrides?: Record<
   }, [holds]);
   const leaving = useBlocker({ shouldBlockFn: asks, enableBeforeUnload: holds, withResolver: true });
   const blocked = leaving.status === 'blocked';
+  useSecondClick(blocked);
+  useSecondClick(unsaved);
   // saved after all, while it was asked
   useEffect(() => {
     if (blocked && !busy && !holds()) leaving.proceed();
