@@ -184,8 +184,7 @@ func TestFifoDirty(t *testing.T) {
 
 	_, err := q.PrioritizeAtOnce(ctx, []string{"a"}, NextBoost())
 	require.NoError(t, err)
-	assert.True(t, isDirty(), "moved")
-	clean()
+	assert.False(t, isDirty(), "moved: ordered at once")
 
 	require.NoError(t, q.Done(ctx, "a", model.StatusSuccess))
 	assert.True(t, isDirty(), "done")
@@ -294,6 +293,35 @@ func TestFifoPrioritizeAtOnce(t *testing.T) {
 	assert.Empty(t, moved)
 
 	assert.Equal(t, []string{"b", "c1", "c2", "d", "a"}, pollOrder(ctx, t, q, 5))
+}
+
+// Once a move is answered the queue tells the new order, and why the tasks wait, whether
+// or not it ticked since; paused, when it does not order them itself, too.
+func TestFifoPrioritizeTellsAtOnce(t *testing.T) {
+	for _, paused := range []bool{false, true} {
+		ctx, _, q := setupTestQueue(t)
+		require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+			{ID: "a", PipelineID: 1},
+			{ID: "b", PipelineID: 2},
+			{ID: "c", PipelineID: 3},
+			{ID: "after-c", PipelineID: 3, Dependencies: []string{"c"}, DepStatus: make(map[string]model.StatusValue)},
+		}))
+		if paused {
+			q.Pause()
+		}
+		for i := range 50 {
+			pipeline := int64(1 + i%3)
+			ids := [][]string{{"a"}, {"b"}, {"c", "after-c"}}[i%3]
+			moved, err := q.PrioritizeAtOnce(ctx, ids, NextBoost())
+			require.NoError(t, err)
+			require.ElementsMatch(t, ids, moved)
+			waits := q.Waits(pipeline)
+			require.NotNil(t, waits)
+			require.Len(t, waits.Tasks, 3, "the one that waits for c is not among them")
+			require.Equal(t, ids[0], waits.Tasks[0].Task.ID, "move %d, paused: %t", i, paused)
+			require.Equal(t, []string{"after-c"}, infoIDs(q.Info(ctx).WaitingOnDeps))
+		}
+	}
 }
 
 // A running task is not moved; one moved that waits on its dependencies

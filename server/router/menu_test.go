@@ -15,6 +15,7 @@
 package router
 
 import (
+	"encoding/json"
 	"fmt"
 	"mime"
 	"net/http"
@@ -28,11 +29,13 @@ import (
 
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
+	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -178,6 +181,50 @@ func TestPrioritizeV2(t *testing.T) {
 	code, _ = post(999)
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.Equal(t, http.StatusBadRequest, env.do(http.MethodPost, "/api/v2/pipelines/x/prioritize", root).Code)
+}
+
+// TestPrioritizeTellsAtOnce: who asks right after the answer is told the new order.
+func TestPrioritizeTellsAtOnce(t *testing.T) {
+	env := newBotRouterEnv(t)
+	root := sessionAuth(t, env.person(t, "root", true, nil))
+	ctx := t.Context()
+	q := queue.NewMemoryQueue(ctx)
+	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, env.store, q, memory.New())
+	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
+	agent := &model.Agent{Name: "a", Capacity: 1, LastContact: time.Now().Unix(), ProtoVersion: proto.Version, OrgID: model.IDNotSet, OwnerID: model.IDNotSet}
+	require.NoError(t, env.store.AgentCreate(agent))
+
+	var ids []int64
+	var tasks []*model.Task
+	for i := range 4 { // the agent has the first, the others wait
+		status := model.StatusPending
+		if i == 0 {
+			status = model.StatusRunning
+		}
+		p := &model.Pipeline{RepoID: env.mine.ID, Status: status}
+		require.NoError(t, env.store.CreatePipeline(p))
+		w := &model.Workflow{PipelineID: p.ID, PID: 1, Name: "build", State: status}
+		require.NoError(t, env.store.WorkflowsCreate([]*model.Workflow{w}))
+		ids = append(ids, p.ID)
+		tasks = append(tasks, &model.Task{ID: fmt.Sprint(w.ID), PipelineID: p.ID, RepoID: env.mine.ID, Data: []byte("{}"), RunOn: []string{"success"}})
+	}
+	require.NoError(t, q.PushAtOnce(ctx, tasks))
+	_, err := q.Poll(ctx, agent.ID, false, func(*model.Task) (bool, int) { return true, 1 })
+	require.NoError(t, err)
+
+	for i := range 50 {
+		id := ids[1+i%3]
+		require.Equal(t, http.StatusOK, env.do(http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/prioritize", id), root).Code)
+		w := env.do(http.MethodGet, fmt.Sprintf("/api/v2/pipelines/%d", id), root)
+		var got view.PipelineSummary
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got), w.Body.String())
+		require.Len(t, got.Workflows, 1)
+		why := got.Workflows[0].Waiting
+		require.NotNil(t, why, w.Body.String())
+		require.Equal(t, view.WaitingAllBusy, why.Reason)
+		require.Zero(t, why.Ahead, "move %d", i)
+		require.Equal(t, "No workflow of another pipeline comes first.", why.Message)
+	}
 }
 
 func TestPipelineConfigV2(t *testing.T) {
