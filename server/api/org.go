@@ -126,7 +126,7 @@ func GetOrgPermissions(c *gin.Context) {
 //	@Tags		Orgs
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		org_full_name	path	string	true	"the organizations full name / slug"
-//	@Param		forge_id		query	int		false	"the forge it is of: another than one's own for admins of the server alone"
+//	@Param		forge_id		query	int		false	"the forge it is of: another than one's own for admins of the server alone, none for a guest"
 func LookupOrg(c *gin.Context) {
 	_store := store.FromContext(c)
 	user := session.User(c)
@@ -141,7 +141,7 @@ func LookupOrg(c *gin.Context) {
 		}
 		forgeID = id
 	}
-	if user != nil && !user.Admin && forgeID != 0 && forgeID != user.ForgeID {
+	if forgeID != 0 && (user == nil || !user.Admin && forgeID != user.ForgeID) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}

@@ -44,9 +44,9 @@ export function usersWord(all: readonly UserRow[]): string {
   return `${count(all.length, 'user')}, ${count(admins, 'admin')}`;
 }
 
-/** Nobody else is an admin: the server lets them neither be none any more, nor go. */
+/** Nobody else who has signed in is an admin: the server lets them neither be none any more, nor go. */
 export const isLastAdmin = (u: UserRow, all: readonly UserRow[]) =>
-  u.admin && all.every((x) => x.id === u.id || !x.admin);
+  u.admin && !!u.forge_remote_id && all.every((x) => x.id === u.id || !x.admin || !x.forge_remote_id);
 
 /** What becomes of one who is deleted and comes again; open: registration is. */
 export function backWord(u: UserRow, open: boolean): string {

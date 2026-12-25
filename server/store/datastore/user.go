@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/cenkalti/backoff/v7"
+	"xorm.io/builder"
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
@@ -207,20 +208,21 @@ func (s storage) UserRenewTokens(user *model.User, usedAccess, usedRefresh strin
 	})
 }
 
-// adminStays is ErrLastAdmin when nobody would be an admin without the user, whose row is
-// locked. The others are locked until the transaction of sess ends: two never take each
+// adminStays is ErrLastAdmin when nobody who has signed in would be an admin without the
+// user, whose row is locked. The others are locked until the transaction of sess ends: two never take each
 // other for the one that stays.
 func (s storage) adminStays(sess *xorm.Session, user *model.User) error {
-	if !user.Admin {
+	if !user.Admin || !user.ForgeRemoteID.IsValid() {
 		return nil
 	}
+	signedIn := builder.Eq{"admin": true}.And(builder.NotIn(remoteIDCol, "", "0")) // nor NULL
 	// found first, and locked by the ID: a scan would lock everybody
 	var others, still []int64
-	if err := sess.Table(new(model.User)).Where("admin = ? AND id <> ?", true, user.ID).Asc("id").Cols("id").Find(&others); err != nil {
+	if err := sess.Table(new(model.User)).Where(signedIn).And("id <> ?", user.ID).Asc("id").Cols("id").Find(&others); err != nil {
 		return err
 	}
 	if len(others) > 0 {
-		if err := s.forUpdate(sess.Table(new(model.User)).In("id", others).And("admin = ?", true)).Asc("id").Cols("id").Find(&still); err != nil {
+		if err := s.forUpdate(sess.Table(new(model.User)).In("id", others).And(signedIn)).Asc("id").Cols("id").Find(&still); err != nil {
 			return err
 		}
 	}

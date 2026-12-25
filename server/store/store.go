@@ -40,7 +40,8 @@ type Store interface {
 	// UpdateUser updates a user account, all but its secret.
 	UpdateUser(*model.User) error
 	// UpdateUserCols updates the columns of a user account, never its
-	// secret. ErrLastAdmin when nobody would be an admin any more.
+	// secret. ErrLastAdmin when nobody who
+	// has signed in would be an admin any more.
 	UpdateUserCols(user *model.User, cols ...string) error
 	// UserSignIn updates the columns of a user account with what the forge told, as it
 	// was set then. ErrForgeTokensOver if it is another target since: nothing is written.
@@ -52,7 +53,8 @@ type Store interface {
 	// token and their sessions, and revokes their active bot tokens at now
 	// (unix seconds), at once: it returns the new secret.
 	UserResetSecret(userID, now int64) (string, error)
-	// DeleteUser deletes a user account. ErrLastAdmin when nobody would be an admin any more.
+	// DeleteUser deletes a user account. ErrLastAdmin when nobody who
+	// has signed in would be an admin any more.
 	DeleteUser(*model.User) error
 	// OrgLostWithUser is the organization that DeleteUser deletes with the user, nil for
 	// none.

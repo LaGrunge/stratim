@@ -255,8 +255,10 @@ export async function peopleChange(does: () => Answer): Promise<Answer> {
   return { status: 0 };
 }
 
-const isLast = (u: User) => u.admin && users.every((x) => x === u || !x.admin);
-const onlyAdmin = (u: User) => `${u.login} is the only admin of the server: make somebody else one first`;
+const isLast = (u: User) =>
+  u.admin && !!u.forge_remote_id && users.every((x) => x === u || !x.admin || !x.forge_remote_id);
+const onlyAdmin = (u: User) =>
+  `${u.login} is the only admin who has signed in: make somebody else who has an admin first`;
 const V1 = (u: User) => ({ ...u, avatar_url: '' });
 export function usersApi(
   method: string,

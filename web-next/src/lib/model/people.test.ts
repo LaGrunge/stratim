@@ -101,9 +101,11 @@ it('tells how a repository stands with its forge, one it does not know as not lo
 });
 
 it('knows the only admin, and what becomes of one who comes again', () => {
-  const root = user(1, { admin: true });
-  expect(isLastAdmin(root, [root, user(2, { admin_by_config: true })])).toBe(true);
-  expect(isLastAdmin(root, [root, user(2, { admin: true })])).toBe(false);
+  const root = user(1, { admin: true, forge_remote_id: '1' });
+  const added = user(3, { admin: true, signed_in: false });
+  expect(isLastAdmin(root, [root, added, user(2, { admin_by_config: true })])).toBe(true);
+  expect(isLastAdmin(added, [root, added])).toBe(false);
+  expect(isLastAdmin(root, [root, user(2, { admin: true, forge_remote_id: '2' })])).toBe(false);
   expect(isLastAdmin(user(2), [root, user(2)])).toBe(false);
   expect(backWord(root, true)).toContain('may sign in again, as anybody');
   expect(backWord(root, false)).toContain('till they are added here');

@@ -186,6 +186,7 @@ func HandleAuth(c *gin.Context) {
 		}
 	}
 
+	userFromForge.ForgeID = forgeID
 	var user *model.User
 
 	// the user is known by the ID on the forge alone

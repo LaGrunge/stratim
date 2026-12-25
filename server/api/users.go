@@ -37,7 +37,7 @@ import (
 const defaultForgeID = 1
 
 // lastAdmin tells why a user stays an admin.
-const lastAdmin = "%s is the only admin of the server: make somebody else one first"
+const lastAdmin = "%s is the only admin who has signed in: make somebody else who has an admin first"
 
 // GetUsers
 //
@@ -112,8 +112,8 @@ func userOfQuery(c *gin.Context) (*model.User, bool) {
 // PatchUser
 //
 //	@Summary		Update a user
-//	@Description	Changes the data of an existing user, only what is given. The only admin of the server stays
-//	@Description	one: 409. Requires admin rights.
+//	@Description	Changes the data of an existing user, only what is given. The only admin who has signed in
+//	@Description	stays one: 409. Requires admin rights.
 //	@Router			/users/{login} [patch]
 //	@Produce		json
 //	@Accept			json
@@ -143,14 +143,14 @@ func PatchUser(c *gin.Context) {
 	}
 
 	var cols []string
-	admins, revoked := server.Config.Permissions.Admins, ""
+	admins, was, revoked := server.Config.Permissions.Admins, *user, false
 	if in.Admin != nil {
 		user.Admin = *in.Admin
 		cols = append(cols, "admin")
 		// they would be an admin again at the next sign in
 		if !user.Admin && admins.IsAdmin(user) {
-			revoked = user.Login
-			admins.Revoke(revoked)
+			revoked = true
+			admins.Revoke(&was)
 		}
 	}
 	// TODO: disallow to change login, email, avatar if the user is using oauth
@@ -169,8 +169,8 @@ func PatchUser(c *gin.Context) {
 	}
 
 	err = _store.UpdateUserCols(user, cols...)
-	if err != nil && revoked != "" {
-		admins.Restore(revoked)
+	if err != nil && revoked {
+		admins.Restore(&was)
 	}
 	switch {
 	case errors.Is(err, types.ErrLastAdmin):
@@ -180,8 +180,11 @@ func PatchUser(c *gin.Context) {
 		c.AbortWithStatus(http.StatusConflict)
 		return
 	}
-	if revoked != "" {
-		log.Warn().Str("user", revoked).Msg("admin from WOODPECKER_ADMIN is revoked until the server restarts, also remove the user from WOODPECKER_ADMIN")
+	if in.Admin != nil && *in.Admin {
+		admins.Restore(&was)
+	}
+	if revoked {
+		log.Warn().Str("user", was.Login).Msg("admin from WOODPECKER_ADMIN is revoked until the server restarts, also remove the user from WOODPECKER_ADMIN")
 	}
 
 	c.JSON(http.StatusOK, user)
@@ -239,7 +242,7 @@ func PostUser(c *gin.Context) {
 //
 //	@Summary		Delete a user
 //	@Description	Deletes the given user, and the organization that is theirs alone with all of it. The only
-//	@Description	admin of the server stays: 409. Requires admin rights.
+//	@Description	admin who has signed in stays: 409. Requires admin rights.
 //	@Router			/users/{login} [delete]
 //	@Produce		plain
 //	@Success		204
@@ -265,13 +268,13 @@ func DeleteUser(c *gin.Context) {
 
 func deleteUser(c *gin.Context, user *model.User) error {
 	_store := store.FromContext(c)
-	if user.Admin {
+	if user.Admin && user.ForgeRemoteID.IsValid() {
 		// before the logs of the repos go; the store looks again as it deletes
 		users, err := _store.GetUserList(&model.ListOptionsWithAll{All: true})
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(users, func(u *model.User) bool { return u.Admin && u.ID != user.ID }) {
+		if !slices.ContainsFunc(users, func(u *model.User) bool { return u.Admin && u.ForgeRemoteID.IsValid() && u.ID != user.ID }) {
 			return types.ErrLastAdmin
 		}
 	}

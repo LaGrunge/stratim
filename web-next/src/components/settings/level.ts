@@ -44,7 +44,8 @@ export const OrgForge = createContext<number | undefined>(undefined);
 function useOrg(name: string, on: boolean) {
   const forge = useContext(OrgForge);
   const orgs = useQuery({ ...settingsQ.orgs(), enabled: on && !forge });
-  const own = orgs.data?.items.find((o) => o.name === name)?.id;
+  // the list of the reader's may be there though it is not asked for
+  const own = forge ? undefined : orgs.data?.items.find((o) => o.name === name)?.id;
   const other = on && (!!forge || (!!orgs.data && own === undefined));
   const who = useQuery({ ...q.whoami(), enabled: other });
   const any = useQuery({ ...settingsQ.org(name, forge), enabled: other && !!who.data?.user?.admin });

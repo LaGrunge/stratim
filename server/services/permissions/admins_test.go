@@ -35,7 +35,7 @@ func TestAdmins(t *testing.T) {
 func TestAdminsRevoke(t *testing.T) {
 	a := NewAdmins([]string{"Alice", "bob"})
 
-	a.Revoke("ALICE")
+	a.Revoke(&model.User{Login: "ALICE"})
 	alice := &model.User{Login: "alice"}
 	assert.False(t, a.IsAdmin(alice), "revoke must ignore case like NewAdmins")
 	assert.True(t, a.IsRevoked(alice), "the UI must see the revoke")
@@ -43,10 +43,34 @@ func TestAdminsRevoke(t *testing.T) {
 	assert.True(t, a.IsAdmin(bob), "other admins must stay")
 	assert.False(t, a.IsRevoked(bob))
 
-	a.Revoke("unknown")
 	unknown := &model.User{Login: "unknown"}
+	a.Revoke(unknown)
 	assert.False(t, a.IsRevoked(unknown), "only listed logins can be revoked")
 	assert.False(t, a.IsAdmin(unknown), "revoking must not add a login to the list")
+}
+
+// TestAdminsRevokeIsOfOnePerson: of two of one login on two forges each has their own.
+func TestAdminsRevokeIsOfOnePerson(t *testing.T) {
+	a := NewAdmins([]string{"alice"})
+	here := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "7"}
+	there := &model.User{Login: "Alice", ForgeID: 2, ForgeRemoteID: "7"}
+
+	a.Revoke(here)
+	assert.True(t, a.IsAdmin(there))
+	a.Revoke(there)
+	a.Restore(here)
+	assert.True(t, a.IsAdmin(here))
+	assert.False(t, a.IsAdmin(there))
+	assert.True(t, a.IsRevoked(there))
+
+	// it stays with who signs in first after it, and is undone then too
+	added := &model.User{Login: "alice", ForgeID: 3}
+	a.Revoke(added)
+	signedIn := &model.User{Login: "alice", ForgeID: 3, ForgeRemoteID: "9"}
+	assert.False(t, a.IsAdmin(signedIn))
+	a.Restore(signedIn)
+	assert.True(t, a.IsAdmin(signedIn))
+	assert.True(t, a.IsAdmin(added))
 }
 
 // A revoke in the admin settings can run while other users sign in.
@@ -59,7 +83,7 @@ func TestAdminsRevokeConcurrentWithIsAdmin(t *testing.T) {
 		wg.Go(func() { a.IsAdmin(user) })
 		wg.Go(func() { a.IsRevoked(user) })
 	}
-	wg.Go(func() { a.Revoke("alice") })
+	wg.Go(func() { a.Revoke(&model.User{Login: "alice"}) })
 	wg.Wait()
 
 	assert.False(t, a.IsAdmin(&model.User{Login: "alice"}))

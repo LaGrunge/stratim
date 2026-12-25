@@ -39,7 +39,6 @@ import (
 func TestServerLists(t *testing.T) {
 	env := newBotRouterEnv(t)
 	server.Config.Permissions.Admins, server.Config.Permissions.Open = permissions.NewAdmins([]string{"root", "was"}), true
-	server.Config.Permissions.Admins.Revoke("was")
 	require.NoError(t, env.store.ForgeCreate(&model.Forge{Type: model.ForgeTypeGithub, URL: "https://forge.example"}))
 	acme, far := &model.Org{Name: "acme"}, &model.Org{Name: "far", ForgeID: 1}
 	require.NoError(t, env.store.OrgCreate(acme))
@@ -51,6 +50,7 @@ func TestServerLists(t *testing.T) {
 	require.NoError(t, env.store.UpdateUserCols(env.owner, "access_token"))
 	bot := http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
 	root, was := env.person(t, "root", true, nil), env.person(t, "was", false, nil)
+	server.Config.Permissions.Admins.Revoke(was)
 
 	paths := []string{
 		"/api/v2/users", fmt.Sprintf("/api/v2/users/%d/contents", env.owner.ID),

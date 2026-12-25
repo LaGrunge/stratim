@@ -191,7 +191,7 @@ func TestLookupOrgOfForge(t *testing.T) {
 		{&model.User{Admin: true, ForgeID: 1}, "?forge_id=x", 0, http.StatusBadRequest},
 		{&model.User{ForgeID: 1}, "?forge_id=1", 1, http.StatusOK},
 		{&model.User{ForgeID: 1}, "?forge_id=2", 0, http.StatusNotFound},
-		{nil, "?forge_id=2", 2, http.StatusOK},
+		{nil, "?forge_id=2", 0, http.StatusNotFound},
 		{nil, "", 0, http.StatusBadRequest},
 	} {
 		ctx := newTestContext(t, s)

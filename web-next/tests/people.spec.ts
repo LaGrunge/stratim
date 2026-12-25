@@ -292,16 +292,38 @@ test('of two of one name on two forges the settings of the one that is meant ope
   await expect(page.getByText('Not found')).toBeVisible();
 });
 
+test('one of another forge opens as such though the organizations of the user were read before', async ({ page }) => {
+  const read: string[] = [];
+  page.on('request', (r) => read.push(new URL(r.url()).pathname));
+  await page.goto('/settings');
+  await expect(page.getByRole('link', { name: new RegExp(ACME) }).first()).toBeVisible();
+  await expect.poll(() => read).toContain('/api/v2/orgs');
+  await page.locator('a[href="/settings/server"]').first().click();
+  await page
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: /^Organizations/ })
+    .click();
+  await page.getByRole('link', { name: `Settings of ${ACME} of git.example.com` }).click();
+  await expect(page).toHaveURL(`/o/${ACME}/settings?forge=2`);
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Secrets' }).click();
+  await expect(page).toHaveURL(`/o/${ACME}/settings/secrets?forge=2`);
+  const ofOne = (id: number) => read.filter((path) => new RegExp(`/orgs/${id}(/|$)`).test(path));
+  await expect.poll(() => ofOne(9).some((path) => path.endsWith('/settings'))).toBe(true);
+  await expect.poll(() => ofOne(9).some((path) => path.endsWith('/secrets'))).toBe(true);
+  expect(ofOne(1)).toEqual([]);
+});
+
 test('the only admin is told beforehand to make somebody else one', async ({ page }) => {
   const sent = changes(page);
-  await fixture(page, 'gone=3');
+  // one who was added and has not signed in yet does not count
+  await fixture(page, 'gone=3&admin=7');
   await open(page, USERS);
   for (const [item, yes] of [
     ['No admin any more…', 'Take them away'],
     ['Delete…', 'Delete'],
   ] as const) {
     await pick(page, 'LaGrunge', item);
-    await expect(question(page)).toContainText('make somebody one first');
+    await expect(question(page)).toContainText('No other admin has signed in here');
     await expect(button(page, yes)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(question(page)).toHaveCount(0);

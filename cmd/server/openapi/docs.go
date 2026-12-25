@@ -1029,7 +1029,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "the forge it is of: another than one's own for admins of the server alone",
+                        "description": "the forge it is of: another than one's own for admins of the server alone, none for a guest",
                         "name": "forge_id",
                         "in": "query"
                     }
@@ -4866,7 +4866,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Deletes the given user, and the organization that is theirs alone with all of it. The only\nadmin of the server stays: 409. Requires admin rights.",
+                "description": "Deletes the given user, and the organization that is theirs alone with all of it. The only\nadmin who has signed in stays: 409. Requires admin rights.",
                 "produces": [
                     "text/plain"
                 ],
@@ -4911,7 +4911,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Changes the data of an existing user, only what is given. The only admin of the server stays\none: 409. Requires admin rights.",
+                "description": "Changes the data of an existing user, only what is given. The only admin who has signed in\nstays one: 409. Requires admin rights.",
                 "consumes": [
                     "application/json"
                 ],

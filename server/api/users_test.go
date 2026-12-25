@@ -36,6 +36,9 @@ import (
 
 func TestPostUser(t *testing.T) {
 	s := newTestStore(t)
+	before := server.Config.Permissions.Admins
+	t.Cleanup(func() { server.Config.Permissions.Admins = before })
+	server.Config.Permissions.Admins = permissions.NewAdmins(nil)
 
 	t.Run("missing forge_id falls back to the default forge", func(t *testing.T) {
 		tc := newTestContext(t, s)
@@ -119,7 +122,7 @@ func TestPatchUser(t *testing.T) {
 		patch(t, "erin", map[string]any{"forge_remote_id": "5", "admin": false})
 
 		// the next sign in must not grant admin again
-		assert.False(t, server.Config.Permissions.Admins.IsAdmin(&model.User{Login: "erin"}))
+		assert.False(t, server.Config.Permissions.Admins.IsAdmin(&model.User{Login: "erin", ForgeID: defaultForgeID, ForgeRemoteID: "5"}))
 		stored, err := s.GetUserByLogin(defaultForgeID, "erin")
 		require.NoError(t, err)
 		assert.False(t, stored.Admin)
@@ -244,15 +247,18 @@ func TestLastAdmin(t *testing.T) {
 		tc.Ctx.Writer.WriteHeaderNow()
 		return tc
 	}
+	// one who was added does not count until they sign in
+	require.NoError(t, s.CreateUser(&model.User{Login: "added", ForgeID: defaultForgeID, Hash: "added", Admin: true}))
 	for _, tc := range []*testContext{patch("root", false), remove("root")} {
 		assert.Equal(t, http.StatusConflict, tc.Recorder.Code)
-		assert.Contains(t, tc.Recorder.Body.String(), "root is the only admin")
+		assert.Contains(t, tc.Recorder.Body.String(), "root is the only admin who has signed in")
 	}
 	root, err := s.GetUserByLogin(defaultForgeID, "root")
 	require.NoError(t, err)
 	assert.True(t, root.Admin)
 	assert.True(t, server.Config.Permissions.Admins.IsAdmin(root), "nothing is revoked")
 
+	assert.Equal(t, http.StatusNoContent, remove("added").Recorder.Code, "nor are they kept")
 	require.Equal(t, http.StatusOK, patch("bob", true).Recorder.Code)
 	require.Equal(t, http.StatusOK, patch("root", false).Recorder.Code)
 	assert.True(t, server.Config.Permissions.Admins.IsRevoked(root))

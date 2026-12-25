@@ -58,6 +58,7 @@ func TestCreateUsersWithoutID(t *testing.T) {
 // at once, one stays.
 func TestLastAdminStays(t *testing.T) {
 	store, _ := NewTestStoreOfEnv(t).(*storage)
+	require.NoError(t, store.CreateUser(&model.User{Login: "added", ForgeID: 1, Hash: "added", Admin: true}), "who does not count")
 	for i := range 10 {
 		var admins []*model.User
 		for _, name := range []string{"a", "b"} {

@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1081,4 +1082,46 @@ func TestSignInWhileTheForgeMoves(t *testing.T) {
 			assert.Equal(t, "of before", user.AccessToken)
 		})
 	}
+}
+
+func TestSignInOfAnAdminMadeOneAgain(t *testing.T) {
+	s, _ := signInStore(t)
+	admins := permissions.NewAdmins([]string{"ann"})
+	server.Config.Permissions.Admins = admins
+	require.NoError(t, s.CreateUser(&model.User{Login: "root", ForgeID: 1, ForgeRemoteID: "1", Hash: "root", Admin: true}))
+	signInAnn(t, s)
+	ann, err := s.GetUserByLogin(1, "ann")
+	require.NoError(t, err)
+	require.True(t, ann.Admin)
+
+	patch := func(body string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("store", s)
+		c.Params = gin.Params{{Key: "login", Value: "ann"}}
+		c.Request = httptest.NewRequest(http.MethodPatch, "/api/users/ann", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		api.PatchUser(c)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	patch(`{"admin": false}`)
+	signInAnn(t, s)
+	ann, err = s.GetUserByLogin(1, "ann")
+	require.NoError(t, err)
+	assert.False(t, ann.Admin, "nor at the next sign in")
+	assert.False(t, admins.IsAdmin(ann))
+	patch(`{"email": "ann@example.com"}`)
+	assert.False(t, admins.IsAdmin(ann), "another column grants nothing")
+	patch(`{"admin": true}`)
+	assert.True(t, admins.IsAdmin(ann))
+	assert.False(t, admins.IsRevoked(ann))
+
+	// who is deleted then comes in though the registration is closed
+	require.NoError(t, s.DeleteUser(ann))
+	server.Config.Permissions.Open = false
+	assert.Empty(t, signInAnn(t, s).Query().Get("error"))
+	ann, err = s.GetUserByLogin(1, "ann")
+	require.NoError(t, err)
+	assert.True(t, ann.Admin)
 }

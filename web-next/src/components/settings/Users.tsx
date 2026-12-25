@@ -62,6 +62,7 @@ const UserForm = lazyPart<UserFormProps>(
 const ABOUT =
   'Everybody who has signed in or was added, who administers the server, and what acts as them on the forge.';
 const FORM = 'Add a user';
+const LAST = 'No other admin has signed in here: make somebody who has an admin first.';
 /** The id of a question that is about no row. */
 const NEW = 0;
 
@@ -129,7 +130,7 @@ function Card({ list, old }: { list: UserList; old: boolean }) {
             {!u.admin
               ? 'An admin sees and changes everything on this server: every repository, its settings, and who else is an admin.'
               : last
-                ? 'Nobody else is an admin of the server: make somebody one first.'
+                ? LAST
                 : (mine
                     ? 'It is you: you will not see this page any more. '
                     : 'They keep what the forge lets them do. ') +
@@ -275,7 +276,7 @@ function Delete({
 }: {
   of: UserRow;
   mine: boolean;
-  /** the only admin, whom the server keeps */
+  /** the only admin who has signed in, whom the server keeps */
   last: boolean;
   open: boolean;
   busy: boolean;
@@ -299,7 +300,7 @@ function Delete({
       onYes={last ? undefined : is && onYes}
     >
       {last ? (
-        'Nobody else is an admin of the server: make somebody one first.'
+        LAST
       ) : is ? (
         <>
           {is.org &&
