@@ -36,7 +36,7 @@ describe('a step with an after', () => {
       `Commands passed · after: running, until ${clockTime(until)} at most`,
     );
     expect(told({ ...passed, status: 'failure', exit_code: 7, error: 'after: exit code 7' })).toBe(
-      'Commands passed · after: failed, exit code 7',
+      'Commands passed · after: failed, exit\u00a0code\u00a07',
     );
     expect(told({ ...passed, status: 'failure', exit_code: 0, error: 'after: it could not start: x' })).toBe(
       'Commands passed · after: failed: it could not start: x',
@@ -53,7 +53,7 @@ describe('a step with an after', () => {
     ).toBe('Commands stopped: canceled · after: passed');
     expect(
       told({ ...passed, commands_status: 'failure', commands_exit_code: 3, status: 'success', exit_code: 0 }),
-    ).toBe('Commands failed, exit code 3 · after: passed');
+    ).toBe('Commands failed, exit\u00a0code\u00a03 · after: passed');
     expect(told({ ...passed, commands_status: 'timeout', commands_exit_code: 124, status: 'success' })).toBe(
       'Commands stopped: ran too long · after: passed',
     );

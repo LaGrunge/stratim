@@ -1,0 +1,546 @@
+0	▶  apt-get update
+0	Get:1 http://deb.debian.org/debian bookworm InRelease [151 kB]
+0	Fetched 9132 kB in 1s (7012 kB/s)
+0	Reading package lists...
+0	▶  apt-get install -y --no-install-recommends cmake g++ ninja-build ca-certificates git ccache libboost-all-dev
+2	Reading package lists...
+2	The following NEW packages will be installed:
+2	  cmake g++ ninja-build
+2	Selecting previously unselected package libarchive13.
+2	Unpacking libarchive13 ...
+2	Setting up libarchive13 ...
+2	Selecting previously unselected package librhash0.
+2	Unpacking librhash0 ...
+2	Setting up librhash0 ...
+2	Selecting previously unselected package cmake-data.
+2	Unpacking cmake-data ...
+2	Setting up cmake-data ...
+2	Selecting previously unselected package cmake.
+2	Unpacking cmake ...
+2	Setting up cmake ...
+2	Selecting previously unselected package g++.
+2	Unpacking g++ ...
+2	Setting up g++ ...
+2	Selecting previously unselected package ninja-build.
+2	Unpacking ninja-build ...
+2	Setting up ninja-build ...
+31	▶  cmake -S ci -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+31	-- Looking for symbol_1 - found
+31	-- Looking for symbol_2 - found
+31	-- Looking for symbol_3 - found
+31	-- Looking for symbol_4 - found
+31	-- Looking for symbol_5 - found
+31	-- Looking for symbol_6 - found
+31	-- Looking for symbol_7 - found
+31	-- Looking for symbol_8 - found
+31	-- Looking for symbol_9 - found
+31	-- Looking for symbol_10 - found
+31	-- Looking for symbol_11 - found
+31	-- Looking for symbol_12 - found
+31	-- Looking for symbol_13 - found
+31	-- Looking for symbol_14 - found
+31	-- Looking for symbol_15 - found
+31	-- Looking for symbol_16 - found
+31	-- Looking for symbol_17 - found
+31	-- Looking for symbol_18 - found
+31	-- Looking for symbol_19 - found
+31	-- Looking for symbol_20 - found
+31	-- Looking for symbol_21 - found
+31	-- Looking for symbol_22 - found
+31	-- Looking for symbol_23 - found
+31	-- Looking for symbol_24 - found
+31	-- Looking for symbol_25 - found
+31	-- Looking for symbol_26 - found
+31	-- Looking for symbol_27 - found
+31	-- Looking for symbol_28 - found
+31	-- Looking for symbol_29 - found
+31	-- Looking for symbol_30 - found
+38	-- Configuring done
+38	-- Generating done
+38	▶  cmake --build build --parallel 4
+38	[32m[  0%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_001.cpp.o[0m
+38	[32m[  0%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_002.cpp.o[0m
+38	[32m[  0%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_003.cpp.o[0m
+38	[32m[  1%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_004.cpp.o[0m
+38	[32m[  1%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_005.cpp.o[0m
+38	[32m[  1%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_006.cpp.o[0m
+38	[32m[  1%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_007.cpp.o[0m
+38	[32m[  2%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_008.cpp.o[0m
+38	[32m[  2%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_009.cpp.o[0m
+38	[32m[  2%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_010.cpp.o[0m
+38	[32m[  2%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_011.cpp.o[0m
+38	[32m[  3%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_012.cpp.o[0m
+38	[32m[  3%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_013.cpp.o[0m
+38	[32m[  3%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_014.cpp.o[0m
+38	[32m[  3%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_015.cpp.o[0m
+38	[32m[  4%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_016.cpp.o[0m
+38	[32m[  4%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_017.cpp.o[0m
+38	[32m[  4%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_018.cpp.o[0m
+38	[32m[  4%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_019.cpp.o[0m
+38	[32m[  5%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_020.cpp.o[0m
+38	[32m[  5%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_021.cpp.o[0m
+38	[32m[  5%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_022.cpp.o[0m
+38	[32m[  5%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_023.cpp.o[0m
+38	[32m[  6%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_024.cpp.o[0m
+38	[32m[  6%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_025.cpp.o[0m
+38	[32m[  6%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_026.cpp.o[0m
+38	[32m[  6%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_027.cpp.o[0m
+38	[32m[  7%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_028.cpp.o[0m
+38	[32m[  7%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_029.cpp.o[0m
+38	[32m[  7%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_030.cpp.o[0m
+38	[32m[  7%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_031.cpp.o[0m
+38	[32m[  8%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_032.cpp.o[0m
+38	[32m[  8%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_033.cpp.o[0m
+38	[32m[  8%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_034.cpp.o[0m
+38	[32m[  8%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_035.cpp.o[0m
+38	[32m[  9%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_036.cpp.o[0m
+38	[32m[  9%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_037.cpp.o[0m
+38	[32m[  9%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_038.cpp.o[0m
+38	[32m[  9%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_039.cpp.o[0m
+38	[32m[ 10%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_040.cpp.o[0m
+38	[32m[ 10%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_041.cpp.o[0m
+38	[32m[ 10%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_042.cpp.o[0m
+38	[32m[ 10%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_043.cpp.o[0m
+38	[32m[ 11%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_044.cpp.o[0m
+38	[32m[ 11%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_045.cpp.o[0m
+38	[32m[ 11%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_046.cpp.o[0m
+38	[32m[ 11%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_047.cpp.o[0m
+38	[32m[ 12%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_048.cpp.o[0m
+38	[32m[ 12%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_049.cpp.o[0m
+38	[32m[ 12%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_050.cpp.o[0m
+38	[32m[ 12%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_051.cpp.o[0m
+38	[32m[ 13%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_052.cpp.o[0m
+38	[32m[ 13%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_053.cpp.o[0m
+38	[32m[ 13%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_054.cpp.o[0m
+38	[32m[ 13%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_055.cpp.o[0m
+38	[32m[ 14%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_056.cpp.o[0m
+38	[32m[ 14%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_057.cpp.o[0m
+38	[32m[ 14%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_058.cpp.o[0m
+38	[32m[ 14%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_059.cpp.o[0m
+38	[32m[ 15%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_060.cpp.o[0m
+38	[32m[ 15%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_061.cpp.o[0m
+38	[32m[ 15%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_062.cpp.o[0m
+38	[32m[ 15%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_063.cpp.o[0m
+38	[32m[ 16%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_064.cpp.o[0m
+38	[32m[ 16%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_065.cpp.o[0m
+38	[32m[ 16%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_066.cpp.o[0m
+38	[32m[ 16%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_067.cpp.o[0m
+38	[32m[ 17%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_068.cpp.o[0m
+38	[32m[ 17%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_069.cpp.o[0m
+38	[32m[ 17%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_070.cpp.o[0m
+38	[32m[ 17%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_071.cpp.o[0m
+38	[32m[ 18%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_072.cpp.o[0m
+38	[32m[ 18%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_073.cpp.o[0m
+38	[32m[ 18%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_074.cpp.o[0m
+38	[32m[ 18%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_075.cpp.o[0m
+38	[32m[ 19%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_076.cpp.o[0m
+38	[32m[ 19%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_077.cpp.o[0m
+38	[32m[ 19%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_078.cpp.o[0m
+38	[32m[ 19%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_079.cpp.o[0m
+38	[32m[ 20%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_080.cpp.o[0m
+38	[32m[ 20%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_081.cpp.o[0m
+38	[32m[ 20%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_082.cpp.o[0m
+38	[32m[ 20%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_083.cpp.o[0m
+38	[32m[ 21%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_084.cpp.o[0m
+38	[32m[ 21%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_085.cpp.o[0m
+38	[32m[ 21%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_086.cpp.o[0m
+38	[32m[ 21%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_087.cpp.o[0m
+38	[32m[ 22%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_088.cpp.o[0m
+38	[32m[ 22%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_089.cpp.o[0m
+38	[32m[ 22%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_090.cpp.o[0m
+38	[32m[ 22%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_091.cpp.o[0m
+38	[32m[ 23%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_092.cpp.o[0m
+38	[32m[ 23%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_093.cpp.o[0m
+38	[32m[ 23%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_094.cpp.o[0m
+38	[32m[ 23%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_095.cpp.o[0m
+38	[32m[ 24%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_096.cpp.o[0m
+38	[32m[ 24%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_097.cpp.o[0m
+38	[32m[ 24%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_098.cpp.o[0m
+38	[32m[ 24%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_099.cpp.o[0m
+38	[32m[ 25%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_100.cpp.o[0m
+38	[32m[ 25%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_101.cpp.o[0m
+38	[32m[ 25%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_102.cpp.o[0m
+38	[32m[ 25%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_103.cpp.o[0m
+38	[32m[ 26%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_104.cpp.o[0m
+38	[32m[ 26%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_105.cpp.o[0m
+38	[32m[ 26%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_106.cpp.o[0m
+38	[32m[ 26%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_107.cpp.o[0m
+38	[32m[ 27%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_108.cpp.o[0m
+38	[32m[ 27%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_109.cpp.o[0m
+38	[32m[ 27%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_110.cpp.o[0m
+38	[32m[ 27%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_111.cpp.o[0m
+38	[32m[ 28%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_112.cpp.o[0m
+38	[32m[ 28%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_113.cpp.o[0m
+38	[32m[ 28%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_114.cpp.o[0m
+38	[32m[ 28%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_115.cpp.o[0m
+38	[32m[ 29%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_116.cpp.o[0m
+38	[32m[ 29%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_117.cpp.o[0m
+38	[32m[ 29%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_118.cpp.o[0m
+38	[32m[ 29%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_119.cpp.o[0m
+38	[32m[ 30%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_120.cpp.o[0m
+38	[32m[ 30%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_121.cpp.o[0m
+38	[32m[ 30%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_122.cpp.o[0m
+38	[32m[ 30%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_123.cpp.o[0m
+38	[32m[ 31%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_124.cpp.o[0m
+38	[32m[ 31%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_125.cpp.o[0m
+38	[32m[ 31%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_126.cpp.o[0m
+38	[32m[ 31%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_127.cpp.o[0m
+38	[32m[ 32%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_128.cpp.o[0m
+38	[32m[ 32%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_129.cpp.o[0m
+38	[32m[ 32%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_130.cpp.o[0m
+38	[32m[ 32%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_131.cpp.o[0m
+38	[32m[ 33%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_132.cpp.o[0m
+38	[32m[ 33%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_133.cpp.o[0m
+38	[32m[ 33%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_134.cpp.o[0m
+38	[32m[ 33%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_135.cpp.o[0m
+38	[32m[ 34%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_136.cpp.o[0m
+38	[32m[ 34%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_137.cpp.o[0m
+38	[32m[ 34%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_138.cpp.o[0m
+38	[32m[ 34%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_139.cpp.o[0m
+38	[32m[ 35%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_140.cpp.o[0m
+38	[32m[ 35%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_141.cpp.o[0m
+38	[32m[ 35%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_142.cpp.o[0m
+38	[32m[ 35%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_143.cpp.o[0m
+38	[32m[ 36%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_144.cpp.o[0m
+38	[32m[ 36%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_145.cpp.o[0m
+38	[32m[ 36%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_146.cpp.o[0m
+38	[32m[ 36%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_147.cpp.o[0m
+38	[32m[ 37%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_148.cpp.o[0m
+38	[32m[ 37%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_149.cpp.o[0m
+38	[32m[ 37%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_150.cpp.o[0m
+38	[32m[ 37%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_151.cpp.o[0m
+38	[32m[ 38%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_152.cpp.o[0m
+38	[32m[ 38%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_153.cpp.o[0m
+38	[32m[ 38%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_154.cpp.o[0m
+38	[32m[ 38%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_155.cpp.o[0m
+38	[32m[ 39%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_156.cpp.o[0m
+38	[32m[ 39%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_157.cpp.o[0m
+38	[32m[ 39%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_158.cpp.o[0m
+38	[32m[ 39%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_159.cpp.o[0m
+38	[32m[ 40%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_160.cpp.o[0m
+38	[32m[ 40%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_161.cpp.o[0m
+38	[32m[ 40%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_162.cpp.o[0m
+38	[32m[ 40%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_163.cpp.o[0m
+38	[32m[ 41%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_164.cpp.o[0m
+38	[32m[ 41%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_165.cpp.o[0m
+38	[32m[ 41%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_166.cpp.o[0m
+38	[32m[ 41%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_167.cpp.o[0m
+38	[32m[ 42%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_168.cpp.o[0m
+38	[32m[ 42%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_169.cpp.o[0m
+38	[32m[ 42%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_170.cpp.o[0m
+38	[32m[ 42%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_171.cpp.o[0m
+38	[32m[ 43%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_172.cpp.o[0m
+38	[32m[ 43%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_173.cpp.o[0m
+38	[32m[ 43%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_174.cpp.o[0m
+38	[32m[ 43%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_175.cpp.o[0m
+38	[32m[ 44%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_176.cpp.o[0m
+38	[32m[ 44%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_177.cpp.o[0m
+38	[32m[ 44%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_178.cpp.o[0m
+38	[32m[ 44%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_179.cpp.o[0m
+38	[32m[ 45%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_180.cpp.o[0m
+38	[32m[ 45%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_181.cpp.o[0m
+38	[32m[ 45%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_182.cpp.o[0m
+38	[32m[ 45%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_183.cpp.o[0m
+38	[32m[ 46%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_184.cpp.o[0m
+38	[32m[ 46%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_185.cpp.o[0m
+38	[32m[ 46%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_186.cpp.o[0m
+38	[32m[ 46%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_187.cpp.o[0m
+38	[32m[ 47%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_188.cpp.o[0m
+38	[32m[ 47%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_189.cpp.o[0m
+38	[32m[ 47%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_190.cpp.o[0m
+38	[32m[ 47%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_191.cpp.o[0m
+38	[32m[ 48%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_192.cpp.o[0m
+38	[32m[ 48%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_193.cpp.o[0m
+38	[32m[ 48%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_194.cpp.o[0m
+38	[32m[ 48%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_195.cpp.o[0m
+38	[32m[ 49%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_196.cpp.o[0m
+38	[32m[ 49%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_197.cpp.o[0m
+38	[32m[ 49%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_198.cpp.o[0m
+38	[32m[ 49%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_199.cpp.o[0m
+38	[32m[ 50%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_200.cpp.o[0m
+38	[32m[ 50%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_201.cpp.o[0m
+38	[32m[ 50%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_202.cpp.o[0m
+38	[32m[ 50%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_203.cpp.o[0m
+38	[32m[ 51%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_204.cpp.o[0m
+38	[32m[ 51%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_205.cpp.o[0m
+38	[32m[ 51%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_206.cpp.o[0m
+38	[32m[ 51%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_207.cpp.o[0m
+38	[32m[ 52%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_208.cpp.o[0m
+38	[32m[ 52%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_209.cpp.o[0m
+38	[32m[ 52%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_210.cpp.o[0m
+38	[32m[ 52%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_211.cpp.o[0m
+38	[32m[ 53%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_212.cpp.o[0m
+38	[32m[ 53%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_213.cpp.o[0m
+38	[32m[ 53%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_214.cpp.o[0m
+38	[32m[ 53%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_215.cpp.o[0m
+38	[32m[ 54%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_216.cpp.o[0m
+38	[32m[ 54%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_217.cpp.o[0m
+38	[32m[ 54%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_218.cpp.o[0m
+38	[32m[ 54%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_219.cpp.o[0m
+38	[32m[ 55%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_220.cpp.o[0m
+38	[32m[ 55%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_221.cpp.o[0m
+38	[32m[ 55%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_222.cpp.o[0m
+38	[32m[ 55%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_223.cpp.o[0m
+38	[32m[ 56%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_224.cpp.o[0m
+38	[32m[ 56%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_225.cpp.o[0m
+38	[32m[ 56%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_226.cpp.o[0m
+38	[32m[ 56%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_227.cpp.o[0m
+38	[32m[ 57%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_228.cpp.o[0m
+38	[32m[ 57%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_229.cpp.o[0m
+38	[32m[ 57%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_230.cpp.o[0m
+38	[32m[ 57%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_231.cpp.o[0m
+38	[32m[ 58%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_232.cpp.o[0m
+38	[32m[ 58%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_233.cpp.o[0m
+38	[32m[ 58%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_234.cpp.o[0m
+38	[32m[ 58%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_235.cpp.o[0m
+38	[32m[ 59%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_236.cpp.o[0m
+38	[32m[ 59%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_237.cpp.o[0m
+38	[32m[ 59%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_238.cpp.o[0m
+38	[32m[ 59%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_239.cpp.o[0m
+38	[32m[ 60%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_240.cpp.o[0m
+38	[32m[ 60%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_241.cpp.o[0m
+38	[32m[ 60%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_242.cpp.o[0m
+38	[32m[ 60%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_243.cpp.o[0m
+38	[32m[ 61%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_244.cpp.o[0m
+38	[32m[ 61%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_245.cpp.o[0m
+38	[32m[ 61%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_246.cpp.o[0m
+38	[32m[ 61%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_247.cpp.o[0m
+38	[32m[ 62%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_248.cpp.o[0m
+38	[32m[ 62%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_249.cpp.o[0m
+38	[32m[ 62%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_250.cpp.o[0m
+38	[32m[ 62%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_251.cpp.o[0m
+38	[32m[ 63%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_252.cpp.o[0m
+38	[32m[ 63%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_253.cpp.o[0m
+38	[32m[ 63%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_254.cpp.o[0m
+38	[32m[ 63%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_255.cpp.o[0m
+38	[32m[ 64%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_256.cpp.o[0m
+38	[32m[ 64%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_257.cpp.o[0m
+38	[32m[ 64%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_258.cpp.o[0m
+38	[32m[ 64%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_259.cpp.o[0m
+38	[32m[ 65%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_260.cpp.o[0m
+38	[32m[ 65%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_261.cpp.o[0m
+38	[32m[ 65%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_262.cpp.o[0m
+38	[32m[ 65%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_263.cpp.o[0m
+38	[32m[ 66%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_264.cpp.o[0m
+38	[32m[ 66%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_265.cpp.o[0m
+38	[32m[ 66%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_266.cpp.o[0m
+38	[32m[ 66%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_267.cpp.o[0m
+38	[32m[ 67%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_268.cpp.o[0m
+38	[32m[ 67%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_269.cpp.o[0m
+38	[32m[ 67%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_270.cpp.o[0m
+38	[32m[ 67%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_271.cpp.o[0m
+38	[32m[ 68%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_272.cpp.o[0m
+38	[32m[ 68%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_273.cpp.o[0m
+38	[32m[ 68%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_274.cpp.o[0m
+38	[32m[ 68%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_275.cpp.o[0m
+38	[32m[ 69%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_276.cpp.o[0m
+38	[32m[ 69%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_277.cpp.o[0m
+38	[32m[ 69%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_278.cpp.o[0m
+38	[32m[ 69%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_279.cpp.o[0m
+38	[32m[ 70%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_280.cpp.o[0m
+38	[32m[ 70%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_281.cpp.o[0m
+38	[32m[ 70%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_282.cpp.o[0m
+38	[32m[ 70%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_283.cpp.o[0m
+38	[32m[ 71%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_284.cpp.o[0m
+38	[32m[ 71%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_285.cpp.o[0m
+38	[32m[ 71%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_286.cpp.o[0m
+38	[32m[ 71%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_287.cpp.o[0m
+38	[32m[ 72%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_288.cpp.o[0m
+38	[32m[ 72%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_289.cpp.o[0m
+38	[32m[ 72%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_290.cpp.o[0m
+38	[32m[ 72%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_291.cpp.o[0m
+38	[32m[ 73%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_292.cpp.o[0m
+38	[32m[ 73%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_293.cpp.o[0m
+38	[32m[ 73%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_294.cpp.o[0m
+38	[32m[ 73%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_295.cpp.o[0m
+38	[32m[ 74%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_296.cpp.o[0m
+38	[32m[ 74%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_297.cpp.o[0m
+38	[32m[ 74%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_298.cpp.o[0m
+38	[32m[ 74%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_299.cpp.o[0m
+38	[32m[ 75%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_300.cpp.o[0m
+38	[32m[ 75%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_301.cpp.o[0m
+38	[32m[ 75%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_302.cpp.o[0m
+38	[32m[ 75%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_303.cpp.o[0m
+38	[32m[ 76%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_304.cpp.o[0m
+38	[32m[ 76%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_305.cpp.o[0m
+38	[32m[ 76%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_306.cpp.o[0m
+38	[32m[ 76%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_307.cpp.o[0m
+38	[32m[ 77%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_308.cpp.o[0m
+38	[32m[ 77%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_309.cpp.o[0m
+38	[32m[ 77%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_310.cpp.o[0m
+38	[32m[ 77%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_311.cpp.o[0m
+38	[32m[ 78%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_312.cpp.o[0m
+38	[32m[ 78%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_313.cpp.o[0m
+38	[32m[ 78%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_314.cpp.o[0m
+38	[32m[ 78%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_315.cpp.o[0m
+38	[32m[ 79%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_316.cpp.o[0m
+38	[32m[ 79%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_317.cpp.o[0m
+38	[32m[ 79%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_318.cpp.o[0m
+38	[32m[ 79%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_319.cpp.o[0m
+38	[32m[ 80%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_320.cpp.o[0m
+38	[32m[ 80%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_321.cpp.o[0m
+38	[32m[ 80%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_322.cpp.o[0m
+38	[32m[ 80%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_323.cpp.o[0m
+38	[32m[ 81%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_324.cpp.o[0m
+38	[32m[ 81%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_325.cpp.o[0m
+38	[32m[ 81%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_326.cpp.o[0m
+38	[32m[ 81%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_327.cpp.o[0m
+38	[32m[ 82%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_328.cpp.o[0m
+38	[32m[ 82%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_329.cpp.o[0m
+38	[32m[ 82%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_330.cpp.o[0m
+38	[32m[ 82%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_331.cpp.o[0m
+38	[32m[ 83%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_332.cpp.o[0m
+38	[32m[ 83%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_333.cpp.o[0m
+38	[32m[ 83%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_334.cpp.o[0m
+38	[32m[ 83%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_335.cpp.o[0m
+38	[32m[ 84%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_336.cpp.o[0m
+38	[32m[ 84%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_337.cpp.o[0m
+38	[32m[ 84%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_338.cpp.o[0m
+38	[32m[ 84%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_339.cpp.o[0m
+38	[32m[ 85%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_340.cpp.o[0m
+38	[32m[ 85%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_341.cpp.o[0m
+38	[32m[ 85%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_342.cpp.o[0m
+38	[32m[ 85%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_343.cpp.o[0m
+38	[32m[ 86%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_344.cpp.o[0m
+38	[32m[ 86%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_345.cpp.o[0m
+38	[32m[ 86%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_346.cpp.o[0m
+38	[32m[ 86%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_347.cpp.o[0m
+38	[32m[ 87%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_348.cpp.o[0m
+38	[32m[ 87%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_349.cpp.o[0m
+38	[32m[ 87%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_350.cpp.o[0m
+38	[32m[ 87%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_351.cpp.o[0m
+38	[32m[ 88%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_352.cpp.o[0m
+38	[32m[ 88%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_353.cpp.o[0m
+38	[32m[ 88%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_354.cpp.o[0m
+38	[32m[ 88%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_355.cpp.o[0m
+38	[32m[ 89%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_356.cpp.o[0m
+38	[32m[ 89%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_357.cpp.o[0m
+38	[32m[ 89%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_358.cpp.o[0m
+38	[32m[ 89%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_359.cpp.o[0m
+38	[32m[ 90%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_360.cpp.o[0m
+38	[32m[ 90%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_361.cpp.o[0m
+38	[32m[ 90%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_362.cpp.o[0m
+38	[32m[ 90%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_363.cpp.o[0m
+38	[32m[ 91%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_364.cpp.o[0m
+38	[32m[ 91%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_365.cpp.o[0m
+38	[32m[ 91%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_366.cpp.o[0m
+38	[32m[ 91%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_367.cpp.o[0m
+38	[32m[ 92%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_368.cpp.o[0m
+38	[32m[ 92%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_369.cpp.o[0m
+38	[32m[ 92%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_370.cpp.o[0m
+38	[32m[ 92%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_371.cpp.o[0m
+38	[32m[ 93%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_372.cpp.o[0m
+38	[32m[ 93%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_373.cpp.o[0m
+38	[32m[ 93%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_374.cpp.o[0m
+38	[32m[ 93%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_375.cpp.o[0m
+38	[32m[ 94%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_376.cpp.o[0m
+38	[32m[ 94%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_377.cpp.o[0m
+38	[32m[ 94%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_378.cpp.o[0m
+38	[32m[ 94%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_379.cpp.o[0m
+38	[32m[ 95%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_380.cpp.o[0m
+38	[32m[ 95%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_381.cpp.o[0m
+38	[32m[ 95%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_382.cpp.o[0m
+38	[32m[ 95%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_383.cpp.o[0m
+38	[32m[ 96%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_384.cpp.o[0m
+38	[32m[ 96%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_385.cpp.o[0m
+38	[32m[ 96%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_386.cpp.o[0m
+38	[32m[ 96%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_387.cpp.o[0m
+38	[32m[ 97%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_388.cpp.o[0m
+38	[32m[ 97%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_389.cpp.o[0m
+38	[32m[ 97%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_390.cpp.o[0m
+38	[32m[ 97%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_391.cpp.o[0m
+38	[32m[ 98%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_392.cpp.o[0m
+38	[32m[ 98%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_393.cpp.o[0m
+38	[32m[ 98%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_394.cpp.o[0m
+38	[32m[ 98%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_395.cpp.o[0m
+38	[32m[ 99%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_396.cpp.o[0m
+38	[32m[ 99%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_397.cpp.o[0m
+38	[32m[ 99%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_398.cpp.o[0m
+38	[32m[ 99%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_399.cpp.o[0m
+38	[32m[100%] Building CXX object dbcon/mysql/CMakeFiles/ha_columnstore.dir/unit_400.cpp.o[0m
+2430	[100%] Linking CXX shared library ha_columnstore.so
+2430	[100%] Built target ha_columnstore
+2430	▶  poolallocator --gtest_color=yes
+2430	[==========] Running 40 tests from 8 test suites.
+2430	[ RUN      ] PoolAllocatorTest.Case1
+2430	[       OK ] PoolAllocatorTest.Case1 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case2
+2430	[       OK ] PoolAllocatorTest.Case2 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case3
+2430	[       OK ] PoolAllocatorTest.Case3 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case4
+2430	[       OK ] PoolAllocatorTest.Case4 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case5
+2430	[       OK ] PoolAllocatorTest.Case5 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case6
+2430	[       OK ] PoolAllocatorTest.Case6 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case7
+2430	[       OK ] PoolAllocatorTest.Case7 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case8
+2430	[       OK ] PoolAllocatorTest.Case8 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case9
+2430	[       OK ] PoolAllocatorTest.Case9 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case10
+2430	[       OK ] PoolAllocatorTest.Case10 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case11
+2430	[       OK ] PoolAllocatorTest.Case11 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case12
+2430	[       OK ] PoolAllocatorTest.Case12 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case13
+2430	[       OK ] PoolAllocatorTest.Case13 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case14
+2430	[       OK ] PoolAllocatorTest.Case14 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case15
+2430	[       OK ] PoolAllocatorTest.Case15 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case16
+2430	[       OK ] PoolAllocatorTest.Case16 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case17
+2430	[       OK ] PoolAllocatorTest.Case17 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case18
+2430	[       OK ] PoolAllocatorTest.Case18 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case19
+2430	[       OK ] PoolAllocatorTest.Case19 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.DeallocateOOBBlock
+2430	/src/tests/poolallocator.cpp:92: Failure
+2430	[  FAILED  ] PoolAllocatorTest.DeallocateOOBBlock (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case20
+2430	[       OK ] PoolAllocatorTest.Case20 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case21
+2430	[       OK ] PoolAllocatorTest.Case21 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case22
+2430	[       OK ] PoolAllocatorTest.Case22 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case23
+2430	[       OK ] PoolAllocatorTest.Case23 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case24
+2430	[       OK ] PoolAllocatorTest.Case24 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case25
+2430	[       OK ] PoolAllocatorTest.Case25 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case26
+2430	[       OK ] PoolAllocatorTest.Case26 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case27
+2430	[       OK ] PoolAllocatorTest.Case27 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case28
+2430	[       OK ] PoolAllocatorTest.Case28 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case29
+2430	[       OK ] PoolAllocatorTest.Case29 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case30
+2430	[       OK ] PoolAllocatorTest.Case30 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case31
+2430	[       OK ] PoolAllocatorTest.Case31 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case32
+2430	[       OK ] PoolAllocatorTest.Case32 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case33
+2430	[       OK ] PoolAllocatorTest.Case33 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case34
+2430	[       OK ] PoolAllocatorTest.Case34 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case35
+2430	[       OK ] PoolAllocatorTest.Case35 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case36
+2430	[       OK ] PoolAllocatorTest.Case36 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case37
+2430	[       OK ] PoolAllocatorTest.Case37 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case38
+2430	[       OK ] PoolAllocatorTest.Case38 (0 ms)
+2430	[ RUN      ] PoolAllocatorTest.Case39
+2430	[       OK ] PoolAllocatorTest.Case39 (0 ms)
+2430	 1 FAILED TEST

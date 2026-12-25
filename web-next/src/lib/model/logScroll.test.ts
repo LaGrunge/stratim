@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { atEnd, isAtEnd, lineAt, moved, PAD, ROW, settle, whole, type Log } from './logScroll';
+import { atEnd, blank, isAtEnd, lineAt, moved, PAD, roomFor, ROW, settle, whole, type Log } from './logScroll';
 
 const flat = (lines: number, height = 220): Log => ({ lines, height, high: () => ROW });
 /** Each fifth line takes ten rows, more than the window has. */
@@ -75,6 +75,22 @@ describe('the place in a log', () => {
     // one higher than the window is shown from its top
     const high: Log = { ...log, high: (i) => (i === 110 ? 5000 : ROW) };
     expect(whole(settle({ line: 105, y: 0 }, high), 110, high)).toEqual({ line: 110, y: 0 });
+  });
+
+  it('keeps a header in its place with room under the last line, for a part of the window', () => {
+    const log = flat(1000);
+    // nine lines are left under it, in a window of ten
+    const near = { line: 995, y: 0 };
+    expect(blank(near, log)).toBe(220 - PAD - 5 * ROW);
+    expect(roomFor({ line: 993, y: 0 }, log)).toBe(220 - PAD - 7 * ROW);
+    const kept = { ...log, room: roomFor({ line: 993, y: 0 }, log) };
+    expect(settle({ line: 993, y: 0 }, kept)).toEqual({ line: 993, y: 0 });
+    // no more than that, and not further down
+    expect(moved({ line: 993, y: 0 }, 50, kept)).toEqual({ line: 993, y: 0 });
+    expect(roomFor({ line: 999, y: 0 }, log)).toBe(88);
+    expect(atEnd(kept)).toEqual(atEnd(log));
+    expect(roomFor({ line: 2, y: 0 }, flat(5)), 'a log that fits').toBe(0);
+    expect(blank(atEnd(log), log)).toBe(0);
   });
 
   it('of millions of lines does not go over them all', () => {

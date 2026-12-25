@@ -25,6 +25,7 @@
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/after?step= sends the event that the after of a step began;
+// POST /__fixture/groups?step=&log=&pending=&exit=&cause= gives a step a log with groups (GroupsMode in groups.ts);
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
 // a key of its config that is none, or has the one of ?number= fail by a config that is no YAML, with its event;
@@ -73,6 +74,7 @@ import {
   SHAPES,
   ticketsOf,
 } from './data.ts';
+import { setGroups, type GroupsMode } from './groups.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
 import { canceledBy, CONFIG_ERROR, CONFIG_WARNING, configOf } from './config.ts';
 import { cronHeads, cronsApi, cronsV2, setCrons, type CronsMode } from './crons.ts';
@@ -1236,6 +1238,9 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
         line_count: spec.lines,
         bytes: spec.lines * 72,
         last_line_t_s: spec.seconds,
+        ...(spec.pending && spec.pending-- > 0
+          ? { groups_pending: true }
+          : spec.groups?.length && { groups: spec.groups, untrusted: true }),
       });
     try {
       return send(req, res, 200, logWindow(step, u));
@@ -1357,6 +1362,17 @@ createServer((req, res) => {
     const p = [...pipelines.values()].find((x) => x.workflows.some((w) => w.steps.some((s) => s.id === id)));
     if (p) stepEvent(p, { ...stepById(id)!, status: 'running' }, 'step.after', 'debug');
     res.writeHead(p ? 204 : 404).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/groups' && req.method === 'POST') {
+    const id = Number(u.searchParams.get('step'));
+    const step = [...pipelines.values()].flatMap((p) => p.workflows.flatMap((w) => w.steps)).find((s) => s.id === id);
+    if (step)
+      setGroups(step, u.searchParams.get('log') as GroupsMode, Number(u.searchParams.get('pending')), {
+        exit: Number(u.searchParams.get('exit')),
+        cause: u.searchParams.get('cause'),
+      });
+    res.writeHead(step ? 204 : 404).end();
     return;
   }
   if (u.pathname === '/__fixture/touch' && req.method === 'POST') {

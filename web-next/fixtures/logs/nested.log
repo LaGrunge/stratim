@@ -1,0 +1,177 @@
+0	▶  bootstrap_mcs.sh --install
+12	Bootstrapping MariaDB ColumnStore
+12	::group::Configure
+12	Configure: line 1 of the part
+12	Configure: line 2 of the part
+12	Configure: line 3 of the part
+12	Configure: line 4 of the part
+12	Configure: line 5 of the part
+12	Configure: line 6 of the part
+12	Configure: line 7 of the part
+12	Configure: line 8 of the part
+12	Configure: line 9 of the part
+12	Configure: line 10 of the part
+12	Configure: line 11 of the part
+12	Configure: line 12 of the part
+12	Configure: line 13 of the part
+12	Configure: line 14 of the part
+12	Configure: line 15 of the part
+12	Configure: line 16 of the part
+12	Configure: line 17 of the part
+12	Configure: line 18 of the part
+12	Configure: line 19 of the part
+12	Configure: line 20 of the part
+12	Configure: line 21 of the part
+12	Configure: line 22 of the part
+12	Configure: line 23 of the part
+12	Configure: line 24 of the part
+12	Configure: line 25 of the part
+12	Configure: line 26 of the part
+12	Configure: line 27 of the part
+12	Configure: line 28 of the part
+12	Configure: line 29 of the part
+12	Configure: line 30 of the part
+12	Configure: line 31 of the part
+12	Configure: line 32 of the part
+12	Configure: line 33 of the part
+12	Configure: line 34 of the part
+12	Configure: line 35 of the part
+12	Configure: line 36 of the part
+12	Configure: line 37 of the part
+12	Configure: line 38 of the part
+12	Configure: line 39 of the part
+12	Configure: line 40 of the part
+12	Configure: line 41 of the part
+12	Configure: line 42 of the part
+12	Configure: line 43 of the part
+12	Configure: line 44 of the part
+12	Configure: line 45 of the part
+12	::endgroup::
+12	::group::Build
+12	Build: line 1 of the part
+12	Build: line 2 of the part
+12	Build: line 3 of the part
+12	Build: line 4 of the part
+12	Build: line 5 of the part
+12	Build: line 6 of the part
+12	Build: line 7 of the part
+12	Build: line 8 of the part
+12	Build: line 9 of the part
+12	Build: line 10 of the part
+12	Build: line 11 of the part
+12	Build: line 12 of the part
+12	Build: line 13 of the part
+12	Build: line 14 of the part
+12	Build: line 15 of the part
+12	Build: line 16 of the part
+12	Build: line 17 of the part
+12	Build: line 18 of the part
+12	Build: line 19 of the part
+12	Build: line 20 of the part
+12	Build: line 21 of the part
+12	Build: line 22 of the part
+12	Build: line 23 of the part
+12	Build: line 24 of the part
+12	Build: line 25 of the part
+12	Build: line 26 of the part
+12	Build: line 27 of the part
+12	Build: line 28 of the part
+12	Build: line 29 of the part
+12	Build: line 30 of the part
+12	Build: line 31 of the part
+12	Build: line 32 of the part
+12	Build: line 33 of the part
+12	Build: line 34 of the part
+12	Build: line 35 of the part
+12	Build: line 36 of the part
+12	Build: line 37 of the part
+12	Build: line 38 of the part
+12	Build: line 39 of the part
+12	Build: line 40 of the part
+12	Build: line 41 of the part
+12	Build: line 42 of the part
+12	Build: line 43 of the part
+12	Build: line 44 of the part
+12	Build: line 45 of the part
+12	::endgroup::
+12	::group::Test
+12	Test: line 1 of the part
+12	Test: line 2 of the part
+12	Test: line 3 of the part
+12	Test: line 4 of the part
+12	Test: line 5 of the part
+12	Test: line 6 of the part
+12	Test: line 7 of the part
+12	Test: line 8 of the part
+12	Test: line 9 of the part
+12	Test: line 10 of the part
+12	Test: line 11 of the part
+12	Test: line 12 of the part
+12	Test: line 13 of the part
+12	Test: line 14 of the part
+12	Test: line 15 of the part
+12	Test: line 16 of the part
+12	Test: line 17 of the part
+12	Test: line 18 of the part
+12	Test: line 19 of the part
+12	Test: line 20 of the part
+12	Test: line 21 of the part
+12	Test: line 22 of the part
+12	Test: line 23 of the part
+12	Test: line 24 of the part
+12	Test: line 25 of the part
+12	Test: line 26 of the part
+12	Test: line 27 of the part
+12	Test: line 28 of the part
+12	Test: line 29 of the part
+12	Test: line 30 of the part
+12	Test: line 31 of the part
+12	Test: line 32 of the part
+12	Test: line 33 of the part
+12	Test: line 34 of the part
+12	Test: line 35 of the part
+12	Test: line 36 of the part
+12	Test: line 37 of the part
+12	Test: line 38 of the part
+12	Test: line 39 of the part
+12	Test: line 40 of the part
+12	Test: line 41 of the part
+12	Test: line 42 of the part
+12	Test: line 43 of the part
+12	Test: line 44 of the part
+12	Test: line 45 of the part
+12	::endgroup::
+12	FAILED: the server did not start
+2415	▶  tail -n 30 /var/log/mariadb.log
+2420	2026-12-24 21:46:01 0 [Note] InnoDB: shutting down, page 1
+2420	2026-12-24 21:46:02 0 [Note] InnoDB: shutting down, page 2
+2420	2026-12-24 21:46:03 0 [Note] InnoDB: shutting down, page 3
+2420	2026-12-24 21:46:04 0 [Note] InnoDB: shutting down, page 4
+2420	2026-12-24 21:46:05 0 [Note] InnoDB: shutting down, page 5
+2420	2026-12-24 21:46:06 0 [Note] InnoDB: shutting down, page 6
+2420	2026-12-24 21:46:07 0 [Note] InnoDB: shutting down, page 7
+2420	2026-12-24 21:46:08 0 [Note] InnoDB: shutting down, page 8
+2420	2026-12-24 21:46:09 0 [Note] InnoDB: shutting down, page 9
+2420	2026-12-24 21:46:10 0 [Note] InnoDB: shutting down, page 10
+2420	2026-12-24 21:46:11 0 [Note] InnoDB: shutting down, page 11
+2420	2026-12-24 21:46:12 0 [Note] InnoDB: shutting down, page 12
+2420	2026-12-24 21:46:13 0 [Note] InnoDB: shutting down, page 13
+2420	2026-12-24 21:46:14 0 [Note] InnoDB: shutting down, page 14
+2420	2026-12-24 21:46:15 0 [Note] InnoDB: shutting down, page 15
+2420	2026-12-24 21:46:16 0 [Note] InnoDB: shutting down, page 16
+2420	2026-12-24 21:46:17 0 [Note] InnoDB: shutting down, page 17
+2420	2026-12-24 21:46:18 0 [Note] InnoDB: shutting down, page 18
+2420	2026-12-24 21:46:19 0 [Note] InnoDB: shutting down, page 19
+2420	2026-12-24 21:46:20 0 [Note] InnoDB: shutting down, page 20
+2420	2026-12-24 21:46:21 0 [Note] InnoDB: shutting down, page 21
+2420	2026-12-24 21:46:22 0 [Note] InnoDB: shutting down, page 22
+2420	2026-12-24 21:46:23 0 [Note] InnoDB: shutting down, page 23
+2420	2026-12-24 21:46:24 0 [Note] InnoDB: shutting down, page 24
+2420	2026-12-24 21:46:25 0 [Note] InnoDB: shutting down, page 25
+2420	2026-12-24 21:46:26 0 [Note] InnoDB: shutting down, page 26
+2420	2026-12-24 21:46:27 0 [Note] InnoDB: shutting down, page 27
+2420	2026-12-24 21:46:28 0 [Note] InnoDB: shutting down, page 28
+2420	2026-12-24 21:46:29 0 [Note] InnoDB: shutting down, page 29
+2420	2026-12-24 21:46:30 0 [Note] InnoDB: shutting down, page 30
+2420	▶  echo copied 3 files
+2420	copied 3 files

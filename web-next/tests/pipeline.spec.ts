@@ -258,7 +258,8 @@ test('the log has the colors of its tool; a match of a search is over them, and 
   const hit = page.locator('.ln.sel .x');
   await expect(hit.locator('mark')).toHaveText('OK ]');
   await expect(hit.locator('.c3')).toHaveText('[');
-  await page.locator('.ln[data-n="1"] .n').click();
+  // from the top of the log the first line is the first that matches
+  await expect(page).toHaveURL(/[?&]L=1$/);
   await page.getByRole('button', { name: 'Copy lines' }).click();
   await expect.poll(() => clipboard(page)).toBe(text + '\n');
 });

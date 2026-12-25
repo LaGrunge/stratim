@@ -300,6 +300,27 @@ test('the log scrolls at 60 fps through pages it has to fetch, no long tasks', a
   expect(jump).toBeLessThanOrEqual(300);
 });
 
+// 300,000 lines, all but the cause under 2,000 headers; in a group each, none of which ends; and with no group at all
+for (const log of ['big', 'endless', 'big-flat'])
+  test(`a log with groups opens at its cause and scrolls as fast as one without: ${log}`, async ({ page }) => {
+    const step = 9118004;
+    await page.request.post(`/__fixture/groups?step=${step}&log=${log}`);
+    await page.goto(P4518);
+    await markAt(page, 'pipeline:content');
+    await page.getByRole('button', { name: /no such column/ }).evaluate((el: HTMLElement) => {
+      performance.mark('open:group-log');
+      el.click();
+    });
+    const start = await markAt(page, 'open:group-log');
+    const end = await markAt(page, 'log:cause-visible');
+    report(`open-${log}`, end - start, 300);
+    expect(end - start).toBeLessThanOrEqual(300);
+    await page.getByTestId('log').hover();
+    const r = await scroll(page, `scroll-${log}`, Array<number>(60).fill(-700));
+    expect(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);
+    expect(r.longTasks).toBe(0);
+  });
+
 test.describe('pipelines list', () => {
   const LIST = '/pipelines';
 

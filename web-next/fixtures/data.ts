@@ -17,7 +17,16 @@
 // 1 killed, 1 passed on retry, 4 skipped, and logs made up line by line on
 // request, the longest "300 MB" (4.2M lines) without storing any of it.
 // Runs under plain Node (type stripping): erasable TypeScript only.
-import type { Cause, ExplainResult, LogLine, PipelineSummary, Step, Ticket, Workflow } from '../src/lib/api/types.ts';
+import type {
+  Cause,
+  ExplainResult,
+  LogGroup,
+  LogLine,
+  PipelineSummary,
+  Step,
+  Ticket,
+  Workflow,
+} from '../src/lib/api/types.ts';
 
 export const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 export const REPO_ID = 2;
@@ -140,6 +149,11 @@ export interface LogSpec {
   kind: 'mtr' | 'build' | 'gtest' | 'gotest' | 'plain';
   suite: string;
   seconds: number;
+  /** its lines, of one that is not made up here (groups.ts) */
+  at?: (n: number) => LogLine;
+  groups?: LogGroup[];
+  /** how many asks yet are told that the groups are being found */
+  pending?: number;
 }
 
 export const GOTEST_CAUSE_TITLE =
@@ -449,6 +463,10 @@ const pad = (s: string, n: number) => (s.length >= n ? s : s + ' '.repeat(n - s.
 
 /** Line n of a log, from 1. */
 export function lineOf(spec: LogSpec, n: number): LogLine {
+  if (spec.at) {
+    const { s: _, ...line } = spec.at(n);
+    return line;
+  }
   const t_s = Math.floor(((n - 1) / spec.lines) * spec.seconds);
   if (spec.causeLine !== undefined && spec.kind !== 'gotest') {
     const around = (spec.kind === 'gtest' ? GTEST : spec.lost ? LOST : AROUND).get(n - spec.causeLine);
@@ -496,6 +514,7 @@ export function lineOf(spec: LogSpec, n: number): LogLine {
 
 /** The colors of a line, as its tool gave it: cmake's green, gtest's green and red, and a warning with a pill. */
 export function stylesOf(spec: LogSpec, { n, text }: LogLine): LogLine['s'] {
+  if (spec.at) return spec.at(n).s;
   const end = text.indexOf(']') + 1;
   switch (spec.kind) {
     case 'build':

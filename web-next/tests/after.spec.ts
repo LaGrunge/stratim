@@ -54,13 +54,14 @@ for (const width of [1440, 390, 360])
     await expect(panel.locator('.ti .s')).not.toContainText('exit 0');
     const cut = await panel.locator('.ti .s').evaluate((e) => e.scrollWidth > e.clientWidth);
     expect(cut, 'all of it is seen').toBe(false);
-    const bar = page.getByTestId('after-bar');
-    await expect(bar).toContainText(
-      'commands of this step that run when its own end, whatever the result · 2m 14s · exit 7',
-    );
-    await bar.getByRole('button', { name: 'after:' }).click();
-    await expect(page.locator('.ln.aft')).toHaveAttribute('data-n', '5');
-    await expect(page.locator('.ln.aft')).toBeInViewport();
+    // its lines are a group of the log, whose header tells of it
+    const log = page.getByTestId('log');
+    await log.press('Home');
+    const head = log.getByRole('button', { name: /^after:/ });
+    await expect(head).toContainText('exit 7');
+    await expect(head).toContainText('2m 14s');
+    await expect(head).toHaveAttribute('title', /run when its own end, whatever the result/);
+    await expect(log.locator('.gh')).toHaveClass(/\bbad\b/);
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(over).toBeLessThanOrEqual(0);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/after-${width}.png` });
@@ -87,7 +88,7 @@ test('an after that began is told by its event, and nothing is read before it', 
   await page.clock.runFor(120_000);
   expect(reads, 'the page lives on events').toBe(before);
   await page.request.post(`/__fixture/after?step=${UNIT}`);
-  await expect(said).toContainText(/Commands passed · after: running, until \d\d:\d\d at most/);
+  await expect(said).toContainText(/Commands passed · after:\srunning, until \d\d:\d\d at most/);
   await expect(page.locator(`#tree-s${UNIT}`)).toContainText('after: running');
   expect(reads).toBe(before + 1);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/after-running.png` });

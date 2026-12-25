@@ -60,6 +60,15 @@ function store<T>(initial: T) {
   };
 }
 
+/** The groups of a log are folded unless the viewer chose another. */
+const folding = store(load('stratim.fold') !== 'off');
+
+export function setFolding(on: boolean) {
+  save('stratim.fold', on ? 'on' : 'off');
+  folding.set(on);
+}
+export const useFolding = () => useSyncExternalStore(folding.subscribe, folding.get);
+
 const isTheme = (t: unknown): t is Theme => (THEMES as readonly unknown[]).includes(t);
 
 /** Graphite unless the viewer chose another (index.html applies it before the first paint). */

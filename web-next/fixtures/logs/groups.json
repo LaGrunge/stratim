@@ -1,0 +1,258 @@
+{
+  "failed": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 4,
+        "title": "apt-get update",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 0
+      },
+      {
+        "from": 5,
+        "to": 26,
+        "title": "apt-get install -y --no-install-recommends cmake g++ ninja-build ca-certificates git ccache libboost-all-dev",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 31
+      },
+      {
+        "from": 27,
+        "to": 59,
+        "title": "cmake -S ci -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        "kind": "command",
+        "t_s": 31,
+        "duration_s": 7
+      },
+      {
+        "from": 60,
+        "to": 462,
+        "title": "cmake --build build --parallel 4",
+        "kind": "command",
+        "t_s": 38,
+        "duration_s": 2392
+      },
+      {
+        "from": 463,
+        "to": 546,
+        "title": "poolallocator --gtest_color=yes",
+        "kind": "command",
+        "t_s": 2430,
+        "duration_s": 6
+      }
+    ]
+  },
+  "nested": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 144,
+        "title": "bootstrap_mcs.sh --install",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 2415
+      },
+      {
+        "from": 3,
+        "to": 49,
+        "title": "Configure",
+        "kind": "group",
+        "t_s": 12,
+        "duration_s": 0
+      },
+      {
+        "from": 50,
+        "to": 96,
+        "title": "Build",
+        "kind": "group",
+        "t_s": 12,
+        "duration_s": 0
+      },
+      {
+        "from": 97,
+        "to": 143,
+        "title": "Test",
+        "kind": "group",
+        "t_s": 12,
+        "duration_s": 0
+      },
+      {
+        "from": 145,
+        "to": 177,
+        "title": "after:",
+        "kind": "after",
+        "t_s": 2415,
+        "duration_s": 21
+      },
+      {
+        "from": 145,
+        "to": 175,
+        "title": "tail -n 30 /var/log/mariadb.log",
+        "kind": "command",
+        "t_s": 2415,
+        "duration_s": 5
+      },
+      {
+        "from": 176,
+        "to": 177,
+        "title": "echo copied 3 files",
+        "kind": "command",
+        "t_s": 2420,
+        "duration_s": 16
+      }
+    ]
+  },
+  "passed": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 4,
+        "title": "apt-get update",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 0
+      },
+      {
+        "from": 5,
+        "to": 26,
+        "title": "apt-get install -y --no-install-recommends cmake g++ ninja-build ca-certificates git ccache libboost-all-dev",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 31
+      },
+      {
+        "from": 27,
+        "to": 59,
+        "title": "cmake -S ci -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        "kind": "command",
+        "t_s": 31,
+        "duration_s": 7
+      },
+      {
+        "from": 60,
+        "to": 462,
+        "title": "cmake --build build --parallel 4",
+        "kind": "command",
+        "t_s": 38,
+        "duration_s": 2392
+      },
+      {
+        "from": 463,
+        "to": 464,
+        "title": "touch build/done || true",
+        "kind": "command",
+        "t_s": 2430,
+        "duration_s": 0
+      },
+      {
+        "from": 465,
+        "to": 527,
+        "title": "ctest --test-dir build --output-on-failure",
+        "kind": "command",
+        "t_s": 2430,
+        "duration_s": 6
+      }
+    ]
+  },
+  "running": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 4,
+        "title": "apt-get update",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 0
+      },
+      {
+        "from": 5,
+        "to": 26,
+        "title": "apt-get install -y --no-install-recommends cmake g++ ninja-build ca-certificates git ccache libboost-all-dev",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 31
+      },
+      {
+        "from": 27,
+        "to": 59,
+        "title": "cmake -S ci -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        "kind": "command",
+        "t_s": 31,
+        "duration_s": 7
+      },
+      {
+        "from": 60,
+        "to": 300,
+        "title": "cmake --build build --parallel 4",
+        "kind": "command",
+        "t_s": 38,
+        "open": true
+      }
+    ]
+  },
+  "running-on": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 4,
+        "title": "apt-get update",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 0
+      },
+      {
+        "from": 5,
+        "to": 26,
+        "title": "apt-get install -y --no-install-recommends cmake g++ ninja-build ca-certificates git ccache libboost-all-dev",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 31
+      },
+      {
+        "from": 27,
+        "to": 59,
+        "title": "cmake -S ci -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        "kind": "command",
+        "t_s": 31,
+        "duration_s": 7
+      },
+      {
+        "from": 60,
+        "to": 462,
+        "title": "cmake --build build --parallel 4",
+        "kind": "command",
+        "t_s": 38,
+        "duration_s": 2392
+      },
+      {
+        "from": 463,
+        "to": 464,
+        "title": "touch build/done || true",
+        "kind": "command",
+        "t_s": 2430,
+        "duration_s": 0
+      },
+      {
+        "from": 465,
+        "to": 480,
+        "title": "ctest --test-dir build --output-on-failure",
+        "kind": "command",
+        "t_s": 2430,
+        "open": true
+      }
+    ]
+  },
+  "single": {
+    "groups": [
+      {
+        "from": 1,
+        "to": 149,
+        "title": "make -j8",
+        "kind": "command",
+        "t_s": 0,
+        "duration_s": 2436
+      }
+    ]
+  }
+}

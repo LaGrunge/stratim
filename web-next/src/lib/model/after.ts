@@ -40,7 +40,7 @@ function endOf(status: string | undefined, exit: number | undefined, error: stri
     case 'timeout':
       return error ? `stopped: ${bare(error)}` : 'stopped: ran too long';
     default:
-      return exit ? `failed, exit code ${exit}` : error ? `failed: ${bare(error)}` : 'failed';
+      return exit ? `failed, exit\u00a0code\u00a0${exit}` : error ? `failed: ${bare(error)}` : 'failed';
   }
 }
 
