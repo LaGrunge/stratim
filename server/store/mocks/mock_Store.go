@@ -19106,6 +19106,146 @@ func (_c *MockStore_StepGet_Call) RunAndReturn(run func(stepID int64) (*model.St
 	return _c
 }
 
+// StepGroupsFind provides a mock function for the type MockStore
+func (_mock *MockStore) StepGroupsFind(ctx context.Context, stepID int64) (*model.StepGroups, error) {
+	ret := _mock.Called(ctx, stepID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepGroupsFind")
+	}
+
+	var r0 *model.StepGroups
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) (*model.StepGroups, error)); ok {
+		return returnFunc(ctx, stepID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64) *model.StepGroups); ok {
+		r0 = returnFunc(ctx, stepID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.StepGroups)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64) error); ok {
+		r1 = returnFunc(ctx, stepID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepGroupsFind_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepGroupsFind'
+type MockStore_StepGroupsFind_Call struct {
+	*mock.Call
+}
+
+// StepGroupsFind is a helper method to define mock.On call
+//   - ctx context.Context
+//   - stepID int64
+func (_e *MockStore_Expecter) StepGroupsFind(ctx any, stepID any) *MockStore_StepGroupsFind_Call {
+	return &MockStore_StepGroupsFind_Call{Call: _e.mock.On("StepGroupsFind", ctx, stepID)}
+}
+
+func (_c *MockStore_StepGroupsFind_Call) Run(run func(ctx context.Context, stepID int64)) *MockStore_StepGroupsFind_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepGroupsFind_Call) Return(stepGroups *model.StepGroups, err error) *MockStore_StepGroupsFind_Call {
+	_c.Call.Return(stepGroups, err)
+	return _c
+}
+
+func (_c *MockStore_StepGroupsFind_Call) RunAndReturn(run func(ctx context.Context, stepID int64) (*model.StepGroups, error)) *MockStore_StepGroupsFind_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StepGroupsSave provides a mock function for the type MockStore
+func (_mock *MockStore) StepGroupsSave(ctx context.Context, attempt int, groups *model.StepGroups) (bool, error) {
+	ret := _mock.Called(ctx, attempt, groups)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StepGroupsSave")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, *model.StepGroups) (bool, error)); ok {
+		return returnFunc(ctx, attempt, groups)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int, *model.StepGroups) bool); ok {
+		r0 = returnFunc(ctx, attempt, groups)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int, *model.StepGroups) error); ok {
+		r1 = returnFunc(ctx, attempt, groups)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_StepGroupsSave_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StepGroupsSave'
+type MockStore_StepGroupsSave_Call struct {
+	*mock.Call
+}
+
+// StepGroupsSave is a helper method to define mock.On call
+//   - ctx context.Context
+//   - attempt int
+//   - groups *model.StepGroups
+func (_e *MockStore_Expecter) StepGroupsSave(ctx any, attempt any, groups any) *MockStore_StepGroupsSave_Call {
+	return &MockStore_StepGroupsSave_Call{Call: _e.mock.On("StepGroupsSave", ctx, attempt, groups)}
+}
+
+func (_c *MockStore_StepGroupsSave_Call) Run(run func(ctx context.Context, attempt int, groups *model.StepGroups)) *MockStore_StepGroupsSave_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int
+		if args[1] != nil {
+			arg1 = args[1].(int)
+		}
+		var arg2 *model.StepGroups
+		if args[2] != nil {
+			arg2 = args[2].(*model.StepGroups)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_StepGroupsSave_Call) Return(saved bool, err error) *MockStore_StepGroupsSave_Call {
+	_c.Call.Return(saved, err)
+	return _c
+}
+
+func (_c *MockStore_StepGroupsSave_Call) RunAndReturn(run func(ctx context.Context, attempt int, groups *model.StepGroups) (bool, error)) *MockStore_StepGroupsSave_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // StepList provides a mock function for the type MockStore
 func (_mock *MockStore) StepList(pipelineID int64) ([]*model.Step, error) {
 	ret := _mock.Called(pipelineID)

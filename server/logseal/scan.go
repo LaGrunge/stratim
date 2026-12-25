@@ -111,7 +111,7 @@ func (s *Sealer) Scan(ctx context.Context) error {
 // whether the step is passed.
 func (s *Sealer) scan(ctx context.Context, step *model.LogStep) (pass bool, _ error) {
 	now := s.opts.Now()
-	own := believed(step.Finished, step.PipelineCreated, now.Unix())
+	own := service_log.Believed(step.Finished, step.PipelineCreated, now.Unix())
 	// not before the end of the pipeline, whatever the clock of its agent says
 	ended := time.Unix(max(own, step.PipelineUpdated), 0)
 	over := step.PipelineStatus.IsDone() && ended.Before(now.Add(-service_log.LateFor-settleMargin))

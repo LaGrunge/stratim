@@ -176,6 +176,7 @@ func setupWorkflowEnd(s store.Store, registerer prometheus.Registerer) pipeline.
 		Statuses:  server.Config.Services.Statuses,
 		Metrics:   newWorkflowEndMetrics(registerer),
 		Jobs:      newPipelineJobs(server.Config.Services.Jobs),
+		StepJobs:  newStepJobs(server.Config.Services.Jobs, server.Config.Services.LogSeal),
 	}
 }
 
@@ -288,7 +289,9 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	logs := chunked.New(server.Config.Services.LogStore, s, blobs)
 	server.Config.Services.LogStore = logs
 	server.Config.Server.PublicOutputs = c.Bool("outputs-public")
-	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s, Causes: s})
+	groups := explain.NewGroups(ctx, logs, s)
+	bg.Add(groups.Wait)
+	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s, Causes: s, Groups: groups})
 	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
 	server.Config.Services.LogSeal = logseal.New(s, logs, blobs, logseal.Options{
 		Enabled: c.Bool("log-seal"), NoSweep: !c.Bool("log-seal-sweep"), Workers: c.Int("log-seal-workers"),

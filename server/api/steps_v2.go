@@ -140,7 +140,10 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Description	time of its last line in seconds since the step started: what to know before reading it. Of a store
 //	@Description	that cannot tell them, the log is read. Of a log that is gone deleted is true. If the
 //	@Description	server deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many
-//	@Description	days it was kept; if not, somebody did.
+//	@Description	days it was kept; if not, somebody did. The groups are the commands of the step, what they put
+//	@Description	between lines ::group::name and ::endgroup::, and its after, with their lines and times. Their
+//	@Description	titles are text of the log: untrusted is true if there are any. While groups_pending is true they
+//	@Description	are being found: ask again.
 //	@Router			/v2/steps/{step_id}/log/meta [get]
 //	@Produce		json
 //	@Success		200	{object}	explain.LogMeta
@@ -159,7 +162,11 @@ func StepLogMetaV2(w *explain.Windows) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		meta, step, err := stepLogMeta(c, c.Request.Context(), w, id)
+		if w == nil {
+			stepLogV2Error(c, errNoWindows)
+			return
+		}
+		meta, step, err := readStepLog(c, c.Request.Context(), id, w.MetaWithGroups)
 		if err != nil {
 			stepLogV2Error(c, err)
 			return
@@ -231,18 +238,20 @@ func explainStep(c *gin.Context, parent context.Context, x *explain.Explainer, i
 // may read.
 func stepLogWindow(c *gin.Context, parent context.Context, w *explain.Windows, id int64, q explain.WindowQuery) (*explain.Window, *model.Step, error) {
 	if w == nil {
-		return nil, nil, view.Errorf(view.Unavailable, "log windows are not available")
+		return nil, nil, errNoWindows
 	}
 	return readStepLog(c, parent, id, func(ctx context.Context, step *model.Step) (*explain.Window, error) {
 		return w.Window(ctx, step, q)
 	})
 }
 
+var errNoWindows = view.Errorf(view.Unavailable, "log windows are not available")
+
 // stepLogMeta tells what the log of a step the user of the request may read
 // is.
 func stepLogMeta(c *gin.Context, parent context.Context, w *explain.Windows, id int64) (*explain.LogMeta, *model.Step, error) {
 	if w == nil {
-		return nil, nil, view.Errorf(view.Unavailable, "log windows are not available")
+		return nil, nil, errNoWindows
 	}
 	return readStepLog(c, parent, id, w.Meta)
 }

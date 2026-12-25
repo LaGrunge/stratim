@@ -655,7 +655,7 @@ func TestFlakesReads(t *testing.T) {
 
 // The excerpts are read only where asked for.
 func TestStepCausesOf(t *testing.T) {
-	s := statsServers(t, new(model.Step), new(model.StepCause))[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.StepGroups))[0]
 	for id := int64(1); id <= 2; id++ {
 		_, err := s.engine.Insert(&model.Step{ID: id, PipelineID: 1, PPID: 1, PID: int(id), UUID: fmt.Sprint(id)})
 		require.NoError(t, err)

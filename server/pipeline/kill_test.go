@@ -39,6 +39,19 @@ func (r *recordedEvents) PublishPipelineEvent(_ context.Context, _ *model.Repo, 
 	return nil
 }
 
+// recordedStepJobs are the steps whose jobs were queued; it fails with err.
+type recordedStepJobs struct {
+	t     *testing.T
+	steps []int64
+	err   error
+}
+
+func (r *recordedStepJobs) Ended(step *model.Step) error {
+	assert.NotZero(r.t, step.Finished)
+	r.steps = append(r.steps, step.ID)
+	return r.err
+}
+
 // The end of a step left pending or running, by how its workflow ended.
 func TestStepEndState(t *testing.T) {
 	started := &model.Step{Started: 1, Type: model.StepTypeCommands}
@@ -80,9 +93,10 @@ func TestSweepCanceledWorkflows(t *testing.T) {
 	s.EXPECT().GetRepo(int64(8)).Return(&model.Repo{ID: 8}, nil).Once()
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{{ID: 1, State: model.StatusKilled}}, nil).Once()
 	s.EXPECT().PipelineFinish(mock.Anything).Return(false, nil).Once()
-	events := &recordedEvents{}
+	events, jobs := &recordedEvents{}, &recordedStepJobs{t: t}
 
-	require.NoError(t, SweepCanceledWorkflows(t.Context(), WorkflowEnd{Store: s, Publisher: events}, now))
+	require.NoError(t, SweepCanceledWorkflows(t.Context(), WorkflowEnd{Store: s, Publisher: events, StepJobs: jobs}, now))
+	assert.Equal(t, []int64{2}, jobs.steps)
 	assert.Equal(t, model.StatusKilled, left.State)
 	require.Len(t, events.pipelines, 1)
 	assert.Equal(t, model.StatusKilled, events.pipelines[0].Status, "the pipeline stays killed")
@@ -199,18 +213,25 @@ func TestKillWorkflow(t *testing.T) {
 		{ID: 4, State: model.StatusPending},
 	}}
 	s := store_mocks.NewMockStore(t)
+	jobs := &recordedStepJobs{t: t, err: errors.New("the queue is away")}
 	s.EXPECT().RestartsTakingOver(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(true, nil).Once()
 	// each written only if still as read
-	s.EXPECT().StepFinish(stepIs(3, model.StatusKilled), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
+	s.EXPECT().StepFinish(stepIs(3, model.StatusKilled), []model.StatusValue{model.StatusPending, model.StatusRunning}).RunAndReturn(
+		func(*model.Step, ...model.StatusValue) (bool, error) {
+			assert.Equal(t, []int64{3}, jobs.steps, "queued before the end is written")
+			return true, nil
+		},
+	).Once()
 	s.EXPECT().StepFinish(stepIs(4, model.StatusCanceled), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
 
-	won, err := KillWorkflow(s, workflow)
+	won, err := KillWorkflow(s, jobs, workflow)
 	require.NoError(t, err)
 	assert.True(t, won)
 	assert.Equal(t, model.StatusKilled, workflow.State)
 	assert.Equal(t, model.StatusSuccess, workflow.Children[0].State)
 	assert.NotZero(t, workflow.Children[1].Finished)
+	assert.Equal(t, []int64{3}, jobs.steps, "those that ran and did not end")
 }
 
 // A workflow that ended meanwhile, its Done first, is left as it is, its
@@ -224,9 +245,11 @@ func TestKillWorkflowLost(t *testing.T) {
 	s.EXPECT().WorkflowFinish(killedWorkflow(1)).Return(false, nil).Once()
 	s.EXPECT().WorkflowLoad(int64(1)).Return(&model.Workflow{ID: 1, State: model.StatusSuccess}, nil).Once()
 
-	won, err := KillWorkflow(s, workflow)
+	jobs := &recordedStepJobs{t: t}
+	won, err := KillWorkflow(s, jobs, workflow)
 	require.NoError(t, err)
 	assert.False(t, won)
+	assert.Empty(t, jobs.steps)
 	assert.Equal(t, model.StatusRunning, workflow.State)
 	assert.Equal(t, model.StatusRunning, workflow.Children[0].State)
 }
@@ -248,7 +271,7 @@ func TestKillWorkflowRunsAgain(t *testing.T) {
 		return step.Attempt == 2 && step.State == model.StatusCanceled
 	}), []model.StatusValue{model.StatusPending, model.StatusRunning}).Return(true, nil).Once()
 
-	won, err := KillWorkflow(s, workflow)
+	won, err := KillWorkflow(s, nil, workflow)
 	require.NoError(t, err)
 	assert.True(t, won)
 	assert.Equal(t, model.StatusKilled, workflow.State)

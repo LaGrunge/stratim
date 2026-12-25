@@ -10,8 +10,10 @@
   ],
   "words": [
     "cmapi",
+    "endgroup",
     "gopanic",
     "gotest",
+    "loggroup",
     "mariadbd",
     "testmain",
     "subtest",

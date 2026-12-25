@@ -44,6 +44,9 @@ test.beforeEach(async ({ page }) => {
   await page.request.post('/__fixture/reset');
 });
 
+// a list asked for as the test ends is answered to nobody
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('lists everybody’s, in the server’s order, with the counts of the states', async ({ page }) => {
   const lists: string[] = [];
   page.on('request', (r) => {

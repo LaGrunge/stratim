@@ -28,7 +28,7 @@ import (
 
 func TestStepTests(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Pipeline), new(model.Workflow), new(model.Step),
-		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject), new(model.StepInput))
+		new(model.LogEntry), new(model.ForgeStatus), new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject), new(model.StepInput))
 	defer closer()
 
 	_, err := store.engine.Insert(

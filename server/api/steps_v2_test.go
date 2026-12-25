@@ -37,6 +37,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/loggroup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
@@ -112,7 +113,7 @@ func newStepsV2Env(t *testing.T) *stepsV2Env {
 	server.Config.Services.Manager = nil // no forge to sync a permission with, unless a test sets one
 	t.Cleanup(func() { server.Config.Services.Manager = manager })
 
-	env.explainer = explain.New(s, explain.Options{})
+	env.explainer = explain.New(s, explain.Options{Groups: explain.NewGroups(t.Context(), s, s)})
 	env.windows = explain.NewWindows(s, env.explainer)
 	return env
 }
@@ -390,7 +391,16 @@ func TestStepsV2LogMeta(t *testing.T) {
 	for _, l := range stepsV2MineLog {
 		size += len(l)
 	}
-	assert.Equal(t, explain.LogMeta{StepID: env.mine.ID, StepStatus: "failure", LineCount: len(stepsV2MineLog), Bytes: int64(size)}, m)
+	assert.Equal(t, explain.LogMeta{StepID: env.mine.ID, StepStatus: "failure", LineCount: len(stepsV2MineLog), Bytes: int64(size), GroupsPending: true}, m, "it has just ended")
+
+	lines, err := loggroup.Table{Groups: []loggroup.Group{{From: 1, To: 1, Title: "make", Kind: loggroup.KindCommand}}}.Encode()
+	require.NoError(t, err)
+	_, err = env.store.StepGroupsSave(t.Context(), env.mine.Attempt, &model.StepGroups{StepID: env.mine.ID, LineCount: len(stepsV2MineLog), Lines: lines})
+	require.NoError(t, err)
+	_, body = env.get(t, fmt.Sprintf("steps/%d/log/meta", env.mine.ID), true)
+	assert.Contains(t, body, `"title":"make","kind":"command"`)
+	assert.Contains(t, body, `"untrusted":true`)
+	assert.NotContains(t, body, "groups_pending")
 }
 
 // slowLogs hands out the first line, then waits for its context.
@@ -485,6 +495,10 @@ func (env *stepsV2Env) getWith(t *testing.T, path string, header http.Header) (i
 // does not change, and is told with an ETag; a step that runs has none.
 func TestStepsV2ETagOfADoneStep(t *testing.T) {
 	env := newStepsV2Env(t)
+	// else the answer changes as they are found
+	_, err := env.store.StepGroupsSave(t.Context(), env.mine.Attempt,
+		&model.StepGroups{StepID: env.mine.ID, LineCount: len(stepsV2MineLog), Lines: []byte("{}")})
+	require.NoError(t, err)
 	for _, route := range []string{"log?from=1", "log/meta", "explain"} {
 		path := fmt.Sprintf("steps/%d/%s", env.mine.ID, route)
 		status, _, header := env.getWith(t, path, nil)

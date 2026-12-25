@@ -277,6 +277,8 @@ test('the diff of a result MTR did not expect has its colors, in the log and on 
 });
 
 test('the log of a step that runs is asked for with its colors', async ({ page }) => {
+  // the step runs on: else it ends 150 ms after the reset, maybe before the page has opened
+  await page.request.post('/__fixture/reset?live=0');
   const p = (await (await page.request.get('/api/v2/pipelines/9119')).json()) as {
     workflows: { steps: { id: number; status: string }[] }[];
   };

@@ -252,7 +252,7 @@ func TestRestartStoredAfterLaterPushes(t *testing.T) {
 // No number is given of a repo that is gone, and nothing is left of those it had.
 func TestPipelineNumbersOfADeletedRepo(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Step), new(model.Workflow), new(model.PipelineConfig), new(model.LogEntry), new(model.ForgeStatus),
-		new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet),
+		new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.TestResult), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet),
 		new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput), new(model.Org), new(model.Repo), new(model.Secret), new(model.Config),
 		new(model.Perm), new(model.Cron), new(model.Registry), new(model.Redirection), new(model.UnrunPush), new(model.Pipeline), new(model.Pull), new(model.PullSync),
 		new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),

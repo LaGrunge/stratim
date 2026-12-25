@@ -9098,7 +9098,7 @@ const docTemplate = `{
         },
         "/v2/steps/{step_id}/log/meta": {
             "get": {
-                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read. Of a log that is gone deleted is true. If the\nserver deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many\ndays it was kept; if not, somebody did.",
+                "description": "The lines of the step's log, the bytes it takes in the store, which its text takes at most, and the\ntime of its last line in seconds since the step started: what to know before reading it. Of a store\nthat cannot tell them, the log is read. Of a log that is gone deleted is true. If the\nserver deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many\ndays it was kept; if not, somebody did. The groups are the commands of the step, what they put\nbetween lines ::group::name and ::endgroup::, and its after, with their lines and times. Their\ntitles are text of the log: untrusted is true if there are any. While groups_pending is true they\nare being found: ask again.",
                 "produces": [
                     "application/json"
                 ],
@@ -12231,6 +12231,58 @@ const docTemplate = `{
                 "LogEntryProgress"
             ]
         },
+        "LogGroup": {
+            "type": "object",
+            "properties": {
+                "duration_s": {
+                    "type": "integer"
+                },
+                "from": {
+                    "description": "From and To are its first line, that with its title, and its last, from 1. An after\nthat wrote nothing yet has a To before its From.",
+                    "type": "integer"
+                },
+                "kind": {
+                    "enum": [
+                        "command",
+                        "group",
+                        "after"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/LogGroupKind"
+                        }
+                    ]
+                },
+                "open": {
+                    "description": "Open tells that it goes on: the step writes into it.",
+                    "type": "boolean"
+                },
+                "t_s": {
+                    "description": "TS is when it began, in seconds since the step started, and DurationS how long\nit took: until what follows it began, or its part ended. Not there while it is open.",
+                    "type": "integer"
+                },
+                "title": {
+                    "description": "Title is the first line of the command, or the name, cut at 200 bytes.",
+                    "type": "string"
+                },
+                "to": {
+                    "type": "integer"
+                }
+            }
+        },
+        "LogGroupKind": {
+            "type": "string",
+            "enum": [
+                "command",
+                "group",
+                "after"
+            ],
+            "x-enum-varnames": [
+                "KindCommand",
+                "KindGroup",
+                "KindAfter"
+            ]
+        },
         "LogLine": {
             "type": "object",
             "properties": {
@@ -12258,6 +12310,16 @@ const docTemplate = `{
                     "description": "ExpiredAt is when the server deleted it, in RFC 3339.",
                     "type": "string"
                 },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/LogGroup"
+                    }
+                },
+                "groups_pending": {
+                    "description": "GroupsPending tells that they are being found: ask again. Those that are told by then,\nif any, lack the last ones.",
+                    "type": "boolean"
+                },
                 "kept_days": {
                     "description": "KeptDays is for how many days it was kept.",
                     "type": "integer"
@@ -12276,6 +12338,14 @@ const docTemplate = `{
                 "step_status": {
                     "description": "StepStatus is the step's.",
                     "type": "string"
+                },
+                "too_many_groups": {
+                    "description": "TooMany tells that there are more than 2000: those within the commands are left out,\nand the commands too if they alone are more.",
+                    "type": "boolean"
+                },
+                "untrusted": {
+                    "description": "Untrusted is true if there are groups: their titles are text of the log.",
+                    "type": "boolean"
                 }
             }
         },

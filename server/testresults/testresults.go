@@ -15,7 +15,8 @@
 // Package testresults keeps the tests of each step that ended, read from
 // its log by a background job: queued as the step's end comes, before it
 // is written, and run once it is, the log read once, the tests counted and
-// those that did not pass kept a row each.
+// those that did not pass kept a row each. The groups of the lines are found
+// as the log is read, and kept too, see loggroup.
 package testresults
 
 import (
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/loggroup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -64,6 +66,7 @@ type Store interface {
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	GetPipeline(id int64) (*model.Pipeline, error)
 	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
+	StepGroupsSave(ctx context.Context, attempt int, groups *model.StepGroups) (saved bool, err error)
 }
 
 // payload is a job's: the step whose tests are read.
@@ -128,10 +131,12 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 	}
 
 	r := testparse.NewReader()
+	groups := loggroup.NewScanner(step)
 	var buf []byte
 	// an after may print the results of the commands once more, or of other tests
 	_, end := step.LogPart(model.PartCommands)
 	if err := h.logs.LogStream(ctx, step, func(entry *model.LogEntry) error {
+		groups.Add(entry)
 		if entry.Line >= end {
 			return nil
 		}
@@ -146,16 +151,31 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 		}
 		return err
 	}
+	lines, err := groups.Table().Encode()
+	if err != nil {
+		return jobs.Permanent(err)
+	}
+	saved, err := h.store.StepGroupsSave(ctx, step.Attempt, &model.StepGroups{StepID: step.ID, PipelineID: step.PipelineID, LineCount: groups.Next(), Lines: lines})
+	if err == nil && !saved {
+		err = againErr(step)
+	}
+	if err != nil {
+		return err
+	}
 	tests, results, err := kept(r.Reports(), pipeline, step, h.now().Unix())
 	if err != nil {
 		return err
 	}
-	saved, err := h.store.StepTestsSave(ctx, step.ID, step.Attempt, tests, results)
+	saved, err = h.store.StepTestsSave(ctx, step.ID, step.Attempt, tests, results)
 	if err == nil && !saved {
-		// what was read is of an attempt that is over
-		return jobs.NotYet(fmt.Errorf("step %d runs again", step.ID))
+		return againErr(step)
 	}
 	return err
+}
+
+// againErr tells that what was read is of an attempt that is over.
+func againErr(step *model.Step) error {
+	return jobs.NotYet(fmt.Errorf("step %d runs again", step.ID))
 }
 
 // kept is what is kept of the reports of a step: the tests of each

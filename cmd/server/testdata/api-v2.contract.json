@@ -5637,6 +5637,49 @@
         }
       }
     },
+    "LogGroup": {
+      "type": "object",
+      "properties": {
+        "duration_s": {
+          "type": "integer"
+        },
+        "from": {
+          "type": "integer"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/LogGroupKind"
+            }
+          ],
+          "enum": [
+            "command",
+            "group",
+            "after"
+          ]
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "t_s": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer"
+        }
+      }
+    },
+    "LogGroupKind": {
+      "type": "string",
+      "enum": [
+        "command",
+        "group",
+        "after"
+      ]
+    },
     "LogLine": {
       "type": "object",
       "properties": {
@@ -5660,6 +5703,15 @@
         "expired_at": {
           "type": "string"
         },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LogGroup"
+          }
+        },
+        "groups_pending": {
+          "type": "boolean"
+        },
         "kept_days": {
           "type": "integer"
         },
@@ -5674,6 +5726,12 @@
         },
         "step_status": {
           "type": "string"
+        },
+        "too_many_groups": {
+          "type": "boolean"
+        },
+        "untrusted": {
+          "type": "boolean"
         }
       }
     },

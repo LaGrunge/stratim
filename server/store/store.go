@@ -547,6 +547,12 @@ type Store interface {
 	// the LogExpired and LogKeptDays of the step with it. Nothing is written if
 	// the step runs again since the attempt.
 	StepLogForget(ctx context.Context, step *model.Step) error
+	// StepGroupsSave keeps the groups of the log of an attempt of a step, in place of
+	// those it had; nothing for a step that is gone, or whose log was deleted. It gives
+	// false, and keeps nothing, if the step runs again since.
+	StepGroupsSave(ctx context.Context, attempt int, groups *model.StepGroups) (saved bool, err error)
+	// StepGroupsFind gives the groups of the log of a step, nil if none are kept.
+	StepGroupsFind(ctx context.Context, stepID int64) (*model.StepGroups, error)
 	// StepCausesFind gives the causes of the failed steps of the pipelines,
 	// by step id, in one query.
 	StepCausesFind(pipelineIDs ...int64) (map[int64]*model.StepCause, error)

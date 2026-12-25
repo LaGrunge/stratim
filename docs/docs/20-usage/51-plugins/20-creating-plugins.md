@@ -90,11 +90,11 @@ Woodpecker's UI supports collapsible output groups for commands, plugin stages, 
 
 <!-- markdownlint-disable no-space-in-code -->
 
-To start a group, print a line beginning with `▶  ` (`▶` followed by two ASCII spaces), then a nonempty title. Leading and trailing whitespace is ignored when detecting group headings. A single space, an embedded marker, or an empty or whitespace-only title does not start a group.
+To start a group, print a line beginning with `▶  ` (`▶` followed by two ASCII spaces), then a nonempty title. Leading and trailing whitespace is ignored when detecting group headings. A single space or an embedded marker does not start a group. If nothing follows the marker, the title is the next line that is not empty.
 
 <!-- markdownlint-enable no-space-in-code -->
 
-Groups are flat: each group includes its heading and all following output until the next group heading or the end of the log. There are no nested groups or explicit end markers. Output before the first group remains visible.
+A group includes its heading and all following output until the next group heading or the end of the log. Output before the first group remains visible.
 
 For example, a plugin can group its build and test output:
 
@@ -104,6 +104,16 @@ make build
 echo "▶  Test suite"
 make test
 ```
+
+Within such a group, and within a command of a step, the lines between `::group::` with a name and `::endgroup::` are a group of their own. It ends with the next `::group::`, or with the group it is in, if nothing ends it before; so there are no deeper ones.
+
+```bash
+echo "::group::Install the packages"
+apt-get install -y cmake
+echo "::endgroup::"
+```
+
+Of a log with more than 2000 groups those between `::group::` and `::endgroup::` are left out, and all of them if the others alone are more.
 
 ## Example plugin
 

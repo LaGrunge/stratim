@@ -17,6 +17,7 @@ package explain
 import (
 	"context"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/loggroup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 )
@@ -35,6 +36,14 @@ type LogMeta struct {
 	// LastLineTS is the time of its last line, in seconds since the step
 	// started.
 	LastLineTS int64 `json:"last_line_t_s"`
+	// Groups are the commands of the step, the groups they made and its after, by their
+	// first line, if they were asked for: at most 2000. Left out if they are not known.
+	loggroup.Table
+	// GroupsPending tells that they are being found: ask again. Those that are told by then,
+	// if any, lack the last ones.
+	GroupsPending bool `json:"groups_pending,omitempty"`
+	// Untrusted is true if there are groups: their titles are text of the log.
+	Untrusted bool `json:"untrusted,omitempty"`
 	Gone
 } //	@name	LogMeta
 
@@ -48,6 +57,21 @@ func (w *Windows) Meta(ctx context.Context, step *model.Step) (*LogMeta, error) 
 	if m.Lines == 0 {
 		meta.Gone = GoneOf(step)
 	}
+	return meta, nil
+}
+
+// MetaWithGroups is Meta with the groups of the lines.
+func (w *Windows) MetaWithGroups(ctx context.Context, step *model.Step) (*LogMeta, error) {
+	meta, err := w.Meta(ctx, step)
+	if err != nil || meta.LineCount == 0 || step.LogDeleted || w.explainer == nil || w.explainer.groups == nil {
+		return meta, err
+	}
+	table, pending, err := w.explainer.groups.Of(ctx, step, meta.LineCount)
+	if err != nil {
+		return nil, err
+	}
+	meta.Table, meta.GroupsPending = table.Of(step, meta.LineCount), pending
+	meta.Untrusted = len(meta.Groups) > 0
 	return meta, nil
 }
 

@@ -43,6 +43,12 @@ type PipelineJobs interface {
 	WorkflowEnded(pipelineID, workflowID int64) error
 }
 
+// StepJobs queues the background jobs of a step that ran and that the server ends,
+// before its end is written.
+type StepJobs interface {
+	Ended(step *model.Step) error
+}
+
 // WorkflowEnd is what follows the end of a workflow, once written, whoever
 // ended it (its agent's Done, its settle, a cancel, the sweep): the end of
 // its pipeline when it was the last one running, unless that ended already
@@ -53,11 +59,12 @@ type WorkflowEnd struct {
 	Publisher interface {
 		PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error
 	}
-	// Logs, Statuses, Metrics and Jobs are left out when nil.
+	// Logs, Statuses, Metrics, Jobs and StepJobs are left out when nil.
 	Logs     logging.Log
 	Statuses WorkflowStatuses
 	Metrics  WorkflowEndMetrics
 	Jobs     PipelineJobs
+	StepJobs StepJobs
 }
 
 // endedWhole has the jobs of a pipeline that ended whole queued, or that ends
@@ -312,9 +319,9 @@ func (e WorkflowEnd) FailLostAndEnd(c context.Context, logger zerolog.Logger, wo
 }
 
 func (e WorkflowEnd) endBy(c context.Context, logger zerolog.Logger, workflow *model.Workflow,
-	end func(store.Store, *model.Workflow) (bool, error),
+	end func(store.Store, StepJobs, *model.Workflow) (bool, error),
 ) error {
-	won, err := end(e.Store, workflow)
+	won, err := end(e.Store, e.StepJobs, workflow)
 	if err != nil || !won {
 		return err
 	}

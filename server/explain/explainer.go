@@ -101,6 +101,7 @@ type Explainer struct {
 	now    func() time.Time
 	tests  TestsStore
 	causes CausesStore
+	groups *Groups
 }
 
 // CausesStore has the causes found before.
@@ -128,6 +129,8 @@ type Options struct {
 	// Causes are asked for the cause of a step whose log was deleted; none are
 	// if nil.
 	Causes CausesStore
+	// Groups are those of the lines of the logs; none are told if nil.
+	Groups *Groups
 }
 
 // New makes an explainer of the steps' logs.
@@ -138,7 +141,7 @@ func New(logs Logs, o Options) *Explainer {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests, causes: o.Causes}
+	return &Explainer{logs: logs, whole: service_log.ReadsWhole(logs), cache: newCache(o.CacheSize), now: o.Now, tests: o.Tests, causes: o.Causes, groups: o.Groups}
 }
 
 // errPanicked is the error of an explanation that panicked.
@@ -252,6 +255,9 @@ func (x *Explainer) explain(ctx context.Context, step *model.Step) (*Result, err
 // Forget drops what is kept of the step, as when its log is deleted.
 func (x *Explainer) Forget(stepID int64) {
 	x.cache.remove(stepID)
+	if x.groups != nil {
+		x.groups.Forget(stepID)
+	}
 }
 
 // errLogTooSlow ends reading a log whose context is done.
