@@ -26,6 +26,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 )
 
 // freeFacts are those of a green pull request nobody was asked to review, in a
@@ -258,6 +259,7 @@ func TestJudgeLevels(t *testing.T) {
 	add := func(name string, orgID int64, active bool) *model.Repo {
 		repo := fx.addRepo(t, name, fx.repo.UserID)
 		repo.OrgID, repo.IsActive = orgID, active
+		storetest.SetPlace(t, fx.store, repo)
 		require.NoError(t, fx.store.UpdateRepo(repo))
 		require.NoError(t, savePull(fx.store, repo, &model.Pull{
 			Number: 1, State: model.PullOpen, Author: "anna", HeadSHA: "h", LastPushAt: fx.at.Unix(), ReviewOf: 1,
@@ -303,6 +305,7 @@ func TestJudgeLevels(t *testing.T) {
 
 	// in another organization it inherits from that; any write tells
 	inherits.OrgID = another.ID
+	storetest.SetPlace(t, fx.store, inherits)
 	require.NoError(t, fx.store.UpdateRepo(inherits))
 	_, err := fx.writer.Apply(inherits, 1, nil, unchanged)
 	require.NoError(t, err)

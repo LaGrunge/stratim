@@ -1006,6 +1006,8 @@ Maximum number of lines to show in a pipeline log.
 
 How often the server asks the forges that keep webhook deliveries (GitHub) to deliver again the ones that never reached it, for example while it was restarting. It also does so 10 seconds after it starts. Each time costs one or two API calls per active repository, made with the token of the repository's owner; an owner whose calls the forge limits is skipped until the next time. `0` turns it off.
 
+Once an hour the server also compares each active repository with the forge (GitHub), in two more calls. It takes over a new name or owner of the repository, and puts its webhook right when that is missing, turned off, has a wrong token or does not send all events; not more than once a day for a repository. What it changed is in the journal of the repository's settings, under `forge`.
+
 When it stops, the server waits up to 20 seconds for the webhooks it is turning into pipelines; give it a stop timeout longer than that (for example `stop_grace_period: 30s` with Docker Compose).
 
 ---

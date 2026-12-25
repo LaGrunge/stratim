@@ -315,7 +315,7 @@ func TestWaitingWhoAdds(t *testing.T) {
 	p := &model.Pipeline{ID: 1, Workflows: []*model.Workflow{{ID: 2, State: model.StatusPending}}}
 	of := func(user *model.User, bot *model.BotToken, orgAgents bool) (string, string) {
 		s := &Service{AgentWaits: toldWaits{waits}, OrgAgents: orgAgents}
-		told := s.waitingOf(&Access{store: &agentRows{}, user: user, bot: bot}, &model.Repo{Owner: "acme"}, p, waitNow)[2]
+		told := s.waitingOf(&Access{store: &agentRows{}, user: user, bot: bot}, &model.Repo{Owner: "acme", OrgID: 5}, p, waitNow)[2]
 		return told.Message, told.SettingsOf
 	}
 	const until = "Nothing starts until there is one."
@@ -327,8 +327,8 @@ func TestWaitingWhoAdds(t *testing.T) {
 		where     string
 	}{
 		"of the server":                      {&model.User{Admin: true}, nil, true, until, "server"},
-		"of the organization":                {&model.User{Login: "acme"}, nil, true, until, "org"},
-		"of one that may have none":          {&model.User{Login: "acme"}, nil, false, until + " An admin of the server can add one.", ""},
+		"of the organization":                {&model.User{Login: "acme", OrgID: 5}, nil, true, until, "org"},
+		"of one that may have none":          {&model.User{Login: "acme", OrgID: 5}, nil, false, until + " An admin of the server can add one.", ""},
 		"nobody":                             {&model.User{Login: "ada"}, nil, true, until + " An admin of the server or of acme can add one.", ""},
 		"a bot of an admin, who is not told": {&model.User{Admin: true}, &model.BotToken{}, true, until + " An admin of the server or of acme can add one.", ""},
 	} {
@@ -341,7 +341,7 @@ func TestWaitingWhoAdds(t *testing.T) {
 	rows := &agentRows{agents: []*model.Agent{agentAt(1, model.IDNotSet, 3*time.Hour)}}
 	a := &Access{store: rows, user: &model.User{Admin: true}, bot: &model.BotToken{}}
 	assert.Equal(t, "1 agent is silent.", s.waitingOf(a, &model.Repo{}, p, waitNow)[2].Message, "a bot sees no names")
-	assert.NotContains(t, s.waitingOf(a, &model.Repo{Owner: "acme"}, p, waitNow)[2].Message, "box-1")
+	assert.NotContains(t, s.waitingOf(a, &model.Repo{Owner: "acme", OrgID: 5}, p, waitNow)[2].Message, "box-1")
 }
 
 // Two that ask for the same labels but not for the same capabilities have each their
@@ -370,7 +370,7 @@ func TestWaitingNames(t *testing.T) {
 	waits := &queue.Waits{Tasks: []queue.WaitingTask{waitingTask(2, 1, labels("sign", "a\nb"+long, "gpu", long, "disk", long, "z", "1"))}}
 	p := &model.Pipeline{ID: 1, Workflows: []*model.Workflow{{ID: 2, State: model.StatusPending}, {ID: 3, State: model.StatusPending, DependsOn: []string{long}}, {Name: long, State: model.StatusRunning}}}
 	a := &Access{store: &agentRows{agents: []*model.Agent{agentAt(1, model.IDNotSet, 0)}}}
-	told := (&Service{AgentWaits: toldWaits{waits}}).waitingOf(a, &model.Repo{Owner: "acme"}, p, waitNow)
+	told := (&Service{AgentWaits: toldWaits{waits}}).waitingOf(a, &model.Repo{Owner: "acme", OrgID: 5}, p, waitNow)
 	assert.True(t, strings.HasPrefix(told[2].Title, "No agent has the labels disk=xxx"), told[2].Title)
 	assert.True(t, strings.HasSuffix(told[2].Title, "… and 1 more."), told[2].Title)
 	assert.Less(t, len(told[2].Title), 250)

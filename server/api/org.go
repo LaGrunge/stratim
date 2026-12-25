@@ -23,6 +23,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/perm"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
@@ -86,7 +87,7 @@ func GetOrgPermissions(c *gin.Context) {
 		return
 	}
 
-	if (org.IsUser && org.Name == user.Login && org.ForgeID == user.ForgeID) || (user.Admin && !org.IsUser) {
+	if (org.IsUser && perm.OwnOrg(user, org)) || (user.Admin && !org.IsUser) {
 		c.JSON(http.StatusOK, &model.OrgPerm{
 			Member: true,
 			Admin:  true,
@@ -204,11 +205,10 @@ func PatchOrg(c *gin.Context) {
 
 	if in.RequireOrgAgents != nil {
 		org.RequireOrgAgents = *in.RequireOrgAgents
-	}
-
-	if err := _store.OrgUpdate(org); err != nil {
-		handleDBError(c, err)
-		return
+		if err := _store.OrgUpdate(org, "require_org_agents"); err != nil {
+			handleDBError(c, err)
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, org)

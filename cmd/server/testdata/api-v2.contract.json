@@ -7454,6 +7454,26 @@
         }
       }
     },
+    "RepoForge": {
+      "type": "object",
+      "properties": {
+        "checked_at": {
+          "type": "string"
+        },
+        "last_event_at": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "restored_at": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
     "RepoList": {
       "type": "object",
       "properties": {
@@ -7545,6 +7565,13 @@
         },
         "default_branch": {
           "type": "string"
+        },
+        "forge": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RepoForge"
+            }
+          ]
         },
         "forge_url": {
           "type": "string"

@@ -162,9 +162,10 @@ func (s storage) CreateRepo(repo *model.Repo) error {
 // before loses its pull requests: they are of that one.
 func (s storage) UpdateRepo(repo *model.Repo) error {
 	// crons_from is CronApplyConfig's alone: a repo loaded before an apply
-	// must not write back an older one; nor the settings, SettingsPatch's
+	// must not write back an older one; nor the settings, SettingsPatch's,
+	// nor what RepoForgeChecked and RepoMove write
 	update := func(sess *xorm.Session) error {
-		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit("crons_from", "settings").Update(repo))
+		return wrapUpdate(sess.ID(repo.ID).AllCols().Omit(append([]string{"crons_from", "settings", "owner", "name", "full_name", "org_id"}, forgeCheckCols...)...).Update(repo))
 	}
 	return retryWrite(func() error {
 		moved, err := s.engine.Table("repos").Where("id = ? AND forge_remote_id <> ?", repo.ID, repo.ForgeRemoteID).Exist()
@@ -187,6 +188,15 @@ func (s storage) UpdateRepo(repo *model.Repo) error {
 			return lockErr(err)
 		}
 		return lockErr(sess.Commit())
+	})
+}
+
+// repoToldCols are the columns the forge tells with each webhook.
+var repoToldCols = []string{"avatar", "forge_url", "clone", "clone_ssh", "branch", "pr_enabled", "forge_visibility", "private"}
+
+func (s storage) RepoTold(repo *model.Repo) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(repo.ID).And("forge_remote_id = ?", repo.ForgeRemoteID).Cols(repoToldCols...).Update(repo))
 	})
 }
 

@@ -34,6 +34,7 @@ import (
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/registry"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/secret"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/storetest"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -51,6 +52,7 @@ func newHistoryEnv(t *testing.T) *historyEnv {
 	org := &model.Org{Name: "owner", ForgeID: 1}
 	require.NoError(t, env.store.OrgCreate(org))
 	env.mine.OrgID = org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	f, manager := forge_mocks.NewMockForge(t), manager_mocks.NewMockManager(t)
 	manager.EXPECT().ForgeFromUser(mock.Anything).Return(f, nil).Maybe()
@@ -127,6 +129,7 @@ func TestSettingsHistory(t *testing.T) {
 		`root of repo owner/mine: timeout_minutes/ changed 50 -> 60`,
 		`root of org owner: accept.pull_requests/ changed true -> false`,
 		`root of org owner: timeout_minutes/ changed 60 -> 50 overridden`,
+		`server of repo owner/mine: forge/repo changed {"organization":""} -> {"organization":"owner"}`,
 	}, lines(t, got))
 	assert.Equal(t, "another path or key, which is not told", got.Items[0].Note)
 	assert.Equal(t, []model.SettingsLevel{model.SettingsOrg, model.SettingsRepo}, []model.SettingsLevel{got.Items[8].WasFrom, got.Items[8].IsFrom})
@@ -181,7 +184,7 @@ func TestSettingsHistoryRights(t *testing.T) {
 	env.call(http.MethodPost, env.repoV1+"/secrets", `{"name":"key","value":"v","events":["push"]}`, env.root)
 	env.call(http.MethodPatch, env.repo, `{"settings":{"extensions.secrets.url":"https://ext.example"}}`, env.root)
 	env.call(http.MethodPatch, env.repo, `{"settings":{"timeout_minutes":7}}`, env.root)
-	const timeout, extension, secret, approval = "timeout_minutes", "extensions.secrets.url", "secrets", "approval.required_for"
+	const timeout, extension, secret, approval, forge = "timeout_minutes", "extensions.secrets.url", "secrets", "approval.required_for", "forge"
 
 	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: now}))
 	bot := func(scopes ...model.BotScope) http.Header {
@@ -195,8 +198,8 @@ func TestSettingsHistoryRights(t *testing.T) {
 		sees  []string
 		state string
 	}{
-		"root":        {env.root, []string{timeout, extension, secret, approval}, "fresh"},
-		"admin":       {person("admin", &model.Perm{Synced: now, Pull: true, Push: true, Admin: true}), []string{timeout, extension, secret, approval}, "fresh"},
+		"root":        {env.root, []string{timeout, extension, secret, approval, forge}, "fresh"},
+		"admin":       {person("admin", &model.Perm{Synced: now, Pull: true, Push: true, Admin: true}), []string{timeout, extension, secret, approval, forge}, "fresh"},
 		"writer":      {person("writer", &model.Perm{Synced: now, Pull: true, Push: true}), []string{timeout, secret}, "fresh"},
 		"reader":      {person("reader", &model.Perm{Synced: now, Pull: true}), []string{timeout}, "fresh"},
 		"stale admin": {person("stale", &model.Perm{Synced: 1, Pull: true, Push: true, Admin: true}), []string{timeout}, ""},
@@ -214,7 +217,7 @@ func TestSettingsHistoryRights(t *testing.T) {
 		} else {
 			assert.NotEqualValues(t, "fresh", got.RightsState, name)
 		}
-		for _, key := range []string{timeout, extension, secret, approval} {
+		for _, key := range []string{timeout, extension, secret, approval, forge} {
 			code := env.do(http.MethodGet, env.repo+"/history?key="+key, who.auth).Code
 			want := http.StatusOK
 			if who.state != "" && !slices.Contains(who.sees, key) {

@@ -48,7 +48,37 @@ type RepoView struct {
 	// TimeoutMinutes is how long a pipeline of the repo may take.
 	TimeoutMinutes int64      `json:"timeout_minutes"`
 	Rights         RepoRights `json:"rights"`
+	// Forge is how the repo stands with its forge: told of an active repo that is
+	// asked for by name, to who may push to it.
+	Forge *RepoForge `json:"forge,omitempty"`
 } //	@name	RepoView
+
+// RepoForge is how a repo stands with its forge, as the server last found it: no
+// request asks the forge.
+type RepoForge struct {
+	// State is ok; restored, when the server put the webhook right within the last
+	// day; no_access, when the forge does not let the owner of the repo here look or
+	// change it; not_found, when there is no such repo or no webhook that works;
+	// unsettled, when the forge tells another name or owner that a person is to settle:
+	// no pipelines are made of its webhooks until then; or unchecked, when it is not
+	// known: the server does not check on every forge, or the forge does not answer.
+	State model.ForgeState `json:"state" swaggertype:"string"`
+	// Reason tells what was put right, or what is wrong and what to do; absent when nothing is.
+	Reason string `json:"reason,omitempty"`
+	// CheckedAt is when the server last looked, RestoredAt when it last put the
+	// webhook right, LastEventAt when the last webhook came that is still kept: they
+	// are for a week. RFC 3339 in UTC, absent for never.
+	CheckedAt   string `json:"checked_at,omitempty"`
+	RestoredAt  string `json:"restored_at,omitempty"`
+	LastEventAt string `json:"last_event_at,omitempty"`
+} //	@name	RepoForge
+
+func newRepoForge(is model.ForgeCheck, lastEvent int64) *RepoForge {
+	return &RepoForge{
+		State: cmp.Or(is.State, model.ForgeUnchecked), Reason: is.Reason,
+		CheckedAt: TimeAt(is.CheckedAt), RestoredAt: TimeAt(is.RestoredAt), LastEventAt: TimeAt(lastEvent),
+	}
+}
 
 // RepoList are the repos of a user, the one of the newest pipeline first.
 type RepoList struct {
@@ -72,7 +102,7 @@ func newRepoView(a *Access, repo *model.Repo, is model.SettingsInForce) RepoView
 // repos without one last, by name; limit of them at most, DefaultRepoLimit
 // when 0. Its reads are five, one more for each latestChunk repos past the
 // first ones: the repos, their newest pipelines, the permissions and the two of the
-// settings.
+// settings. Of repos asked for by name the last webhooks are read too.
 func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) {
 	switch {
 	case limit == 0:
@@ -101,6 +131,18 @@ func (s *Service) Repos(a *Access, refs []string, limit int) (*RepoList, error) 
 	list := &RepoList{Items: make([]RepoView, 0, len(repos))}
 	for _, repo := range repos {
 		list.Items = append(list.Items, newRepoView(a, repo, settings[repo.ID]))
+	}
+	if len(refs) == 0 {
+		return list, nil
+	}
+	events, err := a.Store().WebhookLastReceived(ids...)
+	if err != nil {
+		return nil, err
+	}
+	for i, repo := range repos {
+		if v := &list.Items[i]; v.Active && v.Rights.Push {
+			v.Forge = newRepoForge(repo.ForgeCheck, events[repo.ID])
+		}
 	}
 	return list, nil
 }

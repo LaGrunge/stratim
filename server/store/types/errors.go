@@ -30,6 +30,10 @@ var (
 	// ErrInsertDuplicateDetected is returned when an insert fails because of unique constrains.
 	ErrInsertDuplicateDetected = errors.New("on insert duplicate based on constraints was detected")
 
+	// ErrOrgNameTaken is an organization that would have the name of another one, or a
+	// user whose name an organization has that is not told to be theirs.
+	ErrOrgNameTaken = errors.New("another organization has the name")
+
 	// ErrRequestMade is a pipeline of a request that made one already.
 	ErrRequestMade = errors.New("the request made a pipeline already")
 

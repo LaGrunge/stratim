@@ -18,6 +18,8 @@ import (
 	"errors"
 	"slices"
 
+	"xorm.io/builder"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -130,6 +132,26 @@ func (s storage) WebhookDeliveriesKnown(forgeID, repoID int64, guids []string) (
 	var known []string
 	return known, s.engine.Table("webhook_deliveries").Cols("guid").
 		Where("forge_id = ? AND repo_id = ?", forgeID, repoID).In("guid", guids).Find(&known)
+}
+
+// WebhookLastReceived tells when the last delivery kept of each repo was received.
+// The ids grow with the time: the last is that with the largest. To find it the entries of
+// the index of all deliveries kept of the repos may be read, those of a week, and then
+// one row of each repo.
+func (s storage) WebhookLastReceived(repoIDs ...int64) (map[int64]int64, error) {
+	received := make(map[int64]int64, len(repoIDs))
+	if len(repoIDs) == 0 {
+		return received, nil
+	}
+	last := builder.Select("MAX(id)").From("webhook_deliveries").Where(builder.In("repo_id", repoIDs)).GroupBy("repo_id")
+	var deliveries []*model.WebhookDelivery
+	if err := s.engine.Cols("repo_id", "received").Where(builder.In("id", last)).Find(&deliveries); err != nil {
+		return nil, err
+	}
+	for _, d := range deliveries {
+		received[d.RepoID] = d.Received
+	}
+	return received, nil
 }
 
 // WebhookDeliveriesPurge deletes at most limit deliveries settled before

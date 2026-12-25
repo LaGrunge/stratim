@@ -16,10 +16,14 @@ package model
 
 // Org represents an organization.
 type Org struct {
-	ID      int64  `json:"id,omitempty"       xorm:"pk autoincr 'id'"`
-	ForgeID int64  `json:"forge_id,omitempty" xorm:"forge_id UNIQUE(s)"`
-	Name    string `json:"name"               xorm:"'name' UNIQUE(s)"`
-	IsUser  bool   `json:"is_user"            xorm:"is_user"`
+	ID      int64 `json:"id,omitempty"       xorm:"pk autoincr 'id'"`
+	ForgeID int64 `json:"forge_id,omitempty" xorm:"forge_id UNIQUE(s) UNIQUE(remote)"`
+	// ForgeRemoteID is the ID of the organization, or the user, on the forge: it stays
+	// when they are renamed. "" while the forge did not tell it, NULL in the row: many may have none. Of a row that is there
+	// only OrgSetRemoteID of the store writes it.
+	ForgeRemoteID ForgeRemoteID `json:"-"       xorm:"varchar(250) UNIQUE(remote) 'forge_remote_id'"`
+	Name          string        `json:"name"    xorm:"'name' UNIQUE(s)"`
+	IsUser        bool          `json:"is_user" xorm:"is_user"`
 	// if name lookup has to check for membership or not
 	Private bool `json:"-" xorm:"private"`
 	// RequireOrgAgents restricts workflows of the organization's repos to agents of this organization

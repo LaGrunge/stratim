@@ -7454,7 +7454,7 @@ const docTemplate = `{
         },
         "/v2/repos": {
             "get": {
-                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. The rights on a repo that is named are asked of the\nforge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.",
+                "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. One that is named tells who may push how it stands\nwith its forge, too, as the server last found it. The rights on a repo that is named are asked of the\nforge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.",
                 "produces": [
                     "application/json"
                 ],
@@ -8536,7 +8536,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "a setting, or secrets, registries, crons or logs",
+                        "description": "a setting, or secrets, registries, crons, logs or forge",
                         "name": "key",
                         "in": "query"
                     },
@@ -14873,6 +14873,29 @@ const docTemplate = `{
                 }
             }
         },
+        "RepoForge": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "description": "CheckedAt is when the server last looked, RestoredAt when it last put the\nwebhook right, LastEventAt when the last webhook came that is still kept: they\nare for a week. RFC 3339 in UTC, absent for never.",
+                    "type": "string"
+                },
+                "last_event_at": {
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason tells what was put right, or what is wrong and what to do; absent when nothing is.",
+                    "type": "string"
+                },
+                "restored_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "State is ok; restored, when the server put the webhook right within the last\nday; no_access, when the forge does not let the owner of the repo here look or\nchange it; not_found, when there is no such repo or no webhook that works;\nunsettled, when the forge tells another name or owner that a person is to settle:\nno pipelines are made of its webhooks until then; or unchecked, when it is not\nknown: the server does not check on every forge, or the forge does not answer.",
+                    "type": "string"
+                }
+            }
+        },
         "RepoLastPipeline": {
             "type": "object",
             "properties": {
@@ -15168,6 +15191,14 @@ const docTemplate = `{
                 "default_branch": {
                     "description": "DefaultBranch is the branch the forge tells is the default one; \"\"\nwhen it told none.",
                     "type": "string"
+                },
+                "forge": {
+                    "description": "Forge is how the repo stands with its forge: told of an active repo that is\nasked for by name, to who may push to it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RepoForge"
+                        }
+                    ]
                 },
                 "forge_url": {
                     "description": "ForgeURL is the page of the repo on its forge, if known.",
@@ -16491,7 +16522,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "key": {
-                    "description": "Key is a setting, or secrets, registries, crons or logs, those of steps that somebody\ndeleted; Entry the name of the one there, or of the entry of a map.",
+                    "description": "Key is a setting, or secrets, registries, crons, logs, those of steps that somebody\ndeleted, or forge, what the server put right after the forge; Entry the name of the one there, or of the entry of a map.",
                     "type": "string"
                 },
                 "level": {

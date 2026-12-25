@@ -32,7 +32,8 @@ import (
 //	@Description	token restricted to repos, only those. The repo of the newest pipeline comes first, the repos
 //	@Description	without a pipeline last, by name. With repo, those named instead, in that order, also one that is
 //	@Description	turned off: 404 if the user may not read one of them. Each tells what the user may do there, and how
-//	@Description	far that is known: the forge is not waited for. The rights on a repo that is named are asked of the
+//	@Description	far that is known: the forge is not waited for. One that is named tells who may push how it stands
+//	@Description	with its forge, too, as the server last found it. The rights on a repo that is named are asked of the
 //	@Description	forge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.
 //	@Router			/v2/repos [get]
 //	@Produce		json

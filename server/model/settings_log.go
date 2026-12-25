@@ -33,6 +33,9 @@ type ChangedBy struct {
 	Token string
 }
 
+// ByServer is the server itself, of what it changes unasked.
+var ByServer = ChangedBy{Login: "server"}
+
 // SettingsAction is what was done to what an entry of the journal is about.
 type SettingsAction string
 
@@ -100,6 +103,8 @@ const (
 	// SectionLogs has no page of settings: the journal alone tells of the logs of steps that
 	// somebody deleted.
 	SectionLogs = "logs"
+	// SectionForge has none either: what the server put right of a repo after its forge.
+	SectionForge = "forge"
 )
 
 // newValue is told of a secret value that was given.
@@ -247,6 +252,26 @@ func DeletedLogEntry(number int64, workflow string, step *Step, lines int) *Sett
 	}
 	name := []rune(fmt.Sprintf("#%d %s", number, step.Name))
 	return entryOf(SectionLogs, string(name[:min(len(name), maxEntryName)]), is, nil)
+}
+
+// WebhookEntry is the entry of the webhook of a repo that the server put right on the
+// forge: the note tells what was wrong.
+func WebhookEntry(what string) *SettingsEntry {
+	return &SettingsEntry{Key: SectionForge, Name: "webhook", Action: SettingsSet, Note: what}
+}
+
+// PlaceEntry is the entry of a repo that has another name or owner on its forge than
+// before; nil when neither is another. The organizations are named.
+func PlaceEntry(wasName, isName, wasOrg, isOrg string, renamed bool) *SettingsEntry {
+	entry := entryOf(SectionForge, "repo", fields{"name": wasName, "organization": wasOrg}, fields{"name": isName, "organization": isOrg})
+	switch {
+	case entry == nil || wasOrg == isOrg:
+	case renamed:
+		entry.Note = "the organization was renamed: its settings hold on"
+	default:
+		entry.Note = "the repo is of another organization: the settings of that one hold"
+	}
+	return entry
 }
 
 // CronEntry is the entry of a change of a cron, nil for one that is not there; nil when

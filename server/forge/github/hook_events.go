@@ -64,8 +64,21 @@ func (c *client) EnsureHookEvents(ctx context.Context, u *model.User, r *model.R
 		return nil, forbidden(rateLimited(nil, err))
 	case hook == nil:
 		return nil, forge_types.ErrHookNotFound
-	case slices.Contains(hook.Events, "*"):
+	}
+	missing := missingEvents(hook)
+	if len(missing) == 0 {
 		return nil, nil
+	}
+	if err := patchHook(ctx, client, r, hook.GetID(), map[string]any{"add_events": missing}); err != nil {
+		return nil, err
+	}
+	return missing, nil
+}
+
+// missingEvents are the events of hookEvents the webhook does not tell of.
+func missingEvents(hook *github.Hook) []string {
+	if slices.Contains(hook.Events, "*") {
+		return nil
 	}
 	var missing []string
 	for _, event := range hookEvents {
@@ -73,18 +86,17 @@ func (c *client) EnsureHookEvents(ctx context.Context, u *model.User, r *model.R
 			missing = append(missing, event)
 		}
 	}
-	if len(missing) == 0 {
-		return nil, nil
-	}
-	req, err := client.NewRequest(ctx, http.MethodPatch, fmt.Sprintf("repos/%s/%s/hooks/%d", r.Owner, r.Name, hook.GetID()),
-		map[string]any{"add_events": missing})
+	return missing
+}
+
+// patchHook changes the fields of a webhook that are given, no others.
+func patchHook(ctx context.Context, client *github.Client, r *model.Repo, id int64, fields map[string]any) error {
+	req, err := client.NewRequest(ctx, http.MethodPatch, fmt.Sprintf("repos/%s/%s/hooks/%d", r.Owner, r.Name, id), fields)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if resp, err := client.Do(req, nil); err != nil {
-		return nil, forbidden(rateLimited(resp, err))
-	}
-	return missing, nil
+	resp, err := client.Do(req, nil)
+	return forbidden(rateLimited(resp, err))
 }
 
 // forbidden is err as types.ErrHookForbidden when GitHub answered that the user
@@ -100,9 +112,14 @@ func forbidden(err error) error {
 	return err
 }
 
-// isServerHook tells whether a webhook to the host of the server is to its
-// API.
-func isServerHook(hook *github.Hook) bool {
-	link, err := url.Parse(hook.Config.GetURL())
-	return err == nil && strings.HasSuffix(link.Path, hookPath)
+// isServerHook tells whether a webhook is to the API of the server at link, with or
+// without hookPath.
+func isServerHook(hook *github.Hook, link string) bool {
+	at, err := url.Parse(link)
+	if err != nil || hook.ID == nil {
+		return false
+	}
+	to, err := url.Parse(hook.Config.GetURL())
+	base := strings.TrimSuffix(strings.TrimSuffix(at.Path, hookPath), "/")
+	return err == nil && strings.EqualFold(to.Host, at.Host) && to.Path == base+hookPath
 }

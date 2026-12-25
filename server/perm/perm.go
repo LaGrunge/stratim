@@ -81,10 +81,16 @@ func StateOf(user *model.User, repo *model.Repo, perm *model.Perm, now time.Time
 	return Fresh
 }
 
+// OwnOrg tells whether the organization is the user's: the one they are given, unless it
+// is of another owner of the forge.
+func OwnOrg(user *model.User, org *model.Org) bool {
+	return user.OrgID != 0 && user.OrgID == org.ID && (!org.ForgeRemoteID.IsValid() || org.ForgeRemoteID == user.ForgeRemoteID)
+}
+
 // InOrg is what a user may do in an organization: all in their own, and an admin
 // of the server in every one; else what their forge tells, which ofForge gives.
 func InOrg(user *model.User, org *model.Org, ofForge func() (*model.OrgPerm, error)) (*model.OrgPerm, error) {
-	if (org.Name == user.Login && org.ForgeID == user.ForgeID) || user.Admin {
+	if OwnOrg(user, org) || user.Admin {
 		return &model.OrgPerm{Member: true, Admin: true}, nil
 	}
 

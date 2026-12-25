@@ -114,6 +114,7 @@ func TestRepoRightsAreThoseGuarded(t *testing.T) {
 	env := newBotRouterEnv(t)
 	now := time.Now().Unix()
 	env.mine.IsActive, env.mine.OrgID = false, 7
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	storetest.SetSettings(t, env.store, env.mine, model.TimeoutMinutes.Patch(90))
 	byID, byName := fmt.Sprintf("/api/v2/repos?repo=%d", env.mine.ID), "/api/v2/repos?repo=owner/mine"
@@ -267,6 +268,7 @@ func TestOrgsRenewed(t *testing.T) {
 	acme := &model.Org{Name: "acme"}
 	require.NoError(t, env.store.OrgCreate(acme))
 	env.mine.OrgID = acme.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	auth := personalAuth(t, env.person(t, "member", false, &model.Perm{Pull: true, Synced: time.Now().Unix()}))
 	old := time.Now().Add(-time.Hour)
@@ -355,6 +357,8 @@ func TestOrgs(t *testing.T) {
 	require.NoError(t, env.store.OrgCreate(acme))
 	require.NoError(t, env.store.OrgCreate(hidden))
 	env.mine.OrgID, env.other.OrgID = acme.ID, hidden.ID
+	storetest.SetPlace(t, env.store, env.mine)
+	storetest.SetPlace(t, env.store, env.other)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	require.NoError(t, env.store.UpdateRepo(env.other))
 	perms := map[string]*model.OrgPerm{
@@ -417,6 +421,7 @@ func TestSettingsSchema(t *testing.T) {
 			acme := &model.Org{Name: "acme"}
 			require.NoError(t, env.store.OrgCreate(acme))
 			env.mine.OrgID = acme.ID
+			storetest.SetPlace(t, env.store, env.mine)
 			require.NoError(t, env.store.UpdateRepo(env.mine))
 			server.Config.Services.Membership = cache.NewMembershipService()
 			members := map[string]*model.OrgPerm{"repo admin": {Member: true, Admin: true}, "writer": {Member: true}}

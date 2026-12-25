@@ -87,7 +87,7 @@ func TestHookDeliveriesWithoutHook(t *testing.T) {
 	)
 	c := &client{API: defaultAPI, url: defaultURL}
 	got, err := c.HookDeliveries(ctx, &model.User{AccessToken: "token"}, &model.Repo{ForgeRemoteID: "hookless", Owner: "octocat", Name: "hello-world"}, "https://ci.example.com/api/hook", time.Now())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, forge_types.ErrHookNotFound)
 	assert.Empty(t, got)
 }
 

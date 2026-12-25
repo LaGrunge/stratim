@@ -77,10 +77,11 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	s := datastore.NewTestStore(t)
-	user := &model.User{ForgeID: 1, ForgeRemoteID: "1", Login: "owner", Hash: "hash"}
+	// made by an admin: its ID on the forge is not known
+	user := &model.User{ForgeID: 1, ForgeRemoteID: "0", Login: "owner", Hash: "hash"}
 	require.NoError(t, s.CreateUser(user))
 	repo := &model.Repo{
-		ForgeID: 1, ForgeRemoteID: "10", Owner: "owner", Name: "repo", FullName: "owner/repo",
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "owner", Name: "repo", FullName: "owner/repo", OrgID: user.OrgID,
 		IsActive: true, UserID: user.ID, WebhookSecret: "secret",
 	}
 	require.NoError(t, s.CreateRepo(repo))
@@ -402,6 +403,55 @@ func TestProcessInactiveRepo(t *testing.T) {
 	require.NoError(t, fx.store.UpdateRepo(fx.repo))
 	fx.run(t)
 	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "g-1").State, "the forge not asked")
+}
+
+// TestProcessChangedMeanwhile: what becomes of the repo while its webhook is read stays,
+// and one that was turned off makes no pipeline.
+func TestProcessChangedMeanwhile(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(*testing.T, *fixture, *model.Repo)
+		why    string
+	}{
+		"turned off": {func(t *testing.T, fx *fixture, repo *model.Repo) {
+			repo.IsActive, repo.UserID = false, 0
+			require.NoError(t, fx.store.UpdateRepo(repo))
+		}, "the repo is not active"},
+		"deleted": {func(t *testing.T, fx *fixture, repo *model.Repo) { require.NoError(t, fx.store.DeleteRepo(repo)) }, "the repo was deleted"},
+		"of another now": {func(t *testing.T, fx *fixture, repo *model.Repo) {
+			repo.ForgeRemoteID, repo.Branch = "11", "trunk"
+			require.NoError(t, fx.store.UpdateRepo(repo))
+		}, "the webhook is of another repo than owner/repo, its token's"},
+		"connected again": {func(t *testing.T, fx *fixture, repo *model.Repo) {
+			repo.WebhookSecret = "newer"
+			require.NoError(t, fx.store.UpdateRepo(repo))
+		}, pipeline.ErrFiltered.Error()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			d := fx.receive(t, "g")
+			hooked := *fx.repo
+			hooked.Branch = "trunk"
+			var changed model.Repo
+			fx.forge.EXPECT().Hook(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, *http.Request) (*model.Repo, *model.Pipeline, error) {
+				repo, err := fx.store.GetRepo(fx.repo.ID)
+				require.NoError(t, err)
+				test.change(t, fx, repo)
+				changed = *repo
+				return &hooked, skipped(), nil
+			}).Once()
+			res := fx.inbox.process(t.Context(), d)
+			assert.EqualError(t, res.err, test.why)
+			assert.False(t, res.retry)
+			assert.Zero(t, res.pipeline)
+			is, err := fx.store.GetRepo(fx.repo.ID)
+			if name == "deleted" {
+				require.ErrorIs(t, err, store_types.ErrRecordNotExist)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []any{changed.IsActive, changed.UserID, changed.WebhookSecret, "trunk"}, []any{is.IsActive, is.UserID, is.WebhookSecret, is.Branch})
+		})
+	}
 }
 
 // A server that stopped after it stored the pipeline of a delivery: the

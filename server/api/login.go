@@ -33,6 +33,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/httputil"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
@@ -202,6 +203,10 @@ func HandleAuth(c *gin.Context) {
 			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
 			return
 		}
+		if err == nil && user.ForgeRemoteID.IsValid() && user.ForgeRemoteID != userFromForge.ForgeRemoteID {
+			refuseName(c, userFromForge.Login)
+			return
+		}
 	}
 
 	if user == nil || errors.Is(err, types.ErrRecordNotExist) {
@@ -212,7 +217,6 @@ func HandleAuth(c *gin.Context) {
 			return
 		}
 
-		// create the user account
 		user = &model.User{
 			ForgeID:       forgeID,
 			ForgeRemoteID: userFromForge.ForgeRemoteID,
@@ -226,62 +230,38 @@ func HandleAuth(c *gin.Context) {
 				random.GetRandomBytes(32),
 			),
 		}
-
-		// insert the user into the database
-		if err := _store.CreateUser(user); err != nil {
-			log.Error().Err(err).Msgf("cannot insert %s", user.Login)
-			log.Trace().Msgf("user was: %#v", user)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
-			return
-		}
 	}
 
-	// create or set the user's organization if it isn't linked yet
-	if user.OrgID == 0 {
-		// check if an org with the same name exists already and assign it to the user if it does
-		org, err := _store.OrgFindByName(user.Login, forgeID)
-		if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-			log.Error().Err(err).Msgf("cannot get org for user %s", user.Login)
-			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
-			return
-		}
+	// the user as the forge told of them, who has the organization
+	told := *user
+	told.ForgeID, told.ForgeRemoteID, told.Login, told.AccessToken = forgeID, userFromForge.ForgeRemoteID, userFromForge.Login, userFromForge.AccessToken
+	err = giveUserOrg(c, _store, _forge, &told)
+	switch {
+	case errors.Is(err, types.ErrOrgNameTaken):
+		refuseName(c, told.Login)
+		return
+	case errors.Is(err, errOwnerUnanswered):
+		log.Error().Err(err).Msgf("cannot tell whose the organization %s is", told.Login)
+		refuseSignIn(c, "The forge did not tell whether the organization "+told.Login+" here is yours. Try again later.")
+		return
+	case err != nil:
+		log.Error().Err(err).Msgf("cannot get org for user %s", told.Login)
+		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
+		return
+	}
+	user.OrgID = told.OrgID
 
-		// if an org with the same name exists => assign org to the user
-		if err == nil && org != nil {
-			org.IsUser = true
-			user.OrgID = org.ID
-
-			if err := _store.OrgUpdate(org); err != nil {
-				log.Error().Err(err).Msgf("cannot assign user %s to existing org %d", user.Login, org.ID)
-			}
+	if user.ID == 0 {
+		// insert the user into the database
+		err := _store.CreateUser(user)
+		if errors.Is(err, types.ErrInsertDuplicateDetected) {
+			// they signed in twice at once
+			user, err = _store.GetUserByRemoteID(forgeID, userFromForge.ForgeRemoteID)
 		}
-
-		// if still no org with the same name exists => create a new org
-		if user.OrgID == 0 || errors.Is(err, types.ErrRecordNotExist) {
-			org := &model.Org{
-				Name:    user.Login,
-				IsUser:  true,
-				Private: false,
-				ForgeID: user.ForgeID,
-			}
-			if err := _store.OrgCreate(org); err != nil {
-				log.Error().Err(err).Msgf("cannot create org for user %s", user.Login)
-			}
-			user.OrgID = org.ID
-		}
-	} else {
-		// update org name if necessary
-		org, err := _store.OrgGet(user.OrgID)
 		if err != nil {
-			log.Error().Err(err).Msgf("cannot get org %d for user %s", user.OrgID, user.Login)
+			log.Error().Err(err).Msgf("cannot insert %s", userFromForge.Login)
 			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
 			return
-		}
-		if org != nil && org.Name != user.Login {
-			org.Name = user.Login
-			if err := _store.OrgUpdate(org); err != nil {
-				log.Error().Err(err).Msgf("cannot update org %d name to user name %s", org.ID, user.Login)
-			}
 		}
 	}
 
@@ -343,6 +323,65 @@ func HandleAuth(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, returnTo(next))
 }
 
+// refuseName tells who signs in that their name is of another here. Nothing was changed.
+func refuseName(c *gin.Context, login string) {
+	log.Error().Msgf("cannot sign in %s: the name is of another user or organization here", login)
+	refuseSignIn(c, "The name "+login+" is of another user or organization here, who had it on the forge before. An administrator of the server is to settle whose it is.")
+}
+
+func refuseSignIn(c *gin.Context, why string) {
+	q := url.Values{"error": {"access_denied"}, "error_description": {why}}
+	c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?"+q.Encode())
+}
+
+// errOwnerUnanswered is that the forge gave no answer to whose an organization is.
+var errOwnerUnanswered = errors.New("no answer to whose the organization is")
+
+// giveUserOrg gives the user, whom the forge just told of, their organization, with their
+// login. ErrOrgNameTaken when that is the name of another's.
+func giveUserOrg(c *gin.Context, _store store.Store, _forge forge.Forge, user *model.User) error {
+	org, err := _store.OrgOfUser(user)
+	if errors.Is(err, types.ErrOrgNameTaken) {
+		org, err = provenUserOrg(c, _store, _forge, user)
+	}
+	if err == nil {
+		user.OrgID = org.ID
+	}
+	return err
+}
+
+// provenUserOrg is the organization of the user when there is one with their login that
+// the store cannot tell to be theirs: that, once the forge tells it. When they have
+// another too each keeps its name.
+func provenUserOrg(c *gin.Context, _store store.Store, _forge forge.Forge, user *model.User) (*model.Org, error) {
+	named, err := _store.OrgFindByName(user.Login, user.ForgeID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !user.ForgeRemoteID.IsValid():
+		return nil, types.ErrOrgNameTaken
+	case named.ForgeRemoteID == user.ForgeRemoteID:
+		return _store.OrgOfUser(user) // another sign-in of theirs has told it meanwhile
+	case named.ForgeRemoteID.IsValid():
+		return nil, types.ErrOrgNameTaken
+	}
+	if err := webhook.OwnsOrg(c, _store, _forge, user, named); err != nil {
+		if _, ok := errors.AsType[*webhook.OwnerRefused](err); ok {
+			return nil, types.ErrOrgNameTaken
+		}
+		return nil, fmt.Errorf("%w: %w", errOwnerUnanswered, err)
+	}
+	own, err := _store.OrgOfOwner(user.ForgeID, user.ForgeRemoteID)
+	if !errors.Is(err, types.ErrRecordNotExist) {
+		return own, err
+	}
+	if err := _store.OrgSetRemoteID(named.ID, user.ForgeRemoteID); err != nil {
+		return nil, err
+	}
+	return _store.OrgOfUser(user)
+}
+
 // updateRepoPermissions stores what the forge tells of all repos of the user, as of
 // when it was asked: what it told since of one stays.
 func updateRepoPermissions(c *gin.Context, user *model.User, _store store.Store, _forge forge.Forge, forgeID int64) error {
@@ -400,5 +439,5 @@ func GetLogout(c *gin.Context) {
 // userSignInCols are the columns of a user that a sign in updates.
 var userSignInCols = []string{
 	"access_token", "refresh_token", "expiry", "email", "avatar",
-	"forge_id", "forge_remote_id", "login", "admin",
+	"forge_id", "forge_remote_id", "login", "admin", "org_id",
 }

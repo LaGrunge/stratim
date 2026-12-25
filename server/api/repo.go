@@ -37,32 +37,36 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
-	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
+	"go.woodpecker-ci.org/woodpecker/v3/server/webhook"
 )
 
-// getOrCreateOrg resolves the org named owner on the given forge, creating it
-// from forge data if it is not known yet.
-func getOrCreateOrg(c *gin.Context, _store store.Store, _forge forge.Forge, user *model.User, forgeID int64, owner string) (*model.Org, error) {
-	org, err := _store.OrgFindByName(owner, forgeID)
-	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-		return nil, err
+// abortFollow answers that the place of a repo on its forge cannot be taken over.
+func abortFollow(c *gin.Context, err error) {
+	if refused, ok := errors.AsType[*webhook.OwnerRefused](err); ok {
+		c.String(http.StatusConflict, refused.Reason)
+		return
 	}
+	log.Error().Err(err).Msg("cannot take over the place of a repo on its forge")
+	c.String(http.StatusInternalServerError, "Could not take over the owner and the name of the repository from the forge.")
+}
 
-	// create an org if it doesn't exist yet
-	if errors.Is(err, types.ErrRecordNotExist) {
-		org, err = _forge.Org(c, user, owner)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch organization from forge: %w", err)
-		}
+// lockedTimeout is how long the forge is waited for while a repo is locked, all calls
+// together.
+const lockedTimeout = time.Minute
 
-		org.ForgeID = forgeID
-		err = _store.OrgCreate(org)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create organization: %w", err)
-		}
+// lockRepo holds the repo as webhook.LockRepo does, and reads it again. The forge is to
+// be asked with the context until unlock.
+func lockRepo(c *gin.Context, _store store.Store, repo *model.Repo) (ctx context.Context, unlock func(), err error) {
+	release := webhook.LockRepo(repo.ID)
+	now, err := _store.GetRepo(repo.ID)
+	if err != nil {
+		release()
+		return nil, nil, err
 	}
-
-	return org, nil
+	now.Perm = repo.Perm
+	*repo = *now
+	ctx, cancel := context.WithTimeout(c, lockedTimeout)
+	return ctx, func() { cancel(); release() }, nil
 }
 
 // PostRepo
@@ -93,6 +97,15 @@ func PostRepo(c *gin.Context) {
 	}
 
 	repo, err := _store.GetRepoForgeID(user.ForgeID, forgeRemoteID)
+	ctx := context.Context(c)
+	if err == nil {
+		var locked context.Context
+		var unlock func()
+		if locked, unlock, err = lockRepo(c, _store, repo); err == nil {
+			ctx = locked
+			defer unlock()
+		}
+	}
 	enabledOnce := err == nil // if there's no error, the repo was found and enabled once already
 	if enabledOnce && repo.IsActive {
 		c.String(http.StatusConflict, "Repository is already active.")
@@ -105,7 +118,7 @@ func PostRepo(c *gin.Context) {
 	}
 
 	asked := time.Now()
-	from, err := _forge.Repo(c, user, forgeRemoteID, "", "")
+	from, err := _forge.Repo(ctx, user, forgeRemoteID, "", "")
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Could not fetch repository from forge.")
 		return
@@ -121,9 +134,19 @@ func PostRepo(c *gin.Context) {
 
 	from.ForgeID = user.ForgeID
 	if enabledOnce {
+		if err := webhook.Follow(ctx, _store, _forge, user, repo, from, changedBy(c)); err != nil {
+			abortFollow(c, err)
+			return
+		}
 		repo.Update(from)
 	} else {
+		org, err := webhook.OrgOfNew(ctx, _store, _forge, user, from)
+		if err != nil {
+			abortFollow(c, err)
+			return
+		}
 		repo = from
+		repo.OrgID = org.ID
 	}
 	repo.IsActive = true
 	repo.UserID = user.ID
@@ -134,22 +157,7 @@ func PostRepo(c *gin.Context) {
 		)
 	}
 
-	// find org of repo
-	org, err := getOrCreateOrg(c, _store, _forge, user, user.ForgeID, repo.Owner)
-	if err != nil {
-		msg := fmt.Sprintf("Could not find or create organization %s.", repo.Owner)
-		log.Error().Err(err).Msg(msg)
-		c.String(http.StatusInternalServerError, msg)
-		return
-	}
-
-	repo.OrgID = org.ID
-
-	// creates the jwt token used to verify the repository
-	t := token.New(token.HookToken)
-	t.Set("repo-forge-remote-id", string(forgeRemoteID))
-	t.Set("forge-id", strconv.FormatInt(repo.ForgeID, 10))
-	sig, err := t.Sign(repo.WebhookSecret)
+	hookURL, err := webhook.HookURL(repo, server.Config.Server.WebhookHost)
 	if err != nil {
 		msg := "could not generate new jwt token."
 		log.Error().Err(err).Msg(msg)
@@ -157,13 +165,7 @@ func PostRepo(c *gin.Context) {
 		return
 	}
 
-	hookURL := fmt.Sprintf(
-		"%s/api/hook?access_token=%s",
-		server.Config.Server.WebhookHost,
-		sig,
-	)
-
-	err = _forge.Activate(c, user, repo, hookURL)
+	err = _forge.Activate(ctx, user, repo, hookURL)
 	if err != nil {
 		msg := "could not create webhook in forge."
 		log.Error().Err(err).Msg(msg)
@@ -189,6 +191,8 @@ func PostRepo(c *gin.Context) {
 		c.String(http.StatusInternalServerError, msg)
 		return
 	}
+
+	webhook.Connected(_store, _forge, repo)
 
 	repo.Perm = from.Perm
 	repo.Perm.Synced = asked.Unix()
@@ -254,10 +258,16 @@ func ChownRepo(c *gin.Context) {
 	_store := store.FromContext(c)
 	repo := session.Repo(c)
 	user := session.User(c)
+
+	_, unlock, err := lockRepo(c, _store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
 	repo.UserID = user.ID
 
-	err := _store.UpdateRepo(repo)
-	if err != nil {
+	if err := _store.UpdateRepo(repo); err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
@@ -409,7 +419,22 @@ func DeleteRepo(c *gin.Context) {
 
 	forge.Refresh(c, _forge, _store, user)
 
-	if err := _forge.Deactivate(c, user, repo, server.Config.Server.WebhookHost); err != nil {
+	ctx, unlock, err := lockRepo(c, _store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
+	// off here first: what comes meanwhile finds it so
+	was := *repo
+	repo.IsActive = false
+	repo.UserID = 0
+	if err := _store.UpdateRepo(repo); err != nil {
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+
+	if err := _forge.Deactivate(ctx, user, repo, server.Config.Server.WebhookHost); err != nil {
 		log.Error().Err(err).Msgf("could not deactivate repo [%d] on forge", repo.ID)
 
 		// in case we want to delete the repo on our side we should not worry to much on the forge side
@@ -417,6 +442,9 @@ func DeleteRepo(c *gin.Context) {
 		if errors.Is(err, forge_types.ErrRepoNotFound) || remove {
 			log.Debug().Msg("ignore deactivating repo on forge")
 		} else {
+			if err := _store.UpdateRepo(&was); err != nil {
+				log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again whose webhook is still there")
+			}
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return
 		}
@@ -432,17 +460,8 @@ func DeleteRepo(c *gin.Context) {
 			handleDBError(c, err)
 			return
 		}
-	} else {
-		repo.IsActive = false
-		repo.UserID = 0
-
-		if err := _store.UpdateRepo(repo); err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
-			return
-		}
-		if err := _store.CronsOweNone(repo); err != nil {
-			log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot drop the runs the crons of a disabled repo owe")
-		}
+	} else if err := _store.CronsOweNone(repo); err != nil {
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot drop the runs the crons of a disabled repo owe")
 	}
 
 	answerRepo(c, repo)
@@ -486,6 +505,10 @@ func RepairRepo(c *gin.Context) {
 	err := repairRepo(c, repo, true)
 	if err != nil {
 		log.Error().Err(err).Msgf("repair repo '%s' failed", repo.FullName)
+		if _, ok := errors.AsType[*webhook.OwnerRefused](err); ok {
+			abortFollow(c, err)
+			return
+		}
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
@@ -529,8 +552,15 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
+	ctx, unlock, err := lockRepo(c, _store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
+
 	asked := time.Now()
-	from, err := _forge.Repo(c, user, "", owner, name)
+	from, err := _forge.Repo(ctx, user, "", owner, name)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
@@ -541,32 +571,19 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	err = _store.CreateRedirection(&model.Redirection{RepoID: repo.ID, FullName: repo.FullName})
-	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+	was := repo.ForgeRemoteID
+	if err := webhook.Follow(ctx, _store, _forge, user, repo, from, changedBy(c)); err != nil {
+		abortFollow(c, err)
 		return
 	}
-
-	was, wasOrg := repo.ForgeRemoteID, repo.OrgID
 	repo.Update(from)
-
-	// the owner changed, so re-resolve the org of the repo: org-level
-	// secrets and registries of the old owner must no longer apply
-	org, err := getOrCreateOrg(c, _store, _forge, user, repo.ForgeID, repo.Owner)
-	if err != nil {
-		msg := fmt.Sprintf("Could not find or create organization %s.", repo.Owner)
-		log.Error().Err(err).Msg(msg)
-		c.String(http.StatusInternalServerError, msg)
-		return
-	}
-	repo.OrgID = org.ID
 
 	errStore := _store.UpdateRepo(repo)
 	if errStore != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, errStore)
 		return
 	}
-	pullsMoved(repo, was, wasOrg)
+	pullsMoved(repo, was)
 	repo.Perm = from.Perm
 	repo.Perm.Synced = asked.Unix()
 	repo.Perm.UserID = user.ID
@@ -577,31 +594,21 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	// creates the jwt token used to verify the repository
-	t := token.New(token.HookToken)
-	t.Set("repo-forge-remote-id", string(repo.ForgeRemoteID))
-	t.Set("forge-id", strconv.FormatInt(repo.ForgeID, 10))
-	sig, err := t.Sign(repo.WebhookSecret)
+	host := server.Config.Server.WebhookHost
+	hookURL, err := webhook.HookURL(repo, host)
 	if err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	// reconstruct the hook url
-	host := server.Config.Server.WebhookHost
-	hookURL := fmt.Sprintf(
-		"%s/api/hook?access_token=%s",
-		host,
-		sig,
-	)
-
-	if err := _forge.Deactivate(c, user, repo, host); err != nil {
+	if err := _forge.Deactivate(ctx, user, repo, host); err != nil {
 		log.Trace().Err(err).Msgf("deactivate repo '%s' for move to activate later, got an error", strconv.FormatInt(repo.ID, 10))
 	}
-	if err := _forge.Activate(c, user, repo, hookURL); err != nil {
+	if err := _forge.Activate(ctx, user, repo, hookURL); err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}
+	webhook.Connected(_store, _forge, repo)
 	c.Status(http.StatusNoContent)
 }
 
@@ -679,6 +686,12 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 		return err
 	}
 
+	ctx, unlock, err := lockRepo(c, _store, repo)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	repoUser, err := repairRepoUser(c, repo, _store)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot assign user to repo '%s'", repo.FullName)
@@ -686,15 +699,15 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 
 	// refresh user token if necessary
-	forge.Refresh(c, _forge, _store, repoUser)
+	forge.Refresh(ctx, _forge, _store, repoUser)
 
 	asked := time.Now()
-	from, err := _forge.Repo(c, repoUser, repo.ForgeRemoteID, repo.Owner, repo.Name)
+	from, err := _forge.Repo(ctx, repoUser, repo.ForgeRemoteID, repo.Owner, repo.Name)
 	if err != nil {
 		// If we have valid ForgeRemoteID and can not find the repo,
 		// we assume the repo was deleted and try to get a new one if it was re-created.
 		if errors.Is(err, forge_types.ErrRepoNotFound) && repo.ForgeRemoteID.IsValid() {
-			from, err = _forge.Repo(c, repoUser, "", repo.Owner, repo.Name)
+			from, err = _forge.Repo(ctx, repoUser, "", repo.Owner, repo.Name)
 			if err == nil {
 				log.Debug().Str("repoFullName", repo.FullName).
 					Str("old ForgeRemoteID", string(repo.ForgeRemoteID)).Str("new ForgeRemoteID", string(from.ForgeRemoteID)).
@@ -709,24 +722,11 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 
 	from.ForgeID = repo.ForgeID
 
-	// the owner may be another since: what the old one gives must no longer apply
-	org, err := getOrCreateOrg(c, _store, _forge, repoUser, repo.ForgeID, from.Owner)
-	if err != nil {
-		log.Error().Err(err).Msgf("cannot find or create the organization of repo '%s'", from.FullName)
+	was := repo.ForgeRemoteID
+	if err := webhook.Follow(ctx, _store, _forge, repoUser, repo, from, changedBy(c)); err != nil {
 		return err
 	}
-
-	if repo.FullName != from.FullName {
-		// create a redirection
-		err = _store.CreateRedirection(&model.Redirection{RepoID: repo.ID, FullName: repo.FullName})
-		if err != nil {
-			return err
-		}
-	}
-
-	was, wasOrg := repo.ForgeRemoteID, repo.OrgID
 	repo.Update(from)
-	repo.OrgID = org.ID
 
 	if updatePermissions {
 		repo.Perm = from.Perm
@@ -740,50 +740,35 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 
 	repo.WebhookSecret = base32.StdEncoding.EncodeToString(random.GetRandomBytes(32))
 
-	// creates a new jwt token used to verify webhook calls
-	t := token.New(token.HookToken)
-	t.Set("repo-forge-remote-id", string(repo.ForgeRemoteID))
-	t.Set("forge-id", strconv.FormatInt(repo.ForgeID, 10))
-	sig, err := t.Sign(repo.WebhookSecret)
+	host := server.Config.Server.WebhookHost
+	hookURL, err := webhook.HookURL(repo, host)
 	if err != nil {
 		return err
 	}
-
-	// reconstruct the webhook url
-	host := server.Config.Server.WebhookHost
-	hookURL := fmt.Sprintf(
-		"%s/api/hook?access_token=%s",
-		host,
-		sig,
-	)
 
 	// Persist revocation before replacing the remote webhook, even if activation fails.
 	if err := _store.UpdateRepo(repo); err != nil {
 		return err
 	}
-	pullsMoved(repo, was, wasOrg)
+	pullsMoved(repo, was)
 
 	// remove webhook (deactivate) and recreate it (activate)
-	if err := _forge.Deactivate(c, repoUser, repo, host); err != nil {
+	if err := _forge.Deactivate(ctx, repoUser, repo, host); err != nil {
 		log.Debug().Err(err).Msgf("deactivate repo '%s' to repair failed", repo.FullName)
 	}
 
-	return _forge.Activate(c, repoUser, repo, hookURL)
+	if err := _forge.Activate(ctx, repoUser, repo, hookURL); err != nil {
+		return err
+	}
+	webhook.Connected(_store, _forge, repo)
+	return nil
 }
 
 // pullsMoved has the pull requests of the repo read at once if it is of
-// another repo of its forge than was: those of that one are forgotten. If it is of
-// another organization than wasOrg they are judged by the settings of that.
-func pullsMoved(repo *model.Repo, was model.ForgeRemoteID, wasOrg int64) {
-	reader := server.Config.Services.Pulls
-	if reader == nil || !repo.IsActive {
-		return
-	}
-	if repo.ForgeRemoteID != was {
+// another repo of its forge than was: those of that one are forgotten.
+func pullsMoved(repo *model.Repo, was model.ForgeRemoteID) {
+	if reader := server.Config.Services.Pulls; reader != nil && repo.IsActive && repo.ForgeRemoteID != was {
 		reader.Moved(repo.ID)
-	}
-	if repo.OrgID != wasOrg {
-		judgePulls(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID})
 	}
 }
 

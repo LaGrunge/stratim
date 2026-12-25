@@ -65,14 +65,25 @@ type Store interface {
 	GetRepoCount() (int64, error)
 	// CreateRepo creates a new repository.
 	CreateRepo(*model.Repo) error
-	// UpdateRepo updates a user repository.
+	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does.
+	// Whether it is active, its user and its secret are written with it: the repo is to be
+	// read again under webhook.LockRepo first.
 	UpdateRepo(*model.Repo) error
+	// RepoTold writes what a webhook tells of the repo: its links, branch and visibility,
+	// unless it has another ID on the forge by now.
+	RepoTold(*model.Repo) error
+	// RepoForgeChecked writes how the repo stands with its forge, and the entry into
+	// its journal unless that is nil, both or neither.
+	RepoForgeChecked(repoID int64, is model.ForgeCheck, entry *model.SettingsEntry) error
+	// RepoMove writes where the repo is on its forge now, all or nothing: its names, a
+	// redirection from the one it had, its organization, or the new name of that,
+	// and the entry in its journal. types.ErrInsertDuplicateDetected when another
+	// repo has the name here.
+	RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) error
 	// DeleteRepo deletes a user repository.
 	DeleteRepo(*model.Repo) error
 
 	// Redirections
-	// CreateRedirection creates a redirection
-	CreateRedirection(redirection *model.Redirection) error
 	// HasRedirectionForRepo checks if there's a redirection for the given repo and full name
 	HasRedirectionForRepo(int64, string) (bool, error)
 
@@ -523,6 +534,9 @@ type Store interface {
 	// WebhookDeliveriesKnown tells which of guids the repo's deliveries
 	// stored have.
 	WebhookDeliveriesKnown(forgeID, repoID int64, guids []string) ([]string, error)
+	// WebhookLastReceived tells when (unix seconds) the last delivery kept of each
+	// repo was received, by repo id: none of a repo without one.
+	WebhookLastReceived(repoIDs ...int64) (map[int64]int64, error)
 	// WebhookDeliveriesPurge deletes at most limit deliveries settled before
 	// (unix seconds), telling how many.
 	WebhookDeliveriesPurge(before int64, limit int) (int64, error)
@@ -576,8 +590,26 @@ type Store interface {
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
 	OrgFindByName(string, int64) (*model.Org, error)
+	// OrgOfOwner is the organization of the owner with the ID on the forge, whatever its
+	// name: that with the ID, else that of the user with it, if it has no ID and no other
+	// user, which is given the ID.
+	OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (*model.Org, error)
+	// OrgSetRemoteID writes the ID the organization has on its forge. One that has
+	// another keeps it: ErrRecordNotExist. ErrInsertDuplicateDetected when another
+	// organization has the ID.
+	OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error
+	// OrgIsEmpty tells whether nothing here is of the organization: no repo, agent,
+	// secret or registry, no user with another ID on the forge than that, and no settings.
+	OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error)
 	OrgLookup(string) (*model.Org, error)
-	OrgUpdate(*model.Org) error
+	// OrgUpdate writes the columns of the organization, by default all but the settings
+	// and the ID on the forge. ErrOrgNameTaken when another one has the name.
+	OrgUpdate(org *model.Org, cols ...string) error
+	// OrgOfUser is the organization of the user: that of OrgOfOwner, which takes their
+	// login; else that with their login, if nothing is of it; else one that
+	// is made. ErrOrgNameTaken when another one has the login. A user who is stored has it
+	// from then on.
+	OrgOfUser(*model.User) (*model.Org, error)
 	OrgDelete(int64) error
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)
 	// OrgListOf lists by name the organization of the user itself, and those,

@@ -15,7 +15,9 @@
 package datastore
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"xorm.io/builder"
@@ -37,7 +39,10 @@ func (s storage) orgCreate(org *model.Org, sess *xorm.Session) error {
 	if org.Name == "" {
 		return fmt.Errorf("org name is empty")
 	}
-	return wrapInsert(sess.Insert(org))
+	if !org.ForgeRemoteID.IsValid() {
+		org.ForgeRemoteID = ""
+	}
+	return wrapInsert(sess.Nullable("forge_remote_id").Insert(org))
 }
 
 func (s storage) OrgGet(id int64) (*model.Org, error) {
@@ -45,18 +50,48 @@ func (s storage) OrgGet(id int64) (*model.Org, error) {
 	return org, wrapGet(s.engine.ID(id).Get(org))
 }
 
-func (s storage) OrgUpdate(org *model.Org) error {
+func (s storage) OrgUpdate(org *model.Org, cols ...string) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
-		return s.orgUpdate(sess, org)
+		return s.orgUpdate(sess, org, cols...)
 	})
 }
 
-func (s storage) orgUpdate(sess *xorm.Session, org *model.Org) error {
-	// the settings are SettingsPatch's alone: an org loaded before one must not
-	// write back those of then
-	return wrapUpdate(sess.ID(org.ID).AllCols().Omit("settings").Update(org))
+func (s storage) orgUpdate(sess *xorm.Session, org *model.Org, cols ...string) error {
+	if len(cols) == 0 || slices.Contains(cols, "name") {
+		if err := orgNameFree(sess, org); err != nil {
+			return err
+		}
+	}
+	q := sess.ID(org.ID)
+	if len(cols) > 0 {
+		q = q.Cols(cols...)
+	} else {
+		// the settings are SettingsPatch's alone: an org loaded before one must not
+		// write back those of then; nor the ID on the forge, OrgSetRemoteID's
+		q = q.AllCols().Omit("settings", "forge_remote_id")
+	}
+	return orgNameErr(q.Update(org))
+}
+
+// orgNameFree is ErrOrgNameTaken when another organization of the forge has the name, in
+// any case, which the index of a database may not tell.
+func orgNameFree(sess *xorm.Session, org *model.Org) error {
+	taken, err := sess.Where("LOWER(name) = ? AND forge_id = ? AND id <> ?", strings.ToLower(org.Name), org.ForgeID, org.ID).Exist(new(model.Org))
+	if err == nil && taken {
+		err = types.ErrOrgNameTaken
+	}
+	return err
+}
+
+// orgNameErr is the error of an update of the name of an organization.
+func orgNameErr(n int64, err error) error {
+	err = wrapInsert(n, err)
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		return types.ErrOrgNameTaken
+	}
+	return err
 }
 
 func (s storage) OrgDelete(id int64) error {
@@ -70,6 +105,9 @@ func (s storage) OrgDelete(id int64) error {
 // orgDelete deletes the organization with what is of it, the row and its journal all or
 // none, though sess be in no transaction.
 func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
+	if id == 0 {
+		return fmt.Errorf("delete no organization: %w", types.ErrRecordNotExist) // the secrets of the server have it
+	}
 	if _, err := sess.Where("org_id = ?", id).Delete(new(model.Secret)); err != nil {
 		return err
 	}
@@ -114,6 +152,153 @@ func (s storage) orgFindByName(sess *xorm.Session, name string, forgeID int64) (
 	return org, wrapGet(sess.Where("LOWER(name) = ?", strings.ToLower(name)).And("forge_id = ?", forgeID).Get(org))
 }
 
+func (s storage) OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (org *model.Org, err error) {
+	return org, retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if org, err = s.orgOfOwner(sess, forgeID, owner, nil); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
+// orgOfOwner is OrgOfOwner; user is the one who is known to have the ID, nil for the one
+// it is stored of.
+func (s storage) orgOfOwner(sess *xorm.Session, forgeID int64, owner model.ForgeRemoteID, user *model.User) (*model.Org, error) {
+	if !owner.IsValid() {
+		return nil, types.ErrRecordNotExist
+	}
+	org := new(model.Org)
+	if err := wrapGet(sess.Where("forge_id = ? AND forge_remote_id = ?", forgeID, owner).Get(org)); !errors.Is(err, types.ErrRecordNotExist) {
+		return org, err
+	}
+	if user == nil {
+		user = new(model.User)
+		if err := wrapGet(sess.Where("forge_id = ? AND forge_remote_id = ?", forgeID, owner).Get(user)); err != nil {
+			return nil, err
+		}
+	}
+	if user.OrgID == 0 {
+		return nil, types.ErrRecordNotExist
+	}
+	org = new(model.Org)
+	if err := wrapGet(sess.Where("id = ? AND forge_id = ? AND forge_remote_id IS NULL", user.OrgID, forgeID).Get(org)); err != nil {
+		return nil, err
+	}
+	shared, err := sess.Where("org_id = ? AND id <> ?", org.ID, user.ID).Exist(new(model.User))
+	if err != nil {
+		return nil, err
+	}
+	if shared {
+		return nil, types.ErrRecordNotExist
+	}
+	org.ForgeRemoteID = owner
+	return org, s.orgSetRemoteID(sess, org.ID, owner)
+}
+
+func (s storage) OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error {
+	return retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		return s.orgSetRemoteID(sess, id, remoteID)
+	})
+}
+
+func (s storage) orgSetRemoteID(sess *xorm.Session, id int64, remoteID model.ForgeRemoteID) error {
+	n, err := sess.Where("id = ? AND forge_remote_id IS NULL", id).Cols("forge_remote_id").Update(&model.Org{ForgeRemoteID: remoteID})
+	if err != nil {
+		return lockErr(wrapInsert(n, err))
+	}
+	if n == 0 {
+		// it may have been given the same one meanwhile
+		return wrapGet(sess.Where("id = ? AND forge_remote_id = ?", id, remoteID).Get(new(model.Org)))
+	}
+	return nil
+}
+
+func (s storage) OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error) {
+	sess := s.engine.NewSession()
+	defer sess.Close()
+	return s.orgIsEmpty(sess, id, user)
+}
+
+func (s storage) orgIsEmpty(sess *xorm.Session, id int64, user model.ForgeRemoteID) (bool, error) {
+	org := new(model.Org)
+	if err := wrapGet(sess.ID(id).Get(org)); err != nil {
+		return false, err
+	}
+	if org.RequireOrgAgents || org.Settings != "" && org.Settings != "{}" {
+		return false, nil
+	}
+	// a user whose ID is not known has it by the name alone
+	if exist, err := sess.Where("org_id = ?", id).NotIn("forge_remote_id", user, "", "0").Exist(new(model.User)); err != nil || exist {
+		return false, err
+	}
+	for _, of := range []any{new(model.Repo), new(model.Agent), new(model.Secret), new(model.Registry)} {
+		if exist, err := sess.Where("org_id = ?", id).Exist(of); err != nil || exist {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (s storage) OrgOfUser(user *model.User) (org *model.Org, err error) {
+	return org, retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if org, err = s.orgOfUser(sess, user); err != nil {
+			return lockErr(err)
+		}
+		if user.ID != 0 {
+			if err := wrapUpdate(sess.ID(user.ID).Cols("org_id").Update(&model.User{OrgID: org.ID})); err != nil {
+				return lockErr(err)
+			}
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
+func (s storage) orgOfUser(sess *xorm.Session, user *model.User) (*model.Org, error) {
+	org, err := s.orgOfOwner(sess, user.ForgeID, user.ForgeRemoteID, user)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		org, err = s.orgFindByName(sess, user.Login, user.ForgeID)
+		if errors.Is(err, types.ErrRecordNotExist) {
+			org = &model.Org{Name: user.Login, ForgeID: user.ForgeID, ForgeRemoteID: user.ForgeRemoteID, IsUser: true}
+			return org, s.orgCreate(org, sess)
+		}
+		if err != nil {
+			return nil, err
+		}
+		// it may have been made theirs since it was looked for by the ID
+		theirs := user.ForgeRemoteID.IsValid() && org.ForgeRemoteID == user.ForgeRemoteID
+		if !theirs {
+			if empty, err := s.orgIsEmpty(sess, org.ID, user.ForgeRemoteID); err != nil {
+				return nil, err
+			} else if !empty || org.ForgeRemoteID.IsValid() {
+				return nil, types.ErrOrgNameTaken
+			}
+		}
+		if user.ForgeRemoteID.IsValid() && !theirs {
+			if err := s.orgSetRemoteID(sess, org.ID, user.ForgeRemoteID); err != nil {
+				return nil, err
+			}
+			org.ForgeRemoteID = user.ForgeRemoteID
+		}
+	}
+	if err != nil || org.Name == user.Login && org.IsUser {
+		return org, err
+	}
+	org.Name, org.IsUser = user.Login, true
+	return org, s.orgUpdate(sess, org, "name", "is_user")
+}
+
 func (s storage) OrgLookup(name string) (*model.Org, error) {
 	var orgs []*model.Org
 	// we limit to 2 orgs, if we have >= 2 we return an error anyways.
@@ -140,7 +325,7 @@ func (s storage) OrgListOf(user *model.User) ([]*model.Org, error) {
 	pulled := builder.Select("repos.org_id").From("repos").
 		InnerJoin("perms", "perms.repo_id = repos.id").
 		Where(builder.Eq{"perms.user_id": user.ID, "perms.pull": true})
-	return orgs, s.engine.Cols("id", "forge_id", "name", "is_user").
+	return orgs, s.engine.Cols("id", "forge_id", "forge_remote_id", "name", "is_user").
 		Where(builder.Eq{"id": user.OrgID}.Or(builder.Eq{"is_user": false}.And(builder.In("id", pulled)))).
 		Asc("name", "id").Find(&orgs)
 }

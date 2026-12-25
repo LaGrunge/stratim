@@ -75,6 +75,10 @@ type Repo struct {
 	// SettingsPatch of the store writes them.
 	Settings string `json:"-" xorm:"TEXT 'settings'"`
 
+	// ForgeCheck is how the repo stands with its forge. Only RepoForgeChecked of the
+	// store writes it.
+	ForgeCheck ForgeCheck `json:"-" xorm:"extends"`
+
 	// Rest API Only
 
 	// HasForgeNameConflict is true if forge returned a repo with same name but different forge remote id
@@ -84,6 +88,10 @@ type Repo struct {
 	HasNoForgeRepo bool `json:"has_no_forge_repo,omitempty" xorm:"-"`
 
 	// internal usage
+
+	// OwnerRemoteID is the ID of the owner on the forge, if it told it with the repo:
+	// see Org.ForgeRemoteID; of a user it is User.ForgeRemoteID. It is not stored here.
+	OwnerRemoteID ForgeRemoteID `json:"-" xorm:"-"`
 
 	Perm *Perm `json:"-" xorm:"-"`
 }

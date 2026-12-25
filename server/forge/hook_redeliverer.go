@@ -28,8 +28,8 @@ import (
 // loses what it sends while the server is away.
 type HookRedeliverer interface {
 	// HookDeliveries lists the deliveries since then of the repo's webhook
-	// to link, the server's webhook URL as Activate took it; none if the
-	// repo has no such webhook.
+	// to link, the server's webhook URL as Activate took it;
+	// types.ErrHookNotFound if the repo has no such webhook.
 	HookDeliveries(ctx context.Context, u *model.User, r *model.Repo, link string, since time.Time) ([]*types.HookDelivery, error)
 	// RedeliverHook delivers d again, with the GUID it had.
 	RedeliverHook(ctx context.Context, u *model.User, r *model.Repo, d *types.HookDelivery) error

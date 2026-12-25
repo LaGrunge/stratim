@@ -20,7 +20,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/cenkalti/backoff/v7"
 	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
@@ -40,9 +42,13 @@ func (s storage) GetUserByRemoteID(forgeID int64, userRemoteID model.ForgeRemote
 }
 
 func (s storage) GetUserByLogin(forgeID int64, login string) (*model.User, error) {
-	sess := s.engine.NewSession()
 	user := new(model.User)
-	return user, wrapGet(sess.Where("forge_id = ? AND login=?", forgeID, login).Get(user))
+	err := wrapGet(s.engine.Where("forge_id = ? AND login = ?", forgeID, login).Get(user))
+	if errors.Is(err, types.ErrRecordNotExist) {
+		user = new(model.User)
+		err = wrapGet(s.engine.Where("forge_id = ? AND LOWER(login) = ?", forgeID, strings.ToLower(login)).Get(user))
+	}
+	return user, err
 }
 
 func (s storage) GetUserList(p *model.ListOptionsWithAll) ([]*model.User, error) {
@@ -55,35 +61,31 @@ func (s storage) GetUserCount() (int64, error) {
 }
 
 func (s storage) CreateUser(user *model.User) error {
-	sess := s.engine.NewSession()
-	org := &model.Org{
-		Name:    user.Login,
-		ForgeID: user.ForgeID,
-		IsUser:  true,
-	}
-
-	existingOrg, err := s.orgFindByName(sess, org.Name, user.ForgeID)
-	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
-		return fmt.Errorf("failed to check if org exists: %w", err)
-	}
-
-	if !errors.Is(err, types.ErrRecordNotExist) {
-		org = existingOrg
-		org.IsUser = true
-		org.Name = user.Login
-		err = s.orgUpdate(sess, org)
-		if err != nil {
-			return fmt.Errorf("failed to update existing org: %w", err)
+	return retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
 		}
-	} else {
-		err = s.orgCreate(org, sess)
-		if err != nil {
-			return fmt.Errorf("failed to create new org: %w", err)
+		org, err := s.orgOfUser(sess, user)
+		switch {
+		case errors.Is(err, types.ErrOrgNameTaken) && !user.ForgeRemoteID.IsValid():
+			// whose it is is told when they sign in
+		case err != nil:
+			return lockErr(fmt.Errorf("cannot give the user an organization: %w", err))
+		default:
+			user.OrgID = org.ID
 		}
-	}
-	user.OrgID = org.ID
-	// only Insert set auto created ID back to object
-	return wrapInsert(sess.Insert(user))
+		// only Insert set auto created ID back to object
+		err = wrapInsert(sess.Insert(user))
+		if errors.Is(err, types.ErrInsertDuplicateDetected) {
+			return backoff.Permanent(err) // they are there, another try finds the same
+		}
+		if err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
 }
 
 // errBotCopy is the copy of a user a bot token acts as, which is not
@@ -199,12 +201,16 @@ func (s storage) DeleteUser(user *model.User) error {
 // userDelete deletes the user in the transaction of sess. Their row is locked first, as
 // permWrite does: in another order the two would wait for each other.
 func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
-	if _, err := s.lockUser(sess, user.ID); err != nil {
+	now, err := s.lockUser(sess, user.ID)
+	if err != nil {
 		return fmt.Errorf("failed to lock user: %w", err)
 	}
 
-	if err := s.orgDelete(sess, user.OrgID); err != nil {
-		return fmt.Errorf("failed to delete org: %w", err)
+	// one made by an admin may have none until they sign in
+	if now.OrgID != 0 {
+		if err := s.orgDelete(sess, now.OrgID); err != nil {
+			return fmt.Errorf("failed to delete org: %w", err)
+		}
 	}
 
 	if err := wrapDelete(sess.ID(user.ID).Delete(new(model.User))); err != nil {

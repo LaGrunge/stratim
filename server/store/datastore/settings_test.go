@@ -46,6 +46,7 @@ func TestSettings(t *testing.T) {
 	org := &model.Org{Name: "o", ForgeID: 1}
 	require.NoError(t, store.OrgCreate(org))
 	repo.OrgID = org.ID
+	setOrg(t, store, repo)
 	require.NoError(t, store.UpdateRepo(repo))
 	of := func(level model.SettingsLevel, id int64) model.SettingsOf {
 		return model.SettingsOf{Level: level, ID: id}
@@ -153,6 +154,7 @@ func TestPullApplySettings(t *testing.T) {
 	org := &model.Org{Name: "o", ForgeID: 1}
 	require.NoError(t, store.OrgCreate(org))
 	repo.OrgID = org.ID
+	setOrg(t, store, repo)
 	require.NoError(t, store.UpdateRepo(repo))
 	_, err := savePull(store, repo, &model.Pull{Number: 7, State: model.PullOpen}, 0)
 	require.NoError(t, err)
@@ -204,6 +206,7 @@ func TestPullSettingsWait(t *testing.T) {
 	org := &model.Org{Name: "o", ForgeID: 1}
 	require.NoError(t, store.OrgCreate(org))
 	repo.OrgID = org.ID
+	setOrg(t, store, repo)
 	require.NoError(t, store.UpdateRepo(repo))
 
 	settling, release, wrote := make(chan struct{}), make(chan struct{}), make(chan error, 1)
@@ -259,9 +262,11 @@ func TestRepoSettings(t *testing.T) {
 	org := &model.Org{Name: "o", ForgeID: 1}
 	require.NoError(t, store.OrgCreate(org))
 	repo.OrgID = org.ID
+	setOrg(t, store, repo)
 	require.NoError(t, store.UpdateRepo(repo))
 	sets, alone := newPullRepo(t, store, "b", true), newPullRepo(t, store, "c", true)
 	sets.OrgID = org.ID
+	setOrg(t, store, sets)
 	require.NoError(t, store.UpdateRepo(sets))
 	require.NoError(t, patchSettings(store, model.SettingsOf{Level: model.SettingsOrg, ID: org.ID}, model.SettingsPatch{
 		model.SettingTrackers: []byte(`{"ABC":{"url":"https://a.b/{key}"}}`),

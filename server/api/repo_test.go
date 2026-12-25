@@ -15,6 +15,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -198,6 +199,177 @@ func TestMoveRepoUpdatesOrg(t *testing.T) {
 		assert.Equal(t, target.ID, stored.OrgID)
 		assert.NotEqual(t, oldOrg.ID, stored.OrgID)
 	})
+}
+
+// TestRepoOfAnotherOwner: a repo whose owner on the forge has the name of another one here
+// is neither enabled, moved nor repaired.
+func TestRepoOfAnotherOwner(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	acme := &model.Org{Name: "acme", ForgeID: 1, ForgeRemoteID: "5"}
+	require.NoError(t, s.OrgCreate(acme))
+	repo := func(id, name string) *model.Repo {
+		repo := &model.Repo{
+			ForgeID: 1, ForgeRemoteID: model.ForgeRemoteID(id), Owner: "acme", Name: name, FullName: "acme/" + name,
+			OrgID: acme.ID, UserID: user.ID, WebhookSecret: "secret",
+		}
+		require.NoError(t, s.CreateRepo(repo))
+		return repo
+	}
+	active, disabled := repo("10", "active"), repo("11", "disabled")
+	active.IsActive = true
+	require.NoError(t, s.UpdateRepo(active))
+
+	mockForge := forge_mocks.NewMockForge(t)
+	mgr := manager_mocks.NewMockManager(t)
+	mgr.On("ForgeFromRepo", mock.Anything).Return(mockForge, nil)
+	mgr.On("ForgeFromUser", user).Return(mockForge, nil)
+	server.Config.Services.Manager = mgr
+	server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+	mockForge.EXPECT().Repo(mock.Anything, user, mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ *model.User, id model.ForgeRemoteID, _, _ string) (*model.Repo, error) {
+			return &model.Repo{ForgeRemoteID: cmp.Or(id, "10"), Owner: "acme", OwnerRemoteID: "6", Name: "r", FullName: "acme/r", Perm: &model.Perm{Admin: true}}, nil
+		},
+	)
+
+	for name, do := range map[string]struct {
+		handler gin.HandlerFunc
+		target  string
+		repo    *model.Repo
+		code    int
+	}{
+		"enable":       {PostRepo, "/repos?forge_remote_id=12", nil, http.StatusConflict},
+		"enable again": {PostRepo, "/repos?forge_remote_id=11", nil, http.StatusConflict},
+		"move":         {MoveRepo, "/repos/1/move?to=acme/r", active, http.StatusConflict},
+		"repair":       {RepairRepo, "/repos/1/repair", active, http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc := newTestContext(t, s)
+			withUser(user)(tc)
+			if do.repo != nil {
+				withRepo(do.repo, &model.Perm{Admin: true})(tc)
+			}
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, do.target, nil)
+			do.handler(tc.Ctx)
+			assert.Equal(t, do.code, tc.Ctx.Writer.Status(), tc.Recorder.Body.String())
+			for _, was := range []*model.Repo{active, disabled} {
+				is, err := s.GetRepo(was.ID)
+				require.NoError(t, err)
+				assert.Equal(t, was.IsActive, is.IsActive)
+				assert.Equal(t, "secret", is.WebhookSecret)
+				assert.NotEqual(t, "r", is.Name)
+			}
+			_, err := s.GetRepoForgeID(1, "12")
+			assert.ErrorIs(t, err, types.ErrRecordNotExist)
+		})
+	}
+}
+
+// TestChownRepoAsItIsNow: a copy read before the repo was turned off or connected again
+// takes neither back.
+func TestChownRepoAsItIsNow(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: 99, WebhookSecret: "old", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	stale := *repo
+	repo.IsActive, repo.WebhookSecret = false, "new"
+	require.NoError(t, s.UpdateRepo(repo))
+
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	withRepo(&stale, &model.Perm{Admin: true})(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/repos/1/chown", nil)
+	ChownRepo(tc.Ctx)
+	is, err := s.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []any{false, "new", user.ID}, []any{is.IsActive, is.WebhookSecret, is.UserID})
+}
+
+// TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
+// again when that fails.
+func TestDisableRepoFirstHere(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: user.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	stored := func() *model.Repo {
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		return is
+	}
+	for _, fails := range []error{errors.New("bad gateway"), nil} {
+		moveRepoForge(t).EXPECT().Deactivate(mock.Anything, user, mock.Anything, mock.Anything).
+			RunAndReturn(func(context.Context, *model.User, *model.Repo, string) error {
+				assert.False(t, stored().IsActive)
+				return fails
+			})
+		tc := newTestContext(t, s)
+		withUser(user)(tc)
+		withRepo(stored(), &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
+		DeleteRepo(tc.Ctx)
+		assert.Equal(t, fails != nil, stored().IsActive)
+		assert.Equal(t, fails != nil, stored().UserID == user.ID)
+	}
+}
+
+// TestLockedCallsEnd: the forge is not waited for without end while a repo is locked.
+func TestLockedCallsEnd(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: user.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	ends := mock.MatchedBy(func(ctx context.Context) bool {
+		until, ok := ctx.Deadline()
+		return ok && time.Until(until) <= lockedTimeout
+	})
+	for _, test := range []struct {
+		name, target string
+		call         func(*gin.Context)
+	}{
+		{"repair", "/", RepairRepo},
+		{"move", "/?to=alice/r", MoveRepo},
+		{"turn off", "/", DeleteRepo},
+		{"turn on", "/?forge_remote_id=10", PostRepo},
+		{"delete", "/?remove=true", DeleteRepo},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mgr, f := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t)
+			mgr.EXPECT().ForgeFromRepo(mock.Anything).Return(f, nil).Maybe()
+			mgr.EXPECT().ForgeFromUser(mock.Anything).Return(f, nil).Maybe()
+			server.Config.Services.Manager = mgr
+			server.Config.Server.WebhookHost = "https://woodpecker.example"
+			server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+			told := *repo
+			told.Perm, told.OwnerRemoteID = &model.Perm{Admin: true}, "1"
+			f.EXPECT().Repo(ends, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&told, nil).Maybe()
+			f.EXPECT().Activate(ends, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			f.EXPECT().Deactivate(ends, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			now, err := s.GetRepo(repo.ID)
+			require.NoError(t, err)
+			tc := newTestContext(t, s)
+			withUser(user)(tc)
+			withRepo(now, &model.Perm{Admin: true})(tc)
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, test.target, nil)
+			test.call(tc.Ctx)
+			assert.Less(t, tc.Ctx.Writer.Status(), http.StatusBadRequest, tc.Recorder.Body.String())
+			assert.NotEmpty(t, f.Calls)
+		})
+	}
 }
 
 func TestDeleteRepoDeletesStoredLogs(t *testing.T) {

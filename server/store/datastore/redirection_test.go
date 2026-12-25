@@ -22,17 +22,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-func TestCreateRedirection(t *testing.T) {
-	store, closer := newTestStore(t, new(model.Redirection))
-	defer closer()
-
-	redirection := &model.Redirection{
-		RepoID:   1,
-		FullName: "foo/bar",
-	}
-	assert.NoError(t, store.CreateRedirection(redirection))
-}
-
 func TestHasRedirectionForRepo(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Redirection))
 	defer closer()
@@ -41,7 +30,7 @@ func TestHasRedirectionForRepo(t *testing.T) {
 		RepoID:   1,
 		FullName: "foo/bar",
 	}
-	assert.NoError(t, store.CreateRedirection(redirection))
+	assert.NoError(t, store.createRedirection(store.engine.NewSession(), redirection))
 	has, err := store.HasRedirectionForRepo(1, "foo/bar")
 	assert.NoError(t, err)
 	assert.True(t, has)

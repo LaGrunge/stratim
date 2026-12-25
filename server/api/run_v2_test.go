@@ -84,6 +84,7 @@ func newRunEnv(t *testing.T) *runEnv {
 	org, err := env.store.OrgFindByName(env.user.Login, 0)
 	require.NoError(t, err)
 	env.mine.Branch, env.mine.OrgID = "main", org.ID
+	storetest.SetPlace(t, env.store, env.mine)
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 
 	forgeMock := forge_mocks.NewMockForge(t)

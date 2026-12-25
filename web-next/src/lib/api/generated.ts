@@ -1156,6 +1156,14 @@ export interface RepoError {
   repo?: string;
 }
 
+export interface RepoForge {
+  checked_at?: string;
+  last_event_at?: string;
+  reason?: string;
+  restored_at?: string;
+  state?: string;
+}
+
 export interface RepoList {
   items?: RepoView[];
 }
@@ -1189,6 +1197,7 @@ export interface RepoStateList {
 export interface RepoView {
   active?: boolean;
   default_branch?: string;
+  forge?: RepoForge;
   forge_url?: string;
   full_name?: string;
   id?: number;

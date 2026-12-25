@@ -35,11 +35,11 @@ func isNotFound(err error) bool {
 	return false
 }
 
-// rateLimited is err of a call GitHub answered with resp (nil if not known),
-// telling a *types.RateLimitError if GitHub limits the token: the client's
-// rate-limit errors, or a 429, or a 403 with no calls remaining or a
-// Retry-After (the answer of a call that reads the status itself). The
-// reset is the one its headers tell.
+// rateLimited is err of a call GitHub answered with resp (nil if not at hand:
+// the error may have it), telling a *types.RateLimitError if GitHub limits the
+// token: the client's rate-limit errors, or a 429, or a 403 with no calls
+// remaining or a Retry-After (the answer of a call that reads the status itself).
+// The reset is the one its headers tell.
 func rateLimited(resp *github.Response, err error) error {
 	if err == nil {
 		return nil
@@ -48,6 +48,8 @@ func rateLimited(resp *github.Response, err error) error {
 	status := 0
 	if resp != nil && resp.Response != nil {
 		header, status = resp.Header, resp.StatusCode
+	} else if e, ok := errors.AsType[*github.ErrorResponse](err); ok && e.Response != nil {
+		header, status = e.Response.Header, e.Response.StatusCode
 	}
 	if e, ok := errors.AsType[*github.RateLimitError](err); ok {
 		if e.Response != nil {

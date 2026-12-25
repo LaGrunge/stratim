@@ -17,11 +17,13 @@
 package datastore
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/testdb"
 )
 
 // NewTestStore creates a fully-migrated in-memory sqlite store for use in
@@ -47,5 +49,22 @@ func NewTestStore(t *testing.T) store.Store {
 	require.NoError(t, s.Migrate(t.Context(), true), "migrate test store")
 
 	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+// NewTestStoreOfEnv is NewTestStore on the MariaDB database of the environment, as the
+// tests of the store have it: that is dropped first, see testdb.
+func NewTestStoreOfEnv(t *testing.T) store.Store {
+	t.Helper()
+	if os.Getenv("WOODPECKER_DATABASE_DRIVER") != "mysql" {
+		return NewTestStore(t)
+	}
+	datasource := os.Getenv("WOODPECKER_DATABASE_DATASOURCE")
+	testdb.RecreateMySQL(t, datasource)
+	const conns = 4
+	s, err := NewEngine(&store.Opts{Driver: "mysql", Config: datasource, XORM: store.XORM{MaxOpenConns: conns, MaxIdleConns: conns}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	require.NoError(t, s.Migrate(t.Context(), true), "migrate test store")
 	return s
 }

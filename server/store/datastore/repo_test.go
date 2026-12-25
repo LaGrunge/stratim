@@ -494,7 +494,7 @@ func TestRepoDelete(t *testing.T) {
 
 func TestRepoRedirection(t *testing.T) {
 	store, closer := newTestStore(t,
-		new(model.Repo),
+		new(model.Repo), new(model.Org),
 		new(model.Redirection), new(model.UnrunPush))
 	defer closer()
 
@@ -516,11 +516,8 @@ func TestRepoRedirection(t *testing.T) {
 		Name:          "test-renamed",
 	}
 
+	assert.NoError(t, store.RepoMove(repo.ID, model.RepoPlace{Owner: repoUpdated.Owner, Name: repoUpdated.Name, FullName: repoUpdated.FullName}, model.ByServer))
 	assert.NoError(t, store.UpdateRepo(&repoUpdated))
-	assert.NoError(t, store.CreateRedirection(&model.Redirection{
-		RepoID:   repo.ID,
-		FullName: repo.FullName,
-	}))
 
 	// test redirection from old repo name
 	repoFromStore, err := store.GetRepoNameFallback(0, "1", "bradrydzewski/test")

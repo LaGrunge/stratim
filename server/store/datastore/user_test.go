@@ -19,8 +19,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 func TestUsers(t *testing.T) {
@@ -99,7 +101,7 @@ func TestUsers(t *testing.T) {
 }
 
 func TestCreateUserWithExistingOrg(t *testing.T) {
-	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Perm))
+	store, closer := newTestStore(t, new(model.User), new(model.Org), new(model.Perm), new(model.Repo), new(model.Agent), new(model.Secret), new(model.Registry))
 	defer closer()
 
 	existingOrg := &model.Org{
@@ -154,4 +156,56 @@ func TestUpdateUserRefusesTheCopyOfABot(t *testing.T) {
 	got, err := store.GetUser(user.ID)
 	assert.NoError(t, err)
 	assert.True(t, got.Admin)
+}
+
+// TestUserWithoutOrg: one made by an admin has none while the name is of another; it is
+// kept with them once it is told, and none is deleted with them before.
+func TestUserWithoutOrg(t *testing.T) {
+	store := NewTestStore(t)
+	org := &model.Org{ForgeID: 1, Name: "ann"}
+	require.NoError(t, store.OrgCreate(org))
+	events := []model.WebhookEvent{model.EventPush}
+	require.NoError(t, store.SecretCreate(&model.Secret{OrgID: org.ID, Name: "s", Value: "1", Events: events}, model.ChangedBy{}))
+	require.NoError(t, store.SecretCreate(&model.Secret{Name: "of_server", Value: "1", Events: events}, model.ChangedBy{}))
+	made := func(hash string) *model.User {
+		user := &model.User{ForgeID: 1, ForgeRemoteID: "0", Login: "ann", Hash: hash}
+		require.NoError(t, store.CreateUser(user))
+		require.Zero(t, user.OrgID)
+		return user
+	}
+	user := made("a")
+	require.NoError(t, store.DeleteUser(user))
+	require.ErrorIs(t, store.OrgDelete(0), types.ErrRecordNotExist)
+	secrets, err := store.GlobalSecretList(&model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	assert.Len(t, secrets, 1)
+	_, err = store.OrgGet(org.ID)
+	require.NoError(t, err)
+
+	user = made("b")
+	require.NoError(t, store.OrgSetRemoteID(org.ID, "9"))
+	told := *user
+	told.ForgeRemoteID = "9"
+	_, err = store.OrgOfUser(&told)
+	require.NoError(t, err)
+	is, err := store.GetUser(user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, org.ID, is.OrgID)
+	require.NoError(t, store.DeleteUser(user), "though the copy has none")
+	_, err = store.OrgGet(org.ID)
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+func TestGetUserByLoginInAnyCase(t *testing.T) {
+	store, closer := newTestStore(t, new(model.User), new(model.Org))
+	defer closer()
+	user := &model.User{ForgeID: 1, ForgeRemoteID: "0", Login: "ann", Hash: "a"}
+	require.NoError(t, store.CreateUser(user))
+	for _, login := range []string{"ann", "Ann"} {
+		is, err := store.GetUserByLogin(1, login)
+		require.NoError(t, err)
+		assert.Equal(t, user.ID, is.ID)
+	}
+	_, err := store.GetUserByLogin(2, "ann")
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
