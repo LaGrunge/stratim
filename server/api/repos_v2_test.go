@@ -126,3 +126,34 @@ func TestReposV2Empty(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(body))
 	assert.JSONEq(t, `{"items":[]}`, string(body))
 }
+
+// TestReposV2Forge: a repo asked for by name tells who may push how it stands with its
+// forge; a list does not.
+func TestReposV2Forge(t *testing.T) {
+	env, shared := reposEnv(t)
+	named := "/api/v2/repos?repo=me/mine,other/shared,me/gone"
+	forges := func() []*view.RepoForge {
+		var all []*view.RepoForge
+		for _, item := range fetchJSON[view.RepoList](t, env, named).Items {
+			all = append(all, item.Forge)
+		}
+		return all
+	}
+	push := func(repo *model.Repo) {
+		require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.user.ID, RepoID: repo.ID, Pull: true, Push: true, Synced: env.synced()}))
+	}
+	push(env.mine)
+	assert.Equal(t, []*view.RepoForge{{State: model.ForgeUnchecked}, nil, nil}, forges(), "not looked at yet; a reader; one turned off")
+
+	push(shared)
+	require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, model.ForgeCheck{State: model.ForgeRestored, Reason: "The webhook was missing.", CheckedAt: 120, RestoredAt: 60}, nil))
+	_, err := env.store.WebhookDeliveryCreate(&model.WebhookDelivery{RepoID: env.mine.ID, GUID: "a", State: model.DeliveryDone, Received: 180})
+	require.NoError(t, err)
+	assert.Equal(t, []*view.RepoForge{{
+		State: model.ForgeRestored, Reason: "The webhook was missing.",
+		CheckedAt: "1970-01-01T00:02:00Z", RestoredAt: "1970-01-01T00:01:00Z", LastEventAt: "1970-01-01T00:03:00Z",
+	}, {State: model.ForgeUnchecked}, nil}, forges())
+	for _, item := range fetchJSON[view.RepoList](t, env, "/api/v2/repos").Items {
+		assert.Nil(t, item.Forge, item.FullName)
+	}
+}

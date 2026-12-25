@@ -840,7 +840,7 @@ func TestOrg(t *testing.T) {
 		t, t.Context(),
 		github_mock.WithRequestMatchHandler(github_mock.GetOrgsByOrg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/orgs/org" {
-				writeJSON(t, w, github.Organization{Login: new("org")})
+				writeJSON(t, w, github.Organization{ID: new(int64(5)), Login: new("org")})
 				return
 			}
 			w.WriteHeader(http.StatusNotFound)
@@ -848,7 +848,7 @@ func TestOrg(t *testing.T) {
 		})),
 		github_mock.WithRequestMatchHandler(github_mock.GetUsersByUsername, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/users/octocat" {
-				writeJSON(t, w, github.User{Login: new("octocat")})
+				writeJSON(t, w, github.User{ID: new(int64(6)), Login: new("octocat")})
 				return
 			}
 			w.WriteHeader(http.StatusNotFound)
@@ -860,11 +860,11 @@ func TestOrg(t *testing.T) {
 
 	org, err := c.Org(ctx, user, "org")
 	require.NoError(t, err)
-	assert.Equal(t, &model.Org{Name: "org"}, org)
+	assert.Equal(t, &model.Org{ForgeRemoteID: "5", Name: "org"}, org)
 
 	org, err = c.Org(ctx, user, "octocat")
 	require.NoError(t, err)
-	assert.Equal(t, &model.Org{Name: "octocat", IsUser: true}, org)
+	assert.Equal(t, &model.Org{ForgeRemoteID: "6", Name: "octocat", IsUser: true}, org)
 
 	_, err = c.Org(ctx, user, "missing")
 	assert.Error(t, err)

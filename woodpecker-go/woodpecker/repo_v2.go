@@ -42,6 +42,21 @@ type RepoView struct {
 	// TimeoutMinutes is how long a pipeline of the repo may take.
 	TimeoutMinutes int64      `json:"timeout_minutes"`
 	Rights         RepoRights `json:"rights"`
+	// Forge is how the repo stands with its forge: told of an active repo that is
+	// asked for by name, to who may push to it.
+	Forge *RepoForge `json:"forge,omitempty"`
+}
+
+// RepoForge is how a repo stands with its forge, as the server last found it.
+type RepoForge struct {
+	// State is ok, restored, no_access, not_found or unchecked.
+	State string `json:"state"`
+	// Reason tells what was put right, or what is wrong.
+	Reason string `json:"reason,omitempty"`
+	// The times are RFC 3339 in UTC, absent for never.
+	CheckedAt   string `json:"checked_at,omitempty"`
+	RestoredAt  string `json:"restored_at,omitempty"`
+	LastEventAt string `json:"last_event_at,omitempty"`
 }
 
 // RepoRights are what the user, or the bot token, of the client may do on a

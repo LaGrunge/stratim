@@ -45,7 +45,7 @@ const (
 var hookIDs sync.Map
 
 // HookDeliveries lists the deliveries since then of the repo's webhook to
-// link, newest first; none if the repo has no such webhook.
+// link, newest first; types.ErrHookNotFound if the repo has no such webhook.
 func (c *client) HookDeliveries(ctx context.Context, u *model.User, r *model.Repo, link string, since time.Time) ([]*forge_types.HookDelivery, error) {
 	client, err := c.newClientToken(ctx, u.AccessToken)
 	if err != nil {
@@ -62,8 +62,11 @@ func (c *client) HookDeliveries(ctx context.Context, u *model.User, r *model.Rep
 		hookIDs.Delete(key)
 	}
 	hook, err := findHook(ctx, client, r, link)
-	if err != nil || hook == nil {
+	if err != nil {
 		return nil, rateLimited(nil, err)
+	}
+	if hook == nil {
+		return nil, forge_types.ErrHookNotFound
 	}
 	hookID := hook.GetID()
 	hookIDs.Store(key, hookID)
@@ -73,24 +76,33 @@ func (c *client) HookDeliveries(ctx context.Context, u *model.User, r *model.Rep
 
 // findHook finds the repo's webhook to link, nil if it has none.
 func findHook(ctx context.Context, client *github.Client, r *model.Repo, link string) (*github.Hook, error) {
+	hooks, err := serverHooks(ctx, client, r, link)
+	if err != nil || len(hooks) == 0 {
+		return nil, err
+	}
+	return hooks[0], nil
+}
+
+// serverHooks lists the repo's webhooks to link, not another tool's on the same host.
+func serverHooks(ctx context.Context, client *github.Client, r *model.Repo, link string) ([]*github.Hook, error) {
+	var ours []*github.Hook
 	opts := &github.ListOptions{PerPage: deliveriesPerPage}
 	for range hooksMaxPages {
 		hooks, resp, err := client.Repositories.ListHooks(ctx, r.Owner, r.Name, opts)
 		if err != nil {
 			return nil, err
 		}
-		// not another tool's on the same host
 		for _, hook := range hooks {
-			if isServerHook(hook) && matchingHooks([]*github.Hook{hook}, link) != nil {
-				return hook, nil
+			if isServerHook(hook, link) {
+				ours = append(ours, hook)
 			}
 		}
 		if resp == nil || resp.NextPage == 0 {
-			return nil, nil
+			break
 		}
 		opts.Page = resp.NextPage
 	}
-	return nil, nil
+	return ours, nil
 }
 
 // listDeliveries lists the deliveries of the webhook since then.

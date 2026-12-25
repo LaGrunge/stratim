@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	store_types "go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 const (
@@ -78,7 +79,8 @@ type Reviews interface {
 
 // Reconciler has the forges that keep the deliveries of their webhooks
 // (forge.HookRedeliverer) deliver again the ones that did not reach the
-// server and are not in the inbox.
+// server and are not in the inbox. It compares the repos with their forges that
+// can be asked (forge.RepoChecker), and puts right what differs.
 type Reconciler struct {
 	store      store.Store
 	every      time.Duration
@@ -88,6 +90,9 @@ type Reconciler struct {
 	forgeOf    func(*model.Repo) (forge.Forge, error)
 	inbox      *Inbox
 	reviews    Reviews
+	// early are the last times a repo was compared before it was due, by id: of Once
+	// alone.
+	early map[int64]time.Time
 }
 
 // NewReconciler makes a Reconciler of the active repos of s.
@@ -95,6 +100,7 @@ func NewReconciler(s store.Store, opts ReconcilerOptions) *Reconciler {
 	r := &Reconciler{
 		store: s, every: opts.Every, firstAfter: opts.FirstAfter, link: opts.Link, now: opts.Now,
 		forgeOf: opts.ForgeOf, inbox: opts.Inbox, reviews: opts.Reviews,
+		early: make(map[int64]time.Time),
 	}
 	if r.forgeOf == nil {
 		r.forgeOf = func(repo *model.Repo) (forge.Forge, error) {
@@ -170,11 +176,31 @@ func (r *Reconciler) repo(ctx context.Context, repo *model.Repo) (int, error) {
 		logger.Error().Err(err).Msg("webhook reconcile: cannot get the forge of the repo")
 		return 0, nil
 	}
-	redeliverer, ok := _forge.(forge.HookRedeliverer)
-	if !ok || repo.UserID == 0 {
+	checker, checks := _forge.(forge.RepoChecker)
+	noted := func(err error) {
+		if err != nil {
+			logger.Error().Err(err).Msg("webhook check: cannot note how a repo stands with its forge")
+		}
+	}
+	if !checks && repo.ForgeCheck.State != model.ForgeUnchecked {
+		noted(r.noteOf(repo, model.ForgeUnchecked, reasonNoCheck))
+	}
+	redeliverer, redelivers := _forge.(forge.HookRedeliverer)
+	if !checks && !redelivers {
 		return 0, nil
 	}
-	user, err := r.store.GetUser(repo.UserID)
+	due := checks && r.checkDue(repo)
+	user := new(model.User)
+	err = store_types.ErrRecordNotExist
+	if repo.UserID != 0 {
+		user, err = r.store.GetUser(repo.UserID)
+	}
+	if errors.Is(err, store_types.ErrRecordNotExist) {
+		if due {
+			noted(r.noteOf(repo, model.ForgeNoAccess, reasonNoOwner))
+		}
+		return 0, nil
+	}
 	if err != nil {
 		logger.Error().Err(err).Msg("webhook reconcile: cannot get the owner of the repo")
 		return 0, nil
@@ -185,8 +211,33 @@ func (r *Reconciler) repo(ctx context.Context, repo *model.Repo) (int, error) {
 	if link == "" {
 		link = server.Config.Server.WebhookHost
 	}
+	check := func() error {
+		c := &checking{Reconciler: r, forge: _forge, on: checker, user: user, repo: repo, link: link}
+		err := c.check(ctx)
+		if err != nil {
+			logger.Warn().Err(err).Msg("webhook check: cannot compare a repo with its forge")
+		}
+		return err
+	}
+	if due {
+		if err := check(); errors.Is(err, types.ErrRateLimited) {
+			return 0, err
+		}
+	}
+	if !redelivers {
+		return 0, nil
+	}
 	now := r.now()
 	deliveries, err := redeliverer.HookDeliveries(ctx, user, repo, link, now.Add(-attemptsWindow))
+	missing := errors.Is(err, types.ErrHookNotFound)
+	if checks && !due && (missing || allRefused(deliveries)) && r.checkEarly(repo) {
+		if err := check(); errors.Is(err, types.ErrRateLimited) {
+			return 0, err
+		}
+	}
+	if missing {
+		return 0, nil
+	}
 	if err != nil {
 		logger.Warn().Err(err).Msg("webhook reconcile: cannot list the deliveries of the repo's webhook")
 		return 0, err

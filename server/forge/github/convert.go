@@ -17,6 +17,7 @@ package github
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/google/go-github/v93/github"
 	"github.com/rs/zerolog/log"
@@ -103,8 +104,18 @@ func convertRepo(from *github.Repository) *model.Repo {
 		Avatar:          from.GetOwner().GetAvatarURL(),
 		Perm:            convertPerm(from.GetPermissions()),
 		PREnabled:       true,
+		OwnerRemoteID:   ownerID(from.GetOwner().GetID()),
 	}
 	return repo
+}
+
+// ownerID is the ID of a user or an organization, which GitHub counts together; "" when
+// it was not told.
+func ownerID(id int64) model.ForgeRemoteID {
+	if id == 0 {
+		return ""
+	}
+	return model.ForgeRemoteID(strconv.FormatInt(id, 10))
 }
 
 // convertPerm is a helper function used to convert a GitHub repository
@@ -161,6 +172,7 @@ func convertRepoHook(eventRepo *github.PushEventRepository) *model.Repo {
 		CloneSSH:        eventRepo.GetSSHURL(),
 		Branch:          eventRepo.GetDefaultBranch(),
 		PREnabled:       true,
+		OwnerRemoteID:   ownerID(eventRepo.GetOwner().GetID()),
 	}
 	if repo.FullName == "" {
 		repo.FullName = repo.Owner + "/" + repo.Name

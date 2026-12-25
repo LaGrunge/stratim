@@ -37,6 +37,9 @@ func (s storage) orgCreate(org *model.Org, sess *xorm.Session) error {
 	if org.Name == "" {
 		return fmt.Errorf("org name is empty")
 	}
+	if !org.ForgeRemoteID.IsValid() {
+		org.ForgeRemoteID = ""
+	}
 	return wrapInsert(sess.Insert(org))
 }
 
@@ -55,8 +58,8 @@ func (s storage) OrgUpdate(org *model.Org) error {
 
 func (s storage) orgUpdate(sess *xorm.Session, org *model.Org) error {
 	// the settings are SettingsPatch's alone: an org loaded before one must not
-	// write back those of then
-	return wrapUpdate(sess.ID(org.ID).AllCols().Omit("settings").Update(org))
+	// write back those of then; nor the ID on the forge, OrgSetRemoteID's
+	return wrapUpdate(sess.ID(org.ID).AllCols().Omit("settings", "forge_remote_id").Update(org))
 }
 
 func (s storage) OrgDelete(id int64) error {
@@ -112,6 +115,44 @@ func (s storage) orgFindByName(sess *xorm.Session, name string, forgeID int64) (
 	// sanitize
 	org := new(model.Org)
 	return org, wrapGet(sess.Where("LOWER(name) = ?", strings.ToLower(name)).And("forge_id = ?", forgeID).Get(org))
+}
+
+func (s storage) OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error) {
+	if !remoteID.IsValid() {
+		return nil, types.ErrRecordNotExist
+	}
+	org := new(model.Org)
+	return org, wrapGet(s.engine.Where("forge_id = ? AND forge_remote_id = ?", forgeID, remoteID).Asc("id").Get(org))
+}
+
+func (s storage) OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error {
+	return retryWrite(func() error {
+		n, err := s.engine.Where("id = ? AND (forge_remote_id = '' OR forge_remote_id IS NULL)", id).
+			Cols("forge_remote_id").Update(&model.Org{ForgeRemoteID: remoteID})
+		if err == nil && n == 0 {
+			return types.ErrRecordNotExist
+		}
+		return lockErr(err)
+	})
+}
+
+func (s storage) OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error) {
+	org, err := s.OrgGet(id)
+	if err != nil {
+		return false, err
+	}
+	if org.RequireOrgAgents || org.Settings != "" && org.Settings != "{}" {
+		return false, nil
+	}
+	if exist, err := s.engine.Where("org_id = ? AND forge_remote_id <> ?", id, user).Exist(new(model.User)); err != nil || exist {
+		return false, err
+	}
+	for _, of := range []any{new(model.Repo), new(model.Agent), new(model.Secret), new(model.Registry)} {
+		if exist, err := s.engine.Where("org_id = ?", id).Exist(of); err != nil || exist {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func (s storage) OrgLookup(name string) (*model.Org, error) {

@@ -103,6 +103,7 @@ func TestConvertRepo(t *testing.T) {
 		Owner: &github.User{
 			AvatarURL: new("http://..."),
 			Login:     new("octocat"),
+			ID:        new(int64(5)),
 		},
 		Permissions: &github.RepositoryPermissions{
 			Admin: new(true),
@@ -115,6 +116,7 @@ func TestConvertRepo(t *testing.T) {
 	assert.Equal(t, "http://...", to.Avatar)
 	assert.Equal(t, "octocat/hello-world", to.FullName)
 	assert.Equal(t, "octocat", to.Owner)
+	assert.Equal(t, model.ForgeRemoteID("5"), to.OwnerRemoteID)
 	assert.Equal(t, "hello-world", to.Name)
 	assert.Equal(t, "develop", to.Branch)
 	assert.True(t, to.IsSCMPrivate)

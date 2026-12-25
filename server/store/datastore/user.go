@@ -60,6 +60,8 @@ func (s storage) CreateUser(user *model.User) error {
 		Name:    user.Login,
 		ForgeID: user.ForgeID,
 		IsUser:  true,
+
+		ForgeRemoteID: user.ForgeRemoteID,
 	}
 
 	existingOrg, err := s.orgFindByName(sess, org.Name, user.ForgeID)

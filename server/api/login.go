@@ -263,6 +263,8 @@ func HandleAuth(c *gin.Context) {
 				IsUser:  true,
 				Private: false,
 				ForgeID: user.ForgeID,
+
+				ForgeRemoteID: userFromForge.ForgeRemoteID,
 			}
 			if err := _store.OrgCreate(org); err != nil {
 				log.Error().Err(err).Msgf("cannot create org for user %s", user.Login)

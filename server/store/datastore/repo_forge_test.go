@@ -1,0 +1,212 @@
+// Copyright 2026 LaGrunge
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package datastore
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+)
+
+func newRepoForgeStore(t *testing.T) (*storage, *model.Org, *model.Repo) {
+	t.Helper()
+	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Redirection), new(model.WebhookDelivery))
+	t.Cleanup(closer)
+	org := &model.Org{ForgeID: 1, Name: "acme", ForgeRemoteID: "5"}
+	require.NoError(t, store.OrgCreate(org))
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "1", OrgID: org.ID, Owner: "acme", Name: "a", FullName: "acme/a", WebhookSecret: "secret", IsActive: true}
+	require.NoError(t, store.CreateRepo(repo))
+	return store, org, repo
+}
+
+func forgeLog(t *testing.T, store *storage, repo *model.Repo) []*model.SettingsEntry {
+	t.Helper()
+	log, err := store.SettingsLog(model.SettingsOf{Level: model.SettingsRepo, ID: repo.ID}, model.SettingsLogQuery{Keys: []string{model.SectionForge}, Limit: 9})
+	require.NoError(t, err)
+	return log
+}
+
+func TestRepoForgeChecked(t *testing.T) {
+	store, _, repo := newRepoForgeStore(t)
+	is := model.ForgeCheck{State: model.ForgeRestored, Reason: "The webhook was missing.", CheckedAt: 7, RestoredAt: 6}
+	require.NoError(t, store.RepoForgeChecked(repo.ID, is, model.WebhookEntry("The webhook was missing")))
+	log := forgeLog(t, store, repo)
+	require.Len(t, log, 1)
+	assert.Equal(t, "server", log[0].Login)
+
+	// one read before does not write back what was then
+	repo.Branch = "main"
+	require.NoError(t, store.UpdateRepo(repo))
+	stored, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, is, stored.ForgeCheck)
+	assert.Equal(t, "main", stored.Branch)
+	assert.Equal(t, "secret", stored.WebhookSecret)
+
+	is = model.ForgeCheck{State: model.ForgeOK, CheckedAt: 8}
+	for range 2 { // the same again too
+		require.NoError(t, store.RepoForgeChecked(repo.ID, is, nil))
+	}
+	stored, err = store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, is, stored.ForgeCheck, "what is empty is written")
+	assert.Len(t, forgeLog(t, store, repo), 1)
+}
+
+func TestRepoMove(t *testing.T) {
+	store, org, repo := newRepoForgeStore(t)
+	place := func(owner, name string, orgID int64, renamed model.ForgeRemoteID) model.RepoPlace {
+		return model.RepoPlace{Owner: owner, Name: name, FullName: owner + "/" + name, OrgID: orgID, OrgRenamed: renamed}
+	}
+	leads := func(name string) {
+		t.Helper()
+		found, err := store.GetRepoName(name)
+		require.NoError(t, err, name)
+		assert.Equal(t, repo.ID, found.ID, name)
+	}
+
+	// there and back: a name it had already is no obstacle
+	for _, name := range []string{"b", "a", "b"} {
+		require.NoError(t, store.RepoMove(repo.ID, place("acme", name, org.ID, ""), model.ByServer))
+	}
+	leads("acme/a")
+	leads("acme/b")
+
+	// the organization is renamed, once by each of its repos
+	require.NoError(t, store.RepoMove(repo.ID, place("Emca", "b", org.ID, "5"), model.ByServer))
+	require.NoError(t, store.RepoMove(repo.ID, place("Emca", "b", org.ID, "5"), model.ByServer))
+	is, err := store.OrgGet(org.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Emca", is.Name)
+	leads("acme/b")
+
+	// transferred
+	other := &model.Org{ForgeID: 1, Name: "other"}
+	require.NoError(t, store.OrgCreate(other))
+	require.NoError(t, store.RepoMove(repo.ID, place("other", "b", other.ID, ""), model.ByServer))
+	assert.Error(t, store.RepoMove(repo.ID, place("last", "b", org.ID, "6"), model.ByServer), "of another ID")
+	stored, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, other.ID, stored.OrgID)
+	assert.Equal(t, "other/b", stored.FullName)
+	assert.Equal(t, "secret", stored.WebhookSecret)
+	assert.True(t, stored.IsActive)
+
+	log := forgeLog(t, store, repo)
+	require.Len(t, log, 5, "what changes nothing is not in it")
+	assert.JSONEq(t, `{"name":"Emca/b","organization":"Emca"}`, log[0].Was)
+	assert.JSONEq(t, `{"name":"other/b","organization":"other"}`, log[0].Is)
+	assert.Contains(t, log[0].Note, "of another organization")
+	assert.Contains(t, log[1].Note, "was renamed")
+	assert.Empty(t, log[2].Note)
+
+	// a name that is taken: nothing of it is written
+	require.NoError(t, store.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "2", Owner: "other", Name: "c", FullName: "other/c"}))
+	require.ErrorIs(t, store.RepoMove(repo.ID, place("other", "c", other.ID, ""), model.ByServer), types.ErrInsertDuplicateDetected)
+	led, err := store.HasRedirectionForRepo(repo.ID, "other/b")
+	require.NoError(t, err)
+	assert.False(t, led)
+	assert.Len(t, forgeLog(t, store, repo), 5)
+	require.ErrorIs(t, store.RepoMove(99, place("other", "d", other.ID, ""), model.ByServer), types.ErrRecordNotExist)
+}
+
+func TestWebhookLastReceived(t *testing.T) {
+	store, _, _ := newRepoForgeStore(t)
+	for i, repoID := range []int64{1, 1, 2, 1} {
+		_, err := store.WebhookDeliveryCreate(&model.WebhookDelivery{ForgeID: 1, RepoID: repoID, GUID: string(rune('a' + i)), State: model.DeliveryDone, Received: int64(10 + i)})
+		require.NoError(t, err)
+	}
+	last, err := store.WebhookLastReceived(1, 2, 3)
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{1: 13, 2: 12}, last)
+	last, err = store.WebhookLastReceived()
+	require.NoError(t, err)
+	assert.Empty(t, last)
+}
+
+func TestOrgRemoteID(t *testing.T) {
+	store, org, _ := newRepoForgeStore(t)
+	other := &model.Org{ForgeID: 1, Name: "other"}
+	require.NoError(t, store.OrgCreate(other))
+	_, err := store.OrgFindByRemoteID(1, "")
+	require.ErrorIs(t, err, types.ErrRecordNotExist, "one that has none is not found by that")
+
+	require.NoError(t, store.OrgSetRemoteID(other.ID, "6"))
+	require.ErrorIs(t, store.OrgSetRemoteID(other.ID, "7"), types.ErrRecordNotExist, "it has one: that stays")
+	require.NoError(t, store.OrgUpdate(other), "read before")
+	found, err := store.OrgFindByRemoteID(1, "6")
+	require.NoError(t, err)
+	assert.Equal(t, other.ID, found.ID)
+	found, err = store.OrgFindByRemoteID(1, "5")
+	require.NoError(t, err)
+	assert.Equal(t, org.ID, found.ID)
+	_, err = store.OrgFindByRemoteID(2, "5")
+	require.ErrorIs(t, err, types.ErrRecordNotExist, "of another forge")
+}
+
+func TestOrgIsEmpty(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.User), new(model.Agent), new(model.Secret), new(model.Registry))
+	defer closer()
+	for name, fill := range map[string]func(id int64) error{
+		"": func(int64) error { return nil },
+		"repo": func(id int64) error {
+			return store.CreateRepo(&model.Repo{Owner: "a", Name: "b", FullName: "a/b", OrgID: id})
+		},
+		"agent":  func(id int64) error { return store.AgentCreate(&model.Agent{Name: "a", Token: "t", OrgID: id}) },
+		"secret": func(id int64) error { _, err := store.engine.Insert(&model.Secret{OrgID: id, Name: "s"}); return err },
+		"registry": func(id int64) error {
+			_, err := store.engine.Insert(&model.Registry{OrgID: id, Address: "r"})
+			return err
+		},
+		"its own user": func(id int64) error {
+			_, err := store.engine.Insert(&model.User{Login: "own", ForgeRemoteID: "5", Hash: "own", OrgID: id})
+			return err
+		},
+		"user": func(id int64) error {
+			_, err := store.engine.Insert(&model.User{Login: "u", ForgeRemoteID: "6", OrgID: id})
+			return err
+		},
+		"settings": func(id int64) error {
+			_, err := store.engine.ID(id).Cols("settings").Update(&model.Org{Settings: `{"timeout_minutes":5}`})
+			return err
+		},
+		"agents only": func(id int64) error {
+			_, err := store.engine.ID(id).Cols("require_org_agents").Update(&model.Org{RequireOrgAgents: true})
+			return err
+		},
+	} {
+		org := &model.Org{ForgeID: 1, Name: "org " + name}
+		require.NoError(t, store.OrgCreate(org))
+		require.NoError(t, fill(org.ID), name)
+		empty, err := store.OrgIsEmpty(org.ID, "5")
+		require.NoError(t, err)
+		assert.Equal(t, name == "" || name == "its own user", empty, name)
+	}
+	_, err := store.OrgIsEmpty(99, "5")
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
+
+	// the organization made with a user has the ID of it, unless that is not known
+	for id, want := range map[model.ForgeRemoteID]model.ForgeRemoteID{"8": "8", "0": ""} {
+		user := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: "made " + string(id), Hash: string(id)}
+		require.NoError(t, store.CreateUser(user))
+		org, err := store.OrgGet(user.OrgID)
+		require.NoError(t, err)
+		assert.Equal(t, want, org.ForgeRemoteID)
+	}
+}

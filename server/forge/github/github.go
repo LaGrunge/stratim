@@ -177,7 +177,7 @@ func (c *client) Login(ctx context.Context, req *forge_types.OAuthRequest) (*mod
 		RefreshToken:  token.RefreshToken,
 		Expiry:        token.Expiry.UTC().Unix(),
 		Avatar:        user.GetAvatarURL(),
-		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(user.GetID())),
+		ForgeRemoteID: ownerID(user.GetID()),
 	}, redirectURL, nil
 }
 
@@ -558,8 +558,9 @@ func (c *client) Org(ctx context.Context, u *model.User, owner string) (*model.O
 	log.Trace().Msgf("GitHub organization for owner %s = %v", owner, org)
 	if org != nil && err == nil {
 		return &model.Org{
-			Name:   org.GetLogin(),
-			IsUser: false,
+			ForgeRemoteID: ownerID(org.GetID()),
+			Name:          org.GetLogin(),
+			IsUser:        false,
 		}, nil
 	}
 
@@ -570,8 +571,9 @@ func (c *client) Org(ctx context.Context, u *model.User, owner string) (*model.O
 	}
 
 	return &model.Org{
-		Name:   user.GetLogin(),
-		IsUser: true,
+		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(user.GetID())),
+		Name:          user.GetLogin(),
+		IsUser:        true,
 	}, nil
 }
 
@@ -730,16 +732,7 @@ func (c *client) Activate(ctx context.Context, u *model.User, r *model.Repo, lin
 	if err != nil {
 		return err
 	}
-	hook := &github.Hook{
-		Name:   new("web"),
-		Events: hookEvents,
-		Config: &github.HookConfig{
-			URL:         &link,
-			ContentType: new("form"),
-		},
-	}
-	_, _, err = client.Repositories.CreateHook(ctx, r.Owner, r.Name, hook)
-	return err
+	return createHook(ctx, client, r, link)
 }
 
 // Branches returns the names of all branches for the named repository.

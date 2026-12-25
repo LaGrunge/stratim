@@ -67,6 +67,14 @@ type Store interface {
 	CreateRepo(*model.Repo) error
 	// UpdateRepo updates a user repository.
 	UpdateRepo(*model.Repo) error
+	// RepoForgeChecked writes how the repo stands with its forge, and the entry into
+	// its journal unless that is nil, both or neither.
+	RepoForgeChecked(repoID int64, is model.ForgeCheck, entry *model.SettingsEntry) error
+	// RepoMove writes where the repo is on its forge now, all or nothing: its names, a
+	// redirection from the one it had, its organization, or the new name of that,
+	// and the entry in its journal. types.ErrInsertDuplicateDetected when another
+	// repo has the name here.
+	RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) error
 	// DeleteRepo deletes a user repository.
 	DeleteRepo(*model.Repo) error
 
@@ -523,6 +531,9 @@ type Store interface {
 	// WebhookDeliveriesKnown tells which of guids the repo's deliveries
 	// stored have.
 	WebhookDeliveriesKnown(forgeID, repoID int64, guids []string) ([]string, error)
+	// WebhookLastReceived tells when (unix seconds) the last delivery kept of each
+	// repo was received, by repo id: none of a repo without one.
+	WebhookLastReceived(repoIDs ...int64) (map[int64]int64, error)
 	// WebhookDeliveriesPurge deletes at most limit deliveries settled before
 	// (unix seconds), telling how many.
 	WebhookDeliveriesPurge(before int64, limit int) (int64, error)
@@ -576,6 +587,14 @@ type Store interface {
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
 	OrgFindByName(string, int64) (*model.Org, error)
+	// OrgFindByRemoteID finds the organization by the ID it has on the forge.
+	OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error)
+	// OrgSetRemoteID writes the ID the organization has on its forge. One that has an ID
+	// keeps it: ErrRecordNotExist.
+	OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error
+	// OrgIsEmpty tells whether nothing here is of the organization: no repo, agent,
+	// secret or registry, no user but the one with the ID on the forge, and no settings.
+	OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error)
 	OrgLookup(string) (*model.Org, error)
 	OrgUpdate(*model.Org) error
 	OrgDelete(int64) error

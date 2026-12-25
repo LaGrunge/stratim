@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -137,8 +138,14 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	}
 	forge.Refresh(ctx, _forge, in.store, user)
 
-	if repo.FullName != repoFromForge.FullName {
-		if err := in.store.CreateRedirection(&model.Redirection{RepoID: repo.ID, FullName: repo.FullName}); err != nil {
+	if another, err := in.tellsAnother(repo, repoFromForge); err != nil {
+		return retry(err)
+	} else if another {
+		// the webhook may be from before a change, and is no answer of the forge
+		if repoFromForge, err = repoToldBy(ctx, _forge, user, repo, repoFromForge.Owner, repoFromForge.Name); err != nil {
+			return retry(fmt.Errorf("cannot tell what the repo is called now: %w", err))
+		}
+		if err := Follow(ctx, in.store, _forge, user, repo, repoFromForge, model.ByServer); err != nil {
 			return retry(err)
 		}
 	}
@@ -187,6 +194,22 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		// the pipeline was stored and ended in error: its config, say
 		return result{state: model.DeliveryDone, pipeline: d.PipelineID}
 	}
+}
+
+// tellsAnother tells whether the webhook says that the repo has another name or owner
+// than here, an ID of the owner that is not known here, or its place was refused before.
+func (in *Inbox) tellsAnother(repo, hooked *model.Repo) (bool, error) {
+	if repo.Owner != hooked.Owner || repo.Name != hooked.Name || repo.FullName != hooked.FullName || slices.Contains(refusals, repo.ForgeCheck.Reason) {
+		return true, nil
+	}
+	if !hooked.OwnerRemoteID.IsValid() {
+		return false, nil
+	}
+	org, err := in.store.OrgGet(repo.OrgID)
+	if errors.Is(err, store_types.ErrRecordNotExist) {
+		return true, nil
+	}
+	return org.ForgeRemoteID != hooked.OwnerRemoteID, err
 }
 
 // branchDeleted forgets what is kept of a branch that the webhook tells was deleted.

@@ -77,10 +77,11 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	s := datastore.NewTestStore(t)
-	user := &model.User{ForgeID: 1, ForgeRemoteID: "1", Login: "owner", Hash: "hash"}
+	// made by an admin: its ID on the forge is not known
+	user := &model.User{ForgeID: 1, ForgeRemoteID: "0", Login: "owner", Hash: "hash"}
 	require.NoError(t, s.CreateUser(user))
 	repo := &model.Repo{
-		ForgeID: 1, ForgeRemoteID: "10", Owner: "owner", Name: "repo", FullName: "owner/repo",
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "owner", Name: "repo", FullName: "owner/repo", OrgID: user.OrgID,
 		IsActive: true, UserID: user.ID, WebhookSecret: "secret",
 	}
 	require.NoError(t, s.CreateRepo(repo))

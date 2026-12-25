@@ -36,3 +36,23 @@ type HookDelivery struct {
 func (d *HookDelivery) Reached() bool {
 	return d.StatusCode >= 200 && d.StatusCode < 300
 }
+
+// Hook is a webhook of a repo to the server.
+type Hook struct {
+	// ID is the forge's.
+	ID string
+	// URL is where it sends to, with the token, as far as the forge tells it.
+	URL string
+	// Active is false of one that is turned off.
+	Active bool
+	// Partial tells it does not send all events the server takes.
+	Partial bool
+}
+
+// HookEdit is what to change of a webhook, and nothing else of it.
+type HookEdit struct {
+	// URL is where it is to send to, "" to leave that.
+	URL string
+	// Activate turns it on.
+	Activate bool
+}
