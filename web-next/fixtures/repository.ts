@@ -57,25 +57,28 @@ let others: { forge_remote_id: string; full_name: string; id?: number; kind?: 'c
 let fails: { hook?: string; logs?: string } = {};
 
 /** of the repository of the pipelines; until: when its agent has stopped */
-let unfinished: { id: number; number: number; canceled: boolean; until?: number }[] = [];
+let unfinished: { id: number; created?: boolean; number: number; canceled: boolean; until?: number }[] = [];
 const left = () => (unfinished = unfinished.filter((p) => !p.until || p.until > Date.now()));
 
-/** A cancel of one of them: the first waits for its agent. */
-export function cancelOf(id: number): boolean {
+let numbers = 5000;
+
+/** A cancel of one of them, the status of the answer: the first waits for its agent, one that is only created is refused. */
+export function cancelOf(id: number): number | undefined {
   const p = unfinished.find((p) => p.id === id);
+  if (p?.created) return 409;
   if (p) Object.assign(p, { canceled: true, until: Date.now() + (p === unfinished[0] ? 4000 : 0) });
-  return !!p;
+  return p && 200;
 }
 
-/** running: how many of its pipelines are not over; state, as: whose access; off=1, private=1; renamed: to what, on the forge; last=none: of the repository of the pipelines; many=1: on the forge. */
+/** running: how many of its pipelines are not over, created: and how many are only created; state, as: whose access; off=1, private=1; renamed: to what, on the forge; last=none: of the repository of the pipelines; many=1: on the forge. */
 export function setRepository(given: Record<string, string>) {
   const now = Date.now();
   fails = given;
-  unfinished = Array.from({ length: Number(given.running ?? 0) }, (_, i) => ({
-    id: 990_002 - i,
-    number: 5002 - i,
-    canceled: false,
-  }));
+  const running = Number(given.running ?? 0);
+  unfinished = Array.from({ length: running + Number(given.created ?? 0) }, (_, i) => {
+    const number = ++numbers;
+    return { id: 985_000 + number, number, canceled: false, created: i >= running };
+  });
   all = new Map(
     Object.entries(REPOS).map(([name, id]) => {
       const mine = id === REPO_ID ? given : {};

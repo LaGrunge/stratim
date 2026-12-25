@@ -14,7 +14,7 @@
 
 // The pipelines of a repository that are not over: it is neither turned off
 // nor deleted before they are.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cancelUnfinished, contentsQ } from '../../lib/api/changeRepo';
 import { unfinishedText } from '../../lib/model/repository';
@@ -33,28 +33,38 @@ export function Unfinished({ id, off }: { id: number; off?: boolean }) {
   const qc = useQueryClient();
   const left = useContents(id).data?.unfinished ?? [];
   const [busy, setBusy] = useState(false);
-  const [why, setWhy] = useState<string>();
+  const [not, setNot] = useState<ReadonlyMap<number, string>>(new Map());
+  const [had, setHad] = useState(false);
+  const told = useRef<HTMLSpanElement>(null);
   const some = left.some((p) => !p.canceled);
+  // by now: it may be over, or canceled, all the same
+  const failed = left.filter((p) => !p.canceled && not.has(p.id!));
+  useEffect(() => {
+    // the button that had the focus is gone
+    if (had && !some && document.activeElement === document.body) told.current?.focus();
+  }, [had, some]);
   const cancel = async () => {
     if (busy) return;
     setBusy(true);
-    setWhy(undefined);
-    setWhy(await cancelUnfinished(qc, id, left));
+    setHad(true);
+    setNot(new Map());
+    setNot(await cancelUnfinished(qc, id, left));
     setBusy(false);
   };
   return (
     <>
-      <span className="lo" role="status">
-        {left.length > 0 && unfinishedText(left, off ? 'turned off' : 'deleted')}
+      <span className="lo" role="status" tabIndex={-1} ref={told}>
+        {left.length > 0 ? unfinishedText(left, off ? 'turned off' : 'deleted') : had && 'Its pipelines are over.'}
       </span>
       {some && (
         <button type="button" className="btn sm" aria-disabled={busy} onClick={() => void cancel()}>
           {busy ? 'Canceling…' : left.length === 1 ? 'Cancel it' : 'Cancel them'}
         </button>
       )}
-      {some && why && (
+      {!busy && failed.length > 0 && (
         <span className="er" role="alert">
-          Not all were canceled. {why}
+          {failed.map((p) => '#' + p.number).join(', ')} {failed.length === 1 ? 'was' : 'were'} not canceled.{' '}
+          {not.get(failed[0]!.id!)}
         </span>
       )}
     </>

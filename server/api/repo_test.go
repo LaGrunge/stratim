@@ -41,6 +41,7 @@ import (
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/services/permissions"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/token"
@@ -496,6 +497,70 @@ func TestRepoWithUnfinishedPipelinesStays(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 }
 
+// startsMeanwhile is a store that has a pipeline begin right before the repo is written.
+type startsMeanwhile struct {
+	store.Store
+	t *testing.T
+}
+
+func (s *startsMeanwhile) UpdateRepo(repo *model.Repo) error {
+	if !repo.IsActive {
+		require.NoError(s.t, s.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Status: model.StatusPending}))
+	}
+	return s.Store.UpdateRepo(repo)
+}
+
+// TestDisableRepoAsOneStarts: a pipeline that began while the repo was turned off or deleted
+// leaves it as it was, connected.
+func TestDisableRepoAsOneStarts(t *testing.T) {
+	for _, query := range []string{"", "?remove=true"} {
+		s := newTestStore(t)
+		user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+		require.NoError(t, s.CreateUser(user))
+		repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", UserID: user.ID, IsActive: true}
+		require.NoError(t, s.CreateRepo(repo))
+		moveRepoForge(t) // not asked
+		tc := newTestContext(t, &startsMeanwhile{s, t})
+		withUser(user)(tc)
+		withRepo(repo, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/"+query, nil)
+		DeleteRepo(tc.Ctx)
+		assert.Equal(t, http.StatusConflict, tc.Ctx.Writer.Status())
+		assert.Equal(t, "1 pipeline has not finished: cancel it first, or wait for it", tc.Recorder.Body.String())
+		is, err := s.GetRepo(repo.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []any{true, user.ID}, []any{is.IsActive, is.UserID})
+	}
+}
+
+// TestTurnedOffRepoAsksNoForge: the access of who had turned the repo on is not used for it
+// any more, and who connects it again does so with their own.
+func TestTurnedOffRepoAsksNoForge(t *testing.T) {
+	s := newTestStore(t)
+	was := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	now := &model.User{Login: "bob", ForgeID: 1, ForgeRemoteID: "2", Hash: "hash-2"}
+	require.NoError(t, s.CreateUser(was))
+	require.NoError(t, s.CreateUser(now))
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r", OrgID: was.OrgID, UserID: was.ID}
+	require.NoError(t, s.CreateRepo(repo))
+	ask := func(handler func(*gin.Context)) int {
+		tc := newTestContext(t, s)
+		withUser(now)(tc)
+		withRepo(repo, &model.Perm{Admin: true})(tc)
+		tc.Ctx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		handler(tc.Ctx)
+		return tc.Ctx.Writer.Status()
+	}
+	moveRepoForge(t)
+	assert.Equal(t, http.StatusNotFound, ask(GetRepoBranches))
+	moveRepoForge(t)
+	assert.Equal(t, http.StatusNotFound, ask(GetRepoPullRequests))
+	f := moveRepoForge(t)
+	f.EXPECT().Repo(mock.Anything, mock.MatchedBy(func(u *model.User) bool { return u.ID == now.ID }), repo.ForgeRemoteID, "alice", "r").
+		Return(nil, forge_types.ErrTokenRefused)
+	assert.NotEqual(t, http.StatusNoContent, ask(RepairRepo))
+}
+
 // TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
 // again when that fails.
 func TestDisableRepoFirstHere(t *testing.T) {
@@ -524,7 +589,7 @@ func TestDisableRepoFirstHere(t *testing.T) {
 		tc.Ctx.Request = httptest.NewRequest(http.MethodDelete, "/repos/1", nil)
 		DeleteRepo(tc.Ctx)
 		assert.Equal(t, fails != nil, stored().IsActive)
-		assert.Equal(t, fails != nil, stored().UserID == user.ID)
+		assert.Equal(t, user.ID, stored().UserID, "the last statuses are sent as them")
 	}
 }
 

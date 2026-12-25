@@ -468,7 +468,7 @@
     .stg .rep .h-q {
       margin-right: 0;
     }
-    .stg .to > span:not(.tag, .st) {
+    .stg .to > span:not(.tag) {
       flex: 1 0 100%;
       order: 1;
       max-width: none;

@@ -106,7 +106,7 @@ func newPlannedWith(t *testing.T, as func(*model.Workflow), pkg string, states .
 func storePlanned(t *testing.T, as func(*model.Workflow), pkg string, more ...*forge_types.FileMeta) *planned {
 	t.Helper()
 	s := newMigratedStore(t)
-	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
+	p := &planned{store: s, as: as, repo: &model.Repo{UserID: 1, IsActive: true, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
 	storetest.SetSettings(t, s, p.repo, model.TrustedVolumes.Patch(true))
 	// one of another repo, so that no id is the number

@@ -101,7 +101,7 @@ func newSharedPipelines(t *testing.T, reused ...*model.ReusedWorkflow) *sharedPi
 	t.Helper()
 	s := newMigratedStore(t)
 
-	p := &sharedPipelines{store: s, repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}}
+	p := &sharedPipelines{store: s, repo: &model.Repo{UserID: 1, IsActive: true, FullName: "o/r", Owner: "o", Name: "r"}}
 	require.NoError(t, s.CreateRepo(p.repo))
 	p.create(t, reused...)
 	return p
@@ -410,7 +410,7 @@ func TestFindRestartSource(t *testing.T) {
 func TestFindRestartSourceOfMany(t *testing.T) {
 	const workflows = 400
 	s := newMigratedStore(t)
-	repo := &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}
+	repo := &model.Repo{UserID: 1, IsActive: true, FullName: "o/r", Owner: "o", Name: "r"}
 	require.NoError(t, s.CreateRepo(repo))
 	var first, last *model.Pipeline
 	var failed []*model.Workflow

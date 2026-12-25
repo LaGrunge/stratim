@@ -32,6 +32,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/apiv2"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -435,7 +436,7 @@ func GetRepoBranches(c *gin.Context) {
 		return
 	}
 
-	repoUser, err := _store.GetUser(repo.UserID)
+	repoUser, err := pipeline.RepoUser(_store, repo)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -476,7 +477,7 @@ func GetRepoPullRequests(c *gin.Context) {
 		return
 	}
 
-	repoUser, err := _store.GetUser(repo.UserID)
+	repoUser, err := pipeline.RepoUser(_store, repo)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -535,9 +536,16 @@ func DeleteRepo(c *gin.Context) {
 	// off here first: what comes meanwhile finds it so
 	was := *repo
 	repo.IsActive = false
-	repo.UserID = 0
 	if err := _store.UpdateRepo(repo); err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		return
+	}
+	// one may have begun before that
+	if err := refuseUnfinished(_store, repo.ID); err != nil {
+		if err := _store.UpdateRepo(&was); err != nil {
+			log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again whose pipelines have not finished")
+		}
+		abortUnfinished(c, err)
 		return
 	}
 
@@ -929,7 +937,7 @@ func pullsMoved(repo *model.Repo, was model.ForgeRemoteID) {
 }
 
 func repairRepoUser(c *gin.Context, repo *model.Repo, _store store.Store) (*model.User, error) {
-	repoUser, err := _store.GetUser(repo.UserID)
+	repoUser, err := pipeline.RepoUser(_store, repo)
 	if err != nil {
 		if errors.Is(err, types.ErrRecordNotExist) {
 			oldUserID := repo.UserID

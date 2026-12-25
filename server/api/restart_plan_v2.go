@@ -213,7 +213,7 @@ func restartPlanV2(c *gin.Context, views *view.Service, id int64, how pipeline.F
 		}
 	}
 	_store := store.FromContext(c)
-	owner, err := _store.GetUser(repo.UserID)
+	owner, err := pipeline.RepoUser(_store, repo)
 	if err != nil {
 		return nil, err
 	}

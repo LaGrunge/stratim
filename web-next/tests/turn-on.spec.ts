@@ -117,30 +117,42 @@ test('one that somebody else turned on is on; a renamed one leads to where it is
   await expect(row(page, now).getByRole('link')).toHaveAttribute('href', `/r/${now}/settings`);
 });
 
-test('a long name goes on in the next line after a / or a -', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto(AT);
-  const name = row(page, 'mariadb-corporation/mariadb-columnstore-engine').locator('b');
-  await expect(name).toBeVisible();
-  const lines = await name.evaluate((b) => {
-    const lines: string[] = [];
-    let top: number | undefined;
-    const all = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
-    for (let text = all.nextNode(); text; text = all.nextNode())
-      for (let i = 0; i < text.textContent!.length; i++) {
-        const at = document.createRange();
-        at.setStart(text, i);
-        at.setEnd(text, i + 1);
-        const y = Math.round(at.getBoundingClientRect().top);
-        if (y !== top) lines.push('');
-        top = y;
-        lines.push((lines.pop() ?? '') + text.textContent![i]);
-      }
-    return lines;
+for (const off of [false, true])
+  test(`a long name goes on in the next line after a / or a -${off ? ', beside what is off too' : ''}`, async ({
+    page,
+  }) => {
+    if (off) await page.request.post('/__fixture/repository?off=1');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(AT);
+    const one = row(page, 'mariadb-corporation/mariadb-columnstore-engine');
+    const name = one.locator('b');
+    await expect(name).toBeVisible();
+    if (off) {
+      // under the name, not beside it
+      const [is, state] = [(await name.boundingBox())!, (await one.getByText('Off.').boundingBox())!];
+      expect(state.y).toBeGreaterThanOrEqual(is.y + is.height);
+      expect(is.width).toBeGreaterThan(150);
+    }
+    const lines = await name.evaluate((b) => {
+      const lines: string[] = [];
+      let top: number | undefined;
+      const all = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+      for (let text = all.nextNode(); text; text = all.nextNode())
+        for (let i = 0; i < text.textContent!.length; i++) {
+          const at = document.createRange();
+          at.setStart(text, i);
+          at.setEnd(text, i + 1);
+          const y = Math.round(at.getBoundingClientRect().top);
+          if (y !== top) lines.push('');
+          top = y;
+          lines.push((lines.pop() ?? '') + text.textContent![i]);
+        }
+      return lines;
+    });
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.length).toBeLessThan(5);
+    for (const line of lines.slice(0, -1)) expect(line).toMatch(/[/_-]$/);
   });
-  expect(lines.length).toBeGreaterThan(1);
-  for (const line of lines.slice(0, -1)) expect(line).toMatch(/[/_-]$/);
-});
 
 test('one that fails after the page was left is told over the next', async ({ page }) => {
   await page.route(TURN, async (r) => {

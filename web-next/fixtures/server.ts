@@ -1028,8 +1028,15 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
-  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && cancelOf(Number(m[1])))
-    return send(req, res, 200, {});
+  const canceled = (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && cancelOf(Number(m[1]));
+  if (canceled === 200) return send(req, res, 200, {});
+  if (canceled)
+    return send(req, res, canceled, {
+      error: {
+        code: 'conflict',
+        message: 'the pipeline is created: only a pending, running or blocked pipeline can be canceled',
+      },
+    });
   if (
     req.method === 'POST' &&
     (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline|prioritize)$/.exec(path))

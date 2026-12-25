@@ -39,7 +39,7 @@ func TestCreateSkipCommitMessageReturnsErrFiltered(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
 	storetest.MockSettings(t, mockStore)
 	mockStore.On("CronApplyConfig", mock.Anything, mock.Anything, mock.Anything).Return(false, nil).Maybe() // crons of the config, on a push to the default branch
-	repo := &model.Repo{ID: 10, UserID: 1, FullName: "octocat/hello-world"}
+	repo := &model.Repo{ID: 10, UserID: 1, IsActive: true, FullName: "octocat/hello-world"}
 	mockStore.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)
 
 	// Filtered before the pipeline is persisted, so the store is untouched.
@@ -54,7 +54,7 @@ func TestCreateSkipCommitMessageReturnsErrFiltered(t *testing.T) {
 
 // The `when` filter path persists the pipeline first, then deletes it.
 func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
-	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world"}
+	repo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "octocat/hello-world"}
 
 	// A push webhook against a tag-only workflow leaves nothing to run.
 	yaml := []byte("when:\n  - event: tag\n\nsteps:\n  - name: test\n    image: alpine\n    commands:\n      - echo hi\n")
@@ -107,7 +107,7 @@ func TestCreateAllWorkflowsFilteredReturnsErrFiltered(t *testing.T) {
 // A push without a pipeline is kept before its pipeline is deleted: were it
 // neither, the next would run everything.
 func TestCreateKeepsUnrunPushFirst(t *testing.T) {
-	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world", Branch: "main"}
+	repo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "octocat/hello-world", Branch: "main"}
 	s := store_mocks.NewMockStore(t)
 	storetest.MockSettings(t, s)
 	s.On("GetUser", int64(1)).Return(&model.User{ID: 1, Login: "octocat"}, nil)

@@ -824,6 +824,9 @@ func restartPipelineAs(c *gin.Context, user *model.User, repo *model.Repo, pl *m
 ) (*model.Pipeline, error) {
 	_store := store.FromContext(c)
 
+	if err := pipeline.Unsettled(repo); err != nil {
+		return nil, err
+	}
 	// refresh the token to make sure, pipeline.Restart can still obtain the pipeline config if necessary again
 	if err := refreshUser(c, user); err != nil {
 		return nil, err

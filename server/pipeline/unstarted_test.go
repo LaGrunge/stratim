@@ -58,7 +58,7 @@ type unstarted struct {
 
 func newUnstarted(t *testing.T) *unstarted {
 	t.Helper()
-	u := &unstarted{T: t, store: newMigratedStore(t), repo: &model.Repo{UserID: 1, FullName: "o/r", Owner: "o", Name: "r", Branch: "main"}}
+	u := &unstarted{T: t, store: newMigratedStore(t), repo: &model.Repo{UserID: 1, IsActive: true, FullName: "o/r", Owner: "o", Name: "r", Branch: "main"}}
 	require.NoError(t, u.store.CreateRepo(u.repo))
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()

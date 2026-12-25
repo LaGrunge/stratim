@@ -242,6 +242,7 @@ for (const { open: ask, yes, over } of [
     }
     await button(page, 'Cancel them').click();
     await expect(asked).toContainText('1 canceled pipeline is still to stop on its agent');
+    await expect(asked.getByRole('status')).toBeFocused();
     await expect(button(page, yes)).toHaveCount(0);
     expect(sent).toEqual([]);
     // read again by itself
@@ -249,6 +250,20 @@ for (const { open: ask, yes, over } of [
     if (over) await expect(row(page, over)).toBeVisible();
     else await expect(page).toHaveURL('/settings');
   });
+
+test('one of its pipelines that is not canceled is named, while it is there', async ({ page }) => {
+  await fixture(page, 'running=1&created=1');
+  await open(page);
+  await button(page, 'Turn off…').click();
+  await heardAgain(page);
+  await button(page, 'Cancel them').click();
+  const not = page.getByRole('alert').filter({ hasText: 'not canceled' });
+  await expect(not).toHaveText(/^#\d+ was not canceled\. The pipeline is created: only a pending, running or blocked/);
+  // others began since
+  await fixture(page, 'running=2');
+  await expect(not).toHaveCount(0);
+  await expect(button(page, 'Cancel them')).toBeVisible();
+});
 
 test('one whose pipelines began meanwhile is refused in words, then tells of them', async ({ page }) => {
   await open(page);

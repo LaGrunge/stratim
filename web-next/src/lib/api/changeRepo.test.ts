@@ -144,9 +144,9 @@ it('cancels those that no cancel reached, and tells why one was not', async () =
   const left = [{ id: 1 }, { id: 2, canceled: true }, { id: 3 }, { id: 4 }];
   const over = { [at(1)]: {}, [at(3)]: [409, 'It has finished'] as [number, string], [at(4)]: {} };
   const { qc, asked } = server(over);
-  expect(await cancelUnfinished(qc, 7, left)).toBeUndefined();
+  expect(await cancelUnfinished(qc, 7, left)).toEqual(new Map([[3, 'The server answered 409.']]));
   expect(asked.filter((a) => a.endsWith('/cancel'))).toEqual([at(1), at(3), at(4)]);
   const refused = server({ ...over, [at(1)]: [403, 'needs push access'] as [number, string] });
-  expect(await cancelUnfinished(refused.qc, 7, left)).toBe('Only an admin of the repository may do that.');
+  expect((await cancelUnfinished(refused.qc, 7, left)).get(1)).toBe('Only an admin of the repository may do that.');
   expect(refused.asked).toContain(at(4));
 });

@@ -113,7 +113,7 @@ func TestConfigPersistedBeforeParsing(t *testing.T) {
 // as an error. Create runs in a bare goroutine for webhooks and crons, so a
 // panic here would crash the whole server.
 func TestCreateWorkflowSaveErrorReturnsError(t *testing.T) {
-	repo := &model.Repo{ID: 1, UserID: 1, FullName: "octocat/hello-world"}
+	repo := &model.Repo{ID: 1, UserID: 1, IsActive: true, FullName: "octocat/hello-world"}
 	yaml := []byte("when:\n  - event: push\n\nsteps:\n  - name: test\n    image: alpine\n    commands:\n      - echo hi\n")
 
 	mockStore := store_mocks.NewMockStore(t)
@@ -164,10 +164,10 @@ func TestCreateWorkflowSaveErrorReturnsError(t *testing.T) {
 	assert.ErrorContains(t, err, "database is locked")
 }
 
-// TestUnsettledRepo: no pipeline is made of a repo a person is to settle first, however it
-// is asked for, and the forge is not asked.
+// TestUnsettledRepo: no pipeline is made of a repo that is turned off or a person is to settle
+// first, however it is asked for, and the forge is not asked.
 func TestUnsettledRepo(t *testing.T) {
-	repo := &model.Repo{ID: 1, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
+	repo := &model.Repo{ID: 1, IsActive: true, ForgeCheck: model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}}
 	store, old, user := store_mocks.NewMockStore(t), &model.Pipeline{Status: model.StatusFailure}, new(model.User)
 	for name, start := range map[string]func() error{
 		"create":  func() error { _, err := Create(t.Context(), store, repo, new(model.Pipeline)); return err },
@@ -185,9 +185,14 @@ func TestUnsettledRepo(t *testing.T) {
 			err := start()
 			require.ErrorIs(t, err, &ErrConflict{})
 			assert.EqualError(t, err, "settle it")
+			repo.IsActive = false
+			defer func() { repo.IsActive = true }()
+			err = start()
+			require.ErrorIs(t, err, &ErrConflict{})
+			assert.EqualError(t, err, "the repo is turned off")
 		})
 	}
 	for _, state := range []model.ForgeState{"", model.ForgeOK, model.ForgeNoAccess, model.ForgeUnchecked} {
-		assert.NoError(t, Unsettled(&model.Repo{ForgeCheck: model.ForgeCheck{State: state, Reason: "-"}}))
+		assert.NoError(t, Unsettled(&model.Repo{IsActive: true, ForgeCheck: model.ForgeCheck{State: state, Reason: "-"}}))
 	}
 }

@@ -644,13 +644,6 @@ func (q *fifo) process() {
 		}
 
 		q.Lock()
-		if q.paused {
-			// nothing is handed out, but the order holds, and who waits for whom
-			q.arrange()
-			q.Unlock()
-			continue
-		}
-
 		canceledExpired := q.resubmitExpiredPipelines()
 		if handler := q.onCanceledExpired; handler != nil {
 			for _, task := range canceledExpired {
@@ -658,6 +651,11 @@ func (q *fifo) process() {
 			}
 		}
 		q.arrange()
+		if q.paused {
+			// nothing is handed out, but the order holds, and who waits for whom
+			q.Unlock()
+			continue
+		}
 		for pending, worker := q.assignToWorker(); pending != nil && worker != nil; pending, worker = q.assignToWorker() {
 			task, _ := pending.Value.(*model.Task)
 			q.handedOut(task)
@@ -914,12 +912,13 @@ func (q *fifo) SetAttemptEndedHandler(func(*model.Task, *model.Workflow)) {}
 // lease expired: they go back to pending, for another agent. A canceled one,
 // one adopted without its config, or one that lost its agents too often, is
 // not run again: it is returned, to be settled by the caller once the queue
-// is unlocked. The latter two stay running until their Done.
+// is unlocked. The latter two stay running until their Done. While the queue
+// is paused only the canceled ones end.
 // Expects the queue to be locked by the caller.
 func (q *fifo) resubmitExpiredPipelines() (canceledExpired []*model.Task) {
 	now := time.Now()
 	for taskID, taskState := range q.running {
-		if taskState.ending || !now.After(taskState.deadline) {
+		if taskState.ending || !now.After(taskState.deadline) || q.paused && !taskState.canceling {
 			continue
 		}
 		logger := log.With().Str("task_id", taskID).Int("attempt", taskState.item.Attempt).
