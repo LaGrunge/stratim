@@ -62,8 +62,8 @@ func StepEndState(step *model.Step, end StepEnd) model.StatusValue {
 // may come at the same time): it reports whether it was, and writes its
 // steps only then. Of one that runs again since it was read, the attempt it
 // is at now is ended.
-func KillWorkflow(store store.Store, workflow *model.Workflow) (bool, error) {
-	return endWorkflow(store, workflow, model.StatusKilled, "")
+func KillWorkflow(store store.Store, jobs StepJobs, workflow *model.Workflow) (bool, error) {
+	return endWorkflow(store, jobs, workflow, model.StatusKilled, "")
 }
 
 // errAgentsLost is the error of a workflow that lost its agents too often.
@@ -71,11 +71,11 @@ const errAgentsLost = "the agent was lost %d times"
 
 // failLost ends a workflow that lost its agents too often to run again, as
 // KillWorkflow does, but failed, with an error that says so.
-func failLost(store store.Store, workflow *model.Workflow) (bool, error) {
-	return endWorkflow(store, workflow, model.StatusFailure, fmt.Sprintf(errAgentsLost, model.MaxAttemptsLost))
+func failLost(store store.Store, jobs StepJobs, workflow *model.Workflow) (bool, error) {
+	return endWorkflow(store, jobs, workflow, model.StatusFailure, fmt.Sprintf(errAgentsLost, model.MaxAttemptsLost))
 }
 
-func endWorkflow(store store.Store, workflow *model.Workflow, state model.StatusValue, reason string) (bool, error) {
+func endWorkflow(store store.Store, jobs StepJobs, workflow *model.Workflow, state model.StatusValue, reason string) (bool, error) {
 	now := time.Now().Unix()
 	for {
 		ended := *workflow
@@ -103,7 +103,7 @@ func endWorkflow(store store.Store, workflow *model.Workflow, state model.Status
 		*workflow = *current
 	}
 
-	endSteps(store, workflow, now)
+	endSteps(store, jobs, workflow, now)
 	return true, nil
 }
 
@@ -117,12 +117,12 @@ func endUnstarted(store store.Store, workflow *model.Workflow, reason string) (b
 		return false, err
 	}
 	*workflow = ended
-	endSteps(store, workflow, ended.Finished)
+	endSteps(store, nil, workflow, ended.Finished) // none of them ran
 	return true, nil
 }
 
 // endSteps ends the steps of a workflow killed at now that did not end.
-func endSteps(store store.Store, workflow *model.Workflow, now int64) {
+func endSteps(store store.Store, jobs StepJobs, workflow *model.Workflow, now int64) {
 	for _, step := range workflow.Children {
 		if !step.Running() {
 			continue
@@ -130,6 +130,11 @@ func endSteps(store store.Store, workflow *model.Workflow, now int64) {
 		step.State = StepEndState(step, StepEndKilled)
 		if step.Started != 0 {
 			step.Finished = now
+			if jobs != nil {
+				if err := jobs.Ended(step); err != nil {
+					log.Error().Err(err).Int64("step_id", step.ID).Msg("cannot queue the jobs of the end of a step of a killed workflow")
+				}
+			}
 		}
 		// only one not ended: a late report of its agent that started it
 		// meanwhile is overwritten, one that ended it stays

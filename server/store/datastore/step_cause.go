@@ -84,7 +84,7 @@ SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM steps WHERE id = ?`,
 	return saved && err == nil, err
 }
 
-// StepLogForget clears the lines kept from the log of a step that is deleted,
+// StepLogForget clears the lines kept from the log of a step that is deleted, and its groups,
 // and has none kept later, unless the step runs again since the attempt.
 func (s storage) StepLogForget(ctx context.Context, step *model.Step) error {
 	return s.logObjectsTx(ctx, step.ID, func(sess *xorm.Session, now *model.Step) error {
@@ -93,6 +93,9 @@ func (s storage) StepLogForget(ctx context.Context, step *model.Step) error {
 		}
 		if err := exec(sess, "UPDATE steps SET log_deleted = ?, log_expired = ?, log_kept_days = ? WHERE id = ?",
 			true, step.LogExpired, step.LogKeptDays, step.ID); err != nil {
+			return err
+		}
+		if err := stepGroupsDelete(sess, "step_id", step.ID); err != nil {
 			return err
 		}
 		return exec(sess, "UPDATE step_causes SET excerpt = NULL WHERE step_id = ?", step.ID)

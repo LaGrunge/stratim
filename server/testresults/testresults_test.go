@@ -25,7 +25,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
+	"go.woodpecker-ci.org/woodpecker/v3/server/loggroup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
@@ -104,6 +106,33 @@ func TestRead(t *testing.T) {
 	results, err = s.TestResultsFind([]int64{step.ID}, nil, true, 10)
 	require.NoError(t, err)
 	assert.Len(t, results, 2)
+}
+
+func TestGroupsAreKept(t *testing.T) {
+	s, step := setup(t, model.StatusFailure, "\x1b[32m▶  make\x1b[0m\n::group::a\nb\n▶  tail\nc\n")
+	step.Started, step.Finished = 100, 200
+	step.After = &model.StepAfter{CommandsState: model.StatusFailure, Started: 161, Finished: 200, LogFrom: 3}
+	require.NoError(t, s.StepUpdate(step))
+	groups := explain.NewGroups(t.Context(), s, s)
+	running := *step
+	running.State = model.StatusRunning
+	of := func(step *model.Step) loggroup.Table {
+		table, pending, err := groups.Of(t.Context(), step, 5)
+		require.NoError(t, err)
+		assert.False(t, pending && step.State.IsDone(), "of all its lines")
+		return table.Of(step, 5)
+	}
+	of(&running)
+	groups.Wait()
+	want := of(&running)
+	require.Len(t, want.Groups, 4)
+
+	h := &reader{store: s, logs: s, now: time.Now}
+	for range 2 { // once more, for lines that came late
+		require.NoError(t, h.handle(t.Context(), job(t, step)))
+		groups.Forget(step.ID)
+		assert.Equal(t, want, of(step), "those told while it ran")
+	}
 }
 
 // What the after of a step prints is not of its tests.

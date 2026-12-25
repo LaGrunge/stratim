@@ -578,6 +578,18 @@ export interface InputsPage {
   inputs?: StepInput[];
 }
 
+export interface LogGroup {
+  duration_s?: number;
+  from?: number;
+  kind?: LogGroupKind;
+  open?: boolean;
+  t_s?: number;
+  title?: string;
+  to?: number;
+}
+
+export type LogGroupKind = 'command' | 'group' | 'after';
+
 export interface LogLine {
   n?: number;
   text?: string;
@@ -587,11 +599,15 @@ export interface LogMeta {
   bytes?: number;
   deleted?: boolean;
   expired_at?: string;
+  groups?: LogGroup[];
+  groups_pending?: boolean;
   kept_days?: number;
   last_line_t_s?: number;
   line_count?: number;
   step_id?: number;
   step_status?: string;
+  too_many_groups?: boolean;
+  untrusted?: boolean;
 }
 
 export interface LogWindow {

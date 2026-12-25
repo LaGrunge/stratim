@@ -87,6 +87,7 @@ var allBeans = []any{
 	new(model.BotTokenCall),
 	new(model.WebhookDelivery),
 	new(model.StepCause),
+	new(model.StepGroups),
 	new(model.Job),
 	new(model.Pull),
 	new(model.PullSync),

@@ -190,7 +190,7 @@ func (s storage) stepsReset(sess *xorm.Session, steps []*model.Step, reason mode
 	if reason != model.AttemptAgentLost {
 		return nil
 	}
-	for _, bean := range []any{new(model.StepCause), new(model.TestResult), new(model.StepTests)} {
+	for _, bean := range []any{new(model.StepCause), new(model.StepGroups), new(model.TestResult), new(model.StepTests)} {
 		if _, err := sess.In("step_id", ids).Delete(bean); err != nil {
 			return err
 		}

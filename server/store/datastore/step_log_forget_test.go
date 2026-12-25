@@ -96,7 +96,7 @@ func deletedLogs(t *testing.T, s *storage, steps []*model.Step) []bool {
 // Deleting a log clears the lines kept from it, those of a step or of all of
 // its pipeline, and none comes back by a cause that was being found then.
 func TestDeletedLogKeepsNoLines(t *testing.T) {
-	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject), new(model.StepInput))[0]
+	s := statsServers(t, new(model.Step), new(model.StepCause), new(model.StepGroups), new(model.LogEntry), new(model.Repo), new(model.Pipeline), new(model.Workflow), new(model.StepTests), new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.TestResult), new(model.StepOutput), new(model.LogObject), new(model.StepInput))[0]
 	gin.SetMode(gin.TestMode)
 	original := server.Config.Services.LogStore
 	t.Cleanup(func() { server.Config.Services.LogStore = original })
@@ -202,7 +202,7 @@ func TestStepLogForgetExpired(t *testing.T) {
 // line is left; nor does a write of the step as it was read before bring them
 // back.
 func TestStepLogForgetConcurrent(t *testing.T) {
-	servers := statsServers(t, new(model.Step), new(model.StepCause))
+	servers := statsServers(t, new(model.Step), new(model.StepCause), new(model.StepGroups))
 	const count = 60
 	for id := int64(1); id <= count; id++ {
 		_, err := servers[0].engine.Insert(&model.Step{ID: id, PipelineID: 1, PPID: 1, PID: int(id), UUID: fmt.Sprint(id)})

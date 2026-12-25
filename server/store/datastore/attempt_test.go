@@ -32,7 +32,7 @@ func attemptServers(t *testing.T) [2]*storage {
 	t.Helper()
 	return statsServers(t, new(model.Pipeline), new(model.Workflow), new(model.Step), new(model.Task), new(model.Agent),
 		new(model.WorkflowAttempt), new(model.LogEntry), new(model.LogEntryRetried),
-		new(model.StepCause), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus),
+		new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus),
 		new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput),
 		new(model.PipelineConfig), new(model.Config), new(model.RequestKey))
 }
@@ -149,7 +149,7 @@ func TestWorkflowAttemptEnd(t *testing.T) {
 	assert.Equal(t, 2, task.Attempt)
 	assert.Zero(t, task.AgentID)
 	assert.Equal(t, []int64{7}, task.Holders)
-	for _, bean := range []any{new(model.StepCause), new(model.StepTests), new(model.TestResult)} {
+	for _, bean := range []any{new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.TestResult)} {
 		n, err := s.engine.Count(bean)
 		require.NoError(t, err)
 		assert.Zero(t, n, "%T of logs that are not whole", bean)
@@ -425,7 +425,7 @@ func TestLogOfAttempts(t *testing.T) {
 // What the end of an attempt of a large workflow costs.
 func BenchmarkWorkflowAttemptEnd(b *testing.B) {
 	s, closer := newTestStore(b, new(model.Workflow), new(model.Step), new(model.Task), new(model.WorkflowAttempt),
-		new(model.StepCause), new(model.StepTests), new(model.TestResult))
+		new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.TestResult))
 	defer closer()
 	workflow := &model.Workflow{PipelineID: 1, PID: 1, State: model.StatusRunning}
 	for i := range 100 {

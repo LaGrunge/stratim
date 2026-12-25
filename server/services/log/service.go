@@ -64,6 +64,23 @@ func ReadsWhole(s any) bool {
 // what they held back.
 const LateFor = 5 * time.Minute
 
+// Believed gives the time of an end, 0 if it cannot be right. Ends are told by the
+// clock of the agent, which may be wrong by years: one before the pipeline was
+// created, by the clock of the server, or after now is not to be counted from.
+func Believed(end, created, now int64) int64 {
+	if end < created || end > now {
+		return 0
+	}
+	return end
+}
+
+// Over tells that a step that ended logs no line any more, with a margin. The end of
+// its pipeline is taken from when its row was last written, by the clock of the server.
+func Over(pipeline *model.Pipeline, step *model.Step, now time.Time, margin time.Duration) bool {
+	ended := time.Unix(max(pipeline.Updated, Believed(step.Finished, pipeline.Created, now.Unix())), 0)
+	return pipeline.Status != model.StatusRunning && ended.Add(LateFor+margin).Before(now)
+}
+
 // Kept tells which lines of a log a store has: how many, the first and the last,
 // -1 of none.
 type Kept struct {

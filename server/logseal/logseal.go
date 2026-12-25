@@ -375,18 +375,8 @@ func (s *Sealer) newObject(ctx context.Context, pipeline *model.Pipeline, step *
 		// the name tells of what it is, also if its row is lost
 		Key:     fmt.Sprintf("logs/%d.%d.%s", step.ID, step.Attempt, strings.ToLower(rand.Text())),
 		StoreID: storeID, Created: now,
-		Ended: cmp.Or(believed(step.Finished, pipeline.Created, now), believed(pipeline.Finished, pipeline.Created, now), now),
+		Ended: cmp.Or(service_log.Believed(step.Finished, pipeline.Created, now), service_log.Believed(pipeline.Finished, pipeline.Created, now), now),
 	}, nil
-}
-
-// believed gives the time of an end, 0 if it cannot be right. Ends are told by the
-// clock of the agent, which may be wrong by years: one before the pipeline was
-// created, by the clock of the server, or after now is not to be counted from.
-func believed(end, created, now int64) int64 {
-	if end < created || end > now {
-		return 0
-	}
-	return end
 }
 
 // mismatched counts an object of the log that read back wrong.
@@ -534,12 +524,9 @@ func (s *Sealer) uncovered(ctx context.Context, object *model.LogObject, kept se
 // whole tells that the object has all lines up to its last.
 func whole(object *model.LogObject) bool { return object.LineCount == object.LastLine+1 }
 
-// settled tells that no line of a step that ended comes any more. The end of the
-// pipeline is taken from when its row was last written, by the clock of the server.
+// settled tells that no line of a step that ended comes any more.
 func (s *Sealer) settled(pipeline *model.Pipeline, step *model.Step) bool {
-	now := s.opts.Now()
-	ended := time.Unix(max(pipeline.Updated, believed(step.Finished, pipeline.Created, now.Unix())), 0)
-	return pipeline.Status != model.StatusRunning && ended.Add(service_log.LateFor+settleMargin).Before(now)
+	return service_log.Over(pipeline, step, s.opts.Now(), settleMargin)
 }
 
 // write writes the object of the log and has the log read from it, unless the

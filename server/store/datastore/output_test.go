@@ -42,7 +42,7 @@ type outputEnv struct {
 
 func newOutputEnv(t *testing.T) *outputEnv {
 	s, closer := newTestStore(t, new(model.Step), new(model.Workflow), new(model.Pipeline), new(model.PipelineConfig), new(model.Config), new(model.LogEntry),
-		new(model.ForgeStatus), new(model.StepCause), new(model.StepTests), new(model.TestResult),
+		new(model.ForgeStatus), new(model.StepCause), new(model.StepGroups), new(model.StepTests), new(model.TestResult),
 		new(model.WorkflowAttempt), new(model.LogEntryRetried), new(model.Blob), new(model.FileSet), new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput), new(model.Repo))
 	t.Cleanup(closer)
 	_, err := s.engine.Insert(&model.Repo{ID: 1, FullName: "o/r", ForgeRemoteID: "1"})
