@@ -14,7 +14,6 @@ local uis = { inputs: ['build-web/dist', 'build-web-next/dist'] };
 // built(what): the packages of a program, and the binary build-deb-rpm packs
 local packages = { packages: ci.kept('dist/*.{tar.gz,zip,deb,rpm}') };
 local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' % what) } };
-local programs = ['cross-compile-server', 'build-agent', 'build-cli'];
 
 {
   when: [
