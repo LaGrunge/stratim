@@ -87,6 +87,22 @@
     gap: 24px;
     padding-block: 16px;
   }
+  /* the queue */
+  .stg .q .h-r {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.35fr) 104px;
+  }
+  .stg .q :is(.ab, .wh, .nm) .lnk {
+    position: relative;
+  }
+  .stg .q .lnk::after {
+    content: '';
+    position: absolute;
+    inset: -13px -4px;
+  }
+  /* one under another: a finger has the row between them */
+  .stg .q .ea li {
+    padding: 12px 0;
+  }
   @media (width < 1000px) {
     .stg .rad button {
       padding-block: 12px;
@@ -514,6 +530,59 @@
     }
     .stg .sheet .fm > :is(.fd, .bx):first-child {
       margin-top: 0;
+    }
+
+    .stg .qp {
+      display: block;
+      padding: 14px 16px;
+    }
+    .stg .qp .btn {
+      width: 100%;
+      height: 48px;
+      margin-top: 12px;
+      justify-content: center;
+    }
+    .stg .qn {
+      gap: 12px 24px;
+      padding: 14px 16px;
+    }
+    .stg .q .h-r {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .stg .q .h-r > :is(.nm, .ab, .wh) {
+      grid-area: auto / 1;
+    }
+    .stg .q .h-r > .wh {
+      grid-column: 1 / -1;
+      margin-top: 4px;
+    }
+    .stg .q .h-r > .dos {
+      grid-area: 1 / 2 / 3;
+      align-self: center;
+    }
+    .stg .q .dos .btn {
+      border-color: var(--line2);
+    }
+    .stg .q .dos .btn.sm {
+      padding-inline: 12px;
+    }
+    .stg .q :is(h3, .none, .qm) {
+      padding-inline: 16px;
+    }
+    .stg .q h3 .btn {
+      height: auto;
+      min-height: 44px;
+      line-height: 20px;
+      white-space: normal;
+      text-align: left;
+    }
+    .stg .qm .btn {
+      width: 100%;
+      justify-content: center;
+    }
+    .stg .abt {
+      grid-template-columns: 84px minmax(0, 1fr);
+      padding: 16px;
     }
   }
 }

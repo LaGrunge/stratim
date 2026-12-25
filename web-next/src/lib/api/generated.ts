@@ -1180,6 +1180,55 @@ export interface PullView {
   workflows?: WorkflowChip[];
 }
 
+export interface QueuePlaces {
+  free?: number;
+  platform?: string;
+}
+
+export interface QueueRun {
+  pipeline?: number;
+  pipeline_id?: number;
+  repo?: string;
+  workflows?: QueueRunning[];
+}
+
+export interface QueueRunning {
+  agent?: string;
+  agent_id?: number;
+  labels?: string[];
+  name?: string;
+  pid?: number;
+}
+
+export interface QueueView {
+  after?: number;
+  after_others?: QueueWait[];
+  agents?: number;
+  now?: string;
+  paused?: boolean;
+  places?: number;
+  places_free?: QueuePlaces[];
+  running?: number;
+  runs?: QueueRun[];
+  waiting?: number;
+  waits?: QueueWait[];
+}
+
+export interface QueueWait {
+  first?: boolean;
+  labels?: string[];
+  pipeline?: number;
+  pipeline_id?: number;
+  repo?: string;
+  waiting?: Waiting;
+  workflows?: QueueWorkflow[];
+}
+
+export interface QueueWorkflow {
+  name?: string;
+  pid?: number;
+}
+
 export interface RegistryList {
   can_change?: boolean;
   external?: boolean;
@@ -1932,6 +1981,7 @@ export interface Waiting {
   org_agents_only?: boolean;
   places?: number;
   places_taken?: number;
+  queued_at?: string;
   reason?: string;
   settings_of?: string;
   since?: string;
@@ -2384,6 +2434,15 @@ export interface Paths {
       header: never;
       body: never;
       response: PullDetail;
+    };
+  };
+  '/v2/queue': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: QueueView;
     };
   };
   '/v2/repos': {

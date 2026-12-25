@@ -7678,6 +7678,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/queue": {
+            "get": {
+                "description": "What waits, in the order it is handed to agents, why, and what runs where, over all repos. The workflows\nof a pipeline that wait for the same are one row. For admins of the server, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pipeline queues"
+                ],
+                "summary": "The queue of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/QueueView"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/repos": {
             "get": {
                 "description": "The active repos the user has a permission on, as their forge told it, and may read; with a bot\ntoken restricted to repos, only those. The repo of the newest pipeline comes first, the repos\nwithout a pipeline last, by name. With repo, those named instead, in that order, also one that is\nturned off: 404 if the user may not read one of them. Each tells what the user may do there, and how\nfar that is known: the forge is not waited for. One that is named tells who may push how it stands\nwith its forge, too, as the server last found it. The rights on a repo that is named are asked of the\nforge beside the answer when they are not fresh, for a later request. With If-None-Match and the ETag of a list that did not change, 304.",
@@ -15020,6 +15062,168 @@ const docTemplate = `{
                 }
             }
         },
+        "QueuePlaces": {
+            "type": "object",
+            "properties": {
+                "free": {
+                    "type": "integer"
+                },
+                "platform": {
+                    "type": "string"
+                }
+            }
+        },
+        "QueueRun": {
+            "type": "object",
+            "properties": {
+                "pipeline": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueRunning"
+                    }
+                }
+            }
+        },
+        "QueueRunning": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "description": "Agent is the name of its agent; left out if that was deleted.",
+                    "type": "string"
+                },
+                "agent_id": {
+                    "type": "integer"
+                },
+                "labels": {
+                    "description": "Labels are those it asked an agent for, as name=value.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                }
+            }
+        },
+        "QueueView": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "type": "integer"
+                },
+                "after_others": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueWait"
+                    }
+                },
+                "agents": {
+                    "description": "Agents is how many agents are at work, Places how many workflows they take at once,\nand PlacesFree how many more they would take now, by their platform.",
+                    "type": "integer"
+                },
+                "now": {
+                    "description": "Now is the time of the server, which the times of the rows are of.",
+                    "type": "string"
+                },
+                "paused": {
+                    "description": "Paused: an admin paused it, and nothing is handed out until it goes on.",
+                    "type": "boolean"
+                },
+                "places": {
+                    "type": "integer"
+                },
+                "places_free": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueuePlaces"
+                    }
+                },
+                "running": {
+                    "description": "Running, Waiting and After are how many workflows run, wait for an agent or for\ntheir limit, and wait for others of their pipeline to end. Those the rows leave out\nare counted too.",
+                    "type": "integer"
+                },
+                "runs": {
+                    "description": "Runs are the pipelines of those that run, the oldest first, 500 at most.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueRun"
+                    }
+                },
+                "waiting": {
+                    "type": "integer"
+                },
+                "waits": {
+                    "description": "Waits are those that wait for an agent or for their limit, in the order they are\nhanded out; AfterOthers those that wait for others. 500 rows each at most.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueWait"
+                    }
+                }
+            }
+        },
+        "QueueWait": {
+            "type": "object",
+            "properties": {
+                "first": {
+                    "description": "First: an admin put the pipeline first, and none after it.",
+                    "type": "boolean"
+                },
+                "labels": {
+                    "description": "Labels are those they ask an agent for, as name=value.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pipeline": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "waiting": {
+                    "description": "Waiting is why they do not start, with what holds for the first of them; left out if\nan agent takes them at once. While the queue is paused it is queue_paused, but for\nthose no agent takes when it goes on.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/Waiting"
+                        }
+                    ]
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueueWorkflow"
+                    }
+                }
+            }
+        },
+        "QueueWorkflow": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "pid": {
+                    "type": "integer"
+                }
+            }
+        },
         "Registry": {
             "type": "object",
             "properties": {
@@ -18316,6 +18520,10 @@ const docTemplate = `{
                 },
                 "places_taken": {
                     "type": "integer"
+                },
+                "queued_at": {
+                    "description": "QueuedAt is since when it waits for no other workflow, whatever it waited for since:\na pause of the queue or another reason does not change it.",
+                    "type": "string"
                 },
                 "reason": {
                     "description": "Reason is no_matching_agent, org_agents_only, agents_offline, no_capable_agent,\nagent_starting, host, all_busy, concurrency_limit, workflow or queue_paused. There\nmay be more later.",

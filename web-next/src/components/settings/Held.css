@@ -137,6 +137,9 @@
     color: var(--ink);
     line-height: 20px;
   }
+  .stg .h-q.calm {
+    background: var(--s2);
+  }
   .stg .h-q > div {
     flex: 1;
     min-width: 0;

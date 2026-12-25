@@ -304,6 +304,8 @@ type Waiting struct {
 	Message string `json:"message"`
 	// Since is when it began to wait for an agent, or for the limit.
 	Since time.Time `json:"since,omitzero"`
+	// QueuedAt is since when it waits for no other workflow, whatever it waited for since.
+	QueuedAt time.Time `json:"queued_at,omitzero"`
 	// Labels are those no agent has, as name=value, of no_matching_agent.
 	Labels []string `json:"labels,omitempty"`
 	// Places are how many workflows the agents it may run on take at once, and

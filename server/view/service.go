@@ -61,6 +61,11 @@ type Running interface {
 	Info(c context.Context) queue.InfoT
 }
 
+// Line tells of all the queue holds.
+type Line interface {
+	Line() *queue.Line
+}
+
 // Service answers the operations of API v2. Its store and principal are
 // those of the Access of each call.
 type Service struct {
@@ -77,6 +82,8 @@ type Service struct {
 	AgentWaits AgentWaits
 	// Running tells what the agents run; nothing without it.
 	Running Running
+	// Line tells what the queue holds; nothing is told of it without one.
+	Line Line
 	// OrgAgents: the organizations may add agents of their own.
 	OrgAgents bool
 	// ForgeOf is the forge of a repo, which may tell the links of its

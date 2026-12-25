@@ -28,6 +28,13 @@ type waiting struct {
 	reason string
 	since  time.Time
 	spent  map[string]time.Duration
+	// queued is since when it waits for no other task: from its push, or the end of the
+	// last one it depended on. Neither a pause nor another reason changes it.
+	queued time.Time
+	// needs is what it waits for but for a pause, and needsSince since when: a pause
+	// leaves them.
+	needs      string
+	needsSince time.Time
 	// tick is the last tick of the queue that saw the task queued.
 	tick uint64
 }
@@ -42,7 +49,12 @@ func (q *fifo) startWaiting(tasks []*model.Task) {
 	}
 	for _, task := range tasks {
 		if _, ok := q.waits[task.ID]; !ok {
-			q.waits[task.ID] = &waiting{reason: sli.ReasonAgent, since: now}
+			w := &waiting{reason: sli.ReasonAgent, since: now, queued: now, needs: sli.ReasonAgent, needsSince: now}
+			// one restored was queued before
+			if stamp := time.Unix(0, task.Queued); task.Queued != 0 && stamp.Before(now) {
+				w.queued = stamp
+			}
+			q.waits[task.ID] = w
 		}
 	}
 }
@@ -61,11 +73,14 @@ func (q *fifo) trackWaits() {
 		switch {
 		case !ok:
 			// queued again, its lease expired, say
-			w = &waiting{reason: reason, since: now}
+			w = &waiting{reason: reason, since: now, queued: now, needsSince: now}
 			q.waits[task.ID] = w
 		case w.reason != reason:
 			w.add(now)
 			w.reason = reason
+		}
+		if reason != sli.ReasonPaused && reason != w.needs {
+			w.needs, w.needsSince = reason, now
 		}
 		w.tick = q.waitTick
 	}
@@ -91,6 +106,17 @@ func (q *fifo) trackWaits() {
 	for id, w := range q.waits {
 		if w.tick != q.waitTick {
 			delete(q.waits, id)
+		}
+	}
+}
+
+// queuedSince has the restored tasks wait since then, if that is after they were queued.
+func (q *fifo) queuedSince(since map[string]time.Time) {
+	q.Lock()
+	defer q.Unlock()
+	for id, at := range since {
+		if w := q.waits[id]; w != nil && at.After(w.queued) {
+			w.queued = at
 		}
 	}
 }
@@ -121,7 +147,7 @@ func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 func (q *fifo) Waits(pipelineID int64) *Waits {
 	q.Lock()
 	defer q.Unlock()
-	found := &Waits{Paused: q.paused, Running: make(map[int64]int)}
+	found := &Waits{Paused: q.paused}
 	has := false
 	for element := q.pending.Front(); element != nil; element = element.Next() {
 		task, _ := element.Value.(*model.Task)
@@ -132,17 +158,55 @@ func (q *fifo) Waits(pipelineID int64) *Waits {
 			continue
 		}
 		has = has || own
-		told := *task
-		told.DepStatus = nil // changes as the others end
-		found.Tasks = append(found.Tasks, WaitingTask{Task: &told, Limited: w.reason == sli.ReasonConcurrency, Since: w.since})
+		found.Tasks = append(found.Tasks, w.tell(task))
 	}
 	if !has {
 		return nil
 	}
-	for _, e := range q.running {
-		found.Running[e.item.AgentID]++
-	}
+	found.Running = q.runningOn()
 	return found
+}
+
+// Line is told as Waits is. The tasks to skip are left out: they end without an agent.
+func (q *fifo) Line() *Line {
+	q.Lock()
+	defer q.Unlock()
+	line := &Line{Paused: q.paused, Running: q.runningOn()}
+	for element := q.pending.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		if w, ok := q.waits[task.ID]; ok && task.ShouldRun() {
+			line.Tasks = append(line.Tasks, w.tell(task))
+		}
+	}
+	for element := q.waitingOnDeps.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		line.After = append(line.After, copyOf(task))
+	}
+	for _, e := range q.running {
+		line.Runs = append(line.Runs, copyOf(e.item))
+	}
+	return line
+}
+
+// copyOf is the task without what changes as the others end.
+func copyOf(task *model.Task) *model.Task {
+	told := *task
+	told.DepStatus = nil
+	return &told
+}
+
+func (w *waiting) tell(task *model.Task) WaitingTask {
+	return WaitingTask{Task: copyOf(task), Limited: w.reason == sli.ReasonConcurrency, Since: w.needsSince, Queued: w.queued}
+}
+
+// runningOn is how many tasks each agent runs, by its id.
+// Expects the queue to be locked by the caller.
+func (q *fifo) runningOn() map[int64]int {
+	running := make(map[int64]int)
+	for _, e := range q.running {
+		running[e.item.AgentID]++
+	}
+	return running
 }
 
 // handedOut observes how long the task waited, for each reason it had,

@@ -14,38 +14,16 @@
 
 // Why the workflows of a pipeline of which none runs wait: for an agent, a place, or
 // their limit. Loaded with the first pipeline that does.
-import { Link } from '@tanstack/react-router';
-import type { PipelineSummary, Waiting } from '../../lib/api/types';
-import { APP_BASE } from '../../lib/base';
+import type { PipelineSummary } from '../../lib/api/types';
 import { waitForOthers, waitGroups, waitsSince } from '../../lib/model/waitReasons';
 import { ago } from '../../lib/model/days';
-import { ONLY, orgSettingsLink, ownSettingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
+import { WaitPlace } from './WaitPlace';
 import './WhyItWaits.css';
 import './WaitsForAgent.css';
 
 /** At most so many of its workflows are named. */
 const NAMED = 6;
-
-/** Where the agents, or the queue, are changed, for who may; text: what of them. */
-function Place({ why, owner, text }: { why: Waiting; owner: string; text?: string }) {
-  const org = why.settings_of === 'org';
-  if (!org && why.settings_of !== 'server') return text;
-  if (why.reason === 'queue_paused')
-    return (
-      <a className="lnk" href={`${APP_BASE}legacy/admin/queue`}>
-        Queue
-      </a>
-    );
-  return (
-    <Link
-      className="lnk"
-      {...(org ? orgSettingsLink(owner, 'agents', text && ONLY) : ownSettingsLink('server', 'agents'))}
-    >
-      {text ?? `Agents of ${org ? owner : 'the server'}`}
-    </Link>
-  );
-}
 
 export default function WaitsForAgent({ p, now }: { p: PipelineSummary; now: number }) {
   const groups = waitGroups(p, now);
@@ -81,14 +59,14 @@ export default function WaitsForAgent({ p, now }: { p: PipelineSummary; now: num
                 <p className="st">
                   <Icon name="gear" size={14} />
                   <span>
-                    <Place why={why} owner={owner} text="Only on these agents" /> was on when the run was made. A new
-                    run or a restart goes by the setting as it is then.
+                    <WaitPlace why={why} owner={owner} text="Only on these agents" /> was on when the run was made. A
+                    new run or a restart goes by the setting as it is then.
                   </span>
                 </p>
               ) : (
                 why.settings_of && (
                   <p className="st">
-                    <Place why={why} owner={owner} />
+                    <WaitPlace why={why} owner={owner} />
                   </p>
                 )
               )}

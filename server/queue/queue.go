@@ -217,6 +217,9 @@ type Queue interface {
 	// stands before them; nil if it has none.
 	Waits(pipelineID int64) *Waits
 
+	// Line tells of all tasks the queue holds, as of now.
+	Line() *Line
+
 	// Pause stops the queue from handing out new work items in Poll
 	Pause()
 
@@ -238,14 +241,26 @@ type Waits struct {
 	Running map[int64]int
 }
 
+// Line is all the queue holds: its Tasks are those of every pipeline that wait for an
+// agent or for their limit, in the order they are given out.
+type Line struct {
+	Waits
+	// After are the tasks that wait for others to end first.
+	After []*model.Task
+	// Runs are the tasks the agents run. All are copies, without their DepStatus.
+	Runs []*model.Task
+}
+
 // WaitingTask is a queued task.
 type WaitingTask struct {
 	// Task is a copy, without its DepStatus.
 	Task *model.Task
 	// Limited: it waits for a place among those of its concurrency limit.
 	Limited bool
-	// Since is when it began to wait for that.
+	// Since is when it began to wait for that, whether the queue was paused meanwhile or not.
 	Since time.Time
+	// Queued is since when it waits for no other task, whatever it waited for since.
+	Queued time.Time
 }
 
 // Config holds the configuration for the queue.

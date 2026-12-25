@@ -71,6 +71,9 @@ type Waiting struct {
 	Message string `json:"message"`
 	// Since is when it began to wait for an agent, or for the limit.
 	Since string `json:"since,omitempty"`
+	// QueuedAt is since when it waits for no other workflow, whatever it waited for since:
+	// a pause of the queue or another reason does not change it.
+	QueuedAt string `json:"queued_at,omitempty"`
 	// Labels are those no agent has, as name=value, of no_matching_agent.
 	Labels []string `json:"labels,omitempty"`
 	// Places are how many workflows the agents it may run on take at once, and
@@ -109,9 +112,7 @@ func (s *Service) waitingOf(a *Access, repo *model.Repo, p *model.Pipeline, now 
 			continue
 		}
 		if names := waitsFor(p, w); len(names) > 0 {
-			waiting[w.ID] = &Waiting{
-				Reason: WaitingWorkflow, Title: fmt.Sprintf("It waits for %s.", listOf(names)), Message: "What it depends on has to end first.", Workflows: names,
-			}
+			waiting[w.ID] = waitsForOthers(names)
 			continue
 		}
 		queued[fmt.Sprint(w.ID)] = w
@@ -138,11 +139,26 @@ func (s *Service) waitingOf(a *Access, repo *model.Repo, p *model.Pipeline, now 
 			why.agents = agentsPolling(agents)
 		}
 		if told := why.of(i, t); told != nil {
-			told.Since = TimeAt(t.Since.Unix())
+			told.at(t)
 			waiting[w.ID] = told
 		}
 	}
 	return waiting
+}
+
+func (w *Waiting) at(t queue.WaitingTask) {
+	w.Since, w.QueuedAt = TimeAt(t.Since.Unix()), TimeAt(t.Queued.Unix())
+}
+
+// waitsForOthers: names are those that are known, if any is.
+func waitsForOthers(names []string) *Waiting {
+	of := "others"
+	if len(names) > 0 {
+		of = listOf(names)
+	}
+	return &Waiting{
+		Reason: WaitingWorkflow, Title: fmt.Sprintf("It waits for %s.", of), Message: "What it depends on has to end first.", Workflows: names,
+	}
 }
 
 // agentsSeen tells whose agents the principal may see, and change: those who may not
@@ -174,7 +190,7 @@ func (s *Service) agentsSeen(a *Access, repo *model.Repo) (sees struct{ org, ser
 	return sees
 }
 
-// whyWaits tells why the tasks of a pipeline wait. Those that ask for the same are
+// whyWaits tells why the tasks of a repo wait. Those that ask for the same are
 // looked at once.
 type whyWaits struct {
 	*queue.Waits
@@ -208,28 +224,34 @@ func agentsPolling(agents []*model.Agent) []*seenAgent {
 	return seen
 }
 
-// waitGroup are the tasks of the pipeline that ask for the same.
+// waitGroup are the tasks of the repo that ask for the same.
 type waitGroup struct {
 	// why is their reason; nil if an agent has a place: it is given one at once.
 	why *Waiting
 	// may are the agents they may run on.
 	may []*seenAgent
-	// ahead are the tasks of others before the first counted ones, that these agents get too.
+	// ahead are the tasks before the first counted ones that these agents get too, all and
+	// by their pipeline.
 	ahead, counted int
+	aheadOf        map[int64]int
 	// fits keeps whether the agents get a task, by what it asks for.
 	fits map[string]bool
 }
 
 func asksOf(t *model.Task) string { return fmt.Sprint(t.Labels, t.Requires) }
 
+func allAsks(tasks []queue.WaitingTask) []string {
+	asks := make([]string, len(tasks))
+	for i, t := range tasks {
+		asks[i] = asksOf(t.Task)
+	}
+	return asks
+}
+
 func (y *whyWaits) of(i int, t queue.WaitingTask) *Waiting {
 	switch {
 	case y.Paused:
-		told := &Waiting{Reason: WaitingPaused, Title: "The queue is paused.", Message: "An admin of the server paused it: nothing starts until it goes on."}
-		if y.see.server {
-			told.SettingsOf = string(model.SettingsServer)
-		}
-		return told
+		return y.paused()
 	case t.Limited:
 		return &Waiting{
 			Reason: WaitingLimit, Title: fmt.Sprintf("Its limit is reached: %d at once.", t.Task.ConcurrencyLimit),
@@ -237,14 +259,11 @@ func (y *whyWaits) of(i int, t queue.WaitingTask) *Waiting {
 		}
 	}
 	if y.asks == nil {
-		y.asks = make([]string, len(y.Tasks))
-		for j := range y.Tasks {
-			y.asks[j] = asksOf(y.Tasks[j].Task)
-		}
+		y.asks = allAsks(y.Tasks)
 	}
 	g := y.groups[y.asks[i]]
 	if g == nil {
-		g = &waitGroup{fits: make(map[string]bool)}
+		g = &waitGroup{fits: make(map[string]bool), aheadOf: make(map[int64]int)}
 		g.why, g.may = y.agentsFor(t.Task)
 		y.groups[y.asks[i]] = g
 	}
@@ -257,6 +276,14 @@ func (y *whyWaits) of(i int, t queue.WaitingTask) *Waiting {
 		told.Message = aheadWords(told.Ahead)
 	}
 	return &told
+}
+
+func (y *whyWaits) paused() *Waiting {
+	told := &Waiting{Reason: WaitingPaused, Title: "The queue is paused.", Message: "An admin of the server paused it: nothing starts until it goes on."}
+	if y.see.server {
+		told.SettingsOf = string(model.SettingsServer)
+	}
+	return told
 }
 
 func aheadWords(n int) string {
@@ -272,12 +299,11 @@ func aheadWords(n int) string {
 // ahead counts the tasks of other pipelines before the i-th that wait for an agent the
 // group may run on.
 func (y *whyWaits) ahead(g *waitGroup, i int) int {
-	own := y.Tasks[i].Task.PipelineID
 	for ; g.counted < i; g.counted++ {
-		t := y.Tasks[g.counted].Task
-		if t.PipelineID == own {
+		if y.Tasks[g.counted].Limited {
 			continue
 		}
+		t := y.Tasks[g.counted].Task
 		fits, known := g.fits[y.asks[g.counted]]
 		if !known {
 			fits = slices.ContainsFunc(g.may, func(a *seenAgent) bool { return mayRun(t, a) && hostKnown(t, a) })
@@ -285,9 +311,10 @@ func (y *whyWaits) ahead(g *waitGroup, i int) int {
 		}
 		if fits {
 			g.ahead++
+			g.aheadOf[t.PipelineID]++
 		}
 	}
-	return g.ahead
+	return g.ahead - g.aheadOf[y.Tasks[i].Task.PipelineID]
 }
 
 func mayRun(t *model.Task, a *seenAgent) bool {
@@ -413,8 +440,10 @@ func (y *whyWaits) startingFor(t *model.Task, orgOnly bool) *Waiting {
 	return told
 }
 
-func (y *whyWaits) atWork(a *seenAgent) bool {
-	return !a.NoSchedule && !a.Outdated && y.now.Sub(time.Unix(a.LastContact, 0)) <= agentSilentAfter
+func (y *whyWaits) atWork(a *seenAgent) bool { return isAtWork(a.Agent, y.now) }
+
+func isAtWork(a *model.Agent, now time.Time) bool {
+	return !a.NoSchedule && !a.Outdated && now.Sub(time.Unix(a.LastContact, 0)) <= agentSilentAfter
 }
 
 // settingsOf is where to look after the agents that matter: those that fit, or all if

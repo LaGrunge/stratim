@@ -63,6 +63,9 @@ type Scheduler interface {
 	// Waits tells what the queued workflows of a pipeline wait for (see
 	// queue.Queue.Waits).
 	Waits(pipelineID int64) *queue.Waits
+
+	// Line tells of all tasks the queue holds (see queue.Queue).
+	Line() *queue.Line
 	Pause()
 	Resume()
 	KickAgentWorkers(agentID int64)

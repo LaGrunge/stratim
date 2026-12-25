@@ -26,6 +26,13 @@ export const runLink = (repo: string, number: number, step?: number, line?: numb
   search: { step, L: line ? String(line) : undefined },
 });
 
+/** A pipeline at a workflow of it. */
+export const workflowLink = (repo: string, number: number, pid: number) => ({
+  to: '/r/$owner/$repo/p/$number' as const,
+  params: { ...repoParams(repo), number: String(number) },
+  search: { workflow: pid },
+});
+
 /** The config a pipeline ran with, open at a line of a file of it. */
 export const configLink = (p: { repo: string; number: number }, at?: { file: string; line?: number }) => ({
   to: '/r/$owner/$repo/p/$number' as const,

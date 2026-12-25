@@ -310,7 +310,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			OrgAgents:      !server.Config.Agent.DisableUserRegisteredAgentRegistration,
 		}
 		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
-			views.AgentWaits, views.Running = scheduler, scheduler
+			views.AgentWaits, views.Running, views.Line = scheduler, scheduler, scheduler
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -373,6 +373,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			if views.OrgAgents {
 				v2.GET("/orgs/:org_id/agents", middleware.Gzip, session.MustUser(), api.OrgAgentsV2(views))
 			}
+			v2.GET("/queue", middleware.Gzip, session.MustUser(), api.QueueV2(views))
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),

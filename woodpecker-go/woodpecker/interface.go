@@ -337,6 +337,10 @@ type Client interface {
 	// QueueInfo returns the queue state.
 	QueueInfo() (*Info, error)
 
+	// Queue tells what waits in the queue and why, and what runs where. For admins of
+	// the server.
+	Queue() (*QueueState, error)
+
 	// Version returns the version of the server.
 	Version() (*Version, error)
 

@@ -74,6 +74,10 @@ func (p *impl) Waits(pipelineID int64) *queue.Waits {
 	return p.q.Waits(pipelineID)
 }
 
+func (p *impl) Line() *queue.Line {
+	return p.q.Line()
+}
+
 func (p *impl) KickAgentWorkers(agentID int64) {
 	p.q.KickAgentWorkers(agentID)
 }

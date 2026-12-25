@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -70,12 +71,18 @@ func WithTaskStore(ctx context.Context, q Queue, s store.Store) Queue {
 	if err == nil {
 		pq.adoptOrphans(ctx, stored)
 	}
+	freed := make(map[string]time.Time)
 	for _, task := range pending {
-		restoreDepStatus(s, task)
+		if at := restoreDepStatus(s, task); at != 0 {
+			freed[task.ID] = time.Unix(at, 0)
+		}
 	}
 	pq.holdForMissing(pending, stored)
 	if err := q.PushAtOnce(ctx, pending); err != nil {
 		log.Error().Err(err).Msg("PushAtOnce failed")
+	}
+	if holder, ok := q.(*fifo); ok {
+		holder.queuedSince(freed)
 	}
 	pq.restorePausedState()
 	pq.orphans.Go(func() { pq.watchOrphans(ctx) })
@@ -149,8 +156,8 @@ func (q *persistentQueue) holdForMissing(tasks []*model.Task, stored map[string]
 // restoreDepStatus sets the status of every finished dependency of a reloaded
 // task from its workflow. The queue keeps that status only in memory, so the
 // stored task still has the empty DepStatus it was inserted with and
-// Task.ShouldRun() would vacuously let it run.
-func restoreDepStatus(s store.Store, task *model.Task) {
+// Task.ShouldRun() would vacuously let it run. It returns when the last of them ended.
+func restoreDepStatus(s store.Store, task *model.Task) (last int64) {
 	for _, dep := range task.Dependencies {
 		workflowID, err := strconv.ParseInt(dep, 10, 64)
 		if err != nil {
@@ -173,7 +180,9 @@ func restoreDepStatus(s store.Store, task *model.Task) {
 			task.DepStatus = make(map[string]model.StatusValue)
 		}
 		task.DepStatus[dep] = workflow.State
+		last = max(last, workflow.Finished)
 	}
+	return last
 }
 
 type persistentQueue struct {

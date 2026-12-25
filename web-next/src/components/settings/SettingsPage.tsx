@@ -18,12 +18,14 @@ import { useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import { queueQ } from '../../lib/api/queueRead';
 import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import type { RepoState } from '../../lib/api/types';
 import { apiPath, APP_BASE } from '../../lib/base';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
+import { queueMark } from '../../lib/model/queueMark';
 import { cronsNote, repoCount } from '../../lib/model/settings';
 import { tokensMark } from '../../lib/model/tokensMark';
 import { orgSettingsLink, ownSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
@@ -42,6 +44,7 @@ export function SettingsPage() {
   const states = useQuery(q.repoStates([])).data;
   const admin = useQuery(q.whoami()).data?.user?.admin;
   const ending = tokensMark(useQuery(tokensQ()).data, Date.now());
+  const queue = queueMark(useQuery({ ...queueQ(), enabled: !!admin }).data);
   const repos = reposQ.data?.items;
   const by = new Map<string, RepoState>(states?.items.map((s) => [s.repo, s]));
   const live = useLive();
@@ -96,7 +99,10 @@ export function SettingsPage() {
           </List>
           {admin && (
             <List title="Server">
-              <Link {...ownSettingsLink('server')}>Queue, agents, users, forges and more</Link>
+              <Link {...ownSettingsLink('server')}>
+                Queue, agents, users, forges and more
+                {queue && <span>{queue.bad ? 'the queue is paused' : queue.text}</span>}
+              </Link>
             </List>
           )}
         </div>
