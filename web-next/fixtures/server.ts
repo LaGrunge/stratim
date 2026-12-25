@@ -56,6 +56,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
+import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
 import {
   buildErrored,
@@ -151,6 +152,7 @@ function init() {
   setCrons('few');
   setSettings('admin');
   setSecrets('many');
+  setRegistries('few');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -1006,24 +1008,25 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const a = cronsV2(req.method!, m[2] ?? '', DEFAULT_BRANCHES[repo] ?? 'stable-23.10', asked);
     return send(req, res, a.status, a.body ?? {});
   }
-  if ((m = /^\/api\/v2\/repos\/(\d+)\/secrets$/.exec(path))) {
+  if ((m = /^\/api\/v2\/repos\/(\d+)\/(secrets|registries)$/.exec(path))) {
     if (!settingsName('repo', Number(m[1]))) return notFound(req, res);
     if (settingsMode() === 'reader')
-      return send(req, res, 403, { error: { code: 'forbidden', message: 'the secrets need push access to the repo' } });
-    if (secretsDown())
+      return send(req, res, 403, { error: { code: 'forbidden', message: `the ${m[2]} need push access to the repo` } });
+    if (m[2] === 'secrets' ? secretsDown() : registriesDown())
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
-    return send(req, res, 200, secretsV2(Number(m[1])));
+    return send(req, res, 200, (m[2] === 'secrets' ? secretsV2 : registriesV2)(Number(m[1])));
   }
-  if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?secrets(?:\/([^/]+))?$/.exec(path))) {
+  if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?(secrets|registries)(?:\/([^/]+))?$/.exec(path))) {
     const read = req.method === 'GET';
     const level = (m[1] ?? 'server') as 'repo' | 'org' | 'server';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
     if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
-    const name = m[3] === undefined ? undefined : decodeURIComponent(m[3]);
+    const name = m[4] === undefined ? undefined : decodeURIComponent(m[4]);
     const page = Number(u.searchParams.get('page') ?? 1);
-    const a = secretsApi(req.method!, level, Number(m[2] ?? 0), name, page, read ? {} : await body(req));
+    const api = m[3] === 'secrets' ? secretsApi : registriesApi;
+    const a = api(req.method!, level, Number(m[2] ?? 0), name, page, read ? {} : await body(req));
     if (typeof a.body === 'object') return send(req, res, a.status, a.body);
     return say(a.status, String(a.body ?? ''));
   }
@@ -1488,6 +1491,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/secrets' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setSecrets(mode as SecretsMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/registries' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setRegistries(mode as RegistriesMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

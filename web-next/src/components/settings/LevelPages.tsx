@@ -28,7 +28,7 @@ import { Unread } from '../Unread';
 import { NotFound } from '../notfound/NotFound';
 import { OrgFrame, OwnFrame, RepoFrame } from './Frame';
 import type { FieldsProps } from './Fields';
-import type { SecretsProps } from './Secrets';
+import type { HeldProps } from './HeldCard';
 import { Pulls } from './Pulls';
 
 const Fields = lazyPart<FieldsProps>(
@@ -36,11 +36,17 @@ const Fields = lazyPart<FieldsProps>(
   () => import('./Fields'),
   <div className="card wait" aria-busy="true" />,
 );
-const Secrets = lazyPart<SecretsProps>(
+const Secrets = lazyPart<HeldProps>(
   'The secrets could not be shown.',
   () => import('./Secrets'),
   <div className="card wait" aria-busy="true" />,
 );
+const Registries = lazyPart<HeldProps>(
+  'The registries could not be shown.',
+  () => import('./Registries'),
+  <div className="card wait" aria-busy="true" />,
+);
+const HELD: Partial<Record<string, typeof Secrets>> = { secrets: Secrets, registries: Registries };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
 const orgRoute = getRouteApi('/o/$org/settings/{-$section}');
@@ -66,14 +72,15 @@ const useSection = (level: Level, name: string, asked: string | undefined) => {
 
 const isHere = (at: Level, section: string | undefined) => !section || SECTIONS[at].some((s) => s.key === section);
 
-const Open = ({ at, name, section }: { at: SetsAt; name: string; section?: string }) =>
-  !section || section === firstOf(at) ? (
-    <Pulls at={at} name={name} />
-  ) : section === 'secrets' ? (
-    <Secrets key={at + name} level={at} name={name} />
+function Open({ at, name, section }: { at: SetsAt; name: string; section?: string }) {
+  if (!section || section === firstOf(at)) return <Pulls at={at} name={name} />;
+  const Held = HELD[section];
+  return Held ? (
+    <Held key={section + name} level={at} name={name} />
   ) : (
     <Fields key={section} at={at} name={name} section={section} />
   );
+}
 
 export function RepoSettings() {
   const { owner, repo, section: asked } = repoRoute.useParams();
@@ -124,9 +131,10 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
     if (!whoQ.data.user?.admin) return <NotFound />;
   }
   const name = level === 'server' ? 'Server' : (me ?? 'You');
+  const Held = HELD[section ?? firstOf(level)]!;
   return (
     <OwnFrame level={level} name={name} section={section} summary={SUMMARY[level]}>
-      <Secrets level={level} name={name} />
+      <Held key={section} level={level} name={name} />
     </OwnFrame>
   );
 }

@@ -17,7 +17,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import { runRepoQ } from '../../lib/api/runRepo';
-import { secretsQ, type Place } from '../../lib/api/held';
+import { registriesQ, secretsQ, type Place } from '../../lib/api/held';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { LevelSettings } from '../../lib/api/types';
 import type { Level } from '../../lib/model/settings';
@@ -83,6 +83,13 @@ export function useSecrets(level: Level, name: string) {
   const { place, refused } = useLists(level, name);
   const read = useQuery({ ...secretsQ(place ?? { level, id: 0 }), enabled: !!place });
   // one that is there stays, with what is typed in it: the next change tells why it is refused
+  return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
+}
+
+/** Its registries, as its secrets. */
+export function useRegistries(level: Level, name: string) {
+  const { place, refused } = useLists(level, name);
+  const read = useQuery({ ...registriesQ(place ?? { level, id: 0 }), enabled: !!place });
   return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
 }
 

@@ -46,7 +46,7 @@ import { NotFound } from '../notfound/NotFound';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
-import { UNREAD, useLevel, useOwnAgents, useSecrets, type LevelRead } from './level';
+import { UNREAD, useLevel, useOwnAgents, useRegistries, useSecrets, type LevelRead } from './level';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -106,6 +106,10 @@ export const OwnFrame = (props: {
   children: ReactNode;
 }) => <Frame {...props} />;
 
+/** How many are set at the level itself; none where they are not told. */
+const countIn = ({ place, read }: ReturnType<typeof useSecrets | typeof useRegistries>) =>
+  place && read.data?.items.filter((h) => h.mine).length;
+
 function Frame({
   level,
   of: { id, settings, error, retry } = {},
@@ -126,25 +130,28 @@ function Frame({
 }) {
   const agents = useOwnAgents(level === 'you' || (level === 'org' && !!settings?.can_change));
   const schema = useQuery({ ...settingsQ.schema(), enabled: !!settings }).data;
-  const secrets = useSecrets(level, name);
+  const lists = { secrets: useSecrets(level, name), registries: useRegistries(level, name) };
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
   const phone = useLayout() === 'phone';
   const title = TITLES[level];
   if (!styled) return <Unstyled title={title} />;
-  const sections = sectionsOf(level, settings).filter((s) => !s.held || !secrets.refused);
+  const sections = sectionsOf(level, settings).filter((s) => !s.held || !lists[s.held].refused);
   const own = level === 'you' || level === 'server';
   // where the old UI lets nobody else in, they are not led
   const old = own || settings?.can_change ? oldSections(level, agents) : [];
-  const held = secrets.read.data?.items;
-  const { place, read } = secrets;
+  const { secrets, registries } = lists;
   // not till all of it is known: it would not be true yet
-  if (settings && !summary && (!place || held || read.error))
-    summary = summaryOf(settings, { secrets: place && held?.filter((s) => s.mine).length });
-  const mark = ({ key, held: list }: Section): Mark | undefined =>
+  if (settings && !summary && [secrets, registries].every(({ place, read }) => !place || read.data || read.error))
+    summary = summaryOf(settings, { secrets: countIn(secrets), registries: countIn(registries) });
+  const countOf = (held: Section['held']): Mark | undefined => {
+    const count = held && lists[held].read.data?.items.length;
+    return count ? { text: String(count), plain: true } : undefined;
+  };
+  const mark = ({ key, held }: Section): Mark | undefined =>
     marks[key] ??
-    (list && held?.length ? { text: String(held.length), plain: true } : undefined) ??
+    countOf(held) ??
     setHere(
       settings,
       key === sections[0]?.key

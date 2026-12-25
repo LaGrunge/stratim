@@ -44,11 +44,11 @@ test.beforeEach(async ({ page }) => {
 
 test('a pick holds at once, is told in the summary, and is undone', async ({ page }) => {
   await page.goto(AT);
-  await expect(summary(page)).toHaveText('33 secrets are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText('33 secrets and 3 registries are set here. The rest is inherited.');
   await expect(rule(page)).toContainText('The server’s default');
   await pick(page, 'Not required').click();
   await expect(rule(page)).toContainText('Holds now, for the open pull requests too.');
-  await expect(summary(page)).toHaveText('33 secrets and 1 setting are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText('33 secrets, 3 registries and 1 setting are set here. The rest is inherited.');
   await expect(sections(page)).toContainText('1 set here');
   await rule(page).getByRole('button', { name: 'Undo' }).click();
   await expect(rule(page)).toContainText('The server’s default');
@@ -70,7 +70,7 @@ test('a repository goes back to what its organization sets', async ({ page }) =>
   await expect(rule(page)).toContainText('From mariadb-corporation');
   await rule(page).getByRole('link', { name: 'mariadb-corporation' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of the organization');
-  await expect(summary(page)).toHaveText('10 secrets and 1 setting are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText('10 secrets, 1 registry and 1 setting are set here. The rest is inherited.');
 });
 
 test('what an organization sets is inherited at once', async ({ page }) => {
@@ -416,7 +416,9 @@ test('rights not known yet are asked for, and then the settings can be changed',
   await expect(rule(page).locator('.val')).toHaveText('Not required');
   await expect(pick(page, 'Not required')).toBeChecked({ timeout: 15_000 });
   await expect(page.getByText('Your rights here')).toHaveCount(0);
-  await expect(summary(page)).toHaveText('33 secrets and 2 settings are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText(
+    '33 secrets, 3 registries and 2 settings are set here. The rest is inherited.',
+  );
 });
 
 test('the first tracker comes from the address of a ticket', async ({ page }) => {
@@ -439,7 +441,7 @@ test('the first tracker comes from the address of a ticket', async ({ page }) =>
   await expect(tracker(page, 'MCOL')).toContainText('https://jira.example.com/browse/{key}');
   await expect(tracker(page, 'MCOL')).toContainText('Set here');
   await expect(links(page)).toContainText('MCOL tickets are links now.');
-  await expect(summary(page)).toHaveText('33 secrets and 1 setting are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText('33 secrets, 3 registries and 1 setting are set here. The rest is inherited.');
   await press(page, 'Undo');
   await expect(links(page)).toContainText('No trackers yet');
   await expect(links(page).getByRole('button', { name: 'Add a tracker', exact: true })).toBeFocused();
@@ -448,7 +450,9 @@ test('the first tracker comes from the address of a ticket', async ({ page }) =>
 test('a tracker of the organization is turned off, replaced and inherited again', async ({ page }) => {
   await fixture(page, 'trackers=mixed');
   await page.goto(AT);
-  await expect(summary(page)).toHaveText('33 secrets and 2 settings are set here. The rest is inherited.');
+  await expect(summary(page)).toHaveText(
+    '33 secrets, 3 registries and 2 settings are set here. The rest is inherited.',
+  );
   await expect(tracker(page, 'MDEV')).toContainText('instead of https://jira.example.com/browse/{key}');
   await expect(tracker(page, 'TEST')).toContainText('No links for this prefix');
   await expect(tracker(page, 'MCOL').getByRole('link', { name: 'mariadb-corporation' })).toHaveAttribute('href', ORG);

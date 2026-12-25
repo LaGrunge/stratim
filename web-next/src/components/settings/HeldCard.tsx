@@ -47,6 +47,8 @@ export interface Kind<T extends Held, D> {
   /** what is stored and shown to nobody, when it is typed */
   value: (d: D) => Fields;
   faults: (d: D, fresh: boolean) => Partial<Record<string, string>>;
+  /** whether two names are of one: the nearer holds */
+  same: (a: string, b: string) => boolean;
   /** a field of it as it is now, in words */
   now: (key: string, of: T) => string;
 }
@@ -79,6 +81,13 @@ export interface FormProps<T extends Held, D> {
   onCancel: () => void;
   /** closed with what is typed kept */
   onAside: () => void;
+}
+
+/** What the lists of all kinds are given. */
+export interface HeldProps {
+  level: Level;
+  /** of the repository or the organization */
+  name: string;
 }
 
 interface Open<T> {
@@ -136,7 +145,8 @@ export function HeldCard<T extends Held, D extends object>({
   const phone = layout === 'phone';
   const rows = list.items;
   const org = orgOf(level, name);
-  const own = (n: string) => rows.find((r) => r.mine && sameName(r.name, n));
+  const own = (n: string) =>
+    rows.find((r) => r.mine && sameName(r.name, n)) ?? rows.find((r) => r.mine && kind.same(r.name, n));
 
   const [open, setOpen] = useState<Open<T>>();
   const [draft, setDraft] = useState(() => kind.draft());
@@ -367,16 +377,18 @@ export function HeldCard<T extends Held, D extends object>({
   const at = open?.at;
   /** the row its form is in the place of */
   const place = phone || aside ? undefined : at;
+  const stands =
+    at && (rows.find((r) => sameName(r.name, at.name)) ?? rows.find((r) => kind.same(r.name, at.name)) ?? at);
   const shown = useMemo(() => {
     const what = typed.trim().toLowerCase();
     const all = rows.filter(
       (r) =>
-        (at && sameName(r.name, at.name)) ||
+        r === stands ||
         r.name === aimed ||
         ((!what || `${r.name} ${text(r)}`.toLowerCase().includes(what)) && (!onlyOdd || !odds || odd!.is(r))),
     );
-    return place && !all.some((r) => sameName(r.name, place.name)) ? byName([...all, place]) : all;
-  }, [rows, typed, onlyOdd, odds, odd, at, place, aimed, text]);
+    return place && stands && !all.includes(stands) ? byName([...all, stands]) : all;
+  }, [rows, typed, onlyOdd, odds, odd, stands, place, aimed, text]);
   const find = (t: string) => {
     setAimed(undefined);
     setTyped(t);
@@ -401,7 +413,7 @@ export function HeldCard<T extends Held, D extends object>({
       draft={draft}
       set={set}
       of={of}
-      over={open.over ?? rows.find((r) => !r.mine && sameName(r.name, kind.name(draft)))}
+      over={open.over ?? rows.find((r) => !r.mine && kind.same(r.name, kind.name(draft)))}
       fixed={!!(open.of ?? open.over)}
       taken={made && (() => show({ of: made }, changed()))}
       faults={asked ? faults : {}}
@@ -573,9 +585,7 @@ export function HeldCard<T extends Held, D extends object>({
           aria-label={kind.title}
           onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && asking && keep()}
         >
-          {shown.map((row) =>
-            place && sameName(row.name, place.name) ? <li key={row.name.toLowerCase()}>{form}</li> : line(row),
-          )}
+          {shown.map((row) => (place && row === stands ? <li key={place.name.toLowerCase()}>{form}</li> : line(row)))}
         </ul>
         {!rows.length && !form && (
           <div className="none">

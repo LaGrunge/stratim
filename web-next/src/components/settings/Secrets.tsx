@@ -17,7 +17,7 @@
 import { Link } from '@tanstack/react-router';
 import { secretsQ } from '../../lib/api/held';
 import type { SecretUnsure } from '../../lib/api/types';
-import { joined, type Secret } from '../../lib/model/held';
+import { joined, sameName, type Secret } from '../../lib/model/held';
 import {
   askedOn,
   askedWord,
@@ -37,14 +37,8 @@ import { Icon } from '../glyphs';
 import { lazyPart } from '../lazyPart';
 import { Unread } from '../Unread';
 import { SectionHead } from './Frame';
-import { HeldCard, type FormProps, type Kind } from './HeldCard';
+import { HeldCard, type FormProps, type HeldProps, type Kind } from './HeldCard';
 import { useSecrets } from './level';
-
-export interface SecretsProps {
-  level: Level;
-  /** of the repository or the organization */
-  name: string;
-}
 
 const SecretForm = lazyPart<FormProps<Secret, SecretDraft>>(
   'The form could not be shown.',
@@ -62,6 +56,7 @@ const KIND: Kind<Secret, SecretDraft> = {
   typed: draftFields,
   value: (d): Record<string, unknown> => (d.value ? { value: d.value } : {}),
   faults: secretFaults,
+  same: sameName,
   now: (key, { events, images, note }) =>
     key === 'events'
       ? `it is for ${eventsWord(events)} now`
@@ -85,7 +80,7 @@ const about = (level: Level, name: string) =>
       'Values that the steps of every repository on this server get by name. An organization or a repository may set its own instead.',
   })[level];
 
-export default function Secrets({ level, name }: SecretsProps) {
+export default function Secrets({ level, name }: HeldProps) {
   const { place, read, refused } = useSecrets(level, name);
   const list = read.data;
   const main = list?.main;

@@ -53,38 +53,31 @@ const BUILDS: Section = { key: 'builds', title: 'Builds' };
 const ACCESS: Section = { key: 'access', title: 'Access', needs: 'approval.required_for' };
 const EXTENSIONS: Section = { key: 'extensions', title: 'Extensions', needs: 'extensions.config.url' };
 const SECRETS: Section = { key: 'secrets', title: 'Secrets', held: 'secrets' };
+const REGISTRIES: Section = { key: 'registries', title: 'Registries', held: 'registries' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
 export const SECTIONS: Record<Level, readonly Section[]> = {
-  repo: [PULLS, BUILDS, ACCESS, SECRETS, CRONS, EXTENSIONS],
-  org: [PULLS, BUILDS, ACCESS, SECRETS],
-  you: [SECRETS],
-  server: [SECRETS],
+  repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS],
+  org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES],
+  you: [SECRETS, REGISTRIES],
+  server: [SECRETS, REGISTRIES],
 };
 
 /** Those the reader sees. */
 export const sectionsOf = (level: Level, s: LevelSettings | undefined) =>
   SECTIONS[level].filter((of) => !of.needs || (s && of.needs in s.settings));
 
-const REGISTRIES = { title: 'Registries', path: '/registries' };
-const LOGINS = 'Logins that steps pull their images with';
-
 const OLD: Record<Level, readonly OldSection[]> = {
   repo: [
-    { ...REGISTRIES, about: LOGINS },
     { title: 'Badge', about: 'The state of a branch, for a README', path: '/badge' },
     { title: 'Repair and delete', about: 'Its webhook made anew; turn off, delete', path: '/actions' },
   ],
-  org: [
-    { ...REGISTRIES, about: LOGINS },
-    { title: 'Agents', about: 'Machines that run the pipelines of its repositories only', path: '/agents' },
-  ],
+  org: [{ title: 'Agents', about: 'Machines that run the pipelines of its repositories only', path: '/agents' }],
   you: [
     { title: 'Language and theme', about: 'Of the old UI', path: '' },
     { title: 'Tokens for bots', about: 'Each with its own rights, repositories and end', path: '/bot-tokens' },
     { title: 'Your own token', about: 'For the command line and the API', path: '/cli-and-api' },
-    { ...REGISTRIES, about: LOGINS },
     { title: 'Agents', about: 'Machines that run the pipelines of your own repositories only', path: '/agents' },
   ],
   server: [
@@ -94,7 +87,6 @@ const OLD: Record<Level, readonly OldSection[]> = {
     { title: 'Organizations', about: 'Those of the repositories on this server', path: '/orgs' },
     { title: 'Repositories', about: 'All that are turned on, and their repair', path: '/repos' },
     { title: 'Forges', about: 'Where the repositories are, and the logins come from', path: '/forges' },
-    { ...REGISTRIES, about: LOGINS },
     { title: 'About', about: 'The version of the server', path: '' },
   ],
 };
@@ -213,6 +205,7 @@ export function summaryOf(s: LevelSettings, held: HeldHere): Summary {
   const n = ownOf(s);
   const here = [
     held.secrets && plural(held.secrets, 'secret', 'secrets'),
+    held.registries && plural(held.registries, 'registry', 'registries'),
     n && plural(n, 'setting', 'settings'),
   ].filter((of) => typeof of === 'string');
   const all = !Object.values(held).includes(undefined);
