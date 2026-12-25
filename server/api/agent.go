@@ -148,7 +148,7 @@ func PatchAgent(c *gin.Context) {
 	agent.Filters = in.Filters
 	agent.NoSchedule = in.NoSchedule
 
-	err = _store.AgentUpdate(agent)
+	err = _store.AgentSet(agent)
 	if err != nil {
 		c.AbortWithStatus(http.StatusConflict)
 		return
@@ -357,7 +357,7 @@ func PatchOrgAgent(c *gin.Context) {
 	agent.Filters = in.Filters
 	agent.NoSchedule = in.NoSchedule
 
-	if err := _store.AgentUpdate(agent); err != nil {
+	if err := _store.AgentSet(agent); err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}

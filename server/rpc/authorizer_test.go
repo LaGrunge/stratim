@@ -45,7 +45,7 @@ func validTokenForAgent(t *testing.T, agentID int64) string {
 
 // ctxWithToken builds an incoming gRPC context carrying metadata["token"].
 func ctxWithToken(ctx context.Context, token string) context.Context {
-	return metadata.NewIncomingContext(ctx, metadata.Pairs("token", token))
+	return metadata.NewIncomingContext(ctx, metadata.Pairs("token", token, proto.VersionHeader, strconv.Itoa(int(proto.Version))))
 }
 
 func TestAuthorize(t *testing.T) {
@@ -55,8 +55,9 @@ func TestAuthorize(t *testing.T) {
 		t.Parallel()
 
 		a := newAuthorizer(t)
-		// Plain context with no metadata – would normally fail, but Auth is exempt.
-		ctx, err := a.authorize(t.Context(), "/proto.WoodpeckerAuth/Auth")
+		// No token: that would fail for any other call.
+		ctx, err := a.authorize(metadata.NewIncomingContext(t.Context(),
+			metadata.Pairs(proto.VersionHeader, strconv.Itoa(int(proto.Version)))), "/proto.WoodpeckerAuth/Auth")
 
 		require.NoError(t, err)
 		assert.NotNil(t, ctx)
@@ -145,7 +146,7 @@ func TestAuthorize(t *testing.T) {
 		token := validTokenForAgent(t, 10)
 		ctx := metadata.NewIncomingContext(
 			t.Context(),
-			metadata.Pairs("token", token, "hostname", "worker-1"),
+			metadata.Pairs("token", token, "hostname", "worker-1", proto.VersionHeader, strconv.Itoa(int(proto.Version))),
 		)
 
 		newCtx, err := a.authorize(ctx, "/proto.WoodpeckerServer/Init")
@@ -192,55 +193,6 @@ func TestAuthorizeProtoVersion(t *testing.T) {
 		agentID, ok := newCtx.Value(agentIDKey).(int64)
 		require.True(t, ok)
 		assert.EqualValues(t, 7, agentID)
-	})
-
-	t.Run("missing proto version is allowed for backward compatibility", func(t *testing.T) {
-		t.Parallel()
-
-		a := newAuthorizer(t)
-		token := validTokenForAgent(t, 7)
-		ctx := ctxWithToken(t.Context(), token)
-
-		_, err := a.authorize(ctx, "/proto.WoodpeckerServer/Next")
-
-		require.NoError(t, err)
-	})
-
-	t.Run("mismatching proto version returns FailedPrecondition", func(t *testing.T) {
-		t.Parallel()
-
-		a := newAuthorizer(t)
-		token := validTokenForAgent(t, 7)
-		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(
-			"token", token,
-			"proto-version", strconv.Itoa(int(proto.Version)-1),
-		))
-
-		_, err := a.authorize(ctx, "/proto.WoodpeckerServer/Next")
-
-		require.Error(t, err)
-		s, ok := status.FromError(err)
-		require.True(t, ok)
-		assert.Equal(t, codes.FailedPrecondition, s.Code())
-		assert.Contains(t, s.Message(), "incompatible with server proto version")
-	})
-
-	t.Run("unparseable proto version returns InvalidArgument", func(t *testing.T) {
-		t.Parallel()
-
-		a := newAuthorizer(t)
-		token := validTokenForAgent(t, 7)
-		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(
-			"token", token,
-			"proto-version", "next-abc123",
-		))
-
-		_, err := a.authorize(ctx, "/proto.WoodpeckerServer/Next")
-
-		require.Error(t, err)
-		s, ok := status.FromError(err)
-		require.True(t, ok)
-		assert.Equal(t, codes.InvalidArgument, s.Code())
 	})
 
 	t.Run("proto version check happens after authentication", func(t *testing.T) {
@@ -314,7 +266,7 @@ func TestUnaryInterceptor(t *testing.T) {
 
 		a := newAuthorizer(t)
 		// No token in context – fine because Auth is exempt.
-		ctx := metadata.NewIncomingContext(t.Context(), metadata.MD{})
+		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs(proto.VersionHeader, strconv.Itoa(int(proto.Version))))
 
 		handlerCalled := false
 		handler := func(_ context.Context, _ any) (any, error) {

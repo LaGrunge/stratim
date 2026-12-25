@@ -87,6 +87,7 @@ func TestWaitingOf(t *testing.T) {
 	const server, org = model.IDNotSet, 3
 	admin := &model.User{Login: "root", Admin: true}
 	off := func(a *model.Agent) { a.NoSchedule = true }
+	outdated := func(a *model.Agent) { a.Outdated = true }
 	unable := func(a *model.Agent) { a.Lacks = map[string]string{"inputs": "its disk is full"} }
 	labeled := func(name, value string) func(*model.Agent) {
 		return func(a *model.Agent) { a.CustomLabels = map[string]string{name: value} }
@@ -105,6 +106,17 @@ func TestWaitingOf(t *testing.T) {
 		running map[int64]int
 		want    *Waiting
 	}{
+		"its agents are of another release": {
+			user: admin, agents: []*model.Agent{agentAt(1, server, 0, outdated), agentAt(2, server, 0, outdated, off)}, task: waitingTask(2, 1, labels()),
+			want: &Waiting{
+				Reason: WaitingAgentsOffline, Title: "No agent with its labels is at work.", SettingsOf: "server",
+				Message: "box-1 is of another release than the server, box-2 is of another release than the server.",
+			},
+		},
+		"its agent is of another release, whoever asks": {
+			agents: []*model.Agent{agentAt(1, server, 0, outdated)}, task: waitingTask(2, 1, labels()),
+			want: &Waiting{Reason: WaitingAgentsOffline, Title: "No agent with its labels is at work.", Message: "1 agent is of another release than the server."},
+		},
 		"there is no agent": {
 			task: waitingTask(2, 1, labels()),
 			want: &Waiting{Reason: WaitingNoMatchingAgent, Title: "There is no agent.", Message: "Nothing starts until there is one. An admin of the server or of acme can add one."},

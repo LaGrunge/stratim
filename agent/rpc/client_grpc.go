@@ -283,6 +283,10 @@ func retryResult[T any](opName string, res T, err error) (T, error) {
 		return zero, nil
 	}
 
+	if proto.IsAgentVersion(err) {
+		return zero, err // the agent ends and tells it once
+	}
+
 	re := backoff.AsRetryError(err)
 
 	// MaxElapsedTime exhausted while we were still in errNotConnected — give up.
@@ -684,7 +688,7 @@ func (c *client) sendSpooled(ctx context.Context, spool *logSpool) {
 			continue
 		}
 		err := c.sendLogs(ctx, spool, item.entries)
-		if err == nil || ctx.Err() != nil {
+		if err == nil || ctx.Err() != nil || proto.IsAgentVersion(err) {
 			continue
 		}
 		log.Error().Err(err).Int("entries", len(item.entries)).Msg("log drain: could not send logs to server")

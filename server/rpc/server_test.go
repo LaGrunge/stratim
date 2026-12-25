@@ -74,7 +74,7 @@ func TestServerReportHealth(t *testing.T) {
 		agent := &model.Agent{ID: 7, OwnerID: model.IDNotSet, OrgID: model.IDNotSet}
 		store.On("AgentFind", int64(7)).Return(agent, nil)
 		store.On("AgentSeen", mock.MatchedBy(func(a *model.Agent) bool {
-			return a.ID == 7 && a.LastContact > 0
+			return a.ID == 7 && a.LastContact > 0 && a.ProtoVersion == proto.Version
 		})).Return(nil)
 
 		srv := newTestServer(t, store)

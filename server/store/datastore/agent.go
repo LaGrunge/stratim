@@ -49,7 +49,7 @@ func (s storage) AgentNames(ids ...int64) (map[int64]string, error) {
 func (s storage) AgentsOf(orgID int64) ([]*model.Agent, error) {
 	var agents []*model.Agent
 	err := s.engine.Cols(
-		"id", "name", "org_id", "capabilities", "lacks", "platform", "backend", "custom_labels", "filters", "capacity", "last_contact", "no_schedule", "created",
+		"id", "name", "org_id", "capabilities", "lacks", "platform", "backend", "custom_labels", "filters", "capacity", "last_contact", "proto_version", "no_schedule", "created",
 	).In("org_id", orgID, model.IDNotSet).OrderBy("last_contact DESC, id").Find(&agents)
 	return agents, err
 }
@@ -74,9 +74,15 @@ func (s storage) AgentUpdate(agent *model.Agent) error {
 	})
 }
 
+func (s storage) AgentSet(agent *model.Agent) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(agent.ID).Cols("name", "filters", "no_schedule").Update(agent))
+	})
+}
+
 func (s storage) AgentSeen(agent *model.Agent) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(agent.ID).Cols("last_contact", "last_work").Update(agent))
+		return wrapUpdate(s.engine.ID(agent.ID).Cols("last_contact", "last_work", "proto_version").Update(agent))
 	})
 }
 

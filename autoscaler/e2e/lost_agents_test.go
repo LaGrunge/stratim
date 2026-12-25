@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"go.woodpecker-ci.org/woodpecker/v3/autoscaler/config"
 	"go.woodpecker-ci.org/woodpecker/v3/woodpecker-go/woodpecker"
 )
 
@@ -229,4 +230,68 @@ func TestTaskNoAgentWasAbleTo(t *testing.T) {
 	h.woodpecker.queue.Pending = append(h.woodpecker.queue.Pending, realWorkflowTask("other", "linux/amd64"))
 	h.reconcile(t)
 	require.Len(t, h.provider.deployed, 1)
+}
+
+// An agent of another version than the server, which refuses it, is no capacity from the
+// first look and gets no work: a machine starts at once if the pool is not full, and its
+// own goes at the next look, once the server took back what it ran.
+func TestOutdatedAgentIsNoCapacity(t *testing.T) {
+	t.Parallel()
+	const name = "pool-e2e-agent-outdated"
+	outdated := func(t *testing.T, cfg *config.Config, noSchedule bool) (*harness, *woodpecker.Agent) {
+		h := newHarness(t, cfg, dockerAMD64)
+		agent := h.addConnectedAgent(t, name, dockerAMD64)
+		agent.Outdated, agent.NoSchedule = true, noSchedule
+		h.woodpecker.put(agent)
+		h.woodpecker.queue.Pending = []woodpecker.Task{realWorkflowTask("build", "linux/amd64")}
+		return h, agent
+	}
+	for title, noSchedule := range map[string]bool{"at work": false, "drained": true} {
+		t.Run(title, func(t *testing.T) {
+			for billing, cfg := range map[string]*config.Config{"per second": testConfig(0, 1), "hourly": hourlyConfig()} {
+				h, _ := outdated(t, cfg, noSchedule)
+				h.reconcile(t)
+				if !noSchedule {
+					require.Contains(t, h.provider.deployed, name, billing)
+					require.True(t, h.woodpecker.agentByName(t, name).NoSchedule, billing)
+					h.reconcile(t)
+				}
+				require.Len(t, h.provider.deployed, 1, billing)
+				require.NotContains(t, h.provider.deployed, name, billing)
+				h.reconcile(t)
+				require.Len(t, h.provider.deployed, 1, billing)
+			}
+		})
+	}
+	t.Run("given work before it was turned off", func(t *testing.T) {
+		h, agent := outdated(t, testConfig(0, 2), false)
+		h.reconcile(t)
+		require.Len(t, h.provider.deployed, 2, "a new one starts at the first look")
+		h.woodpecker.queue.Pending = nil
+		h.woodpecker.queue.Running = []woodpecker.Task{runningOn(realWorkflowTask("build", "linux/amd64"), agent.ID)}
+		for range 2 {
+			h.reconcile(t)
+			require.Contains(t, h.provider.deployed, name)
+			require.True(t, h.woodpecker.agentByName(t, name).NoSchedule, "it is not woken")
+		}
+		h.woodpecker.queue.Running = nil
+		h.reconcile(t)
+		require.NotContains(t, h.provider.deployed, name)
+	})
+	t.Run("told so by mistake", func(t *testing.T) {
+		h, _ := outdated(t, testConfig(0, 1), false)
+		h.reconcile(t)
+		agent := h.woodpecker.agentByName(t, name)
+		agent.Outdated = false
+		h.woodpecker.put(agent)
+		h.reconcile(t)
+		require.Contains(t, h.provider.deployed, name)
+		require.False(t, h.woodpecker.agentByName(t, name).NoSchedule, "it is woken for the work")
+	})
+	t.Run("its machine cannot be removed", func(t *testing.T) {
+		h, _ := outdated(t, testConfig(0, 2), true)
+		h.provider.removeErr = errors.New("the provider is away")
+		require.ErrorContains(t, h.autoscaler.Reconcile(t.Context()), "removing outdated agents failed")
+		require.Len(t, h.provider.deployed, 2)
+	})
 }

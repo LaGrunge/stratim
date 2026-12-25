@@ -16,6 +16,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -83,6 +84,28 @@ func (a *Autoscaler) cleanupDanglingAgents(ctx context.Context) error {
 	return nil
 }
 
+// imageHint is what to look at when an agent does not get in.
+const imageHint = "is its image of the server's release?"
+
+// removeOutdatedAgents removes the agents the server refuses for the version of the
+// protocol they speak. Each gets no work from the first look on, and is removed at a
+// later one, once it has none: what it was given meanwhile is seen then.
+func (a *Autoscaler) removeOutdatedAgents(ctx context.Context) error {
+	var errs error
+	for _, agent := range a.agents {
+		switch {
+		case !agent.Outdated:
+		case !agent.NoSchedule:
+			log.Warn().Str("agent", agent.Name).Str("agent_version", agent.Version).
+				Msg("the server refuses the agent, it speaks another version of the protocol: " + imageHint)
+			errs = errors.Join(errs, a.markAgentForDrain(agent))
+		default:
+			errs = errors.Join(errs, a.removeAgent(ctx, agent, "speaks another version of the protocol than the server"))
+		}
+	}
+	return errs
+}
+
 func (a *Autoscaler) cleanupStaleAgents(ctx context.Context) error {
 	// remove agents that haven't contacted the server for a while (including agents that never contacted the server)
 	for _, agent := range a.agents {
@@ -105,7 +128,11 @@ func (a *Autoscaler) cleanupStaleAgents(ctx context.Context) error {
 		// one that did report is gone only if the server was there to report to
 		gone := agent.LastContact == 0 || a.silent(agent)
 		if gone && time.Since(time.Unix(lastContact, 0)) > timeout {
-			err := a.removeAgent(ctx, agent, "hasn't connected to the server for a while")
+			reason := "hasn't connected to the server for a while"
+			if agent.LastContact == 0 {
+				reason = "never connected to the server: " + imageHint
+			}
+			err := a.removeAgent(ctx, agent, reason)
 			if err != nil {
 				return err
 			}

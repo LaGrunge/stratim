@@ -30,6 +30,7 @@ import (
 	grpc_metadata "google.golang.org/grpc/metadata"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
@@ -724,6 +725,7 @@ func (s *RPC) RegisterAgent(ctx context.Context, info rpc.AgentInfo) (int64, err
 	agent.Platform = info.Platform
 	agent.Capacity = int32(info.Capacity)
 	agent.Version = info.Version
+	agent.ProtoVersion = proto.Version // it was refused else
 	agent.CustomLabels = info.CustomLabels
 	had := agent.Capabilities
 	agent.Capabilities, agent.Lacks = capabilitiesOf(ctx), info.Lacks
@@ -772,6 +774,7 @@ func (s *RPC) ReportHealth(ctx context.Context, status string, sending bool) err
 	}
 
 	agent.LastContact = time.Now().Unix()
+	agent.ProtoVersion = proto.Version // it was refused else
 	if sending {
 		agent.LastWork = agent.LastContact
 	}
@@ -920,7 +923,7 @@ func (w *workingAgents) due(agentID int64, now time.Time) bool {
 func (s *RPC) getHostnameFromContext(ctx context.Context) (string, error) {
 	metadata, ok := grpc_metadata.FromIncomingContext(ctx)
 	if ok {
-		hostname, ok := metadata["hostname"]
+		hostname, ok := metadata[rpc.HostnameHeader]
 		if ok && len(hostname) != 0 {
 			return hostname[0], nil
 		}
@@ -935,6 +938,7 @@ func (s *RPC) updateAgentLastWork(agent *model.Agent) error {
 	}
 
 	agent.LastWork = time.Now().Unix()
+	agent.ProtoVersion = proto.Version // it was refused else
 	if err := s.store.AgentSeen(agent); err != nil {
 		return err
 	}

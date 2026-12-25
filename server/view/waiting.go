@@ -414,7 +414,7 @@ func (y *whyWaits) startingFor(t *model.Task, orgOnly bool) *Waiting {
 }
 
 func (y *whyWaits) atWork(a *seenAgent) bool {
-	return !a.NoSchedule && y.now.Sub(time.Unix(a.LastContact, 0)) <= agentSilentAfter
+	return !a.NoSchedule && !a.Outdated && y.now.Sub(time.Unix(a.LastContact, 0)) <= agentSilentAfter
 }
 
 // settingsOf is where to look after the agents that matter: those that fit, or all if
@@ -516,23 +516,27 @@ func hasLabel(a *seenAgent, name, value string) bool {
 // At most maxNames agents, or other things, are named.
 const maxNames = 3
 
-// whoIsAway tells of agents, the one last there first, that are turned off or silent:
-// by name if the principal may see them.
+// whoIsAway tells of agents, the one last there first, that are of another release, turned off or
+// silent: by name if the principal may see them.
 func (y *whyWaits) whoIsAway(agents []*seenAgent) string {
 	var named []string
-	var off, silent int
+	var off, silent, outdated int
 	for _, a := range agents {
 		sees := y.see.server
 		if a.OrgID != model.IDNotSet {
 			sees = y.see.org
 		}
 		switch {
+		case sees && len(named) < maxNames && a.Outdated:
+			named = append(named, nameIn(a.Name)+" is of another release than the server")
 		case sees && len(named) < maxNames && a.NoSchedule:
 			named = append(named, nameIn(a.Name)+" is turned off")
 		case sees && len(named) < maxNames && a.LastContact == 0:
 			named = append(named, nameIn(a.Name)+" was never there")
 		case sees && len(named) < maxNames:
 			named = append(named, fmt.Sprintf("%s is silent for %s", nameIn(a.Name), roughly(y.now.Sub(time.Unix(a.LastContact, 0)))))
+		case a.Outdated:
+			outdated++
 		case a.NoSchedule:
 			off++
 		default:
@@ -546,7 +550,7 @@ func (y *whyWaits) whoIsAway(agents []*seenAgent) string {
 	for _, rest := range []struct {
 		n   int
 		are string
-	}{{silent, "silent"}, {off, "turned off"}} {
+	}{{silent, "silent"}, {off, "turned off"}, {outdated, "of another release than the server"}} {
 		switch {
 		case rest.n == 1:
 			named = append(named, fmt.Sprintf("1%s agent is %s", more, rest.are))

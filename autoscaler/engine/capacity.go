@@ -113,7 +113,7 @@ func hasAll(capabilities, required []string) bool {
 // One that may not, silent or barred, holds its slot of MaxAgents still.
 func (a *Autoscaler) isCapacity(agent *woodpecker.Agent) bool {
 	_, barred := a.barred[agent.Name]
-	return !barred && !a.silent(agent)
+	return !barred && !agent.Outdated && !a.silent(agent)
 }
 
 // capacity are the agents that may take a pending task.

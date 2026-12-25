@@ -26,7 +26,6 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/metadata"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
 	"go.woodpecker-ci.org/woodpecker/v3/agent/outputs"
@@ -320,6 +319,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		ServerAddr:       grpcAddr,
 		AgentToken:       agentToken,
 		AgentID:          -1,
+		Hostname:         cfg.hostname,
 		Secure:           false,
 		KeepaliveTime:    defaultTimeout,
 		KeepaliveTimeout: shortTimeout,
@@ -337,8 +337,6 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	}
 	client := agent_rpc.NewGrpcClient(agentCtx, agentConn.MainConn, clientOpts...)
 
-	grpcCtx := metadata.NewOutgoingContext(agentCtx, metadata.Pairs("hostname", cfg.hostname))
-
 	backend := cfg.backend
 	if backend == nil {
 		backend = dummy.New()
@@ -354,7 +352,7 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 		t.Fatalf("StartAgent(%s): load the backend: %v", cfg.hostname, err)
 	}
 
-	env.AgentID, err = client.RegisterAgent(grpcCtx, rpc.AgentInfo{
+	env.AgentID, err = client.RegisterAgent(agentCtx, rpc.AgentInfo{
 		Version:      version.String(),
 		Backend:      backend.Name(),
 		Platform:     engInfo.Platform,
@@ -364,10 +362,10 @@ func StartAgent(t *testing.T, grpcAddr string, opts ...AgentOption) *AgentEnv {
 	})
 	require.NoErrorf(t, err, "StartAgent(%s): register with server: %v", cfg.hostname, err)
 
-	require.NoErrorf(t, client.ReportHealth(grpcCtx, false), "StartAgent(%s): report health", cfg.hostname)
+	require.NoErrorf(t, client.ReportHealth(agentCtx, false), "StartAgent(%s): report health", cfg.hostname)
 
 	t.Cleanup(func() {
-		if err := client.UnregisterAgent(grpcCtx); err != nil {
+		if err := client.UnregisterAgent(agentCtx); err != nil {
 			log.Warn().Err(err).Str("hostname", cfg.hostname).Msg("test agent: unregister failed (expected during teardown)")
 		}
 	})

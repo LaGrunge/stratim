@@ -17,6 +17,7 @@ package rpc
 import (
 	"context"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 )
 
 // AuthInterceptor is a client interceptor for authentication.
@@ -36,12 +38,52 @@ type AuthInterceptor struct {
 	capabilities []string
 	mu           sync.RWMutex
 	accessToken  string
+
+	refusedOnce sync.Once
+	refused     chan struct{} // closed once refusal is set
+	refusal     error
+}
+
+// noteRefusal keeps the first answer that the server does not speak the version of
+// this agent: no call is any use from then on.
+func (interceptor *AuthInterceptor) noteRefusal(err error) {
+	if proto.IsAgentVersion(err) {
+		interceptor.refusedOnce.Do(func() {
+			interceptor.refusal = err
+			close(interceptor.refused)
+		})
+	}
+}
+
+// tells has every call of a connection tell the version of the protocol and the name
+// of the machine.
+func tells(hostname string) []grpc.DialOption {
+	with := func(ctx context.Context) context.Context {
+		ctx = metadata.AppendToOutgoingContext(ctx, proto.VersionHeader, strconv.Itoa(int(ClientGrpcVersion)))
+		if hostname != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, rpc.HostnameHeader, hostname)
+		}
+		return ctx
+	}
+	return []grpc.DialOption{
+		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn,
+			invoker grpc.UnaryInvoker, opts ...grpc.CallOption,
+		) error {
+			return invoker(with(ctx), method, req, reply, cc, opts...)
+		}),
+		grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string,
+			streamer grpc.Streamer, opts ...grpc.CallOption,
+		) (grpc.ClientStream, error) {
+			return streamer(with(ctx), desc, cc, method, opts...)
+		}),
+	}
 }
 
 // NewAuthInterceptor returns a new auth interceptor.
 func NewAuthInterceptor(ctx context.Context, authClient *AuthClient, refreshDuration time.Duration) (*AuthInterceptor, error) {
 	interceptor := &AuthInterceptor{
 		authClient: authClient,
+		refused:    make(chan struct{}),
 	}
 
 	err := interceptor.scheduleRefreshToken(ctx, refreshDuration)
@@ -66,6 +108,7 @@ func (interceptor *AuthInterceptor) Unary() grpc.UnaryClientInterceptor {
 	) error {
 		callCtx, rejectedToken := interceptor.attachToken(ctx)
 		err := invoker(callCtx, method, req, reply, cc, opts...)
+		interceptor.noteRefusal(err)
 		if status.Code(err) == codes.Unauthenticated {
 			refreshErr := interceptor.refreshTokenAfterUnauthenticated(ctx, rejectedToken)
 			if refreshErr != nil {
@@ -116,6 +159,8 @@ func (interceptor *AuthInterceptor) scheduleRefreshToken(ctx context.Context, re
 			select {
 			case <-ctx.Done():
 				return
+			case <-interceptor.refused:
+				return
 			case <-time.After(wait):
 				err := interceptor.refreshToken(ctx)
 				if err != nil {
@@ -153,6 +198,7 @@ func (interceptor *AuthInterceptor) refreshTokenAfterUnauthenticated(ctx context
 func (interceptor *AuthInterceptor) refreshTokenLocked(ctx context.Context) error {
 	accessToken, _, err := interceptor.authClient.Auth(ctx)
 	if err != nil {
+		interceptor.noteRefusal(err)
 		return err
 	}
 

@@ -22,7 +22,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,7 +31,6 @@ import (
 	"github.com/urfave/cli/v3"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/agent"
@@ -44,6 +42,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/delivery"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/snapshot"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
+	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/logger"
 	"go.woodpecker-ci.org/woodpecker/v3/shared/utils"
 	"go.woodpecker-ci.org/woodpecker/v3/version"
@@ -131,11 +130,18 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		log.Warn().Msg("WOODPECKER_GRPC_VERIFY is deprecated, use WOODPECKER_GRPC_SKIP_VERIFY")
 	}
 
-	agentConn, err := agent_rpc.Dial(grpcClientCtx, grpcDialConfig(c, agentConfig, skipInsecure)) //nolint:contextcheck
+	agentConn, err := agent_rpc.Dial(grpcClientCtx, grpcDialConfig(c, agentConfig, hostname, skipInsecure)) //nolint:contextcheck
 	if err != nil {
 		return err
 	}
 	defer agentConn.Close()
+	go func() {
+		select {
+		case <-agentConn.Refused():
+			ctxCancel(agentConn.Refusal())
+		case <-agentCtx.Done():
+		}
+	}()
 
 	// Persist the agent ID received during auth so that crashloops reuse the
 	// same server-side entry instead of creating a new one on every restart.
@@ -157,13 +163,8 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	)
 	agentConfigPersisted := atomic.Bool{}
 
-	grpcCtx := metadata.NewOutgoingContext(grpcClientCtx, metadata.Pairs(
-		"hostname", hostname,
-		"proto-version", strconv.Itoa(int(agent_rpc.ClientGrpcVersion)),
-	))
-
 	// check if grpc server version is compatible with agent
-	grpcServerVersion, err := client.Version(grpcCtx) //nolint:contextcheck
+	grpcServerVersion, err := client.Version(grpcClientCtx) //nolint:contextcheck
 	if err != nil {
 		log.Error().Err(err).Msg("could not get grpc server version")
 		return err
@@ -212,7 +213,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 		log.Debug().Msgf("custom labels detected: %#v", customLabels)
 	}
 
-	register := registers(grpcCtx, client, &agentConfig.AgentID, rpc.AgentInfo{ //nolint:contextcheck
+	register := registers(grpcClientCtx, client, &agentConfig.AgentID, rpc.AgentInfo{ //nolint:contextcheck
 		Version:      version.String(),
 		Backend:      backendEngine.Name(),
 		Platform:     engInfo.Platform,
@@ -252,7 +253,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 			log.Warn().Msg("the agent is still busy stopping: it unregisters now")
 		}
 		// Remove stateless agents from server
-		if !agentConfigPersisted.Load() {
+		if !agentConfigPersisted.Load() && agentConn.Refusal() == nil {
 			if client.IsConnected() {
 				log.Debug().Msg("unregister agent from server ...")
 				err := client.UnregisterAgent(grpcClientCtx)
@@ -292,7 +293,7 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 	log.Debug().Msgf("agent registered with ID %d", agentConfig.AgentID)
 
 	serviceWaitingGroup.Go(func() error {
-		reportHealth(agentCtx, grpcCtx, client, keeper.Sending)
+		reportHealth(agentCtx, grpcClientCtx, client, keeper.Sending)
 		return nil
 	})
 
@@ -302,7 +303,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 			runner := agent.NewRunner(client, filter, hostname, agentConfig.AgentID, counter, backendEngine).WithOutputs(keeper)
 			log.Debug().Msgf("created new runner %d", i)
 
-			if err := runner.Take(agentCtx, singleWorkflow, runnerPause); err != nil {
+			if err := runner.Take(agentCtx, singleWorkflow, runnerPause); proto.IsAgentVersion(err) {
+				ctxCancel(err)
+			} else if err != nil {
 				log.Error().Err(err).Msg("connection to server lost, shutting down agent")
 				ctxCancel(err)
 			} else if singleWorkflow && agentCtx.Err() == nil {
@@ -329,6 +332,9 @@ func run(ctx context.Context, c *cli.Command, backends []types.Backend) error {
 
 	err = serviceWaitingGroup.Wait()
 	<-wound
+	if refusal := agentConn.Refusal(); refusal != nil {
+		return refusal
+	}
 	return err
 }
 
@@ -354,6 +360,9 @@ func windUp(runners, keeper waiter, client rpc.Peer) {
 func reportHealth(agentCtx, grpcCtx context.Context, client rpc.Peer, sending func() bool) {
 	for {
 		err := client.ReportHealth(grpcCtx, sending())
+		if proto.IsAgentVersion(err) {
+			return // the agent ends
+		}
 		if err == nil {
 			noteContact()
 		} else {
@@ -552,11 +561,12 @@ func stringSliceAddToMap(sl []string, m map[string]string) error {
 	return nil
 }
 
-func grpcDialConfig(c *cli.Command, agentConfig AgentConfig, skipInsecure bool) agent_rpc.DialConfig {
+func grpcDialConfig(c *cli.Command, agentConfig AgentConfig, hostname string, skipInsecure bool) agent_rpc.DialConfig {
 	return agent_rpc.DialConfig{
 		ServerAddr:       c.String("server"),
 		AgentToken:       c.String("grpc-token"),
 		AgentID:          agentConfig.AgentID,
+		Hostname:         hostname,
 		Secure:           c.Bool("grpc-secure"),
 		SkipTLSVerify:    skipInsecure,
 		KeepaliveTime:    c.Duration("keepalive-time"),
