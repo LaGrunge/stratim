@@ -357,7 +357,8 @@ func (q *fifo) ErrorAtOnce(_ context.Context, ids []string, err error) error {
 // PrioritizeAtOnce moves the given tasks still pending, or waiting on their
 // dependencies, to the top of the queue: they get the boost, a stamp from
 // NextBoost, unless they have a higher one already. It returns the ones it
-// holds pending or waiting; none if it holds none of them.
+// holds pending or waiting; none if it holds none of them. The queue tells the new
+// order once it returns, paused too.
 func (q *fifo) PrioritizeAtOnce(_ context.Context, ids []string, boost int64) ([]string, error) {
 	q.Lock()
 	defer q.Unlock()
@@ -386,6 +387,8 @@ func (q *fifo) PrioritizeAtOnce(_ context.Context, ids []string, boost int64) ([
 		}
 	}
 	q.dirty = true
+	// at once: who is answered may ask for the order next
+	q.arrange()
 	return moved, nil
 }
 
@@ -653,9 +656,7 @@ func (q *fifo) process() {
 				go handler(task)
 			}
 		}
-		q.filterWaiting()
-		q.sortPending()
-		q.trackWaits()
+		q.arrange()
 		for pending, worker := q.assignToWorker(); pending != nil && worker != nil; pending, worker = q.assignToWorker() {
 			task, _ := pending.Value.(*model.Task)
 			q.handedOut(task)
@@ -673,6 +674,15 @@ func (q *fifo) process() {
 		}
 		q.Unlock()
 	}
+}
+
+// arrange puts the tasks queued where they belong, and notes why they wait: what the
+// queue tells of them holds then.
+// Expects the queue to be locked by the caller.
+func (q *fifo) arrange() {
+	q.filterWaiting()
+	q.sortPending()
+	q.trackWaits()
 }
 
 func (q *fifo) filterWaiting() {

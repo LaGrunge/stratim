@@ -116,7 +116,8 @@ func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 	return found
 }
 
-// Waits is told as of the last tick of the queue, but whether it is paused.
+// Waits is told as of the last tick of the queue, or the last move to its top, but
+// whether it is paused.
 func (q *fifo) Waits(pipelineID int64) *Waits {
 	q.Lock()
 	defer q.Unlock()
