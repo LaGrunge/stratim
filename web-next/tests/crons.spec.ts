@@ -544,7 +544,9 @@ test.describe('in a wide window', () => {
     await expect(row(page, 'licenses/monthly')).toBeInViewport({ ratio: 1 });
     await expect(page.locator('.rail nav [aria-current]')).toHaveText('Settings');
     await page.keyboard.press('k');
-    await expect(row(page, 'docs/weekly').or(row(page, 'bench/weekly')).and(page.locator('.sel'))).toHaveCount(1);
+    // which one is above it depends on the day and the hour
+    const all = await names(page);
+    await expect(row(page, all[all.indexOf('licenses/monthly') - 1]!)).toHaveClass(/(^| )sel( |$)/);
   });
 
   for (const theme of THEMES)
