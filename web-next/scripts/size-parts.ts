@@ -48,7 +48,7 @@ export const BUDGETS: Record<string, Budget> = {
   'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 22.3, css: 2.1 },
   'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 22.3, css: 2.1 },
   'o._org.settings._-_section_': { name: 'the settings of an organization', js: 22.3, css: 2.1 },
-  login: { name: 'the page of the login', js: 3.4, css: 0.53 },
+  login: { name: 'the page of the login', js: 3.5, css: 0.53 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },

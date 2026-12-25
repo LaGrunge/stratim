@@ -176,21 +176,29 @@ describe('the login of the CLI', () => {
   });
 
   it('sends nothing for nobody', async () => {
-    answers = () => json({}, 401);
+    answers = () => json({ error: { code: 'unauthorized', message: 'sign in' } }, 401);
     expect(await whoIsIn()).toBeNull();
     await expect(signIn(client(), 12345, 1)).rejects.toMatchObject({ status: 401 });
     expect(calls.every((c) => c.url.endsWith('whoami'))).toBe(true);
   });
 
+  it('takes the 401 of a proxy for no answer of the server', async () => {
+    for (const body of ['<h1>Unauthorized</h1>', '{}']) {
+      answers = () => new Response(body, { status: 401 });
+      await expect(whoIsIn()).rejects.toMatchObject({ status: 401 });
+    }
+  });
+
   it('leads each login back to the page with its port', async () => {
     answers = () =>
       json([
-        { id: 1, url: 'https://github.com' },
-        { id: 2, url: 'x' },
+        { id: 1, type: 'github', url: 'https://github.com' },
+        { id: 2, type: 'bitbucket', url: '' },
+        { id: 3, type: 'bitbucket-dc', url: 'x' },
       ]);
-    const [first, second] = await logins(cliPage(12345));
+    const [first, ...others] = await logins(cliPage(12345));
     expect(first).toMatchObject({ id: 1, name: 'github.com' });
-    expect(second!.name).toBe('forge 2');
+    expect(others.map((l) => l.name)).toEqual(['Bitbucket', 'Bitbucket Data Center']);
     const to = new URL(first!.url, 'http://ci.example');
     expect(to.pathname).toBe('/authorize');
     expect(to.searchParams.get('return_to')).toBe('/cli/auth?port=12345');

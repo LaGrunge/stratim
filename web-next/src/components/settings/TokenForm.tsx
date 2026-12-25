@@ -23,6 +23,7 @@ import { useSecondClick } from '../../lib/secondClick';
 import { Find } from '../filters/Find';
 import { Icon } from '../glyphs';
 import { Unread } from '../Unread';
+import { Why } from '../SignedOut';
 import { SectionHead } from './Frame';
 import { Days, Leaving } from './tokenParts';
 
@@ -173,7 +174,7 @@ export function TokenForm({
           </div>
           {failed && (
             <p className="er" role="alert">
-              <b>No token was shown.</b> {failed}
+              <b>No token was shown.</b> <Why text={failed} />
             </p>
           )}
           <div className="bt">

@@ -18,7 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { loginsQ, whoQ } from '../../lib/api/logins';
 import { APP_BASE } from '../../lib/base';
 import { ownAddress } from '../../lib/login';
-import { failureOf, helpOf } from '../../lib/model/login';
+import { failureOf, helpOf, quoted } from '../../lib/model/login';
 import { clearSnapshots } from '../../lib/snapshot';
 import { Door, Logins, Say } from '../Door';
 
@@ -86,13 +86,13 @@ function Said({ error_description: said, error_uri: uri, forges }: LoginSearch &
   if (!said && !uri) return null;
   return (
     <p>
-      {said && <>The answer of the forge: “{said.slice(0, 300).replace(/\.$/, '')}”. </>}
+      {said && <>The answer of the forge: {quoted(said)}. </>}
       {help ? (
         <a href={help} target="_blank" rel="noreferrer">
           What it tells of this error
         </a>
       ) : (
-        uri && <>It tells more at {uri.slice(0, 300)}</>
+        uri && <>It tells more at {quoted(uri)}</>
       )}
     </p>
   );

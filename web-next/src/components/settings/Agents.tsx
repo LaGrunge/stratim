@@ -58,6 +58,7 @@ import { Icon } from '../glyphs';
 import { lazyPart } from '../lazyPart';
 import { Sheet, SheetHead } from '../Sheet';
 import { Unread } from '../Unread';
+import { Why } from '../SignedOut';
 import type { AgentFormProps } from './AgentForm';
 import { AgentToken } from './AgentToken';
 import { SectionHead } from './Frame';
@@ -467,7 +468,7 @@ function Card({
           <p className="foot bad" role="alert">
             <span>
               <b>{failed.known ? `${turned} is as it was.` : `It is not known what became of ${turned}.`}</b>{' '}
-              {failed.why}
+              <Why text={failed.why} />
             </span>
           </p>
         )}

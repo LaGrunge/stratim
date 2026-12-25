@@ -58,7 +58,7 @@ for (const [query, head, text] of [
   ],
   ['oauth_error', 'The forge did not confirm who you are', 'Sign in again'],
   ['internal_error', 'The sign-in failed on the server', 'Try again in a minute'],
-  ['invalid_state', 'The sign-in was not finished in time', 'Sign in again'],
+  ['invalid_state', 'The sign-in could not be checked', 'Begin it again'],
   ['registration_closed', 'You have no account here', 'Ask an administrator to add you'],
   ['org_access_denied', 'You are not in an organization that may sign in', 'let Stratim read it'],
   [
@@ -68,7 +68,7 @@ for (const [query, head, text] of [
   ],
   ['forge_unanswered&login=ann&error_description=x', 'The forge did not answer', 'the organization ann here'],
   ['temporarily_unavailable', 'The forge cannot sign you in now', 'in a few minutes'],
-  ['invalid_scope', 'The forge refused the sign-in', 'It answered invalid_scope.'],
+  ['invalid_scope', 'The forge refused the sign-in', 'It answered “invalid_scope”.'],
 ] as const)
   test(`tells of ${query.split('&')[0]}, and lets one sign in again`, async ({ page }) => {
     await page.goto(`/login?error=${query}&return_to=/stats`);
@@ -89,7 +89,7 @@ test('the help of the forge is a link, that of another site is not', async ({ pa
   );
   for (const uri of ['https://evil.example.com/', 'javascript:alert(1)']) {
     await page.goto(at + encodeURIComponent(uri));
-    await expect(page.getByRole('main')).toContainText('It tells more at ' + uri);
+    await expect(page.getByRole('main')).toContainText(`It tells more at “${uri}”`);
     await expect(page.getByRole('main').getByRole('link')).toHaveCount(1);
   }
 });

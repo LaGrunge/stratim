@@ -28,23 +28,24 @@ export function loginUrl({
 const MOST = 4096;
 
 /**
- * The address a login may lead to: of this server, under its root path; none for any other. What
- * the server refuses (returnTo) is refused here too, and the pages of the login itself.
+ * The address a login may lead to: of this server, under its root path; none for any other. It
+ * refuses what the server does (returnTo); server/api/testdata/return-to.json is of both.
  */
-export function ownAddress(asked: unknown, base = APP_BASE, origin = location.origin): string | undefined {
-  if (typeof asked !== 'string' || asked.length > MOST) return undefined;
+export function ownAddress(asked: unknown, base = APP_BASE): string | undefined {
+  if (typeof asked !== 'string' || new TextEncoder().encode(asked).length > MOST) return undefined;
   // a browser reads a \ as a /, passes over a line break, and takes what comes after two slashes for a host
   if (!/^\/(?!\/)/.test(asked) || /[\x00-\x20\x7f\\]/.test(asked)) return undefined;
+  const [, inPath = '', hash = ''] = /^([^?#]*)(?:\?[^#]*)?(#.*)?$/.exec(asked) ?? [];
   let path: string;
   try {
-    const url = new URL(asked, origin);
-    if (url.origin !== origin) return undefined;
-    path = decodeURIComponent(url.pathname);
-    decodeURIComponent(url.search + url.hash);
+    path = decodeURIComponent(inPath);
+    decodeURIComponent(hash);
   } catch {
     return undefined;
   }
-  if (path.startsWith('//') || /(^|\/)\.\.?(\/|$)/.test(path) || !(path + '/').startsWith(base)) return undefined;
-  if (/^(login|logout|authorize)(\/|$)/.test(path.slice(base.length))) return undefined;
+  // two slashes left by a dot before them name a host too
+  if (/(^|\/)\.\.?(\/|$)/.test(path) || !(path + '/').startsWith(base)) return undefined;
+  // the pages of the login itself
+  if (/^\/*(login|logout|authorize)(\/|$)/.test(path.slice(base.length))) return undefined;
   return asked;
 }

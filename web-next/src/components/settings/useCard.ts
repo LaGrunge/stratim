@@ -21,6 +21,7 @@ import type { Went } from '../../lib/api/changeHeld';
 import { tellLost } from '../../lib/left';
 import { changedIn, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
+import { forChange } from '../../lib/signedOut';
 import { OrgForge } from './level';
 
 export interface Open<T> {
@@ -169,7 +170,7 @@ export function useCard<T, D extends object>(k: Of<T, D>) {
     setBusy(true);
     setWent(undefined);
     setSaid('');
-    const r = await what();
+    const r = await forChange(what);
     sending.current = false;
     if ((!alive.current || going.current) && r.is !== 'done')
       tellLost({

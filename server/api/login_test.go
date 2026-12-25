@@ -1190,36 +1190,70 @@ func TestLogoutLeadsToTheLogin(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Set-Cookie"), "user_sess=deleted; Path=/; Max-Age=0")
 }
 
-// TestSignInAfterTheStateEnded: who took longer on the forge signs in there again, and no
-// error is told; only a state of ours begins a sign in.
+// TestSignInAfterTheStateEnded: who took longer on the forge signs in there again, once,
+// and is led to where the sign in was to lead; only a state of ours begins one.
 func TestSignInAfterTheStateEnded(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	was := server.Config
 	t.Cleanup(func() { server.Config = was })
 	server.Config.Server.JWTSecret = "secret"
 	server.Config.Server.RootPath = "/ci"
+	const page = "/ci/cli/auth?port=8080"
+	leads := func(t *testing.T, query url.Values) *url.URL {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("store", store_mocks.NewMockStore(t))
+		c.Request = httptest.NewRequest(http.MethodGet, "/ci/authorize?"+query.Encode(), nil)
+		api.HandleAuth(c)
+		assert.Empty(t, w.Header().Get("Set-Cookie"))
+		to, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+		return to
+	}
+	again := url.Values{"forge_id": {"2"}, "return_to": {page}, "again": {"true"}}
 	for name, test := range map[string]struct {
-		kind   token.Type
-		secret string
-		want   string
+		kind    token.Type
+		secret  string
+		again   string
+		refused bool
+		path    string
+		want    url.Values
 	}{
-		"ours":            {token.OAuthStateToken, "secret", "/ci/authorize?forge_id=2"},
-		"of another":      {token.OAuthStateToken, "other", "/ci/login?error=invalid_state"},
-		"of another kind": {token.SessToken, "secret", "/ci/login?error=invalid_state"},
+		"ours":              {token.OAuthStateToken, "secret", "", false, "/ci/authorize", again},
+		"for the second":    {token.OAuthStateToken, "secret", "true", false, "/ci/login", url.Values{"error": {"invalid_state"}, "return_to": {page}}},
+		"of another":        {token.OAuthStateToken, "other", "", false, "/ci/login", url.Values{"error": {"invalid_state"}}},
+		"of another kind":   {token.SessToken, "secret", "", false, "/ci/login", url.Values{"error": {"invalid_state"}}},
+		"the forge refuses": {token.OAuthStateToken, "secret", "", true, "/ci/login", url.Values{"error": {"access_denied"}, "return_to": {page}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := token.New(test.kind)
 			state.Set("forge-id", "2")
-			state.Set("return_to", "/ci/stats")
+			state.Set("return_to", page)
+			if test.again != "" {
+				state.Set("again", test.again)
+			}
 			signed, err := state.SignExpires(test.secret, time.Now().Add(-time.Minute).Unix())
 			require.NoError(t, err)
-			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-			c.Set("store", store_mocks.NewMockStore(t))
-			c.Request = httptest.NewRequest(http.MethodGet, "/ci/authorize?"+url.Values{"code": {"1"}, "state": {signed}}.Encode(), nil)
-			api.HandleAuth(c)
-			assert.Equal(t, test.want, w.Header().Get("Location"))
-			assert.Empty(t, w.Header().Get("Set-Cookie"))
+			query := url.Values{"code": {"1"}, "state": {signed}}
+			if test.refused {
+				query = url.Values{"error": {"access_denied"}, "state": {signed}}
+			}
+			to := leads(t, query)
+			assert.Equal(t, test.path, to.Path)
+			assert.Equal(t, test.want, to.Query())
 		})
 	}
+	t.Run("the state of the second", func(t *testing.T) {
+		manager, f := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t)
+		server.Config.Services.Manager = manager
+		manager.EXPECT().ForgeAsSet(int64(2)).Return(f, &model.Forge{ID: 2}, nil)
+		f.EXPECT().Login(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, r *forge_types.OAuthRequest) (*model.User, string, error) {
+			state, err := token.Parse([]token.Type{token.OAuthStateToken}, r.State, func(*token.Token) (string, error) { return "secret", nil })
+			require.NoError(t, err)
+			assert.Equal(t, "true", state.Get("again"))
+			assert.Equal(t, page, state.Get("return_to"))
+			return nil, "https://forge.example.com/", nil
+		})
+		assert.Equal(t, "forge.example.com", leads(t, again).Host)
+	})
 }

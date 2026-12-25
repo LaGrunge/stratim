@@ -24,6 +24,7 @@ import { ignoreSecondClick } from '../../lib/secondClick';
 import { ONLY } from '../../lib/settingsLinks';
 import { Segments } from '../Segments';
 import { Unread } from '../Unread';
+import { Why } from '../SignedOut';
 import { Ask } from './Ask';
 
 const ON_OFF = [
@@ -116,7 +117,8 @@ export function OnlyOwn({ place, agents, aim }: { place: Place; agents: readonly
       <p role={failed ? 'alert' : 'status'} className={failed ? 'er' : 'st'}>
         {failed ? (
           <>
-            <b>{failed.known ? 'It was not saved.' : 'It is not known whether it was saved.'}</b> {failed.why}
+            <b>{failed.known ? 'It was not saved.' : 'It is not known whether it was saved.'}</b>{' '}
+            <Why text={failed.why} />
           </>
         ) : to !== undefined ? (
           'Saving…'

@@ -19,6 +19,7 @@ import { tokenOf } from '../../lib/api/agents';
 import { whyOf } from '../../lib/api/changeHeld';
 import type { Place } from '../../lib/api/held';
 import { useCopy } from '../../lib/clipboard';
+import { Why } from '../SignedOut';
 
 export function AgentToken({ place, agent }: { place: Place; agent: number }) {
   const [token, setToken] = useState<string>();
@@ -69,7 +70,7 @@ export function AgentToken({ place, agent }: { place: Place; agent: number }) {
       </div>
       {failed && (
         <p className="er" role="alert">
-          <b>The token could not be read.</b> {failed}
+          <b>The token could not be read.</b> <Why text={failed} />
         </p>
       )}
     </>

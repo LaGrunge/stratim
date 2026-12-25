@@ -26,9 +26,17 @@ const FORGE_AWAY: Failure = {
   forge: true,
 };
 
+/** What comes in the address is not ours: cut, between quotes that it cannot close. */
+export const quoted = (text: string, most = 300) =>
+  `“${text
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/[“”]/g, '"')
+    .slice(0, most)
+    .replace(/\.$/, '')}”`;
+
 /** By the `error` of the address; `login` is the name on the forge, when it is about that. */
 export function failureOf(error: string, login = ''): Failure {
-  const name = login && ` ${login}`;
+  const name = /^[\w.-]{1,100}$/.test(login) ? ` ${login}` : '';
   switch (error) {
     case 'access_denied':
       return {
@@ -39,7 +47,7 @@ export function failureOf(error: string, login = ''): Failure {
     case 'oauth_error':
       return {
         title: 'The forge did not confirm who you are',
-        text: 'It may be away for the moment. Sign in again. If it goes on, tell an administrator of the server: what the forge answered is in its log.',
+        text: 'Sign in again: it may have been away for the moment. GitHub also wants the primary e-mail address of your account to be verified. If it goes on, tell an administrator: what the forge answered is in the log of the server.',
       };
     case 'internal_error':
       return {
@@ -48,8 +56,8 @@ export function failureOf(error: string, login = ''): Failure {
       };
     case 'invalid_state':
       return {
-        title: 'The sign-in was not finished in time',
-        text: 'It has five minutes, and goes on only where it was started. Sign in again.',
+        title: 'The sign-in could not be checked',
+        text: 'Begin it again.',
       };
     case 'registration_closed':
       return {
@@ -82,7 +90,7 @@ export function failureOf(error: string, login = ''): Failure {
     default:
       return {
         title: 'The forge refused the sign-in',
-        text: `It answered ${error.slice(0, 60)}. The login of the forge may not be set up right: tell an administrator of the server.`,
+        text: `It answered ${quoted(error, 60)}. The login of the forge may not be set up right: tell an administrator of the server.`,
         forge: true,
       };
   }

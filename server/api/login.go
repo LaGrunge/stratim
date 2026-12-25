@@ -44,6 +44,8 @@ const (
 	stateTokenDuration = time.Minute * 5
 	perPage            = 50
 	maxPage            = 10000
+	// The parameter of a sign in that began again as its state had ended, which it does once.
+	againParam = "again"
 )
 
 func HandleAuth(c *gin.Context) {
@@ -60,7 +62,7 @@ func HandleAuth(c *gin.Context) {
 		}
 		// the forge gives the state back with an error too
 		var next string
-		if state, err := parseState(c.Request.FormValue("state")); err == nil {
+		if state, _ := parseState(c.Request.FormValue("state")); state != nil {
 			next = returnTo(state.Get(returnToParam))
 		}
 		toLogin(c, next, why)
@@ -77,10 +79,13 @@ func HandleAuth(c *gin.Context) {
 
 	if isCallback { // validate the state token
 		stateToken, err := parseState(state)
-		if errors.Is(err, jwt.ErrTokenExpired) && stateToken != nil {
+		if stateToken != nil {
+			next = returnTo(stateToken.Get(returnToParam))
+		}
+		if errors.Is(err, jwt.ErrTokenExpired) && stateToken != nil && stateToken.Get(againParam) == "" {
 			// the forge was left open for longer: asked again it tells at once who it is
 			log.Debug().Msg("the state of a sign in ended: it begins again")
-			again := url.Values{"forge_id": {stateToken.Get("forge-id")}}
+			again := url.Values{"forge_id": {stateToken.Get("forge-id")}, returnToParam: {next}, againParam: {"true"}}
 			c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/authorize?"+again.Encode())
 			return
 		}
@@ -90,7 +95,6 @@ func HandleAuth(c *gin.Context) {
 			return
 		}
 
-		next = returnTo(stateToken.Get(returnToParam))
 		_forgeID := stateToken.Get("forge-id")
 		forgeID, err = strconv.ParseInt(_forgeID, 10, 64)
 		if err != nil {
@@ -122,6 +126,9 @@ func HandleAuth(c *gin.Context) {
 		stateToken.Set("forge-id", strconv.FormatInt(forgeID, 10))
 		if next != "" {
 			stateToken.Set(returnToParam, next)
+		}
+		if c.Request.FormValue(againParam) != "" {
+			stateToken.Set(againParam, "true")
 		}
 		state, err = stateToken.SignExpires(jwtSecret, exp)
 		if err != nil {

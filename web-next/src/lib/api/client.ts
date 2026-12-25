@@ -22,6 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { loginUrl } from '../login';
+import { forChange, signedIn, stays } from '../signedOut';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -85,10 +86,10 @@ let leaving = false;
 /**
  * The session ended (a read answered 401): to the login, which leads back
  * here, in the place of this page. Once: a page's other reads that fail
- * meanwhile do not start it again.
+ * meanwhile do not start it again. Not while a change waits for it.
  */
-function toLogin() {
-  if (leaving || typeof window === 'undefined') return;
+export function toLogin() {
+  if (leaving || typeof window === 'undefined' || stays()) return;
   leaving = true;
   clearSnapshots();
   window.location.replace(loginUrl());
@@ -293,7 +294,14 @@ export async function csrfOf(qc: QueryClient): Promise<string | undefined> {
  * token with (the session was renewed since whoami was read): whoami is then
  * read again, and the POST sent once more if that gives another token.
  */
-export async function withCsrf<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
+export const withCsrf = <T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> =>
+  forChange(async () => {
+    const done = await sendTwice(qc, send);
+    signedIn();
+    return done;
+  });
+
+async function sendTwice<T>(qc: QueryClient, send: (csrf: string | undefined) => Promise<T>): Promise<T> {
   const csrf = await csrfOf(qc);
   try {
     return await send(csrf);

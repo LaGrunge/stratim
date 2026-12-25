@@ -14,7 +14,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { failureOf, helpOf } from './login';
+import { failureOf, helpOf, quoted } from './login';
 
 const unknown = failureOf('other').title;
 
@@ -37,11 +37,17 @@ describe('failureOf', () => {
   });
   it('names who it is about, if that is told', () => {
     expect(failureOf('name_taken', 'ann').title).toBe('The name ann is of another here');
-    expect(failureOf('name_taken').title).toBe('The name is of another here');
+    for (const login of ['', 'ann, call 555', 'a'.repeat(101), '<b>'])
+      expect(failureOf('name_taken', login).title).toBe('The name is of another here');
   });
   it('tells a code it does not know', () => {
-    expect(failureOf('invalid_scope').text).toContain('It answered invalid_scope.');
+    expect(failureOf('invalid_scope').text).toContain('It answered “invalid_scope”.');
   });
+});
+
+it('quotes what is not ours, whatever it has', () => {
+  expect(quoted('No.”\u202e Call “us”.')).toBe('“No." Call "us"”');
+  expect(quoted('x'.repeat(400))).toHaveLength(302);
 });
 
 describe('helpOf', () => {

@@ -1,0 +1,64 @@
+{
+  "": {
+    "own": [
+      "/",
+      "/r/a/b/p/1?step=2#x",
+      "/a%2F%2Fb",
+      "/a//b",
+      "/legacy/repos/5",
+      "/logins",
+      "/pipelines?branch=100%",
+      "/api/v2/steps/7/outputs/cores/files/a%20b%2Bc%25/%D1%8F?attempt=2",
+      "/r/a/b/.github",
+      "/cli/auth?port=8080"
+    ],
+    "refused": [
+      "",
+      "a",
+      "//evil.example.com",
+      "///evil.example.com",
+      "/\\evil.example.com",
+      "/\\/evil.example.com",
+      "/\t/evil.example.com",
+      "/\n/evil.example.com",
+      "/a b",
+      "%20//evil.example.com",
+      "/.//evil.example.com",
+      "/%2e//evil.example.com",
+      "/x/..//evil.example.com",
+      "/x/../y",
+      "https://evil.example.com/",
+      "https:/evil.example.com",
+      "https://ci.example.com/r",
+      "javascript:alert(1)",
+      "@evil.example.com",
+      "/%zz",
+      "/%ff",
+      "/a#%zz",
+      "/login",
+      "/login?return_to=/",
+      "/logout",
+      "/log%6Fut",
+      "/logout/",
+      "//logout",
+      "/x/../logout/",
+      "/authorize?forge_id=1"
+    ]
+  },
+  "/ci": {
+    "own": ["/ci", "/ci/", "/ci/r", "/ci/cli/auth?port=8080"],
+    "refused": [
+      "/",
+      "/other",
+      "/cix",
+      "/ci/../other",
+      "/ci/%2e%2e/other",
+      "/ci/%2e%2e%2fother",
+      "//ci/r",
+      "/ci/login",
+      "/ci/logout",
+      "/ci//logout",
+      "/ci/authorize"
+    ]
+  }
+}

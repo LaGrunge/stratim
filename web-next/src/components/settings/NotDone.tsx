@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Why } from '../SignedOut';
+
 /** What was asked of one did not go; what: that it was not. */
 export const NotDone = ({ went, what }: { went: { known: boolean; why: string }; what: string }) => (
   <>
-    <b>{went.known ? `It was not ${what}.` : `It is not known whether it was ${what}.`}</b> {went.why}
+    <b>{went.known ? `It was not ${what}.` : `It is not known whether it was ${what}.`}</b> <Why text={went.why} />
   </>
 );
