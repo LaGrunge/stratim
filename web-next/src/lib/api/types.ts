@@ -607,6 +607,19 @@ export type RegistryView = Req<G.RegistryView, 'address' | 'source'>;
 /** G.RegistryList: GET /api/v2/repos/{id}/registries */
 export type RegistryList = Omit<G.RegistryList, 'items'> & { items: RegistryView[] };
 
+/** G.AgentRun: a workflow an agent runs. */
+export type AgentRun = Req<G.AgentRun, 'id' | 'repo' | 'pipeline' | 'workflow'>;
+/** G.AgentRow: an agent, without its token. */
+export type Agent = Omit<
+  Req<
+    G.AgentRow,
+    'id' | 'name' | 'state' | 'turned_off' | 'created_at' | 'capacity' | 'labels' | 'filters' | 'running'
+  >,
+  'runs' | 'org'
+> & { runs: AgentRun[]; org?: Req<G.AgentOrg, 'id' | 'name'> };
+/** G.AgentList: GET /api/v2/agents, /api/v2/orgs/{id}/agents */
+export type AgentList = Omit<G.AgentList, 'items'> & { items: Agent[] };
+
 /** G.OrgView: an organization of the user. */
 export type Org = Req<G.OrgView, 'id' | 'name'>;
 export interface OrgList {

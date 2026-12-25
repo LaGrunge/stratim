@@ -102,6 +102,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 					if !server.Config.Agent.DisableUserRegisteredAgentRegistration {
 						org.GET("/agents", api.GetOrgAgents)
 						org.POST("/agents", api.PostOrgAgent)
+						org.GET("/agents/:agent_id", api.GetOrgAgent)
 						org.PATCH("/agents/:agent_id", api.PatchOrgAgent)
 						org.DELETE("/agents/:agent_id", api.DeleteOrgAgent)
 					}
@@ -309,7 +310,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			OrgAgents:      !server.Config.Agent.DisableUserRegisteredAgentRegistration,
 		}
 		if scheduler := server.Config.Services.Scheduler; scheduler != nil {
-			views.AgentWaits = scheduler
+			views.AgentWaits, views.Running = scheduler, scheduler
 		}
 		if stalls := server.Config.Services.Stalls; stalls != nil {
 			views.Stalls = stalls
@@ -368,6 +369,10 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			v2.GET("/orgs/:org_id/settings/history", middleware.Gzip, session.MustUser(), api.OrgSettingsHistoryV2(views))
 			v2.GET("/orgs/:org_id/settings/overrides", middleware.Gzip, session.MustUser(), api.OrgSettingsOverridesV2(views))
 			v2.PATCH("/orgs/:org_id/settings", session.MustUser(), api.PatchOrgSettingsV2)
+			v2.GET("/agents", middleware.Gzip, session.MustUser(), api.AgentsV2(views))
+			if views.OrgAgents {
+				v2.GET("/orgs/:org_id/agents", middleware.Gzip, session.MustUser(), api.OrgAgentsV2(views))
+			}
 			bots.Handle(v2, http.MethodGet, "/pipelines", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.PipelinesV2(views))
 			bots.Handle(v2, http.MethodGet, "/pulls", read(session.BotAuditNone),

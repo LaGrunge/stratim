@@ -94,6 +94,9 @@ type Store interface {
 	GetPipelineNumber(*model.Repo, int64) (*model.Pipeline, error)
 	// PipelinesKept tells which of the pipelines with the ids are not deleted.
 	PipelinesKept(ids ...int64) (map[int64]bool, error)
+	// PipelineNumbers gives the numbers of the pipelines with the ids, by id; those
+	// deleted are left out.
+	PipelineNumbers(ids ...int64) (map[int64]int64, error)
 	// GetPipelineBadge gets the last relevant pipeline for the badge.
 	GetPipelineBadge(*model.Repo, string, []model.WebhookEvent) (*model.Pipeline, error)
 	// GetPipelineLastByBranch gets the last pipeline for the branch.
@@ -597,6 +600,9 @@ type Store interface {
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
 	OrgFindByName(string, int64) (*model.Org, error)
+	// OrgNames gives the organizations with the ids, by id, with their names and forges
+	// only; those deleted are left out.
+	OrgNames(ids ...int64) (map[int64]*model.Org, error)
 	// OrgOfOwner is the organization of the owner with the ID on the forge, whatever its
 	// name: that with the ID, else that of the user with it, if it has no ID and no other
 	// user, which is given the ID.

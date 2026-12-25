@@ -34,6 +34,8 @@ interface Changed {
 let asked = 0;
 let mode: SettingsMode = 'admin';
 export const settingsMode = () => mode;
+/** Whether the server lets organizations have their own. */
+export const mayHaveAgents = () => orgAgents;
 export const isServerAdmin = () => !['reader', 'repo-admin'].includes(mode);
 
 const TRACKERS = 'trackers';
@@ -95,6 +97,8 @@ export const ORGS = [
   { id: 1, name: 'mariadb-corporation' },
   { id: 2, name: STR_REPO.split('/')[0]! },
 ];
+/** One's own of somebody else: only an admin of the server opens it. */
+export const OTHER = { id: 3, name: 'somebody' };
 export const orgOf = (fullName: string) => ORGS.find((o) => o.name === fullName.split('/')[0])!;
 
 /** Repositories that have settings and nothing else here, for an organization with many. */
@@ -104,7 +108,7 @@ const NAMES = new Map([
   ...MORE.map((name, i) => [901 + i, `${ORGS[0]!.name}/${name}`] as const),
 ]);
 export const settingsName = (level: Level, id: number) =>
-  level === 'repo' ? NAMES.get(id) : ORGS.find((o) => o.id === id)?.name;
+  level === 'repo' ? NAMES.get(id) : [...ORGS, OTHER].find((o) => o.id === id)?.name;
 
 export const settingsSchema = () => ({
   ...schema,

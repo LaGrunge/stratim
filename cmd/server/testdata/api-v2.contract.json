@@ -1,5 +1,38 @@
 {
   "paths": {
+    "/v2/agents": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/AgentList"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/approvals": {
       "get": {
         "produces": [
@@ -866,6 +899,60 @@
             }
           },
           "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
+    "/v2/orgs/{org_id}/agents": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "org_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/AgentList"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "503": {
             "schema": {
               "$ref": "#/definitions/Error"
             }
@@ -4036,6 +4123,127 @@
           "type": "string"
         },
         "until": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AgentRow"
+          }
+        }
+      }
+    },
+    "AgentOrg": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "other_forge": {
+          "type": "boolean"
+        }
+      }
+    },
+    "AgentRow": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "type": "string"
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "type": "integer"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "last_contact_at": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "org": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AgentOrg"
+            }
+          ]
+        },
+        "platform": {
+          "type": "string"
+        },
+        "pool": {
+          "type": "string"
+        },
+        "running": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AgentRun"
+          }
+        },
+        "shared_token": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "here",
+            "silent",
+            "outdated",
+            "new",
+            "never"
+          ]
+        },
+        "turned_off": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentRun": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "workflow": {
           "type": "string"
         }
       }

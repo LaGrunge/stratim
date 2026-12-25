@@ -15,6 +15,44 @@ export interface AfterView {
   until?: string;
 }
 
+export interface AgentList {
+  items?: AgentRow[];
+}
+
+export interface AgentOrg {
+  id?: number;
+  name?: string;
+  other_forge?: boolean;
+}
+
+export interface AgentRow {
+  backend?: string;
+  capacity?: number;
+  created_at?: string;
+  filters?: Record<string, string>;
+  id?: number;
+  labels?: Record<string, string>;
+  last_contact_at?: string;
+  name?: string;
+  org?: AgentOrg;
+  platform?: string;
+  pool?: string;
+  running?: number;
+  runs?: AgentRun[];
+  shared_token?: boolean;
+  state?: 'here' | 'silent' | 'outdated' | 'new' | 'never';
+  turned_off?: boolean;
+  version?: string;
+}
+
+export interface AgentRun {
+  id?: string;
+  pipeline?: number;
+  pipeline_id?: number;
+  repo?: string;
+  workflow?: string;
+}
+
 export interface AgentView {
   id?: number;
   name?: string;
@@ -1979,6 +2017,15 @@ export interface CauseLine {
 
 /** The operations of API v2, by path (under /api) and method. */
 export interface Paths {
+  '/v2/agents': {
+    get: {
+      path: never;
+      query: never;
+      header: never;
+      body: never;
+      response: AgentList;
+    };
+  };
   '/v2/approvals': {
     get: {
       path: never;
@@ -2137,6 +2184,15 @@ export interface Paths {
       header: never;
       body: never;
       response: OrgViewList;
+    };
+  };
+  '/v2/orgs/{org_id}/agents': {
+    get: {
+      path: { org_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: AgentList;
     };
   };
   '/v2/orgs/{org_id}/settings': {

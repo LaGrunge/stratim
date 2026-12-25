@@ -310,6 +310,36 @@ func GetOrgAgents(c *gin.Context) {
 	c.JSON(http.StatusOK, agents)
 }
 
+// GetOrgAgent
+//
+//	@Summary	Get an organization-scoped agent
+//	@Router		/orgs/{org_id}/agents/{agent_id} [get]
+//	@Produce	json
+//	@Success	200	{object}	Agent
+//	@Tags		Agents
+//	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param		org_id			path	int		true	"the organization's id"
+//	@Param		agent_id		path	int		true	"the agent's id"
+func GetOrgAgent(c *gin.Context) {
+	agentID, err := strconv.ParseInt(c.Param("agent_id"), 10, 64)
+	if err != nil {
+		c.String(http.StatusBadRequest, "Invalid agent ID")
+		return
+	}
+
+	agent, err := store.FromContext(c).AgentFind(agentID)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	if agent.OrgID != session.Org(c).ID {
+		c.String(http.StatusNotFound, "Agent not found")
+		return
+	}
+
+	c.JSON(http.StatusOK, agent)
+}
+
 // PatchOrgAgent
 //
 //	@Summary	Update an organization-scoped agent

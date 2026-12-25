@@ -1236,6 +1236,47 @@ const docTemplate = `{
             }
         },
         "/orgs/{org_id}/agents/{agent_id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Get an organization-scoped agent",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the organization's id",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the agent's id",
+                        "name": "agent_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Agent"
+                        }
+                    }
+                }
+            },
             "delete": {
                 "produces": [
                     "text/plain"
@@ -4936,6 +4977,48 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/agents": {
+            "get": {
+                "description": "All agents, those of organizations and users too: whether each is there, what it told of itself as it\nconnected and which workflows it runs. No token is told. For admins of the server, not with a bot token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "The agents of the server",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentList"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/approvals": {
             "get": {
                 "description": "The pipelines that wait for an approval in the repos given, or in all of the user's, where the user\nmay push, that waiting longest first, 100 at most of the total. Those that cannot be approved any more are\nleft out: a newer pipeline took their place, or a newer commit of the pull request. asking names the repos of which the server does not know now whether the user may push to them: it asks\nthe forge, so ask again. Not for a bot token.",
@@ -6041,6 +6124,73 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/orgs/{org_id}/agents": {
+            "get": {
+                "description": "The agents that run the pipelines of its repos only, as those of the server are told. Of the workflows\nthey run those in repos the user may read are told, the others are counted. For admins of the\norganization, not with a bot token. 404 on a server that lets organizations have none.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "The agents of an organization",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the organization",
+                        "name": "org_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AgentList"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/Error"
                         }
@@ -10124,6 +10274,139 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Items are in the order they were added.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentRow"
+                    }
+                }
+            }
+        },
+        "AgentOrg": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "other_forge": {
+                    "description": "OtherForge: it is of another forge than the user, who does not find it by its name.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "AgentRow": {
+            "type": "object",
+            "properties": {
+                "backend": {
+                    "type": "string"
+                },
+                "capacity": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "filters": {
+                    "description": "Filters are labels the server sets for it, over its own.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "last_contact_at": {
+                    "description": "LastContactAt is when it was there last; left out if it never was.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "org": {
+                    "description": "Org is the organization, or the user, whose repos alone it runs the pipelines of;\nleft out for one of the server.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AgentOrg"
+                        }
+                    ]
+                },
+                "platform": {
+                    "description": "Platform, Backend, Version, Capacity, which is how many workflows it runs at once,\nand Labels are what it told as it connected.",
+                    "type": "string"
+                },
+                "pool": {
+                    "description": "Pool is the pool of the autoscaler that made it, by its name, and that removes it.",
+                    "type": "string"
+                },
+                "running": {
+                    "description": "Running is how many workflows it runs, Runs are those in repos the user may read.",
+                    "type": "integer"
+                },
+                "runs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AgentRun"
+                    }
+                },
+                "shared_token": {
+                    "description": "SharedToken: it added itself, with the token that such agents share with the server.",
+                    "type": "boolean"
+                },
+                "state": {
+                    "description": "State tells whether it is there: here; silent, when it was and is not any more;\noutdated, when the server refuses it, as it is of another release; new, when it was\nadded lately and did not connect yet; never, when it did not for long.",
+                    "type": "string",
+                    "enum": [
+                        "here",
+                        "silent",
+                        "outdated",
+                        "new",
+                        "never"
+                    ]
+                },
+                "turned_off": {
+                    "description": "TurnedOff: it is given no work, whether it is there or not.",
+                    "type": "boolean"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "AgentRun": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "ID is of the workflow: those of a matrix have one name.",
+                    "type": "string"
+                },
+                "pipeline": {
+                    "type": "integer"
+                },
+                "pipeline_id": {
+                    "type": "integer"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "workflow": {
                     "type": "string"
                 }
             }

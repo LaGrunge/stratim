@@ -17,7 +17,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import { runRepoQ } from '../../lib/api/runRepo';
-import { registriesQ, secretsQ, type Place } from '../../lib/api/held';
+import { agentsQ, registriesQ, secretsQ, type Place } from '../../lib/api/held';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { LevelSettings } from '../../lib/api/types';
 import type { Level } from '../../lib/model/settings';
@@ -36,17 +36,30 @@ export interface LevelRead {
 
 const is404 = (e: unknown) => e instanceof HttpError && e.status === 404;
 
+/** An organization by its name: one of the reader's; to an admin of the server, any. */
+function useOrg(name: string, on: boolean) {
+  const orgs = useQuery({ ...settingsQ.orgs(), enabled: on });
+  const own = orgs.data?.items.find((o) => o.name === name)?.id;
+  const other = on && !!orgs.data && own === undefined;
+  const who = useQuery({ ...q.whoami(), enabled: other });
+  const any = useQuery({ ...settingsQ.org(name), enabled: other && !!who.data?.user?.admin });
+  return {
+    id: own ?? any.data?.id,
+    gone: other && ((!!who.data && !who.data.user?.admin) || is404(any.error)),
+    reads: other ? [who, any] : [orgs],
+  };
+}
+
 export function useLevel(at: SetsAt, name: string): LevelRead {
   const repoQ = useQuery({ ...runRepoQ(useQueryClient(), name), enabled: at === 'repo' });
-  const orgsQ = useQuery({ ...settingsQ.orgs(), enabled: at === 'org' });
-  const idQ = at === 'repo' ? repoQ : orgsQ;
-  const id = at === 'repo' ? repoQ.data?.id : orgsQ.data?.items.find((o) => o.name === name)?.id;
+  const org = useOrg(name, at === 'org');
+  const id = at === 'repo' ? repoQ.data?.id : org.id;
   const setQ = useQuery({ ...settingsQ.of(at, id ?? 0), enabled: id !== undefined });
-  const failed = [idQ, setQ].find((r) => !r.data && r.error && !r.isFetching);
+  const failed = [...(at === 'repo' ? [repoQ] : org.reads), setQ].find((r) => !r.data && r.error && !r.isFetching);
   return {
     id,
     settings: setQ.data,
-    gone: is404(idQ.error) || is404(setQ.error) || (at === 'org' && !!orgsQ.data && id === undefined),
+    gone: is404(repoQ.error) || is404(setQ.error) || org.gone,
     error: failed?.error ?? undefined,
     retry: () => void failed?.refetch(),
   };
@@ -65,9 +78,8 @@ export interface Lists {
 /** The lists of what is set by name at a level: for who may push, or is an admin of the organization. */
 export function useLists(level: Level, name: string): Lists {
   const repo = useQuery({ ...runRepoQ(useQueryClient(), name), enabled: level === 'repo' }).data;
-  const orgs = useQuery({ ...settingsQ.orgs(), enabled: level === 'org' }).data;
   const you = useQuery({ ...q.whoami(), enabled: level === 'you' }).data?.user;
-  const org = orgs?.items.find((o) => o.name === name)?.id;
+  const org = useOrg(name, level === 'org').id;
   const ofOrg = useQuery({ ...settingsQ.of('org', org ?? 0), enabled: org !== undefined }).data;
   const { push, state } = repo?.rights ?? {};
   const refused =
@@ -93,9 +105,18 @@ export function useRegistries(level: Level, name: string) {
   return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
 }
 
+/** Its agents, as its secrets; none at a repository, and where nobody may have their own. live: read again and again. */
+export function useAgents(level: Level, name: string, live = false) {
+  const { place, refused } = useLists(level, name);
+  const own = useOwnAgents(level === 'org' || level === 'you');
+  const may = level === 'server' || own;
+  const read = useQuery({ ...agentsQ(place ?? { level, id: 0 }, live), enabled: !!place && !!may && level !== 'repo' });
+  return { place, read, may, refused: refused || (!read.data && isRefused(read.error)) };
+}
+
 /** Whether organizations and users may have agents of their own; not told until it is known. */
-export function useOwnAgents(asked: boolean): boolean {
+export function useOwnAgents(asked: boolean): boolean | undefined {
   const { data, error } = useQuery({ ...settingsQ.schema(), enabled: asked });
-  if (!data) return !!error;
+  if (!data) return error ? true : undefined;
   return !!data.sections?.some((s) => s.key === 'agents' && s.levels?.some((l) => l.level === 'org'));
 }

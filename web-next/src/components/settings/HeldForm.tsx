@@ -20,12 +20,22 @@ import { useLayout } from '../../lib/layout';
 import { useSecondClick } from '../../lib/secondClick';
 import type { FormProps } from './HeldCard';
 
-/** The frame: its name, how the last try went, and its buttons. */
-export function HeldForm<T extends Held, D>({
-  form: { title, level, name, of, first, fixed, taken, busy, told, onSave, onCancel, onAside },
+/** The frame of a form: its name, how the last try went, and its buttons. */
+export function FormFrame({
+  title,
+  first,
+  busy,
+  told,
+  note,
+  onSave,
+  onCancel,
+  onAside,
   children,
-}: {
-  form: FormProps<T, D>;
+}: Pick<FormProps<Held, unknown>, 'title' | 'first' | 'busy' | 'told' | 'onCancel' | 'onAside'> & {
+  /** what a change does, beside the buttons */
+  note: ReactNode;
+  /** none: there is nothing to save any more */
+  onSave?: () => void;
   children: ReactNode;
 }) {
   const sheet = useLayout() === 'phone';
@@ -48,11 +58,11 @@ export function HeldForm<T extends Held, D>({
       aria-busy={busy}
       onSubmit={(e) => {
         e.preventDefault();
-        onSave();
+        onSave?.();
       }}
       // of a sheet Escape is its own
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return onSave();
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) return onSave?.();
         if (e.key !== 'Escape' || sheet) return;
         e.preventDefault();
         onAside();
@@ -60,30 +70,59 @@ export function HeldForm<T extends Held, D>({
     >
       {!sheet && <h3>{title}</h3>}
       {children}
-      {(told || (fixed && taken)) && (
+      {told && (
         <p className="er" role="alert">
-          {told ?? <b>Somebody else has set one here meanwhile.</b>}{' '}
-          {fixed && taken && (
-            <button type="button" className="lnk" onClick={taken}>
-              Change that one
-            </button>
-          )}
+          {told}
         </p>
       )}
       <div className="bt">
-        <span>
-          {level === 'org' && !of && `Every repository of ${name} gets it. `}
-          {level === 'server' && !of && 'Every repository on this server gets it. '}A running pipeline keeps what it
-          started with.
-        </span>
+        <span>{note}</span>
         <button type="button" className="btn quiet" aria-disabled={busy} onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="btn pri" aria-disabled={busy}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
+        {onSave && (
+          <button type="submit" className="btn pri" aria-disabled={busy}>
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+        )}
       </div>
     </form>
+  );
+}
+
+/** That of what is set by name. */
+export function HeldForm<T extends Held, D>({
+  form: { level, name, of, fixed, taken, told, ...form },
+  children,
+}: {
+  form: FormProps<T, D>;
+  children: ReactNode;
+}) {
+  return (
+    <FormFrame
+      {...form}
+      told={
+        (told || (fixed && taken)) && (
+          <>
+            {told ?? <b>Somebody else has set one here meanwhile.</b>}{' '}
+            {fixed && taken && (
+              <button type="button" className="lnk" onClick={taken}>
+                Change that one
+              </button>
+            )}
+          </>
+        )
+      }
+      note={
+        <>
+          {level === 'org' && !of && `Every repository of ${name} gets it. `}
+          {level === 'server' && !of && 'Every repository on this server gets it. '}A running pipeline keeps what it
+          started with.
+        </>
+      }
+    >
+      {children}
+    </FormFrame>
   );
 }
 

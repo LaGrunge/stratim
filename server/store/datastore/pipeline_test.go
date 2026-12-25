@@ -130,6 +130,23 @@ func TestPipelines(t *testing.T) {
 	assert.EqualValues(t, pipeline2, GetPipeline)
 }
 
+func TestPipelineNumbersByID(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Repo), new(model.Pipeline))
+	defer closer()
+	repo := &model.Repo{UserID: 1, FullName: "acme/engine", Owner: "acme", Name: "engine"}
+	assert.NoError(t, store.CreateRepo(repo))
+	first, second := &model.Pipeline{RepoID: repo.ID}, &model.Pipeline{RepoID: repo.ID}
+	assert.NoError(t, store.CreatePipeline(first))
+	assert.NoError(t, store.CreatePipeline(second))
+
+	numbers, err := store.PipelineNumbers(first.ID, second.ID, second.ID+100)
+	assert.NoError(t, err)
+	assert.Equal(t, map[int64]int64{first.ID: first.Number, second.ID: second.Number}, numbers)
+	numbers, err = store.PipelineNumbers()
+	assert.NoError(t, err)
+	assert.Empty(t, numbers)
+}
+
 func TestPipelineListFilter(t *testing.T) {
 	repo := &model.Repo{
 		UserID:   1,

@@ -1,0 +1,207 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The agents of a level: a row for each, a line for each pool of the autoscaler. */
+@layer components {
+  .stg .oo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 24px;
+    align-items: center;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 11px 11px 0 0;
+    scroll-margin: 80px 0;
+  }
+  .stg .oo.aim {
+    background: color-mix(in srgb, var(--accent) 7%, var(--s1));
+  }
+  .stg .oo p {
+    max-width: 640px;
+    margin-top: 2px;
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .stg .oo p:empty {
+    display: none;
+  }
+  .stg .oo > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .stg .oo :is(.er, .warn b) {
+    color: var(--fail-ink);
+  }
+  .stg .oo .segs {
+    height: 36px;
+  }
+  .stg .oo .segs button {
+    min-width: 48px;
+    justify-content: center;
+  }
+  .stg .agents .h-f .er {
+    color: var(--fail-ink);
+  }
+  .stg .a-n {
+    scroll-margin: 80px 0;
+  }
+  .stg .a-n > :is(.tk, .btn) {
+    margin-top: 10px;
+  }
+
+  .stg .a-r {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 190px 96px;
+  }
+  .stg .a-r .st > b {
+    display: block;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .a-r .st i {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .stg .a-r .st > :not(b) {
+    margin-left: 16px;
+    text-align: left;
+  }
+  .stg .a-r .s-off > b {
+    color: var(--ink2);
+  }
+  .stg .a-r :is(.s-off, .s-wait) i {
+    border: 1.5px solid var(--ink3);
+    background: none;
+  }
+  .stg .a-r .s-bad > b {
+    color: var(--fail-ink);
+  }
+  .stg .a-r .s-bad i {
+    border-radius: 2px;
+    background: var(--fail);
+  }
+  .stg .a-w {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 4px 8px 6px 0;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--inset);
+  }
+  .stg .a-w li {
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .stg .a-w code {
+    color: var(--ink);
+    font: 450 13px/20px var(--mono);
+  }
+
+  .stg .pool > button {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 20px;
+    background: var(--s2);
+    color: var(--ink2);
+    font: 400 13.5px/19px var(--sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .stg .pool > button[aria-disabled='true'] {
+    opacity: 1;
+  }
+  .stg .pool > button:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg .pool:not(:first-child),
+  .stg .pool > ul {
+    border-top: 1px solid var(--line);
+  }
+  .stg .pool:last-child > button:last-child {
+    border-radius: 0 0 11px 11px;
+  }
+  .stg .pool b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .pool b.no {
+    color: var(--fail-ink);
+  }
+  .stg .pool > button small {
+    display: block;
+    color: var(--ink2);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  /* the form */
+  .stg .tk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .stg .tk code {
+    display: grid;
+    align-items: center;
+    flex: 1 1 260px;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 36px;
+    padding: 7px 12px;
+    overflow-wrap: anywhere;
+  }
+  .stg .tk code.no {
+    color: var(--ink3);
+    font-family: var(--sans);
+  }
+  .stg .kv {
+    display: grid;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .stg .kv > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px;
+    gap: 8px;
+    align-items: center;
+  }
+  .stg .fx {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 24px;
+  }
+  .stg .fx dt {
+    color: var(--ink2);
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .stg .fx dd {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+}

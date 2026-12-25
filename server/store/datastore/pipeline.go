@@ -61,6 +61,20 @@ func (s storage) PipelinesKept(ids ...int64) (map[int64]bool, error) {
 	return kept, nil
 }
 
+func (s storage) PipelineNumbers(ids ...int64) (map[int64]int64, error) {
+	numbers := make(map[int64]int64, len(ids))
+	for batch := range slices.Chunk(ids, pipelinesBatch) {
+		var found []*model.Pipeline
+		if err := s.engine.Cols("id", "number").In("id", batch).Find(&found); err != nil {
+			return nil, err
+		}
+		for _, p := range found {
+			numbers[p.ID] = p.Number
+		}
+	}
+	return numbers, nil
+}
+
 func (s storage) GetPipelineBadge(repo *model.Repo, branch string, events []model.WebhookEvent) (*model.Pipeline, error) {
 	pipeline := new(model.Pipeline)
 	return pipeline, wrapGet(s.engine.

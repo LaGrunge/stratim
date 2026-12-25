@@ -18,7 +18,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useCopy } from '../../lib/clipboard';
 import { DAYS } from '../../lib/model/tokens';
-import { useSecondClick } from '../../lib/secondClick';
+import { Bar } from './Ask';
 
 /** How long a token is to live. */
 export const Days = ({ name, value, onPick }: { name: string; value: number; onPick: (days: number) => void }) => (
@@ -75,33 +75,11 @@ export function Leaving({ on, title, children }: { on: () => boolean; title: str
     enableBeforeUnload: () => lost.current(),
     withResolver: true,
   });
-  const stay = useRef<HTMLButtonElement>(null);
-  const asks = leaving.status === 'blocked';
-  useSecondClick(asks);
-  useEffect(() => {
-    if (asks) stay.current?.focus();
-  }, [asks]);
-  if (!asks) return null;
   return (
-    <div
-      className="foot chg h-b"
-      role="group"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        leaving.reset();
-      }}
-    >
-      <span>
-        <b>{title}</b> {children}
-      </span>
-      <button type="button" className="btn quiet" onClick={leaving.proceed}>
-        Leave
-      </button>
-      <button type="button" className="btn" ref={stay} onClick={leaving.reset}>
-        Stay
-      </button>
-    </div>
+    leaving.status === 'blocked' && (
+      <Bar title={title} no="Stay" yes="Leave" esc onNo={leaving.reset} onYes={leaving.proceed}>
+        {children}
+      </Bar>
+    )
   );
 }

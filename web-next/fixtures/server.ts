@@ -44,6 +44,8 @@
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
 // POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
+// POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
+// and what became of one by its id
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -57,6 +59,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
+import { agentsApi, agentsDown, agentsV2, orgApi, setAgents, type AgentsMode } from './agents.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
@@ -96,10 +99,13 @@ import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import {
   changeSettings,
   isServerAdmin,
+  mayHaveAgents,
   overridesOf,
   PUBLIC_KEY,
   settingsName,
   orgList,
+  ORGS,
+  OTHER,
   orgOf,
   setSettings,
   settingsMode,
@@ -153,6 +159,7 @@ function init() {
   setTeam(new URLSearchParams());
   setCrons('few');
   setSettings('admin');
+  setAgents('few');
   setSecrets('many');
   setRegistries('few');
   setTokens('few');
@@ -1035,6 +1042,29 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/forges')
     return send(req, res, 200, [{ id: 1, type: 'github', url: 'https://github.com', client: '' }]);
   if (path === '/api/v2/meta') return send(req, res, 200, { features: { api_docs: hasDocs() } });
+  if ((m = /^\/api\/v2\/(?:orgs\/(\d+)\/)?agents$/.exec(path))) {
+    const org = m[1] === undefined ? undefined : Number(m[1]);
+    if (org === undefined ? !isServerAdmin() : settingsMode() === 'reader')
+      return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin sees the agents' } });
+    if (org !== undefined && !mayHaveAgents()) return notFound(req, res);
+    if (agentsDown())
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    return send(req, res, 200, agentsV2(org === undefined ? 'server' : 'org', org ?? 0));
+  }
+  if ((m = /^\/api\/(?:orgs\/(\d+)\/)?agents(?:\/(\d+))?$/.exec(path) ?? /^\/api\/orgs\/(\d+)$/.exec(path))) {
+    const read = req.method === 'GET';
+    const say = (status: number, text: string) =>
+      void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
+    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
+    const asked = read || req.method === 'DELETE' ? {} : await body(req);
+    const [, org, id] = m;
+    const a = path.includes('/agents')
+      ? agentsApi(req.method!, org ? 'org' : 'server', Number(org ?? 0), id ? Number(id) : undefined, asked)
+      : orgApi(req.method!, Number(org), asked);
+    if (typeof a.body === 'object') return send(req, res, a.status, a.body);
+    return say(a.status, String(a.body ?? ''));
+  }
   if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?(secrets|registries)(?:\/([^/]+))?$/.exec(path))) {
     const read = req.method === 'GET';
     const level = (m[1] ?? 'server') as 'repo' | 'org' | 'server';
@@ -1212,6 +1242,11 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
+  if ((m = /^\/api\/orgs\/lookup\/([^/]+)$/.exec(path))) {
+    const org = [...ORGS, OTHER].find((o) => o.name === decodeURIComponent(m![1]!));
+    if (org && (org !== OTHER || isServerAdmin())) return send(req, res, 200, org);
+    return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('');
+  }
   if (path === '/api/v2/whoami') {
     if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
     const login = signedAs() || ME;
@@ -1525,6 +1560,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/tokens' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setTokens(mode as TokensMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/agents' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setAgents(mode as AgentsMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

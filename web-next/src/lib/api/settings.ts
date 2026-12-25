@@ -18,7 +18,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { get, HttpError, keys } from './client';
 import type { SettingsOverrides } from './generated';
-import type { LevelSettings, OrgList, RepoList, SettingsSchema } from './types';
+import type { LevelSettings, Org, OrgList, RepoList, SettingsSchema } from './types';
 
 /** Who sets: a repository, or an organization for all of its own. */
 export type SetsAt = 'repo' | 'org';
@@ -69,6 +69,14 @@ export const settingsQ = {
       queryKey: ['orgs'],
       queryFn: ({ signal }) => get<OrgList>('api/v2/orgs', signal),
       staleTime: 5 * 60_000,
+    }),
+  /** Any of them by its name, for an admin of the server. */
+  org: (name: string) =>
+    queryOptions({
+      queryKey: ['orgs', name],
+      queryFn: ({ signal }) => get<Org>('api/orgs/lookup/' + encodeURIComponent(name), signal),
+      staleTime: 5 * 60_000,
+      retry: false,
     }),
   /** All repositories of the user: the lists take the newest of them. */
   repos: () =>
