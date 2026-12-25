@@ -55,6 +55,10 @@ func ignored(why string) result {
 
 func failed(err error) result { return result{state: model.DeliveryFailed, err: err} }
 
+func ofAnother(repo *model.Repo) result {
+	return failed(fmt.Errorf("the webhook is of another repo than %s, its token's", repo.FullName))
+}
+
 // process makes the pipeline of the delivery, as the forge parses it.
 func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 	if d.PipelineID != 0 {
@@ -113,7 +117,7 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		return failed(errors.New("the forge tells no repo of the webhook"))
 	}
 	if repo.ForgeRemoteID != repoFromForge.ForgeRemoteID {
-		return failed(fmt.Errorf("the webhook is of another repo than %s, its token's", repo.FullName))
+		return ofAnother(repo)
 	}
 	switch {
 	case in.pulls == nil:
@@ -164,6 +168,8 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		return retry(err)
 	case !repo.IsActive:
 		return ignored("the repo is not active")
+	case repo.ForgeRemoteID != repoFromForge.ForgeRemoteID:
+		return ofAnother(repo)
 	}
 
 	is, err := store.SettingsOf(in.store, repo)

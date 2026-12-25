@@ -417,6 +417,10 @@ func TestProcessChangedMeanwhile(t *testing.T) {
 			require.NoError(t, fx.store.UpdateRepo(repo))
 		}, "the repo is not active"},
 		"deleted": {func(t *testing.T, fx *fixture, repo *model.Repo) { require.NoError(t, fx.store.DeleteRepo(repo)) }, "the repo was deleted"},
+		"of another now": {func(t *testing.T, fx *fixture, repo *model.Repo) {
+			repo.ForgeRemoteID, repo.Branch = "11", "trunk"
+			require.NoError(t, fx.store.UpdateRepo(repo))
+		}, "the webhook is of another repo than owner/repo, its token's"},
 		"connected again": {func(t *testing.T, fx *fixture, repo *model.Repo) {
 			repo.WebhookSecret = "newer"
 			require.NoError(t, fx.store.UpdateRepo(repo))
@@ -436,8 +440,9 @@ func TestProcessChangedMeanwhile(t *testing.T) {
 				return &hooked, skipped(), nil
 			}).Once()
 			res := fx.inbox.process(t.Context(), d)
-			assert.Equal(t, model.DeliveryIgnored, res.state)
 			assert.EqualError(t, res.err, test.why)
+			assert.False(t, res.retry)
+			assert.Zero(t, res.pipeline)
 			is, err := fx.store.GetRepo(fx.repo.ID)
 			if name == "deleted" {
 				require.ErrorIs(t, err, store_types.ErrRecordNotExist)

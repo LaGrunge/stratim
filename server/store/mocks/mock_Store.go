@@ -9292,74 +9292,6 @@ func (_c *MockStore_OrgFindByName_Call) RunAndReturn(run func(s string, n int64)
 	return _c
 }
 
-// OrgFindByRemoteID provides a mock function for the type MockStore
-func (_mock *MockStore) OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error) {
-	ret := _mock.Called(forgeID, remoteID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for OrgFindByRemoteID")
-	}
-
-	var r0 *model.Org
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int64, model.ForgeRemoteID) (*model.Org, error)); ok {
-		return returnFunc(forgeID, remoteID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int64, model.ForgeRemoteID) *model.Org); ok {
-		r0 = returnFunc(forgeID, remoteID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*model.Org)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int64, model.ForgeRemoteID) error); ok {
-		r1 = returnFunc(forgeID, remoteID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_OrgFindByRemoteID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgFindByRemoteID'
-type MockStore_OrgFindByRemoteID_Call struct {
-	*mock.Call
-}
-
-// OrgFindByRemoteID is a helper method to define mock.On call
-//   - forgeID int64
-//   - remoteID model.ForgeRemoteID
-func (_e *MockStore_Expecter) OrgFindByRemoteID(forgeID any, remoteID any) *MockStore_OrgFindByRemoteID_Call {
-	return &MockStore_OrgFindByRemoteID_Call{Call: _e.mock.On("OrgFindByRemoteID", forgeID, remoteID)}
-}
-
-func (_c *MockStore_OrgFindByRemoteID_Call) Run(run func(forgeID int64, remoteID model.ForgeRemoteID)) *MockStore_OrgFindByRemoteID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int64
-		if args[0] != nil {
-			arg0 = args[0].(int64)
-		}
-		var arg1 model.ForgeRemoteID
-		if args[1] != nil {
-			arg1 = args[1].(model.ForgeRemoteID)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_OrgFindByRemoteID_Call) Return(org *model.Org, err error) *MockStore_OrgFindByRemoteID_Call {
-	_c.Call.Return(org, err)
-	return _c
-}
-
-func (_c *MockStore_OrgFindByRemoteID_Call) RunAndReturn(run func(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error)) *MockStore_OrgFindByRemoteID_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // OrgGet provides a mock function for the type MockStore
 func (_mock *MockStore) OrgGet(n int64) (*model.Org, error) {
 	ret := _mock.Called(n)
@@ -9670,6 +9602,74 @@ func (_c *MockStore_OrgLookup_Call) Return(org *model.Org, err error) *MockStore
 }
 
 func (_c *MockStore_OrgLookup_Call) RunAndReturn(run func(s string) (*model.Org, error)) *MockStore_OrgLookup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// OrgOfOwner provides a mock function for the type MockStore
+func (_mock *MockStore) OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (*model.Org, error) {
+	ret := _mock.Called(forgeID, owner)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgOfOwner")
+	}
+
+	var r0 *model.Org
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, model.ForgeRemoteID) (*model.Org, error)); ok {
+		return returnFunc(forgeID, owner)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, model.ForgeRemoteID) *model.Org); ok {
+		r0 = returnFunc(forgeID, owner)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*model.Org)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, model.ForgeRemoteID) error); ok {
+		r1 = returnFunc(forgeID, owner)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OrgOfOwner_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgOfOwner'
+type MockStore_OrgOfOwner_Call struct {
+	*mock.Call
+}
+
+// OrgOfOwner is a helper method to define mock.On call
+//   - forgeID int64
+//   - owner model.ForgeRemoteID
+func (_e *MockStore_Expecter) OrgOfOwner(forgeID any, owner any) *MockStore_OrgOfOwner_Call {
+	return &MockStore_OrgOfOwner_Call{Call: _e.mock.On("OrgOfOwner", forgeID, owner)}
+}
+
+func (_c *MockStore_OrgOfOwner_Call) Run(run func(forgeID int64, owner model.ForgeRemoteID)) *MockStore_OrgOfOwner_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 model.ForgeRemoteID
+		if args[1] != nil {
+			arg1 = args[1].(model.ForgeRemoteID)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OrgOfOwner_Call) Return(org *model.Org, err error) *MockStore_OrgOfOwner_Call {
+	_c.Call.Return(org, err)
+	return _c
+}
+
+func (_c *MockStore_OrgOfOwner_Call) RunAndReturn(run func(forgeID int64, owner model.ForgeRemoteID) (*model.Org, error)) *MockStore_OrgOfOwner_Call {
 	_c.Call.Return(run)
 	return _c
 }

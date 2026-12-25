@@ -69,7 +69,8 @@ type Store interface {
 	// Whether it is active, its user and its secret are written with it: the repo is to be
 	// read again under webhook.LockRepo first.
 	UpdateRepo(*model.Repo) error
-	// RepoTold writes what a webhook tells of the repo: its links, branch and visibility.
+	// RepoTold writes what a webhook tells of the repo: its links, branch and visibility,
+	// unless it has another ID on the forge by now.
 	RepoTold(*model.Repo) error
 	// RepoForgeChecked writes how the repo stands with its forge, and the entry into
 	// its journal unless that is nil, both or neither.
@@ -589,8 +590,10 @@ type Store interface {
 	OrgCreate(*model.Org) error
 	OrgGet(int64) (*model.Org, error)
 	OrgFindByName(string, int64) (*model.Org, error)
-	// OrgFindByRemoteID finds the organization by the ID it has on the forge.
-	OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error)
+	// OrgOfOwner is the organization of the owner with the ID on the forge, whatever its
+	// name: that with the ID, else that of the user with it, if it has no ID and no other
+	// user, which is given the ID.
+	OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (*model.Org, error)
 	// OrgSetRemoteID writes the ID the organization has on its forge. One that has
 	// another keeps it: ErrRecordNotExist. ErrInsertDuplicateDetected when another
 	// organization has the ID.
@@ -602,8 +605,8 @@ type Store interface {
 	// OrgUpdate writes the columns of the organization, by default all but the settings
 	// and the ID on the forge. ErrOrgNameTaken when another one has the name.
 	OrgUpdate(org *model.Org, cols ...string) error
-	// OrgOfUser is the organization of the user: that with their ID on the forge, which
-	// takes their login; else that with their login, if nothing is of it; else one that
+	// OrgOfUser is the organization of the user: that of OrgOfOwner, which takes their
+	// login; else that with their login, if nothing is of it; else one that
 	// is made. ErrOrgNameTaken when another one has the login. A user who is stored has it
 	// from then on.
 	OrgOfUser(*model.User) (*model.Org, error)

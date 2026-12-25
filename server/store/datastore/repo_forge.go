@@ -49,6 +49,9 @@ func (s storage) RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) 
 		if err := wrapGet(s.forUpdate(sess.ID(repoID)).Get(was)); err != nil {
 			return of, nil, err
 		}
+		if to.Of != "" && was.ForgeRemoteID != to.Of {
+			return of, nil, fmt.Errorf("%s with the ID %s: %w", was.FullName, to.Of, types.ErrRecordNotExist)
+		}
 		orgName := func(id int64) (string, error) {
 			org := new(model.Org)
 			_, err := sess.ID(id).Cols("name").Get(org)

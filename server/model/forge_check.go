@@ -57,4 +57,7 @@ type RepoPlace struct {
 	// OrgRenamed is the ID that organization has on the forge when it is to have the
 	// name of the owner from now on, "" to leave its name.
 	OrgRenamed ForgeRemoteID
+	// Of is the ID the repo had on the forge when its place was asked for, "" not to
+	// tell: one that is of another by now is not moved.
+	Of ForgeRemoteID
 }

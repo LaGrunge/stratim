@@ -323,6 +323,55 @@ func TestDisableRepoFirstHere(t *testing.T) {
 	}
 }
 
+// TestLockedCallsEnd: the forge is not waited for without end while a repo is locked.
+func TestLockedCallsEnd(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: user.ID, WebhookSecret: "secret", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	ends := mock.MatchedBy(func(ctx context.Context) bool {
+		until, ok := ctx.Deadline()
+		return ok && time.Until(until) <= lockedTimeout
+	})
+	for _, test := range []struct {
+		name, target string
+		call         func(*gin.Context)
+	}{
+		{"repair", "/", RepairRepo},
+		{"move", "/?to=alice/r", MoveRepo},
+		{"turn off", "/", DeleteRepo},
+		{"turn on", "/?forge_remote_id=10", PostRepo},
+		{"delete", "/?remove=true", DeleteRepo},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mgr, f := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t)
+			mgr.EXPECT().ForgeFromRepo(mock.Anything).Return(f, nil).Maybe()
+			mgr.EXPECT().ForgeFromUser(mock.Anything).Return(f, nil).Maybe()
+			server.Config.Services.Manager = mgr
+			server.Config.Server.WebhookHost = "https://woodpecker.example"
+			server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+			told := *repo
+			told.Perm, told.OwnerRemoteID = &model.Perm{Admin: true}, "1"
+			f.EXPECT().Repo(ends, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&told, nil).Maybe()
+			f.EXPECT().Activate(ends, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			f.EXPECT().Deactivate(ends, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			now, err := s.GetRepo(repo.ID)
+			require.NoError(t, err)
+			tc := newTestContext(t, s)
+			withUser(user)(tc)
+			withRepo(now, &model.Perm{Admin: true})(tc)
+			tc.Ctx.Request = httptest.NewRequest(http.MethodPost, test.target, nil)
+			test.call(tc.Ctx)
+			assert.Less(t, tc.Ctx.Writer.Status(), http.StatusBadRequest, tc.Recorder.Body.String())
+			assert.NotEmpty(t, f.Calls)
+		})
+	}
+}
+
 func TestDeleteRepoDeletesStoredLogs(t *testing.T) {
 	s := newTestStore(t)
 

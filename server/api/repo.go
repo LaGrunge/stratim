@@ -50,17 +50,23 @@ func abortFollow(c *gin.Context, err error) {
 	c.String(http.StatusInternalServerError, "Could not take over the owner and the name of the repository from the forge.")
 }
 
-// lockRepo holds the repo as webhook.LockRepo does, and reads it again.
-func lockRepo(_store store.Store, repo *model.Repo) (unlock func(), err error) {
-	unlock = webhook.LockRepo(repo.ID)
+// lockedTimeout is how long the forge is waited for while a repo is locked, all calls
+// together.
+const lockedTimeout = time.Minute
+
+// lockRepo holds the repo as webhook.LockRepo does, and reads it again. The forge is to
+// be asked with the context until unlock.
+func lockRepo(c *gin.Context, _store store.Store, repo *model.Repo) (ctx context.Context, unlock func(), err error) {
+	release := webhook.LockRepo(repo.ID)
 	now, err := _store.GetRepo(repo.ID)
 	if err != nil {
-		unlock()
-		return nil, err
+		release()
+		return nil, nil, err
 	}
 	now.Perm = repo.Perm
 	*repo = *now
-	return unlock, nil
+	ctx, cancel := context.WithTimeout(c, lockedTimeout)
+	return ctx, func() { cancel(); release() }, nil
 }
 
 // PostRepo
@@ -91,9 +97,12 @@ func PostRepo(c *gin.Context) {
 	}
 
 	repo, err := _store.GetRepoForgeID(user.ForgeID, forgeRemoteID)
+	ctx := context.Context(c)
 	if err == nil {
+		var locked context.Context
 		var unlock func()
-		if unlock, err = lockRepo(_store, repo); err == nil {
+		if locked, unlock, err = lockRepo(c, _store, repo); err == nil {
+			ctx = locked
 			defer unlock()
 		}
 	}
@@ -109,7 +118,7 @@ func PostRepo(c *gin.Context) {
 	}
 
 	asked := time.Now()
-	from, err := _forge.Repo(c, user, forgeRemoteID, "", "")
+	from, err := _forge.Repo(ctx, user, forgeRemoteID, "", "")
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Could not fetch repository from forge.")
 		return
@@ -125,13 +134,13 @@ func PostRepo(c *gin.Context) {
 
 	from.ForgeID = user.ForgeID
 	if enabledOnce {
-		if err := webhook.Follow(c, _store, _forge, user, repo, from, changedBy(c)); err != nil {
+		if err := webhook.Follow(ctx, _store, _forge, user, repo, from, changedBy(c)); err != nil {
 			abortFollow(c, err)
 			return
 		}
 		repo.Update(from)
 	} else {
-		org, err := webhook.OrgOfNew(c, _store, _forge, user, from)
+		org, err := webhook.OrgOfNew(ctx, _store, _forge, user, from)
 		if err != nil {
 			abortFollow(c, err)
 			return
@@ -156,7 +165,7 @@ func PostRepo(c *gin.Context) {
 		return
 	}
 
-	err = _forge.Activate(c, user, repo, hookURL)
+	err = _forge.Activate(ctx, user, repo, hookURL)
 	if err != nil {
 		msg := "could not create webhook in forge."
 		log.Error().Err(err).Msg(msg)
@@ -250,7 +259,7 @@ func ChownRepo(c *gin.Context) {
 	repo := session.Repo(c)
 	user := session.User(c)
 
-	unlock, err := lockRepo(_store, repo)
+	_, unlock, err := lockRepo(c, _store, repo)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -410,7 +419,7 @@ func DeleteRepo(c *gin.Context) {
 
 	forge.Refresh(c, _forge, _store, user)
 
-	unlock, err := lockRepo(_store, repo)
+	ctx, unlock, err := lockRepo(c, _store, repo)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -425,7 +434,7 @@ func DeleteRepo(c *gin.Context) {
 		return
 	}
 
-	if err := _forge.Deactivate(c, user, repo, server.Config.Server.WebhookHost); err != nil {
+	if err := _forge.Deactivate(ctx, user, repo, server.Config.Server.WebhookHost); err != nil {
 		log.Error().Err(err).Msgf("could not deactivate repo [%d] on forge", repo.ID)
 
 		// in case we want to delete the repo on our side we should not worry to much on the forge side
@@ -543,7 +552,7 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	unlock, err := lockRepo(_store, repo)
+	ctx, unlock, err := lockRepo(c, _store, repo)
 	if err != nil {
 		handleDBError(c, err)
 		return
@@ -551,7 +560,7 @@ func MoveRepo(c *gin.Context) {
 	defer unlock()
 
 	asked := time.Now()
-	from, err := _forge.Repo(c, user, "", owner, name)
+	from, err := _forge.Repo(ctx, user, "", owner, name)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
@@ -563,7 +572,7 @@ func MoveRepo(c *gin.Context) {
 	}
 
 	was := repo.ForgeRemoteID
-	if err := webhook.Follow(c, _store, _forge, user, repo, from, changedBy(c)); err != nil {
+	if err := webhook.Follow(ctx, _store, _forge, user, repo, from, changedBy(c)); err != nil {
 		abortFollow(c, err)
 		return
 	}
@@ -592,10 +601,10 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
-	if err := _forge.Deactivate(c, user, repo, host); err != nil {
+	if err := _forge.Deactivate(ctx, user, repo, host); err != nil {
 		log.Trace().Err(err).Msgf("deactivate repo '%s' for move to activate later, got an error", strconv.FormatInt(repo.ID, 10))
 	}
-	if err := _forge.Activate(c, user, repo, hookURL); err != nil {
+	if err := _forge.Activate(ctx, user, repo, hookURL); err != nil {
 		c.String(http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -677,7 +686,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 		return err
 	}
 
-	unlock, err := lockRepo(_store, repo)
+	ctx, unlock, err := lockRepo(c, _store, repo)
 	if err != nil {
 		return err
 	}
@@ -690,15 +699,15 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 
 	// refresh user token if necessary
-	forge.Refresh(c, _forge, _store, repoUser)
+	forge.Refresh(ctx, _forge, _store, repoUser)
 
 	asked := time.Now()
-	from, err := _forge.Repo(c, repoUser, repo.ForgeRemoteID, repo.Owner, repo.Name)
+	from, err := _forge.Repo(ctx, repoUser, repo.ForgeRemoteID, repo.Owner, repo.Name)
 	if err != nil {
 		// If we have valid ForgeRemoteID and can not find the repo,
 		// we assume the repo was deleted and try to get a new one if it was re-created.
 		if errors.Is(err, forge_types.ErrRepoNotFound) && repo.ForgeRemoteID.IsValid() {
-			from, err = _forge.Repo(c, repoUser, "", repo.Owner, repo.Name)
+			from, err = _forge.Repo(ctx, repoUser, "", repo.Owner, repo.Name)
 			if err == nil {
 				log.Debug().Str("repoFullName", repo.FullName).
 					Str("old ForgeRemoteID", string(repo.ForgeRemoteID)).Str("new ForgeRemoteID", string(from.ForgeRemoteID)).
@@ -714,7 +723,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	from.ForgeID = repo.ForgeID
 
 	was := repo.ForgeRemoteID
-	if err := webhook.Follow(c, _store, _forge, repoUser, repo, from, changedBy(c)); err != nil {
+	if err := webhook.Follow(ctx, _store, _forge, repoUser, repo, from, changedBy(c)); err != nil {
 		return err
 	}
 	repo.Update(from)
@@ -744,11 +753,11 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	pullsMoved(repo, was)
 
 	// remove webhook (deactivate) and recreate it (activate)
-	if err := _forge.Deactivate(c, repoUser, repo, host); err != nil {
+	if err := _forge.Deactivate(ctx, repoUser, repo, host); err != nil {
 		log.Debug().Err(err).Msgf("deactivate repo '%s' to repair failed", repo.FullName)
 	}
 
-	if err := _forge.Activate(c, repoUser, repo, hookURL); err != nil {
+	if err := _forge.Activate(ctx, repoUser, repo, hookURL); err != nil {
 		return err
 	}
 	webhook.Connected(_store, _forge, repo)

@@ -195,3 +195,17 @@ func TestUserWithoutOrg(t *testing.T) {
 	_, err = store.OrgGet(org.ID)
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
+
+func TestGetUserByLoginInAnyCase(t *testing.T) {
+	store, closer := newTestStore(t, new(model.User), new(model.Org))
+	defer closer()
+	user := &model.User{ForgeID: 1, ForgeRemoteID: "0", Login: "ann", Hash: "a"}
+	require.NoError(t, store.CreateUser(user))
+	for _, login := range []string{"ann", "Ann"} {
+		is, err := store.GetUserByLogin(1, login)
+		require.NoError(t, err)
+		assert.Equal(t, user.ID, is.ID)
+	}
+	_, err := store.GetUserByLogin(2, "ann")
+	require.ErrorIs(t, err, types.ErrRecordNotExist)
+}

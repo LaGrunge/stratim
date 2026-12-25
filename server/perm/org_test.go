@@ -32,6 +32,8 @@ func TestInOwnOrg(t *testing.T) {
 		all  bool
 	}{
 		"theirs":         {&model.User{Login: "ann", ForgeID: 1, OrgID: 3}, &model.Org{ID: 3, Name: "was", ForgeID: 1}, true},
+		"with their ID":  {&model.User{Login: "ann", ForgeID: 1, ForgeRemoteID: "9", OrgID: 3}, &model.Org{ID: 3, Name: "ann", ForgeID: 1, ForgeRemoteID: "9"}, true},
+		"with another":   {&model.User{Login: "ann", ForgeID: 1, ForgeRemoteID: "9", OrgID: 3}, &model.Org{ID: 3, Name: "ann", ForgeID: 1, ForgeRemoteID: "5"}, false},
 		"of their name":  {&model.User{Login: "ann", ForgeID: 1, OrgID: 3}, &model.Org{ID: 4, Name: "ann", ForgeID: 1}, false},
 		"they have none": {&model.User{Login: "ann", ForgeID: 1}, &model.Org{Name: "ann", ForgeID: 1}, false},
 	} {

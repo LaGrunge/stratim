@@ -47,7 +47,7 @@ const (
 	restoreEvery = 24 * time.Hour
 	// AskAgain is how long the server waits after the forge gave no answer.
 	askAgain = 15 * time.Minute
-	// NoAnswerFor is how long that a repo stands well is told without another answer.
+	// NoAnswerFor is how long how a repo stood is told while the forge gives no answer.
 	noAnswerFor = 3 * time.Hour
 )
 
@@ -194,8 +194,8 @@ func (c *checking) check(ctx context.Context) error {
 		return err
 	}
 	err = Follow(ctx, c.store, c.forge, c.user, c.repo, told, model.ByServer)
-	if refused, ok := errors.AsType[*OwnerRefused](err); ok {
-		return c.note(model.ForgeUnsettled, refused.Reason)
+	if _, ok := errors.AsType[*OwnerRefused](err); ok {
+		return c.note(model.ForgeUnsettled, c.repo.ForgeCheck.Reason)
 	}
 	if err != nil {
 		return err
@@ -309,16 +309,41 @@ func (r *Reconciler) noteOf(repo *model.Repo, state model.ForgeState, reason str
 	}, nil)
 }
 
-// checkDue tells whether the repo is to be compared with its forge again.
-func (r *Reconciler) checkDue(repo *model.Repo) bool {
-	return r.now().Sub(time.Unix(repo.ForgeCheck.CheckedAt, 0)) >= checkEvery && r.now().Sub(r.unanswered[repo.ID]) >= askAgain
+// silence is how long the forge has given no answer about a repo.
+type silence struct {
+	since time.Time
+	asked time.Time // last, zero when it was not
 }
 
-// outdate notes of a repo that stood well that it is not known any more, when the forge
-// did not answer for long.
+// silent notes that the forge gives no answer about the repo, which it was asked for, or
+// was not as it limits the calls of its owner.
+func (r *Reconciler) silent(repo *model.Repo, asked bool) {
+	is := r.unanswered[repo.ID]
+	if is.since.IsZero() || is.since.Before(time.Unix(repo.ForgeCheck.CheckedAt, 0)) {
+		is = silence{since: r.now()}
+	}
+	if asked {
+		is.asked = r.now()
+	}
+	r.unanswered[repo.ID] = is
+}
+
+// checkDue tells whether the repo is to be compared with its forge again.
+func (r *Reconciler) checkDue(repo *model.Repo) bool {
+	return r.now().Sub(time.Unix(repo.ForgeCheck.CheckedAt, 0)) >= checkEvery && r.now().Sub(r.unanswered[repo.ID].asked) >= askAgain
+}
+
+// outdate notes of a repo that stood well, or was not looked at yet, that it is not known
+// how it stands, when the forge did not answer for long.
 func (r *Reconciler) outdate(repo *model.Repo) {
 	is := repo.ForgeCheck
-	if is.State != model.ForgeOK && is.State != model.ForgeRestored || r.now().Sub(time.Unix(is.CheckedAt, 0)) < noAnswerFor {
+	switch is.State {
+	case model.ForgeOK, model.ForgeRestored, "":
+	default:
+		return
+	}
+	since := r.unanswered[repo.ID].since
+	if since.IsZero() || since.Before(time.Unix(is.CheckedAt, 0)) || r.now().Sub(since) < noAnswerFor {
 		return
 	}
 	now, err := r.store.GetRepo(repo.ID)

@@ -37,6 +37,9 @@ type OwnerRefused struct{ Reason string }
 
 func (e *OwnerRefused) Error() string { return e.Reason }
 
+// thenAgain is told with a refusal noted: no pipeline is made of the webhooks meanwhile.
+const thenAgain = " Once it is settled, push again, or have the forge deliver its webhook again."
+
 func nameTaken(fullName string) error {
 	return &OwnerRefused{"The repository is called " + fullName + " on the forge, and another repository has that name here. If that one is gone, remove it here; if it has another name too, press \"Connect again\" in its settings."}
 }
@@ -96,7 +99,7 @@ func Follow(ctx context.Context, s store.Store, f forge.Forge, user *model.User,
 	err := follow(ctx, s, f, user, repo, told, by)
 	is := repo.ForgeCheck
 	if refused, ok := errors.AsType[*OwnerRefused](err); ok {
-		is.State, is.Reason = model.ForgeUnsettled, refused.Reason
+		is.State, is.Reason = model.ForgeUnsettled, refused.Reason+thenAgain
 	} else if err == nil && is.State == model.ForgeUnsettled {
 		// settled: looked at again as soon as can be
 		is.State, is.Reason, is.CheckedAt = "", "", 0
@@ -121,7 +124,7 @@ func follow(ctx context.Context, s store.Store, f forge.Forge, user *model.User,
 	if told.FullName == repo.FullName && org.ID == repo.OrgID && !renamed {
 		return nil
 	}
-	to := model.RepoPlace{Owner: told.Owner, Name: told.Name, FullName: told.FullName, OrgID: org.ID}
+	to := model.RepoPlace{Owner: told.Owner, Name: told.Name, FullName: told.FullName, OrgID: org.ID, Of: repo.ForgeRemoteID}
 	if renamed {
 		to.OrgRenamed = org.ForgeRemoteID
 	}
@@ -149,12 +152,20 @@ func follow(ctx context.Context, s store.Store, f forge.Forge, user *model.User,
 // OrgOfNew is the organization of the owner the forge told of a repo that is enabled for
 // the first time.
 func OrgOfNew(ctx context.Context, s store.Store, f forge.Forge, user *model.User, told *model.Repo) (*model.Org, error) {
-	org, _, err := orgOf(ctx, s, f, user, new(model.Repo), told)
+	org, renamed, err := orgOf(ctx, s, f, user, new(model.Repo), told)
+	if err != nil || !renamed {
+		return org, err
+	}
+	org.Name = told.Owner
+	err = s.OrgUpdate(org, "name")
+	if errors.Is(err, store_types.ErrOrgNameTaken) {
+		err = orgNameTaken(told.Owner)
+	}
 	return org, err
 }
 
 // orgOf tells whose the repo is, as the forge told the server of it: the organization
-// with the ID of its owner, renamed when it has another name here; else that with the
+// of its owner by the ID, see OrgOfOwner of the store, renamed when it has another name here; else that with the
 // name of the owner, once it is told to be the owner's, whose ID it is given; else one
 // that is made. An OwnerRefused when that is not known.
 func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, repo, told *model.Repo) (org *model.Org, renamed bool, err error) {
@@ -168,7 +179,7 @@ func orgOf(ctx context.Context, s store.Store, f forge.Forge, user *model.User, 
 		return nil, false, err
 	}
 	if id.IsValid() {
-		org, err = s.OrgFindByRemoteID(told.ForgeID, id)
+		org, err = s.OrgOfOwner(told.ForgeID, id)
 		if err == nil && isNamed && named.ID != org.ID {
 			return nil, false, otherOwner(s, named, id)
 		}
@@ -219,8 +230,8 @@ func OwnsOrg(ctx context.Context, s store.Store, f forge.Forge, user *model.User
 	return proveOwner(ctx, s, f, user, org, 0, user.Login, user.ForgeRemoteID)
 }
 
-// proveOwner is nil when the organization is of the owner that has the name and the ID on
-// the forge: as nothing is of another in it, or as the forge tells that owner of a repo
+// proveOwner is nil when the organization, that OrgOfOwner of the store does not tell to be
+// the owner's, is of the owner that has the name and the ID on the forge: as nothing is of another in it, or as the forge tells that owner of a repo
 // of it now, but the one with repoID.
 func proveOwner(ctx context.Context, s store.Store, f forge.Forge, user *model.User, org *model.Org, repoID int64, owner string, id model.ForgeRemoteID) error {
 	if empty, err := s.OrgIsEmpty(org.ID, id); err != nil || empty {

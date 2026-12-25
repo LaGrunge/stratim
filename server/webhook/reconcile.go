@@ -93,8 +93,8 @@ type Reconciler struct {
 	// early are the last times a repo was compared before it was due, by id: of Once
 	// alone.
 	early map[int64]time.Time
-	// unanswered are when the forge last gave no answer about a repo, by id: of Once alone.
-	unanswered map[int64]time.Time
+	// unanswered are the repos the forge gives no answer about, by id: of Once alone.
+	unanswered map[int64]silence
 }
 
 // NewReconciler makes a Reconciler of the active repos of s.
@@ -102,7 +102,7 @@ func NewReconciler(s store.Store, opts ReconcilerOptions) *Reconciler {
 	r := &Reconciler{
 		store: s, every: opts.Every, firstAfter: opts.FirstAfter, link: opts.Link, now: opts.Now,
 		forgeOf: opts.ForgeOf, inbox: opts.Inbox, reviews: opts.Reviews,
-		early: make(map[int64]time.Time), unanswered: make(map[int64]time.Time),
+		early: make(map[int64]time.Time), unanswered: make(map[int64]silence),
 	}
 	if r.forgeOf == nil {
 		r.forgeOf = func(repo *model.Repo) (forge.Forge, error) {
@@ -152,6 +152,9 @@ func (r *Reconciler) Once(ctx context.Context) int {
 			break
 		}
 		if limited[repo.UserID] {
+			if r.checkDue(repo) {
+				r.silent(repo, false)
+			}
 			r.outdate(repo)
 			continue
 		}
@@ -229,9 +232,10 @@ func (r *Reconciler) repo(ctx context.Context, repo *model.Repo) (int, error) {
 			c := &checking{Reconciler: r, forge: _forge, on: checker, user: user, repo: now, link: link}
 			err = c.check(ctx)
 		}
-		delete(r.unanswered, repo.ID)
-		if err != nil {
-			r.unanswered[repo.ID] = r.now()
+		if err == nil {
+			delete(r.unanswered, repo.ID)
+		} else {
+			r.silent(repo, true)
 			logger.Warn().Err(err).Msg("webhook check: cannot compare a repo with its forge")
 		}
 		return err

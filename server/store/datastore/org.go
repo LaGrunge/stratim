@@ -152,16 +152,52 @@ func (s storage) orgFindByName(sess *xorm.Session, name string, forgeID int64) (
 	return org, wrapGet(sess.Where("LOWER(name) = ?", strings.ToLower(name)).And("forge_id = ?", forgeID).Get(org))
 }
 
-func (s storage) OrgFindByRemoteID(forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error) {
-	return s.orgFindByRemoteID(s.engine.NewSession(), forgeID, remoteID)
+func (s storage) OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (org *model.Org, err error) {
+	return org, retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.BeginTx(s.claimTxOptions()); err != nil {
+			return lockErr(err)
+		}
+		if org, err = s.orgOfOwner(sess, forgeID, owner, nil); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
 }
 
-func (s storage) orgFindByRemoteID(sess *xorm.Session, forgeID int64, remoteID model.ForgeRemoteID) (*model.Org, error) {
-	if !remoteID.IsValid() {
+// orgOfOwner is OrgOfOwner; user is the one who is known to have the ID, nil for the one
+// it is stored of.
+func (s storage) orgOfOwner(sess *xorm.Session, forgeID int64, owner model.ForgeRemoteID, user *model.User) (*model.Org, error) {
+	if !owner.IsValid() {
 		return nil, types.ErrRecordNotExist
 	}
 	org := new(model.Org)
-	return org, wrapGet(sess.Where("forge_id = ? AND forge_remote_id = ?", forgeID, remoteID).Get(org))
+	if err := wrapGet(sess.Where("forge_id = ? AND forge_remote_id = ?", forgeID, owner).Get(org)); !errors.Is(err, types.ErrRecordNotExist) {
+		return org, err
+	}
+	if user == nil {
+		user = new(model.User)
+		if err := wrapGet(sess.Where("forge_id = ? AND forge_remote_id = ?", forgeID, owner).Get(user)); err != nil {
+			return nil, err
+		}
+	}
+	if user.OrgID == 0 {
+		return nil, types.ErrRecordNotExist
+	}
+	org = new(model.Org)
+	if err := wrapGet(sess.Where("id = ? AND forge_id = ? AND forge_remote_id IS NULL", user.OrgID, forgeID).Get(org)); err != nil {
+		return nil, err
+	}
+	shared, err := sess.Where("org_id = ? AND id <> ?", org.ID, user.ID).Exist(new(model.User))
+	if err != nil {
+		return nil, err
+	}
+	if shared {
+		return nil, types.ErrRecordNotExist
+	}
+	org.ForgeRemoteID = owner
+	return org, s.orgSetRemoteID(sess, org.ID, owner)
 }
 
 func (s storage) OrgSetRemoteID(id int64, remoteID model.ForgeRemoteID) error {
@@ -230,7 +266,7 @@ func (s storage) OrgOfUser(user *model.User) (org *model.Org, err error) {
 }
 
 func (s storage) orgOfUser(sess *xorm.Session, user *model.User) (*model.Org, error) {
-	org, err := s.orgFindByRemoteID(sess, user.ForgeID, user.ForgeRemoteID)
+	org, err := s.orgOfOwner(sess, user.ForgeID, user.ForgeRemoteID, user)
 	if errors.Is(err, types.ErrRecordNotExist) {
 		org, err = s.orgFindByName(sess, user.Login, user.ForgeID)
 		if errors.Is(err, types.ErrRecordNotExist) {
@@ -240,12 +276,16 @@ func (s storage) orgOfUser(sess *xorm.Session, user *model.User) (*model.Org, er
 		if err != nil {
 			return nil, err
 		}
-		if empty, err := s.orgIsEmpty(sess, org.ID, user.ForgeRemoteID); err != nil {
-			return nil, err
-		} else if !empty || org.ForgeRemoteID.IsValid() {
-			return nil, types.ErrOrgNameTaken
+		// it may have been made theirs since it was looked for by the ID
+		theirs := user.ForgeRemoteID.IsValid() && org.ForgeRemoteID == user.ForgeRemoteID
+		if !theirs {
+			if empty, err := s.orgIsEmpty(sess, org.ID, user.ForgeRemoteID); err != nil {
+				return nil, err
+			} else if !empty || org.ForgeRemoteID.IsValid() {
+				return nil, types.ErrOrgNameTaken
+			}
 		}
-		if user.ForgeRemoteID.IsValid() {
+		if user.ForgeRemoteID.IsValid() && !theirs {
 			if err := s.orgSetRemoteID(sess, org.ID, user.ForgeRemoteID); err != nil {
 				return nil, err
 			}
@@ -285,7 +325,7 @@ func (s storage) OrgListOf(user *model.User) ([]*model.Org, error) {
 	pulled := builder.Select("repos.org_id").From("repos").
 		InnerJoin("perms", "perms.repo_id = repos.id").
 		Where(builder.Eq{"perms.user_id": user.ID, "perms.pull": true})
-	return orgs, s.engine.Cols("id", "forge_id", "name", "is_user").
+	return orgs, s.engine.Cols("id", "forge_id", "forge_remote_id", "name", "is_user").
 		Where(builder.Eq{"id": user.OrgID}.Or(builder.Eq{"is_user": false}.And(builder.In("id", pulled)))).
 		Asc("name", "id").Find(&orgs)
 }

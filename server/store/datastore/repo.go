@@ -196,7 +196,7 @@ var repoToldCols = []string{"avatar", "forge_url", "clone", "clone_ssh", "branch
 
 func (s storage) RepoTold(repo *model.Repo) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(repo.ID).Cols(repoToldCols...).Update(repo))
+		return wrapUpdate(s.engine.ID(repo.ID).And("forge_remote_id = ?", repo.ForgeRemoteID).Cols(repoToldCols...).Update(repo))
 	})
 }
 

@@ -15,12 +15,14 @@
 package api_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -181,7 +183,6 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(nil, types.ErrRecordNotExist)
 		_store.On("GetUserByLogin", user.ForgeID, user.Login).Return(nil, types.ErrRecordNotExist)
 		_store.On("CreateUser", mock.Anything).Return(nil)
-		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, types.ErrRecordNotExist)
 		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
@@ -217,7 +218,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
-		_store.On("OrgGet", org.ID).Return(org, nil)
+		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -388,7 +389,6 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
-		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(nil, types.ErrRecordNotExist)
 		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
@@ -425,7 +425,6 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
-		_store.On("OrgFindByName", user.Login, user.ForgeID).Return(org, nil)
 		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
@@ -462,8 +461,7 @@ func TestHandleAuth(t *testing.T) {
 		_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 		_forge.On("Login", mock.Anything, mock.Anything).Return(user, "", nil)
 		_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
-		_store.On("OrgGet", user.OrgID).Return(org, nil)
-		_store.On("OrgUpdate", mock.Anything, []string{"name"}).Return(nil)
+		_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 		_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 		_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 		_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -540,7 +538,7 @@ func TestHandleAuthUpdatesTokenExpiry(t *testing.T) {
 			_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
 			_forge.On("Login", mock.Anything, mock.Anything).Return(&fromForge, "", nil)
 			_store.On("GetUserByRemoteID", stored.ForgeID, stored.ForgeRemoteID).Return(stored, nil)
-			_store.On("OrgGet", stored.OrgID).Return(&model.Org{ID: stored.OrgID, Name: stored.Login, ForgeRemoteID: stored.ForgeRemoteID}, nil)
+			_store.On("OrgOfUser", mock.Anything).Return(&model.Org{ID: stored.OrgID, Name: stored.Login, ForgeRemoteID: stored.ForgeRemoteID}, nil)
 			_store.On("UpdateUserCols", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				updated, ok := args.Get(0).(*model.User)
 				assert.True(t, ok)
@@ -708,7 +706,7 @@ func TestHandleAuthAllowedOrgs(t *testing.T) {
 
 			if tt.allow {
 				_store.On("GetUserByRemoteID", user.ForgeID, user.ForgeRemoteID).Return(user, nil)
-				_store.On("OrgGet", org.ID).Return(org, nil)
+				_store.On("OrgOfUser", mock.Anything).Return(org, nil)
 				_store.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
 				_store.On("PermPrune", mock.Anything, []int64(nil), mock.Anything).Return(nil)
 				_store.On("RepoList", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
@@ -740,7 +738,8 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 	for name, test := range map[string]struct {
 		org     *model.Org  // that there is, with a secret
 		empty   bool        // it has none
-		taken   string      // the name of one more
+		taken   string      // the name of one more, which has the ID 7
+		takenID string      // or that, "-" for none
 		user    *model.User // that there is, of org if that is told
 		linked  bool
 		owner   string // that the forge tells of a repo of org
@@ -766,11 +765,15 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 		"and in another case":                {org: &model.Org{Name: "was", ForgeRemoteID: "9"}, taken: "Ann", linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, refused: true, orgName: "was", orgID: "9"},
 		"the user has none yet":              {org: &model.Org{Name: "ann"}, owner: "ann", ownerID: "9", user: &model.User{Login: "ann", ForgeRemoteID: "0"}, orgName: "ann", orgID: "9", own: true},
 		"the ID of theirs is learned":        {org: &model.Org{Name: "ann"}, linked: true, owner: "ann", ownerID: "9", user: &model.User{Login: "ann", ForgeRemoteID: "9"}, orgName: "ann", orgID: "9", own: true},
-		"theirs cannot be told to be":        {org: &model.Org{Name: "ann"}, linked: true, user: &model.User{Login: "ann", ForgeRemoteID: "9"}, orgName: "ann", own: true},
-		"theirs is of another ID":            {org: &model.Org{Name: "was", ForgeRemoteID: "5"}, linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, refused: true, orgName: "was", orgID: "5"},
+		"theirs with nothing on the forge":   {org: &model.Org{Name: "was"}, linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, orgName: "ann", orgID: "9", own: true},
+		"the name is of another user":        {org: &model.Org{Name: "ann"}, linked: true, user: &model.User{Login: "ann", ForgeRemoteID: "5"}, refused: true, orgName: "ann"},
+		"made by an admin in another case":   {org: &model.Org{Name: "ANN"}, linked: true, empty: true, user: &model.User{Login: "ANN", ForgeRemoteID: "0"}, orgName: "ann", orgID: "9", own: true},
+		"their two, by the ID":               {org: &model.Org{Name: "was"}, taken: "ann", takenID: "9", linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, orgName: "was"},
+		"their two, by a repo":               {org: &model.Org{Name: "was", ForgeRemoteID: "9"}, taken: "ann", takenID: "-", owner: "ann", ownerID: "9", linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, orgName: "was", orgID: "9", own: true},
+		"theirs is of another ID":            {org: &model.Org{Name: "was", ForgeRemoteID: "5"}, linked: true, user: &model.User{Login: "was", ForgeRemoteID: "9"}, orgName: "was", orgID: "5"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := datastore.NewTestStore(t)
+			s := datastore.NewTestStoreOfEnv(t)
 			forgeRow := &model.Forge{Type: model.ForgeTypeGithub}
 			require.NoError(t, s.ForgeCreate(forgeRow))
 			require.EqualValues(t, 1, forgeRow.ID)
@@ -780,12 +783,19 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 				if !test.empty {
 					secret(t, s, test.org)
 				}
-				if test.owner != "" {
+				if test.owner != "" && test.taken == "" {
 					require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: test.org.Name, Name: "r", FullName: test.org.Name + "/r", OrgID: test.org.ID}))
 				}
 			}
 			if test.taken != "" {
-				require.NoError(t, s.OrgCreate(&model.Org{ForgeID: 1, Name: test.taken, ForgeRemoteID: "7"}))
+				taken := &model.Org{ForgeID: 1, Name: test.taken, ForgeRemoteID: model.ForgeRemoteID(cmp.Or(test.takenID, "7"))}
+				if test.takenID == "-" {
+					taken.ForgeRemoteID = ""
+				}
+				require.NoError(t, s.OrgCreate(taken))
+				if test.takenID == "-" {
+					require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: test.taken, Name: "r", FullName: test.taken + "/r", OrgID: taken.ID}))
+				}
 			}
 			if test.user != nil {
 				test.user.ForgeID, test.user.Hash = 1, "hash"
@@ -843,7 +853,13 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 				assert.Equal(t, "/", to.String())
 				org, err := s.OrgGet(user.OrgID)
 				require.NoError(t, err)
-				assert.Equal(t, "ann", org.Name)
+				if test.takenID != "-" {
+					assert.Equal(t, "ann", org.Name)
+				}
+				assert.Equal(t, "ann", user.Login)
+				if test.user != nil {
+					assert.Equal(t, test.user.ID, user.ID, "none is made")
+				}
 				assert.Equal(t, test.own, test.org != nil && org.ID == test.org.ID)
 			}
 			if test.org != nil {
@@ -856,9 +872,9 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 	}
 }
 
-// TestSignInFailsWithTheRename: nothing of the user is written when their organization
-// cannot be renamed.
-func TestSignInFailsWithTheRename(t *testing.T) {
+// TestSignInFailsWithTheOrg: nothing of the user is written when their organization
+// cannot be given.
+func TestSignInFailsWithTheOrg(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	manager, f, s := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t), store_mocks.NewMockStore(t)
 	server.Config.Services.Manager = manager
@@ -869,8 +885,7 @@ func TestSignInFailsWithTheRename(t *testing.T) {
 	f.EXPECT().Login(mock.Anything, mock.Anything).Return(&model.User{Login: "ann", ForgeRemoteID: "9"}, "", nil)
 	s.EXPECT().ForgeGet(int64(1)).Return(&model.Forge{ID: 1}, nil)
 	s.EXPECT().GetUserByRemoteID(int64(1), model.ForgeRemoteID("9")).Return(&model.User{ID: 2, OrgID: 3, ForgeID: 1, ForgeRemoteID: "9", Login: "was"}, nil)
-	s.EXPECT().OrgGet(int64(3)).Return(&model.Org{ID: 3, ForgeID: 1, ForgeRemoteID: "9", Name: "was"}, nil)
-	s.On("OrgUpdate", mock.Anything, []string{"name"}).Return(errors.New("the database is gone"))
+	s.EXPECT().OrgOfUser(mock.Anything).Return(nil, errors.New("the database is gone"))
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -879,4 +894,82 @@ func TestSignInFailsWithTheRename(t *testing.T) {
 	api.HandleAuth(c) // a write of the user fails the test
 	assert.Equal(t, "/login?error=internal_error", w.Header().Get("Location"))
 	assert.Empty(t, w.Header().Get("Set-Cookie"))
+}
+
+// signInAnn has ann, whose ID is 9, sign in, and tells where that leads.
+func signInAnn(t *testing.T, s store.Store) *url.URL {
+	t.Helper()
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("store", s)
+	c.Request = httptest.NewRequest(http.MethodGet, "/authorize", nil)
+	api.HandleAuth(c)
+	to, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	return to
+}
+
+func signInStore(t *testing.T) (store.Store, *forge_mocks.MockForge) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	s := datastore.NewTestStoreOfEnv(t)
+	require.NoError(t, s.ForgeCreate(&model.Forge{Type: model.ForgeTypeGithub}))
+	f, manager := forge_mocks.NewMockForge(t), manager_mocks.NewMockManager(t)
+	manager.EXPECT().ForgeByID(int64(1)).Return(f, nil)
+	server.Config.Services.Manager = manager
+	server.Config.Server.SessionExpires = time.Hour
+	server.Config.Permissions.Open = true
+	server.Config.Permissions.Orgs = permissions.NewOrgs(nil)
+	server.Config.Permissions.Admins = permissions.NewAdmins(nil)
+	f.EXPECT().Login(mock.Anything, mock.Anything).RunAndReturn(func(context.Context, *forge_types.OAuthRequest) (*model.User, string, error) {
+		return &model.User{Login: "ann", ForgeRemoteID: "9"}, "", nil
+	})
+	f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	return s, f
+}
+
+// TestSignInWithoutAnAnswer: when the forge does not tell whose the organization is, that
+// is not told to be of another.
+func TestSignInWithoutAnAnswer(t *testing.T) {
+	for _, fails := range []error{errors.New("502 bad gateway"), &forge_types.RateLimitError{}} {
+		t.Run(fails.Error(), func(t *testing.T) {
+			s, f := signInStore(t)
+			org := &model.Org{ForgeID: 1, Name: "ann"}
+			require.NoError(t, s.OrgCreate(org))
+			require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: "ann", Name: "r", FullName: "ann/r", OrgID: org.ID}))
+			f.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, fails).Once()
+			to := signInAnn(t, s).Query()
+			assert.Equal(t, "access_denied", to.Get("error"))
+			assert.Contains(t, to.Get("error_description"), "Try again later")
+			_, err := s.GetUserByRemoteID(1, "9")
+			require.ErrorIs(t, err, types.ErrRecordNotExist)
+		})
+	}
+}
+
+func TestSignInAfterTheOrgWasDeleted(t *testing.T) {
+	s, _ := signInStore(t)
+	require.Equal(t, "/", signInAnn(t, s).String())
+	user, err := s.GetUserByRemoteID(1, "9")
+	require.NoError(t, err)
+	require.NoError(t, s.OrgDelete(user.OrgID))
+	require.Equal(t, "/", signInAnn(t, s).String())
+	user, err = s.GetUserByRemoteID(1, "9")
+	require.NoError(t, err)
+	org, err := s.OrgGet(user.OrgID)
+	require.NoError(t, err)
+	assert.Equal(t, "ann", org.Name)
+}
+
+// TestSignInTwiceAtOnce: both first sign-ins of a person are of the one user.
+func TestSignInTwiceAtOnce(t *testing.T) {
+	s, _ := signInStore(t)
+	var wait sync.WaitGroup
+	for range 4 {
+		wait.Go(func() { assert.Equal(t, "/", signInAnn(t, s).String()) })
+	}
+	wait.Wait()
+	count, err := s.GetUserCount()
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
 }

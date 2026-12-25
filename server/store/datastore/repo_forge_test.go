@@ -26,7 +26,7 @@ import (
 
 func newRepoForgeStore(t *testing.T) (*storage, *model.Org, *model.Repo) {
 	t.Helper()
-	store, closer := newTestStore(t, new(model.Repo), new(model.Org), new(model.Redirection), new(model.WebhookDelivery))
+	store, closer := newTestStore(t, new(model.User), new(model.Agent), new(model.Secret), new(model.Registry), new(model.Repo), new(model.Org), new(model.Redirection), new(model.WebhookDelivery))
 	t.Cleanup(closer)
 	org := &model.Org{ForgeID: 1, Name: "acme", ForgeRemoteID: "5"}
 	require.NoError(t, store.OrgCreate(org))
@@ -150,20 +150,20 @@ func TestOrgRemoteID(t *testing.T) {
 	store, org, _ := newRepoForgeStore(t)
 	other := &model.Org{ForgeID: 1, Name: "other"}
 	require.NoError(t, store.OrgCreate(other))
-	_, err := store.OrgFindByRemoteID(1, "")
+	_, err := store.OrgOfOwner(1, "")
 	require.ErrorIs(t, err, types.ErrRecordNotExist, "one that has none is not found by that")
 
 	require.NoError(t, store.OrgSetRemoteID(other.ID, "6"))
 	require.NoError(t, store.OrgSetRemoteID(other.ID, "6"), "it is given already")
 	require.ErrorIs(t, store.OrgSetRemoteID(other.ID, "7"), types.ErrRecordNotExist, "it has one: that stays")
 	require.NoError(t, store.OrgUpdate(other), "read before")
-	found, err := store.OrgFindByRemoteID(1, "6")
+	found, err := store.OrgOfOwner(1, "6")
 	require.NoError(t, err)
 	assert.Equal(t, other.ID, found.ID)
-	found, err = store.OrgFindByRemoteID(1, "5")
+	found, err = store.OrgOfOwner(1, "5")
 	require.NoError(t, err)
 	assert.Equal(t, org.ID, found.ID)
-	_, err = store.OrgFindByRemoteID(2, "5")
+	_, err = store.OrgOfOwner(2, "5")
 	require.ErrorIs(t, err, types.ErrRecordNotExist, "of another forge")
 }
 
@@ -305,4 +305,68 @@ func TestRepoTold(t *testing.T) {
 	require.NoError(t, err)
 	repo.Branch, repo.ForgeURL = "trunk", "https://forge/a"
 	assert.Equal(t, repo, is)
+}
+
+// TestOrgOfOwnerByTheUser: an organization without an ID is of its user, as long as it has
+// no other.
+func TestOrgOfOwnerByTheUser(t *testing.T) {
+	store, _, _ := newRepoForgeStore(t)
+	with := func(name string, id model.ForgeRemoteID, orgID int64) *model.User {
+		user := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: name, Hash: name, OrgID: orgID}
+		_, err := store.engine.Insert(user)
+		require.NoError(t, err)
+		return user
+	}
+	made := func(name string) *model.Org {
+		org := &model.Org{ForgeID: 1, Name: name}
+		require.NoError(t, store.OrgCreate(org))
+		return org
+	}
+	is := func(id model.ForgeRemoteID) *model.Org {
+		org, err := store.OrgOfOwner(1, id)
+		if err != nil {
+			require.ErrorIs(t, err, types.ErrRecordNotExist)
+			return nil
+		}
+		stored, err := store.OrgGet(org.ID)
+		require.NoError(t, err)
+		assert.Equal(t, id, stored.ForgeRemoteID)
+		return stored
+	}
+	bobs := made("bob")
+	with("bob", "7", bobs.ID)
+	assert.Nil(t, is("8"))
+	assert.Equal(t, bobs.ID, is("7").ID)
+	with("eve", "9", bobs.ID)
+	assert.Nil(t, is("9"), "it has another ID")
+
+	shared := made("shared")
+	one := with("one", "10", shared.ID)
+	two := with("two", "11", shared.ID)
+	assert.Nil(t, is("10"))
+	assert.Nil(t, is("11"))
+	require.NoError(t, store.UpdateUserCols(&model.User{ID: two.ID}, "org_id"))
+	assert.Equal(t, shared.ID, is("10").ID)
+	assert.Equal(t, shared.ID, one.OrgID)
+	with("none", "12", 0)
+	with("gone", "13", 999)
+	assert.Nil(t, is("12"))
+	assert.Nil(t, is("13"))
+}
+
+// TestRepoMoveOfAnother: a repo that is of another of the forge by now stays where it is.
+func TestRepoMoveOfAnother(t *testing.T) {
+	store, org, repo := newRepoForgeStore(t)
+	to := model.RepoPlace{Owner: "acme", Name: "old", FullName: "acme/old", OrgID: org.ID, Of: repo.ForgeRemoteID}
+	stale := *repo
+	repo.ForgeRemoteID, repo.Branch = "2", "main"
+	_, err := store.engine.ID(repo.ID).Cols("forge_remote_id", "branch").Update(repo)
+	require.NoError(t, err)
+	require.ErrorIs(t, store.RepoMove(repo.ID, to, model.ByServer), types.ErrRecordNotExist)
+	stale.Branch = "old"
+	require.NoError(t, store.RepoTold(&stale))
+	is, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"acme/a", "main"}, []string{is.FullName, is.Branch})
+	assert.Empty(t, forgeLog(t, store, repo))
 }
