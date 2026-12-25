@@ -36,7 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
-func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes) {
+func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes, login *session.LoginRoutes) {
 	// one for all: a key is of one request, whatever its route
 	keys := api.NewIdempotencyKeys()
 	apiBase := e.Group("/api")
@@ -261,7 +261,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			agentBase.DELETE("/:agent_id", api.DeleteAgent)
 		}
 
-		apiBase.GET("/forges", api.GetForges)
+		login.Handle(apiBase, http.MethodGet, "/forges", api.GetForges)
 		apiBase.GET("/forges/:forge_id", api.GetForge)
 		forgeBase := apiBase.Group("/forges")
 		{
@@ -351,6 +351,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				middleware.Gzip, session.MustUser(), api.RegistriesV2)
 			bots.Handle(v2, http.MethodGet, "/settings/schema", read(session.BotAuditNone),
 				middleware.Gzip, session.MustUser(), api.SettingsSchemaV2(views))
+			v2.GET("/forges", middleware.Gzip, session.MustUser(), api.ForgesV2)
 			v2.GET("/orgs", session.MustUser(), api.OrgsV2(views, renewals))
 			bots.Handle(v2, http.MethodPatch, "/repos/:repo_id/settings", settings, session.MustUser(), api.PatchRepoSettingsV2)
 			previews := pipeline.NewPreviewer()

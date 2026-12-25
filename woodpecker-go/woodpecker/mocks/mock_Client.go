@@ -1179,6 +1179,61 @@ func (_c *MockClient_Deploy_Call) RunAndReturn(run func(repoID int64, pipeline i
 	return _c
 }
 
+// ForgesSet provides a mock function for the type MockClient
+func (_mock *MockClient) ForgesSet() (*woodpecker.ForgesSet, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForgesSet")
+	}
+
+	var r0 *woodpecker.ForgesSet
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (*woodpecker.ForgesSet, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() *woodpecker.ForgesSet); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.ForgesSet)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_ForgesSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgesSet'
+type MockClient_ForgesSet_Call struct {
+	*mock.Call
+}
+
+// ForgesSet is a helper method to define mock.On call
+func (_e *MockClient_Expecter) ForgesSet() *MockClient_ForgesSet_Call {
+	return &MockClient_ForgesSet_Call{Call: _e.mock.On("ForgesSet")}
+}
+
+func (_c *MockClient_ForgesSet_Call) Run(run func()) *MockClient_ForgesSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockClient_ForgesSet_Call) Return(forgesSet *woodpecker.ForgesSet, err error) *MockClient_ForgesSet_Call {
+	_c.Call.Return(forgesSet, err)
+	return _c
+}
+
+func (_c *MockClient_ForgesSet_Call) RunAndReturn(run func() (*woodpecker.ForgesSet, error)) *MockClient_ForgesSet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GlobalRegistry provides a mock function for the type MockClient
 func (_mock *MockClient) GlobalRegistry(registry string) (*woodpecker.Registry, error) {
 	ret := _mock.Called(registry)

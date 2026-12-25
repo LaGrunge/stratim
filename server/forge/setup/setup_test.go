@@ -107,3 +107,75 @@ func TestForgeAddonMissingExecutable(t *testing.T) {
 	})
 	assert.Error(t, err)
 }
+
+func TestURL(t *testing.T) {
+	t.Parallel()
+	const github, gitea = model.ForgeTypeGithub, model.ForgeTypeGitea
+	for _, tt := range []struct {
+		of          model.ForgeType
+		typed, want string // none is refused
+	}{
+		{github, "https://github.com", "https://github.com"},
+		{github, " GitHub.com/ ", "https://github.com"},
+		{github, "www.github.com", "https://github.com"},
+		{github, "http://github.com", "https://github.com"},
+		{github, "HTTPS://WWW.GitHub.com//", "https://github.com"},
+		{github, "github.com/acme", ""},
+		{github, "https://ghe.example.com/", "https://ghe.example.com"},
+		{model.ForgeTypeGitlab, "http://gitlab.com", "https://gitlab.com"},
+		{gitea, "git.example.com:3000/Sub/", "https://git.example.com:3000/Sub"},
+		{gitea, "http://Git.example.com", "http://git.example.com"},
+		{gitea, "http://[::1]:3000", "http://[::1]:3000"},
+		{gitea, "http.example.com", "https://http.example.com"},
+		{gitea, "", ""},
+		{gitea, "ftp://git.example.com", ""},
+		{gitea, "https:/x", ""},
+		{gitea, "https:x", ""},
+		{gitea, "https://", ""},
+		{gitea, "https://https://", ""},
+		{gitea, "https://https://git.example.com", ""},
+		{gitea, "http://ftp://git.example.com", ""},
+		{gitea, "https://a b.example.com", ""},
+		{gitea, "https://git.example.com/a b", ""},
+		{gitea, "https://u:p@git.example.com", ""},
+		{gitea, "https://git.example.com?a=1", ""},
+		{gitea, "https://git.example.com/#a", ""},
+		{gitea, "https://git.example.com//a", ""},
+		{model.ForgeTypeBitbucket, "", "https://bitbucket.org"},
+		{model.ForgeTypeBitbucket, "bitbucket.org", "https://bitbucket.org"},
+		{model.ForgeTypeBitbucket, "https://git.example.com", ""},
+	} {
+		is, err := URL(tt.of, tt.typed)
+		assert.Equal(t, tt.want, is, tt.typed)
+		assert.Equal(t, tt.want == "", err != nil, tt.typed)
+		if err == nil {
+			again, err := URL(tt.of, is)
+			assert.NoError(t, err)
+			assert.Equal(t, is, again, "it stays as it is stored")
+		}
+	}
+
+	_, err := URL(github, "github.com/acme")
+	assert.ErrorContains(t, err, "https://github.com")
+	is, err := URL(model.ForgeTypeAddon, "")
+	assert.NoError(t, err)
+	assert.Empty(t, is)
+	is, err = OAuthHost(gitea, " ")
+	assert.NoError(t, err)
+	assert.Empty(t, is)
+	_, err = OAuthHost(gitea, "ftp://x")
+	assert.Error(t, err)
+}
+
+func TestCheck(t *testing.T) {
+	t.Parallel()
+	assert.NoError(t, Check(&model.Forge{Type: model.ForgeTypeGitea, URL: "https://git.invalid"}), "nobody is asked")
+	assert.Error(t, Check(&model.Forge{Type: model.ForgeTypeBitbucketDatacenter, URL: "https://git.invalid"}))
+	assert.Error(t, Check(&model.Forge{Type: "nope"}))
+	addon := func(program string) *model.Forge {
+		return &model.Forge{Type: model.ForgeTypeAddon, AdditionalOptions: map[string]any{"executable": program}}
+	}
+	assert.NoError(t, Check(addon("sh")))
+	assert.Error(t, Check(addon("/no/such/addon")))
+	assert.Error(t, Check(addon("")))
+}

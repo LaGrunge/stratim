@@ -15,9 +15,12 @@
 package setup
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
+	"os/exec"
 	"strings"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 
@@ -210,4 +213,91 @@ func setupAddon(forge *model.Forge) (forge.Forge, error) {
 
 	log.Debug().Str("executable", executable).Msg("setting up forge")
 	return addon.Load(executable)
+}
+
+// TakesClientSecret tells whether a forge of the type is set up with an OAuth client secret.
+func TakesClientSecret(t model.ForgeType) bool { return t != model.ForgeTypeAddon }
+
+// TakesGitPassword tells whether a forge of the type is set up with model.ForgeOptionGitPassword.
+func TakesGitPassword(t model.ForgeType) bool { return t == model.ForgeTypeBitbucketDatacenter }
+
+// Check tells why a forge cannot be set up as it is, asking nobody: of an addon only
+// whether its program is there.
+func Check(f *model.Forge) error {
+	if f.Type != model.ForgeTypeAddon {
+		_, err := Forge(f)
+		return err
+	}
+	executable, _ := f.AdditionalOptions["executable"].(string)
+	if executable == "" {
+		return errors.New("missing addon executable")
+	}
+	_, err := exec.LookPath(executable)
+	return err
+}
+
+// onlyHosts are the types whose forges with these hosts are one each.
+var onlyHosts = map[model.ForgeType]string{
+	model.ForgeTypeGithub:    "github.com",
+	model.ForgeTypeGitlab:    "gitlab.com",
+	model.ForgeTypeBitbucket: "bitbucket.org",
+}
+
+// URL is the address of a forge of the type as it is stored, of one as it is typed.
+func URL(t model.ForgeType, typed string) (string, error) {
+	typed = strings.TrimSpace(typed)
+	switch {
+	case typed == "" && t == model.ForgeTypeAddon:
+		return "", nil // it knows its own
+	case typed == "" && t == model.ForgeTypeBitbucket:
+		return "https://" + onlyHosts[t], nil
+	case typed == "":
+		return "", errors.New("a forge needs its url")
+	}
+	is, err := address(t, typed)
+	if err != nil {
+		return "", err
+	}
+	if t == model.ForgeTypeBitbucket && is != "https://"+onlyHosts[t] {
+		return "", fmt.Errorf("%s is not Bitbucket Cloud, which is https://%s", is, onlyHosts[t])
+	}
+	return is, nil
+}
+
+// OAuthHost is that for the address people log in at, which may be none.
+func OAuthHost(t model.ForgeType, typed string) (string, error) {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return "", nil
+	}
+	return address(t, typed)
+}
+
+func address(t model.ForgeType, typed string) (string, error) {
+	invalid := fmt.Errorf("%q is not an address of a forge, as https://git.example.com is", typed)
+	scheme, rest, ok := strings.Cut(typed, "://")
+	if !ok {
+		scheme, rest = "https", typed
+	}
+	scheme = strings.ToLower(scheme)
+	if scheme != "https" && scheme != "http" {
+		return "", invalid
+	}
+	u, err := url.Parse(scheme + "://" + rest)
+	if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || u.User != nil ||
+		strings.ContainsAny(rest, "?#") || strings.ContainsFunc(rest, unicode.IsSpace) {
+		return "", invalid
+	}
+	path := strings.TrimRight(u.EscapedPath(), "/")
+	if strings.Contains(path, "//") {
+		return "", invalid
+	}
+	host := strings.ToLower(u.Host)
+	if only := onlyHosts[t]; only != "" && strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") == only {
+		if path != "" {
+			return "", fmt.Errorf("%s%s is a page of the forge: its address is https://%s", only, path, only)
+		}
+		return "https://" + only, nil
+	}
+	return scheme + "://" + host + path, nil
 }

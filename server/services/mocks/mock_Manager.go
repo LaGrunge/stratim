@@ -151,6 +151,76 @@ func (_c *MockManager_EnvironmentService_Call) RunAndReturn(run func() environme
 	return _c
 }
 
+// ForgeAsSet provides a mock function for the type MockManager
+func (_mock *MockManager) ForgeAsSet(forgeID int64) (forge.Forge, *model.Forge, error) {
+	ret := _mock.Called(forgeID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForgeAsSet")
+	}
+
+	var r0 forge.Forge
+	var r1 *model.Forge
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(int64) (forge.Forge, *model.Forge, error)); ok {
+		return returnFunc(forgeID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64) forge.Forge); ok {
+		r0 = returnFunc(forgeID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(forge.Forge)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64) *model.Forge); ok {
+		r1 = returnFunc(forgeID)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(*model.Forge)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(int64) error); ok {
+		r2 = returnFunc(forgeID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockManager_ForgeAsSet_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgeAsSet'
+type MockManager_ForgeAsSet_Call struct {
+	*mock.Call
+}
+
+// ForgeAsSet is a helper method to define mock.On call
+//   - forgeID int64
+func (_e *MockManager_Expecter) ForgeAsSet(forgeID any) *MockManager_ForgeAsSet_Call {
+	return &MockManager_ForgeAsSet_Call{Call: _e.mock.On("ForgeAsSet", forgeID)}
+}
+
+func (_c *MockManager_ForgeAsSet_Call) Run(run func(forgeID int64)) *MockManager_ForgeAsSet_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockManager_ForgeAsSet_Call) Return(forge1 forge.Forge, forge11 *model.Forge, err error) *MockManager_ForgeAsSet_Call {
+	_c.Call.Return(forge1, forge11, err)
+	return _c
+}
+
+func (_c *MockManager_ForgeAsSet_Call) RunAndReturn(run func(forgeID int64) (forge.Forge, *model.Forge, error)) *MockManager_ForgeAsSet_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ForgeByID provides a mock function for the type MockManager
 func (_mock *MockManager) ForgeByID(forgeID int64) (forge.Forge, error) {
 	ret := _mock.Called(forgeID)
@@ -210,6 +280,46 @@ func (_c *MockManager_ForgeByID_Call) Return(forge1 forge.Forge, err error) *Moc
 
 func (_c *MockManager_ForgeByID_Call) RunAndReturn(run func(forgeID int64) (forge.Forge, error)) *MockManager_ForgeByID_Call {
 	_c.Call.Return(run)
+	return _c
+}
+
+// ForgeChanged provides a mock function for the type MockManager
+func (_mock *MockManager) ForgeChanged(forgeID int64) {
+	_mock.Called(forgeID)
+	return
+}
+
+// MockManager_ForgeChanged_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgeChanged'
+type MockManager_ForgeChanged_Call struct {
+	*mock.Call
+}
+
+// ForgeChanged is a helper method to define mock.On call
+//   - forgeID int64
+func (_e *MockManager_Expecter) ForgeChanged(forgeID any) *MockManager_ForgeChanged_Call {
+	return &MockManager_ForgeChanged_Call{Call: _e.mock.On("ForgeChanged", forgeID)}
+}
+
+func (_c *MockManager_ForgeChanged_Call) Run(run func(forgeID int64)) *MockManager_ForgeChanged_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockManager_ForgeChanged_Call) Return() *MockManager_ForgeChanged_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockManager_ForgeChanged_Call) RunAndReturn(run func(forgeID int64)) *MockManager_ForgeChanged_Call {
+	_c.Run(run)
 	return _c
 }
 

@@ -26,6 +26,7 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
@@ -43,7 +44,7 @@ func TestSetupForgeServiceKeepsOrgs(t *testing.T) {
 	}, nil)
 
 	var updated *model.Forge
-	_store.On("ForgeUpdate", mock.Anything).Run(func(args mock.Arguments) {
+	_store.On("ForgeUpdateOfEnv", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		updated, _ = args.Get(0).(*model.Forge)
 	}).Return(nil)
 
@@ -213,9 +214,70 @@ func TestSetupForgeService(t *testing.T) {
 
 		_store = store_mocks.NewMockStore(t)
 		_store.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1}, nil)
-		_store.On("ForgeUpdate", mock.Anything).Return(assert.AnError)
+		_store.On("ForgeUpdateOfEnv", mock.Anything, mock.Anything).Return(assert.AnError)
 		assert.ErrorIs(t, setupForgeService(forgeCommand(&cli.BoolFlag{Name: "gitea", Value: true}), _store), assert.AnError)
 	})
+}
+
+// TestRestartKeepsTokens: a start clears the tokens of the users only if the environment
+// surely names another forge.
+func TestRestartKeepsTokens(t *testing.T) {
+	github := &cli.BoolFlag{Name: "github", Value: true}
+	gitea := &cli.BoolFlag{Name: "gitea", Value: true}
+	at := func(url string) cli.Flag { return &cli.StringFlag{Name: "forge-url", Value: url} }
+	login := func(url string) cli.Flag { return &cli.StringFlag{Name: "forge-oauth-host", Value: url} }
+	old := func(forge model.Forge) *model.Forge { return &forge }
+
+	for _, test := range []struct {
+		name   string
+		stored *model.Forge // by a version before; nil: by a start with was
+		was    []cli.Flag
+		is     []cli.Flag
+		over   bool
+	}{
+		{name: "the same", was: []cli.Flag{github}, is: []cli.Flag{github}},
+		{name: "the same with a url", was: []cli.Flag{gitea, at("https://git.example.com")}, is: []cli.Flag{gitea, at("https://git.example.com")}},
+		{name: "a slash more", was: []cli.Flag{gitea, at("https://git.example.com")}, is: []cli.Flag{gitea, at("https://git.example.com/")}},
+		{name: "a slash less", was: []cli.Flag{gitea, at("https://git.example.com/git/")}, is: []cli.Flag{gitea, at("https://git.example.com/git")}},
+		{name: "the default, written out", was: []cli.Flag{github}, is: []cli.Flag{github, at("https://www.GitHub.com:443/")}},
+		{name: "https now", was: []cli.Flag{gitea, at("http://git.example.com")}, is: []cli.Flag{gitea, at("https://git.example.com")}},
+		{name: "the same login address", was: []cli.Flag{gitea, at("http://gitea:3000"), login("https://git.example.com")}, is: []cli.Flag{gitea, at("http://gitea:3000"), login("https://git.example.com")}},
+		{name: "a login address now", was: []cli.Flag{gitea, at("https://git.example.com")}, is: []cli.Flag{gitea, at("https://git.example.com"), login("https://git.example.com/")}},
+		{name: "no login address now", was: []cli.Flag{gitea, at("http://gitea:3000"), login("https://git.example.com")}, is: []cli.Flag{gitea, at("http://gitea:3000")}},
+		{name: "certificates are not checked now", was: []cli.Flag{gitea, at("https://git.example.com")}, is: []cli.Flag{gitea, at("https://git.example.com"), &cli.BoolFlag{Name: "forge-skip-verify", Value: true}}},
+		{name: "bitbucket", was: []cli.Flag{&cli.BoolFlag{Name: "bitbucket", Value: true}}, is: []cli.Flag{&cli.BoolFlag{Name: "bitbucket", Value: true}, at("https://bitbucket.org")}},
+
+		{name: "an old row", stored: old(model.Forge{Type: model.ForgeTypeGithub, URL: "https://github.com", OAuthClientID: "a", OAuthClientSecret: "b", AdditionalOptions: map[string]any{"merge-ref": true, "public-only": false}}), is: []cli.Flag{github}},
+		{name: "an old row without options", stored: old(model.Forge{Type: model.ForgeTypeGithub, URL: "https://github.com/"}), is: []cli.Flag{github}},
+		{name: "an old row without a url", stored: old(model.Forge{Type: model.ForgeTypeGithub}), is: []cli.Flag{github}},
+		{name: "an old row without a type", stored: old(model.Forge{URL: "https://github.com"}), is: []cli.Flag{github}},
+
+		{name: "another host", was: []cli.Flag{gitea, at("https://git.example.com")}, is: []cli.Flag{gitea, at("https://code.example.com")}, over: true},
+		{name: "another path", was: []cli.Flag{gitea, at("https://example.com/a")}, is: []cli.Flag{gitea, at("https://example.com/b")}, over: true},
+		{name: "another type", was: []cli.Flag{github}, is: []cli.Flag{gitea, at("https://git.example.com")}, over: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := datastore.NewTestStore(t)
+			if test.stored != nil {
+				require.NoError(t, s.ForgeCreate(test.stored))
+			} else {
+				require.NoError(t, setupForgeService(forgeCommand(test.was...), s))
+			}
+			user := &model.User{ForgeID: model.ForgeOfEnv, ForgeRemoteID: "9", Login: "ann", Hash: "h", AccessToken: "access", RefreshToken: "refresh", Expiry: 5}
+			require.NoError(t, s.CreateUser(user))
+			for range 2 { // and the start after it
+				require.NoError(t, setupForgeService(forgeCommand(test.is...), s))
+				is, err := s.GetUser(user.ID)
+				require.NoError(t, err)
+				if test.over {
+					assert.Empty(t, is.AccessToken+is.RefreshToken)
+					assert.Zero(t, is.Expiry)
+				} else {
+					assert.Equal(t, user, is)
+				}
+			}
+		})
+	}
 }
 
 func TestSetupSignatureKeys(t *testing.T) {

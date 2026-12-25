@@ -19,12 +19,13 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { queueQ } from '../../lib/api/queueRead';
+import { forgesQ } from '../../lib/api/forgeList';
 import type { SetsAt } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
 import { queueMark, queueSum } from '../../lib/model/queueMark';
-import { QUEUE, SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
+import { FORGES, QUEUE, SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
 import { tokensMark } from '../../lib/model/tokensMark';
 import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
@@ -48,6 +49,11 @@ const Secrets = lazyPart<HeldProps>(
 const Registries = lazyPart<HeldProps>(
   'The registries could not be shown.',
   () => import('./Registries'),
+  <div className="card wait" aria-busy="true" />,
+);
+const Forges = lazyPart<HeldProps>(
+  'The forges could not be shown.',
+  () => import('./Forges'),
   <div className="card wait" aria-busy="true" />,
 );
 const Tokens = lazyPart<HeldProps>(
@@ -77,6 +83,7 @@ const HELD: Partial<Record<string, typeof Secrets>> = {
   agents: Agents,
   queue: Queue,
   about: About,
+  forges: Forges,
 };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
@@ -152,7 +159,9 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const whoQ = useQuery(q.whoami());
   const section = useSection(level, '', asked);
   const tokens = useQuery({ ...tokensQ(), enabled: level === 'you' }).data;
-  const queue = useQuery({ ...queueQ(), enabled: level === 'server' && !!whoQ.data?.user?.admin }).data;
+  const admin = level === 'server' && !!whoQ.data?.user?.admin;
+  const queue = useQuery({ ...queueQ(), enabled: admin }).data;
+  const forges = useQuery({ ...forgesQ(), enabled: admin }).data?.items.length;
   if (level === 'server') {
     // told to its admins alone
     if (!whoQ.data)
@@ -161,7 +170,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       ) : (
         <p aria-busy="true" />
       );
-    if (!whoQ.data.user?.admin) return <NotFound />;
+    if (!admin) return <NotFound />;
   }
   const name = level === 'server' ? 'Server' : (me ?? 'You');
   const Held = HELD[section ?? firstOf(level)]!;
@@ -171,7 +180,11 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       name={name}
       section={section}
       summary={(level === 'server' && queueSum(queue)) || SUMMARY[level]}
-      marks={{ [TOKENS.key]: tokensMark(tokens, Date.now()), [QUEUE.key]: queueMark(queue) }}
+      marks={{
+        [TOKENS.key]: tokensMark(tokens, Date.now()),
+        [QUEUE.key]: queueMark(queue),
+        [FORGES.key]: forges ? { text: String(forges), plain: true } : undefined,
+      }}
     >
       <Held key={section} level={level} name={name} />
     </OwnFrame>

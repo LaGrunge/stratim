@@ -17,6 +17,7 @@ package services
 import (
 	"crypto"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
@@ -47,6 +48,10 @@ type Manager interface {
 	ForgeFromRepo(repo *model.Repo) (forge.Forge, error)
 	ForgeFromUser(user *model.User) (forge.Forge, error)
 	ForgeByID(forgeID int64) (forge.Forge, error)
+	// ForgeAsSet is the forge with the settings it was set up with.
+	ForgeAsSet(forgeID int64) (forge.Forge, *model.Forge, error)
+	// ForgeChanged has the forge set up anew as it is stored, when it is asked for next.
+	ForgeChanged(forgeID int64)
 }
 
 type manager struct {
@@ -57,9 +62,13 @@ type manager struct {
 	registry            registry.Service
 	config              config.Service
 	environment         environment.Service
-	forgeCache          *ttlcache.Cache[int64, forge.Forge]
-	setupForge          SetupForge
-	client              *utils.Client
+	forgeCache          *ttlcache.Cache[int64, setForge]
+	// forgeMu is held while forgeCache or forgeChanges is written
+	forgeMu sync.Mutex
+	// forgeChanges counts the changes of each forge
+	forgeChanges map[int64]uint64
+	setupForge   SetupForge
+	client       *utils.Client
 }
 
 func NewManager(c *cli.Command, store store.Store, setupForge SetupForge) (Manager, error) {
@@ -91,7 +100,8 @@ func NewManager(c *cli.Command, store store.Store, setupForge SetupForge) (Manag
 		registry:            setupRegistryService(store, c.String("docker-config"), c.String("registry-extension-endpoint"), c.Bool("registry-extension-netrc"), client),
 		config:              configService,
 		environment:         environment.Parse(c.StringSlice("environment")),
-		forgeCache:          ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, forge.Forge]()),
+		forgeCache:          ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, setForge]()),
+		forgeChanges:        make(map[int64]uint64),
 		setupForge:          setupForge,
 		client:              client,
 	}, nil
@@ -148,22 +158,49 @@ func (m *manager) ForgeFromUser(user *model.User) (forge.Forge, error) {
 }
 
 func (m *manager) ForgeByID(id int64) (forge.Forge, error) {
+	is, _, err := m.ForgeAsSet(id)
+	return is, err
+}
+
+// setForge is a forge, and the settings it was set up with.
+type setForge struct {
+	forge.Forge
+	as *model.Forge
+}
+
+func (m *manager) ForgeAsSet(id int64) (forge.Forge, *model.Forge, error) {
 	item := m.forgeCache.Get(id)
 	if item != nil && !item.IsExpired() {
-		return item.Value(), nil
+		return item.Value().Forge, item.Value().as, nil
 	}
+
+	m.forgeMu.Lock()
+	change := m.forgeChanges[id]
+	m.forgeMu.Unlock()
 
 	forgeModel, err := m.store.ForgeGet(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	forge, err := m.setupForge(forgeModel)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	m.forgeCache.Set(id, forge, forgeCacheTTL)
+	// one that was changed since it was read is for this caller only
+	m.forgeMu.Lock()
+	defer m.forgeMu.Unlock()
+	if m.forgeChanges[id] == change {
+		m.forgeCache.Set(id, setForge{forge, forgeModel}, forgeCacheTTL)
+	}
 
-	return forge, nil
+	return forge, forgeModel, nil
+}
+
+func (m *manager) ForgeChanged(id int64) {
+	m.forgeMu.Lock()
+	defer m.forgeMu.Unlock()
+	m.forgeChanges[id]++
+	m.forgeCache.Delete(id)
 }

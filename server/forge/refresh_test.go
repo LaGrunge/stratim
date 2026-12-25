@@ -93,14 +93,14 @@ func TestRefresh_ExpiredToken(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
+	mockStore.On("UserRenewTokens", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	forge.Refresh(t.Context(), f, mockStore, user)
 
 	assert.Equal(t, "new-access-token", user.AccessToken)
 	assert.Equal(t, "new-refresh-token", user.RefreshToken)
 	mockRefresher.AssertCalled(t, "Refresh", mock.Anything, user)
-	mockStore.AssertCalled(t, "UpdateUserCols", user, []string{"access_token", "refresh_token", "expiry"})
+	mockStore.AssertCalled(t, "UserRenewTokens", user, "old-access-token", "old-refresh-token")
 }
 
 func TestRefresh_ExpiredTokenNoUpdate(t *testing.T) {
@@ -118,8 +118,8 @@ func TestRefresh_ExpiredTokenNoUpdate(t *testing.T) {
 	forge.Refresh(t.Context(), f, mockStore, user)
 
 	mockRefresher.AssertCalled(t, "Refresh", mock.Anything, user)
-	// UpdateUserCols should NOT be called when Refresh returns false
-	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
+	// UserRenewTokens should NOT be called when Refresh returns false
+	mockStore.AssertNotCalled(t, "UserRenewTokens", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestRefresh_ConcurrentRefreshSerialized(t *testing.T) {
@@ -144,7 +144,7 @@ func TestRefresh_ConcurrentRefreshSerialized(t *testing.T) {
 		u.RefreshToken = "new-refresh-token"
 		u.Expiry = time.Now().UTC().Unix() + 3600
 	})
-	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil)
+	mockStore.On("UserRenewTokens", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 
 	const numGoroutines = 10
 	var wg sync.WaitGroup
@@ -207,8 +207,8 @@ func TestRefresh_ConcurrentRefreshError(t *testing.T) {
 		assert.Equal(t, "old-access-token", users[i].AccessToken, "user[%d] token should be unchanged after error", i)
 	}
 
-	// Store.UpdateUserCols should NOT be called on error
-	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
+	// Store.UserRenewTokens should NOT be called on error
+	mockStore.AssertNotCalled(t, "UserRenewTokens", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestRefresh_StaleCopyUsesStoredToken(t *testing.T) {
@@ -226,7 +226,7 @@ func TestRefresh_StaleCopyUsesStoredToken(t *testing.T) {
 
 	// Refreshing again would reuse a rotated (single-use) refresh token.
 	mockRefresher.AssertNotCalled(t, "Refresh", mock.Anything, mock.Anything)
-	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
+	mockStore.AssertNotCalled(t, "UserRenewTokens", mock.Anything, mock.Anything, mock.Anything)
 	assert.Equal(t, "valid-access-token", user.AccessToken)
 	assert.Equal(t, "valid-refresh-token", user.RefreshToken)
 }
@@ -295,7 +295,7 @@ func TestRefresh_ForABot(t *testing.T) {
 func TestRefresh_SavingFails(t *testing.T) {
 	mockStore := store_mocks.NewMockStore(t)
 	mockStore.On("GetUser", int64(9)).Return(expiredUser(9), nil)
-	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(fmt.Errorf("db unavailable"))
+	mockStore.On("UserRenewTokens", mock.Anything, mock.Anything, mock.Anything).Return(fmt.Errorf("db unavailable"))
 	user := expiredUser(9)
 	forge.Refresh(t.Context(), &rotating{MockForge: forge_mocks.NewMockForge(t), valid: "old-refresh-token"}, mockStore, user)
 	assert.Equal(t, "old-access-token", user.AccessToken)
@@ -313,7 +313,7 @@ func TestRefresh_NonRefresherForge(t *testing.T) {
 
 	// Token should be unchanged
 	assert.Equal(t, "old-access-token", user.AccessToken)
-	mockStore.AssertNotCalled(t, "UpdateUserCols", mock.Anything, mock.Anything)
+	mockStore.AssertNotCalled(t, "UserRenewTokens", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // hungRefresher answers a refresh once let, or once its context is done.
@@ -347,7 +347,7 @@ func TestRefresh_WaitsForTheCallerOnly(t *testing.T) {
 	stored := make(chan string, 1)
 	mockStore := store_mocks.NewMockStore(t)
 	mockStore.On("GetUser", int64(50)).Return(expiredUser(50), nil)
-	mockStore.On("UpdateUserCols", mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
+	mockStore.On("UserRenewTokens", mock.Anything, mock.Anything, mock.Anything).Return(nil).Run(func(args mock.Arguments) {
 		if u, ok := args.Get(0).(*model.User); ok {
 			stored <- u.AccessToken
 		}
@@ -387,4 +387,20 @@ func TestRefresh_Panic(t *testing.T) {
 	user := expiredUser(51)
 	forge.Refresh(t.Context(), f, mockStore, user)
 	assert.Equal(t, "old-access-token", user.AccessToken)
+}
+
+// Who has no token of the forge any more is to sign in: nothing is exchanged.
+func TestRefresh_NoTokens(t *testing.T) {
+	mockRefresher := forge_mocks.NewMockRefresher(t) // expects no call
+	mockStore := store_mocks.NewMockStore(t)
+	f := &refresherForge{MockForge: forge_mocks.NewMockForge(t), MockRefresher: mockRefresher}
+
+	forge.Refresh(t.Context(), f, mockStore, &model.User{ID: 21})
+
+	// read before they were cleared
+	user := expiredUser(21)
+	mockStore.On("GetUser", int64(21)).Return(&model.User{ID: 21}, nil).Once()
+	forge.Refresh(t.Context(), f, mockStore, user)
+	assert.Empty(t, user.AccessToken)
+	assert.Empty(t, user.RefreshToken)
 }

@@ -147,7 +147,8 @@ func PatchUser(c *gin.Context) {
 	user.Avatar = in.Avatar
 	user.Admin = in.Admin
 
-	err = _store.UpdateUser(user)
+	// only what is changed here: they may have signed in since the user was read
+	err = _store.UpdateUserCols(user, "login", "email", "avatar", "admin")
 	if err != nil {
 		c.AbortWithStatus(http.StatusConflict)
 		return

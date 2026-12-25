@@ -357,6 +357,10 @@ type Client interface {
 	// RegistriesHeld lists the registries that hold in a repo so, from API v2.
 	RegistriesHeld(repoID int64) (*RegistriesHeld, error)
 
+	// ForgesSet lists the forges of the server as they are set, for its admins, from
+	// API v2.
+	ForgesSet() (*ForgesSet, error)
+
 	// Crons lists the crons of a repo.
 	Crons(repoID int64) (*CronList, error)
 

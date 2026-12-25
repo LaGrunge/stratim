@@ -126,6 +126,40 @@ func (o *OwnTokenRoutes) has(c *gin.Context) bool {
 	return o != nil && o.routes[c.Request.Method+" "+c.FullPath()]
 }
 
+// LoginRoutes are the routes one logs in or out with, and what the login page
+// reads. The pages themselves are no routes.
+type LoginRoutes struct {
+	own    *OwnTokenRoutes
+	routes map[string]bool
+}
+
+// NewLoginRoutes makes the routes to log in with: none until they are registered. Those
+// of own, which know no user, are as open.
+func NewLoginRoutes(own *OwnTokenRoutes) *LoginRoutes {
+	return &LoginRoutes{own: own, routes: make(map[string]bool)}
+}
+
+// Handle registers a route of the group one logs in or out with.
+func (l *LoginRoutes) Handle(g *gin.RouterGroup, method, relativePath string, handlers ...gin.HandlerFunc) {
+	l.routes[method+" "+path.Join(g.BasePath(), relativePath)] = true
+	g.Handle(method, relativePath, handlers...)
+}
+
+// WithoutForge has the request of a user whose forge is deleted go on as that of a
+// guest on a route to log in with or with a token of its own, and refuses it with 401 on another.
+func (l *LoginRoutes) WithoutForge(c *gin.Context) {
+	if route := c.FullPath(); route == "" || l.own.has(c) || l.routes[c.Request.Method+" "+route] {
+		for _, key := range []string{"user", sessionKey, expiresKey} {
+			c.Set(key, nil)
+		}
+		c.Next()
+		return
+	}
+	c.Set(botReasonKey, reasonNoForge)
+	c.String(http.StatusUnauthorized, msgNoForge)
+	c.Abort()
+}
+
 // refuseUserToken aborts a request whose Authorization header does not
 // authenticate a user with 401, counted and logged without the token.
 func refuseUserToken(c *gin.Context, err error) {
@@ -285,7 +319,10 @@ var errUserID = errors.New("the token has no user-id")
 // errNoHash refuses the token of a user who has no secret to sign it with.
 var errNoHash = errors.New("the user has no token secret")
 
-const msgInvalidUser = "invalid token"
+const (
+	msgInvalidUser = "invalid token"
+	msgNoForge     = "the forge of this login is not on this server any more: log in with another"
+)
 
 // MustSession lets through a request made with the session of a web
 // browser only: not one made with a personal token or a bot token.

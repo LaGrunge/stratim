@@ -69,13 +69,17 @@
     padding: 0;
     margin: 0;
   }
+  .stg .fm .more {
+    min-height: 44px;
+  }
   .stg .a-r .lnk,
+  .stg .fm .hp .lnk,
   .stg .h-r .src .lnk,
   .stg .h-n .lnk,
   .stg .fm .er .lnk {
     position: relative;
   }
-  .stg :is(.h-r .src, .h-n, .fm .er, .a-r) .lnk::after {
+  .stg :is(.h-r .src, .h-n, .fm .er, .a-r, .fm .hp) .lnk::after {
     content: '';
     position: absolute;
     inset: -14px -4px;
@@ -501,6 +505,25 @@
     .stg .fx {
       grid-template-columns: minmax(0, 1fr);
     }
+    /* the forges */
+    .stg .f-r .dos .btn {
+      padding-inline: 8px;
+    }
+    .stg .f-r {
+      grid-template-columns: minmax(0, 1fr) fit-content(45%) minmax(44px, auto);
+    }
+    .stg .fv {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stg .cb code {
+      flex: 1 0 100%;
+    }
+    .stg .cb .btn {
+      flex: 1;
+      height: 48px;
+      justify-content: center;
+    }
+
     .stg .held .dos .btn {
       border-color: transparent;
     }

@@ -163,7 +163,7 @@ func TestDownloadLoginLeadsBack(t *testing.T) {
 			manager := manager_mocks.NewMockManager(t)
 			server.Config.Services.Manager = manager
 			forge := forge_mocks.NewMockForge(t)
-			manager.On("ForgeByID", int64(1)).Return(forge, nil)
+			manager.On("ForgeAsSet", int64(1)).Return(forge, &model.Forge{ID: 1, Type: model.ForgeTypeGithub}, nil)
 			forge.On("Repos", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 			forge.EXPECT().Login(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, r *forge_types.OAuthRequest) (*model.User, string, error) {
 				if r.Code == "" {

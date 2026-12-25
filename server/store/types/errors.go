@@ -52,6 +52,10 @@ var (
 	// not theirs anymore.
 	ErrUserSecretChanged = errors.New("the secret of the user changed")
 
+	// ErrForgeTokensOver is a write of tokens of a forge that are not of it, or not of
+	// the user, any more: the forge has moved or the user has signed in again meanwhile.
+	ErrForgeTokensOver = errors.New("the tokens of the forge were cleared or replaced meanwhile")
+
 	// ErrStepAttemptOver is a write about a run of a step that is not the
 	// current one any more.
 	ErrStepAttemptOver = errors.New("the step runs again, this attempt of it is over")

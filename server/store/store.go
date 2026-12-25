@@ -41,6 +41,12 @@ type Store interface {
 	// UpdateUserCols updates the columns of a user account, never its
 	// secret.
 	UpdateUserCols(user *model.User, cols ...string) error
+	// UserSignIn updates the columns of a user account with what the forge told, as it
+	// was set then. ErrForgeTokensOver if it is another target since: nothing is written.
+	UserSignIn(user *model.User, forge *model.Forge, cols ...string) error
+	// UserRenewTokens writes the tokens of the forge the user got for the used ones.
+	// ErrForgeTokensOver if those are not the stored ones any more: nothing is written.
+	UserRenewTokens(user *model.User, usedAccess, usedRefresh string) error
 	// UserResetSecret gives a user a new secret, which ends their personal
 	// token and their sessions, and revokes their active bot tokens at now
 	// (unix seconds), at once: it returns the new secret.
@@ -343,8 +349,16 @@ type Store interface {
 	ForgeCreate(*model.Forge) error
 	ForgeGet(int64) (*model.Forge, error)
 	ForgeList(p *model.ListOptionsWithAll) ([]*model.Forge, error)
+	// ForgeUpdate writes all of the forge. When it is not the same target any more, see
+	// model.Forge.SameTarget, the tokens its users have there are cleared with it.
 	ForgeUpdate(*model.Forge) error
+	// ForgeUpdateOfEnv updates the forge the environment sets, at each start: the tokens
+	// of its users are kept unless it is another forge.
+	ForgeUpdateOfEnv(forge *model.Forge, another bool) error
 	ForgeDelete(*model.Forge) error
+	// ForgeUses counts the repos and the users of each forge, by its id; a forge
+	// without any is left out.
+	ForgeUses() (map[int64]model.ForgeUse, error)
 
 	// Agent
 	AgentCreate(*model.Agent) error

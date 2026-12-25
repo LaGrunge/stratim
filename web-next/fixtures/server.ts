@@ -47,6 +47,7 @@
 // POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
+// POST /__fixture/forges?mode=&gone=&client= the forges of the server (ForgesMode), and what others do,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -62,6 +63,7 @@ import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
 import { agentsApi, agentsDown, agentsV2, orgApi, setAgents, type AgentsMode } from './agents.ts';
 import { putFirstInQueue, queueDown, queueV2, setPausedInQueue, setQueue, type QueueMode } from './queue.ts';
+import { forgesApi, forgesDown, forgesV2, setForges, type ForgesMode } from './forges.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
@@ -166,6 +168,7 @@ function init() {
   setQueue('few');
   setRegistries('few');
   setTokens('few');
+  setForges('few');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -1055,8 +1058,6 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (req.method === 'DELETE') resetOwn();
     return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(ownNow());
   }
-  if (path === '/api/forges')
-    return send(req, res, 200, [{ id: 1, type: 'github', url: 'https://github.com', client: '' }]);
   if ((m = /^\/api\/v2\/(?:orgs\/(\d+)\/)?agents$/.exec(path))) {
     const org = m[1] === undefined ? undefined : Number(m[1]);
     if (org === undefined ? !isServerAdmin() : settingsMode() === 'reader')
@@ -1079,6 +1080,21 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       : orgApi(req.method!, Number(org), asked);
     if (typeof a.body === 'object') return send(req, res, a.status, a.body);
     return say(a.status, String(a.body ?? ''));
+  }
+  if (path === '/api/v2/forges') {
+    if (!isServerAdmin()) return send(req, res, 403, { error: { code: 'forbidden', message: 'only an admin' } });
+    if (forgesDown())
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    return send(req, res, 200, forgesV2());
+  }
+  if ((m = /^\/api\/forges(?:\/(\d+))?$/.exec(path))) {
+    const read = req.method === 'GET';
+    const say = (status: number, text: string) =>
+      void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
+    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
+    const a = forgesApi(req.method!, m[1] ? Number(m[1]) : undefined, read ? {} : await body(req));
+    return typeof a.body === 'object' ? send(req, res, a.status, a.body) : say(a.status, String(a.body ?? ''));
   }
   if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?(secrets|registries)(?:\/([^/]+))?$/.exec(path))) {
     const read = req.method === 'GET';
@@ -1605,6 +1621,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/queue' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setQueue(mode as QueueMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/forges' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setForges(mode as ForgesMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

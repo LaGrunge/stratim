@@ -44,6 +44,8 @@ func TestTypesFollowTheContract(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &contract))
 
 	for name, ty := range map[string]reflect.Type{
+		"ForgeList":        reflect.TypeFor[ForgesSet](),
+		"ForgeRow":         reflect.TypeFor[ForgeSet](),
 		"Event":            reflect.TypeFor[PipelineEvent](),
 		"EventCause":       reflect.TypeFor[StepFailureCause](),
 		"EventLine":        reflect.TypeFor[LogLine](),

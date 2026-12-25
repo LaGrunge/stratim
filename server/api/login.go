@@ -120,7 +120,7 @@ func HandleAuth(c *gin.Context) {
 		}
 	}
 
-	_forge, err := server.Config.Services.Manager.ForgeByID(forgeID)
+	_forge, forgeAsSet, err := server.Config.Services.Manager.ForgeAsSet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
 		c.Redirect(http.StatusSeeOther, server.Config.Server.RootPath+"/login?error=internal_error")
@@ -236,9 +236,6 @@ func HandleAuth(c *gin.Context) {
 			ForgeID:       forgeID,
 			ForgeRemoteID: userFromForge.ForgeRemoteID,
 			Login:         userFromForge.Login,
-			AccessToken:   userFromForge.AccessToken,
-			RefreshToken:  userFromForge.RefreshToken,
-			Expiry:        userFromForge.Expiry,
 			Email:         userFromForge.Email,
 			Avatar:        userFromForge.Avatar,
 			Hash: base32.StdEncoding.EncodeToString(
@@ -293,8 +290,12 @@ func HandleAuth(c *gin.Context) {
 
 	// only the columns of the sign in: the secret of the user may have been
 	// reset since the user was read
-	if err := _store.UpdateUserCols(user, userSignInCols...); errors.Is(err, types.ErrInsertDuplicateDetected) {
+	if err := _store.UserSignIn(user, forgeAsSet, userSignInCols...); errors.Is(err, types.ErrInsertDuplicateDetected) {
 		refuseName(c, user.Login)
+		return
+	} else if errors.Is(err, types.ErrForgeTokensOver) {
+		log.Error().Err(err).Msgf("cannot sign in %s: the forge was changed meanwhile", user.Login)
+		refuseSignIn(c, "An administrator has changed the settings of the forge meanwhile. Sign in again.")
 		return
 	} else if err != nil {
 		log.Error().Err(err).Msgf("cannot update user %s", user.Login)
