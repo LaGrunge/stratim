@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 
+	"go.uber.org/multierr"
+
 	backend_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/backend/types"
 	pipeline_errors "go.woodpecker-ci.org/woodpecker/v3/pipeline/errors"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
@@ -138,6 +140,20 @@ func leftOut(all, selected []*yaml_types.Container) []SelectedStep {
 		}
 	}
 	return selectedSteps(left)
+}
+
+// warnUnfed tells of the steps that are left out for want of inputs: their conditions
+// do not show it.
+func warnUnfed(workflow string, unfed []compiler.Unfed) (warnings error) {
+	for _, u := range unfed {
+		warnings = multierr.Append(warnings, &pipeline_errors.PipelineError{
+			Type:      pipeline_errors.PipelineErrorTypeCompiler,
+			IsWarning: true,
+			Message: fmt.Sprintf("workflow '%s': step '%s' does not run: it has the input '*/%s', and no step with that output runs; with `optional: true` it runs without",
+				workflow, u.Step, u.Output),
+		})
+	}
+	return warnings
 }
 
 // inputWorkflow is a workflow steps have inputs of, optional if that is all they are.

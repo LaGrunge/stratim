@@ -36,6 +36,7 @@ func ParseBytes(b []byte) (*types.Workflow, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.GiveInputs()
 	return out, nil
 }
 

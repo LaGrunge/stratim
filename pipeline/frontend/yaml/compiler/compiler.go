@@ -268,11 +268,21 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		}
 		placeOf[container] = place.next(kind, container.Name)
 	}
-	selected, err := c.Selected(conf)
+	selected, unfed, err := c.choose(conf)
 	if err != nil {
 		return nil, err
 	}
+	given := make(map[string]yaml_types.Inputs, len(selected))
 	for pos, container := range selected {
+		n := placeOf[container]
+		if all := container.Inputs.Expand(container.Name, selected); len(all) > yaml_types.MaxInputs {
+			return nil, fmt.Errorf("step '%s' has %d inputs with those of each step, more than %d", container.Name, len(all), yaml_types.MaxInputs)
+		} else if container.Inputs != nil {
+			with := *container
+			with.Inputs = all
+			container = &with
+			given[container.Name] = all
+		}
 		stepType := backend_types.StepTypeCommands
 		if container.IsPlugin() {
 			stepType = backend_types.StepTypePlugin
@@ -281,7 +291,7 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		if err != nil {
 			return nil, err
 		}
-		step.N = placeOf[container]
+		step.N = n
 
 		// only inject netrc if it's a trusted repo or a trusted plugin
 		if c.securityTrustedPipeline || (container.IsPlugin() && container.IsTrustedCloneImage(c.trustedClonePlugins)) {
@@ -319,20 +329,20 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 
 	// a step runs after those it has the inputs of
 	if err := orderByInputs(steps, nil, stepNames, finalizerNames); err != nil {
-		return nil, err
+		return nil, explainInputs(err, given, unfed)
 	}
 	if err := orderByInputs(finalizers, steps, stepNames, nil); err != nil {
-		return nil, err
+		return nil, explainInputs(err, given, unfed)
 	}
 
 	// generate stages out of steps
 	stepStages, err := compileStages(steps, stepNames, c.runsOf(false))
 	if err != nil {
-		return nil, err
+		return nil, explainInputs(err, given, unfed)
 	}
 	finalizerStages, err := compileStages(finalizers, stepNames, c.runsOf(true))
 	if err != nil {
-		return nil, err
+		return nil, explainInputs(err, given, unfed)
 	}
 	for _, stage := range finalizerStages {
 		stage.Finalizer = true

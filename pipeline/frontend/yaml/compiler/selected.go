@@ -16,6 +16,7 @@ package compiler
 
 import (
 	"maps"
+	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
@@ -34,21 +35,70 @@ func Selects(step *yaml_types.Container, meta metadata.Metadata, env map[string]
 // Selected are the steps of the workflow the config has run, services and clones
 // not among them. Compile compiles these.
 func (c *Compiler) Selected(conf *yaml_types.Workflow) ([]*yaml_types.Container, error) {
+	selected, _, err := c.choose(conf)
+	return selected, err
+}
+
+// Unfed is a step left out though its conditions are met: it has an input of each
+// step with an output, and none of these steps runs.
+type Unfed struct {
+	Step, Output string
+}
+
+// LeftUnfed are the steps the config does not have run for want of inputs.
+func (c *Compiler) LeftUnfed(conf *yaml_types.Workflow) ([]Unfed, error) {
+	_, unfed, err := c.choose(conf)
+	return unfed, err
+}
+
+func (c *Compiler) choose(conf *yaml_types.Workflow) (selected []*yaml_types.Container, unfed []Unfed, err error) {
 	env := c.whenEnv()
-	var selected []*yaml_types.Container
 	for _, step := range conf.Steps.ContainerList {
 		if c.local && !step.When.IsLocal() {
 			continue
 		}
 		runs, err := Selects(step, c.metadata, env, false)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if runs {
 			selected = append(selected, step)
 		}
 	}
-	return selected, nil
+	// one left out may be all another has inputs of
+	for more := true; more; {
+		more = false
+		for i, step := range selected {
+			output, err := wants(step, selected, conf.Steps.ContainerList)
+			if err != nil {
+				return nil, nil, err
+			}
+			if output != "" {
+				unfed = append(unfed, Unfed{Step: step.Name, Output: output})
+				selected = slices.Delete(selected, i, i+1)
+				more = true
+				break
+			}
+		}
+	}
+	return selected, unfed, nil
+}
+
+// wants is the output the step needs of each step that has it, if none that runs
+// does. What it has of its workflow it does without: it may be the one that makes it.
+func wants(step *yaml_types.Container, selected, all []*yaml_types.Container) (string, error) {
+	for _, in := range step.Inputs {
+		if !in.OfEachStep() || in.Default || in.Matches(step.Name, selected) {
+			continue
+		}
+		if !in.Matches(step.Name, all) {
+			return "", &ErrStepInputOfNone{name: step.Name, output: in.Output}
+		}
+		if !in.Optional {
+			return in.Output, nil
+		}
+	}
+	return "", nil
 }
 
 // whenEnv are the variables the conditions of the config see.

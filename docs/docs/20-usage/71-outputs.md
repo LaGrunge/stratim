@@ -122,9 +122,42 @@ inputs:
   - build/packages
 ```
 
+`*` in place of the step is every other step of the workflow that has an output of the name. A step that is added later needs no word here:
+
+```yaml
+steps:
+  - name: unit
+    image: golang
+    commands:
+      - make test
+    outputs:
+      coverage: coverage/unit.out
+  - name: e2e
+    image: golang
+    commands:
+      - make e2e
+    outputs:
+      coverage: coverage/e2e.out
+  - name: report
+    image: golang
+    commands:
+      - make report
+    inputs:
+      - '*/coverage'
+```
+
+The quotes are needed, as YAML has a meaning of its own for a `*`. With `path` or `optional` it is `{ step: '*', output: coverage, optional: true }`. More about it:
+
+- Steps that their `when` leaves out are not among them. If none is left, the step with the input does not run either, and the pipeline has a warning that tells so; with `optional` it runs without the files.
+- [`on_finish`](./20-workflow-syntax.md#on_finish) steps are not among them, and neither are steps of other workflows, which are given by their names.
+- If the steps run one after another, all of them have to be before it.
+- One the step names too is as named there, for a `path` of its own.
+
+Inputs that most steps need are written once, as the [`inputs` of the workflow](./20-workflow-syntax.md#inputs-1).
+
 | Setting    | What it is                                                                                                                       |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `step`     | the step that has the output                                                                                                     |
+| `step`     | the step that has the output, or `*`                                                                                             |
 | `output`   | the name of the output                                                                                                           |
 | `workflow` | the workflow of the step, if it is another one                                                                                   |
 | `path`     | the directory the files are put in, relative to the working directory of the workflow; without it, they are where they were left |
@@ -168,7 +201,7 @@ The time to get the files does not count waiting for room, nor for other steps t
 
 With [`failure: ignore`](./20-workflow-syntax.md#failure) a step that cannot start for its inputs fails as any other: the next steps run, and the workflow is not affected.
 
-A step has 50 inputs at most. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have any.
+A step has 50 inputs at most, with all that a `*` is. A [detached](./20-workflow-syntax.md#detach) step and a service cannot have any.
 
 Only an agent that is able to gets a workflow with a step that names `inputs`: one with the Docker backend, whose daemon can make [folders](#a-folder-of-its-own), and that may keep files (`STRATIM_OUTPUTS_MAX_DISK_MIB` is not `0`, and its directory for temporary files is writable). It tries that when it starts, and again after a while if the daemon did not answer. While none of the connected agents that have the labels of the workflow is, it stays pending, and `waiting` of the workflow in the [API](./95-events-api.md#inputs-of-steps) tells why they are not, as does `lacks` of an agent. The log of the agent has the details. `woodpecker-cli exec` gives no step a folder of its own: all share the workspace, where an input of the same workflow without a `path` is as its step left it. It refuses other inputs.
 

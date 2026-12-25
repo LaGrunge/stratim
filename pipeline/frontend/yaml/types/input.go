@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -41,7 +42,18 @@ type Input struct {
 	Path string `yaml:"path,omitempty"`
 	// Optional: the step starts without the files if there are none.
 	Optional bool `yaml:"optional,omitempty"`
+
+	// Default tells that the step names no inputs, and has this one of its workflow.
+	Default bool `yaml:"-"`
+	// Matched tells that EachStep named the step.
+	Matched bool `yaml:"-"`
 }
+
+// EachStep as the step of an input is every other step with the output.
+const EachStep = "*"
+
+// OfEachStep tells whether the input is of every step with the output.
+func (in *Input) OfEachStep() bool { return in.Step == EachStep }
 
 // Inputs are the inputs of a step, in the order of the config.
 type Inputs []*Input
@@ -97,6 +109,8 @@ func (in *Input) Check() error {
 	switch {
 	case in.Step == "" || in.Output == "":
 		return fmt.Errorf("input %q has to name a step and an output of it", in)
+	case in.OfEachStep() && in.Workflow != "":
+		return fmt.Errorf("input %q: a step of another workflow is given by its name", in)
 	case len(in.Output) > maxOutputName || !outputName.MatchString(in.Output):
 		return fmt.Errorf("input %q: no output has the name %q", in, in.Output)
 	case len(in.Path) > maxPathBytes:
@@ -139,11 +153,54 @@ func (in Inputs) CheckAll() error {
 			return err
 		}
 		is := *input
-		is.Optional = false
+		is.Optional, is.Default, is.Matched = false, false, false
 		if _, twice := seen[is]; twice {
 			return fmt.Errorf("input %q: %w", input, ErrInputTwice)
 		}
 		seen[is] = struct{}{}
 	}
 	return nil
+}
+
+// Expand gives the inputs a step has if the steps are those there are: one of each
+// step is one of every other step with the output, but those named beside it. It
+// is none if there are none. A finalizer is not among these steps.
+func (in Inputs) Expand(name string, steps []*Container) Inputs {
+	if !slices.ContainsFunc(in, (*Input).OfEachStep) {
+		return in
+	}
+	all := make(Inputs, 0, len(in))
+	for _, input := range in {
+		if !input.OfEachStep() {
+			all = append(all, input)
+			continue
+		}
+		for _, from := range input.matches(name, steps) {
+			if slices.ContainsFunc(in, func(other *Input) bool {
+				return other.Workflow == "" && other.Step == from && other.Output == input.Output
+			}) {
+				continue
+			}
+			one := *input
+			one.Step, one.Matched = from, true
+			all = append(all, &one)
+		}
+	}
+	return all
+}
+
+// Matches tells whether one of the steps, but that with the name, has the output of
+// an input of each step.
+func (in *Input) Matches(name string, steps []*Container) bool {
+	return len(in.matches(name, steps)) > 0
+}
+
+func (in *Input) matches(name string, steps []*Container) (names []string) {
+	for _, step := range steps {
+		if step.Name != name && !step.OnFinish && !step.Detached && !slices.Contains(names, step.Name) &&
+			slices.ContainsFunc(step.Outputs, func(o *Output) bool { return o.Name == in.Output }) {
+			names = append(names, step.Name)
+		}
+	}
+	return names
 }

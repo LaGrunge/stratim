@@ -229,3 +229,19 @@ func TestInputsOfMatrix(t *testing.T) {
 	_, err = buildInputs(t, "pkg", testWorkflow)
 	assert.ErrorContains(t, err, "is of this workflow: leave `workflow` out")
 }
+
+// A step left out for want of inputs is told of: its conditions do not show it.
+func TestInputsOfEachStepWarn(t *testing.T) {
+	t.Parallel()
+	items, err := inputsBuilder("pkg", `
+steps:
+  - { name: lint, image: a, commands: [x] }
+  - { name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }
+  - { name: sum, image: a, commands: [x], inputs: ['*/p'] }
+`).Build()
+	require.Len(t, items, 1)
+	require.False(t, pipeline_errors.HasBlockingErrors(err))
+	assert.ErrorContains(t, err, "workflow 'pkg': step 'sum' does not run: it has the input '*/p'")
+	assert.Len(t, items[0].Steps, 1)
+	assert.Len(t, items[0].LeftOut, 2)
+}

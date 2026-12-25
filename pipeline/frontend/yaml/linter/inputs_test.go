@@ -129,3 +129,32 @@ func TestInputsOfNothing(t *testing.T) {
 	assert.ErrorContains(t, err, "write `inputs: []` if the checkout is all it needs")
 	assert.False(t, pipeline_errors.HasBlockingErrors(err))
 }
+
+func TestInputsOfEachAndOfTheWorkflow(t *testing.T) {
+	const build = "build: { image: a, commands: x, outputs: { p: a/p } }"
+	const when = "when: { event: push }\n"
+	for name, c := range map[string]struct{ config, says string }{
+		"each step":              {"steps: { " + build + ", sum: { image: a, commands: x, inputs: [ '*/p' ] } }", ""},
+		"each, of none":          {"steps: { " + build + ", sum: { image: a, commands: x, inputs: [ '*/q' ] } }", "no other step has such an output"},
+		"each, of itself":        {"steps: { build: { image: a, commands: x, outputs: { p: a/p }, inputs: [ '*/p' ] } }", "no other step has such an output"},
+		"each, of a workflow":    {"steps: { " + build + ", sum: { image: a, commands: x, inputs: [ { workflow: w, step: '*', output: p } ] } }", "given by its name"},
+		"some":                   {"steps: { " + build + ", sum: { image: a, commands: x, inputs: [ 'bu*/p' ] } }", "only `*` alone"},
+		"of the workflow":        {"inputs: [ build/p ]\nsteps: { " + build + ", test: { image: a, commands: x } }", ""},
+		"of the workflow, each":  {"inputs: [ '*/p' ]\nsteps: { " + build + ", test: { image: a, commands: x } }", ""},
+		"of the workflow, empty": {"inputs: []\nsteps: { " + build + " }", "name at least one"},
+		"of the workflow, wrong": {"inputs: [ build/q ]\nsteps: { " + build + ", test: { image: a, commands: x }, more: { image: a, commands: x } }", "the step has no such output"},
+		"nobody sees":            {"inputs: [ '*/p' ]\nsteps: { " + build + ", test: { image: a, commands: x }, last: { image: a, commands: x } }", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			workflow, err := yaml.ParseString(when + c.config)
+			require.NoError(t, err)
+			err = linter.New().Lint([]*linter.WorkflowConfig{{File: "w.yaml", RawConfig: when + c.config, Workflow: workflow}})
+			if c.says == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, c.says)
+			assert.Equal(t, 1, strings.Count(err.Error(), c.says), "it is told once")
+		})
+	}
+}

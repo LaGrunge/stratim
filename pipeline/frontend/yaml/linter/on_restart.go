@@ -80,7 +80,7 @@ type RestartNote struct {
 // outputs, whose files are not there then, and those that have others run again.
 func RestartNotes(workflow *types.Workflow) []RestartNote {
 	var notes []RestartNote
-	steps := workflow.Steps.ContainerList
+	steps := withInputs(workflow.Steps.ContainerList)
 	before := stepsBefore(steps)
 	dag := hasDependencies(steps)
 	missed := missedSteps(steps, before)

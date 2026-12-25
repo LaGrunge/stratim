@@ -15,6 +15,9 @@
 package types
 
 import (
+	"slices"
+
+	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types/base"
 )
@@ -31,6 +34,8 @@ type (
 		DependsOn   constraint.DependsOn `yaml:"depends_on,omitempty"`
 		Concurrency Concurrency          `yaml:"concurrency,omitempty"`
 		SkipClone   bool                 `yaml:"skip_clone,omitempty"`
+		// Inputs are those of each step that names none, see GiveInputs.
+		Inputs Inputs `yaml:"inputs,omitempty"`
 		// Checkout are the other repositories the workflow builds with, of
 		// revisions the server resolves when the pipeline is created.
 		Checkout []Checkout `yaml:"checkout,omitempty"`
@@ -60,3 +65,39 @@ const (
 	// MaxPriority is the highest priority a workflow may set.
 	MaxPriority = 10
 )
+
+// GiveInputs gives the inputs of the workflow to the steps that name none, but for
+// their own outputs. A step that runs after a failure does without those the failure
+// left out. A detached step can have none.
+func (w *Workflow) GiveInputs() {
+	if len(w.Inputs) == 0 {
+		return
+	}
+	for _, step := range w.Steps.ContainerList {
+		if step.Inputs != nil || step.Detached {
+			continue
+		}
+		step.Inputs = make(Inputs, 0, len(w.Inputs))
+		for _, in := range w.Inputs {
+			if in.Workflow == "" && in.Step == step.Name {
+				continue
+			}
+			one := *in
+			one.Default = true
+			one.Optional = in.Optional || step.runsAfterFailure()
+			step.Inputs = append(step.Inputs, &one)
+		}
+	}
+}
+
+func (c *Container) runsAfterFailure() bool {
+	if c.OnFinish {
+		return true
+	}
+	for _, when := range c.When.Constraints {
+		if slices.Contains(when.Status, pipeline.StatusFailure) {
+			return true
+		}
+	}
+	return false
+}

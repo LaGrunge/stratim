@@ -15,9 +15,12 @@
 package compiler
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/constraint"
+	yaml_types "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
 
 // orderByInputs has each of the steps run after those of its workflow it has
@@ -79,4 +82,41 @@ func dependOn(on constraint.DependsOn, name string) constraint.DependsOn {
 		}
 	}
 	return append(slices.Clip(on), constraint.Dependency{Name: name, Implied: true})
+}
+
+// explainInputs adds to an error of the order of steps what its config does not show at
+// the step: an input it has of its workflow, or by the output alone, and a step that
+// was left out for want of its inputs.
+func explainInputs(err error, given map[string]yaml_types.Inputs, unfed []Unfed) error {
+	explain := func(name string, from ...string) error {
+		for _, in := range given[name] {
+			switch {
+			case in.Workflow != "" || !slices.Contains(from, in.Step):
+			case in.Default:
+				return fmt.Errorf("%w: step '%s' names no inputs, so it has '%s' of the workflow: name its own, `inputs: []` if it needs none", err, name, in)
+			case in.Matched:
+				return fmt.Errorf("%w: '*/%s' of step '%s' is of every step with the output: name those it needs", err, in.Output, name)
+			}
+		}
+		return nil
+	}
+	var told error
+	if order, ok := errors.AsType[*ErrStepInputOrder](err); ok {
+		told = explain(order.name, order.from)
+	} else if cycle, ok := errors.AsType[*ErrStepDependencyCycle](err); ok {
+		for _, name := range cycle.path {
+			if told = explain(name, cycle.path...); told != nil {
+				break
+			}
+		}
+	} else if left, ok := errors.AsType[*ErrStepFilteredDependency](err); ok {
+		if i := slices.IndexFunc(unfed, func(u Unfed) bool { return u.Step == left.dep }); i >= 0 {
+			return fmt.Errorf("step '%s' depends on step '%s', which is left out: it has the input '*/%s', and no step with that output runs", left.name, left.dep, unfed[i].Output)
+		}
+		told = explain(left.name, left.dep)
+	}
+	if told != nil {
+		return told
+	}
+	return err
 }

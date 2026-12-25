@@ -729,7 +729,7 @@ steps:
         optional: true
 ```
 
-The files are there before the step starts. With `optional` it starts without them if there are none.
+The files are there before the step starts. With `optional` it starts without them if there are none. `'*/packages'` is of every other step of the workflow that has an output `packages`.
 
 A step with `inputs` works in a [folder of its own](./71-outputs.md#a-folder-of-its-own), with what was cloned and these files. What other steps left in the workspace is not in it, and what it writes is for others only as its [`outputs`](#outputs). `inputs: []` is for a step that needs only what was cloned. See [inputs](./71-outputs.md#inputs).
 
@@ -957,6 +957,40 @@ By default Woodpecker is automatically adding a clone step. This clone step can 
 ```yaml
 skip_clone: true
 ```
+
+## `inputs`
+
+The [`inputs`](#inputs) of each step that names none itself:
+
+```yaml
+inputs:
+  - prepare/modules
+
+steps:
+  - name: prepare
+    image: golang
+    commands:
+      - make modules
+    outputs:
+      modules: modules.tgz
+  - name: test
+    image: golang
+    commands:
+      - make test
+  - name: lint
+    image: golangci/golangci-lint
+    commands:
+      - make lint
+    inputs: []
+```
+
+Here `test` has the files of `prepare`, and `lint`, which has a list of its own, only what was cloned. All steps then work in a [folder of their own](./71-outputs.md#a-folder-of-its-own).
+
+- A step does not have its own outputs as inputs, so `prepare` has none.
+- A step that runs after a failure, by `when.status` or [`on_finish`](#on_finish), starts without files that are not there, as with `optional`.
+- [Detached](#detach) steps and services have none of them.
+- If two steps would wait for each other by it, the pipeline tells so and does not start: give one of them `inputs` of its own.
+- The list has at least one input. A step that needs none says so itself, with `inputs: []`.
 
 ## `checkout`
 

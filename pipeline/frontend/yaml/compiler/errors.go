@@ -129,3 +129,17 @@ func (*ErrStepInputAmbiguous) Is(target error) bool {
 	_, ok := target.(*ErrStepInputAmbiguous)
 	return ok
 }
+
+// ErrStepInputOfNone is an input of each step with an output that no step has.
+type ErrStepInputOfNone struct {
+	name, output string
+}
+
+func (err *ErrStepInputOfNone) Error() string {
+	return fmt.Sprintf("step '%s' has the input '*/%s', and no other step has such an output", err.name, err.output)
+}
+
+func (*ErrStepInputOfNone) Is(target error) bool {
+	_, ok := target.(*ErrStepInputOfNone)
+	return ok
+}
