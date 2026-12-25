@@ -51,6 +51,7 @@ import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import { CrashFiles, FilesLabel } from './CrashFiles';
 import { FilesTab } from './filesLazy';
+import { DeleteLog } from './deleteLogLazy';
 import { CopyItem, Line as Between, Menu } from './Menu';
 import { RanIn } from './restartChoice';
 import { useBrief } from './useBrief';
@@ -122,6 +123,8 @@ export function StepPanel({
   const phone = useLayout() === 'phone';
   const [wrap, setWrap] = useWrap(phone);
   const viewRef = useRef<LogHandle>(null);
+  /** the step whose log is asked to be deleted */
+  const [deleting, setDeleting] = useState<number>();
   const ref = useRef<HTMLElement>(null);
   useKeyboard(ref, !!onTree);
 
@@ -240,6 +243,7 @@ export function StepPanel({
           running={running}
           wrap={phone && tab === 'Log' ? [wrap, setWrap] : undefined}
           view={viewRef}
+          onDelete={() => setDeleting(step.id)}
         />
         {!phone && (
           <button className="btn sm quiet" title="Close" aria-label={onTree && 'Close'} onClick={onClose}>
@@ -262,6 +266,9 @@ export function StepPanel({
           </>,
         ])}
       />
+      {deleting === step.id && !running && (
+        <DeleteLog step={step} number={p.number} onClose={() => setDeleting(undefined)} />
+      )}
       {step.ran_in && <RanIn p={p} step={step} now={now} />}
       {tab === 'Details' ? (
         <Details step={step} kind={kind} cause={cause} now={now} />
@@ -319,6 +326,7 @@ function StepMenu({
   running,
   wrap,
   view,
+  onDelete,
 }: {
   p: PipelineSummary;
   step: Step;
@@ -326,6 +334,7 @@ function StepMenu({
   wrap?: ReturnType<typeof useWrap>;
   /** the log on screen, if it is */
   view: RefObject<LogHandle | null>;
+  onDelete: () => void;
 }) {
   const by = useCopy();
   const there = step.there !== false && !!step.started_at;
@@ -358,6 +367,23 @@ function StepMenu({
             <Icon name="down" size={14} />
           </a>
           <CopyItem by={by} id="curl" text={curl} label="Copy the download command" icon="copy" />
+          {/* of one taken over it is on the page of the run it is of */}
+          {p.rights.admin && !running && !step.ran_in && (
+            <>
+              <Between />
+              <button
+                type="button"
+                role="menuitem"
+                className="pop-i del"
+                onClick={() => {
+                  close();
+                  onDelete();
+                }}
+              >
+                <span className="pop-t">Delete the log…</span>
+              </button>
+            </>
+          )}
         </>
       )}
     </Menu>
@@ -442,7 +468,7 @@ function LogTab({
   const meta = useQuery({ ...logQ.meta(step.id, running), enabled: !gone });
   const why = waitsWhy(p.workflows.find((w) => w.steps.some((s) => s.id === step.id)));
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
-  const removed = step.ran_in ? removedBefore(step, meta.data) : removedLog(meta.data);
+  const removed = step.ran_in ? removedBefore(step, meta.data) : removedLog(meta.data, statusWord(step.status, kind));
   const after = afterOf(step);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(

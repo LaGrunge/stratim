@@ -262,6 +262,39 @@ func (h *Hub) Append(events ...Event) {
 	}
 }
 
+// DropExcerpts takes the lines of the log out of the events kept of the step and not
+// handed out yet, those of its attempts up to the one given: its log is deleted. The
+// events stay, with their ids.
+func (h *Hub) DropExcerpts(stepID int64, through int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	through = max(through, 1)
+	drop := func(r *Record) {
+		e := r.Event
+		if e.StepID != stepID || max(e.Attempt, 1) > through || e.Cause == nil || len(e.Cause.Excerpt) == 0 {
+			return
+		}
+		cause := *e.Cause // others may read that of the event
+		cause.Excerpt = nil
+		e.Cause = &cause
+		data, err := Encode(e)
+		if err != nil {
+			log.Error().Err(err).Str("type", string(e.Type)).Msg("events: cannot encode an event without its excerpt")
+			e.Cause, data = nil, []byte("{}")
+		}
+		r.Event, r.Data = e, data
+	}
+	h.ring.after(-1, drop)
+	for s := range h.subs {
+		s.mu.Lock()
+		for i := range s.queue {
+			drop(&s.queue[i])
+		}
+		s.mu.Unlock()
+	}
+}
+
 // Now is the time on the clock of the hub, that of its records.
 func (h *Hub) Now() time.Time { return h.now() }
 

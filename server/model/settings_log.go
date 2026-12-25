@@ -17,6 +17,7 @@ package model
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/url"
 	"reflect"
@@ -96,6 +97,9 @@ const (
 	SectionSecrets    = "secrets"
 	SectionRegistries = "registries"
 	SectionCrons      = "crons"
+	// SectionLogs has no page of settings: the journal alone tells of the logs of steps that
+	// somebody deleted.
+	SectionLogs = "logs"
 )
 
 // newValue is told of a secret value that was given.
@@ -226,6 +230,23 @@ func RegistryEntry(was, is *Registry) *SettingsEntry {
 		wasFields["address"], isFields["address"] = wasName, isName
 	}
 	return entryOf(SectionRegistries, cmp.Or(wasName, isName), wasFields, isFields)
+}
+
+// maxEntryName is how many characters the name of an entry has at most.
+const maxEntryName = 255
+
+// DeletedLogEntry is the entry of the log of a step that is deleted: of the lines it had in
+// all its attempts, less than 0 if that is not known.
+func DeletedLogEntry(number int64, workflow string, step *Step, lines int) *SettingsEntry {
+	is := fields{"pipeline": number, "workflow": workflow, "step": step.Name}
+	if lines >= 0 {
+		is["lines"] = lines
+	}
+	if step.Attempt > 1 {
+		is["attempts"] = step.Attempt
+	}
+	name := []rune(fmt.Sprintf("#%d %s", number, step.Name))
+	return entryOf(SectionLogs, string(name[:min(len(name), maxEntryName)]), is, nil)
 }
 
 // CronEntry is the entry of a change of a cron, nil for one that is not there; nil when

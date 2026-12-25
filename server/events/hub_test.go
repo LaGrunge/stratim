@@ -111,6 +111,47 @@ func TestHubReplay(t *testing.T) {
 	}
 }
 
+// The lines of a log that was deleted are in no event any more that is handed out later:
+// neither replayed nor from the queue of who reads slowly.
+func TestHubDropExcerpts(t *testing.T) {
+	h := newTestHub(10)
+	slow, _ := h.Subscribe(Filter{}, Cursor{})
+	defer slow.Close()
+	for _, of := range []struct {
+		step    int64
+		attempt int
+	}{{1, 0}, {1, 2}, {1, 3}, {2, 0}} {
+		failed := Event{Type: StepFailed, StepID: of.step, Attempt: of.attempt}
+		h.Append(failed, Explained(&failed, Cause{Kind: "gtest", Title: "a title", Excerpt: []Line{{N: 1, Text: "a line"}}}, hubStart))
+	}
+	_, before := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
+	h.DropExcerpts(1, 2)
+
+	_, start := h.Subscribe(Filter{}, Cursor{Set: true, Oldest: true})
+	var queued []Record
+	for range start.Replay {
+		r, ok, err := slow.TryNext()
+		require.NoError(t, err)
+		require.True(t, ok)
+		queued = append(queued, r)
+	}
+	for name, records := range map[string][]Record{"replayed": start.Replay, "queued": queued} {
+		assert.Equal(t, ids(before.Replay), ids(records), name)
+		var with []bool
+		for _, r := range records {
+			var sent Event
+			require.NoError(t, json.Unmarshal(r.Data, &sent))
+			assert.Equal(t, r.Event.Cause, sent.Cause, name)
+			if r.Event.Cause != nil {
+				assert.Equal(t, "a title", r.Event.Cause.Title, name)
+				with = append(with, len(r.Event.Cause.Excerpt) > 0)
+			}
+		}
+		assert.Equal(t, []bool{false, false, true, true}, with, "%s: not of the next attempt, nor of another step", name)
+	}
+	assert.Len(t, before.Replay[1].Event.Cause.Excerpt, 1, "what was handed out is not written to")
+}
+
 func nilIfEmpty(s []int64) []int64 {
 	if len(s) == 0 {
 		return nil

@@ -38,6 +38,8 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
+	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -46,8 +48,11 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
+	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services/log/chunked"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/transient"
 )
@@ -1579,6 +1584,107 @@ func TestRPCUpdateStepTypeMetric(t *testing.T) {
 		require.NoError(t, err)
 		assert.Zero(t, testutil.ToFloat64(c))
 	})
+}
+
+// Late lines of a step whose log somebody deleted are taken and not kept, sent again or not:
+// the log was deleted before they came, or while they were written.
+func TestLogOfDeleted(t *testing.T) {
+	for name, tt := range map[string]struct{ before, again bool }{
+		"before":                 {before: true},
+		"while they are written": {},
+		"while they are written, and it runs again": {again: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := datastore.NewTestStore(t)
+			step := defaultStep(model.StatusSuccess)
+			step.ID, step.Attempt, step.PPID = 0, 2, 77
+			repo := &model.Repo{ForgeRemoteID: "1", Owner: "o", Name: "r", FullName: "o/r"}
+			require.NoError(t, db.CreateRepo(repo))
+			require.NoError(t, db.CreatePipeline(&model.Pipeline{RepoID: repo.ID, Status: model.StatusRunning}, step))
+			running := &model.Workflow{PipelineID: step.PipelineID, PID: 77, State: model.StatusRunning, Attempt: 1}
+			require.NoError(t, db.WorkflowsCreate([]*model.Workflow{running}))
+			stored := chunked.New(db, db, nil)
+			logs := &hookedLogs{Service: explain.ForgetDeleted(stored, explain.New(stored, explain.Options{}), db, events.NewHub(events.Options{}))}
+			origLogStore := server.Config.Services.LogStore
+			server.Config.Services.LogStore = logs
+			t.Cleanup(func() { server.Config.Services.LogStore = origLogStore })
+			remove := func() {
+				of, err := db.StepByUUID(step.UUID)
+				require.NoError(t, err)
+				require.NoError(t, db.StepLogDeleted(t.Context(), of, repo.ID, model.ChangedBy{Login: "ann"}, model.DeletedLogEntry(1, "build", of, 1)))
+				require.NoError(t, service_log.DeleteAll(t.Context(), logs, of))
+				if tt.again {
+					_, err := db.WorkflowAttemptEnd(running.ID, 1, model.AttemptAgentLost)
+					require.NoError(t, err)
+				}
+			}
+
+			mockStore := store_mocks.NewMockStore(t)
+			mockStore.EXPECT().StepByUUID(step.UUID).RunAndReturn(db.StepByUUID)
+			mockStore.On("WorkflowByStep", mock.Anything).Return(defaultWorkflow(model.StatusRunning), nil)
+			mockStore.On("AgentFind", int64(1)).Return(defaultAgent(), nil)
+			mockStore.On("GetPipeline", int64(20)).Return(defaultPipeline(model.StatusRunning), nil)
+			mockStore.On("GetRepo", int64(10)).Return(defaultRepo(), nil)
+			mockStore.On("AgentSeen", mock.Anything).Return(nil)
+			rpcInst := newTestRPC(t, mockStore, nil)
+			queued := &recordedJobs{}
+			rpcInst.stepJobs = queued
+			require.NoError(t, rpcInst.logger.Open(t.Context(), step.ID))
+			shown := make(logging.LogChan, 10)
+			tail, stop := context.WithCancelCause(t.Context())
+			defer stop(nil)
+			go func() { _ = rpcInst.logger.Tail(tail, step.ID, shown) }()
+
+			batch := []*rpc.LogEntry{{StepUUID: step.UUID, Data: []byte("a")}, {StepUUID: step.UUID, Line: 1, Data: []byte("b")}}
+			require.NoError(t, stored.LogAppend(t.Context(), step, []*model.LogEntry{{StepID: step.ID, Data: []byte("a")}}))
+			if tt.before {
+				remove()
+			} else {
+				logs.appending = remove
+			}
+			ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
+			sent := 2
+			if tt.again {
+				sent = 1 // the next are of the attempt that began
+			}
+			for range sent {
+				require.NoError(t, rpcInst.Log(ctx, step.UUID, 0, batch))
+				left, err := db.LogFind(t.Context(), step)
+				require.NoError(t, err)
+				assert.Empty(t, left)
+			}
+			if tt.before {
+				assert.Empty(t, queued.keys)
+			}
+			is, err := db.StepByUUID(step.UUID)
+			require.NoError(t, err)
+			assert.True(t, is.LogGone(2))
+			assert.Equal(t, !tt.again, is.LogDeleted)
+			if tt.again {
+				require.NoError(t, rpcInst.Log(ctx, step.UUID, 0, batch))
+				kept, err := stored.LogFind(t.Context(), is)
+				require.NoError(t, err)
+				assert.Len(t, kept, 2, "the new attempt has its log")
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+			assert.Empty(t, shown)
+		})
+	}
+}
+
+// hookedLogs calls appending, once, before lines are written.
+type hookedLogs struct {
+	service_log.Service
+	appending func()
+}
+
+func (l *hookedLogs) LogAppend(ctx context.Context, step *model.Step, entries []*model.LogEntry) error {
+	if f := l.appending; f != nil {
+		l.appending = nil
+		f()
+	}
+	return l.Service.LogAppend(ctx, step, entries)
 }
 
 // recordedJobs keeps the jobs of steps queued, failing them with err.

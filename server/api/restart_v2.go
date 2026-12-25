@@ -261,6 +261,20 @@ func pipelineForPush(c *gin.Context, id int64, doing string) (*model.Pipeline, *
 	return pl, repo, nil
 }
 
+// pipelineForAdmin is pipelineForPush for a write that needs an admin of the repo.
+func pipelineForAdmin(c *gin.Context, id int64, doing string) (*model.Pipeline, *model.Repo, error) {
+	pl, repo, perm, err := pipelineForPull(c, id)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case perm.Admin:
+		return pl, repo, nil
+	case session.PermNeedsSync(session.User(c), repo, perm, time.Now()):
+		return nil, nil, awayError("%s needs an admin of the repo, and its forge does not tell now whether you are one", doing)
+	}
+	return nil, nil, view.Errorf(view.Forbidden, "%s needs an admin of the repo", doing)
+}
+
 // pipelineForPull reads the pipeline with the id, its repo and what the user of the
 // request may do there: not found when they may not pull from it.
 func pipelineForPull(c *gin.Context, id int64) (*model.Pipeline, *model.Repo, *model.Perm, error) {

@@ -16,15 +16,22 @@ import { expect, it } from 'vitest';
 import { removedLog } from './removedLog';
 
 it('removedLog tells who deleted a log, and nothing of one that is there or never had a line', () => {
-  const log = { line_count: 0, deleted: true, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 };
+  const log = { deleted: true, expired_at: '2026-12-24T10:00:00Z', kept_days: 90 };
   expect(removedLog(log)).toMatchObject({
     short: 'removed after 90 days',
     full: 'The log was removed after 90 days, on 2026-12-24.',
   });
   expect(removedLog({ ...log, kept_days: 1 })?.short).toBe('removed after 1 day');
   expect(removedLog({ ...log, kept_days: undefined })?.full).toBe('The log was removed, on 2026-12-24.');
-  expect(removedLog({ line_count: 0, deleted: true })?.full).toBe('Somebody deleted the log.');
-  expect(removedLog({ line_count: 0 })).toBeUndefined();
-  expect(removedLog({ ...log, line_count: 5 })).toBeUndefined();
+  expect(removedLog({ deleted: true })?.full).toBe('Somebody deleted the log.');
+  const by = { deleted: true, deleted_by: 'anna', deleted_at: '2026-12-24T14:32:10Z' };
+  expect(removedLog(by, 'Failed')).toEqual({
+    short: 'deleted',
+    full: 'anna deleted this log on 24 Dec, 14:32.',
+    why: 'The step still counts as failed.',
+  });
+  // whatever is left of it
+  expect(removedLog({ ...by, line_count: 5 } as typeof by)?.short).toBe('deleted');
+  expect(removedLog({})).toBeUndefined();
   expect(removedLog(undefined)).toBeUndefined();
 });

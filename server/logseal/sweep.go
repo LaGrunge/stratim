@@ -65,7 +65,7 @@ func (s *Sealer) Run(ctx context.Context, queue jobs.Enqueuer) {
 		if !s.opts.NoSweep {
 			enqueue(SweepKind)
 		}
-		if s.opts.Enabled && ticks%scanTicks == 0 {
+		if ticks%scanTicks == 0 {
 			enqueue(ScanKind)
 		}
 		select {
@@ -221,7 +221,7 @@ func (s *Sealer) sweepPending(ctx context.Context, storeID string) error {
 // says so once, and tells that it is unknown.
 func (s *Sealer) settle(ctx context.Context, object *model.LogObject) (isUnknown bool, _ error) {
 	step, err := s.store.StepLoad(object.PipelineID, object.StepID)
-	if errors.Is(err, types.ErrRecordNotExist) || err == nil && step.LogDeleted {
+	if errors.Is(err, types.ErrRecordNotExist) || err == nil && step.LogGone(object.Attempt) {
 		return false, s.store.LogObjectDrop(ctx, object.ID)
 	}
 	if err != nil {

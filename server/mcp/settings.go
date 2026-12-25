@@ -228,9 +228,9 @@ func (env *Env) settingsHistory(repo, key, cursor string) (string, error) {
 		}
 	}
 	schema := env.Backend.SettingsSchema()
-	if key != "" && !slices.ContainsFunc(schema.Settings, func(s model.SettingSpec) bool { return s.Key == key }) &&
+	if key != "" && key != model.SectionLogs && !slices.ContainsFunc(schema.Settings, func(s model.SettingSpec) bool { return s.Key == key }) &&
 		!slices.ContainsFunc(schema.Sections, func(s model.SettingsSection) bool { return s.Key == key }) {
-		return "", view.InvalidError("key: there is no setting %s, nor is it secrets, registries or crons: ci_settings with show=schema lists the settings", oneLine(key))
+		return "", view.InvalidError("key: there is no setting %s, nor is it secrets, registries, crons or logs: ci_settings with show=schema lists the settings", oneLine(key))
 	}
 	history, err := env.Backend.SettingsHistory(repo, q)
 	if err != nil {

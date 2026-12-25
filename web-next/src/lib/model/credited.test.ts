@@ -107,6 +107,8 @@ describe('the steps that passed in a run before', () => {
       full: 'The log of #4 was removed: logs are kept 30 days.',
       why: 'The result of the step stays.',
     });
+    const by = { line_count: 0, deleted: true, deleted_by: 'anna', deleted_at: '2026-12-24T14:32:10Z' } as never;
+    expect(removedBefore(build, by)).toMatchObject({ full: 'anna deleted the log of #4 on 24 Dec, 14:32.' });
   });
 
   it('have their files on the page of the restart', () => {

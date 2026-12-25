@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InfiniteQueryObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { keys } from '../api/client';
 import type { PipelineEvent, PipelineSummary } from '../api/types';
@@ -265,6 +265,21 @@ describe('createLiveStream', () => {
       for (const k of of(21)) expect(qc.getQueryData(k), k.join()).toEqual(known ? {} : undefined);
       expect(qc.getQueryData(keys.pipelineTests(8))).toEqual({});
     }
+  });
+
+  it('a log that was deleted is let go of, whichever pipeline it is shown in', async () => {
+    const { qc, live, sources, flush } = setup();
+    let reads = 0;
+    const stop = new QueryObserver(qc, { queryKey: keys.logMeta(11), queryFn: () => ++reads }).subscribe(() => {});
+    for (const id of [11, 12]) for (const k of [keys.explain(id), keys.logPage(id, 0)]) qc.setQueryData(k, {});
+    await vi.waitFor(() => expect(qc.getQueryData(keys.logMeta(11))).toBe(1));
+    live.start(100);
+    sources[0]!.send(event(101, 'step.log_deleted', { workflow_id: 1, step_id: 11, status: 'failure' }));
+    flush();
+    await vi.waitFor(() => expect(reads).toBe(2));
+    for (const k of [keys.explain(11), keys.logPage(11, 0)]) expect(qc.getQueryData(k), k.join()).toBeUndefined();
+    for (const k of [keys.explain(12), keys.logPage(12, 0)]) expect(qc.getQueryData(k), k.join()).toEqual({});
+    stop();
   });
 
   it('a log shown is read again once for a batch of its workflows, and not for a pipeline not known', async () => {

@@ -265,7 +265,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService()
 	server.Config.Services.Manager = mgr
-	server.Config.Services.LogStore = explain.ForgetDeleted(logs, explainer, memStore)
+	server.Config.Services.LogStore = explain.ForgetDeleted(logs, explainer, memStore, hub)
 	server.Config.Services.LogWindows = explain.NewWindows(logs, explainer)
 	friction, counters, objectives, err := mcp.Setup(prometheus.NewRegistry(), ends)
 	require.NoError(t, err)

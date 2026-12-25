@@ -61,6 +61,12 @@ export function hhmm(iso: string | undefined): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+/** 24 Dec, 14:32 */
+export function dayTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getDate()} ${MONTHS[d.getMonth()]!.slice(0, 3)}, ${hhmm(iso)}`;
+}
+
 /** 19 min ago, 1h ago, 2d ago */
 export function ago(iso: string | undefined, now: number): string {
   if (!iso) return '';

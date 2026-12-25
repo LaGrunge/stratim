@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
@@ -43,6 +44,8 @@ const (
 	// The wait after a step's end before its log is read: the end is
 	// written right after the job is queued.
 	readDelay = 2 * time.Second
+	// How long reading a log may take before it is deleted: somebody waits.
+	readNowTimeout = 20 * time.Second
 	// How long reading a log may take.
 	readTimeout = 2 * time.Minute
 	// The runs of a reading that may fail: each reads the whole log.
@@ -63,6 +66,7 @@ const (
 
 // Store is what the reading needs of the store.
 type Store interface {
+	JobsOfKind(kind string) ([]*model.Job, error)
 	StepLoad(pipelineID, stepID int64) (*model.Step, error)
 	GetPipeline(id int64) (*model.Pipeline, error)
 	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
@@ -89,8 +93,34 @@ func EnqueueLate(q jobs.Enqueuer, step *model.Step) error {
 }
 
 func enqueue(q jobs.Enqueuer, step *model.Step, delay time.Duration) error {
-	_, err := q.Enqueue(Kind, fmt.Sprintf("step:%d", step.ID), payload{Pipeline: step.PipelineID, Step: step.ID}, delay)
+	_, err := q.Enqueue(Kind, key(step), payload{Pipeline: step.PipelineID, Step: step.ID}, delay)
 	return err
+}
+
+// key is that of the job of a step.
+func key(step *model.Step) string { return fmt.Sprintf("step:%d", step.ID) }
+
+// ErrNotRead is a step whose tests are not read of its log yet.
+var ErrNotRead = errors.New("the tests of the step are not read from its log yet: try again in some seconds")
+
+// ReadNow reads the tests of a step that ended, if the job that is to is not done: its log
+// is about to be deleted. It gives ErrNotRead if it cannot, which ends once the job is done
+// or was given up.
+func ReadNow(ctx context.Context, s Store, logs log.Service, step *model.Step) error {
+	stored, err := s.JobsOfKind(Kind)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(stored, func(job *model.Job) bool { return job.Key == key(step) }) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, readNowTimeout)
+	defer cancel()
+	h := &reader{store: s, logs: logs, now: time.Now}
+	if err := h.read(ctx, step.PipelineID, step.ID); err != nil {
+		return fmt.Errorf("%w (%w)", ErrNotRead, err)
+	}
+	return nil
 }
 
 // Register has the runner read the tests of steps, from the logs of logs
@@ -111,13 +141,21 @@ func (h *reader) handle(ctx context.Context, job jobs.Job) error {
 	if err := job.Decode(&p); err != nil {
 		return err
 	}
-	step, err := h.store.StepLoad(p.Pipeline, p.Step)
+	return h.read(ctx, p.Pipeline, p.Step)
+}
+
+func (h *reader) read(ctx context.Context, pipelineID, stepID int64) error {
+	step, err := h.store.StepLoad(pipelineID, stepID)
 	if errors.Is(err, types.ErrRecordNotExist) {
 		// deleted with its pipeline: nothing to read
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if step.LogDeleted {
+		// what was read of it before stays
+		return nil
 	}
 	if !step.State.IsDone() {
 		return jobs.NotYet(fmt.Errorf("step %d is %s", step.ID, step.State))

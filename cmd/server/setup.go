@@ -269,6 +269,10 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		return fmt.Errorf("events-buffer-size: %w", err)
 	}
 	log.Info().Int("events", bufferSize).Msg("pipeline events: keeping the latest for replay")
+	// the ends of pipelines, kept as the events tell them, for the metrics
+	// of agents
+	ends := events.NewEndIndex(nil)
+	server.Config.Services.Events = events.NewHub(events.Options{BufferSize: bufferSize, Recorders: []events.Recorder{ends}})
 	server.Config.Services.LogStore, err = setupLogStore(c, s)
 	if err != nil {
 		return fmt.Errorf("could not setup log store: %w", err)
@@ -292,16 +296,12 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 	groups := explain.NewGroups(ctx, logs, s)
 	bg.Add(groups.Wait)
 	server.Config.Services.Explain = explain.New(server.Config.Services.LogStore, explain.Options{Tests: s, Causes: s, Groups: groups})
-	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s)
+	server.Config.Services.LogStore = explain.ForgetDeleted(server.Config.Services.LogStore, server.Config.Services.Explain, s, server.Config.Services.Events)
 	server.Config.Services.LogSeal = logseal.New(s, logs, blobs, logseal.Options{
 		Enabled: c.Bool("log-seal"), NoSweep: !c.Bool("log-seal-sweep"), Workers: c.Int("log-seal-workers"),
 		Keep: c.Duration("log-seal-keep"), Delete: server.Config.Services.LogStore.LogDelete,
 	})
 	server.Config.Services.LogWindows = explain.NewWindows(server.Config.Services.LogStore, server.Config.Services.Explain)
-	// the ends of pipelines, kept as the events tell them, for the metrics
-	// of agents
-	ends := events.NewEndIndex(nil)
-	server.Config.Services.Events = events.NewHub(events.Options{BufferSize: bufferSize, Recorders: []events.Recorder{ends}})
 	if err := server.Config.Services.Events.Seed(s); err != nil {
 		return err
 	}

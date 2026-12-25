@@ -105,18 +105,25 @@ func TestForgetDeleted(t *testing.T) {
 	_, err := x.Explain(t.Context(), failedStep(1))
 	require.NoError(t, err)
 
-	store, kept := &deletingLogs{}, &keptLines{}
-	require.NoError(t, ForgetDeleted(store, x, kept).LogDelete(t.Context(), &model.Step{ID: 1}))
+	store, kept, told := &deletingLogs{}, &keptLines{}, &toldLines{}
+	require.NoError(t, ForgetDeleted(store, x, kept, told).LogDelete(t.Context(), &model.Step{ID: 1}))
 	assert.Equal(t, []int64{1}, store.deleted)
 	_, cached := x.cache.byID[1]
 	assert.False(t, cached, "the result of a deleted log is dropped")
 	assert.Equal(t, []int64{1}, kept.forgotten)
+	assert.Equal(t, []int64{1}, told.dropped)
 
 	// its lines not cleared, the log stays, to be deleted again
 	kept.err = errors.New("away")
-	require.ErrorIs(t, ForgetDeleted(store, x, kept).LogDelete(t.Context(), &model.Step{ID: 2}), kept.err)
+	require.ErrorIs(t, ForgetDeleted(store, x, kept, told).LogDelete(t.Context(), &model.Step{ID: 2}), kept.err)
 	assert.Equal(t, []int64{1}, store.deleted)
+	assert.Equal(t, []int64{1, 2}, told.dropped, "nobody is told of its lines all the same")
 }
+
+// toldLines are the lines of the events told.
+type toldLines struct{ dropped []int64 }
+
+func (d *toldLines) DropExcerpts(stepID int64, _ int) { d.dropped = append(d.dropped, stepID) }
 
 // keptLines are the lines kept beside the logs.
 type keptLines struct {
@@ -276,7 +283,7 @@ func (*metaLogs) LogMeta(context.Context, *model.Step) (service_log.Meta, error)
 }
 
 func TestForgetDeletedTellsTheMetaOfItsStore(t *testing.T) {
-	m, err := service_log.ReadMeta(t.Context(), ForgetDeleted(&metaLogs{}, New(newFakeLogs(nil), Options{}), &keptLines{}), &model.Step{ID: 1})
+	m, err := service_log.ReadMeta(t.Context(), ForgetDeleted(&metaLogs{}, New(newFakeLogs(nil), Options{}), &keptLines{}, &toldLines{}), &model.Step{ID: 1})
 	require.NoError(t, err)
 	assert.Equal(t, service_log.Meta{Lines: 3, Bytes: 42, Time: 5}, m)
 }
@@ -374,9 +381,13 @@ func TestGoneLogSaysWhy(t *testing.T) {
 		step *model.Step
 		want Gone
 	}{
-		"expired":              {&model.Step{ID: 2, LogExpired: at, LogKeptDays: 90, LogDeleted: true}, Gone{true, "2026-12-24T10:00:00Z", 90}},
+		"expired":              {&model.Step{ID: 2, LogExpired: at, LogKeptDays: 90, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 90}},
 		"not for a day":        {&model.Step{ID: 2, LogExpired: at, LogDeleted: true}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
 		"deleted by hand":      {&model.Step{ID: 2, Finished: at - 90*day, LogDeleted: true}, Gone{Deleted: true}},
+		"it is told by whom":   {&model.Step{ID: 2, LogDeleted: true, LogDeletedBy: "ann", LogDeletedAt: at, LogDeletedThrough: 1}, Gone{Deleted: true, DeletedBy: "ann", DeletedAt: "2026-12-24T10:00:00Z"}},
+		"an attempt before":    {&model.Step{ID: 2, Attempt: 1, LogDeletedBy: "ann", LogDeletedAt: at, LogDeletedThrough: 1}, Gone{Deleted: true, DeletedBy: "ann", DeletedAt: "2026-12-24T10:00:00Z"}},
+		"the next attempt":     {&model.Step{ID: 2, Attempt: 2, LogDeletedBy: "ann", LogDeletedAt: at, LogDeletedThrough: 1}, Gone{}},
+		"the next one expired": {&model.Step{ID: 2, Attempt: 2, LogDeleted: true, LogExpired: at, LogDeletedBy: "ann", LogDeletedAt: at, LogDeletedThrough: 1}, Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}},
 		"expired, not deleted": {&model.Step{ID: 2, Finished: at, LogExpired: at}, Gone{}},
 		"not deleted yet":      {&model.Step{ID: 1, Finished: at - 90*day, LogExpired: at, LogDeleted: true}, Gone{}},
 		"wrote nothing":        {&model.Step{ID: 2, Finished: at}, Gone{}},
@@ -429,7 +440,7 @@ func TestExplainAGoneLog(t *testing.T) {
 	assert.Equal(t, "exit code 1, the log is empty", r.Causes[0].Title)
 	assert.False(t, r.Deleted)
 
-	assert.Equal(t, "the log was removed after 1 day, on 2026-12-24: logs are kept for a time only", Gone{true, "2026-12-24T10:00:00Z", 1}.String())
+	assert.Equal(t, "the log was removed after 1 day, on 2026-12-24: logs are kept for a time only", Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z", KeptDays: 1}.String())
 	assert.Equal(t, "the log was removed, on 2026-12-24: logs are kept for a time only", Gone{Deleted: true, ExpiredAt: "2026-12-24T10:00:00Z"}.String())
 	assert.Empty(t, Gone{}.String())
 }

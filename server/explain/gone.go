@@ -33,12 +33,21 @@ type Gone struct {
 	ExpiredAt string `json:"expired_at,omitempty"`
 	// KeptDays is for how many days it was kept.
 	KeptDays int `json:"kept_days,omitempty"`
+	// DeletedBy is the login of who deleted it, and DeletedAt when, in RFC 3339: of one
+	// that somebody deleted, if it is known.
+	DeletedBy string `json:"deleted_by,omitempty"`
+	DeletedAt string `json:"deleted_at,omitempty"`
 }
 
-// GoneOf tells of the log of the step, which has no lines.
+// GoneOf tells of the log of the attempt of the step, which has no lines.
 func GoneOf(step *model.Step) Gone {
-	if !step.LogDeleted || step.LogExpired == 0 {
-		return Gone{Deleted: step.LogDeleted}
+	switch {
+	case !step.LogGone(step.Attempt):
+		return Gone{}
+	case step.LogDeletedBy != "" && max(step.Attempt, 1) <= step.LogDeletedThrough:
+		return Gone{Deleted: true, DeletedBy: step.LogDeletedBy, DeletedAt: time.Unix(step.LogDeletedAt, 0).UTC().Format(time.RFC3339)}
+	case step.LogExpired == 0:
+		return Gone{Deleted: true}
 	}
 	return Gone{Deleted: true, ExpiredAt: time.Unix(step.LogExpired, 0).UTC().Format(time.RFC3339), KeptDays: step.LogKeptDays}
 }
@@ -48,6 +57,12 @@ func (g Gone) String() string {
 	switch {
 	case !g.Deleted:
 		return ""
+	case g.DeletedBy != "":
+		at := g.DeletedAt
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			at = t.Format("2006-01-02 15:04") + " UTC"
+		}
+		return fmt.Sprintf("%s deleted the log on %s", g.DeletedBy, at)
 	case g.ExpiredAt == "":
 		return "somebody deleted the log"
 	}

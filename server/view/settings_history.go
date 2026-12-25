@@ -45,8 +45,8 @@ type SettingsHistoryEntry struct {
 	// Level and Of are the repo or the organization it was changed of.
 	Level model.SettingsLevel `json:"level" swaggertype:"string"`
 	Of    string              `json:"of"`
-	// Key is a setting, or secrets, registries or crons; Entry the name of the one
-	// there, or of the entry of a map.
+	// Key is a setting, or secrets, registries, crons or logs, those of steps that somebody
+	// deleted; Entry the name of the one there, or of the entry of a map.
 	Key   string `json:"key"`
 	Entry string `json:"entry,omitempty"`
 	// Action is made, changed or deleted; a setting is always changed.
@@ -208,6 +208,7 @@ func (s *Service) keysSeen(level model.SettingsLevel, right model.SettingRight, 
 	for _, section := range s.SettingsSchema.Sections {
 		add(section.Key, section.Levels)
 	}
+	add(model.SectionLogs, []model.SettingsAt{{Level: model.SettingsRepo, See: model.SettingForAdmins}})
 	switch {
 	case !known:
 		return nil, InvalidError("key: there is no %.100q: see /api/v2/settings/schema", only)

@@ -111,6 +111,7 @@ type Store interface {
 	LogObjectsDead(ctx context.Context, after int64, limit int) ([]*model.LogObject, error)
 	LogObjectForget(ctx context.Context, id int64) error
 	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
+	StepsLogDeleted(ctx context.Context, since, after int64, limit int) ([]*model.Step, error)
 }
 
 // Logs are the logs, as chunked.Store has them.
@@ -127,7 +128,7 @@ type Logs interface {
 // Options are those of a Sealer.
 type Options struct {
 	// Enabled has logs sealed. Without it those sealed before are still
-	// deleted when they are to be.
+	// deleted when they are to be, and so is what is left of logs somebody deleted.
 	Enabled bool
 	// NoSweep keeps the objects that are dead, or were given up.
 	NoSweep bool

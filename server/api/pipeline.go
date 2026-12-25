@@ -32,7 +32,6 @@ import (
 
 	pipeline_metadata "go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/metadata"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
@@ -42,6 +41,7 @@ import (
 	service_log "go.woodpecker-ci.org/woodpecker/v3/server/services/log"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
+	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
 )
 
 // CreatePipeline
@@ -369,7 +369,7 @@ func GetStepLogs(c *gin.Context) {
 		handleDBError(c, err)
 		return
 	}
-	if gone := explain.GoneOf(step); len(logs) == 0 && gone.Deleted {
+	if gone := goneFor(c, step); len(logs) == 0 && gone.Deleted {
 		c.String(http.StatusGone, gone.String())
 		return
 	}
@@ -430,7 +430,7 @@ func DownloadStepLogs(c *gin.Context) {
 
 // DeleteStepLogs
 //
-//	@Summary	Delete step logs of a pipeline
+//	@Summary	Delete step logs of a pipeline, as an admin of the repo
 //	@Router		/repos/{repo_id}/logs/{pipeline_number}/{step_id} [delete]
 //	@Produce	plain
 //	@Success	204
@@ -440,21 +440,17 @@ func DownloadStepLogs(c *gin.Context) {
 //	@Param		pipeline_number	path	int		true	"the number of the pipeline"
 //	@Param		step_id			path	int		true	"the step id"
 func DeleteStepLogs(c *gin.Context) {
-	_step := session.Step(c)
-
-	switch _step.State {
-	case model.StatusRunning, model.StatusPending:
+	err := deleteStepLog(c, session.Repo(c), session.Pipeline(c), session.Step(c))
+	switch {
+	case errors.Is(err, types.ErrStepRuns):
 		c.String(http.StatusUnprocessableEntity, "Cannot delete logs for a pending or running step")
-		return
-	}
-
-	err := service_log.DeleteAll(c.Request.Context(), server.Config.Services.LogStore, _step)
-	if err != nil {
+	case errors.Is(err, testresults.ErrNotRead):
+		c.String(http.StatusConflict, "Cannot delete the log: %s", testresults.ErrNotRead)
+	case err != nil:
 		handleDBError(c, err)
-		return
+	default:
+		c.Status(http.StatusNoContent)
 	}
-
-	c.Status(http.StatusNoContent)
 }
 
 // GetPipelineConfig
@@ -827,7 +823,7 @@ func restartPipelineAs(c *gin.Context, user *model.User, repo *model.Repo, pl *m
 
 // DeletePipelineLogs
 //
-//	@Summary	Deletes all logs of a pipeline
+//	@Summary	Deletes all logs of a pipeline, as an admin of the repo
 //	@Router		/repos/{repo_id}/logs/{pipeline_number} [delete]
 //	@Produce	plain
 //	@Success	204
@@ -850,13 +846,25 @@ func DeletePipelineLogs(c *gin.Context) {
 		return
 	}
 
+	var left []string // those that cannot be deleted yet
 	for _, step := range steps {
-		if lErr := service_log.DeleteAll(c.Request.Context(), server.Config.Services.LogStore, step); lErr != nil {
-			err = errors.Join(err, lErr)
+		failed := deleteStepLog(c, session.Repo(c), pl, step)
+		switch {
+		case errors.Is(failed, types.ErrStepRuns):
+			left = append(left, step.Name+" (it has not ended)")
+		case errors.Is(failed, testresults.ErrNotRead):
+			left = append(left, step.Name+" (its tests are not read yet)")
+		default:
+			err = errors.Join(err, failed)
 		}
 	}
 	if err != nil {
 		c.String(http.StatusInternalServerError, "Error deleting pipeline logs. %s", err)
+		return
+	}
+	if len(left) > 0 {
+		c.String(http.StatusUnprocessableEntity, "The logs of these steps cannot be deleted yet, try again later: %s. Those of the others are deleted.",
+			strings.Join(left, ", "))
 		return
 	}
 

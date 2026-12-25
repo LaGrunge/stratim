@@ -164,9 +164,10 @@ func TestSettingsRights(t *testing.T) {
 		require.NoError(t, env.store.PermUpsert(perm))
 		headers[name] = personalAuth(t, user)
 	}
-	// an admin's bot token, which changes nothing all the same
+	// an admin's bot token, which changes nothing without the scope settings; with it, see
+	// TestSettingsOfSections
 	require.NoError(t, env.store.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: env.mine.ID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix()}))
-	headers["bot"] = http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
+	headers["bot"] = http.Header{bottoken.Header: {env.token(t, []model.BotScope{model.BotScopeRead, model.BotScopeRestart}, env.mine.ID)}}
 
 	repo, ofOrg := fmt.Sprintf("/api/v2/repos/%d/settings", env.mine.ID), fmt.Sprintf("/api/v2/orgs/%d/settings", org.ID)
 	type codes struct{ get, patch int }
@@ -424,8 +425,8 @@ func TestSettingsOfSections(t *testing.T) {
 			is, there := got[spec.Key]
 			assert.Equal(t, spec.Sees(model.SettingsRepo, who.right), there, "%s sees %s", name, spec.Key)
 			changes := spec.Changes(model.SettingsRepo, who.right)
-			if who.bot { // its owner administers nothing
-				changes = false
+			if who.bot { // of an admin, with the scope settings
+				changes = spec.Token && spec.Changes(model.SettingsRepo, model.SettingForAdmins)
 			}
 			assert.Equal(t, changes, is.CanChange, "%s changes %s", name, spec.Key)
 
@@ -443,7 +444,10 @@ func TestSettingsOfSections(t *testing.T) {
 	assert.NotContains(t, text, "example.com")
 }
 
-var agoInText = regexp.MustCompile(`\d+\w* ago|just now`)
+var (
+	agoInText       = regexp.MustCompile(`\d+\w* ago|just now`)
+	settingsVersion = regexp.MustCompile(`"version":("[^"]*"|\d+),?`)
+)
 
 // TestSettingsToldByRight: wherever something of a repo is told, a setting makes a
 // difference only to those who may see it. That holds for each setting there is.
@@ -466,7 +470,11 @@ func TestSettingsToldByRight(t *testing.T) {
 	told := func(auth http.Header) (all []string) {
 		for _, way := range ways {
 			w := env.do(http.MethodGet, way, auth)
-			all = append(all, fmt.Sprint(way, " ", w.Code, " ", w.Body))
+			body := w.Body.String()
+			if auth.Get(bottoken.Header) != "" { // of an admin, it may change some: the version is of them all
+				body = settingsVersion.ReplaceAllString(body, "")
+			}
+			all = append(all, fmt.Sprint(way, " ", w.Code, " ", body))
 		}
 		if auth.Get(bottoken.Header) != "" {
 			text, _ := env.mcpTool(t, "/api/v2/mcp/readonly", token, "ci_settings", `{"repo":"owner/mine"}`)

@@ -287,11 +287,21 @@ func (p *Pool) explain(ctx context.Context, failed *events.Event) (result string
 	}
 	told := EventCause(first)
 	told.Part = string(r.Part)
+	if len(cause.Excerpt) == 0 {
+		told.Excerpt = nil // the log was deleted meanwhile
+	}
 	p.hub.Append(events.Explained(failed, told, now))
+	// one deleted between the save and the event did not find that in the hub: the lines
+	// stay only if the step has its log for sure
+	if len(told.Excerpt) > 0 {
+		if is, err := p.store.StepLoad(failed.PipelineID, failed.StepID); err != nil || is.LogGone(step.Attempt) {
+			p.hub.DropExcerpts(step.ID, step.Attempt)
+		}
+	}
 	return resultExplained
 }
 
-// keep keeps the cause of a step within CauseSaveTimeout, or until the pool
+// keep keeps the cause of a step, which has no excerpt after if its log was deleted, within CauseSaveTimeout, or until the pool
 // stops, logging and counting a failure. False if the step runs again since:
 // its cause is that of an attempt that is over.
 func (p *Pool) keep(ctx context.Context, attempt int, cause *model.StepCause) bool {

@@ -226,6 +226,47 @@ func TestPoolTellsACauseNotKept(t *testing.T) {
 	assert.InDelta(t, before+1, testutil.ToFloat64(causeSaveFailures), 0, "counted")
 }
 
+// deleting is a store whose log of the step is deleted as its cause is kept: before that,
+// or right after, alone or with the step.
+type deleting struct {
+	steps
+	before, all bool
+}
+
+func (d deleting) StepCauseSave(_ context.Context, _ int, c *model.StepCause) (bool, error) {
+	if d.before {
+		c.Excerpt = nil
+		return true, nil
+	}
+	if d.all {
+		delete(d.steps, c.StepID)
+		return true, nil
+	}
+	is := *d.steps[c.StepID]
+	is.LogDeleted = true
+	d.steps[c.StepID] = &is
+	return true, nil
+}
+
+// No event kept has a line of a log deleted while the cause was looked for.
+func TestPoolTellsNoLineOfADeletedLog(t *testing.T) {
+	for name, store := range map[string]deleting{
+		"before the cause is kept": {before: true}, "after it": {}, "after it, with its pipeline": {all: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := events.NewHub(events.Options{})
+			store.steps = failedSteps([2]int64{3, 9})
+			pool := New(hub, explain.New(logs{9: gtestLog}, explain.Options{}), store, Options{})
+			failed := failure(3, 9)
+			assert.Equal(t, resultExplained, pool.explain(t.Context(), &failed))
+			_, start := hub.Subscribe(events.Filter{}, events.Cursor{Set: true, Oldest: true})
+			require.Len(t, start.Replay, 1)
+			assert.Equal(t, "gtest: A.B failed at t.cc:12", start.Replay[0].Event.Cause.Title)
+			assert.NotContains(t, string(start.Replay[0].Data), "Expected equality")
+		})
+	}
+}
+
 // A store that waits for a lock holds up a step for CauseSaveTimeout at
 // most, its explaining not: the event goes out after it.
 func TestPoolKeepsTheCauseInTime(t *testing.T) {

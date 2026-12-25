@@ -140,7 +140,8 @@ func StepLogV2(w *explain.Windows) gin.HandlerFunc {
 //	@Description	time of its last line in seconds since the step started: what to know before reading it. Of a store
 //	@Description	that cannot tell them, the log is read. Of a log that is gone deleted is true. If the
 //	@Description	server deleted it as it was kept for long enough, expired_at tells when, and kept_days for how many
-//	@Description	days it was kept; if not, somebody did. The groups are the commands of the step, what they put
+//	@Description	days it was kept; if not, somebody did: deleted_by and deleted_at tell who and when.
+//	@Description	The groups are the commands of the step, what they put
 //	@Description	between lines ::group::name and ::endgroup::, and its after, with their lines and times. Their
 //	@Description	titles are text of the log: untrusted is true if there are any. While groups_pending is true they
 //	@Description	are being found: ask again.

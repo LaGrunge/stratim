@@ -169,7 +169,7 @@ func (w *Windows) Window(ctx context.Context, step *model.Step, q WindowQuery) (
 		return nil, err
 	}
 	window.StepStatus, window.EOF = string(step.State), window.StoppedBy == ""
-	if len(window.Lines) == 0 && step.LogDeleted {
+	if len(window.Lines) == 0 && step.LogGone(step.Attempt) {
 		// a search finds nothing in a log that is there too
 		meta, err := w.Meta(ctx, step)
 		if err != nil {

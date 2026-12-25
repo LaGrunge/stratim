@@ -598,6 +598,8 @@ export interface LogLine {
 export interface LogMeta {
   bytes?: number;
   deleted?: boolean;
+  deleted_at?: string;
+  deleted_by?: string;
   expired_at?: string;
   groups?: LogGroup[];
   groups_pending?: boolean;
@@ -613,6 +615,8 @@ export interface LogMeta {
 export interface LogWindow {
   around?: number;
   deleted?: boolean;
+  deleted_at?: string;
+  deleted_by?: string;
   eof?: boolean;
   expired_at?: string;
   kept_days?: number;
@@ -1702,6 +1706,8 @@ export interface StepCause {
 export interface StepExplanation {
   causes?: ExplainCause[];
   deleted?: boolean;
+  deleted_at?: string;
+  deleted_by?: string;
   exit_code?: number;
   expired_at?: string;
   from?: number;
@@ -2459,6 +2465,13 @@ export interface Paths {
     };
   };
   '/v2/steps/{step_id}/log': {
+    delete: {
+      path: { step_id: number };
+      query: never;
+      header: never;
+      body: never;
+      response: void;
+    };
     get: {
       path: { step_id: number };
       query: {

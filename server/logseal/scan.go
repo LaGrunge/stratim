@@ -33,9 +33,13 @@ package logseal
 // until it is old enough to be deleted (Options.Keep); a warning and the outcome
 // "left" tell so. After a restart it is not known what was left: for another
 // tellFor the scan looks. A log that cannot be looked at holds up no other.
+//
+// It also deletes what is left of the logs that somebody deleted in the last scanFor:
+// lines of a deletion that did not end, or that came during it. Nobody reads them.
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -70,9 +74,68 @@ const (
 	leftForGood
 )
 
-// Scan queues the sealing of the logs that are left in the log store, by the rule
-// above.
+// Scan queues the sealing of the logs that are left in the log store, and deletes what is
+// left of deleted ones, by the rules above.
 func (s *Sealer) Scan(ctx context.Context) error {
+	return errors.Join(s.scanDeleted(ctx), s.scanKept(ctx))
+}
+
+// scanDeleted deletes what is left of the logs that somebody deleted.
+func (s *Sealer) scanDeleted(ctx context.Context) error {
+	if s.opts.Delete == nil {
+		return nil
+	}
+	var failed error
+	for after := int64(0); ; {
+		steps, err := s.store.StepsLogDeleted(ctx, s.opts.Now().Add(-scanFor).Unix(), after, scanBatch)
+		if err != nil {
+			return errors.Join(failed, err)
+		}
+		for _, step := range steps {
+			after = step.ID
+			if err := s.deleteRest(ctx, step); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if failed == nil {
+					failed = fmt.Errorf("delete the rest of the log of step %d: %w", step.ID, err)
+				}
+			}
+		}
+		if len(steps) < scanBatch {
+			return failed
+		}
+	}
+}
+
+// deleteRest deletes the logs that were deleted, of the attempts of the step, and are still there.
+func (s *Sealer) deleteRest(ctx context.Context, step *model.Step) error {
+	var errs error
+	for attempt := range step.LogDeletedThrough {
+		of := *step
+		of.Attempt = attempt + 1
+		object, err := s.store.LogObjectFind(ctx, of.ID, of.Attempt, false)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+		if object == nil {
+			// one that cannot be read is there
+			if last, err := s.logs.LogKeptLast(ctx, &of); err == nil && last < 0 {
+				continue
+			}
+		}
+		if err := s.opts.Delete(ctx, &of); err != nil {
+			errs = errors.Join(errs, err)
+			continue
+		}
+		log.Info().Int64("step", of.ID).Int("attempt", of.Attempt).Msg("logseal: what was left of a deleted log is deleted")
+	}
+	return errs
+}
+
+// scanKept queues the sealing of the logs that are left in the log store.
+func (s *Sealer) scanKept(ctx context.Context) error {
 	if !s.opts.Enabled {
 		return nil
 	}

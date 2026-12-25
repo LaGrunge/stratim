@@ -103,6 +103,18 @@ describe('applyEvents', () => {
     expect(applyEvents(base(), [requeued]).stale).toBe(true);
   });
 
+  it('drops the lines of the cause of a step whose log was deleted, and keeps the rest', () => {
+    const p = base();
+    const s = p.workflows[0]!.steps[0]!;
+    const cause = { kind: 'gtest', title: 'A.B failed', confidence: 'high', untrusted: true };
+    s.status = 'failure';
+    s.cause = { ...cause, line: 7, excerpt: [{ n: 7, text: 'a line' }] } as never;
+    const ev = event(101, 'step.log_deleted', { workflow_id: 1, step_id: s.id, status: 'failure' });
+    const { summary, stale } = applyEvents(p, [ev]);
+    expect(stale).toBe(false);
+    expect(summary.workflows[0]!.steps[0]).toEqual({ ...s, cause });
+  });
+
   it('asks for a new read on pipeline.started and pipeline.blocked', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.started', { status: 'running' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.approved', { status: 'pending' })]).stale).toBe(true);

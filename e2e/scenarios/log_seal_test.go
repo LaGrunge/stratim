@@ -125,9 +125,13 @@ steps:
 	waitSealed(t, env, step, last+2)
 	assert.Equal(t, late, readLog(t, env, finished, step))
 
+	require.ErrorContains(t, env.OwnerClient(t).LogsPurge(finished.RepoID, finished.Number), "403", "who may push deletes no log")
+	require.NoError(t, env.Store.PermUpsert(&model.Perm{
+		UserID: env.Fixtures.Owner.ID, RepoID: finished.RepoID, Pull: true, Push: true, Admin: true, Synced: time.Now().Unix(),
+	}))
 	require.NoError(t, env.OwnerClient(t).LogsPurge(finished.RepoID, finished.Number))
 	_, err = env.OwnerClient(t).StepLogEntries(finished.RepoID, finished.Number, step.ID)
-	require.ErrorContains(t, err, "410: somebody deleted the log")
+	require.ErrorContains(t, err, "410: "+env.Fixtures.Owner.Login+" deleted the log on ")
 	gone, err := env.Store.LogObjectFind(t.Context(), step.ID, step.Attempt, false)
 	require.NoError(t, err)
 	assert.Nil(t, gone)

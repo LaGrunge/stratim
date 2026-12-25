@@ -539,7 +539,7 @@ type Store interface {
 	// StepCause
 	// StepCauseSave keeps the cause of a failed step, replacing the one it
 	// had; nothing for a step that is gone, and no excerpt for one whose log
-	// was deleted. It is found for an attempt of the step: false, and nothing
+	// was deleted: that of the cause given is cleared then. It is found for an attempt of the step: false, and nothing
 	// kept, if the step runs again since.
 	StepCauseSave(ctx context.Context, attempt int, cause *model.StepCause) (saved bool, err error)
 	// StepLogForget clears the lines kept from the log of a step that is
@@ -547,6 +547,11 @@ type Store interface {
 	// the LogExpired and LogKeptDays of the step with it. Nothing is written if
 	// the step runs again since the attempt.
 	StepLogForget(ctx context.Context, step *model.Step) error
+	// StepLogDeleted is told before somebody deletes the log of a step, of its current
+	// attempt: it keeps who and when, clears what StepLogForget does, and writes the entry
+	// into the journal of the repo, all or nothing. Nothing is written of a log that was
+	// deleted before. ErrStepRuns of a step that did not end.
+	StepLogDeleted(ctx context.Context, step *model.Step, repoID int64, by model.ChangedBy, entry *model.SettingsEntry) error
 	// StepGroupsSave keeps the groups of the log of an attempt of a step, in place of
 	// those it had; nothing for a step that is gone, or whose log was deleted. It gives
 	// false, and keeps nothing, if the step runs again since.
@@ -827,7 +832,8 @@ type PullStore interface {
 type TestsStore interface {
 	// StepTestsSave keeps the tests read of a step, one of each framework,
 	// replacing those it had: none of them, tests empty, when it ran none;
-	// nothing for a step that is gone. They are read of an attempt of the step:
+	// nothing for a step that is gone. Those of one whose log was deleted stay as they
+	// are. They are read of an attempt of the step:
 	// false, and nothing changed, if the step runs again since.
 	StepTestsSave(ctx context.Context, stepID int64, attempt int, tests []*model.StepTests, results []*model.TestResult) (saved bool, err error)
 	// StepTestsOfStep gives the tests read of the step, without their
@@ -974,6 +980,10 @@ type LogObjectStore interface {
 	// LogSteps gives at most limit steps, by ID, with an ID after that, and only
 	// what it takes to tell whether their logs are to be sealed.
 	LogSteps(ctx context.Context, after int64, limit int) ([]*model.LogStep, error)
+	// StepsLogDeleted gives at most limit steps whose log somebody deleted since then, in
+	// unix seconds, by ID, with an ID after that: also those that run again since, see
+	// LogDeletedThrough.
+	StepsLogDeleted(ctx context.Context, since, after int64, limit int) ([]*model.Step, error)
 }
 
 // OutputStore keeps the outputs of steps, the sets of their files and the

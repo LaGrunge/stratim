@@ -31,6 +31,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob"
 	"go.woodpecker-ci.org/woodpecker/v3/server/blob/file"
+	"go.woodpecker-ci.org/woodpecker/v3/server/events"
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -638,6 +639,93 @@ func TestOff(t *testing.T) {
 	assert.NotNil(t, e.object())
 }
 
+// What is left of a log somebody deleted is deleted by a scan, that of all its attempts, sealed
+// or not, and also while nothing is sealed; what is told of the deletion stays.
+func TestScanDeletesTheRest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		enabled, sealed bool
+		deleted         time.Duration // ago
+		gone            bool
+	}{
+		"in the log store":             {enabled: true, gone: true},
+		"sealed":                       {enabled: true, sealed: true, gone: true},
+		"while nothing is sealed":      {gone: true},
+		"for a week":                   {enabled: true, deleted: scanFor - time.Hour, gone: true},
+		"not for longer, as all scans": {enabled: true, deleted: scanFor + time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "file")
+			e.step = &model.Step{UUID: "again", State: model.StatusFailure, Attempt: 2}
+			require.NoError(t, e.db.CreatePipeline(&model.Pipeline{RepoID: 1, Status: model.StatusFailure}, e.step))
+			for _, attempt := range []int{1, 2} {
+				e.step.Attempt = attempt
+				e.add(0, 10)
+				if tc.sealed {
+					require.NoError(t, e.run(0))
+					require.NotNil(t, e.object())
+				}
+			}
+			require.NoError(t, e.db.StepLogDeleted(t.Context(), e.step, 1, model.ChangedBy{Login: "ann"}, model.DeletedLogEntry(1, "build", e.step, 20)))
+			before := e.loaded()
+			assert.Empty(t, e.text(readerOf{e.logs, before}), "nobody reads it")
+
+			e.now = time.Now().Add(tc.deleted)
+			e.opts.Enabled, e.opts.Delete = tc.enabled, e.forgetting()
+			for range 2 {
+				assert.Empty(t, e.scanned())
+			}
+			for _, attempt := range []int{1, 2} {
+				e.step.Attempt = attempt
+				last, err := e.logs.LogLastLine(t.Context(), e.step)
+				require.NoError(t, err)
+				assert.Equal(t, tc.gone, last < 0, attempt)
+			}
+			assert.Equal(t, before, e.loaded())
+		})
+	}
+}
+
+// What is left of the log of an attempt that was deleted is read by nobody, not sealed, and
+// deleted, also when the step runs again since; the log of the new attempt is as usual.
+func TestScanDeletesTheRestOfAnAttemptBefore(t *testing.T) {
+	e := newEnv(t, "file")
+	workflow := &model.Workflow{PipelineID: e.step.PipelineID, PID: 77, State: model.StatusRunning, Attempt: 1}
+	e.step.PPID = workflow.PID
+	require.NoError(t, e.db.StepUpdate(e.step))
+	require.NoError(t, e.db.WorkflowsCreate([]*model.Workflow{workflow}))
+	e.add(0, 10)
+	require.NoError(t, e.db.StepLogDeleted(t.Context(), e.step, 1, model.ChangedBy{Login: "ann"}, model.DeletedLogEntry(1, "build", e.step, 10)))
+	_, err := e.db.WorkflowAttemptEnd(workflow.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	again := e.loaded()
+	require.Equal(t, 2, again.Attempt)
+	require.False(t, again.LogDeleted)
+	e.step = again
+	e.add(0, 5)
+	want := text(lines(again, 0, 5))
+
+	first := *again
+	first.Attempt = 1
+	assert.Empty(t, e.text(readerOf{e.logs, &first}))
+	e.now, e.opts.Delete = time.Now(), e.forgetting()
+	require.NoError(t, e.Scan(t.Context()))
+	last, err := e.logs.LogKeptLast(t.Context(), &first)
+	require.NoError(t, err)
+	assert.Negative(t, last)
+	assert.Equal(t, want, e.text(e.logs))
+	assert.Equal(t, again, e.loaded())
+}
+
+// readerOf reads the log of the step, whichever is asked for.
+type readerOf struct {
+	service_log.FromStreamer
+	step *model.Step
+}
+
+func (r readerOf) LogStreamFrom(ctx context.Context, _ *model.Step, from int, fn func(*model.LogEntry) error) error {
+	return r.FromStreamer.LogStreamFrom(ctx, r.step, from, fn)
+}
+
 // An object of which it cannot be told whether it is needed is read and told once.
 func TestUnknownToldOnce(t *testing.T) {
 	e := newEnv(t, "file")
@@ -758,7 +846,7 @@ func (e *env) loaded() *model.Step {
 
 // forgetting deletes logs as the server does.
 func (e *env) forgetting() func(context.Context, *model.Step) error {
-	return explain.ForgetDeleted(e.logs, explain.New(e.logs, explain.Options{}), e.db).LogDelete
+	return explain.ForgetDeleted(e.logs, explain.New(e.logs, explain.Options{}), e.db, events.NewHub(events.Options{})).LogDelete
 }
 
 // The time a log is kept counts from the end of its step, also if it was let go

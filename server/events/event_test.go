@@ -22,6 +22,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
 // stepExplained is a step.explained event with long names and a long summary.
@@ -125,6 +127,20 @@ func TestExplained(t *testing.T) {
 	assert.Equal(t, failed.StepID, e.StepID)
 	assert.Equal(t, StepFailed, failed.Type, "the failure stays as it is")
 	assert.Nil(t, failed.Cause)
+}
+
+func TestLogDeleted(t *testing.T) {
+	e := LogDeleted(&model.Repo{ID: 1, FullName: "o/r"}, &model.Pipeline{ID: 7, Number: 42, Branch: "main"}, &model.Workflow{ID: 70, Name: "test", State: model.StatusFailure},
+		&model.Step{ID: 700, Name: "mtr", State: model.StatusFailure, Attempt: 2}, time.Date(2026, 12, 24, 15, 32, 0, 0, time.FixedZone("x", 3600)))
+	assert.Equal(t, Event{
+		V: SchemaVersion, Type: StepLogDeleted, Severity: Notice, TS: "2026-12-24T14:32:00Z",
+		RepoID: 1, Repo: "o/r", PipelineID: 7, PipelineNumber: 42, Branch: "main",
+		Workflow: "test", WorkflowID: 70, Step: "mtr", StepID: 700, Status: "failure", Attempt: 2,
+		Summary: "#42 test/mtr: its log was deleted",
+	}, e)
+	for _, until := range []UntilKind{UntilFinished, UntilFailed, UntilStalled, UntilStep} {
+		assert.NotContains(t, Until{Kind: until}.Types(), StepLogDeleted, "nobody waits for it")
+	}
 }
 
 func TestStalledAndResumed(t *testing.T) {

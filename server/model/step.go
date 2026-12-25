@@ -51,13 +51,22 @@ type Step struct {
 	// StallNever is a detached step or service, never told stalled.
 	StallAfter int64 `json:"stall_after,omitempty" xorm:"NOT NULL DEFAULT 0 'stall_after'"`
 	// LogDeleted tells that its log was deleted, so that no line of it is
-	// kept any more. Only StepLogForget sets it: a write of a Step does not.
+	// kept any more. Only StepLogForget and StepLogDeleted set it: a write of a Step
+	// does not.
 	LogDeleted bool `json:"-" xorm:"NOT NULL DEFAULT false 'log_deleted'"`
 	// LogExpired is when the server deleted the log as it was kept for long enough,
 	// in unix seconds, 0 if it did not. Only StepLogForget sets it.
 	LogExpired int64 `json:"-" xorm:"NOT NULL DEFAULT 0 'log_expired'"`
 	// LogKeptDays is for how many days the server kept it until then.
 	LogKeptDays int `json:"-" xorm:"NOT NULL DEFAULT 0 'log_kept_days'"`
+	// LogDeletedBy is the login of who deleted the log, "" if nobody did, and LogDeletedAt
+	// when, in unix seconds. Only StepLogDeleted sets them. The next attempt keeps them:
+	// they tell of the attempts up to LogDeletedThrough.
+	LogDeletedBy string `json:"-" xorm:"varchar(255) NOT NULL DEFAULT '' 'log_deleted_by'"`
+	LogDeletedAt int64  `json:"-" xorm:"INDEX NOT NULL DEFAULT 0 'log_deleted_at'"`
+	// LogDeletedThrough is the last attempt whose log somebody deleted, with those of the
+	// attempts before it, 0 if none. The next attempt has a log of its own: see LogGone.
+	LogDeletedThrough int `json:"-" xorm:"NOT NULL DEFAULT 0 'log_deleted_through'"`
 	// Attempt counts the runs of the step, from 1: what a run leaves, as its
 	// log, is kept by it. It is the step's own number, not its workflow's
 	// (see Workflow.Attempt): do not take one for the other. Only
@@ -80,6 +89,12 @@ func (p *Step) CommandsEnd() int64 {
 		return p.After.CommandsFinished
 	}
 	return p.Finished
+}
+
+// LogGone tells that the log of the attempt of the step was deleted: no line of it is read
+// or kept any more, whichever attempt is the current one and whatever is left of it.
+func (s *Step) LogGone(attempt int) bool {
+	return s.LogDeleted || max(attempt, 1) <= s.LogDeletedThrough
 }
 
 // StepPart is a part of a step with an `after`.

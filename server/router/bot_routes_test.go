@@ -73,7 +73,8 @@ func newBotRouterEnv(t *testing.T) *botRouterEnv {
 	repo := func(name string) *model.Repo {
 		r := &model.Repo{UserID: env.owner.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "owner", Name: name, FullName: "owner/" + name, ForgeVisibility: model.VisibilityPrivate, IsActive: true}
 		require.NoError(t, s.CreateRepo(r))
-		require.NoError(t, s.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: r.ID, Pull: true, Push: true, Synced: time.Now().Unix()}))
+		// A second ago: what a test grants now is newer, and one told in the same second is not taken.
+		require.NoError(t, s.PermUpsert(&model.Perm{UserID: env.owner.ID, RepoID: r.ID, Pull: true, Push: true, Synced: time.Now().Unix() - 1}))
 		p := &model.Pipeline{RepoID: r.ID, Number: 1, Status: model.StatusFailure}
 		require.NoError(t, s.CreatePipeline(p))
 		st := &model.Step{PipelineID: p.ID, PPID: 1, PID: 2, Name: "test", State: model.StatusFailure}

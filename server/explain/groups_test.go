@@ -245,7 +245,7 @@ func TestGroupsOfADeletedLog(t *testing.T) {
 		e.logs.delay = time.Second
 		e.ask(step)
 		time.Sleep(time.Millisecond) // it is being read
-		logs := ForgetDeleted(&deletingLogs{}, e.x, &keptLines{})
+		logs := ForgetDeleted(&deletingLogs{}, e.x, &keptLines{}, &toldLines{})
 		require.NoError(t, logs.LogDelete(t.Context(), step))
 		time.Sleep(time.Minute)
 		assert.Empty(t, e.groups.seen, "nor does what read it bring them back")
