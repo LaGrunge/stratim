@@ -308,3 +308,41 @@ func TestWaits(t *testing.T) {
 	q.Pause()
 	assert.True(t, q.Waits(1).Paused)
 }
+
+func TestLine(t *testing.T) {
+	ctx := t.Context()
+	q := NewMemoryQueue(ctx)
+	assert.Equal(t, &Line{Running: make(map[int64]int)}, q.Line())
+	task := func(id string, pipeline int64, change func(*model.Task)) *model.Task {
+		made := &model.Task{ID: id, PipelineID: pipeline, DepStatus: make(map[string]model.StatusValue)}
+		change(made)
+		return made
+	}
+	none := func(*model.Task) {}
+	limited := func(t *model.Task) { t.ConcurrencyGroup, t.ConcurrencyLimit = "one", 1 }
+	require.NoError(t, q.PushAtOnce(ctx, []*model.Task{
+		task("1", 1, limited), task("2", 1, limited), task("3", 2, none),
+		task("4", 2, func(t *model.Task) { t.Dependencies = []string{"3"} }),
+	}))
+	_, err := q.Poll(ctx, 7, false, filterFnTrue)
+	require.NoError(t, err)
+
+	ids := func(tasks []*model.Task) (ids []string) {
+		for _, one := range tasks {
+			ids = append(ids, one.ID)
+			assert.Nil(t, one.DepStatus)
+		}
+		return ids
+	}
+	require.Eventually(t, func() bool { line := q.Line(); return len(line.Tasks) == 2 && line.Tasks[0].Limited }, 5*time.Second, 10*time.Millisecond)
+	line := q.Line()
+	assert.Equal(t, []string{"2", "3"}, []string{line.Tasks[0].Task.ID, line.Tasks[1].Task.ID}, "one at its limit is told, whosever it is")
+	assert.False(t, line.Tasks[1].Limited)
+	assert.False(t, line.Tasks[1].Since.IsZero())
+	assert.Equal(t, []string{"4"}, ids(line.After))
+	assert.Equal(t, []string{"1"}, ids(line.Runs))
+	assert.Equal(t, map[int64]int{7: 1}, line.Running)
+	assert.False(t, line.Paused)
+	q.Pause()
+	assert.True(t, q.Line().Paused)
+}

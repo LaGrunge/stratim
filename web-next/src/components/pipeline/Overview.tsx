@@ -26,10 +26,10 @@ import {
   stepSeconds,
   workflowKind,
   type AttentionGroup,
-  noAgent,
   waitsAlone,
   waitsWhy,
 } from '../../lib/model/pipeline';
+import { noAgent } from '../../lib/model/noAgent';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { nameOf } from '../../lib/model/actions';
 import { kindOf } from '../../lib/model/kind';

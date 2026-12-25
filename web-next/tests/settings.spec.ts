@@ -762,8 +762,8 @@ test('the page of all settings leads to each level', async ({ page }) => {
   await expect(page.locator('a[href*="/legacy/user/cli"], a[href*="/legacy/user/bot"]')).toHaveCount(0);
   await page.goBack();
   await page.getByRole('region', { name: 'Server' }).getByRole('link').click();
-  await expect(page.getByRole('link', { name: 'Queue' })).toHaveAttribute('href', '/legacy/admin/queue');
-  await expect(sections(page)).toContainText('What runs and what waits, over all repositories');
+  await expect(sections(page).getByRole('link', { name: /^Queue/ })).toHaveAttribute('aria-current', 'page');
+  await expect(sections(page).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/legacy/admin/users');
   await expect(page.locator('.rail a.on')).toHaveText('Settings');
 });
 

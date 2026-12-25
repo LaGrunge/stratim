@@ -46,6 +46,7 @@
 // POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
 // POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
+// POST /__fixture/queue?mode=&paused=&free= what the queue of the server holds (QueueMode),
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -60,6 +61,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
 import { agentsApi, agentsDown, agentsV2, orgApi, setAgents, type AgentsMode } from './agents.ts';
+import { putFirstInQueue, queueDown, queueV2, setPausedInQueue, setQueue, type QueueMode } from './queue.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
 import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
@@ -161,6 +163,7 @@ function init() {
   setSettings('admin');
   setAgents('few');
   setSecrets('many');
+  setQueue('few');
   setRegistries('few');
   setTokens('few');
   statsMode = 'whole';
@@ -993,11 +996,24 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     req.method === 'POST' &&
     (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline|prioritize)$/.exec(path))
   ) {
+    // one that only the queue has
+    if (
+      m[2] === 'prioritize' &&
+      isServerAdmin() &&
+      req.headers['x-csrf-token'] === CSRF &&
+      putFirstInQueue(Number(m[1]))
+    )
+      return send(req, res, 200, { moved: 1 });
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
     if (m[2] === 'prioritize') return prioritize(req, res, p);
     if (m[2] === 'approve' || m[2] === 'decline') return decide(req, res, p, m[2] === 'approve');
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
+  }
+  if ((m = /^\/api\/queue\/(pause|resume)$/.exec(path))) {
+    const no = req.headers['x-csrf-token'] !== CSRF ? 401 : settingsMode() === 'refused' || !isServerAdmin() ? 403 : 0;
+    if (!no) setPausedInQueue(m[1] === 'pause');
+    return void res.writeHead(no || 204).end();
   }
   if ((m = /^\/api\/v2\/repos\/(\d+)\/(branches|pipelines|pipelines\/preview)$/.exec(path)))
     return run(req, res, m[1]!, m[2]!);
@@ -1241,6 +1257,23 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     );
   }
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
+  if (path === '/api/v2/meta')
+    return send(req, res, 200, {
+      server: {
+        version: 'next-27b30a3891',
+        url: 'https://ci.example.com',
+        started_at: iso(Date.now() - 26 * 3600_000),
+      },
+    });
+  if (path === '/api/v2/queue') {
+    if (!isServerAdmin())
+      return send(req, res, 403, {
+        error: { code: 'forbidden', message: 'only an admin of the server sees its queue' },
+      });
+    if (queueDown())
+      return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
+    return send(req, res, 200, queueV2());
+  }
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if ((m = /^\/api\/orgs\/lookup\/([^/]+)$/.exec(path))) {
     const org = [...ORGS, OTHER].find((o) => o.name === decodeURIComponent(m![1]!));
@@ -1566,6 +1599,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/agents' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setAgents(mode as AgentsMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/queue' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setQueue(mode as QueueMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

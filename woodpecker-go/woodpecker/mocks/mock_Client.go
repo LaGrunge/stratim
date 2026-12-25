@@ -4628,6 +4628,61 @@ func (_c *MockClient_Pulls_Call) RunAndReturn(run func(opt woodpecker.PullsOptio
 	return _c
 }
 
+// Queue provides a mock function for the type MockClient
+func (_mock *MockClient) Queue() (*woodpecker.QueueState, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Queue")
+	}
+
+	var r0 *woodpecker.QueueState
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() (*woodpecker.QueueState, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() *woodpecker.QueueState); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.QueueState)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_Queue_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Queue'
+type MockClient_Queue_Call struct {
+	*mock.Call
+}
+
+// Queue is a helper method to define mock.On call
+func (_e *MockClient_Expecter) Queue() *MockClient_Queue_Call {
+	return &MockClient_Queue_Call{Call: _e.mock.On("Queue")}
+}
+
+func (_c *MockClient_Queue_Call) Run(run func()) *MockClient_Queue_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockClient_Queue_Call) Return(queueState *woodpecker.QueueState, err error) *MockClient_Queue_Call {
+	_c.Call.Return(queueState, err)
+	return _c
+}
+
+func (_c *MockClient_Queue_Call) RunAndReturn(run func() (*woodpecker.QueueState, error)) *MockClient_Queue_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // QueueInfo provides a mock function for the type MockClient
 func (_mock *MockClient) QueueInfo() (*woodpecker.Info, error) {
 	ret := _mock.Called()

@@ -620,6 +620,19 @@ export type Agent = Omit<
 /** G.AgentList: GET /api/v2/agents, /api/v2/orgs/{id}/agents */
 export type AgentList = Omit<G.AgentList, 'items'> & { items: Agent[] };
 
+type QueueOf = 'repo' | 'pipeline_id' | 'pipeline';
+/** G.QueueWait: the workflows of a pipeline that wait for the same; pipeline: its number, 0 when it was deleted. */
+export type QueueWait = Omit<Req<G.QueueWait, QueueOf | 'workflows'>, 'waiting'> & { waiting?: Waiting };
+/** G.QueueRun: a workflow that runs. */
+export type QueueRun = Req<G.QueueRun, QueueOf | 'workflow' | 'agent_id'>;
+/** G.QueueView: GET /api/v2/queue */
+export type QueueView = Omit<Required<G.QueueView>, 'waits' | 'after_others' | 'runs' | 'places_free'> & {
+  waits: QueueWait[];
+  after_others: QueueWait[];
+  runs: QueueRun[];
+  places_free: Required<G.QueuePlaces>[];
+};
+
 /** G.OrgView: an organization of the user. */
 export type Org = Req<G.OrgView, 'id' | 'name'>;
 export interface OrgList {

@@ -23,6 +23,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
@@ -93,6 +94,7 @@ func GetQueueInfo(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func PauseQueue(c *gin.Context) {
 	server.Config.Services.Scheduler.Pause()
+	log.Info().Str("user", session.User(c).Login).Msg("the queue was paused")
 	c.Status(http.StatusNoContent)
 }
 
@@ -106,6 +108,7 @@ func PauseQueue(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 func ResumeQueue(c *gin.Context) {
 	server.Config.Services.Scheduler.Resume()
+	log.Info().Str("user", session.User(c).Login).Msg("the queue goes on")
 	c.Status(http.StatusNoContent)
 }
 

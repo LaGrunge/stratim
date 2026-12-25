@@ -61,7 +61,7 @@ export const BUDGETS: Record<string, Budget> = {
   Restart: { name: 'what a restart would do', js: 6, css: 1.5, within: 'r._owner._repo.p._number' },
   DeleteLog: { name: 'the question before a log is deleted', js: 1.3, css: 0.5, within: 'r._owner._repo.p._number' },
   WhyItWaits: { name: 'why a pipeline waits for an approval', js: 1.45, css: 0.5, within: 'r._owner._repo.p._number' },
-  WaitsForAgent: { name: 'why a pipeline waits for an agent', js: 1.4, css: 0.75, within: 'r._owner._repo.p._number' },
+  WaitsForAgent: { name: 'why a pipeline waits for an agent', js: 1.65, css: 0.75, within: 'r._owner._repo.p._number' },
   Fields: {
     name: 'Builds, Access and Extensions in the settings',
     js: 7.1,
@@ -89,6 +89,8 @@ export const BUDGETS: Record<string, Budget> = {
     within: 'o._org.settings._-_section_',
   },
   AgentForm: { name: 'the form of an agent', js: 3, within: 'Agents' },
+  Queue: { name: 'the queue in the settings', js: 10.3, css: 2.35, within: 'settings_._level._-_section_' },
+  About: { name: 'the version in the settings', js: 1.4, css: 0.7, within: 'settings_._level._-_section_' },
   RegistryForm: { name: 'the form of a registry', js: 2.5, within: 'Registries' },
   SecretForm: { name: 'the form of a secret', js: 2.95, within: 'Secrets' },
   ScopeList: { name: 'the repositories to choose of', js: 1.45, css: 0.3 },

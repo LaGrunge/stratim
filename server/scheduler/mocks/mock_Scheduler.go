@@ -474,6 +474,52 @@ func (_c *MockScheduler_KickAgentWorkers_Call) RunAndReturn(run func(agentID int
 	return _c
 }
 
+// Line provides a mock function for the type MockScheduler
+func (_mock *MockScheduler) Line() *queue.Line {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Line")
+	}
+
+	var r0 *queue.Line
+	if returnFunc, ok := ret.Get(0).(func() *queue.Line); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*queue.Line)
+		}
+	}
+	return r0
+}
+
+// MockScheduler_Line_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Line'
+type MockScheduler_Line_Call struct {
+	*mock.Call
+}
+
+// Line is a helper method to define mock.On call
+func (_e *MockScheduler_Expecter) Line() *MockScheduler_Line_Call {
+	return &MockScheduler_Line_Call{Call: _e.mock.On("Line")}
+}
+
+func (_c *MockScheduler_Line_Call) Run(run func()) *MockScheduler_Line_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockScheduler_Line_Call) Return(line *queue.Line) *MockScheduler_Line_Call {
+	_c.Call.Return(line)
+	return _c
+}
+
+func (_c *MockScheduler_Line_Call) RunAndReturn(run func() *queue.Line) *MockScheduler_Line_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Pause provides a mock function for the type MockScheduler
 func (_mock *MockScheduler) Pause() {
 	_mock.Called()

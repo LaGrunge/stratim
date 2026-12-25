@@ -2140,6 +2140,39 @@
         }
       }
     },
+    "/v2/queue": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          }
+        ],
+        "responses": {
+          "200": {
+            "schema": {
+              "$ref": "#/definitions/QueueView"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/repos": {
       "get": {
         "produces": [
@@ -7669,6 +7702,123 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WorkflowChip"
+          }
+        }
+      }
+    },
+    "QueuePlaces": {
+      "type": "object",
+      "properties": {
+        "free": {
+          "type": "integer"
+        },
+        "platform": {
+          "type": "string"
+        }
+      }
+    },
+    "QueueRun": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "integer"
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      }
+    },
+    "QueueView": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": "integer"
+        },
+        "after_others": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/QueueWait"
+          }
+        },
+        "agents": {
+          "type": "integer"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "places": {
+          "type": "integer"
+        },
+        "places_free": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/QueuePlaces"
+          }
+        },
+        "running": {
+          "type": "integer"
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/QueueRun"
+          }
+        },
+        "waiting": {
+          "type": "integer"
+        },
+        "waits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/QueueWait"
+          }
+        }
+      }
+    },
+    "QueueWait": {
+      "type": "object",
+      "properties": {
+        "first": {
+          "type": "boolean"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pipeline": {
+          "type": "integer"
+        },
+        "pipeline_id": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "waiting": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Waiting"
+            }
+          ]
+        },
+        "workflows": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       }

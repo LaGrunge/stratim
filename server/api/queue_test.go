@@ -174,6 +174,7 @@ func TestPauseResumeQueue(t *testing.T) {
 		q.On("Pause").Return()
 
 		tc := newTestContext(t, s)
+		tc.Ctx.Set("user", &model.User{Login: "admin"})
 		PauseQueue(tc.Ctx)
 
 		assert.Equal(t, http.StatusNoContent, tc.Ctx.Writer.Status())
@@ -185,6 +186,7 @@ func TestPauseResumeQueue(t *testing.T) {
 		q.On("Resume").Return()
 
 		tc := newTestContext(t, s)
+		tc.Ctx.Set("user", &model.User{Login: "admin"})
 		ResumeQueue(tc.Ctx)
 
 		assert.Equal(t, http.StatusNoContent, tc.Ctx.Writer.Status())

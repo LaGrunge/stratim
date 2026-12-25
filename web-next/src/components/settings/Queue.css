@@ -1,0 +1,128 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The queue of the server, and what the server is. */
+@layer components {
+  .stg .qp {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 12px;
+    padding: 14px 16px 14px 20px;
+    border-color: var(--fail);
+    background: var(--fail-t);
+    font-size: 14px;
+    line-height: 21px;
+  }
+  .stg .qp p {
+    flex: 1;
+    min-width: 0;
+  }
+  .stg .q:focus {
+    outline: none;
+  }
+  .stg .qa {
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stg .h-q.calm {
+    background: var(--s2);
+  }
+  .stg .qn {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stg .qn dd {
+    font: 650 20px/26px var(--sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .stg .qn dt {
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+  .stg .q .h-r {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr) minmax(0, 1.35fr) 92px;
+  }
+  .stg .q .nm b {
+    font: 600 13.5px/19px var(--mono);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .stg .q .ab {
+    overflow-wrap: anywhere;
+  }
+  .stg .q .wh b {
+    color: var(--ink);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .stg .q .bad .wh b {
+    color: var(--fail-ink);
+    font-weight: 600;
+  }
+  .stg .q .top {
+    padding: 0 10px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .q h3 {
+    padding: 12px 20px 4px;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+  }
+  .stg .q h3:has(button) {
+    padding: 8px 10px;
+  }
+  .stg .q .none {
+    padding: 12px 20px;
+    font-size: 13.5px;
+  }
+  .stg .q .qm {
+    padding: 10px 20px;
+    border-top: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  /* over the rows it is in view with */
+  .stg .q .h-s.bad {
+    background: color-mix(in srgb, var(--fail) var(--fail-tint), var(--s1));
+  }
+  .stg .q .er {
+    color: var(--fail-ink);
+  }
+
+  .stg .abt {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 10px 16px;
+    padding: 18px 20px;
+    font-size: 14px;
+    line-height: 21px;
+  }
+  .stg .abt dt {
+    color: var(--ink2);
+  }
+  .stg .abt dd {
+    overflow-wrap: anywhere;
+  }
+  .stg .abt code {
+    font: 600 14px/21px var(--mono);
+  }
+}

@@ -130,7 +130,7 @@ test('an admin of the server is led to its queue, or its agents', async ({ page 
   });
   await waits(page);
   const link = (name: string) => why(page).getByRole('link', { name, exact: true });
-  await expect(link('Queue')).toHaveAttribute('href', /legacy\/admin\/queue$/);
+  await expect(link('Queue')).toHaveAttribute('href', /\/settings\/server\/queue$/);
   await expect(link('Agents of the server')).toHaveAttribute('href', '/settings/server/agents');
 });
 

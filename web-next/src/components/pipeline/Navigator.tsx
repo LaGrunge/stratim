@@ -31,8 +31,8 @@ import {
   type TreeFilter,
   type TreeRow,
   moveCursor,
-  noAgent,
 } from '../../lib/model/pipeline';
+import { noAgent } from '../../lib/model/noAgent';
 import { filesText, isKept, totals, type PipelineOutputs } from '../../lib/model/outputs';
 import { clock, spanSeconds } from '../../lib/model/words';
 import { useLayout } from '../../lib/layout';

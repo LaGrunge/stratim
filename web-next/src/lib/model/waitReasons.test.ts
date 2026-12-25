@@ -15,7 +15,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PipelineSummary, Waiting, Workflow } from '../api/types';
 import { workflow } from '../testing';
-import { mayStart, noAgent } from './pipeline';
+import { noAgent } from './noAgent';
+import { mayStart } from './pipeline';
 import { waitForOthers, waitGroups, waitsSince } from './waitReasons';
 
 const waits = (id: number, reason: string, more: Partial<Waiting> = {}, status = 'pending') => ({

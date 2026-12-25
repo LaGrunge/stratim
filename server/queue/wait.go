@@ -121,7 +121,7 @@ func (q *fifo) WaitingForAgent(pipelineIDs []int64) map[int64]time.Time {
 func (q *fifo) Waits(pipelineID int64) *Waits {
 	q.Lock()
 	defer q.Unlock()
-	found := &Waits{Paused: q.paused, Running: make(map[int64]int)}
+	found := &Waits{Paused: q.paused}
 	has := false
 	for element := q.pending.Front(); element != nil; element = element.Next() {
 		task, _ := element.Value.(*model.Task)
@@ -132,17 +132,55 @@ func (q *fifo) Waits(pipelineID int64) *Waits {
 			continue
 		}
 		has = has || own
-		told := *task
-		told.DepStatus = nil // changes as the others end
-		found.Tasks = append(found.Tasks, WaitingTask{Task: &told, Limited: w.reason == sli.ReasonConcurrency, Since: w.since})
+		found.Tasks = append(found.Tasks, w.tell(task))
 	}
 	if !has {
 		return nil
 	}
-	for _, e := range q.running {
-		found.Running[e.item.AgentID]++
-	}
+	found.Running = q.runningOn()
 	return found
+}
+
+// Line is told as Waits is. The tasks to skip are left out: they end without an agent.
+func (q *fifo) Line() *Line {
+	q.Lock()
+	defer q.Unlock()
+	line := &Line{Paused: q.paused, Running: q.runningOn()}
+	for element := q.pending.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		if w, ok := q.waits[task.ID]; ok && task.ShouldRun() {
+			line.Tasks = append(line.Tasks, w.tell(task))
+		}
+	}
+	for element := q.waitingOnDeps.Front(); element != nil; element = element.Next() {
+		task, _ := element.Value.(*model.Task)
+		line.After = append(line.After, copyOf(task))
+	}
+	for _, e := range q.running {
+		line.Runs = append(line.Runs, copyOf(e.item))
+	}
+	return line
+}
+
+// copyOf is the task without what changes as the others end.
+func copyOf(task *model.Task) *model.Task {
+	told := *task
+	told.DepStatus = nil
+	return &told
+}
+
+func (w *waiting) tell(task *model.Task) WaitingTask {
+	return WaitingTask{Task: copyOf(task), Limited: w.reason == sli.ReasonConcurrency, Since: w.since}
+}
+
+// runningOn is how many tasks each agent runs, by its id.
+// Expects the queue to be locked by the caller.
+func (q *fifo) runningOn() map[int64]int {
+	running := make(map[int64]int)
+	for _, e := range q.running {
+		running[e.item.AgentID]++
+	}
+	return running
 }
 
 // handedOut observes how long the task waited, for each reason it had,

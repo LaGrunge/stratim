@@ -18,11 +18,13 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
+import { queueQ } from '../../lib/api/queueRead';
 import type { SetsAt } from '../../lib/api/settings';
 import { tokensQ } from '../../lib/api/tokenList';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
-import { SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
+import { queueMark, queueSum } from '../../lib/model/queueMark';
+import { QUEUE, SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
 import { tokensMark } from '../../lib/model/tokensMark';
 import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
@@ -58,11 +60,23 @@ const Agents = lazyPart<HeldProps>(
   () => import('./Agents'),
   <div className="card wait" aria-busy="true" />,
 );
+const Queue = lazyPart<HeldProps>(
+  'The queue could not be shown.',
+  () => import('./Queue'),
+  <div className="card wait" aria-busy="true" />,
+);
+const About = lazyPart<HeldProps>(
+  'The version could not be shown.',
+  () => import('./About'),
+  <div className="card wait" aria-busy="true" />,
+);
 const HELD: Partial<Record<string, typeof Secrets>> = {
   secrets: Secrets,
   registries: Registries,
   tokens: Tokens,
   agents: Agents,
+  queue: Queue,
+  about: About,
 };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
@@ -138,6 +152,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const whoQ = useQuery(q.whoami());
   const section = useSection(level, '', asked);
   const tokens = useQuery({ ...tokensQ(), enabled: level === 'you' }).data;
+  const queue = useQuery({ ...queueQ(), enabled: level === 'server' && !!whoQ.data?.user?.admin }).data;
   if (level === 'server') {
     // told to its admins alone
     if (!whoQ.data)
@@ -155,8 +170,8 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
       level={level}
       name={name}
       section={section}
-      summary={SUMMARY[level]}
-      marks={{ [TOKENS.key]: tokensMark(tokens, Date.now()) }}
+      summary={(level === 'server' && queueSum(queue)) || SUMMARY[level]}
+      marks={{ [TOKENS.key]: tokensMark(tokens, Date.now()), [QUEUE.key]: queueMark(queue) }}
     >
       <Held key={section} level={level} name={name} />
     </OwnFrame>

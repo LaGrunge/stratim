@@ -337,18 +337,6 @@ export function workflowKind(w: Workflow): Kind {
 export const queuedAt = (p: Pick<PipelineSummary, 'created_at' | 'approval' | 'status'>): string | undefined =>
   (p.status !== 'blocked' && p.approval?.at) || p.created_at;
 
-const NO_AGENT = ['no_matching_agent', 'org_agents_only', 'agents_offline', 'no_capable_agent'];
-/** An agent that is brought up when one is needed may not be known yet so long after it is. */
-const COMING = ['no_matching_agent', 'agents_offline'];
-const COMES_WITHIN_MS = 3 * 60_000;
-
-/** No agent there is now will take the workflow, and none seems to be coming: it does not only wait for its turn. */
-export function noAgent(w: Pick<Workflow, 'waiting' | 'status'>, now: number): boolean {
-  const { reason = '', since } = w.waiting ?? {};
-  if (w.status !== 'pending' || !NO_AGENT.includes(reason)) return false;
-  return !COMING.includes(reason) || !since || now - Date.parse(since) >= COMES_WITHIN_MS;
-}
-
 /** Why the workflow does not start, but for others of the pipeline it depends on: that is as its files have it. */
 export const waitsWhy = (w?: Pick<Workflow, 'waiting' | 'status'>): Waiting | undefined =>
   w?.status === 'pending' && w.waiting?.reason !== 'workflow' ? w.waiting : undefined;

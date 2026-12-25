@@ -14,7 +14,8 @@
 
 // Why the workflows of a pipeline that did not start wait, those with the same reason together.
 import type { PipelineSummary, Waiting, Workflow } from '../api/types';
-import { noAgent, queuedAt, waitsWhy } from './pipeline';
+import { noAgent } from './noAgent';
+import { queuedAt, waitsWhy } from './pipeline';
 
 export interface WaitGroup {
   why: Waiting;
