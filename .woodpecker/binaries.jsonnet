@@ -14,7 +14,6 @@ local uis = { inputs: ['build-web/dist', 'build-web-next/dist'] };
 // built(what): the packages of a program, and the binary build-deb-rpm packs
 local packages = { packages: ci.kept('dist/*.{tar.gz,zip,deb,rpm}') };
 local built(what) = { outputs: packages { binary: ci.kept('dist/%s/linux_amd64' % what) } };
-local programs = ['cross-compile-server', 'build-agent', 'build-cli'];
 
 {
   when: [
@@ -42,11 +41,11 @@ local programs = ['cross-compile-server', 'build-agent', 'build-cli'];
     goStep('build-agent', ['apt update', 'apt install -y zip', 'make release-agent'], built('agent')),
     goStep('build-cli', ['apt update', 'apt install -y zip', 'make release-cli'], built('cli')),
     ci.goStep('build-deb-rpm', ['make bundle'], {
-      inputs: [name + '/binary' for name in programs],
+      inputs: ['*/binary'],
       outputs: packages,
     }),
     ci.goStep('checksums', ['make release-checksums', 'ls -la dist/*.*', 'cat dist/checksums.txt'], {
-      inputs: [name + '/packages' for name in programs + ['build-tarball', 'build-deb-rpm']],
+      inputs: ['*/packages'],
       outputs: { checksums: ci.kept('dist/checksums.txt') },
     }),
   ],

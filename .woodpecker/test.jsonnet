@@ -181,7 +181,7 @@ local steps = {
   steps: ci.ordered(steps {
     // all that the steps with coverage tell: a file that is not there fails it
     codecov: {
-      inputs: [name + '/coverage' for name in std.objectFields(steps) if std.objectHas(std.get(steps[name], 'outputs', {}), 'coverage')],
+      inputs: ['*/coverage'],
       outputs: {},
       pull: true,
       image: 'docker.io/woodpeckerci/plugin-codecov:2.3.3',

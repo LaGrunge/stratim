@@ -133,9 +133,7 @@ steps:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   inputs:
-  - cross-compile-server/binary
-  - build-agent/binary
-  - build-cli/binary
+  - '*/binary'
   name: build-deb-rpm
   outputs:
     packages:
@@ -150,11 +148,7 @@ steps:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
   inputs:
-  - cross-compile-server/packages
-  - build-agent/packages
-  - build-cli/packages
-  - build-tarball/packages
-  - build-deb-rpm/packages
+  - '*/packages'
   name: checksums
   outputs:
     checksums:
