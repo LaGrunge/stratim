@@ -84,6 +84,9 @@ type MetaFeatures struct {
 	LogWindows bool `json:"log_windows"`
 	SLO        bool `json:"slo"`
 	Stalls     bool `json:"stalls"`
+	// APIDocs is the description of the API to read and try, at
+	// /swagger/index.html; without it there is no such page.
+	APIDocs bool `json:"api_docs"`
 } //	@name	MetaFeatures
 
 // MetaEvents tells how events are delivered.
@@ -218,6 +221,7 @@ type MetaDeps struct {
 	Windows bool
 	SLO     bool
 	Stalls  bool
+	APIDocs bool
 	// URL is the address of the server with its root path.
 	URL string
 }
@@ -268,6 +272,7 @@ func newMeta(deps MetaDeps, started time.Time) *Meta {
 		},
 		Features: MetaFeatures{
 			Events: deps.Hub != nil, Explain: deps.Explain, LogWindows: deps.Windows, SLO: deps.SLO, Stalls: deps.Stalls,
+			APIDocs: deps.APIDocs,
 		},
 		Events: MetaEvents{
 			Delivery: "at_least_once_within_window", DedupBy: "id",

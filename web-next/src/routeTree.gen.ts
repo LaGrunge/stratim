@@ -18,6 +18,7 @@ import { Route as PullsRouteImport } from './routes/pulls'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StatsRouteImport } from './routes/stats'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as CliAuthRouteImport } from './routes/cli.auth'
 import { Route as SettingsLevelChar123SectionChar125RouteImport } from './routes/settings_.$level.{-$section}'
 import { Route as OOrgSettingsChar123SectionChar125RouteImport } from './routes/o.$org.settings.{-$section}'
 import { Route as ROwnerRepoIndexRouteImport } from './routes/r.$owner.$repo.index'
@@ -72,6 +73,11 @@ const StatsRoute = StatsRouteImport.update({
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CliAuthRoute = CliAuthRouteImport.update({
+  id: '/cli/auth',
+  path: '/cli/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsLevelChar123SectionChar125Route =
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/cli/auth': typeof CliAuthRoute
   '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/cli/auth': typeof CliAuthRoute
   '/settings/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/stats': typeof StatsRoute
   '/team': typeof TeamRoute
+  '/cli/auth': typeof CliAuthRoute
   '/settings_/$level/{-$section}': typeof SettingsLevelChar123SectionChar125Route
   '/o/$org/settings/{-$section}': typeof OOrgSettingsChar123SectionChar125Route
   '/r/$owner/$repo/run': typeof ROwnerRepoRunRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
+    | '/cli/auth'
     | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
+    | '/cli/auth'
     | '/settings/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/stats'
     | '/team'
+    | '/cli/auth'
     | '/settings_/$level/{-$section}'
     | '/o/$org/settings/{-$section}'
     | '/r/$owner/$repo/run'
@@ -270,6 +282,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   StatsRoute: typeof StatsRoute
   TeamRoute: typeof TeamRoute
+  CliAuthRoute: typeof CliAuthRoute
   SettingsLevelChar123SectionChar125Route: typeof SettingsLevelChar123SectionChar125Route
   OOrgSettingsChar123SectionChar125Route: typeof OOrgSettingsChar123SectionChar125Route
   ROwnerRepoRunRoute: typeof ROwnerRepoRunRoute
@@ -345,6 +358,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cli/auth': {
+      id: '/cli/auth'
+      path: '/cli/auth'
+      fullPath: '/cli/auth'
+      preLoaderRoute: typeof CliAuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings_/$level/{-$section}': {
@@ -430,6 +450,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   StatsRoute: StatsRoute,
   TeamRoute: TeamRoute,
+  CliAuthRoute: CliAuthRoute,
   SettingsLevelChar123SectionChar125Route:
     SettingsLevelChar123SectionChar125Route,
   OOrgSettingsChar123SectionChar125Route:

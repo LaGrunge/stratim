@@ -1,0 +1,83 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The page a login of the command line opens: one card, without the menu, on a phone too. */
+@layer components {
+  .cli {
+    min-height: 100dvh;
+    padding: max(24px, 14dvh) 16px 24px;
+    background: var(--bg);
+  }
+  .cli main {
+    max-width: 460px;
+    margin: 0 auto;
+    padding: 26px 24px 24px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--s1);
+    box-shadow: var(--card-shadow);
+    color: var(--ink2);
+    font-size: 15px;
+    line-height: 23px;
+    overflow-wrap: anywhere;
+  }
+  .cli .cli-b {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cli h1 {
+    margin-bottom: 8px;
+    color: var(--ink);
+    font: 650 20px/28px var(--sans);
+  }
+  /* it only tells a reader of the screen where it is */
+  .cli h1 {
+    outline: none !important;
+  }
+  .cli p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cli p + p {
+    margin-top: 8px;
+  }
+  .cli .cli-do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+  }
+  .cli .cli-do .btn {
+    flex: 1 1 auto;
+    height: 46px;
+    justify-content: center;
+    white-space: normal;
+  }
+  .cli .btn[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .cli .unread {
+    margin: 0;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}

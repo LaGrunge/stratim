@@ -40,6 +40,7 @@ type Meta struct {
 		LogWindows bool `json:"log_windows"`
 		SLO        bool `json:"slo"`
 		Stalls     bool `json:"stalls"`
+		APIDocs    bool `json:"api_docs"`
 	} `json:"features"`
 	Events struct {
 		Epoch              int64          `json:"epoch"`

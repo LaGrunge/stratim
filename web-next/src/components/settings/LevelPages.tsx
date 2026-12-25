@@ -19,9 +19,11 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import type { SetsAt } from '../../lib/api/settings';
+import { tokensQ } from '../../lib/api/tokenList';
 import { useMe } from '../../lib/hooks';
 import { useLayout } from '../../lib/layout';
-import { SECTIONS, type Level, type Summary } from '../../lib/model/settings';
+import { SECTIONS, TOKENS, type Level, type Summary } from '../../lib/model/settings';
+import { tokensMark } from '../../lib/model/tokensMark';
 import { settingsLink } from '../../lib/settingsLinks';
 import { lazyPart } from '../lazyPart';
 import { Unread } from '../Unread';
@@ -46,7 +48,12 @@ const Registries = lazyPart<HeldProps>(
   () => import('./Registries'),
   <div className="card wait" aria-busy="true" />,
 );
-const HELD: Partial<Record<string, typeof Secrets>> = { secrets: Secrets, registries: Registries };
+const Tokens = lazyPart<HeldProps>(
+  'The tokens could not be shown.',
+  () => import('./Tokens'),
+  <div className="card wait" aria-busy="true" />,
+);
+const HELD: Partial<Record<string, typeof Secrets>> = { secrets: Secrets, registries: Registries, tokens: Tokens };
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
 const orgRoute = getRouteApi('/o/$org/settings/{-$section}');
@@ -120,6 +127,7 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const me = useMe();
   const whoQ = useQuery(q.whoami());
   const section = useSection(level, '', asked);
+  const tokens = useQuery({ ...tokensQ(), enabled: level === 'you' }).data;
   if (level === 'server') {
     // told to its admins alone
     if (!whoQ.data)
@@ -133,7 +141,13 @@ function Own({ level, asked }: { level: 'you' | 'server'; asked?: string }) {
   const name = level === 'server' ? 'Server' : (me ?? 'You');
   const Held = HELD[section ?? firstOf(level)]!;
   return (
-    <OwnFrame level={level} name={name} section={section} summary={SUMMARY[level]}>
+    <OwnFrame
+      level={level}
+      name={name}
+      section={section}
+      summary={SUMMARY[level]}
+      marks={{ [TOKENS.key]: tokensMark(tokens, Date.now()) }}
+    >
       <Held key={section} level={level} name={name} />
     </OwnFrame>
   );

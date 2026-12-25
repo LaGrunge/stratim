@@ -270,6 +270,126 @@ func TestBotTokenManagement(t *testing.T) {
 	})
 }
 
+func TestBotTokenRenew(t *testing.T) {
+	env := newEventsV2Env(t)
+	renew := func(id int64, header http.Header, days int) (int, []byte) {
+		t.Helper()
+		return env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/bot-tokens/%d/renew", id), header, BotTokenRenewRequest{ExpiresInDays: days})
+	}
+	works := func(secret string) int {
+		t.Helper()
+		status, _ := env.call(t, http.MethodGet, "/api/v2/whoami", botAuth(secret), nil)
+		return status
+	}
+	old := env.createBot(t, BotTokenRequest{
+		Name: "agent", Scopes: []model.BotScope{model.BotScopeRead, model.BotScopeSettings}, RepoIDs: []int64{env.mine.ID}, ExpiresInDays: 7,
+	})
+	me := browserAuth(t, env.user)
+
+	for _, days := range []int{-1, 366} {
+		status, body := renew(old.ID, me, days)
+		assert.Equal(t, http.StatusBadRequest, status)
+		assert.Contains(t, string(body), "expires_in_days")
+	}
+	status, _ := renew(old.ID, userAuth(t, env.user), 0)
+	assert.Equal(t, http.StatusForbidden, status, "in a web browser only")
+	status, _ = renew(old.ID, botAuth(old.Token), 0)
+	assert.Equal(t, http.StatusForbidden, status, "a bot token does not renew itself")
+	status, _ = renew(old.ID+100, me, 0)
+	assert.Equal(t, http.StatusNotFound, status)
+
+	other, err := env.store.GetUserByLogin(0, "other")
+	require.NoError(t, err)
+	status, _ = renew(old.ID, browserAuth(t, other), 0)
+	assert.Equal(t, http.StatusNotFound, status)
+	other.Admin = true
+	require.NoError(t, env.store.UpdateUser(other))
+	status, _ = renew(old.ID, browserAuth(t, other), 0)
+	assert.Equal(t, http.StatusNotFound, status, "nor does an admin get one that acts as another")
+
+	status, body := renew(old.ID, me, 90)
+	require.Equal(t, http.StatusCreated, status, string(body))
+	var fresh BotTokenCreated
+	require.NoError(t, json.Unmarshal(body, &fresh))
+	assert.NotEqual(t, old.Token, fresh.Token)
+	assert.Equal(t, old.Name, fresh.Name)
+	assert.Equal(t, old.Scopes, fresh.Scopes)
+	assert.Equal(t, old.RepoIDs, fresh.RepoIDs)
+	ends := func(at string) time.Time {
+		end, err := time.Parse(time.RFC3339, at)
+		require.NoError(t, err)
+		return end
+	}
+	assert.WithinDuration(t, time.Now().Add(90*24*time.Hour), ends(fresh.ExpiresAt), 5*time.Second)
+	assert.Equal(t, http.StatusOK, works(old.Token), "the old one lives on")
+	assert.Equal(t, http.StatusOK, works(fresh.Token))
+
+	status, body = env.call(t, http.MethodGet, "/api/v2/bot-tokens", me, nil)
+	require.Equal(t, http.StatusOK, status)
+	assert.NotContains(t, string(body), fresh.Token)
+	var page BotTokenPage
+	require.NoError(t, json.Unmarshal(body, &page))
+	require.Len(t, page.Items, 2)
+	assert.Equal(t, fresh.ID, page.Items[1].RenewedBy)
+	assert.WithinDuration(t, time.Now().Add(24*time.Hour), ends(page.Items[1].ExpiresAt), 5*time.Second)
+
+	status, _ = renew(old.ID, me, 0)
+	assert.Equal(t, http.StatusConflict, status, "once")
+	_, err = env.store.BotTokenRevoke(fresh.ID, time.Now().Unix())
+	require.NoError(t, err)
+	status, _ = renew(fresh.ID, me, 0)
+	assert.Equal(t, http.StatusConflict, status, "one that was revoked is not renewed")
+	assert.Equal(t, http.StatusOK, works(old.Token))
+
+	all := env.createBot(t, BotTokenRequest{Name: "all", Scopes: []model.BotScope{model.BotScopeRead}})
+	env.setAdmin(t, true)
+	defer env.setAdmin(t, false)
+	status, body = renew(all.ID, me, 0)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Contains(t, string(body), "has to name its repos")
+}
+
+// TestBotTokenRenewLimit: a renewed token takes no place among those a user
+// may have, and one that expired gets one only if there is room.
+func TestBotTokenRenewLimit(t *testing.T) {
+	env := newEventsV2Env(t)
+	me := browserAuth(t, env.user)
+	req := BotTokenRequest{Name: "agent", Scopes: []model.BotScope{model.BotScopeRead}}
+	renew := func(id int64) (int, string) {
+		status, body := env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/bot-tokens/%d/renew", id), me, BotTokenRenewRequest{})
+		return status, string(body)
+	}
+	now := time.Now()
+	_, hash, shown := model.NewBotTokenSecret()
+	expired := &model.BotToken{
+		OwnerID: env.user.ID, Name: "expired", Hash: hash, Prefix: shown, Scopes: req.Scopes,
+		Created: now.Add(-time.Hour).Unix(), Expires: now.Add(-time.Minute).Unix(),
+	}
+	require.NoError(t, env.store.BotTokenCreate(expired, env.user.Hash, botTokensPerUser, now.Unix()))
+
+	first := env.createBot(t, req)
+	status, body := renew(first.ID)
+	require.Equal(t, http.StatusCreated, status, body)
+	// with the new one as many as there may be: the old one does not count
+	var last BotTokenCreated
+	for range botTokensPerUser - 1 {
+		last = env.createBot(t, req)
+	}
+	status, _ = env.call(t, http.MethodPost, "/api/v2/bot-tokens", me, req)
+	assert.Equal(t, http.StatusConflict, status)
+
+	status, body = renew(expired.ID)
+	assert.Equal(t, http.StatusConflict, status, "one that expired is one more")
+	assert.Contains(t, body, "at most 20 active bot tokens")
+	status, body = renew(last.ID)
+	assert.Equal(t, http.StatusCreated, status, "one that is active keeps its place: %s", body)
+
+	_, err := env.store.BotTokenRevoke(first.ID+1, now.Unix())
+	require.NoError(t, err)
+	status, body = renew(expired.ID)
+	assert.Equal(t, http.StatusCreated, status, body)
+}
+
 func TestEventsV2BotToken(t *testing.T) {
 	env := newEventsV2Env(t)
 	for _, repo := range []*model.Repo{env.mine, env.theirs, env.open} {

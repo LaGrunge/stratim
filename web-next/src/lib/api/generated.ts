@@ -48,6 +48,7 @@ export interface BotToken {
   name?: string;
   owner_id?: number;
   prefix?: string;
+  renewed_by?: number;
   repo_ids?: number[];
   revoked_at?: string;
   scopes?: string[];
@@ -80,6 +81,7 @@ export interface BotTokenCreated {
   name?: string;
   owner_id?: number;
   prefix?: string;
+  renewed_by?: number;
   repo_ids?: number[];
   revoked_at?: string;
   scopes?: string[];
@@ -90,6 +92,10 @@ export interface BotTokenCreated {
 export interface BotTokenPage {
   items?: BotToken[];
   next_cursor?: string;
+}
+
+export interface BotTokenRenewRequest {
+  expires_in_days?: number;
 }
 
 export interface BotTokenRequest {
@@ -722,6 +728,7 @@ export interface MetaExplain {
 }
 
 export interface MetaFeatures {
+  api_docs?: boolean;
   events?: boolean;
   explain?: boolean;
   log_windows?: boolean;
@@ -2013,6 +2020,15 @@ export interface Paths {
       header: never;
       body: never;
       response: BotTokenCallPage;
+    };
+  };
+  '/v2/bot-tokens/{token_id}/renew': {
+    post: {
+      path: { token_id: number };
+      query: never;
+      header: never;
+      body: BotTokenRenewRequest;
+      response: BotTokenCreated;
     };
   };
   '/v2/events': {

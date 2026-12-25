@@ -35,6 +35,9 @@ const (
 	// How long a bot token lives by default, and at most.
 	botTokenDefaultDays = 30
 	botTokenMaxDays     = 365
+	// How long a bot token that was renewed still lives, for those who use it
+	// to get the new one.
+	botTokenRenewedLives = 24 * time.Hour
 	// How many active bot tokens a user may have.
 	botTokensPerUser = 20
 	// How many calls of a token are listed by default, and at most.
@@ -56,6 +59,12 @@ type BotTokenRequest struct {
 	ExpiresInDays int `json:"expires_in_days"`
 } //	@name	BotTokenRequest
 
+// BotTokenRenewRequest renews a bot token.
+type BotTokenRenewRequest struct {
+	// ExpiresInDays is how long the new token lives: 1 to 365 days, 30 if 0.
+	ExpiresInDays int `json:"expires_in_days"`
+} //	@name	BotTokenRenewRequest
+
 // BotTokenInfo is a bot token as the API shows it: never its secret.
 type BotTokenInfo struct {
 	ID      int64  `json:"id"`
@@ -76,6 +85,8 @@ type BotTokenInfo struct {
 	ExpiresAt  string `json:"expires_at,omitempty"`
 	LastUsedAt string `json:"last_used_at,omitempty"`
 	RevokedAt  string `json:"revoked_at,omitempty"`
+	// RenewedBy is the id of the token made in its place, once it was renewed.
+	RenewedBy int64 `json:"renewed_by,omitempty"`
 } //	@name	BotToken
 
 // BotTokenPage is a page of bot tokens, newest first. NextCursor asks for
@@ -173,6 +184,7 @@ func newBotTokenInfo(token *model.BotToken, now time.Time) BotTokenInfo {
 		Scopes: make([]string, 0, len(token.Scopes)), RepoIDs: token.RepoIDs, Status: string(token.Status(now)),
 		CreatedAt: view.TimeAt(token.Created), ExpiresAt: view.TimeAt(token.Expires),
 		LastUsedAt: view.TimeAt(token.LastUsed), RevokedAt: view.TimeAt(token.Revoked),
+		RenewedBy: token.RenewedBy,
 	}
 	for _, scope := range token.Scopes {
 		info.Scopes = append(info.Scopes, string(scope))
@@ -335,31 +347,27 @@ func PostBotToken(c *gin.Context) {
 		abortV2f(c, view.Invalid, "body: %s", err)
 		return
 	}
-	days := req.ExpiresInDays
-	if days == 0 {
-		days = botTokenDefaultDays
-	}
-	if days < 1 || days > botTokenMaxDays {
-		abortV2f(c, view.Invalid, "expires_in_days: want 1 to %d", botTokenMaxDays)
-		return
-	}
-
 	user := session.User(c)
 	now := time.Now()
+	expires, err := botTokenEnd(now, req.ExpiresInDays)
+	if err != nil {
+		writeV2Error(c, err)
+		return
+	}
 	token := &model.BotToken{
 		OwnerID: user.ID,
 		Name:    req.Name,
 		Scopes:  req.Scopes,
 		RepoIDs: req.RepoIDs,
 		Created: now.Unix(),
-		Expires: now.Add(time.Duration(days) * 24 * time.Hour).Unix(),
+		Expires: expires,
 	}
 	if err := token.Validate(); err != nil {
 		abortV2f(c, view.Invalid, "%s", err)
 		return
 	}
 	if user.Admin && len(token.RepoIDs) == 0 {
-		abortV2f(c, view.Invalid, "repo_ids: the bot token of an admin has to name its repos")
+		writeV2Error(c, errAdminBotRepos)
 		return
 	}
 
@@ -387,24 +395,110 @@ func PostBotToken(c *gin.Context) {
 		}
 	}
 
+	makeBotToken(c, token, now, func() error {
+		return _store.BotTokenCreate(token, user.Hash, botTokensPerUser, now.Unix())
+	})
+}
+
+// errAdminBotRepos refuses a bot token of an admin that names no repos.
+var errAdminBotRepos = view.InvalidError("repo_ids: the bot token of an admin has to name its repos")
+
+// botTokenEnd is when a bot token made now for so many days expires, in unix
+// seconds; 0 days are the default.
+func botTokenEnd(now time.Time, days int) (int64, error) {
+	if days == 0 {
+		days = botTokenDefaultDays
+	}
+	if days < 1 || days > botTokenMaxDays {
+		return 0, view.InvalidError("expires_in_days: want 1 to %d", botTokenMaxDays)
+	}
+	return now.Add(time.Duration(days) * 24 * time.Hour).Unix(), nil
+}
+
+// makeBotToken gives a bot token its secret, has it stored and answers with
+// both. It is stored with the secret of the user the request was
+// authenticated with: a reset of that one since refuses it.
+func makeBotToken(c *gin.Context, token *model.BotToken, now time.Time, insert func() error) {
 	secret, hash, shown := model.NewBotTokenSecret()
 	token.Hash, token.Prefix = hash, shown
-	// the secret the request was authenticated with: a reset of it since
-	// refuses the creation
-	err := _store.BotTokenCreate(token, user.Hash, botTokensPerUser, now.Unix())
-	if errors.Is(err, types.ErrUserSecretChanged) {
+	err := insert()
+	switch {
+	case errors.Is(err, types.ErrUserSecretChanged):
 		abortV2f(c, view.Unauthorized, "the session ended: sign in again")
-		return
-	}
-	if errors.Is(err, types.ErrBotTokenLimit) {
+	case errors.Is(err, types.ErrBotTokenLimit):
 		abortV2f(c, view.Conflict, "at most %d active bot tokens per user: revoke one first", botTokensPerUser)
+	case errors.Is(err, types.ErrBotTokenRenewed):
+		writeV2Error(c, errBotTokenOver)
+	case err != nil:
+		writeV2Error(c, err)
+	default:
+		c.JSON(http.StatusCreated, BotTokenCreated{BotTokenInfo: newBotTokenInfo(token, now), Token: secret})
+	}
+}
+
+// errBotTokenOver refuses to renew a bot token twice, or one that was revoked.
+var errBotTokenOver = view.Errorf(view.Conflict, "the bot token was renewed or revoked already")
+
+// RenewBotToken
+//
+//	@Summary		Renew a bot token
+//	@Description	Makes a new bot token with the name, the scopes and the repos of one of the user, and answers with it as
+//	@Description	a creation does: the server never tells it again. The old one still lives for a day, or till its own end
+//	@Description	if that comes first, so that who uses it goes on meanwhile, and names the new one in renewed_by. One that
+//	@Description	expired can be renewed too; one that was renewed or revoked cannot. Requires the session of a web browser.
+//	@Router			/v2/bot-tokens/{token_id}/renew [post]
+//	@Produce		json
+//	@Success		201	{object}	BotTokenCreated
+//	@Failure		400	{object}	apiv2.Error
+//	@Failure		401	{object}	apiv2.Error
+//	@Failure		403	{object}	apiv2.Error
+//	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
+//	@Tags			Bot tokens
+//	@Param			Authorization	header	string					true	"Insert your personal access token"	default(Bearer <personal access token>)
+//	@Param			token_id		path	int						true	"the id of the bot token"
+//	@Param			request			body	BotTokenRenewRequest	true	"how long the new token lives"
+func RenewBotToken(c *gin.Context) {
+	if refuseBot(c) {
 		return
 	}
+	var req BotTokenRenewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortV2f(c, view.Invalid, "body: %s", err)
+		return
+	}
+	now := time.Now()
+	expires, err := botTokenEnd(now, req.ExpiresInDays)
 	if err != nil {
 		writeV2Error(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, BotTokenCreated{BotTokenInfo: newBotTokenInfo(token, now), Token: secret})
+	old := botTokenOf(c)
+	if old == nil {
+		return
+	}
+	user := session.User(c)
+	switch {
+	case old.OwnerID != user.ID:
+		// an admin revokes the token of another, and never gets one that acts
+		// as them
+		writeV2Error(c, errNotFound)
+		return
+	case old.Revoked != 0 || old.RenewedBy != 0:
+		writeV2Error(c, errBotTokenOver)
+		return
+	case user.Admin && len(old.RepoIDs) == 0:
+		writeV2Error(c, errAdminBotRepos)
+		return
+	}
+	token := &model.BotToken{
+		OwnerID: user.ID, Name: old.Name, Scopes: old.Scopes, RepoIDs: old.RepoIDs,
+		Created: now.Unix(), Expires: expires,
+	}
+	_store := store.FromContext(c)
+	makeBotToken(c, token, now, func() error {
+		return _store.BotTokenRenew(token, old.ID, now.Add(botTokenRenewedLives).Unix(), user.Hash, botTokensPerUser, now.Unix())
+	})
 }
 
 // botTokenOf finds the bot token of the path that the user may manage: their

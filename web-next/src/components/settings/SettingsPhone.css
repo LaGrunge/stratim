@@ -46,6 +46,9 @@
   .stg .held .btn {
     height: 44px;
   }
+  .stg .rp li button {
+    min-height: 44px;
+  }
   .stg .fd .in {
     min-height: 44px;
   }
@@ -341,6 +344,44 @@
     }
     .stg .hub .card > :is(a, p) {
       min-height: 52px;
+    }
+
+    /* the tokens */
+    .stg .pt {
+      padding: 16px;
+    }
+    .stg .held .ovr {
+      padding-inline: 16px;
+    }
+    .stg .pt > .lnk {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 44px;
+    }
+    .stg .cd {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .stg .cd .btn {
+      justify-content: center;
+    }
+    .stg .tkf .sc {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stg .cl {
+      margin-right: 0;
+    }
+    .stg .cl li {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .stg .cl li > :is(.mono, small) {
+      grid-column: 1 / -1;
+    }
+    .stg .own-token .foot .btn {
+      flex: 1 0 auto;
+      height: 48px;
+      justify-content: center;
     }
 
     .stg .h-f {

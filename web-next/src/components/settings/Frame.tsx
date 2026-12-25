@@ -103,6 +103,7 @@ export const OwnFrame = (props: {
   name: string;
   section?: string;
   summary: Summary;
+  marks?: Record<string, Mark | undefined>;
   children: ReactNode;
 }) => <Frame {...props} />;
 

@@ -27,6 +27,7 @@ const (
 	pathWhoami          = "%s/api/v2/whoami"
 	pathBotTokens       = "%s/api/v2/bot-tokens"
 	pathBotToken        = "%s/api/v2/bot-tokens/%d"
+	pathBotTokenRenew   = "%s/api/v2/bot-tokens/%d/renew"
 	pathBotTokenCalls   = "%s/api/v2/bot-tokens/%d/calls"
 	pathPipelineRestart = "%s/api/v2/pipelines/%d/restart"
 	pathPipelineCancel  = "%s/api/v2/pipelines/%d/cancel"
@@ -77,6 +78,8 @@ type BotToken struct {
 	ExpiresAt  time.Time `json:"expires_at,omitzero"`
 	LastUsedAt time.Time `json:"last_used_at,omitzero"`
 	RevokedAt  time.Time `json:"revoked_at,omitzero"`
+	// RenewedBy is the id of the token made in its place, 0 if there is none.
+	RenewedBy int64 `json:"renewed_by,omitempty"`
 }
 
 // BotTokenPage is a page of bot tokens, newest first. NextCursor asks for
@@ -106,6 +109,12 @@ type BotTokenCreateOptions struct {
 	Name    string   `json:"name"`
 	Scopes  []string `json:"scopes"`
 	RepoIDs []int64  `json:"repo_ids,omitempty"`
+	// ExpiresInDays is 1 to 365; 0 is 30.
+	ExpiresInDays int `json:"expires_in_days,omitempty"`
+}
+
+// BotTokenRenewOptions are how to renew a bot token.
+type BotTokenRenewOptions struct {
 	// ExpiresInDays is 1 to 365; 0 is 30.
 	ExpiresInDays int `json:"expires_in_days,omitempty"`
 }
@@ -236,6 +245,13 @@ func (c *client) BotTokenList(opt BotTokenListOptions) (*BotTokenPage, error) {
 func (c *client) BotTokenCreate(opt BotTokenCreateOptions) (*BotTokenCreated, error) {
 	out := new(BotTokenCreated)
 	return out, c.post(fmt.Sprintf(pathBotTokens, c.addr), opt, out)
+}
+
+// BotTokenRenew makes a bot token in place of another of the user, with its
+// name, scopes and repos.
+func (c *client) BotTokenRenew(id int64, opt BotTokenRenewOptions) (*BotTokenCreated, error) {
+	out := new(BotTokenCreated)
+	return out, c.post(fmt.Sprintf(pathBotTokenRenew, c.addr, id), opt, out)
 }
 
 // BotTokenRevoke revokes a bot token.

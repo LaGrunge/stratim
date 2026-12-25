@@ -81,6 +81,8 @@ func TestTokenRoutesNeedASession(t *testing.T) {
 		{"make the personal token", http.MethodPost, "/api/user/token", "", http.StatusOK},
 		{"reset the personal token", http.MethodDelete, "/api/user/token", "", http.StatusOK},
 		{"make a bot token", http.MethodPost, "/api/v2/bot-tokens", `{"name":"bot","scopes":["read"]}`, http.StatusCreated},
+		// the one just made
+		{"renew a bot token", http.MethodPost, "/api/v2/bot-tokens/1/renew", `{}`, http.StatusCreated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := env.doBody(tc.method, tc.path, tc.body, personalAuth(t, fresh(env.owner)))

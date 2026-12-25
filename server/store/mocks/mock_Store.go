@@ -1901,6 +1901,87 @@ func (_c *MockStore_BotTokenList_Call) RunAndReturn(run func(ownerID int64, befo
 	return _c
 }
 
+// BotTokenRenew provides a mock function for the type MockStore
+func (_mock *MockStore) BotTokenRenew(token *model.BotToken, oldID int64, oldEnds int64, ownerHash string, maxActive int, now int64) error {
+	ret := _mock.Called(token, oldID, oldEnds, ownerHash, maxActive, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BotTokenRenew")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.BotToken, int64, int64, string, int, int64) error); ok {
+		r0 = returnFunc(token, oldID, oldEnds, ownerHash, maxActive, now)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_BotTokenRenew_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BotTokenRenew'
+type MockStore_BotTokenRenew_Call struct {
+	*mock.Call
+}
+
+// BotTokenRenew is a helper method to define mock.On call
+//   - token *model.BotToken
+//   - oldID int64
+//   - oldEnds int64
+//   - ownerHash string
+//   - maxActive int
+//   - now int64
+func (_e *MockStore_Expecter) BotTokenRenew(token any, oldID any, oldEnds any, ownerHash any, maxActive any, now any) *MockStore_BotTokenRenew_Call {
+	return &MockStore_BotTokenRenew_Call{Call: _e.mock.On("BotTokenRenew", token, oldID, oldEnds, ownerHash, maxActive, now)}
+}
+
+func (_c *MockStore_BotTokenRenew_Call) Run(run func(token *model.BotToken, oldID int64, oldEnds int64, ownerHash string, maxActive int, now int64)) *MockStore_BotTokenRenew_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.BotToken
+		if args[0] != nil {
+			arg0 = args[0].(*model.BotToken)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		var arg5 int64
+		if args[5] != nil {
+			arg5 = args[5].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_BotTokenRenew_Call) Return(err error) *MockStore_BotTokenRenew_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_BotTokenRenew_Call) RunAndReturn(run func(token *model.BotToken, oldID int64, oldEnds int64, ownerHash string, maxActive int, now int64) error) *MockStore_BotTokenRenew_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // BotTokenRevoke provides a mock function for the type MockStore
 func (_mock *MockStore) BotTokenRevoke(id int64, at int64) (bool, error) {
 	ret := _mock.Called(id, at)

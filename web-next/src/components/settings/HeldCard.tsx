@@ -26,9 +26,10 @@ import { aimOf, changedIn, hidesWord, orgOf, type Fields } from '../../lib/model
 import type { Level } from '../../lib/model/settings';
 import { useSecondClick } from '../../lib/secondClick';
 import { settingsLink } from '../../lib/settingsLinks';
-import { Item, Menu } from '../crons/CronMenu';
+import { Item } from '../crons/CronMenu';
 import { Find } from '../filters/Find';
 import { Sheet, SheetHead } from '../Sheet';
+import { Ask, RowMenu } from './Ask';
 import { From } from './From';
 import './Held.css';
 
@@ -523,15 +524,24 @@ export function HeldCard<T extends Held, D extends object>({
         </div>
         <div className="dos">{actions(row)}</div>
         {asking === row.name && (
-          <Question
-            what={row.name}
+          <Ask
+            title={`Delete ${row.name}?`}
+            yes="Delete"
+            doing="Deleting…"
+            bad
             busy={busy}
-            failed={went?.is === 'failed' ? went : undefined}
+            failed={
+              went?.is === 'failed' && (
+                <>
+                  <b>{went.known ? 'It was not deleted.' : 'It is not known whether it was deleted.'}</b> {went.why}
+                </>
+              )
+            }
             onYes={() => void remove(row)}
             onNo={keep}
           >
             {loses(row)}
-          </Question>
+          </Ask>
         )}
       </li>
     );
@@ -628,15 +638,6 @@ export function HeldCard<T extends Held, D extends object>({
   );
 }
 
-function RowMenu({ children, ...rest }: Pick<Parameters<typeof Menu>[0], 'name' | 'busy' | 'children'>) {
-  const button = useRef<HTMLButtonElement>(null);
-  return (
-    <Menu {...rest} button={button}>
-      {children}
-    </Menu>
-  );
-}
-
 /** How the last try went. */
 function How<T extends Held, D>({ went, kind, fresh }: { went: Went<T>; kind: Kind<T, D>; fresh: boolean }) {
   switch (went.is) {
@@ -672,63 +673,6 @@ function How<T extends Held, D>({ went, kind, fresh }: { went: Went<T>; kind: Ki
     default:
       return null;
   }
-}
-
-function Question({
-  what,
-  busy,
-  failed,
-  onYes,
-  onNo,
-  children,
-}: {
-  what: string;
-  busy: boolean;
-  failed?: { known: boolean; why: string };
-  onYes: () => void;
-  onNo: () => void;
-  children: ReactNode;
-}) {
-  const no = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useSecondClick();
-  useEffect(() => {
-    // a menu that closes gives the focus back after this
-    const t = setTimeout(() => no.current?.focus({ preventScroll: true }));
-    box.current?.scrollIntoView({ block: 'nearest' });
-    return () => clearTimeout(t);
-  }, []);
-  return (
-    <div
-      className="h-q"
-      ref={box}
-      role="group"
-      aria-label={`Delete ${what}?`}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        onNo();
-      }}
-    >
-      <div>
-        <p>
-          <b>Delete {what}?</b> {children}
-        </p>
-        {failed && (
-          <p className="er" role="alert">
-            <b>{failed.known ? 'It was not deleted.' : 'It is not known whether it was deleted.'}</b> {failed.why}
-          </p>
-        )}
-      </div>
-      <button type="button" className="btn sm" ref={no} aria-disabled={busy} onClick={onNo}>
-        Keep
-      </button>
-      <button type="button" className="btn sm bad" aria-disabled={busy} onClick={onYes}>
-        {busy ? 'Deleting…' : 'Delete'}
-      </button>
-    </div>
-  );
 }
 
 /** What is asked at the end of the card, in view wherever the page is. */

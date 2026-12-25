@@ -254,6 +254,68 @@
         }
       }
     },
+    "/v2/bot-tokens/{token_id}/renew": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "parameters": [
+          {
+            "name": "Authorization",
+            "in": "header",
+            "type": "string",
+            "required": true,
+            "default": "Bearer \u003cpersonal access token\u003e"
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "type": "integer",
+            "required": true
+          },
+          {
+            "name": "request",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/BotTokenRenewRequest"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "schema": {
+              "$ref": "#/definitions/BotTokenCreated"
+            }
+          },
+          "400": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "401": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "403": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "404": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          },
+          "409": {
+            "schema": {
+              "$ref": "#/definitions/Error"
+            }
+          }
+        }
+      }
+    },
     "/v2/events": {
       "get": {
         "produces": [
@@ -4071,6 +4133,9 @@
         "prefix": {
           "type": "string"
         },
+        "renewed_by": {
+          "type": "integer"
+        },
         "repo_ids": {
           "type": "array",
           "items": {
@@ -4164,6 +4229,9 @@
         "prefix": {
           "type": "string"
         },
+        "renewed_by": {
+          "type": "integer"
+        },
         "repo_ids": {
           "type": "array",
           "items": {
@@ -4198,6 +4266,14 @@
         },
         "next_cursor": {
           "type": "string"
+        }
+      }
+    },
+    "BotTokenRenewRequest": {
+      "type": "object",
+      "properties": {
+        "expires_in_days": {
+          "type": "integer"
         }
       }
     },
@@ -6126,6 +6202,9 @@
     "MetaFeatures": {
       "type": "object",
       "properties": {
+        "api_docs": {
+          "type": "boolean"
+        },
         "events": {
           "type": "boolean"
         },

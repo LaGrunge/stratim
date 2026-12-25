@@ -140,6 +140,7 @@ func TestBotTokenChanges(t *testing.T) {
 					{http.MethodPost, env.repoV1 + "/secrets"},
 					{http.MethodPost, env.repoV1 + "/registries"},
 					{http.MethodPost, "/api/v2/bot-tokens"},
+					{http.MethodPost, "/api/v2/bot-tokens/1/renew"},
 					{http.MethodGet, "/api/v2/bot-tokens"},
 					{http.MethodPost, "/api/user/token"},
 				} {

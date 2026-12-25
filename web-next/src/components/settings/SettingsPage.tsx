@@ -19,11 +19,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { q } from '../../lib/api/client';
 import { MOST_REPOS, settingsQ } from '../../lib/api/settings';
+import { tokensQ } from '../../lib/api/tokenList';
 import type { RepoState } from '../../lib/api/types';
 import { apiPath, APP_BASE } from '../../lib/base';
 import { useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
 import { cronsNote, repoCount } from '../../lib/model/settings';
+import { tokensMark } from '../../lib/model/tokensMark';
 import { orgSettingsLink, ownSettingsLink, repoSettingsLink } from '../../lib/settingsLinks';
 import { clearSnapshots } from '../../lib/snapshot';
 import { Icon } from '../glyphs';
@@ -39,6 +41,7 @@ export function SettingsPage() {
   // of the newest: the note of the others waits till they are opened
   const states = useQuery(q.repoStates([])).data;
   const admin = useQuery(q.whoami()).data?.user?.admin;
+  const ending = tokensMark(useQuery(tokensQ()).data, Date.now());
   const repos = reposQ.data?.items;
   const by = new Map<string, RepoState>(states?.items.map((s) => [s.repo, s]));
   const live = useLive();
@@ -80,7 +83,12 @@ export function SettingsPage() {
             </Rows>
           </List>
           <List title="You">
-            <Link {...ownSettingsLink('you')}>Tokens, secrets, registries and more</Link>
+            <Link {...ownSettingsLink('you')}>
+              Tokens, secrets, registries and more
+              {ending?.bad && (
+                <span>{ending.text.replace(' ', ending.text.startsWith('1 ') ? ' token ' : ' tokens ')}</span>
+              )}
+            </Link>
             {/* what this tab keeps is of who leaves */}
             <a href={apiPath('logout')} onClick={clearSnapshots}>
               Log out

@@ -330,6 +330,17 @@ export interface ApiError {
   };
 }
 
+/** G.BotToken: never its value. */
+export type BotToken = Req<
+  G.BotToken,
+  'id' | 'name' | 'prefix' | 'scopes' | 'repo_ids' | 'status' | 'created_at' | 'expires_at'
+>;
+export type BotTokenPage = Omit<G.BotTokenPage, 'items'> & { items: BotToken[] };
+/** G.BotTokenCreated: with its value, told this once. */
+export type BotTokenMade = BotToken & { token: string };
+export type BotTokenCall = Req<G.BotTokenCall, 'id' | 'method' | 'route' | 'http_status'>;
+export type BotTokenCallPage = Omit<G.BotTokenCallPage, 'items'> & { items: BotTokenCall[] };
+
 /** G.Whoami: GET /api/v2/whoami */
 export type Whoami = Omit<G.Whoami, 'user'> & {
   user?: Req<G.WhoamiUser, 'id' | 'login'>;

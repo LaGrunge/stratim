@@ -190,6 +190,7 @@ func newEventsV2EnvWith(t *testing.T, options events.Options) *eventsV2Env {
 	bots.Handle(v2, http.MethodGet, "/whoami", session.BotRoute{}, session.MustUser(), WhoamiV2)
 	e.GET("/api/v2/bot-tokens", session.MustUser(), GetBotTokens)
 	e.POST("/api/v2/bot-tokens", session.MustUser(), session.MustSession(), PostBotToken)
+	e.POST("/api/v2/bot-tokens/:token_id/renew", session.MustUser(), session.MustSession(), RenewBotToken)
 	e.DELETE("/api/v2/bot-tokens/:token_id", session.MustUser(), DeleteBotToken)
 	e.GET("/api/v2/bot-tokens/:token_id/calls", session.MustUser(), GetBotTokenCalls)
 	env.srv = httptest.NewServer(e)

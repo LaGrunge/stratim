@@ -758,7 +758,8 @@ test('the page of all settings leads to each level', async ({ page }) => {
   await expect(mine.getByRole('link', { name: 'Log out' })).toHaveAttribute('href', '/logout');
   await mine.getByRole('link', { name: 'Tokens' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your settings');
-  await expect(page.getByRole('link', { name: 'Your own token' })).toHaveAttribute('href', '/legacy/user/cli-and-api');
+  await expect(page.getByRole('heading', { name: 'Your own token' })).toBeVisible();
+  await expect(page.locator('a[href*="/legacy/user/cli"], a[href*="/legacy/user/bot"]')).toHaveCount(0);
   await page.goBack();
   await page.getByRole('region', { name: 'Server' }).getByRole('link').click();
   await expect(page.getByRole('link', { name: 'Queue' })).toHaveAttribute('href', '/legacy/admin/queue');

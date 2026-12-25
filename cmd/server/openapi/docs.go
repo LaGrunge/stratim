@@ -5256,6 +5256,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/v2/bot-tokens/{token_id}/renew": {
+            "post": {
+                "description": "Makes a new bot token with the name, the scopes and the repos of one of the user, and answers with it as\na creation does: the server never tells it again. The old one still lives for a day, or till its own end\nif that comes first, so that who uses it goes on meanwhile, and names the new one in renewed_by. One that\nexpired can be renewed too; one that was renewed or revoked cannot. Requires the session of a web browser.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Bot tokens"
+                ],
+                "summary": "Renew a bot token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003cpersonal access token\u003e",
+                        "description": "Insert your personal access token",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "the id of the bot token",
+                        "name": "token_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "how long the new token lives",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BotTokenRenewRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/BotTokenCreated"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    }
+                }
+            }
+        },
         "/v2/events": {
             "get": {
                 "description": "Server-sent events, one per change of a pipeline, workflow or step, of the repos the user can read.\nEach has an id; a client that reconnects with the last one in Last-Event-ID is replayed what it missed,\nor told by a reset frame that it has to load the current state. The name of an event has a dot, that of\na frame about the stream (hello, reset, end) never: a client ignores names it does not know. Events are\ndelivered at least once while the cursor is within the events kept; dedup them by id. See the\ndocumentation of /api/v2/events.",
@@ -10166,6 +10242,10 @@ const docTemplate = `{
                     "description": "Prefix is the start of the token, to tell it in a list.",
                     "type": "string"
                 },
+                "renewed_by": {
+                    "description": "RenewedBy is the id of the token made in its place, once it was renewed.",
+                    "type": "integer"
+                },
                 "repo_ids": {
                     "description": "RepoIDs restrict the token to these repos; none restricts it to\nnothing more than its owner's.",
                     "type": "array",
@@ -10267,6 +10347,10 @@ const docTemplate = `{
                     "description": "Prefix is the start of the token, to tell it in a list.",
                     "type": "string"
                 },
+                "renewed_by": {
+                    "description": "RenewedBy is the id of the token made in its place, once it was renewed.",
+                    "type": "integer"
+                },
                 "repo_ids": {
                     "description": "RepoIDs restrict the token to these repos; none restricts it to\nnothing more than its owner's.",
                     "type": "array",
@@ -10304,6 +10388,15 @@ const docTemplate = `{
                 },
                 "next_cursor": {
                     "type": "string"
+                }
+            }
+        },
+        "BotTokenRenewRequest": {
+            "type": "object",
+            "properties": {
+                "expires_in_days": {
+                    "description": "ExpiresInDays is how long the new token lives: 1 to 365 days, 30 if 0.",
+                    "type": "integer"
                 }
             }
         },
@@ -12784,6 +12877,10 @@ const docTemplate = `{
         "MetaFeatures": {
             "type": "object",
             "properties": {
+                "api_docs": {
+                    "description": "APIDocs is the description of the API to read and try, at\n/swagger/index.html; without it there is no such page.",
+                    "type": "boolean"
+                },
                 "events": {
                     "type": "boolean"
                 },
