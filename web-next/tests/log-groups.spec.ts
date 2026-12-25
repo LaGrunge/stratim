@@ -412,6 +412,11 @@ test('a folded header stands for all its lines where a range ends, begins, or is
   await expect(range).toContainText('97–143');
   await number(97).click();
   await expect(range).toHaveCount(0);
+  // all of it stays in the range, also once it is open
+  await number(97).click();
+  await head(page, 'Test').click();
+  await number(2).click({ modifiers: ['Shift'] });
+  await expect(range).toContainText('2–143');
 });
 
 test('on a phone the header that is tapped ends the range', async ({ page }) => {
@@ -520,6 +525,27 @@ test('what matches is counted beside the search, with the place in it', async ({
   await expect(note).toHaveText('11 matches, none above');
 });
 
+test('what matches is counted once the search has its answer', async ({ page }) => {
+  await open(page, 'passed');
+  const asks: string[] = [];
+  let answer = () => {};
+  const asked = new Promise<void>((r) => (answer = r));
+  await page.route(/\/log\?.*grep=/, async (route) => {
+    const count = route.request().url().includes('lines=500');
+    asks.push(count ? 'count' : 'search');
+    if (!count) await asked;
+    await route.continue();
+  });
+  await page.getByTestId('grep').fill('Test #1');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => asks).toEqual(['search']);
+  await page.waitForTimeout(200);
+  expect(asks).toEqual(['search']);
+  answer();
+  await expect(page.getByTestId('log-note')).toHaveText('match at line 466 · 1 of 11');
+  expect(asks).toEqual(['search', 'count']);
+});
+
 test('a group gone through in part tells so', async ({ page }) => {
   await open(page, 'big');
   await page.getByTestId('grep').fill('Building');
@@ -613,6 +639,8 @@ for (const width of [1440, 390])
     );
     await page.keyboard.press('Escape');
     expect((await names(page)).slice(0, 3)).toEqual(['-apt-get update', '2', '3']);
+    // the sheet of a phone goes back in the history as it closes
+    await page.waitForFunction(() => !history.state?.sheet);
     await page.reload();
     await expect(line(page, 505)).toBeInViewport();
     await page.getByTestId('log').press('Home');
@@ -659,3 +687,112 @@ for (const width of [1440, 390])
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/groups-${theme}-${width}.png` });
     }
   });
+
+for (const [width, height] of [
+  [1600, 900],
+  [390, 844],
+  [390, 568],
+] as const)
+  for (const [when, wait, at] of [
+    ['in time', 150, 505],
+    ['late', 900, 505],
+    // in the last window of the log
+    ['late', 900, 520],
+    ['late', 900, 540],
+    ['late', 900, 546],
+  ] as const)
+    test(`the card of the cause at line ${at} does not move the log, told ${when}, ${width} × ${height}`, async ({
+      page,
+    }) => {
+      await page.route(/\/outputs$|\/explain$/, async (route) => {
+        await new Promise((r) => setTimeout(r, wait));
+        await route.continue();
+      });
+      // where the cause is on the screen, and how high the card is, in every frame
+      await page.addInitScript(() => {
+        const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+        const look = () => {
+          const row = document.querySelector('[data-testid=log] .hit');
+          const card = document.querySelector<HTMLElement>('.pc');
+          if (row) seen.push(`${Math.round(row.getBoundingClientRect().top)} ${card!.offsetHeight}`);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await open(page, 'failed', { width, height, how: `&line=${at}` });
+      await expect(page.getByTestId('crash-files')).toBeVisible();
+      await drawn(page);
+      const seen = [...new Set(await page.evaluate(() => (window as unknown as { seen: string[] }).seen))];
+      expect(new Set(seen.map((s) => s.split(' ')[0])).size, seen.join(', ')).toBe(1);
+      expect(seen, 'drawn with the card whole, or before it').toHaveLength(when === 'late' ? 2 : 1);
+      if (when === 'in time') expect((await names(page))[0]).toBe('=poolallocator --gtest_color=yes');
+      // and it is moved on as ever
+      await page.getByTestId('log').press('ArrowUp');
+      await drawn(page);
+      expect(await expectWhole(page)).toBe(true);
+    });
+
+for (const [name, at, size, then] of [
+  ['a window made smaller', 540, [1600, 900], [1300, 760]],
+  ['a phone made narrower', 505, [390, 844], [360, 740]],
+  ['a log at its end', 540, [1600, 900], undefined],
+  ['a log at its end on a phone', 505, [390, 844], undefined],
+] as const)
+  test(`the card of the cause told late does not move ${name}`, async ({ page }) => {
+    let answer = () => {};
+    const asked = new Promise<void>((r) => (answer = r));
+    // the files alone: the first that is drawn after the window has its size is the card grown
+    await page.route(/\/outputs$/, async (route) => {
+      await asked;
+      await route.continue();
+    });
+    await open(page, 'failed', { width: size[0], height: size[1], how: `&line=${at}` });
+    // when nothing is drawn any more
+    await page.waitForTimeout(1500);
+    if (then) await page.setViewportSize({ width: then[0], height: then[1] });
+    else await page.getByTestId('log').press('End');
+    await drawn(page);
+    await drawn(page);
+    // the line in every frame from here on, and how high the card is
+    const n = then ? at : 546;
+    await expect(line(page, n)).toBeInViewport();
+    await page.evaluate((n) => {
+      const seen = ((window as unknown as { seen: string[] }).seen = []) as string[];
+      const look = () => {
+        const row = document.querySelector(`[data-testid=log] .ln[data-n="${n}"]`);
+        const card = document.querySelector<HTMLElement>('.pc')!;
+        seen.push(`${row && Math.round(row.getBoundingClientRect().top)} ${card.offsetHeight}`);
+        requestAnimationFrame(look);
+      };
+      look();
+    }, n);
+    answer();
+    await expect(page.getByTestId('crash-files')).toBeVisible();
+    await drawn(page);
+    const seen = [...new Set(await page.evaluate(() => (window as unknown as { seen: string[] }).seen))];
+    const tops = [...new Set(seen.map((s) => Number(s.split(' ')[0])))];
+    if (then) expect(tops, seen.join(', ')).toHaveLength(1);
+    else {
+      // at once to its new end, which under a header at the top is by whole lines
+      expect(tops.length, seen.join(', ')).toBeLessThanOrEqual(2);
+      expect(Math.abs(tops.at(-1)! - tops[0]!), seen.join(', ')).toBeLessThan(19);
+    }
+    expect(seen.length, 'the card grew').toBeGreaterThan(1);
+  });
+
+test('the log of a step that passed waits for no answer but its own', async ({ page }) => {
+  let answer = () => {};
+  const asked = new Promise<void>((r) => (answer = r));
+  await page.route(/\/outputs$/, async (route) => {
+    await asked;
+    await route.continue();
+  });
+  // the wait of 300 ms never ends here
+  await page.addInitScript(() => {
+    const after = window.setTimeout;
+    window.setTimeout = ((f: TimerHandler, ms?: number) => (ms === 300 ? 0 : after(f, ms))) as typeof setTimeout;
+  });
+  await open(page, 'passed');
+  expect(await names(page)).toEqual(FOLDED);
+  answer();
+});

@@ -77,6 +77,8 @@ export interface LogHandle {
   searchFrom: (dir: 1 | -1) => number;
   /** With all the lines of the folded groups that it begins and ends at: their headers stand for them. */
   spread: (range: LineRange) => LineRange;
+  /** What is over the log grew by so many pixels: the lines stay where they are on the screen. */
+  grown: (by: number) => void;
   /** all of them; undefined of a log without groups */
   foldAll?: (shut: boolean) => void;
 }
@@ -464,6 +466,20 @@ export function LogView({
       // what is folded there is gone through too
       if (head && dir === -1 && !isOpen(head)) return head.to + 1;
       return head?.kind === 'after' && dir === 1 ? n - 1 : n;
+    },
+    grown: (by) => {
+      // measured: heights are rounded, and it may have lost a pixel less than the other took
+      const left = { ...log, height: outerRef.current!.clientHeight, room: 0 };
+      setHeight(left.height);
+      // one at its end is put there again; one that fits its window has its first line at the top
+      if (hold.current === 'end' || blank({ line: 0, y: PAD }, left) > 0) return;
+      hold.current = undefined;
+      // no header at the top, by which the lines go by whole, till the log is moved
+      loose.current = true;
+      const to = { line: at.line, y: top - by };
+      // with the blank at the foot that lines gone by whole leave
+      room.current = blank(to, left);
+      setNow(spotOf(settle(to, { ...left, room: room.current })));
     },
     spread: ({ from, to }) => {
       const at = (n: number) => rows.at(rowOf(n)).head;
