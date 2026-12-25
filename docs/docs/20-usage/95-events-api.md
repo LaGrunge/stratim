@@ -1324,7 +1324,7 @@ A restart of a pipeline that nobody approved, as it was declined or canceled whi
 | `step`  | a step that failed and has [`failure: cancel`](20-workflow-syntax.md#failure)             | `step`, its name                                                 |
 | `newer` | a newer pipeline that [takes its place](75-project-settings.md#cancel-previous-pipelines) | `pipeline`, its number                                           |
 
-It is absent of a pipeline that nobody canceled. The status on the forge says the same, without the name of the token.
+It is absent of a pipeline that nobody canceled. On GitHub the status says the same, without the name of the token.
 
 ### Put first in the queue
 
@@ -1346,7 +1346,7 @@ It is absent of a pipeline that nobody canceled. The status on the forge says th
 }
 ```
 
-`files` are sorted by name. `places` are the lines that the `errors` of the pipeline are at, by their `file` and `field`: those of a config in jsonnet, and of a field that is in no file, are not told. `restart_of` tells of a restart whether it ran with the same config as the pipeline it restarts, and the files that differ, came or went; it is absent once that pipeline was deleted. Who may read the repository may read it: any other pipeline is not found, 404. `woodpecker-cli pipeline config <repo> <number> [file]` prints it.
+`files` are sorted by name. `places` are the lines that the `errors` of the pipeline are at, by their `file` and `field`, which is empty of a file that is not valid YAML: those of a config in jsonnet, and of a field that is in no file, are not told. `restart_of` tells of a restart whether it ran with the same config as the pipeline it restarts, and the files that differ, came or went; it is absent once that pipeline was deleted. Who may read the repository may read it: any other pipeline is not found, 404. `woodpecker-cli pipeline config <repo> <number> [file]` prints it.
 
 ## The metadata of a pipeline
 

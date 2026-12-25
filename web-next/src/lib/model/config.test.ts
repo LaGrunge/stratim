@@ -13,7 +13,7 @@
 // limitations under the License.
 import { describe, expect, it } from 'vitest';
 import type { PipelineConfig } from '../api/types';
-import { changed, comparedWords, configHash, fileToShow, gone, parseConfigHash, spotOf, tabNames } from './config';
+import { errorsIn, fileToShow, spotOf, tabNames } from './config';
 
 const file = (name: string) => ({ name, data: 'steps: {}', lines: 1 });
 const config = (c: Partial<PipelineConfig>): PipelineConfig => ({
@@ -30,16 +30,6 @@ it('calls a tab by the last part of its file, unless two have the same', () => {
   expect(tabNames([file('a/x.yaml'), file('b/x.yaml'), file('b/y.yaml')])).toEqual(['a/x.yaml', 'b/x.yaml', 'y.yaml']);
 });
 
-it('tells of a restart whether it ran with the same config', () => {
-  expect(comparedWords(config({}))).toBeUndefined();
-  expect(comparedWords(config({ restart_of: { number: 4668, same: true } }))).toBe('The same as in #4668');
-  const c = config({ restart_of: { number: 4668, same: false, changed: ['.ci/build.yaml', '.ci/old.yaml'] } });
-  expect(comparedWords(c)).toBe('Differs from #4668');
-  expect(changed(c, '.ci/build.yaml')).toBe(true);
-  expect(changed(c, '.ci/lint.yaml')).toBe(false);
-  expect(gone(c)).toEqual(['.ci/old.yaml']);
-});
-
 describe('the place of an error', () => {
   const places = [{ file: 'lint', field: 'steps.a.image', name: '.ci/lint.yaml', line: 3 }];
 
@@ -54,16 +44,30 @@ describe('the place of an error', () => {
 
   it('opens its file, unless another is asked for', () => {
     expect(fileToShow(config({ places }))?.name).toBe('.ci/lint.yaml');
-    expect(fileToShow(config({ places }), { file: '.ci/build.yaml' })?.name).toBe('.ci/build.yaml');
-    expect(fileToShow(config({}), { file: 'gone' })?.name).toBe('.ci/build.yaml');
+    expect(fileToShow(config({ places }), '.ci/build.yaml')?.name).toBe('.ci/build.yaml');
+    expect(fileToShow(config({}))?.name).toBe('.ci/build.yaml');
+    expect(fileToShow(config({ places }), 'gone')).toBeUndefined();
     expect(fileToShow(config({ files: [] }))).toBeUndefined();
   });
 });
 
-it('has an address for each line', () => {
-  for (const at of [undefined, { file: '.ci/build.yaml' }, { file: 'a:b #%.yaml', line: 12 }])
-    expect(parseConfigHash(configHash(at))).toEqual(at ? { at } : {});
-  for (const other of ['', '#', '#configs', '#L12', '#config=a:0', '#config=a:b'])
-    expect(parseConfigHash(other)).toBeUndefined();
-  expect(parseConfigHash('#config=%E0%A4')).toEqual({});
+it('has the errors of a file by its lines, an error before a warning', () => {
+  const at = (field: string, line: number, name = '.ci/lint.yaml') => ({ file: 'lint', field, name, line });
+  const e = (field: string, is_warning = false) => ({
+    type: 'linter',
+    message: field,
+    file: 'lint',
+    field,
+    is_warning,
+  });
+  const c = config({ places: [at('b', 9), at('a', 3), at('c', 3), at('d', 1, '.ci/build.yaml')] });
+  const all = [e('b'), e('a', true), e('c'), e('d'), e('nowhere')];
+  expect(errorsIn(c, all, '.ci/lint.yaml').map((x) => [x.line, x.error.field])).toEqual([
+    [3, 'c'],
+    [3, 'a'],
+    [9, 'b'],
+  ]);
+  expect(errorsIn(c, all, '.ci/build.yaml')).toHaveLength(1);
+  expect(errorsIn(c, undefined, '.ci/lint.yaml')).toEqual([]);
+  expect(errorsIn(config({}), all, '.ci/lint.yaml')).toEqual([]);
 });

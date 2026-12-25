@@ -44,6 +44,8 @@ func (e *PipelineError) Place() (file, field, docs string) {
 	switch d := e.Data.(type) {
 	case *LinterErrorData:
 		return d.File, d.Field, ""
+	case *CompilerErrorData:
+		return d.File, "", ""
 	case *DeprecationErrorData:
 		return d.File, d.Field, d.Docs
 	case *BadHabitErrorData:
@@ -54,6 +56,18 @@ func (e *PipelineError) Place() (file, field, docs string) {
 		docs, _ = d["docs"].(string)
 	}
 	return file, field, docs
+}
+
+// Line is the line in its file that the parser stopped at, 0 of any other error.
+func (e *PipelineError) Line() int {
+	switch d := e.Data.(type) {
+	case *CompilerErrorData:
+		return d.Line
+	case map[string]any:
+		line, _ := d["line"].(float64)
+		return int(line)
+	}
+	return 0
 }
 
 func (e *PipelineError) Error() string {

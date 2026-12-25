@@ -81,6 +81,15 @@ export function queue(p: PipelineSummary, now: number): void {
   p.steps_total = p.workflows.reduce((n, w) => n + w.steps.length, 0);
 }
 
+/** Nothing comes before what waits of it; no event tells of it. */
+export function first(p: PipelineSummary): void {
+  for (const w of p.workflows)
+    if (w.waiting?.ahead) {
+      const { ahead: _, ...why } = w.waiting;
+      w.waiting = { ...why, message: 'No workflow of another pipeline comes first.' };
+    }
+}
+
 /** An agent takes its first workflow; no event tells of it. */
 export function take(p: PipelineSummary, now: number): void {
   const w = p.workflows[0]!;

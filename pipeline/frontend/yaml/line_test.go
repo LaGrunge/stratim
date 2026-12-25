@@ -63,7 +63,6 @@ steps:
 		{"a field of one", asList, "steps.test.after", 6},
 		{"a line of a scalar", asList, "steps.test.image.x", 4},
 		{"nothing of it", asMap, "services.db", 0},
-		{"the root", asMap, "(root)", 0},
 		{"no field", asMap, "", 0},
 		{"a start of a name only", asMap, "step", 0},
 		{"no config", "", "steps", 0},

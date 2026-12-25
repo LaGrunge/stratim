@@ -19,7 +19,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { cancelPipeline, HttpError, keepAnswer, keys } from '../../lib/api/client';
+import { cancelPipeline, getFile, HttpError, keepAnswer, keys } from '../../lib/api/client';
 import { NotKnown } from '../../lib/api/kept';
 import { restartAs, useLost, type Way } from '../../lib/api/restart';
 import { planKey } from '../../lib/api/restartPlan';
@@ -39,10 +39,22 @@ import { clock, human, spanSeconds, statusWord } from '../../lib/model/words';
 import { kindOf, repoTag, type Kind } from '../../lib/model/kind';
 import { hhmm } from '../../lib/model/days';
 import { menuKeys } from '../../lib/focus';
-import { usePopover, useShortcuts } from '../../lib/hooks';
+import { usePopover, useShortcuts, useWhoami } from '../../lib/hooks';
 import { useCopy } from '../../lib/clipboard';
 import { forgeName } from '../../lib/forge';
+import { putFirst } from '../../lib/api/menu';
 import { runLink, startLink } from '../../lib/links';
+import {
+  canceledParts,
+  firstError,
+  firstNote,
+  metadataCommand,
+  metadataError,
+  metadataFile,
+  pipelineMenu,
+  waits,
+} from '../../lib/model/menu';
+import { saveAs } from '../../lib/save';
 import { useLayout } from '../../lib/layout';
 import { repoSettingsLink } from '../../lib/settingsLinks';
 import { Avatar } from '../avatar';
@@ -53,6 +65,7 @@ import { Gear } from '../settings/Gear';
 import { Pop } from '../Sheet';
 import { Sign } from '../Sign';
 import { RestartText } from './RestartText';
+import { CopyItem, Line, Menu } from './Menu';
 import { DecideButtons, type Deciding } from './Approval';
 import { CHOICES, loadRestart, PLAN_TO_COME, PlanLine, RestartChoice, RestartOf, type Choice } from './restartChoice';
 import './Header.css';
@@ -88,18 +101,20 @@ export const Header = memo(function Header({
   deciding,
   warningsOpen = false,
   onWarnings,
+  onConfig,
 }: {
   p: PipelineSummary;
   owner: string;
   repo: string;
   now: number;
   counts: Counts;
-  /** a step is open: one line, so that the tree and the log get the height */
+  /** a step or the config is open: one line, so that the tree and the log get the height */
   compact?: boolean;
   deciding: Deciding;
   /** the warnings of the config are shown on the page */
   warningsOpen?: boolean;
   onWarnings?: () => void;
+  onConfig: () => void;
 }) {
   const kind = kindOf(p.status);
   const qc = useQueryClient();
@@ -108,6 +123,12 @@ export const Header = memo(function Header({
   const [error, setError] = useState<string | undefined>();
   /** nothing broke: the plan changed, and what the button does with it */
   const [moved, setMoved] = useState<{ text: string; passed?: number } | undefined>();
+  /** how many workflows of it were put first */
+  const [first, setFirst] = useState<number>();
+  /** as long as they wait; that none does, till it has ended */
+  if (first !== undefined && (first ? !waits(p) : !canCancel(p.status))) setFirst(undefined);
+  /** what of the menu is on its way, one at a time */
+  const [doing, setDoing] = useState<'first' | 'metadata'>();
   /** the run that came of a restart while another pipeline was on the page */
   const [made, setMade] = useState<{ of: number; run: PipelineSummary }>();
   const [confirming, setConfirming] = useState(false);
@@ -144,6 +165,8 @@ export const Header = memo(function Header({
     setError(undefined);
     setMoved(undefined);
     setMade(undefined);
+    setFirst(undefined);
+    setDoing(undefined);
     setConfirming(false);
     setQuiet(false);
     setChoice('failed');
@@ -166,6 +189,7 @@ export const Header = memo(function Header({
     menu.setOpen(false);
     planned.setOpen(false);
     setBusy('restart');
+    setFirst(undefined);
     setError(undefined);
     setMoved(undefined);
     setQuiet(false);
@@ -204,6 +228,7 @@ export const Header = memo(function Header({
     if (busy) return;
     setConfirming(false);
     setBusy('cancel');
+    setFirst(undefined);
     setError(undefined);
     setMoved(undefined);
     try {
@@ -214,6 +239,39 @@ export const Header = memo(function Header({
       setBusy(undefined);
     }
   };
+
+  /** Does one of the menu, and tells whether it is done; what comes of it is told on the page it was asked on. */
+  const act = async <T,>(
+    what: 'first' | 'metadata',
+    send: () => Promise<T>,
+    done: (of: T) => void,
+    why: (e: unknown) => string,
+  ) => {
+    if (doing) return true;
+    const { id } = p;
+    const here = () => idRef.current === id;
+    setDoing(what);
+    setError(undefined);
+    setFirst(undefined);
+    try {
+      const got = await send();
+      if (here()) done(got);
+      return true;
+    } catch (e) {
+      if (here()) setError(why(e));
+      return false;
+    } finally {
+      if (here()) setDoing(undefined);
+    }
+  };
+  const toFirst = () => void act('first', () => putFirst(qc, p.id), setFirst, firstError);
+  const toMetadata = () =>
+    act(
+      'metadata',
+      () => getFile(`api/v2/pipelines/${p.id}/metadata`),
+      (data) => saveAs(metadataFile(p), data),
+      (e) => metadataError(p.repo, e),
+    );
 
   // a pull request's pipeline leads up to the PR page; any other to the forge's page of its commit
   const pr = p.pull_request && /^\d+$/.test(p.pull_request) ? p.pull_request : undefined;
@@ -227,6 +285,16 @@ export const Header = memo(function Header({
 
   const question = cancelable && confirming && (
     <CancelConfirm note={cancelNote(p)} onYes={() => void cancel()} onNo={() => setConfirming(false)} />
+  );
+  const more = (
+    <MoreMenu
+      p={p}
+      links={phone ? links : []}
+      doing={doing}
+      onFirst={toFirst}
+      onConfig={onConfig}
+      onMetadata={toMetadata}
+    />
   );
   const actions = (
     <>
@@ -347,7 +415,7 @@ export const Header = memo(function Header({
         )
       )}
       {links.length > 0 && !phone && <ForgeMenu links={links} name={forgeName(primary?.href) ?? 'the forge'} />}
-      <MoreMenu p={p} links={phone ? links : []} />
+      {more}
     </>
   );
   const denied = offer && !may && !compact && (
@@ -417,6 +485,18 @@ export const Header = memo(function Header({
     </div>
   );
 
+  const put = (doing === 'first' || first !== undefined) && (
+    <div className="act-note said" role="status" data-testid="first-note">
+      {(doing || !!first) && <Icon name={doing ? 'clock' : 'check'} />}
+      <span>{doing ? 'Putting it first…' : firstNote(first!, p.number)}</span>
+      {!doing && (
+        <button className="btn sm icon quiet" aria-label="Dismiss" onClick={() => setFirst(undefined)}>
+          <Icon name="x" size={14} />
+        </button>
+      )}
+    </div>
+  );
+
   // the page ends over the bar, however high a question or a refusal makes it
   const barRef = useRef<HTMLDivElement>(null);
   const bar = phone && !compact;
@@ -451,6 +531,7 @@ export const Header = memo(function Header({
       {phone ? (
         <div className="own-bar acts-bar" ref={barRef}>
           {refused}
+          {put}
           {!question && denied}
           {!question && line}
           <div className="r">
@@ -460,7 +541,7 @@ export const Header = memo(function Header({
                 {decides ? (
                   <>
                     <DecideButtons deciding={deciding} />
-                    <MoreMenu p={p} links={links} />
+                    {more}
                   </>
                 ) : (
                   actions
@@ -470,11 +551,38 @@ export const Header = memo(function Header({
           </div>
         </div>
       ) : (
-        refused
+        <>
+          {refused}
+          {put}
+        </>
       )}
     </div>
   );
 });
+
+/** Who canceled it, or what, in place of the word of its status; the newer pipeline is a way there. */
+function State({ p, kind }: { p: PipelineSummary; kind: Kind }) {
+  const parts = stopped(p) ? canceledParts(p.canceled) : undefined;
+  return (
+    <span className={'state s-' + kind + (parts ? ' by-whom' : '')} tabIndex={-1} data-testid="state">
+      {parts?.map((x) =>
+        typeof x === 'string' ? (
+          x
+        ) : 'run' in x ? (
+          <Link key="run" className="lnk" {...runLink(p.repo, x.run)}>
+            #{x.run}
+          </Link>
+        ) : (
+          <span key="code" className="mono">
+            {x.code}
+          </span>
+        ),
+      ) ?? statusWord(p.status, kind)}
+    </span>
+  );
+}
+
+const stopped = (p: PipelineSummary) => p.status === 'killed' || p.status === 'canceled';
 
 /** Where the pipeline is: its repository, its pull request, its number. */
 function Crumbs({ p, owner, repo, pr }: { p: PipelineSummary; owner: string; repo: string; pr?: string }) {
@@ -524,9 +632,7 @@ function HeaderMeta({
   const warnings = hasPipelineErrors(p) ? 0 : pipelineWarnings(p);
   return (
     <div className="meta">
-      <span className={'state s-' + kind} tabIndex={-1}>
-        {statusWord(p.status, kind)}
-      </span>
+      <State p={p} kind={kind} />
       {(p.source_branch || p.branch) && (
         <>
           <span className="dot">·</span>
@@ -585,7 +691,7 @@ function Timing({ p, now }: { p: PipelineSummary; now: number }) {
   if (p.finished_at) {
     const ran = spanSeconds(p.started_at, p.finished_at, now);
     if (ran !== undefined) parts.push('ran ' + human(ran));
-    parts.push('finished ' + ago(p.finished_at, now));
+    parts.push((stopped(p) ? 'canceled ' : 'finished ') + ago(p.finished_at, now));
   } else if (p.status === 'declined') {
     if (p.approval?.by) parts.push('by ' + p.approval.by);
   } else if (p.started_at) {
@@ -694,27 +800,49 @@ function ForgeMenu({ links, name }: { links: ForgeLinks; name: string }) {
 
 type ForgeLinks = ReturnType<typeof forgeLinks>;
 
-/** `links`: those of the forge, where they have no menu of their own. */
-function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
-  const { open, setOpen, ref } = usePopover<HTMLDivElement>();
+/** `links`: those of the forge, where they have no menu of their own. What one may not do is not in it. */
+function MoreMenu({
+  p,
+  links,
+  doing,
+  onFirst,
+  onConfig,
+  onMetadata,
+}: {
+  p: PipelineSummary;
+  links: ForgeLinks;
+  doing?: 'first' | 'metadata';
+  onFirst: () => void;
+  onConfig: () => void;
+  /** whether it is here: the command to use it with is beside it, why not is told on the page */
+  onMetadata: () => Promise<boolean>;
+}) {
+  const by = useCopy();
+  const may = pipelineMenu(p, useWhoami());
+  const command = by.state('command');
   const phone = useLayout() === 'phone';
-  const { copy, state } = useCopy();
-  const word = (k: string, label: string) =>
-    state(k) === 'copied' ? 'Copied' : state(k) === 'failed' ? 'Could not copy' : label;
   return (
-    <div className="pop-anchor" ref={ref}>
-      <button
-        className="btn icon"
-        aria-label="More actions"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        onClick={() => setOpen(!open)}
-        data-testid="more"
-      >
-        <Icon name="more" />
-      </button>
-      {open && (
-        <Pop className="end" onClose={() => setOpen(false)} role="menu" name="More actions">
+    <Menu name="Pipeline menu" testid="more">
+      {(close) => (
+        <>
+          {may.first && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                className="pop-i"
+                aria-disabled={!!doing || undefined}
+                onClick={() => {
+                  close();
+                  onFirst();
+                }}
+                data-testid="put-first"
+              >
+                <span className="pop-t">Put first</span>
+              </button>
+              <Line />
+            </>
+          )}
           {p.from_fork ? (
             <button role="menuitem" className="pop-i" aria-disabled="true" data-testid="run-again">
               <span className="pop-t">
@@ -726,30 +854,70 @@ function MoreMenu({ p, links }: { p: PipelineSummary; links: ForgeLinks }) {
               role="menuitem"
               className="pop-i"
               {...startLink(p.repo, { from: p.number })}
-              onClick={() => setOpen(false)}
+              onClick={close}
               data-testid="run-again"
             >
               <span className="pop-t">Run again…</span>
             </Link>
           )}
-          <LinkItems links={links} onPick={() => setOpen(false)} />
+          <button
+            type="button"
+            role="menuitem"
+            className="pop-i"
+            onClick={() => {
+              close();
+              onConfig();
+            }}
+            data-testid="open-config"
+          >
+            <span className="pop-t">Config</span>
+            <Icon name="file" size={14} />
+          </button>
+          {may.metadata && (
+            <div className="pop-2" role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className="pop-i"
+                aria-disabled={!!doing || undefined}
+                aria-busy={doing === 'metadata'}
+                onClick={() => void onMetadata().then((ok) => ok || close())}
+                data-testid="metadata"
+              >
+                <span className="pop-t">
+                  Download metadata <small>for woodpecker-cli exec</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="btn icon quiet"
+                aria-label="Copy the command"
+                title={command === 'copied' ? 'Copied' : command ? 'Could not copy' : 'Copy the command'}
+                onClick={() => void by.copy('command', metadataCommand(p))}
+                data-testid="metadata-command"
+              >
+                <Icon name={command === 'copied' ? 'check' : command ? 'x' : 'copy'} />
+              </button>
+              <span className="of-said" role="status">
+                {command === 'copied' ? 'Copied' : command && 'Could not copy'}
+              </span>
+            </div>
+          )}
+          <Line />
+          <LinkItems links={links} onPick={close} />
           {phone && (
-            <Link role="menuitem" className="pop-i" {...repoSettingsLink(p.repo)} onClick={() => setOpen(false)}>
+            <Link role="menuitem" className="pop-i" {...repoSettingsLink(p.repo)} onClick={close}>
               <span className="pop-t">Repository settings</span>
             </Link>
           )}
-          <button role="menuitem" className="pop-i" onClick={() => void copy('link', location.href)}>
-            <span className="pop-t">{word('link', 'Copy link')}</span>
-            {state('link') === 'copied' && <Icon name="check" size={14} />}
-          </button>
-          <button role="menuitem" className="pop-i" onClick={() => void copy('id', String(p.id))}>
-            <span className="pop-t">
-              {word('id', 'Copy pipeline id')} <span className="mono i3">{p.id}</span>
-            </span>
-            {state('id') === 'copied' && <Icon name="check" size={14} />}
-          </button>
-        </Pop>
+          <CopyItem by={by} id="link" text={location.href} label="Copy link" />
+          <CopyItem by={by} id="id" text={String(p.id)} label="Copy pipeline id">
+            {' '}
+            <span className="mono i3">{p.id}</span>
+          </CopyItem>
+        </>
       )}
-    </div>
+    </Menu>
   );
 }

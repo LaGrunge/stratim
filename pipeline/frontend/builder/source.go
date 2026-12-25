@@ -54,11 +54,29 @@ func (s *workflowSource) substitution() metadata.Substitution {
 }
 
 // matrix returns the axes of the matrix the file declares.
-func (s *workflowSource) matrix() ([]matrix.Axis, error) {
+func (s *workflowSource) matrix() (axes []matrix.Axis, err error) {
 	if s.parsed {
-		return matrix.ParsePlain(s.doc)
+		axes, err = matrix.ParsePlain(s.doc)
+	} else {
+		axes, err = matrix.Parse(s.file.Data)
 	}
-	return matrix.Parse(s.file.Data)
+	return axes, s.placed(err)
+}
+
+// placed has an error of reading the file tell which it is. That of a jsonnet tells no
+// line: the one it has is of what the file became.
+func (s *workflowSource) placed(err error) error {
+	e, ok := errors.AsType[*pipeline_errors.PipelineError](err)
+	if !ok {
+		return err
+	}
+	if data, ok := e.Data.(*pipeline_errors.CompilerErrorData); ok {
+		data.File = SanitizePath(s.file.Name)
+		if s.file.FromJsonnet() {
+			data.Line = 0
+		}
+	}
+	return err
 }
 
 // params returns the parameters the file declares, as written.
@@ -80,7 +98,7 @@ func (s *workflowSource) workflow(environ map[string]string) (*yaml_types.Workfl
 			return nil, err
 		}
 		if parsed, err = doc.Workflow(); err != nil {
-			return nil, compilerError(err)
+			return nil, s.placed(yaml.CompilerError(err))
 		}
 		return parsed, nil
 	}
@@ -89,13 +107,9 @@ func (s *workflowSource) workflow(environ map[string]string) (*yaml_types.Workfl
 		return nil, err
 	}
 	if parsed, err = yaml.ParseString(text); err != nil {
-		return nil, compilerError(err)
+		return nil, s.placed(yaml.CompilerError(err))
 	}
 	return parsed, nil
-}
-
-func compilerError(err error) error {
-	return &pipeline_errors.PipelineError{Message: err.Error(), Type: pipeline_errors.PipelineErrorTypeCompiler}
 }
 
 // buildState is what one Build keeps while it reads the workflow files,

@@ -18,6 +18,7 @@
 //   &tab=T         the tab of the step: tests or files
 //   &file=N:OUT/P   a file of its outputs, read there: of attempt N, output OUT, path P
 //   ?view=files     all files the steps left
+//   ?view=config    the config it ran with; with &file=NAME that file of it, and &L=N a line there
 //   ?workflow=PID   a workflow by its pid, as the forge's commit statuses link
 //                   it: the page opens its leading failed step, else shows it
 import { firstOf } from '../search';
@@ -29,10 +30,10 @@ export interface PipelineSearch {
   workflow?: number;
   /** the open step's tab, when not its log */
   tab?: 'tests' | 'files';
-  /** the file of its outputs that is read there (fileParam); L is a line of it then */
+  /** the file of its outputs that is read there (fileParam), or of the config; L is a line of it then */
   file?: string;
-  /** what the page shows instead of the overview: all files */
-  view?: 'files';
+  /** what the page shows instead of the overview: all files, or the config */
+  view?: 'files' | 'config';
 }
 
 export interface LineRange {
@@ -79,6 +80,6 @@ export function validatePipelineSearch(s: Record<string, unknown>): PipelineSear
     workflow: posInt(s.workflow),
     tab: s.tab === 'tests' || s.tab === 'files' ? s.tab : undefined,
     file,
-    view: s.view === 'files' ? 'files' : undefined,
+    view: s.view === 'files' || s.view === 'config' ? s.view : undefined,
   };
 }

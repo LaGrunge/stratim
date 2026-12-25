@@ -72,6 +72,13 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return answer<T>(res);
 }
 
+/** A file of the API; why there is none, as of any other read. */
+export async function getFile(path: string): Promise<Blob> {
+  const res = await fetch(apiPath(path), { credentials: 'same-origin' });
+  if (res.status === 401) toLogin();
+  return res.ok ? res.blob() : answer<never>(res);
+}
+
 let leaving = false;
 
 /**

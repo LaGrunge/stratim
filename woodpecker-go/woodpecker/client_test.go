@@ -74,3 +74,8 @@ func TestVersion(t *testing.T) {
 		Version: "3.15.0",
 	}, version)
 }
+
+func TestClientErrorWithoutBody(t *testing.T) {
+	assert.EqualError(t, &ClientError{StatusCode: http.StatusNotFound}, "client error 404: Not Found")
+	assert.EqualError(t, &ClientError{StatusCode: http.StatusNotFound, Message: "gone"}, "client error 404: gone")
+}

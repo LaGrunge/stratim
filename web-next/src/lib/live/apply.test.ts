@@ -108,6 +108,8 @@ describe('applyEvents', () => {
     expect(applyEvents(base(), [event(101, 'pipeline.approved', { status: 'pending' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.finished', { status: 'declined' })]).stale).toBe(true);
     expect(applyEvents(base(), [event(101, 'pipeline.blocked', { status: 'blocked' })]).stale).toBe(true);
+    expect(applyEvents(base(), [event(101, 'pipeline.finished', { status: 'error' })]).stale).toBe(true);
+    expect(applyEvents(base(), [event(101, 'pipeline.finished', { status: 'failure' })]).stale).toBe(false);
   });
 
   it('asks for a new read as the after of a step begins, and as such a step ends', () => {

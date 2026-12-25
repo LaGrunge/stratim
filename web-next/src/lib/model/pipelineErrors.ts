@@ -60,9 +60,9 @@ export function errorsTitle(errs: PipelineErrorView[]): string {
   return (config ? 'Config error' : 'Pipeline error') + (errs.length === 1 ? '' : 's');
 }
 
-/** Where in the config an error is: "file › field", or what of it is known. */
-export function errorPlace(e: PipelineErrorView): string {
-  return [e.file, e.field].filter(Boolean).join(' › ');
+/** Where in the config an error is: "file › field:line", or what of it is known. */
+export function errorPlace(e: PipelineErrorView, line?: number): string {
+  return [e.file, e.field].filter(Boolean).join(' › ') + (line ? ':' + line : '');
 }
 
 /** The tag of an error's type: its name, with words. */

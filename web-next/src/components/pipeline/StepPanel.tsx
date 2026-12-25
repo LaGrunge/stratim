@@ -29,6 +29,7 @@ import { removedBefore, removedLog } from '../../lib/model/removedLog';
 import { TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
 import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
+import { logCurl, logUrl } from '../../lib/model/menu';
 import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
 import { useKeyboard } from '../../lib/keyboard';
@@ -41,6 +42,7 @@ import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import { CrashFiles, FilesLabel } from './CrashFiles';
 import { FilesTab } from './filesLazy';
+import { CopyItem, Line as Between, Menu } from './Menu';
 import { RanIn } from './restartChoice';
 import { useBrief } from './useBrief';
 import { fileParam, type PipelineOutputs } from '../../lib/model/outputs';
@@ -196,7 +198,7 @@ export function StepPanel({
         ) : (
           <div className="ti">{title}</div>
         )}
-        {onTree && tab === 'Log' && (
+        {onTree && !phone && tab === 'Log' && (
           <button
             type="button"
             className={'btn icon quiet' + (wrap ? ' on' : '')}
@@ -219,6 +221,7 @@ export function StepPanel({
             <Icon name="expand" size={15} />
           </button>
         )}
+        <StepMenu p={p} step={step} running={running} wrap={phone && tab === 'Log' ? [wrap, setWrap] : undefined} />
         {!phone && (
           <button className="btn sm quiet" title="Close" aria-label={onTree && 'Close'} onClick={onClose}>
             <Icon name="x" size={15} />
@@ -286,6 +289,56 @@ export function StepPanel({
         />
       )}
     </section>
+  );
+}
+
+/** What can be done with a log; none for a step that has none. On a phone it has the wrapping of the lines too. */
+function StepMenu({
+  p,
+  step,
+  running,
+  wrap,
+}: {
+  p: PipelineSummary;
+  step: Step;
+  running: boolean;
+  wrap?: ReturnType<typeof useWrap>;
+}) {
+  const by = useCopy();
+  const there = step.there !== false && !!step.started_at;
+  const { data: log, error } = useQuery({ ...logQ.meta(step.id, running), enabled: there });
+  const none = removedLog(log) || (log?.line_count === 0 && !running) || (error as HttpError | null)?.status === 404;
+  if (!there || none) return null;
+  // the file is named after the run the step ran in
+  const curl = logCurl({ repo: p.repo, number: step.ran_in ?? p.number }, step, location.origin);
+  return (
+    <Menu name="Step menu" testid="step-menu" small>
+      {() => (
+        <>
+          {wrap && (
+            <>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                className="pop-i"
+                aria-checked={wrap[0]}
+                onClick={() => wrap[1](!wrap[0])}
+                data-testid="wrap"
+              >
+                <span className="pop-t">Wrap long lines</span>
+                {wrap[0] && <Icon name="check" size={14} />}
+              </button>
+              <Between />
+            </>
+          )}
+          <a role="menuitem" className="pop-i" href={logUrl(step.id)} data-testid="log-download">
+            <span className="pop-t">Download log</span>
+            <Icon name="down" size={14} />
+          </a>
+          <CopyItem by={by} id="curl" text={curl} label="Copy the download command" icon="copy" />
+        </>
+      )}
+    </Menu>
   );
 }
 

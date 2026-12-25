@@ -26,6 +26,8 @@
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/after?step= sends the event that the after of a step began;
 // POST /__fixture/cut breaks the event streams off;
+// POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
+// a key of its config that is none, or has the one of ?number= fail by a config that is no YAML, with its event;
 // POST /__fixture/waits has #4524 wait for agents, with ?now=taken one takes its first workflow, with ?now=lost
 // that one ended and nothing runs;
 // POST /__fixture/pulls?crowd=190 opens as many more
@@ -72,12 +74,13 @@ import {
   ticketsOf,
 } from './data.ts';
 import { buildLight, LIGHTS, ME, REPOS, STR_REPO, type Light } from './history.ts';
+import { canceledBy, CONFIG_ERROR, CONFIG_WARNING, configOf } from './config.ts';
 import { cronHeads, cronsApi, cronsV2, setCrons, type CronsMode } from './crons.ts';
 import { headList, repoStates, setHeads, type HeadsMode } from './heads.ts';
 import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts';
 import { outputFile, outputPage, outputsPage, outputText } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
-import { lose, queue, take } from './waits.ts';
+import { first, lose, queue, take } from './waits.ts';
 import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
 import { failedPipelines, movePlan, planOf, resetPlans } from './restart.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
@@ -162,7 +165,7 @@ function init() {
       type: 'bad_habit',
       message: WARNED_MESSAGE,
       is_warning: true,
-      file: '.woodpecker/build.yaml',
+      file: 'build',
       field: 'steps.build',
     },
   ];
@@ -857,6 +860,26 @@ function decide(req: IncomingMessage, res: ServerResponse, p: PipelineSummary, a
   return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
 }
 
+/** Puts what waits of a pipeline first in the queue. */
+function prioritize(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
+  if (refused(req, res)) return;
+  if (!isServerAdmin())
+    return send(req, res, 403, { error: { code: 'forbidden', message: 'needs an admin of the server' } });
+  const moved = p.workflows.filter((w) => w.status === 'pending').length;
+  first(p);
+  if (moved) return send(req, res, 200, { moved });
+  return send(req, res, 409, { error: { code: 'conflict', message: 'nothing of the pipeline waits in the queue' } });
+}
+
+/** A file to keep. */
+function file(res: ServerResponse, name: string, data: string) {
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+  });
+  res.end(data);
+}
+
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
 function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   if (refused(req, res)) return;
@@ -880,6 +903,7 @@ function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   }
   p.status = 'killed';
   p.finished_at = now;
+  p.canceled = canceledBy('user');
   delete p.eta_s;
   emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} killed`);
   return send(req, res, 200, { ...summary(p), event_id: nextId - 1 });
@@ -917,9 +941,13 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
-  if (req.method === 'POST' && (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline)$/.exec(path))) {
+  if (
+    req.method === 'POST' &&
+    (m = /^\/api\/v2\/pipelines\/(\d+)\/(restart|cancel|approve|decline|prioritize)$/.exec(path))
+  ) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
+    if (m[2] === 'prioritize') return prioritize(req, res, p);
     if (m[2] === 'approve' || m[2] === 'decline') return decide(req, res, p, m[2] === 'approve');
     return m[2] === 'restart' ? restart(req, res, p) : cancel(req, res, p);
   }
@@ -1094,12 +1122,23 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if (path === '/api/v2/whoami') {
     const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin() };
-    return send(req, res, 200, { user, csrf: CSRF });
+    return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
     if (!p) return notFound(req, res);
     return send(req, res, 200, { ...summary(p), event_id: nextId - 1 }, { 'X-Stratim-Event-ID': String(nextId - 1) });
+  }
+  if ((m = /^\/api\/v2\/pipelines\/(\d+)\/(config|metadata)$/.exec(path))) {
+    const p = pipelines.get(Number(m[1]));
+    if (!p) return notFound(req, res);
+    if (m[2] === 'config') return send(req, res, 200, configOf(p));
+    if (!rights().push) return send(req, res, 403, { error: { code: 'forbidden', message: 'needs push access' } });
+    return file(res, `${p.repo.slice(p.repo.lastIndexOf('/') + 1)}-${p.number}-metadata.json`, '{}');
+  }
+  if ((m = /^\/api\/v2\/steps\/(\d+)\/log\/download$/.exec(path))) {
+    const step = stepById(Number(m[1]));
+    return step && logs.has(step.id) ? file(res, `${step.name}.log`, 'of the fixture') : notFound(req, res);
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)\/restart-plan$/.exec(path))) {
     const p = pipelines.get(Number(m[1]));
@@ -1269,6 +1308,26 @@ createServer((req, res) => {
     (to === 'taken' ? take : to === 'lost' ? lose : queue)(p, Date.now());
     res.writeHead(204).end();
     return;
+  }
+  if (u.pathname === '/__fixture/canceled' && req.method === 'POST') {
+    const p = pipelines.get(WARNED_ID)!;
+    p.status = 'killed';
+    p.canceled = canceledBy(u.searchParams.get('by'));
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/config-error' && req.method === 'POST') {
+    const number = Number(u.searchParams.get('number'));
+    const p = [...pipelines.values()].find((x) => x.number === number) ?? pipelines.get(STEPS_AND_ERROR_ID)!;
+    if (number) {
+      p.status = 'error';
+      p.error = CONFIG_ERROR.message;
+      p.errors = [CONFIG_ERROR];
+      emit(p, 'pipeline.finished', 'warning', { status: p.status }, `#${p.number} failed: its config is wrong`);
+    } else {
+      p.warnings = 1;
+      p.errors = [{ type: 'generic', message: STEPS_AND_ERROR_MESSAGE }, CONFIG_WARNING];
+    }
+    return void res.writeHead(204).end();
   }
   if (u.pathname === '/__fixture/cut' && req.method === 'POST') {
     for (const c of clients.keys()) c.destroy();

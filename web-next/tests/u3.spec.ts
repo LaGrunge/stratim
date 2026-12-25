@@ -17,21 +17,9 @@
 // strips, and the keyboard between them and the pipeline page.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { LONG_NAME, textRight } from './text';
-import { GATE_AT_4X, LIMIT_AT_4X, report, slowness } from './budget';
+import { markAt } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
-
-async function markAt(page: Page, name: string): Promise<number> {
-  const h = await page.waitForFunction(
-    (n) => {
-      const all = performance.getEntriesByName(n, 'mark');
-      return all.length ? all[all.length - 1]!.startTime : null;
-    },
-    name,
-    { timeout: 20_000 },
-  );
-  return (await h.jsonValue()) as number;
-}
 
 /** The API requests started before a mark. */
 async function apiBefore(page: Page, at: number): Promise<string[]> {
@@ -50,6 +38,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('Actions', () => {
+  // how fast is a budget (budgets.spec.ts)
   test('a reload paints from the kept answer: no request before content', async ({ page }) => {
     await page.goto('/');
     await markAt(page, 'actions:content');
@@ -58,51 +47,11 @@ test.describe('Actions', () => {
     await page.waitForFunction(
       () => Object.keys(sessionStorage).filter((k) => k.startsWith('stratim.snap.')).length >= 3,
     );
-    const sorted = (all: number[]) => [...all].sort((x, y) => x - y);
-    /**
-     * app start → content painted on some reloads, the median, and with the CPU
-     * slowed the lower quarter for the machine as it was at each. Of fifteen
-     * then: what else runs on the machine slows some of them, two or three in a
-     * row, and none is faster for it; a page that is slower is so in each
-     */
-    const reloads = async (slowed: boolean) => {
-      const loads = slowed ? 15 : 3;
-      const times: number[] = [];
-      const here: number[] = [];
-      for (let i = 0; i < loads; i++) {
-        await page.reload();
-        const start = await markAt(page, 'app:start');
-        const content = await markAt(page, 'actions:content');
-        const commit = await markAt(page, 'actions:commit');
-        expect(await apiBefore(page, commit)).toEqual([]);
-        times.push(content - start);
-        if (slowed) here.push((content - start) / (await slowness(page)));
-      }
-      return { times, median: sorted(times)[loads >> 1]!, here: sorted(here)[loads >> 2]! };
-    };
-    const plain = await reloads(false);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    const slow = await reloads(true);
-    console.log('  app start → content painted:', plain.times.map((t) => t.toFixed(0)).join(', '), 'ms;');
-    const tell = (all: number[]) =>
-      console.log('  with the CPU 4× slower:', all.map((t) => t.toFixed(0)).join(', '), 'ms');
-    tell(slow.times);
-    report('actions-from-snapshot-app-to-content', plain.median, 100);
-    report('actions-from-snapshot-app-to-content-cpu4x', slow.median, 100, 'ms', GATE_AT_4X);
-    report('actions-from-snapshot-requests-before-content', 0, 0, '');
-    // the plain one is held by the perf workflow. 4× slower: about the budget (parse and paint of
-    // a full-HD page); not to grow past it by much. The quarter stands about 7 ms under the
-    // median the limit is for; 30 ms more in the page is over it, however often it is loaded.
-    // Fifteen that were all slowed by something else are loaded once more
-    const limit = LIMIT_AT_4X - 7;
-    let { here } = slow;
-    if (here >= limit) {
-      const again = await reloads(true);
-      tell(again.times);
-      here = again.here;
+    for (let i = 0; i < 3; i++) {
+      await page.reload();
+      await markAt(page, 'actions:content');
+      expect(await apiBefore(page, await markAt(page, 'actions:commit'))).toEqual([]);
     }
-    expect(here).toBeLessThan(limit);
     await expect(page.getByTestId('pull-3312')).toBeVisible();
     // and the server is asked behind it
     await page.waitForFunction(() =>

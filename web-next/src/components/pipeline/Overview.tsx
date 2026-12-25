@@ -183,7 +183,7 @@ function FailedWithoutStep({ p }: { p: PipelineSummary }) {
         <Glyph kind={k === 'killed' ? 'killed' : 'fail'} size={14} />
         <b>
           {k === 'killed'
-            ? 'Killed before any step failed'
+            ? `${p.canceled ? 'Canceled' : 'Killed'} before any step failed`
             : taken
               ? taken.awaits_rerun
                 ? 'Not all workflows ran: restart the failed ones once more'

@@ -163,13 +163,15 @@ test.describe('in a wide window', () => {
 
   test('one is run now, and its run is told and linked', async ({ page }) => {
     await open(page);
+    // the next to run stand higher: its place is of the hour the test runs at
+    const place = (await names(page)).indexOf('warm-cache');
     await row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' }).click();
     await expect(page.getByRole('status')).toContainText('warm-cache started as #4600.');
     await expect(row(page, 'warm-cache').locator('.l a')).toHaveAttribute('href', /\/p\/4600$/);
     await expect(row(page, 'warm-cache').locator('.l')).toContainText('Runs, ');
     await expect(row(page, 'warm-cache').getByRole('button', { name: 'Run warm-cache now' })).toBeFocused();
     // it was not running when the list was laid out: it is where it was
-    expect((await names(page)).indexOf('warm-cache')).toBeGreaterThan(4);
+    expect((await names(page)).indexOf('warm-cache')).toBe(place);
   });
 
   test('a run that starts nothing, and one that fails, say why', async ({ page }) => {

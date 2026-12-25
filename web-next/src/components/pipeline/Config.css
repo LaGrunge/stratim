@@ -1,0 +1,153 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The config of a pipeline, in place of its overview. Its lines look as those of a file (TextFile.css). */
+@layer components {
+  .ppl .open.cfg {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 14px;
+  }
+  .ppl .cfg > .panel:focus-visible {
+    outline: 0;
+  }
+  .ppl .cfg .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: none;
+  }
+  .ppl .cfg .tabs button {
+    flex: none;
+    margin: 0;
+    white-space: nowrap;
+  }
+  .ppl .cfg .cbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 16px;
+    padding: 10px 20px;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+  .ppl .cfg .cbar b {
+    margin-right: auto;
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .ppl .cfg-f {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ppl .cfg-no {
+    flex: none;
+    padding: 9px 20px;
+    border-top: 1px solid var(--line);
+    color: var(--ink);
+  }
+  .ppl .cfg .log-none {
+    overflow-wrap: anywhere;
+  }
+  .ppl .cfg-e {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: none;
+    max-height: 30%;
+    overflow: auto;
+  }
+  .ppl .cfg-e li {
+    background: var(--fail-t);
+    border-top: 1px solid var(--fail-l);
+  }
+  .ppl .cfg-e li.warn {
+    background: var(--gold-t);
+    border-color: var(--gold-l);
+  }
+  .ppl .cfg-e button {
+    width: 100%;
+    padding: 9px 20px;
+    color: var(--ink);
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .ppl .cfg-e button:focus-visible {
+    outline-offset: -2px;
+  }
+  .ppl .cfg-e b {
+    color: var(--fail-ink);
+    font-weight: 650;
+  }
+  .ppl .cfg-e .warn b {
+    color: var(--gold-ink);
+  }
+  .ppl .cfg .ln.bad {
+    background: var(--fail-t);
+  }
+  .ppl .cfg .ln.warn {
+    background: var(--gold-t);
+  }
+  .ppl .cfg .ln.bad :is(.n, .x) {
+    color: var(--fail-ink);
+  }
+  .ppl .cfg .ln.warn :is(.n, .x) {
+    color: var(--gold-ink);
+  }
+  .ppl .cfg .ln:is(.bad, .warn) .n {
+    font-weight: 700;
+  }
+}
+
+@media (width < 700px) {
+  @layer phone {
+    .ppl .open.cfg {
+      margin-top: 0;
+    }
+    .ppl .cfg .panel .ph .btn {
+      width: 44px;
+      height: 44px;
+    }
+    .ppl .cfg .ti h2 {
+      font-size: 17px;
+      line-height: 22px;
+    }
+    .ppl .cfg .cbar {
+      padding: 8px 16px;
+    }
+    .ppl .cfg .cbar .lnk {
+      display: inline-block;
+      padding-block: 11px;
+      margin-block: -11px;
+    }
+    .ppl .cfg-e button {
+      min-height: 44px;
+      padding: 9px 16px;
+    }
+    .ppl .cfg .ln {
+      grid-template-columns: var(--g) minmax(0, 1fr);
+      padding: 0;
+    }
+    .ppl .cfg .ln .n {
+      position: sticky;
+      inset: auto;
+      left: 0;
+      opacity: 1;
+      padding-right: 1ch;
+    }
+  }
+}

@@ -26,6 +26,13 @@ export const runLink = (repo: string, number: number, step?: number, line?: numb
   search: { step, L: line ? String(line) : undefined },
 });
 
+/** The config a pipeline ran with, open at a line of a file of it. */
+export const configLink = (p: { repo: string; number: number }, at?: { file: string; line?: number }) => ({
+  to: '/r/$owner/$repo/p/$number' as const,
+  params: { ...repoParams(p.repo), number: String(p.number) },
+  search: { view: 'config' as const, file: at?.file, L: at?.line ? String(at.line) : undefined },
+});
+
 /** The form that starts a pipeline by hand; from: the number of one to repeat. */
 export const startLink = (repo: string, search: { branch?: string; from?: number } = {}) => ({
   to: '/r/$owner/$repo/run' as const,

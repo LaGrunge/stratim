@@ -452,6 +452,25 @@
       line-height: 27px;
     }
 
+    /* who canceled it, whole, in a line of its own */
+    .ppl .meta .by-whom {
+      flex: 1 0 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .ppl .meta .by-whom + .dot {
+      display: none;
+    }
+    .ppl .meta .by-whom .lnk {
+      display: inline-block;
+      padding: 11px 6px;
+      margin: -11px -6px;
+    }
+    .ppl .perr .pl .lnk {
+      padding-block: 12px;
+      margin-block: -6px;
+    }
+
     /* the counts are a text, over as many lines as they need */
     .ppl .sum {
       margin-top: 8px;

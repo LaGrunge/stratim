@@ -60,15 +60,12 @@ prepare() {
   (cd "$WORK/side-$side" && pnpm install --frozen-lockfile --silent && pnpm build:fixtures >/dev/null)
 }
 
-# run SIDE N: the budget tests of SIDE once, and the reload of Actions;
-# what failed is told, not fatal
+# run SIDE N: the budget tests of SIDE once; what failed is told, not fatal
 run() {
   local side="$1" n="$2"
   export CI=1 BUDGETS_OUT="$RUNS_DIR/$side/run-$n.jsonl"
   (cd "$WORK/side-$side" && pnpm exec playwright test tests/budgets.spec.ts --retries 0 --reporter line) ||
     echo "a budget test of $side failed in run $n"
-  (cd "$WORK/side-$side" && pnpm exec playwright test tests/u3.spec.ts -g 'a reload paints' --retries 0 --reporter line) ||
-    echo "the reload of Actions of $side failed in run $n"
 }
 
 for side in "${SIDES[@]}"; do

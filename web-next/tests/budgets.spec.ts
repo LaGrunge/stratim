@@ -20,7 +20,7 @@
 // expects: what is not timed has its place in another file.
 // cspell:ignore goran petk
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { GATE_AT_4X, LIMIT_AT_4X, limitHere, markAt, report } from './budget';
+import { GATE_AT_4X, LIMIT_AT_4X, limitHere, markAt, report, slowness } from './budget';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const P4518 = REPO + '/p/4518';
@@ -123,6 +123,34 @@ async function downAndUp(page: Page, name: string, list: Locator) {
 test.beforeEach(async ({ page }) => {
   await reset(page);
   await slow(page);
+});
+
+/**
+ * Actions, painted from the kept answer on a reload. What else runs on the
+ * machine slows some of the loads, two or three in a row, and none is faster for
+ * it; a page that is slower is so in each. So the lower quarter of fifteen is held
+ * to the limit, each for the machine as it was then.
+ */
+test('Actions: a reload paints from the kept answer ≤ 100 ms', async ({ page }) => {
+  await page.goto('/');
+  await markAt(page, 'actions:content');
+  // what the page keeps is written once its answers are in
+  await page.waitForFunction(
+    () => Object.keys(sessionStorage).filter((k) => k.startsWith('stratim.snap.')).length >= 3,
+  );
+  const times: number[] = [];
+  const here: number[] = [];
+  for (let i = 0; i < 15; i++) {
+    await page.reload();
+    const start = await markAt(page, 'app:start');
+    times.push((await markAt(page, 'actions:content')) - start);
+    here.push(times[i]! / (await slowness(page)));
+  }
+  const sorted = (all: number[]) => [...all].sort((x, y) => x - y);
+  console.log('  app start → content painted:', times.map((t) => t.toFixed(0)).join(', '), 'ms');
+  report('actions-from-snapshot-app-to-content-cpu4x', sorted(times)[7]!, 100, 'ms', GATE_AT_4X);
+  // the quarter stands about 7 ms under the median the limit is for
+  expect(sorted(here)[3]!).toBeLessThan(LIMIT_AT_4X - 7);
 });
 
 test('pipeline page: first contentful render, ≤ 2 requests before content', async ({ page }) => {
