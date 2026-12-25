@@ -19,6 +19,8 @@ export type ForgesMode = 'few' | 'env' | 'down';
 
 let mode: ForgesMode = 'few';
 let all: Forge[] = [];
+/** the one who looks at them signed in with */
+let mine = 1;
 
 const one = (id: number, to: Partial<Forge>): Forge => ({
   id,
@@ -36,9 +38,13 @@ const one = (id: number, to: Partial<Forge>): Forge => ({
   ...to,
 });
 
-/** gone: an id; client: id=client ID, of another. */
-export function setForges(to?: ForgesMode, given: { gone?: string; client?: string } = {}) {
+/** gone: an id; client: id=client ID, and orgs: id=name, of another; mine: the one the reader signed in with. */
+export function setForges(
+  to?: ForgesMode,
+  given: { gone?: string; client?: string; orgs?: string; mine?: string } = {},
+) {
   if (to) {
+    mine = 1;
     mode = to;
     const env = one(1, {
       client_id: 'Iv1.8a61f9b3a7aba766',
@@ -73,6 +79,10 @@ export function setForges(to?: ForgesMode, given: { gone?: string; client?: stri
   const [id, client] = given.client?.split('=') ?? [];
   const of = all.find((f) => f.id === Number(id));
   if (of) of.client_id = client!;
+  const [orgsOf, org] = given.orgs?.split('=') ?? [];
+  const its = all.find((f) => f.id === Number(orgsOf));
+  if (its) its.orgs = [org!];
+  if (given.mine) mine = Number(given.mine);
 }
 
 export const forgesDown = () => mode === 'down';
@@ -86,8 +96,17 @@ interface ForgeV1 {
   oauth_host?: string;
   skip_verify?: boolean;
   orgs?: string[];
+  moved?: boolean;
   additional_options?: Record<string, unknown>;
 }
+
+/** An address as the server keeps it. */
+const kept = (typed: string) =>
+  (/^https?:\/\//.test(typed) ? typed : 'https://' + typed)
+    .replace(/\/+$/, '')
+    .toLowerCase()
+    .replace(/^https?:\/\/(?:www\.)?(github\.com|gitlab\.com|bitbucket\.org)$/, 'https://$1');
+const ENV = 'this forge is set by the environment of the server';
 
 /** API v1; a secret is told to nobody. */
 export function forgesApi(method: string, id: number | undefined, asked: unknown): { status: number; body?: unknown } {
@@ -95,27 +114,44 @@ export function forgesApi(method: string, id: number | undefined, asked: unknown
   const is = all.find((f) => f.id === id);
   if (method !== 'POST' && !is) return { status: 404, body: '' };
   if (method === 'DELETE') {
-    if (id === 1) return { status: 409, body: 'this forge is set by the environment of the server' };
+    if (id === 1) return { status: 409, body: ENV };
+    if (id === mine)
+      return {
+        status: 409,
+        body: 'you signed in with this forge: another admin, who signed in with another, may delete it',
+      };
     all = all.filter((f) => f !== is);
     return { status: 204 };
   }
   const to = asked as ForgeV1;
   const { 'git-password': password, ...options } = to.additional_options ?? {};
-  // as the server: the stored secrets are for the same forge only
+  const elsewhere = is && (is.type !== to.type || kept(is.url) !== kept(to.url));
+  if (is?.from_env) {
+    const same =
+      is.type === to.type &&
+      is.url === to.url &&
+      is.client_id === to.client &&
+      JSON.stringify(is.options) === JSON.stringify(options);
+    if (!same) return { status: 409, body: ENV + ': only its orgs are changed here' };
+  }
+  if (elsewhere && !to.moved)
+    return {
+      status: 422,
+      body: 'another type or url is of another forge: add that one. If it is the same forge, which has moved and has the same repos and users, say so with moved',
+    };
+  // the stored secrets are for the same forge only
   if (
     is &&
-    (is.type !== to.type ||
-      is.url !== to.url ||
-      (is.oauth_host ?? '') !== (to.oauth_host ?? '') ||
-      (to.skip_verify && !is.skip_verify)) &&
+    (elsewhere || (is.oauth_host ?? '') !== (to.oauth_host ?? '') || (to.skip_verify && !is.skip_verify)) &&
     ((is.has_secret && !to.oauth_client_secret && to.type !== 'addon') ||
       (is.has_git_password && !password && to.type === 'bitbucket-dc'))
   )
     return { status: 422, body: 'the secrets of a forge are to be given again' };
+  if (to.type !== 'addon' && !to.client) return { status: 422, body: 'a forge needs its client' };
   const f = one(is?.id ?? Math.max(0, ...all.map((x) => x.id)) + 1, {
     ...is,
     type: to.type,
-    url: to.url,
+    url: is?.from_env ? is.url : kept(to.url),
     client_id: to.client ?? '',
     has_secret: !!to.oauth_client_secret || !!is?.has_secret,
     oauth_host: to.oauth_host || undefined,

@@ -126,6 +126,60 @@ func (s storage) UpdateUserCols(user *model.User, cols ...string) error {
 	})
 }
 
+// UserSignIn takes the lock of the forge first, as ForgeUpdate does.
+func (s storage) UserSignIn(user *model.User, forge *model.Forge, cols ...string) error {
+	if user.ActsForBot {
+		return errBotCopy
+	}
+	if len(cols) == 0 || slices.Contains(cols, userHashCol) {
+		return errUserCols
+	}
+	return retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		now, err := s.lockForge(sess, forge.ID)
+		if err != nil {
+			return lockErr(err)
+		}
+		if !forge.SameTarget(now) {
+			return types.ErrForgeTokensOver
+		}
+		if err := userColsErr(sess.ID(user.ID).Cols(cols...).Update(user)); errors.Is(err, types.ErrInsertDuplicateDetected) {
+			return backoff.Permanent(err) // another try finds the same
+		} else if err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
+func (s storage) UserRenewTokens(user *model.User, usedAccess, usedRefresh string) error {
+	if user.ActsForBot {
+		return errBotCopy
+	}
+	return retryWrite(func() error {
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+		now, err := s.lockUser(sess, user.ID)
+		if err != nil {
+			return err
+		}
+		if now.AccessToken != usedAccess || now.RefreshToken != usedRefresh {
+			return types.ErrForgeTokensOver
+		}
+		if err := wrapUpdate(sess.ID(user.ID).Cols("access_token", "refresh_token", "expiry").Update(user)); err != nil {
+			return lockErr(err)
+		}
+		return lockErr(sess.Commit())
+	})
+}
+
 // userColsErr is wrapUpdate that tells when another user has the login or the ID.
 func userColsErr(n int64, err error) error {
 	if errors.Is(wrapInsert(n, err), types.ErrInsertDuplicateDetected) {

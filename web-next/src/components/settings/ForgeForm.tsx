@@ -19,6 +19,7 @@ import type { Forge } from '../../lib/api/types';
 import { useCopy } from '../../lib/clipboard';
 import {
   appsUrl,
+  isElsewhere,
   KIND_LIST,
   KINDS,
   movedBy,
@@ -42,6 +43,8 @@ export interface ForgeFormProps {
   redirect: string;
   draft: ForgeDraft;
   set: (to: Partial<ForgeDraft>) => void;
+  /** what is typed is of another forge: it is added */
+  onAnother: () => void;
   faults: ForgeFaults;
   busy: boolean;
   told?: ReactNode;
@@ -51,14 +54,25 @@ export interface ForgeFormProps {
 }
 
 type TextKey = { [K in keyof ForgeDraft]: ForgeDraft[K] extends string ? K : never }[Exclude<keyof ForgeDraft, 'type'>];
-type CheckKey = 'mergeRef' | 'publicOnly' | 'skipVerify' | 'projectAdmin';
+type CheckKey = 'merge-ref' | 'public-only' | 'skip_verify' | 'oauth-enable-project-admin-scope';
 
-export default function ForgeForm({ title, of, gone, redirect, draft, set, faults, onSave, ...form }: ForgeFormProps) {
+export default function ForgeForm({
+  title,
+  of,
+  gone,
+  redirect,
+  draft,
+  set,
+  onAnother,
+  faults,
+  onSave,
+  ...form
+}: ForgeFormProps) {
   const id = useId();
   const { busy } = form;
   const kind = KINDS[draft.type];
   const env = of?.from_env;
-  const [more, setMore] = useState(draft.publicOnly || draft.skipVerify || !!draft.oauthHost);
+  const [more, setMore] = useState(draft['public-only'] || draft.skip_verify || !!draft.oauth_host);
   const text = (field: TextKey, label: string, hint?: ReactNode, secret = false) => (
     <Field id={id + field} label={label} fault={faults[field]} hint={hint}>
       <input
@@ -134,17 +148,26 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
     of?.has_secret && 'client secret',
     draft.type === 'bitbucket-dc' && of?.has_git_password && 'password for git',
   ].filter(Boolean);
+  const asked = draft.type !== 'addon' && stored.length > 0;
   const again = (fields: readonly Moved[]) =>
-    draft.type !== 'addon' &&
-    stored.length > 0 &&
+    (asked || !!of?.users) &&
     by.some((field) => fields.includes(field)) && (
       <p className="hp warn" role="status">
-        <b>Type the {stored.join(' and the ')} again.</b> With this change {stored.length > 1 ? 'they are' : 'it is'}{' '}
-        not kept.
+        {asked && (
+          <>
+            <b>Type the {stored.join(' and the ')} again.</b> With this change{' '}
+            {stored.length > 1 ? 'they are' : 'it is'} not kept.{' '}
+          </>
+        )}
+        {!!of?.users && (
+          <>
+            <b>{of.users === 1 ? 'Its user has' : `All ${of.users} users of it have`} to log in again.</b> Until then
+            the repositories that work in their name do not.
+          </>
+        )}
       </p>
     );
   const uses = of && usesWord(of);
-  const moved = uses && (by.includes('type') || by.includes('url'));
 
   return (
     <FormFrame
@@ -153,7 +176,9 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
       onSave={gone ? undefined : onSave}
       note={
         of
-          ? 'Who has logged in stays so. The rest holds from now on.'
+          ? by.length
+            ? 'It holds from now on.'
+            : 'Who has logged in stays so. The rest holds from now on.'
           : 'Several forges on one server are still an experiment.'
       }
     >
@@ -190,11 +215,29 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
             </div>
           </div>
           {!kind?.fixed && text('url', 'Address', 'As the server reaches it.')}
-          {moved && (
-            <p className="hp warn" role="status">
-              <b>The {uses} of it stay with it.</b> At another forge they are not found, or are others: change this only
-              if the same forge has moved.
-            </p>
+          {of && isElsewhere(by) && (
+            <div className="fd">
+              <label className="ck">
+                <input
+                  type="checkbox"
+                  checked={draft.moved}
+                  disabled={busy}
+                  aria-invalid={!!faults.moved}
+                  aria-describedby={id + 'moved'}
+                  onChange={(e) => set({ moved: e.target.checked })}
+                />
+                The same forge has moved
+              </label>
+              <p id={id + 'moved'} className={faults.moved ? 'er' : 'hp'} role={faults.moved && 'alert'}>
+                {faults.moved ??
+                  (uses
+                    ? `The ${uses} of it stay with it, by the ids they have there.`
+                    : 'It has the same repositories and users there.')}{' '}
+                <button type="button" className="lnk" aria-disabled={busy} onClick={() => !busy && onAnother()}>
+                  Add it as another forge
+                </button>
+              </p>
+            </div>
           )}
           {again(['type', 'url'])}
           {draft.type === 'addon' ? (
@@ -208,7 +251,7 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
           )}
           {draft.type === 'bitbucket-dc' && (
             <>
-              {text('gitUsername', 'Login for git', 'Of a service account: repositories are cloned with it.')}
+              {text('git-username', 'Login for git', 'Of a service account: repositories are cloned with it.')}
               {text(
                 'gitPassword',
                 of ? 'New password for git' : 'Password for git',
@@ -216,7 +259,7 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
                 true,
               )}
               {check(
-                'projectAdmin',
+                'oauth-enable-project-admin-scope',
                 'Ask for the rights of project admins',
                 'Then the secrets of an organization can be used, and all of its repositories are listed. The link in Bitbucket has to allow PROJECT_ADMIN.',
               )}
@@ -224,7 +267,7 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
           )}
           {draft.type === 'github' &&
             check(
-              'mergeRef',
+              'merge-ref',
               'Build a pull request as merged',
               'With its target, as GitHub merges them. Else its own last commit is built.',
             )}
@@ -236,23 +279,27 @@ export default function ForgeForm({ title, of, gone, redirect, draft, set, fault
             </button>
           )}
           {/* what is wrong is not hidden */}
-          {kind?.host && (more || faults.oauthHost) && (
+          {kind?.host && (more || faults.oauth_host) && (
             <>
               {text(
-                'oauthHost',
+                'oauth_host',
                 'Another address for logins',
                 'Where the browser of who logs in is sent, if it cannot reach the address above.',
               )}
-              {again(['oauthHost'])}
+              {again(['oauth_host'])}
               {draft.type === 'github' &&
-                check('publicOnly', 'Only public repositories', 'Who logs in is not asked for access to private ones.')}
+                check(
+                  'public-only',
+                  'Only public repositories',
+                  'Who logs in is not asked for access to private ones.',
+                )}
               {kind.verify &&
                 check(
-                  'skipVerify',
+                  'skip_verify',
                   'Do not check the certificate',
                   'Of the connection from the server to the forge. Not for a server in use.',
                 )}
-              {again(['skipVerify'])}
+              {again(['skip_verify'])}
             </>
           )}
         </>

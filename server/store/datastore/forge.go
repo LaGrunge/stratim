@@ -15,6 +15,7 @@
 package datastore
 
 import (
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -36,6 +37,15 @@ func (s storage) ForgeCreate(forge *model.Forge) error {
 }
 
 func (s storage) ForgeUpdate(forge *model.Forge) error {
+	return s.forgeUpdate(forge, func(was *model.Forge) bool { return !was.SameTarget(forge) })
+}
+
+func (s storage) ForgeUpdateOfEnv(forge *model.Forge, another bool) error {
+	return s.forgeUpdate(forge, func(*model.Forge) bool { return another })
+}
+
+// forgeUpdate clears the tokens of the users of the forge if they are over with what it was.
+func (s storage) forgeUpdate(forge *model.Forge, over func(was *model.Forge) bool) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
@@ -43,20 +53,14 @@ func (s storage) ForgeUpdate(forge *model.Forge) error {
 			return lockErr(err)
 		}
 
-		q := sess.ID(forge.ID)
-		switch s.engine.Dialect().URI().DBType {
-		case schemas.MYSQL, schemas.POSTGRES:
-			q = q.ForUpdate()
-		default: // sqlite: one write at a time
-		}
-		was := new(model.Forge)
-		if err := wrapGet(q.Get(was)); err != nil {
+		was, err := s.lockForge(sess, forge.ID)
+		if err != nil {
 			return lockErr(err)
 		}
 		if err := wrapUpdate(sess.ID(forge.ID).AllCols().Update(forge)); err != nil {
 			return lockErr(err)
 		}
-		if !was.SameTarget(forge) {
+		if over(was) {
 			_, err := sess.Table(new(model.User)).Where("forge_id = ?", forge.ID).
 				Update(map[string]any{"access_token": "", "refresh_token": "", "expiry": 0})
 			if err != nil {
@@ -65,6 +69,19 @@ func (s storage) ForgeUpdate(forge *model.Forge) error {
 		}
 		return lockErr(sess.Commit())
 	})
+}
+
+// lockForge is the forge as it is stored, which no other write changes until the
+// transaction ends.
+func (s storage) lockForge(sess *xorm.Session, id int64) (*model.Forge, error) {
+	q := sess.ID(id)
+	switch s.engine.Dialect().URI().DBType {
+	case schemas.MYSQL, schemas.POSTGRES:
+		q = q.ForUpdate()
+	default: // sqlite: one write at a time
+	}
+	forge := new(model.Forge)
+	return forge, wrapGet(q.Get(forge))
 }
 
 func (s storage) ForgeDelete(forge *model.Forge) error {

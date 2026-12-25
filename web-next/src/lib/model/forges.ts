@@ -16,7 +16,7 @@
 // what is wrong with that, and what is of it in words.
 import type { Forge } from '../api/types';
 import { count } from '../format';
-import { changedIn, listed, type Fields } from './heldForm';
+import { listed, type Fields } from './heldForm';
 
 export type ForgeKind = Forge['type'];
 
@@ -120,22 +120,24 @@ export function lacksWord(f: Forge): string {
   return '';
 }
 
-/** One as it is typed. */
+/** One as it is typed; what the server tells of it has the name it is told by. */
 export interface ForgeDraft {
   type: ForgeKind;
   url: string;
+  /** of another kind or address: the same forge has moved there */
+  moved: boolean;
   client: string;
   secret: string;
-  gitUsername: string;
+  'git-username': string;
   gitPassword: string;
-  projectAdmin: boolean;
+  'oauth-enable-project-admin-scope': boolean;
   executable: string;
   /** as typed, one after another */
   orgs: string;
-  mergeRef: boolean;
-  publicOnly: boolean;
-  oauthHost: string;
-  skipVerify: boolean;
+  'merge-ref': boolean;
+  'public-only': boolean;
+  oauth_host: string;
+  skip_verify: boolean;
 }
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -143,40 +145,51 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '');
 export const draftOf = (f?: Forge): ForgeDraft => ({
   type: f?.type ?? 'github',
   url: f ? f.url : KINDS.github.url!,
+  moved: false,
   client: f?.client_id ?? '',
   secret: '',
-  gitUsername: text(f?.options['git-username']),
+  'git-username': text(f?.options['git-username']),
   gitPassword: '',
-  projectAdmin: f?.options['oauth-enable-project-admin-scope'] === true,
+  'oauth-enable-project-admin-scope': f?.options['oauth-enable-project-admin-scope'] === true,
   executable: text(f?.options.executable),
   orgs: f?.orgs.join(', ') ?? '',
   // of a new one as the server has it for one of its environment
-  mergeRef: f?.type === 'github' ? f.options['merge-ref'] === true : true,
-  publicOnly: f?.options['public-only'] === true,
-  oauthHost: f?.oauth_host ?? '',
-  skipVerify: f?.skip_verify ?? false,
+  'merge-ref': f?.type === 'github' ? f.options['merge-ref'] === true : true,
+  'public-only': f?.options['public-only'] === true,
+  oauth_host: f?.oauth_host ?? '',
+  skip_verify: f?.skip_verify ?? false,
 });
 
 /** Another kind: an address nobody has typed goes with the kind. */
 export const withKind = (d: ForgeDraft, type: ForgeKind): Partial<ForgeDraft> => ({
   type,
-  ...((!d.url.trim() || cleanUrl(d.url) === KINDS[d.type]?.url) && { url: KINDS[type].url ?? '' }),
+  ...((!d.url.trim() || cleanUrl(d.type, d.url) === KINDS[d.type]?.url) && { url: KINDS[type].url ?? '' }),
 });
 
-/** As it is sent: with its scheme, and without a slash at its end. */
-export function cleanUrl(typed: string): string {
-  const [, scheme = 'https://', rest] = /^(https?:\/\/)?(.*?)\/*$/i.exec(typed.trim()) ?? [];
-  return rest ? scheme + rest : '';
+const NO_ADDRESS = 'It is not an address, as https://git.example.com is.';
+/** The host of a kind that has one for all of the world. */
+const ownHost = (type: ForgeKind) => KINDS[type]?.url?.replace('https://', '');
+
+/** An address as the server keeps it, by the same rules, or what is wrong with it. */
+function addressOf(type: ForgeKind, typed: string): { url: string; fault?: string } {
+  const [, given = 'https', rest = ''] = /^(?:(.*?):\/\/)?(.*)$/s.exec(typed.trim()) ?? [];
+  const scheme = given.toLowerCase();
+  const [named = '', ...parts] = rest.replace(/\/+$/, '').split('/');
+  const host = named.toLowerCase();
+  const path = parts.map((part) => '/' + part).join('');
+  const bad = { url: '', fault: NO_ADDRESS };
+  if (!/^https?$/.test(scheme) || !host || /:$|@|\\/.test(host) || /[\s?#]/.test(rest) || path.includes('//'))
+    return bad;
+  const url = `${scheme}://${host}`;
+  if (!URL.canParse(url)) return bad;
+  const only = ownHost(type);
+  if (!only || host.replace(/^www\./, '').replace(/:\d+$/, '') !== only) return { url: url + path };
+  return path
+    ? { url: '', fault: `${only}${path} is a page of the forge: its address is https://${only}.` }
+    : { url: `https://${only}` };
 }
-function isAddress(typed: string): boolean {
-  const is = cleanUrl(typed);
-  try {
-    const { hostname, username, search, hash } = new URL(is);
-    return !!hostname && !username && !search && !hash && !/\s/.test(is);
-  } catch {
-    return false;
-  }
-}
+/** As it is sent; nothing of what is no address. */
+export const cleanUrl = (type: ForgeKind, typed: string) => addressOf(type, typed).url;
 
 const BASE = ['type', 'url', 'client', 'oauth_host', 'skip_verify', 'orgs'];
 
@@ -194,15 +207,15 @@ export const fieldsOf = (f: Forge): Fields => ({
 /** The same of what is typed: only what its kind has. was: the one that is changed; an address that says the same stays as it is stored. */
 export function typedOf(d: ForgeDraft, was?: Forge): Fields {
   const kind = KINDS[d.type];
-  const typed = kind?.fixed ? kind.url! : cleanUrl(d.url);
-  const same = was?.type === d.type && (kind?.fixed || typed === cleanUrl(was.url));
+  const typed = kind?.fixed ? kind.url! : cleanUrl(d.type, d.url);
+  const same = was?.type === d.type && (kind?.fixed || typed === cleanUrl(was.type, was.url));
   const url = same ? was.url : typed;
-  const host = kind?.host ? cleanUrl(d.oauthHost) : '';
+  const host = kind?.host ? cleanUrl(d.type, d.oauth_host) : '';
   const options: Record<OptionKey, unknown> = {
-    'merge-ref': d.mergeRef,
-    'public-only': d.publicOnly,
-    'git-username': d.gitUsername.trim(),
-    'oauth-enable-project-admin-scope': d.projectAdmin,
+    'merge-ref': d['merge-ref'],
+    'public-only': d['public-only'],
+    'git-username': d['git-username'].trim(),
+    'oauth-enable-project-admin-scope': d['oauth-enable-project-admin-scope'],
     executable: d.executable.trim(),
   };
   return {
@@ -210,7 +223,7 @@ export function typedOf(d: ForgeDraft, was?: Forge): Fields {
     url,
     client: d.type === 'addon' ? '' : d.client.trim(),
     oauth_host: host === typed ? '' : host,
-    skip_verify: !!kind?.verify && d.skipVerify,
+    skip_verify: !!kind?.verify && d.skip_verify,
     orgs: listed(d.orgs),
     ...Object.fromEntries((kind?.options ?? []).map((key) => [key, options[key]])),
   };
@@ -218,21 +231,26 @@ export function typedOf(d: ForgeDraft, was?: Forge): Fields {
 
 /** What of it makes the stored secrets those of another forge, or of a looser connection to it: the server
  * asks for them again then. */
-export type Moved = 'type' | 'url' | 'oauthHost' | 'skipVerify';
+export type Moved = 'type' | 'url' | 'oauth_host' | 'skip_verify';
 export function movedBy(d: ForgeDraft, was?: Forge): Moved[] {
   if (!was || was.from_env) return [];
   const to = typedOf(d, was);
-  const url = cleanUrl(was.url);
-  const login = (host: unknown, of: string) => cleanUrl(text(host)) || of;
+  // what is typed so far is no address: that is told
+  if (!to.url && d.type !== 'addon') return d.type === was.type ? [] : ['type'];
+  const old = cleanUrl(was.type, was.url) || (KINDS[was.type]?.url ?? '');
+  const url = cleanUrl(d.type, text(to.url));
+  const login = (type: ForgeKind, host: unknown, of: string) => cleanUrl(type, text(host)) || of;
   const by: Moved[] = [];
   if (d.type !== was.type) by.push('type');
-  if (cleanUrl(text(to.url)) !== url) by.push('url');
+  if ((url || (KINDS[d.type]?.url ?? '')) !== old) by.push('url');
   // one that only goes along with the address is not told besides
-  if (login(to.oauth_host, cleanUrl(text(to.url))) !== login(was.oauth_host, url) && (to.oauth_host || was.oauth_host))
-    by.push('oauthHost');
-  if (to.skip_verify && !was.skip_verify) by.push('skipVerify');
+  if ((to.oauth_host || was.oauth_host) && login(d.type, to.oauth_host, url) !== login(was.type, was.oauth_host, old))
+    by.push('oauth_host');
+  if (to.skip_verify && !was.skip_verify) by.push('skip_verify');
   return by;
 }
+/** Of these the server is to be told that it is the same forge. */
+export const isElsewhere = (by: readonly Moved[]) => by.includes('type') || by.includes('url');
 
 /** What nobody is told, when it is typed. */
 export const secretsOf = (d: ForgeDraft): Fields => ({
@@ -241,12 +259,13 @@ export const secretsOf = (d: ForgeDraft): Fields => ({
 });
 
 /** The fields as the server takes them: an option of another kind stays behind, one nobody here knows goes along. */
-export function bodyOf(fields: Fields, { oauth_client_secret, ...password }: Fields = {}): Fields {
+export function bodyOf(fields: Fields, { oauth_client_secret, ...password }: Fields = {}, moved = false): Fields {
   const own: readonly string[] = KINDS[fields.type as ForgeKind]?.options ?? [];
   const all = Object.entries(fields);
   return {
     ...Object.fromEntries(all.filter(([key]) => BASE.includes(key))),
     ...(oauth_client_secret !== undefined && { oauth_client_secret }),
+    ...(moved && { moved }),
     additional_options: {
       ...Object.fromEntries(all.filter(([key]) => !BASE.includes(key) && (own.includes(key) || !ALL_OPTIONS.has(key)))),
       ...password,
@@ -263,8 +282,11 @@ export function faultsOf(d: ForgeDraft, was?: Forge): ForgeFaults {
   const kind = KINDS[d.type];
   const same = !!was && !movedBy(d, was).length;
   const faults: ForgeFaults = {};
-  if (!kind?.fixed && !isAddress(d.url))
-    faults.url = d.url.trim() ? 'It is not an address, as https://git.example.com is.' : 'It needs an address.';
+  const url = kind?.fixed ? undefined : addressOf(d.type, d.url);
+  if (url?.fault && (d.type !== 'addon' || d.url.trim()))
+    faults.url = d.url.trim() ? url.fault : 'It needs an address.';
+  if (!d.moved && isElsewhere(movedBy(d, was)))
+    faults.moved = 'Tick this if it is the same forge. If it is another one:';
   if (d.type === 'addon') {
     if (!d.executable.trim()) faults.executable = 'It needs the path of its program.';
     return faults;
@@ -277,7 +299,7 @@ export function faultsOf(d: ForgeDraft, was?: Forge): ForgeFaults {
         ? 'Type it again: the stored one is not kept with this change.'
         : 'It needs the client secret of its OAuth application.';
   if (d.type === 'bitbucket-dc') {
-    if (!d.gitUsername.trim()) faults.gitUsername = 'It needs a login: repositories are cloned with it.';
+    if (!d['git-username'].trim()) faults['git-username'] = 'It needs a login: repositories are cloned with it.';
     if (d.gitPassword ? !d.gitPassword.trim() : !same || !was.has_git_password)
       faults.gitPassword = d.gitPassword
         ? 'It is nothing but white space.'
@@ -285,17 +307,17 @@ export function faultsOf(d: ForgeDraft, was?: Forge): ForgeFaults {
           ? 'Type it again: the stored one is not kept with this change.'
           : 'It needs the password of this login.';
   }
-  if (kind?.host && d.oauthHost.trim() && !isAddress(d.oauthHost))
-    faults.oauthHost = 'It is not an address, as https://git.example.com is.';
+  const host = kind?.host && d.oauth_host.trim() && addressOf(d.type, d.oauth_host).fault;
+  if (host) faults.oauth_host = host;
   return faults;
 }
 
 /** Where its OAuth application is made: at the address people see. */
-export function appsUrl(d: Pick<ForgeDraft, 'type' | 'url' | 'oauthHost'>): string | undefined {
+export function appsUrl(d: Pick<ForgeDraft, 'type' | 'url' | 'oauth_host'>): string {
   const kind = KINDS[d.type];
-  if (!kind?.apps) return undefined;
-  const at = kind.fixed ? kind.url! : kind.host && isAddress(d.oauthHost) ? d.oauthHost : d.url;
-  return isAddress(at) ? cleanUrl(at) + kind.apps.path : undefined;
+  if (!kind?.apps) return '';
+  const at = kind.fixed ? kind.url! : (kind.host && cleanUrl(d.type, d.oauth_host)) || cleanUrl(d.type, d.url);
+  return at && at + kind.apps.path;
 }
 
 const onOff = (v: unknown) => (v ? 'on' : 'off');
@@ -312,9 +334,5 @@ const NOW: Record<string, (v: unknown) => string> = {
   'oauth-enable-project-admin-scope': (v) => `asking for the rights of project admins is ${onOff(v)} now`,
   executable: (v) => `the program is “${v}” now`,
 };
-/** What somebody else made of the fields, in words. */
-export const nowWord = (keys: readonly string[], f: Fields) =>
-  keys.map((key) => NOW[key]?.(f[key]) ?? `“${key}” is ${JSON.stringify(f[key])} now`).join('; ');
-
-/** Whether something differs from how it was opened. */
-export const isTouched = (from: ForgeDraft, to: ForgeDraft) => !!changedIn({ ...from }, { ...to }).length;
+/** What somebody else made of a field, in words. */
+export const nowWord = (key: string, f: Fields) => NOW[key]?.(f[key]) ?? `“${key}” is ${JSON.stringify(f[key])} now`;

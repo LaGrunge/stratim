@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -116,6 +117,41 @@ func setupSignatureKeys(_store store.Store) (ed25519.PrivateKey, crypto.PublicKe
 	return privateKey, privateKey.Public(), nil
 }
 
+// isAnotherForge tells whether is is surely another forge than was: of another type or on
+// another host. Neither the scheme, the log in address nor what is not known of either
+// tells that.
+func isAnotherForge(was, is *model.Forge) bool {
+	if was.Type == "" || is.Type == "" {
+		return false
+	}
+	if was.Type != is.Type {
+		return true
+	}
+	if is.Type == model.ForgeTypeBitbucket || is.Type == model.ForgeTypeAddon {
+		return false // the url tells nothing of them
+	}
+	from, to := placeOf(was.URL), placeOf(is.URL)
+	return from != "" && to != "" && from != to
+}
+
+// placeOf is the host and the path of the url in one way of the many it can be written
+// in, "" if it has no host.
+func placeOf(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+	if port := u.Port(); port == "443" || port == "80" {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return host + strings.TrimRight(u.Path, "/")
+}
+
 func setupForgeService(c *cli.Command, _store store.Store) error {
 	_forge, err := _store.ForgeGet(model.ForgeOfEnv)
 	if err != nil && !errors.Is(err, types.ErrRecordNotExist) {
@@ -127,6 +163,7 @@ func setupForgeService(c *cli.Command, _store store.Store) error {
 			ID: 0,
 		}
 	}
+	was := *_forge
 	if _forge.AdditionalOptions == nil {
 		_forge.AdditionalOptions = make(map[string]any)
 	}
@@ -176,7 +213,7 @@ func setupForgeService(c *cli.Command, _store store.Store) error {
 	}
 
 	if forgeExists {
-		err := _store.ForgeUpdate(_forge)
+		err := _store.ForgeUpdateOfEnv(_forge, isAnotherForge(&was, _forge))
 		if err != nil {
 			return err
 		}

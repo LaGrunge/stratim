@@ -201,7 +201,7 @@ test('one that repositories are of is deleted only once its address is typed', a
   await open(page);
   await button(page, 'Delete ' + GITEA).click();
   const ask = card(page).getByRole('group');
-  await expect(ask).toContainText('The 3 repositories and 1 user of it stay in the list of the server');
+  await expect(ask).toContainText('Its user logged in with it, and loses access. Its 3 repositories stop working.');
   await expect(ask).toContainText('added again does not bring them back');
   await expect(button(page, 'Keep')).toBeFocused();
   await expect(button(page, 'Delete')).toHaveCount(0);
@@ -218,15 +218,78 @@ test('one that repositories are of is deleted only once its address is typed', a
   expect(sent.map((s) => s.method + s.path)).toEqual(['DELETE/api/forges/2']);
 });
 
-test('another kind or address of one that is in use is warned of', async ({ page }) => {
+test('another kind or address is of the same forge only if that is said', async ({ page }) => {
+  const sent = changes(page);
   await open(page);
   await button(page, 'Edit ' + GITEA).click();
-  await expect(form(page)).not.toContainText('stay with it');
-  await kind(page, 'Forgejo').check();
-  await expect(form(page)).toContainText('The 3 repositories and 1 user of it stay with it.');
+  const same = page.getByRole('checkbox', { name: 'The same forge has moved' });
+  await expect(same).toHaveCount(0);
+  await field(page, 'Address').fill('Code.example.com/');
+  await expect(form(page)).toContainText('The 3 repositories and 1 user of it stay with it');
+  await expect(form(page)).toContainText('Its user has to log in again.');
+  await field(page, 'New client secret').fill('typed');
   await button(page, 'Save').click();
-  await expect(form(page).getByText('Type it again:')).toBeVisible();
-  await expect(field(page, 'New client secret')).toBeFocused();
+  await expect(same).toBeFocused();
+  await expect(form(page).getByRole('alert')).toContainText('Tick this if it is the same forge.');
+  expect(sent).toEqual([]);
+  await same.check();
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('is saved');
+  await expect(row(page, 2)).toContainText('code.example.com');
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.body).toMatchObject({ url: 'https://code.example.com', moved: true, oauth_client_secret: 'typed' });
+});
+
+test('another forge typed over one is added beside it', async ({ page }) => {
+  const sent = changes(page);
+  await open(page);
+  await button(page, 'Edit ' + GITEA).click();
+  await kind(page, 'Forgejo').check();
+  await field(page, 'Address').fill('code.example.com');
+  await field(page, 'New client secret').fill('typed');
+  await button(page, 'Add it as another forge').click();
+  await expect(page.getByRole('form', { name: 'Add a forge' })).toBeVisible();
+  await expect(row(page, 2)).toBeVisible();
+  await expect(kind(page, 'Forgejo')).toBeChecked();
+  await expect(field(page, 'Address')).toHaveValue('code.example.com');
+  await expect(field(page, 'Client secret')).toHaveValue('typed');
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('code.example.com is added.');
+  await expect(row(page, 2)).toContainText(GITEA);
+  expect(sent.map((s) => s.method + s.path)).toEqual(['POST/api/forges']);
+  expect(sent[0]!.body).not.toHaveProperty('moved');
+});
+
+test('an address is taken as the server takes it', async ({ page }) => {
+  const sent = changes(page);
+  await open(page);
+  await button(page, 'Add a forge').click();
+  await field(page, 'Client ID').fill('id');
+  await field(page, 'Client secret').fill('typed');
+  for (const [typed, why] of [
+    ['ftp://git.example.com', 'It is not an address'],
+    ['https://https://github.com', 'It is not an address'],
+    ['github.com/acme', 'github.com/acme is a page of the forge: its address is https://github.com.'],
+  ] as const) {
+    await field(page, 'Address').fill(typed);
+    await button(page, 'Save').click();
+    await expect(form(page), typed).toContainText(why);
+    await expect(field(page, 'Address')).toBeFocused();
+  }
+  expect(sent).toEqual([]);
+  await field(page, 'Address').fill('http://www.GitHub.com/');
+  await button(page, 'Save').click();
+  await expect(row(page, 5)).toContainText('github.com');
+  expect(sent[0]!.body).toMatchObject({ url: 'https://github.com' });
+});
+
+test('the one the reader signed in with is not deleted', async ({ page }) => {
+  await fixture(page, 'mine=3');
+  await open(page);
+  await button(page, 'Delete ' + DC).click();
+  await button(page, 'Delete').click();
+  await expect(card(page).getByRole('alert')).toContainText('It was not deleted. You signed in with this forge');
+  await expect(row(page, 3)).toBeVisible();
 });
 
 test('the stored secrets are asked for again at once when the forge they are for is another', async ({ page }) => {
@@ -248,7 +311,9 @@ test('the stored secrets are asked for again at once when the forge they are for
   await button(page, 'Edit ' + GITEA).click();
   await button(page, 'Rarely needed').click();
   await field(page, 'Another address for logins').fill('https://login.example.com');
-  await expect(again).toHaveText('Type the client secret again. With this change it is not kept.');
+  await expect(again).toHaveText(
+    'Type the client secret again. With this change it is not kept. Its user has to log in again. Until then the repositories that work in their name do not.',
+  );
   await field(page, 'Another address for logins').fill('');
   await expect(again).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Do not check the certificate' }).check();
@@ -270,6 +335,23 @@ test('what somebody else did meanwhile is told', async ({ page }) => {
   await fixture(page, 'client=2=theirs');
   await button(page, 'Save').click();
   await expect(form(page).getByRole('alert')).toContainText('the client ID is “theirs” now');
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('is saved');
+  // of two fields each has the one of who changed it
+  await button(page, 'Edit ' + GITEA).click();
+  await field(page, 'Client ID').fill('mine again');
+  await fixture(page, 'orgs=2=theirs');
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('is saved');
+  await button(page, 'Edit ' + GITEA).click();
+  await expect(field(page, 'Client ID')).toHaveValue('mine again');
+  await expect(field(page, 'Organizations whose members may log in')).toHaveValue('theirs');
+  // and what is read while the form is open is in it at once
+  await field(page, 'Client ID').fill('mine at last');
+  await fixture(page, 'orgs=2=later');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await expect(field(page, 'Organizations whose members may log in')).toHaveValue('later');
+  await expect(field(page, 'Client ID')).toHaveValue('mine at last');
   await button(page, 'Save').click();
   await expect(said(page)).toContainText('is saved');
   await button(page, 'Edit ' + DC).click();
@@ -305,6 +387,23 @@ test('a refusal and a lost answer are told, and what is typed is kept', async ({
   await expect(card(page)).toContainText('git.example.com is not saved.');
   await button(page, 'Go on').click();
   await expect(field(page, 'New client secret')).toHaveValue('typed');
+});
+
+test('after a lost answer only the own change is looked for', async ({ page }) => {
+  await open(page);
+  await button(page, 'Edit ' + GITEA).click();
+  await field(page, 'Client ID').fill('mine');
+  await page.route(
+    '**/api/forges/2',
+    async (r) => {
+      await r.fetch();
+      await fixture(page, 'orgs=2=theirs');
+      await r.abort();
+    },
+    { times: 1 },
+  );
+  await button(page, 'Save').click();
+  await expect(said(page)).toContainText('is saved');
 });
 
 test('two clicks at one place save once', async ({ page }) => {
@@ -368,6 +467,13 @@ for (const width of [360, 390, 820, 1440])
     expect(await wide()).toBeLessThanOrEqual(0);
     await button(page, 'Cancel').click();
     if (width >= 1180) return;
+    await button(page, 'More for ' + GITEA).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await field(page, 'Address').fill('code.example.com');
+    await button(page, 'Save').click();
+    expect(await wide()).toBeLessThanOrEqual(0);
+    expect(await low('form :is(button, input, a)')).toEqual([]);
+    await button(page, 'Cancel').click();
     expect(await low('.held :is(button, a)')).toEqual([]);
     await button(page, 'More for ' + GITEA).click();
     await page.getByRole('menuitem', { name: 'Edit' }).click();

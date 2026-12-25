@@ -5387,6 +5387,63 @@ func (_c *MockStore_ForgeUpdate_Call) RunAndReturn(run func(forge *model.Forge) 
 	return _c
 }
 
+// ForgeUpdateOfEnv provides a mock function for the type MockStore
+func (_mock *MockStore) ForgeUpdateOfEnv(forge *model.Forge, another bool) error {
+	ret := _mock.Called(forge, another)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForgeUpdateOfEnv")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Forge, bool) error); ok {
+		r0 = returnFunc(forge, another)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_ForgeUpdateOfEnv_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForgeUpdateOfEnv'
+type MockStore_ForgeUpdateOfEnv_Call struct {
+	*mock.Call
+}
+
+// ForgeUpdateOfEnv is a helper method to define mock.On call
+//   - forge *model.Forge
+//   - another bool
+func (_e *MockStore_Expecter) ForgeUpdateOfEnv(forge any, another any) *MockStore_ForgeUpdateOfEnv_Call {
+	return &MockStore_ForgeUpdateOfEnv_Call{Call: _e.mock.On("ForgeUpdateOfEnv", forge, another)}
+}
+
+func (_c *MockStore_ForgeUpdateOfEnv_Call) Run(run func(forge *model.Forge, another bool)) *MockStore_ForgeUpdateOfEnv_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Forge
+		if args[0] != nil {
+			arg0 = args[0].(*model.Forge)
+		}
+		var arg1 bool
+		if args[1] != nil {
+			arg1 = args[1].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ForgeUpdateOfEnv_Call) Return(err error) *MockStore_ForgeUpdateOfEnv_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_ForgeUpdateOfEnv_Call) RunAndReturn(run func(forge *model.Forge, another bool) error) *MockStore_ForgeUpdateOfEnv_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ForgeUses provides a mock function for the type MockStore
 func (_mock *MockStore) ForgeUses() (map[int64]model.ForgeUse, error) {
 	ret := _mock.Called()
@@ -21834,6 +21891,69 @@ func (_c *MockStore_UserFeed_Call) RunAndReturn(run func(user *model.User) ([]*m
 	return _c
 }
 
+// UserRenewTokens provides a mock function for the type MockStore
+func (_mock *MockStore) UserRenewTokens(user *model.User, usedAccess string, usedRefresh string) error {
+	ret := _mock.Called(user, usedAccess, usedRefresh)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UserRenewTokens")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User, string, string) error); ok {
+		r0 = returnFunc(user, usedAccess, usedRefresh)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_UserRenewTokens_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UserRenewTokens'
+type MockStore_UserRenewTokens_Call struct {
+	*mock.Call
+}
+
+// UserRenewTokens is a helper method to define mock.On call
+//   - user *model.User
+//   - usedAccess string
+//   - usedRefresh string
+func (_e *MockStore_Expecter) UserRenewTokens(user any, usedAccess any, usedRefresh any) *MockStore_UserRenewTokens_Call {
+	return &MockStore_UserRenewTokens_Call{Call: _e.mock.On("UserRenewTokens", user, usedAccess, usedRefresh)}
+}
+
+func (_c *MockStore_UserRenewTokens_Call) Run(run func(user *model.User, usedAccess string, usedRefresh string)) *MockStore_UserRenewTokens_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UserRenewTokens_Call) Return(err error) *MockStore_UserRenewTokens_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_UserRenewTokens_Call) RunAndReturn(run func(user *model.User, usedAccess string, usedRefresh string) error) *MockStore_UserRenewTokens_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // UserResetSecret provides a mock function for the type MockStore
 func (_mock *MockStore) UserResetSecret(userID int64, now int64) (string, error) {
 	ret := _mock.Called(userID, now)
@@ -21896,6 +22016,78 @@ func (_c *MockStore_UserResetSecret_Call) Return(s string, err error) *MockStore
 }
 
 func (_c *MockStore_UserResetSecret_Call) RunAndReturn(run func(userID int64, now int64) (string, error)) *MockStore_UserResetSecret_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UserSignIn provides a mock function for the type MockStore
+func (_mock *MockStore) UserSignIn(user *model.User, forge *model.Forge, cols ...string) error {
+	var tmpRet mock.Arguments
+	if len(cols) > 0 {
+		tmpRet = _mock.Called(user, forge, cols)
+	} else {
+		tmpRet = _mock.Called(user, forge)
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for UserSignIn")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.User, *model.Forge, ...string) error); ok {
+		r0 = returnFunc(user, forge, cols...)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_UserSignIn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UserSignIn'
+type MockStore_UserSignIn_Call struct {
+	*mock.Call
+}
+
+// UserSignIn is a helper method to define mock.On call
+//   - user *model.User
+//   - forge *model.Forge
+//   - cols ...string
+func (_e *MockStore_Expecter) UserSignIn(user any, forge any, cols ...any) *MockStore_UserSignIn_Call {
+	return &MockStore_UserSignIn_Call{Call: _e.mock.On("UserSignIn",
+		append([]any{user, forge}, cols...)...)}
+}
+
+func (_c *MockStore_UserSignIn_Call) Run(run func(user *model.User, forge *model.Forge, cols ...string)) *MockStore_UserSignIn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.User
+		if args[0] != nil {
+			arg0 = args[0].(*model.User)
+		}
+		var arg1 *model.Forge
+		if args[1] != nil {
+			arg1 = args[1].(*model.Forge)
+		}
+		var arg2 []string
+		var variadicArgs []string
+		if len(args) > 2 {
+			variadicArgs = args[2].([]string)
+		}
+		arg2 = variadicArgs
+		run(
+			arg0,
+			arg1,
+			arg2...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UserSignIn_Call) Return(err error) *MockStore_UserSignIn_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_UserSignIn_Call) RunAndReturn(run func(user *model.User, forge *model.Forge, cols ...string) error) *MockStore_UserSignIn_Call {
 	_c.Call.Return(run)
 	return _c
 }

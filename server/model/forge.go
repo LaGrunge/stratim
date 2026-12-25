@@ -17,6 +17,7 @@ package model
 import (
 	"cmp"
 	"maps"
+	"net/url"
 	"strings"
 )
 
@@ -94,7 +95,19 @@ func (f *Forge) SameTarget(to *Forge) bool {
 		(f.SkipVerify || !to.SkipVerify)
 }
 
-func trimURL(url string) string { return strings.TrimRight(url, "/") }
+// trimURL is the url in one way of the many it can be written in.
+func trimURL(raw string) string {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	u.Host = strings.ToLower(u.Host)
+	if port := u.Port(); (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+port)
+	}
+	return u.String()
+}
 
 // loginURL is where people log in: the URL if there is no other address for it.
 func (f *Forge) loginURL() string { return cmp.Or(trimURL(f.OAuthHost), trimURL(f.URL)) }

@@ -155,7 +155,7 @@ func TestForgeByID(t *testing.T) {
 		return &manager{
 			store:      s,
 			setupForge: setup,
-			forgeCache: ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, forge.Forge]()),
+			forgeCache: ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, setForge]()),
 
 			forgeChanges: make(map[int64]uint64),
 		}

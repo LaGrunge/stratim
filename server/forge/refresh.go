@@ -16,6 +16,7 @@ package forge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"time"
@@ -25,6 +26,7 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // Refresher is an optional interface for OAuth token refresh support.
@@ -127,14 +129,18 @@ func refresh(ctx context.Context, refresher Refresher, _store store.Store, userI
 	}
 	signedIn := user.AccessToken != "" || user.RefreshToken != ""
 	if signedIn && time.Now().UTC().Unix() >= user.Expiry-tokenMinTTL {
+		usedAccess, usedRefresh := user.AccessToken, user.RefreshToken
 		userUpdated, err := refresher.Refresh(ctx, user)
 		if err != nil {
 			return nil, err
 		}
 		if userUpdated {
-			// only the forge tokens: a whole row could undo a change made since it
-			// was read
-			if err := _store.UpdateUserCols(user, "access_token", "refresh_token", "expiry"); err != nil {
+			err := _store.UserRenewTokens(user, usedAccess, usedRefresh)
+			if errors.Is(err, types.ErrForgeTokensOver) {
+				// those stored since are the ones to use, if there are any
+				user, err = _store.GetUser(userID)
+			}
+			if err != nil {
 				return nil, fmt.Errorf("store the new token: %w", err)
 			}
 		}

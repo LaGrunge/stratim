@@ -19,24 +19,20 @@ import type { QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { bodyOf, fieldsOf } from '../model/forges';
 import { changedIn, type Fields } from '../model/heldForm';
-import { isLost, whyOf } from './changeHeld';
+import { isLost, whyOf, type Went } from './changeHeld';
 import { HttpError } from './client';
 import { forgesQ } from './forgeList';
 import type { Forge } from './types';
 import { sendV1 } from './v1';
 
-/** How a change went. */
-export type ForgeWent =
-  | { is: 'done'; id?: number }
-  /** somebody else deleted it */
-  | { is: 'gone' }
-  /** somebody else changed the same fields */
-  | { is: 'met'; now: Forge; keys: string[] }
-  /** known: it did not come through */
-  | { is: 'failed'; known: boolean; why: string };
+type ForgeWent = Went<Forge>;
 
 const path = (id?: number) => apiPath('api/forges' + (id === undefined ? '' : `/${id}`));
-const read = async (qc: QueryClient) => (await qc.fetchQuery({ ...forgesQ(), staleTime: 0 })).items;
+/** As they are from now on: a read that was on its way before may tell what was. */
+async function read(qc: QueryClient) {
+  await qc.cancelQueries({ queryKey: forgesQ().queryKey });
+  return (await qc.fetchQuery({ ...forgesQ(), staleTime: 0 })).items;
+}
 const again = (qc: QueryClient) => qc.invalidateQueries({ queryKey: forgesQ().queryKey });
 const is404 = (e: unknown) => e instanceof HttpError && e.status === 404;
 
@@ -59,8 +55,17 @@ export async function addForge(qc: QueryClient, to: Fields, secrets: Fields): Pr
   }
 }
 
-/** was: as it was opened. The server takes all fields at once: what others changed besides is sent as it is. */
-export async function changeForge(qc: QueryClient, was: Forge, to: Fields, secrets: Fields): Promise<ForgeWent> {
+/**
+ * was: as it was opened; moved: the same forge has another kind or address now. The server takes all
+ * fields at once: what others changed besides is sent as it is.
+ */
+export async function changeForge(
+  qc: QueryClient,
+  was: Forge,
+  to: Fields,
+  secrets: Fields,
+  moved: boolean,
+): Promise<ForgeWent> {
   let now: Forge | undefined;
   try {
     now = (await read(qc)).find((f) => f.id === was.id);
@@ -73,11 +78,12 @@ export async function changeForge(qc: QueryClient, was: Forge, to: Fields, secre
   const mine = changedIn(before, to);
   const keys = changedIn(before, is).filter((key) => mine.includes(key) && changedIn(is, to).includes(key));
   if (keys.length) return { is: 'met', now, keys };
-  const want = { ...is, ...Object.fromEntries(mine.map((key) => [key, to[key]])) };
+  const own = Object.fromEntries(mine.map((key) => [key, to[key]]));
+  const want = { ...is, ...own };
   const open = !Object.keys(secrets).length;
   if (open && !changedIn(is, want).length) return done(qc);
   try {
-    await sendV1(qc, 'PATCH', path(was.id), bodyOf(want, secrets));
+    await sendV1(qc, 'PATCH', path(was.id), bodyOf(want, secrets, moved));
   } catch (e) {
     if (is404(e)) return { is: 'gone' };
     if (!isLost(e)) return failedBy(e);
@@ -85,8 +91,8 @@ export async function changeForge(qc: QueryClient, was: Forge, to: Fields, secre
       (all) => all.find((f) => f.id === was.id),
       () => undefined,
     );
-    // whether a secret came through nobody is told
-    return open && after && !changedIn(fieldsOf(after), to).length ? done(qc) : failedBy(e);
+    // whether a secret came through nobody is told; what others did meanwhile does not matter
+    return open && after && !changedIn(fieldsOf(after), own).length ? done(qc) : failedBy(e);
   }
   return done(qc);
 }

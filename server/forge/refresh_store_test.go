@@ -27,6 +27,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore"
 )
 
@@ -54,4 +55,46 @@ func TestRefreshKeepsTheSecret(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "new-access-token", stored.AccessToken)
 	assert.Equal(t, secret, stored.Hash, "the old secret is not written back")
+}
+
+// TestRefreshWhileTheTokensAreOver: what a refresh brings is not written over tokens that
+// were cleared or replaced since it began.
+func TestRefreshWhileTheTokensAreOver(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		since func(s store.Store, forge *model.Forge, user model.User) error
+		is    string
+	}{
+		{"the forge moved", func(s store.Store, forge *model.Forge, _ model.User) error {
+			forge.URL = "https://code.example.com"
+			return s.ForgeUpdate(forge)
+		}, ""},
+		{"they signed in again", func(s store.Store, forge *model.Forge, user model.User) error {
+			user.AccessToken, user.RefreshToken = "signed in", "signed in"
+			return s.UserSignIn(&user, forge, "access_token", "refresh_token")
+		}, "signed in"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := datastore.NewTestStoreOfEnv(t)
+			of := &model.Forge{Type: model.ForgeTypeGitea, URL: "https://git.example.com"}
+			require.NoError(t, s.ForgeCreate(of))
+			user := &model.User{ForgeID: of.ID, Login: "ann", ForgeRemoteID: "1", Hash: "h", AccessToken: "old", RefreshToken: "old", Expiry: time.Now().Unix() - 100}
+			require.NoError(t, s.CreateUser(user))
+			refresher := forge_mocks.NewMockRefresher(t)
+			refresher.On("Refresh", mock.Anything, mock.Anything).Return(true, nil).Run(func(args mock.Arguments) {
+				require.NoError(t, test.since(s, of, *user))
+				u, ok := args.Get(1).(*model.User)
+				require.True(t, ok)
+				u.AccessToken, u.RefreshToken, u.Expiry = "new", "new", time.Now().Unix()+3600
+			})
+			caller := *user
+			forge.Refresh(t.Context(), &refresherForge{MockForge: forge_mocks.NewMockForge(t), MockRefresher: refresher}, s, &caller)
+
+			stored, err := s.GetUser(user.ID)
+			require.NoError(t, err)
+			assert.Equal(t, test.is, stored.AccessToken)
+			assert.Equal(t, test.is, stored.RefreshToken)
+			assert.Equal(t, test.is, caller.AccessToken)
+		})
+	}
 }
