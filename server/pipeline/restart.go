@@ -35,7 +35,8 @@ import (
 // Restart a pipeline by creating a new one out of the old and start it. One made
 // out of a pipeline that nobody approved waits for the approval in its turn. One
 // that is stored and cannot start, as its config has a mistake, is given ended, with
-// what is wrong: it is made all the same.
+// what is wrong: it is made all the same. ErrFiltered tells that no workflow of its
+// config would run: none is made.
 func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipeline, user *model.User, repo *model.Repo, envs map[string]string) (*model.Pipeline, error) {
 	forge, err := restartForge(repo, lastPipeline)
 	if err != nil {
@@ -79,6 +80,13 @@ func Restart(ctx context.Context, store store.Store, lastPipeline *model.Pipelin
 	}
 	if err != nil {
 		return made.fail(ctx, err, "failure to createPipelineItems for "+repo.FullName)
+	}
+	if len(items) == 0 {
+		// nothing would ever end it
+		if err := Delete(store, repo, newPipeline); err != nil {
+			return made.fail(ctx, err, "failure to delete the empty restart for "+repo.FullName)
+		}
+		return nil, ErrFiltered
 	}
 	return made.start(ctx, items, nil)
 }

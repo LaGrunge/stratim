@@ -17,6 +17,7 @@
 import { Avatar } from '../avatar';
 import { Link } from '@tanstack/react-router';
 import type { Pipeline, PipelineSummary } from '../../lib/api/types';
+import { deployment } from '../../lib/model/actions';
 import { allCredited, beforeText } from '../../lib/model/credited';
 import { countSteps, queuedAt, runPhrase } from '../../lib/model/pipeline';
 import { ago } from '../../lib/model/days';
@@ -99,9 +100,17 @@ export function RunDetails({ p, now }: { p: PipelineSummary; now: number }) {
   ]);
   rows.push([
     'Trigger',
-    p.pull_request
-      ? `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
-      : `${trigger}${p.branch ? ` on ${p.branch}` : ''}`,
+    p.deploy ? (
+      <span className="whole">
+        {deployment(p.deploy)}
+        {p.author && ` by ${p.author}`}
+        {p.deploy.task && ` · task ${p.deploy.task}`}
+      </span>
+    ) : p.pull_request ? (
+      `${trigger} #${p.pull_request}${p.target_branch ? ` into ${p.target_branch}` : ''}`
+    ) : (
+      `${trigger}${p.branch ? ` on ${p.branch}` : ''}`
+    ),
   ]);
   if (p.approval?.by)
     rows.push([

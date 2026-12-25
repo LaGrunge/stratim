@@ -45,7 +45,7 @@
     font-size: 13px;
   }
   .ppl .btn[aria-disabled='true'],
-  .ppl .head .btn[disabled] {
+  .ppl :is(.head, .acts-bar) .btn[disabled] {
     opacity: 0.6;
     cursor: progress;
   }
@@ -64,6 +64,13 @@
   }
   .ppl .head .pop .mono {
     color: var(--ink3);
+  }
+  .ppl .meta .deploys {
+    max-width: 60ch;
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 600;
+    text-overflow: ellipsis;
   }
   .ppl .meta .by-whom {
     color: var(--ink);

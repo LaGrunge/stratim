@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -717,6 +718,7 @@ func TestPostPipeline(t *testing.T) {
 
 	t.Run("deployment is attributed to the session user, not the original author or repo owner", func(t *testing.T) {
 		parent := newErroredParent()
+		parent.Status = model.StatusSuccess
 		parent.Author, parent.Avatar, parent.Email, parent.Sender = "orig", "orig.png", "orig@example.com", "orig"
 		deployer := &model.User{ID: 2, Login: "deployer", Email: "deployer@example.com", Avatar: "deployer.png"}
 		deployConfig := []*forge_types.FileMeta{
@@ -736,21 +738,63 @@ func TestPostPipeline(t *testing.T) {
 	})
 }
 
-// A deployment is made only where the repo accepts them, which none does by default.
+// A deployment is made only where the repo accepts them, which none does by default, and
+// not of a pipeline of a fork, or of one that did not pass.
 func TestPostPipelineDeployment(t *testing.T) {
-	for _, settings := range [][]model.SettingsPatch{nil, {model.AcceptDeployments.Patch(false)}} {
+	for _, tt := range []struct {
+		settings []model.SettingsPatch
+		of       model.Pipeline
+		status   int
+		want     string
+	}{
+		{nil, model.Pipeline{Status: model.StatusSuccess}, http.StatusForbidden, ""},
+		{[]model.SettingsPatch{model.AcceptDeployments.Patch(false)}, model.Pipeline{Status: model.StatusSuccess}, http.StatusForbidden, ""},
+		{[]model.SettingsPatch{model.AcceptDeployments.Patch(true)}, model.Pipeline{Status: model.StatusSuccess, FromFork: true}, http.StatusConflict, "a pipeline of a fork cannot be deployed"},
+		{[]model.SettingsPatch{model.AcceptDeployments.Patch(true)}, model.Pipeline{Status: model.StatusFailure}, http.StatusConflict, "#2 did not pass"},
+		{[]model.SettingsPatch{model.AcceptDeployments.Patch(true)}, model.Pipeline{Status: model.StatusRunning}, http.StatusConflict, "#2 did not pass"},
+	} {
 		s := store_mocks.NewMockStore(t)
-		storetest.MockSettings(t, s, settings...)
+		storetest.MockSettings(t, s, tt.settings...)
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Set("store", s)
 		c.Set("repo", &model.Repo{ID: 1})
 		c.Set("user", &model.User{ID: 1})
-		c.Set("pipeline", &model.Pipeline{ID: 2, Number: 2, Status: model.StatusSuccess})
+		tt.of.ID, tt.of.Number, tt.of.Event = 2, 2, model.EventPull
+		c.Set("pipeline", &tt.of)
 		c.Request, _ = http.NewRequest(http.MethodPost, "?event=deployment", nil)
 		PostPipeline(NewIdempotencyKeys())(c)
 		c.Writer.WriteHeaderNow()
-		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, tt.status, w.Code)
+		assert.Contains(t, w.Body.String(), tt.want)
+	}
+}
+
+// What API v2 refuses in a target and a task is refused here too.
+func TestPostPipelineDeploymentTexts(t *testing.T) {
+	long := strings.Repeat("a", deployTextMaxLen+1)
+	for _, tt := range []struct{ name, query, want string }{
+		{"a long target", "?event=deployment&deploy_to=" + long, "at most 250 bytes"},
+		{"a long task", "?event=deployment&deploy_to=prod&deploy_task=" + long, "at most 250 bytes"},
+		{"a NUL in the target", "?event=deployment&deploy_to=pr%00od", "no control or format characters"},
+		{"a target read from the right", "?event=deployment&deploy_to=%E2%80%AEprod", "no control or format characters"},
+		{"two lines of a task", "?event=deployment&deploy_to=prod&deploy_task=a%0Ab", "no control or format characters"},
+		{"the task of a restart", "?deploy_task=a%0Ab", "no control or format characters"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := store_mocks.NewMockStore(t)
+			storetest.MockSettings(t, s, model.AcceptDeployments.Patch(true))
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("store", s)
+			c.Set("repo", &model.Repo{ID: 1})
+			c.Set("user", &model.User{ID: 1})
+			c.Set("pipeline", &model.Pipeline{ID: 2, Number: 2, Event: model.EventPush, Status: model.StatusSuccess})
+			c.Request, _ = http.NewRequest(http.MethodPost, tt.query, nil)
+			PostPipeline(NewIdempotencyKeys())(c)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), tt.want)
+		})
 	}
 }
 
@@ -768,7 +812,7 @@ func TestPostPipelineRestartFailed(t *testing.T) {
 		server.Config.Services.Manager = mockManager
 
 		mockStore := store_mocks.NewMockStore(t)
-		storetest.MockSettings(t, mockStore)
+		storetest.MockSettings(t, mockStore, model.AcceptDeployments.Patch(true))
 		mockStore.On("GetUser", int64(1)).Return(fakeUser, nil)
 		mockStore.On("WorkflowList", parent).Return(workflows, nil).Maybe()
 		mockStore.On("PipelineFind", mock.Anything, mock.Anything).Return(nil, nil).Maybe()

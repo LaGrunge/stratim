@@ -48,6 +48,20 @@ export function restartOffer(
   return failedOrKilled > 0 || k === 'fail' || k === 'killed' ? 'failed' : 'all';
 }
 
+/** What a deployment is called: where to, if that is told. */
+export const deployment = ({ to }: { to: string }) => (to ? `Deployment to ${to}` : 'Deployment');
+
+/** Why who sees it may not restart it: a restart of a deployment asks what a deployment asks. */
+export function noRestart(p: Pick<PipelineSummary, 'number' | 'repo' | 'rights' | 'from_fork' | 'deploy'>): string {
+  if (!p.rights.push) return `To restart it you need push access to ${p.repo}.`;
+  if (p.from_fork) return `#${p.number} is of a fork: a pipeline of a fork cannot be deployed.`;
+  const what = p.deploy?.to ? `a deployment to ${p.deploy.to}` : 'a deployment';
+  return (
+    `#${p.number} is ${what}, and the repo does not allow deployments. ` +
+    'Who administers the repo can allow them in its settings.'
+  );
+}
+
 /** As the server counts them: model.StatusValue.IsFailure. */
 export const didFail = (status: string) => ['failure', 'error', 'timeout', 'killed'].includes(status);
 

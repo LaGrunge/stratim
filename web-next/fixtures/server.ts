@@ -72,6 +72,7 @@ import {
   logSpec,
   type LogSpec,
   MTR_CAUSE_TITLE,
+  REPO_ID,
   SHAPES,
   ticketsOf,
 } from './data.ts';
@@ -84,7 +85,7 @@ import { endPull, pullDetail, pullList, reopenPulls, setCrowd } from './pulls.ts
 import { outputFile, outputPage, outputsPage, outputText } from './outputs.ts';
 import { CHANGED, peopleList, PICTURES, setTeam, teamPulls } from './team.ts';
 import { first, lose, queue, take } from './waits.ts';
-import { branchList, givenVariables, runMode, runPreview, setRun, type RunMode } from './run.ts';
+import { branchList, givenVariables, runMode, deployPreview, runPreview, setRun, type RunMode } from './run.ts';
 import { failedPipelines, movePlan, planOf, resetPlans } from './restart.ts';
 import { statsReport, statsSteps, type StatsMode } from './stats.ts';
 import {
@@ -468,6 +469,7 @@ function rights(): PipelineSummary['rights'] {
 function summary(of: PipelineSummary): PipelineSummary {
   const p = { ...of, tickets: ticketsOf(of.title, of.source_branch ?? of.branch), rights: rights() } as PipelineSummary;
   p.may_restart = p.rights.push === true;
+  p.may_deploy = p.may_restart && p.repo_id === REPO_ID && !p.from_fork && p.status === 'success';
   if (!NO_CAUSE) return p;
   return {
     ...p,
@@ -944,7 +946,15 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
   if (mode === 'slow') await new Promise((done) => setTimeout(done, 5000));
   if (mode === 'down') return error(503, 'unavailable', 'the forge did not answer as it should: try again');
   if (what === 'branches') return send(req, res, 200, branchList(defaultBranch));
-  const p = runPreview(repo, defaultBranch, asked);
+  const deploy = asked.deploy as { pipeline: number } | undefined;
+  const of = deploy && [...pipelines.values()].find((x) => x.repo === repo && x.number === deploy.pipeline);
+  if (deploy && !of) return error(400, 'invalid_request', `deploy: there is no pipeline #${deploy.pipeline}`);
+  if (of && mode === 'no-deploys') return error(409, 'conflict', 'the repo does not allow deployments');
+  if (of?.from_fork)
+    return error(409, 'conflict', `#${of.number} is of a fork: a pipeline of a fork cannot be deployed`);
+  if (of && of.status !== 'success')
+    return error(409, 'conflict', `#${of.number} did not pass: only a pipeline that passed can be deployed`);
+  const p = of ? deployPreview(of, asked) : runPreview(repo, defaultBranch, asked);
   if (!p) return error(400, 'invalid_request', `branch: there is no ${String(asked.branch)}`);
   if (what === 'pipelines/preview') return send(req, res, 200, p);
   const key = req.headers['idempotency-key'] as string | undefined;
@@ -952,9 +962,10 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
   if (again) return send(req, res, 201, { ...summary(again), event_id: nextId - 1 }, { 'Idempotent-Replayed': 'true' });
   if (mode === 'refused' || !p.starts) return error(409, 'conflict', `no workflow of ${p.branch} would run`);
   const made = create(new URL('http://fixture/?repo=' + repo));
-  made.trigger = 'manual';
+  made.trigger = of ? 'deployment' : 'manual';
+  if (of) made.deploy = asked.deploy as PipelineSummary['deploy'];
   made.branch = p.branch;
-  made.title = asked.message ? String(asked.message) : made.title;
+  made.title = of ? of.title : asked.message ? String(asked.message) : made.title;
   made.variables = asked.variables as Record<string, string> | undefined;
   if (key) restarts.set(key, made.id);
   return send(req, res, 201, { ...summary(made), event_id: nextId - 1 });

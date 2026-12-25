@@ -34,8 +34,9 @@ func Cancels(repo *model.Repo, is model.SettingsInForce, pipeline *model.Pipelin
 }
 
 // Same tells two pipelines of the same event and context: the branch, with
-// the cron or the workflow picked by hand, or the pull request, by its number, else
-// its page: those of two forks may have branches of the same name.
+// the cron or the workflow picked by hand, the target of a deployment, or the pull
+// request, by its number, else its page: those of two forks may have branches of the
+// same name.
 func Same(a, b *model.Pipeline) bool {
 	if a.Event != b.Event {
 		return false
@@ -55,6 +56,8 @@ func Same(a, b *model.Pipeline) bool {
 			return a.ForgeURL == b.ForgeURL // its page
 		}
 		return a.Refspec == b.Refspec
+	case model.EventDeploy:
+		return a.DeployTo == b.DeployTo && a.Refspec == b.Refspec
 	default:
 		return a.Refspec == b.Refspec
 	}
@@ -107,6 +110,8 @@ func key(p *model.Pipeline) (key [3]string, known bool) {
 	case model.EventPull, model.EventPullClosed, model.EventPullMetadata:
 		key[1] = model.PullRequestOf(p.Event, p.Ref)
 		return key, key[1] != ""
+	case model.EventDeploy:
+		key[1], key[2] = p.Refspec, p.DeployTo
 	default:
 		key[1] = p.Refspec
 	}

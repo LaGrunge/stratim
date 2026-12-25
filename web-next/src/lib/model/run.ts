@@ -32,6 +32,14 @@ export interface RunForm {
   /** '': all that run by hand */
   workflow: string;
   vars: Variable[];
+  /** a deployment: of a pipeline, so of no branch and no workflow */
+  deploy?: Deploy;
+}
+
+export interface Deploy {
+  pipeline: number;
+  to: string;
+  task: string;
 }
 
 /** What a form begins with, when nothing is changed: nothing, or the pipeline it repeats. */
@@ -68,6 +76,7 @@ export function formOf(s: RunSearch, base: RunBase): RunForm {
     branch: s.branch ?? base.branch,
     workflow: s.workflow === ALL ? '' : (s.workflow ?? base.workflow),
     vars: [...vars].map(([n, v]) => newVariable(n, v)),
+    ...(s.deploy && { deploy: { pipeline: s.deploy, to: s.to ?? '', task: s.task ?? '' } }),
   };
 }
 
@@ -86,6 +95,7 @@ export const touchedOf = (s: RunSearch): Touched => ({
 export function filled(f: RunForm, base: RunBase, touched: Touched): RunForm {
   const there = new Set(f.vars.map((v) => v.name));
   return {
+    ...f,
     branch: f.branch ?? base.branch,
     workflow: touched.workflow ? f.workflow : base.workflow,
     vars: [
@@ -107,11 +117,14 @@ export const unsaid = ({ name, value }: Pick<Variable, 'name' | 'value'>, base: 
  * tell yet whether it is that of a secret.
  */
 export function searchOf(f: RunForm, base: RunBase, from?: number, naming?: number): RunSearch {
-  const out: RunSearch = {
-    from,
-    branch: f.branch === base.branch ? undefined : f.branch,
-    workflow: f.workflow === base.workflow ? undefined : f.workflow || ALL,
-  };
+  const { deploy } = f;
+  const out: RunSearch = deploy
+    ? { deploy: deploy.pipeline, to: deploy.to.trim() || undefined, task: deploy.task.trim() || undefined }
+    : {
+        from,
+        branch: f.branch === base.branch ? undefined : f.branch,
+        workflow: f.workflow === base.workflow ? undefined : f.workflow || ALL,
+      };
   const left = new Set(Object.keys(base.vars));
   const empty: string[] = [];
   for (const { id, name, value } of f.vars) {
@@ -176,9 +189,11 @@ export function varFaults(s: Sorted, p: RunPreview | undefined): Map<number | st
 /** The same form gives the same request, whatever was changed first in it. */
 export function requestOf(f: RunForm): RunRequest {
   const vars = f.vars.filter((v) => v.name).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const task = f.deploy?.task.trim();
   return {
-    ...(f.branch && { branch: f.branch }),
-    ...(f.workflow && { workflow: f.workflow }),
+    ...(f.deploy
+      ? { deploy: { pipeline: f.deploy.pipeline, to: f.deploy.to.trim(), ...(task && { task }) } }
+      : { ...(f.branch && { branch: f.branch }), ...(f.workflow && { workflow: f.workflow }) }),
     ...(vars.length && { variables: Object.fromEntries(vars.map((v) => [v.name, v.value])) }),
   };
 }

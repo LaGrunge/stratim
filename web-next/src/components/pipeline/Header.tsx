@@ -27,8 +27,10 @@ import type { PipelineSummary, RestartPlan } from '../../lib/api/types';
 import {
   actionError,
   cancelNote,
+  deployment,
   canCancel,
   restartableWorkflows,
+  noRestart,
   restartOffer,
   type Action,
 } from '../../lib/model/actions';
@@ -172,7 +174,7 @@ export const Header = memo(function Header({
     setChoice('failed');
   }, [p.id]);
 
-  const needsPush = `To restart it you need push access to ${p.repo}.`;
+  const needsPush = noRestart(p);
   /** of the pipeline on the page; 0: the page was left */
   const idRef = useRef(0);
   useLayoutEffect(() => {
@@ -358,10 +360,10 @@ export const Header = memo(function Header({
           )}
         </div>
       )}
-      {offer && !may && (offer === 'all' || compact) && (
+      {offer && !may && (offer === 'all' || compact || p.rights.push) && (
         <button className="btn" disabled title={needsPush} data-testid="restart">
           <Icon name="restart" />
-          {offer === 'all' ? 'Restart' : CHOICES.failed}
+          {offer === 'all' || phone ? 'Restart' : CHOICES.failed}
         </button>
       )}
       {offer === 'all' && may && (
@@ -420,7 +422,13 @@ export const Header = memo(function Header({
   );
   const denied = offer && !may && !compact && (
     <p className="rp-no" data-testid="restart-denied">
-      To restart it you need push access to <span className="mono">{p.repo}</span>.
+      {p.rights.push ? (
+        needsPush
+      ) : (
+        <>
+          To restart it you need push access to <span className="mono">{p.repo}</span>.
+        </>
+      )}
     </p>
   );
   const line = offer === 'failed' && !compact && (
@@ -632,6 +640,14 @@ function HeaderMeta({
   const warnings = hasPipelineErrors(p) ? 0 : pipelineWarnings(p);
   return (
     <div className="meta">
+      {p.deploy && (
+        <>
+          <span className="deploys" title={deployment(p.deploy)} data-testid="deploys-to">
+            {deployment(p.deploy)}
+          </span>
+          <span className="dot">·</span>
+        </>
+      )}
       <State p={p} kind={kind} />
       {(p.source_branch || p.branch) && (
         <>
@@ -858,6 +874,17 @@ function MoreMenu({
               data-testid="run-again"
             >
               <span className="pop-t">Run again…</span>
+            </Link>
+          )}
+          {may.deploy && (
+            <Link
+              role="menuitem"
+              className="pop-i"
+              {...startLink(p.repo, { deploy: p.number })}
+              onClick={close}
+              data-testid="deploy"
+            >
+              <span className="pop-t">Deploy…</span>
             </Link>
           )}
           <button

@@ -41,7 +41,7 @@ func TestPreviewerKeepsConfigs(t *testing.T) {
 	p := newPreviewer(func() time.Time { return now })
 	repo := &model.Repo{ID: 1, FullName: "a/b"}
 	read := func(commit string) error {
-		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, configs, nil, nil, repo, "", &model.Pipeline{Commit: commit})
+		_, err := p.config(t.Context(), previewKey{repoID: 1, commit: commit}, configs, nil, nil, nil, repo, "", &model.Pipeline{Commit: commit})
 		return err
 	}
 	fetch := func(err error) {

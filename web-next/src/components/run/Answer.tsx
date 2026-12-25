@@ -23,12 +23,18 @@ import { hiddenErrors } from '../../lib/model/pipelineErrors';
 import { reasonOf } from '../../lib/reason';
 import { Icon } from '../glyphs';
 
-/** What a form does with the pipeline: it starts one, or saves a cron that will. */
+/** What a form does with the pipeline: it starts one, saves a cron that will, or deploys one. */
 const WORDS = {
   hand: { still: 'You can start it all the same', then: 'the files are read then', runs: 'as it is asked for now' },
   cron: { still: 'It can be saved all the same', then: 'the files are read at each run', runs: 'on this cron' },
+  deploy: { still: 'You can deploy it all the same', then: 'its files are read then', runs: '' },
 };
 type Of = keyof typeof WORDS;
+/** The pipeline deployed, and where to; '': not said yet. */
+export interface Deployed {
+  number: number;
+  to: string;
+}
 
 export interface StartFault {
   title: string;
@@ -58,7 +64,8 @@ export function Answer({
   busy,
   marked,
   started,
-  of = 'hand',
+  deploy,
+  of = deploy ? 'deploy' : 'hand',
   folds = false,
   onRead,
   onAnother,
@@ -82,6 +89,7 @@ export function Answer({
   marked: boolean;
   /** why the start failed */
   started: StartFault | undefined;
+  deploy?: Deployed;
   of?: Of;
   /** those left out are told when they are asked for */
   folds?: boolean;
@@ -127,11 +135,13 @@ export function Answer({
         <Unanswered error={error} refused={refused} of={of}>
           {again}
         </Unanswered>
+      ) : deploy && !deploy.to ? (
+        <p>Name a target: what will start is told then.</p>
       ) : !p ? (
         <>
           <h2>It will start</h2>
           <p>
-            Reading the files on {forge}
+            Reading the files {deploy ? `of #${deploy.number}` : `on ${forge}`}
             {waited >= SLOW_S ? long : '.'}
           </p>
           <div className="sk" aria-hidden="true">
@@ -150,7 +160,7 @@ export function Answer({
           )}
           <div className={old ? 'old' : undefined} aria-busy={busy}>
             {error && <p className="bad">It could not be read again. {reasonOf(error)}</p>}
-            <Told p={p} repo={repo} marked={marked} of={of} folds={folds}>
+            <Told p={p} repo={repo} marked={marked} of={of} deploy={deploy} folds={folds}>
               {again}
             </Told>
           </div>
@@ -164,7 +174,11 @@ export function Answer({
 function Unanswered({ error, refused, of, children }: { error: Error; refused: boolean; of: Of; children: ReactNode }) {
   return (
     <div role="alert">
-      <h2>{refused ? 'It cannot be started now' : 'What would start could not be read'}</h2>
+      <h2>
+        {refused
+          ? `It cannot be ${of === 'deploy' ? 'deployed' : 'started now'}`
+          : 'What would start could not be read'}
+      </h2>
       <p>
         {reasonOf(error) + ' '}
         {!refused && `So it is not known what would start. ${WORDS[of].still}: ${WORDS[of].then}.`}
@@ -179,6 +193,7 @@ function Told({
   repo,
   marked,
   of,
+  deploy,
   folds,
   children,
 }: {
@@ -186,6 +201,7 @@ function Told({
   repo: string;
   marked: boolean;
   of: Of;
+  deploy: Deployed | undefined;
   folds: boolean;
   children: ReactNode;
 }) {
@@ -193,8 +209,11 @@ function Told({
     case 'starts':
       return (
         <>
-          <h2>It will start {count(running(p).length)}</h2>
-          <Cancels p={p} repo={repo} />
+          <h2>
+            It will start {count(running(p).length)}
+            {deploy && ` on ${deploy.to}`}
+          </h2>
+          <Cancels p={p} repo={repo} deploy={!!deploy} />
           <ul className="wfs">
             {running(p).map((w) => (
               <li key={w.name}>
@@ -214,8 +233,10 @@ function Told({
       return (
         <>
           <div className="er" role="alert">
-            <b>It would start nothing</b>
-            <span>There are no pipeline files on {p.branch}.</span>
+            <b>{NOTHING(deploy)}</b>
+            <span>
+              {deploy ? `#${deploy.number} has no pipeline files.` : `There are no pipeline files on ${p.branch}.`}
+            </span>
           </div>
           <div className="acts">{children}</div>
         </>
@@ -228,19 +249,27 @@ function Told({
             <p>It is marked, with the reason beside it. What will start is told then.</p>
           </>
         );
-      return <Errors p={p}>{children}</Errors>;
+      return (
+        <Errors p={p} deploy={deploy}>
+          {children}
+        </Errors>
+      );
     case 'nothing': {
       const fault = pickedFault(p);
       const hint = !fault && p.workflows.some((w) => w.why?.kind === 'event');
       return (
         <>
           <div className="er" role="alert">
-            <b>It would start nothing</b>
+            <b>{NOTHING(deploy)}</b>
             <span>
               {fault ??
-                (p.workflows.length === 1
-                  ? `The workflow of ${p.branch} does not run ${WORDS[of].runs}.`
-                  : `None of the ${p.workflows.length} workflows of ${p.branch} runs ${WORDS[of].runs}.`)}
+                (deploy
+                  ? p.workflows.length === 1
+                    ? `Its workflow does not run on a deployment to ${deploy.to}.`
+                    : `None of the ${p.workflows.length} workflows run on a deployment to ${deploy.to}.`
+                  : p.workflows.length === 1
+                    ? `The workflow of ${p.branch} does not run ${WORDS[of].runs}.`
+                    : `None of the ${p.workflows.length} workflows of ${p.branch} runs ${WORDS[of].runs}.`)}
             </span>
           </div>
           <Left p={p} title={fault ? 'Left out' : 'Why'} />
@@ -249,20 +278,27 @@ function Told({
               A workflow runs by hand with <code>event: manual</code> in its <code>when</code>.
             </p>
           )}
+          {hint && deploy && (
+            <p className="hp">
+              A workflow runs on a deployment with <code>event: deployment</code> in its <code>when</code>.
+            </p>
+          )}
           {hint && of === 'cron' && (
             <p className="hp">
               Pick one of them under What to run: it then runs whatever its <code>when</code> says. Or add{' '}
               <code>event: cron</code> to that.
             </p>
           )}
-          <div className="acts">{children}</div>
+          {!deploy && <div className="acts">{children}</div>}
         </>
       );
     }
   }
 }
 
-function Errors({ p, children }: { p: RunPreview; children: ReactNode }) {
+const NOTHING = (deploy: Deployed | undefined) => (deploy ? 'It starts nothing' : 'It would start nothing');
+
+function Errors({ p, deploy, children }: { p: RunPreview; deploy: Deployed | undefined; children: ReactNode }) {
   const errors = errorsOf(p);
   const first = errors.map((e) => fileUrl(p, e.file)).find(Boolean);
   const more = errors.length - MAX_ERRORS + hiddenErrors(p).errors;
@@ -278,7 +314,11 @@ function Errors({ p, children }: { p: RunPreview; children: ReactNode }) {
         ))}
         {more > 0 && <span>and {more} more</span>}
       </div>
-      <p className="hp">Repair it on {p.branch}, then read it again.</p>
+      <p className="hp">
+        {deploy
+          ? `A deployment runs with the files as #${deploy.number} had them.`
+          : `Repair it on ${p.branch}, then read it again.`}
+      </p>
       <div className="acts">
         {first && (
           <a className="btn" href={first} target="_blank" rel="noopener noreferrer">
@@ -291,7 +331,7 @@ function Errors({ p, children }: { p: RunPreview; children: ReactNode }) {
   );
 }
 
-function Cancels({ p, repo }: { p: RunPreview; repo: string }) {
+function Cancels({ p, repo, deploy }: { p: RunPreview; repo: string; deploy: boolean }) {
   if (!p.cancels?.length) return null;
   return (
     <p className="cnl" data-testid="run-cancels">
@@ -304,7 +344,7 @@ function Cancels({ p, repo }: { p: RunPreview; repo: string }) {
           </Link>
         </span>
       ))}
-      , started by hand on {p.branch} before it.
+      , started {!deploy && `by hand on ${p.branch} `}before it.
     </p>
   );
 }

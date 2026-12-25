@@ -69,7 +69,7 @@ Enables handling webhook's pull request event. If disabled, then pipeline won't 
 
 ## Allow deployments
 
-Enables a pipeline to be started with the `deploy` event from a successful pipeline.
+Enables a pipeline to be started with the `deployment` event from a successful pipeline, by those who may push. In the UI it is **Deploy…** in the menu of the pipeline: it asks for the target and tells which workflows will run before anything starts. A pipeline of a fork cannot be deployed. The restart of a deployment needs this option too, also of one that the forge made.
 
 :::danger
 Only activate this option if you trust all users who have push access to your repository.

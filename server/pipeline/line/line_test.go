@@ -47,6 +47,34 @@ func TestSameOfPullRequests(t *testing.T) {
 	assert.True(t, Same(mr, pull(model.EventPull, "refs/merge-requests/3/merge", "a:main")))
 }
 
+func TestSameOfDeployments(t *testing.T) {
+	to := func(target string) *model.Pipeline {
+		return &model.Pipeline{Event: model.EventDeploy, DeployTo: target}
+	}
+	assert.True(t, Same(to("production"), to("production")))
+	assert.False(t, Same(to("production"), to("staging")))
+
+	running, held := to("production"), to("staging")
+	running.ID, running.Number, running.Status = 1, 1, model.StatusRunning
+	held.ID, held.Number, held.Status = 2, 2, model.StatusBlocked
+	assert.False(t, Replaces(held, running), "a deployment cancels none to another target")
+	newer := to("production")
+	newer.ID, newer.Number, newer.Status = 3, 3, model.StatusRunning
+	is := storetest.InForce(t, model.CancelPreviousEvents.Patch([]model.WebhookEvent{model.EventDeploy}))
+	assert.Empty(t, keysOf(Outdated(&model.Repo{}, is, []*model.Pipeline{newer, held, running})))
+	newer.DeployTo = "staging"
+	assert.Equal(t, []int64{2}, keysOf(Outdated(&model.Repo{}, is, []*model.Pipeline{newer, held, running})))
+}
+
+func keysOf(outdated map[int64]bool) (ids []int64) {
+	for id, is := range outdated {
+		if is {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 type active []*model.Pipeline
 
 func (a active) GetActivePipelineList(*model.Repo) ([]*model.Pipeline, error) { return a, nil }
@@ -128,7 +156,7 @@ func TestOutdatedAsNewer(t *testing.T) {
 			p := &model.Pipeline{
 				ID: 100 + number, Number: number, Event: events[r.IntN(1+r.IntN(len(events)))], Status: model.StatusBlocked,
 				Branch: pick(r, "main", "dev"), Cron: pick(r, "a", "b"), SelectedWorkflow: pick(r, "", "x.yaml"),
-				Ref: pick(r, "refs/pull/1/head", "refs/pull/2/head", "refs/heads/main"), ForgeURL: pick(r, "", "/1", "/2"), Refspec: pick(r, "", "a:b", "c:b"),
+				Ref: pick(r, "refs/pull/1/head", "refs/pull/2/head", "refs/heads/main"), ForgeURL: pick(r, "", "/1", "/2"), Refspec: pick(r, "", "a:b", "c:b"), DeployTo: pick(r, "production", "staging"),
 			}
 			if r.IntN(3) == 0 {
 				p.Event = model.EventPull

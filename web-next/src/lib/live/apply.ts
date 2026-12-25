@@ -53,6 +53,8 @@ export function applyEvents(p: PipelineSummary, evs: readonly PipelineEvent[]): 
     next = out;
     if (ev.type !== 'pipeline.finished') continue;
     if ((wasCanceled(ev.status) && !next.canceled) || (ev.status === 'error' && !next.errors?.length)) stale = true;
+    // whether it can be deployed now, no event tells
+    if (ev.status === 'success' && next.rights.push && !next.from_fork && !next.may_deploy) stale = true;
   }
   return { summary: next, stale };
 }

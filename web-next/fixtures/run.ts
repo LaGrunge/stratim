@@ -14,11 +14,21 @@
 
 // What a pipeline started by hand would run, for the fixture server: the
 // branches of a repository and the workflows on each.
-import { REPO_ID } from './data.ts';
+import { REPO_ID, WORKFLOWS } from './data.ts';
 import type { PipelineSummary, RunParam, RunPreview, RunRequest, RunWorkflow } from '../src/lib/api/types.ts';
 
 /** How the forge and the server stand: POST /__fixture/run?mode=. */
-export type RunMode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'refused';
+export type RunMode =
+  | 'whole'
+  | 'slow'
+  | 'down'
+  | 'denied'
+  | 'moved'
+  | 'cancels'
+  | 'refused'
+  | 'broken'
+  | 'empty'
+  | 'no-deploys';
 let mode: RunMode = 'whole';
 export const setRun = (m: RunMode) => void (mode = m);
 export const runMode = () => mode;
@@ -174,6 +184,49 @@ export function runPreview(
   out.starts = !out.errors && out.workflows.some((w) => w.state === 'runs');
   if (mode === 'cancels' && out.starts) out.cancels = [4310];
   return out;
+}
+
+const CHANNEL = param('CHANNEL', ['publish-packages'], 'testing', {
+  description: 'Where the packages go',
+  options: ['testing', 'stable'],
+});
+
+/** What a deployment of a pipeline would run: another set for each target. */
+export function deployPreview(of: PipelineSummary, req: RunRequest): RunPreview {
+  const to = req.deploy?.to ?? '';
+  const only = (target: string): Pick<RunWorkflow, 'state' | 'why'> =>
+    to.startsWith(target)
+      ? { state: 'runs' }
+      : { state: 'left_out', why: { kind: 'evaluate', want: [`CI_PIPELINE_DEPLOY_TARGET == "${target}"`] } };
+  const workflows: RunWorkflow[] = [
+    { name: 'publish-packages', count: 1, ...only('production') },
+    { name: 'update-repo-index', count: 1, after: ['publish-packages'], ...only('production') },
+    { name: 'smoke-staging', count: 1, ...only('staging') },
+    ...WORKFLOWS.map(
+      (name): RunWorkflow => ({
+        name,
+        state: 'left_out',
+        why: { kind: 'event', want: ['push', 'pull_request'] },
+      }),
+    ),
+  ];
+  const at = { branch: of.branch ?? '', commit: of.commit ?? '', params: [], targets: ['production', 'staging'] };
+  if (mode === 'broken')
+    return {
+      ...at,
+      starts: false,
+      workflows: workflows.map(({ name }) => ({ name, state: name === 'publish-packages' ? 'unread' : 'left_out' })),
+      errors: [{ type: 'compiler', file: '.woodpecker/publish.yaml', message: 'line 3: did not find expected key' }],
+      errors_total: 1,
+    };
+  if (mode === 'empty') return { ...at, starts: false, no_config: true, workflows: [] };
+  return {
+    ...at,
+    cancels: mode === 'cancels' && to ? [4310] : undefined,
+    starts: workflows.some((w) => w.state === 'runs'),
+    workflows,
+    params: to.startsWith('production') ? [CHANNEL] : [],
+  };
 }
 
 /** The newest cron run was given variables: to run it again. */

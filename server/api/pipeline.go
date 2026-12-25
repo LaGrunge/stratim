@@ -42,6 +42,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/testresults"
+	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
 // CreatePipeline
@@ -678,7 +679,10 @@ func postPipeline(c *gin.Context, keys IdempotencyKeys) {
 			_ = c.AbortWithError(http.StatusForbidden, fmt.Errorf("repo does not allow deployments"))
 			return
 		}
-		// The deployment is attributed to whoever triggered it, not the original pipeline's author.
+		if err := view.Deployable(session.Pipeline(c)); err != nil {
+			c.String(http.StatusConflict, err.Error())
+			return
+		}
 		deployer := session.User(c)
 		if deployer == nil {
 			_ = c.AbortWithError(http.StatusUnauthorized, fmt.Errorf("user not found in session"))
@@ -688,6 +692,14 @@ func postPipeline(c *gin.Context, keys IdempotencyKeys) {
 		if to, ok := c.GetQuery("deploy_to"); ok {
 			req.deploy.deployTo = &to
 		}
+	}
+	texts := []*string{req.deployTask}
+	if req.deploy != nil {
+		texts = append(texts, req.deploy.deployTo)
+	}
+	if err := checkDeployTexts(texts...); err != nil {
+		c.String(http.StatusBadRequest, err.Error())
+		return
 	}
 
 	restartPipeline(c, keys, "restart", req, pipeline.Restart)
@@ -773,6 +785,18 @@ func restartFailed(how pipeline.FailedRestart) restartFunc {
 // restart.
 func restartPipeline(c *gin.Context, keys IdempotencyKeys, what string, req restartRequest, restart restartFunc) {
 	repo, pl := session.Repo(c), session.Pipeline(c)
+	if err := view.RestartOfDeployment(store.FromContext(c), repo, pl, session.Bot(c)); err != nil {
+		refused, ok := errors.AsType[*view.Error](err)
+		switch {
+		case !ok:
+			_ = c.AbortWithError(http.StatusInternalServerError, err)
+		case refused.Kind == view.Forbidden:
+			c.String(http.StatusForbidden, "%s", refused)
+		default:
+			c.String(http.StatusConflict, "%s", refused)
+		}
+		return
+	}
 	user, err := store.FromContext(c).GetUser(repo.UserID)
 	if err != nil {
 		handleDBError(c, err)
@@ -806,16 +830,10 @@ func restartPipelineAs(c *gin.Context, user *model.User, repo *model.Repo, pl *m
 		pl.DeployTask = *req.deployTask
 	}
 	if req.deploy != nil {
-		pl.Event = model.EventDeploy
-		pl.Author = req.deploy.deployer.Login
-		pl.Avatar = req.deploy.deployer.Avatar
-		pl.Email = req.deploy.deployer.Email
-		pl.Sender = req.deploy.deployer.Login
+		pipeline.AsDeployment(pl, req.deploy.deployer)
 		if req.deploy.deployTo != nil {
 			pl.DeployTo = *req.deploy.deployTo
 		}
-		// a workflow picked for the manual run must not narrow the deployment
-		pl.SelectedWorkflow = ""
 	}
 
 	return restart(c, _store, pl, user, repo, req.envs)

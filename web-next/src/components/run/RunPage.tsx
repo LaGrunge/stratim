@@ -13,17 +13,19 @@
 // limitations under the License.
 
 // Start a pipeline by hand: the branch, the workflow, the parameters, and
-// beside them what will start. Start works at once, whatever is still read.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// beside them what will start. Or deploy one that passed: the target, the task,
+// the parameters, and the same beside them. Start works at once, whatever is still read.
+import { Fragment, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { HttpError, keys } from '../../lib/api/client';
 import { forget, useKept, type Kept } from '../../lib/api/kept';
 import { repeated, runQ, startRun, startsOf, startSlot, valuesMissing } from '../../lib/api/run';
 import { runRepoQ, type RunRepo } from '../../lib/api/runRepo';
-import type { RunPreview, RunRequest } from '../../lib/api/types';
+import type { PipelineSummary, RunPreview, RunRequest } from '../../lib/api/types';
 import { forgeName } from '../../lib/forge';
 import { useLive } from '../../lib/live/useLive';
+import { useClock } from '../../lib/hooks';
 import { useLayout, useStyled } from '../../lib/layout';
 import { runLink } from '../../lib/links';
 import {
@@ -44,10 +46,12 @@ import {
   unsaid,
   varFaults,
   verdict,
+  type Deploy,
   type RunBase,
   type RunForm as Form,
 } from '../../lib/model/run';
-import type { RunSearch } from '../../lib/model/runSearch';
+import { MAX_DEPLOY_TEXT, type RunSearch } from '../../lib/model/runSearch';
+import { agoLong } from '../../lib/model/days';
 import { repoParams } from '../../lib/model/pipelines';
 import { reasonOf } from '../../lib/reason';
 import { Back } from '../Back';
@@ -71,27 +75,34 @@ export function RunPage() {
   const qc = useQueryClient();
   const full = `${owner}/${name}`;
   const repo = useQuery(runRepoQ(qc, full));
-  // the pipeline to repeat; the address changes with the form, and is read only as it opens
+  const { deploy } = search;
+  const other = deploy ?? search.from;
+  // the pipeline to repeat or to deploy; the address changes with the form, and is read only as it opens
   const from = useQuery({
-    queryKey: ['run-from', full, search.from],
-    queryFn: () => repeated(qc, full, search.from!),
-    enabled: search.from !== undefined,
+    queryKey: ['run-from', full, other],
+    queryFn: () => repeated(qc, full, other!),
+    enabled: other !== undefined,
     staleTime: Infinity,
     retry: false,
   });
   const styled = useStyled(narrow);
   const live = useLive();
   useEffect(() => live.start(), [live]);
-  const waits = !styled || repo.isPending || (search.from !== undefined && !from.isFetched);
-  // one of a fork ran on a branch that is not here
-  const fork = !!from.data?.from_fork;
+  const waits = !styled || repo.isPending || (other !== undefined && !from.isFetched);
+  // one of a fork ran on a branch that is not here; a deployment runs its commit
+  const fork = !deploy && !!from.data?.from_fork;
   const p = fork ? undefined : from.data;
   const base = useMemo<RunBase>(
     () =>
-      p ? { branch: p.source_branch ?? p.branch, workflow: p.picked_workflow ?? '', vars: p.variables ?? {} } : EMPTY,
-    [p],
+      p
+        ? {
+            ...(deploy ? { workflow: '' } : { branch: p.source_branch ?? p.branch, workflow: p.picked_workflow ?? '' }),
+            vars: p.variables ?? {},
+          }
+        : EMPTY,
+    [p, deploy],
   );
-  const lost = search.from !== undefined && !waits && !p;
+  const lost = other !== undefined && !waits && !p;
   return (
     <div className="rnp">
       <div className="crumbs">
@@ -104,8 +115,12 @@ export function RunPage() {
       </div>
       <div className="head">
         <h1>
-          Run a pipeline
-          {p && <span className="k"> as #{p.number}</span>}
+          {deploy ? 'Deploy' : 'Run a pipeline'}
+          {(deploy || p) && (
+            <span className="k">
+              {!deploy && ' as'} #{other}
+            </span>
+          )}
         </h1>
       </div>
       {repo.error ? (
@@ -121,13 +136,13 @@ export function RunPage() {
           {lost && (
             <p className="lostrun" role="status">
               {from.isFetching
-                ? `Reading #${search.from}…`
+                ? `Reading #${other}…`
                 : from.error
-                  ? `#${search.from} could not be read: ${reasonOf(from.error)}`
+                  ? `#${other} could not be read: ${reasonOf(from.error)}`
                   : fork
-                    ? `#${search.from} ran on a branch of a fork, which cannot be started here.`
-                    : `There is no #${search.from}.`}{' '}
-              The form has the defaults.{' '}
+                    ? `#${other} ran on a branch of a fork, which cannot be started here.`
+                    : `There is no #${other}.`}{' '}
+              {!deploy && 'The form has the defaults. '}
               {(from.error || from.isFetching) && (
                 <button type="button" className="btn sm" onClick={() => void from.refetch()}>
                   Try again
@@ -141,16 +156,34 @@ export function RunPage() {
               with the defaults.
             </p>
           )}
-          <RunForm
-            key={`${full} ${search.from ?? ''}`}
-            repo={repo.data}
-            read={base}
-            from={search.from}
-            opened={search}
-          />
+          {deploy && p && <Deploying p={p} />}
+          {(!deploy || p) && (
+            <RunForm
+              key={`${full} ${deploy ? 'deploy' : ''} ${other ?? ''}`}
+              repo={repo.data}
+              read={base}
+              from={search.from}
+              opened={search}
+            />
+          )}
         </>
       )}
     </div>
+  );
+}
+
+/** What is deployed: the commit of a pipeline that passed. */
+function Deploying({ p }: { p: PipelineSummary }) {
+  const now = useClock(30_000);
+  return (
+    <p className="lostrun" data-testid="deploy-of">
+      The commit of{' '}
+      <Link className="lnk" {...runLink(p.repo, p.number)}>
+        #{p.number}
+      </Link>
+      , <span className="mono">{p.commit.slice(0, 7)}</span>.
+      {p.status === 'success' && p.finished_at && ` Passed ${agoLong(p.finished_at, now)}.`}
+    </p>
   );
 }
 
@@ -187,12 +220,14 @@ function NoRight({ repo, url, gone = false }: { repo: string; url?: string; gone
 }
 
 /** What is known of a lost start, by whether the form still asks for the same. */
-const lostFault = (lost: Kept, same: boolean): StartFault => ({
-  title: 'It is not known whether it started',
+const lostFault = (lost: Kept, same: boolean, press: string): StartFault => ({
+  title: lost.note?.deploy
+    ? `It is not known whether the deployment of ${lost.note.deploy} started`
+    : 'It is not known whether it started',
   ...(same
     ? {
         short: 'Not known whether it started',
-        why: (lost.why ?? 'No answer came.') + ' Press Start again: it starts once, even if this one came through.',
+        why: (lost.why ?? 'No answer came.') + ` Press ${press} again: it starts once, even if this one came through.`,
       }
     : {
         short: 'May be a second pipeline',
@@ -220,8 +255,11 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   const touched = useRef(touchedOf(opened)).current;
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState<StartFault>();
+  /** of the button as it was pressed, until the form changes: "Deploy again" is shorter too */
+  const [width, setWidth] = useState<number>();
   const update: typeof ask = (to, typed) => {
     setFailed(undefined);
+    setWidth(undefined);
     ask(to, typed);
   };
 
@@ -236,6 +274,9 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
     refetchOnWindowFocus: false,
   });
   const status = error instanceof HttpError ? error.status : 0;
+  const { deploy } = form;
+  const to = deploy?.to.trim() ?? '';
+  const noTarget = !!deploy && !to;
   // of an answer to what the form no longer asks nothing is concluded
   const current = !behind && asked === form;
   /** the newest answer of a branch: its parameters stay in the form when the next one fails */
@@ -268,6 +309,7 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   const waited = useWaited(form, reading);
 
   const [starting, setStarting] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const req: RunRequest = { ...requestOf(form), ...(message.trim() && { message: message.trim() }) };
   // until its end is known a start is sent again as it was, also after a reload
   const kept = useKept(startsOf(repo.id));
@@ -293,7 +335,7 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
     setBase(read);
     ask((f) => filled(f, read, touched));
   }, [fill, read, ask, touched]);
-  const fault = failed ?? (lost && !starting ? lostFault(lost, again) : undefined);
+  const fault = failed ?? (lost && !starting ? lostFault(lost, again, deploy ? 'Deploy' : 'Start') : undefined);
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -301,10 +343,11 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   }, []);
   const answer = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const target = useRef<HTMLInputElement>(null);
 
   const stopped = current && (isRefusal(status) || (!!p && !p.starts));
   // one sent again may be there already: whether the form could start by now does not matter
-  const blocked = faults.size > 0 || stopped;
+  const blocked = faults.size > 0 || stopped || noTarget;
   const off = !again && blocked;
   const toAnswer = () => {
     answer.current?.focus({ preventScroll: true });
@@ -323,6 +366,8 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
     }
     if (another) forget(slot);
     sending.current = true;
+    // the label gets shorter, and a second press at the same place is not to be one of Cancel
+    setWidth(button.current?.getBoundingClientRect().width);
     setStarting(true);
     setFailed(undefined);
     // the page it leads to is read meanwhile
@@ -353,34 +398,52 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
   const pickFault = p && current && form.workflow ? pickedFault(p) : undefined;
   const diff = p && current && asked.vars.length > 0 && !plain.isPlaceholderData ? change(plain.data, p) : '';
   const cancels = p && current && p.cancels?.length ? `cancels ${p.cancels.map((n) => '#' + n).join(', ')}` : '';
-  const differs = [cancels, diff, setWords(sorted, known)].filter(Boolean).join(' · ');
+  const differs = [noTarget ? '' : deploy && `to ${to}`, cancels, !noTarget && diff, setWords(sorted, known)]
+    .filter(Boolean)
+    .join(' · ');
   const what = fault
     ? fault.short
-    : p && !current
-      ? 'Reading…'
-      : error && !p
-        ? noBranch
-          ? 'No such branch'
-          : isRefusal(status)
-            ? 'It cannot be started now'
-            : 'Not known what will start'
-        : !p
-          ? 'Reading the files'
-          : verdict(p) === 'starts'
-            ? count(running(p).length)
-            : verdict(p) === 'errors'
-              ? 'It cannot start as it is'
-              : 'Nothing to start';
+    : noTarget && !error
+      ? 'No target yet'
+      : p && !current
+        ? 'Reading…'
+        : error && !p
+          ? noBranch
+            ? 'No such branch'
+            : isRefusal(status)
+              ? `It cannot be ${deploy ? 'deployed' : 'started now'}`
+              : 'Not known what will start'
+          : !p
+            ? 'Reading the files'
+            : verdict(p) === 'starts'
+              ? count(running(p).length)
+              : verdict(p) === 'errors'
+                ? 'It cannot start as it is'
+                : deploy
+                  ? 'It starts nothing'
+                  : 'Nothing to start';
+  const up = deploy
+    ? runLink(repo.full_name, deploy.pipeline)
+    : { to: '/pipelines' as const, search: { repo: [repo.full_name] } };
   const press = () => {
     if (noBranch && !again) box.current?.querySelector<HTMLElement>('[data-testid="run-branch"]')?.focus();
+    else if (noTarget && !again) target.current?.focus();
     else void start();
   };
-  const label = starting ? 'Starting…' : known || error || form.vars.length ? 'Start' : 'Start with defaults';
+  const label = starting
+    ? 'Starting…'
+    : deploy
+      ? again
+        ? 'Deploy again'
+        : 'Deploy' + (to && ` to ${to}`)
+      : known || error || form.vars.length
+        ? 'Start'
+        : 'Start with defaults';
   const says = (
     <button type="button" className="says" onClick={toAnswer} data-testid="run-says">
       <b>{what}</b>
       <span>
-        {differs || `on ${branch ?? 'the default branch'}`}
+        {differs || (!deploy && `on ${branch ?? 'the default branch'}`)}
         {faults.size > 0 && ' · a field needs a look'}
       </span>
     </button>
@@ -389,13 +452,15 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
     <button
       type="button"
       className="btn pri"
+      ref={button}
+      style={{ minWidth: width }}
       onClick={press}
       aria-keyshortcuts="Control+Enter Meta+Enter"
       aria-disabled={off || starting || (noBranch && !again) || undefined}
       aria-busy={starting}
       data-testid="run-start"
     >
-      {label} {!phone && !starting && <kbd aria-hidden="true">{SUBMIT_KEYS} ↵</kbd>}
+      <span className="to">{label}</span> {!phone && !starting && <kbd aria-hidden="true">{SUBMIT_KEYS} ↵</kbd>}
     </button>
   );
 
@@ -408,70 +473,83 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
     >
       <div className="cols" ref={box}>
         <div className="l">
-          <section className="f">
-            <h2>Branch</h2>
-            <BranchPick
-              repo={repo.id}
-              branch={branch}
-              defaultBranch={repo.default_branch || (form.branch === undefined ? p?.branch : undefined)}
-              describedBy="run-at"
-              fault={noBranch}
-              onPick={(b) =>
-                update((f) => ({ ...f, branch: b === repo.default_branch && from === undefined ? undefined : b }))
-              }
+          {deploy ? (
+            <DeployFields
+              targetRef={target}
+              deploy={deploy}
+              before={known?.targets}
+              onChange={(d, typed) => update((f) => ({ ...f, deploy: { ...f.deploy!, ...d } }), typed)}
             />
-            <p className={noBranch ? 'bad' : 'hp'} id="run-at" aria-live="polite">
-              {noBranch ? (
-                `The repository has no branch ${branch}. One of a fork cannot be started here.`
-              ) : p ? (
-                <>
-                  {moved ? 'It has moved on meanwhile: now ' : 'At its newest commit, '}
-                  {p.commit_url ? (
-                    <a className="lnk mono" href={p.commit_url} target="_blank" rel="noopener noreferrer">
-                      {p.commit.slice(0, 7)}
-                    </a>
+          ) : (
+            <>
+              <section className="f">
+                <h2>Branch</h2>
+                <BranchPick
+                  repo={repo.id}
+                  branch={branch}
+                  defaultBranch={repo.default_branch || (form.branch === undefined ? p?.branch : undefined)}
+                  describedBy="run-at"
+                  fault={noBranch}
+                  onPick={(b) =>
+                    update((f) => ({ ...f, branch: b === repo.default_branch && from === undefined ? undefined : b }))
+                  }
+                />
+                <p className={noBranch ? 'bad' : 'hp'} id="run-at" aria-live="polite">
+                  {noBranch ? (
+                    `The repository has no branch ${branch}. One of a fork cannot be started here.`
+                  ) : p ? (
+                    <>
+                      {moved ? 'It has moved on meanwhile: now ' : 'At its newest commit, '}
+                      {p.commit_url ? (
+                        <a className="lnk mono" href={p.commit_url} target="_blank" rel="noopener noreferrer">
+                          {p.commit.slice(0, 7)}
+                        </a>
+                      ) : (
+                        <span className="mono">{p.commit.slice(0, 7)}</span>
+                      )}
+                      .
+                    </>
+                  ) : error ? (
+                    'At its newest commit.'
                   ) : (
-                    <span className="mono">{p.commit.slice(0, 7)}</span>
+                    'Its newest commit is being asked for.'
                   )}
-                  .
-                </>
-              ) : error ? (
-                'At its newest commit.'
-              ) : (
-                'Its newest commit is being asked for.'
-              )}
-            </p>
-          </section>
-          <section className="f">
-            <h2>
-              <label htmlFor="run-workflow">What to run</label>
-            </h2>
-            <span className={'in' + (pickFault ? ' bad' : '')}>
-              <select
-                id="run-workflow"
-                value={form.workflow}
-                aria-invalid={!!pickFault || undefined}
-                onChange={(e) => {
-                  const workflow = e.target.value;
-                  touched.workflow = true;
-                  update((f) => ({ ...f, workflow }));
-                }}
-              >
-                {choices(known, form.workflow).map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <Icon name="chev-d" size={14} />
-            </span>
-            {pickFault && <p className="bad">{pickFault}</p>}
-          </section>
+                </p>
+              </section>
+              <section className="f">
+                <h2>
+                  <label htmlFor="run-workflow">What to run</label>
+                </h2>
+                <span className={'in' + (pickFault ? ' bad' : '')}>
+                  <select
+                    id="run-workflow"
+                    value={form.workflow}
+                    aria-invalid={!!pickFault || undefined}
+                    onChange={(e) => {
+                      const workflow = e.target.value;
+                      touched.workflow = true;
+                      update((f) => ({ ...f, workflow }));
+                    }}
+                  >
+                    {choices(known, form.workflow).map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="chev-d" size={14} />
+                </span>
+                {pickFault && <p className="bad">{pickFault}</p>}
+              </section>
+            </>
+          )}
           <Params
             repoId={repo.id}
             preview={known}
             settled={!!known || !!error}
             unread={!!known && unread(known)}
+            none={noTarget ? 'They are told with what will start.' : undefined}
+            undecided={noTarget}
             sorted={sorted}
             faults={faults}
             unsaid={(v) => unsaid(v, base)}
@@ -481,28 +559,31 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
               update((f) => ({ ...f, vars: to(f.vars) }), typed);
             }}
           />
-          <section className="f after">
-            <h2>
-              <label htmlFor="run-message">
-                Message <span className="opt">optional</span>
-              </label>
-            </h2>
-            <input
-              id="run-message"
-              className="in say"
-              value={message}
-              maxLength={500}
-              placeholder="why it runs"
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <p className="hp">Stands in the lists in place of the commit’s own.</p>
-          </section>
+          {!deploy && (
+            <section className="f after">
+              <h2>
+                <label htmlFor="run-message">
+                  Message <span className="opt">optional</span>
+                </label>
+              </h2>
+              <input
+                id="run-message"
+                className="in say"
+                value={message}
+                maxLength={500}
+                placeholder="why it runs"
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <p className="hp">Stands in the lists in place of the commit’s own.</p>
+            </section>
+          )}
         </div>
         <Answer
           boxRef={answer}
           repo={repo.full_name}
           forge={forge}
           p={p}
+          deploy={deploy && { number: deploy.pipeline, to }}
           error={error}
           noBranch={noBranch}
           waited={waited}
@@ -520,19 +601,88 @@ function RunForm({ repo, read, from, opened }: { repo: RunRepo; read: RunBase; f
       </p>
       {phone ? (
         <div className="own-bar bar">
-          <Back up={() => void navigate({ to: '/pipelines', search: { repo: [repo.full_name] } })} />
+          <Back up={() => void navigate(up)} />
           {says}
           {go}
         </div>
       ) : (
         <div className="bar">
           {says}
-          <Link className="btn quiet" to="/pipelines" search={{ repo: [repo.full_name] }}>
+          <Link
+            className="btn quiet"
+            {...up}
+            aria-disabled={starting || undefined}
+            onClick={(e) => starting && e.preventDefault()}
+          >
             Cancel
           </Link>
           {go}
         </div>
       )}
     </form>
+  );
+}
+
+const NO_HELP = { autoCapitalize: 'off', autoComplete: 'off', spellCheck: false, maxLength: MAX_DEPLOY_TEXT } as const;
+
+function DeployFields({
+  targetRef,
+  deploy,
+  before,
+  onChange,
+}: {
+  targetRef: Ref<HTMLInputElement>;
+  deploy: Deploy;
+  /** the targets used before */
+  before: string[] | undefined;
+  onChange: (to: Partial<Deploy>, typed: boolean) => void;
+}) {
+  // there it would bring the keyboard over the form
+  const phone = useLayout() === 'phone';
+  return (
+    <>
+      <section className="f">
+        <h2>
+          <label htmlFor="run-target">Target</label>
+        </h2>
+        <input
+          {...NO_HELP}
+          ref={targetRef}
+          id="run-target"
+          className="in"
+          value={deploy.to}
+          autoFocus={!deploy.to && !phone}
+          aria-describedby={before?.length ? 'run-before' : undefined}
+          onChange={(e) => onChange({ to: e.target.value }, true)}
+        />
+        {!!before?.length && (
+          <p className="hp" id="run-before">
+            Used before:{' '}
+            {before.map((t, i) => (
+              <Fragment key={t}>
+                {i > 0 && ', '}
+                <button type="button" className="lnk" onClick={() => onChange({ to: t }, false)}>
+                  {t}
+                </button>
+              </Fragment>
+            ))}
+          </p>
+        )}
+      </section>
+      <section className="f">
+        <h2>
+          <label htmlFor="run-task">
+            Task <span className="opt">optional</span>
+          </label>
+        </h2>
+        <input
+          {...NO_HELP}
+          id="run-task"
+          className="in"
+          value={deploy.task}
+          onChange={(e) => onChange({ task: e.target.value }, true)}
+        />
+      </section>
+    </>
   );
 }

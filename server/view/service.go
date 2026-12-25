@@ -32,6 +32,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/restarts"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 	"go.woodpecker-ci.org/woodpecker/v3/server/summary"
 )
 
@@ -336,7 +337,8 @@ func (q PipelineQuery) find() (*model.PipelineQuery, error) {
 
 // Pipeline is the summary of a pipeline the user may read. Its reads are
 // six at most: the pipeline, its repo, the user's permission, its
-// workflows, their steps and the causes of the failed ones; two more for one
+// workflows, their steps and the causes of the failed ones; two more, the settings, for
+// a user who may push; two more for one
 // with a workflow that did not pass, one for one with a workflow not ended, one
 // for one with steps credited of a run before, one for one with workflows taken over,
 // one or two for one whose steps have files of others as input, two for one that may name a ticket; of a restart of failed
@@ -378,7 +380,10 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 	sum.Approval.outdated(a.Store(), repo, p)
 	sum.Inputs = summaryInputs(a.Store(), p)
 	sum.Tickets = ticketsOf(a.Store(), namedBy(p))[0]
-	sum.MayRestart = mayPush
+	sum.Deploy = deploymentOf(p)
+	if sum.MayRestart, sum.MayDeploy, err = mayRestart(a, repo, p, mayPush); err != nil {
+		return nil, err
+	}
 	if sum.Restart, err = restartOf(a.Store(), p); err != nil {
 		return nil, err
 	}
@@ -386,6 +391,22 @@ func (s *Service) Pipeline(a *Access, id int64) (*PipelineSummary, error) {
 		return nil, err
 	}
 	return sum, nil
+}
+
+// mayRestart tells whether who may push, or not, may restart the pipeline, and deploy it.
+func mayRestart(a *Access, repo *model.Repo, p *model.Pipeline, mayPush bool) (restart, deploy bool, _ error) {
+	if !mayPush {
+		return false, false, nil
+	}
+	allowed := false
+	if a.bot == nil && !p.FromFork {
+		is, err := store.SettingsOf(a.Store(), repo)
+		if err != nil {
+			return false, false, err
+		}
+		allowed = model.AcceptDeployments.In(is)
+	}
+	return allowed || p.Event != model.EventDeploy, allowed && Deployable(p) == nil, nil
 }
 
 // waitersOf are the restarts that wait for a workflow of the pipeline, given

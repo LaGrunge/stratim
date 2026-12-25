@@ -130,8 +130,12 @@ export type PipelineSummary = Pipeline & {
   event_id: number;
   workflows: Workflow[];
   rights: G.RepoRights;
+  /** of a deployment: where to, and the task */
+  deploy?: Req<G.DeploymentView, 'to'>;
   /** by the rights alone: whether there is anything to restart, the plan tells */
   may_restart?: boolean;
+  /** it passed, they may push, and the repository allows deployments */
+  may_deploy?: boolean;
   restart?: PipelineRestart;
   errors?: PipelineErrorView[];
   errors_total?: number;

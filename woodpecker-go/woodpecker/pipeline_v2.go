@@ -376,8 +376,13 @@ type PipelineSummary struct {
 	Reused []ReusedView `json:"reused,omitempty"`
 	// Restart is what a restart of failed workflows goes on from, nil of the others.
 	Restart *PipelineRestart `json:"restart,omitempty"`
-	// MayRestart tells whether the user may restart it, by their rights alone.
+	// Deploy is what a deployment deploys to, nil of the others.
+	Deploy *Deployment `json:"deploy,omitempty"`
+	// MayRestart tells whether the user may restart it, by their rights alone: a deployment
+	// only if they could deploy too.
 	MayRestart bool `json:"may_restart,omitempty"`
+	// MayDeploy tells whether the reader may deploy it: only one that passed.
+	MayDeploy bool `json:"may_deploy,omitempty"`
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`
@@ -442,6 +447,12 @@ type WaiterView struct {
 	Number int64 `json:"number"`
 	// Workflows are their names, of a matrix each with its variant.
 	Workflows []string `json:"workflows"`
+}
+
+// Deployment is what a deployment deploys to.
+type Deployment struct {
+	To   string `json:"to"`
+	Task string `json:"task,omitempty"`
 }
 
 // PipelineErrorView is an error or a warning of a pipeline itself: its config

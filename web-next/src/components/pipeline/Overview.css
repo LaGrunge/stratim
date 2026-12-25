@@ -209,6 +209,10 @@
   .ppl .rows .row.sel + .row {
     border-top-color: transparent;
   }
+  .ppl .det .row .v .whole {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .ppl .det .row .v .lnk {
     color: var(--ink);
   }

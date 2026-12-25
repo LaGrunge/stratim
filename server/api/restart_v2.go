@@ -63,7 +63,8 @@ type RestartRequest struct {
 //	@Description	any more is not made: 409. If its failed workflows were restarted before, failed_only restarts those that
 //	@Description	failed since, and takes the others over from the newest restart: 409 if none did. Out of a pipeline
 //	@Description	that waited for an approval nobody gave, as it was declined or canceled, all of it is restarted, and
-//	@Description	waits for the approval again; with a bot token that is refused: 403. With failed_only a
+//	@Description	waits for the approval again; with a bot token that is refused: 403. A restart of a deployment asks what a
+//	@Description	deployment asks: 403 with a bot token, 409 if the repo allows none. With failed_only a
 //	@Description	workflow goes on from the steps that did not pass: those that passed are credited, if the steps to run name
 //	@Description	their inputs, else it runs from the start, as with from_start; the answer tells which, per workflow. With the
 //	@Description	key of a restart plan it does what the plan told, or answers 409 with the plan of now.
@@ -144,6 +145,10 @@ func restartPipelineV2Core(c *gin.Context, views *view.Service, keys Idempotency
 	if session.Bot(c) != nil && pipeline.NeverApproved(pl) {
 		return nil, false, view.Errorf(view.Forbidden, "a bot token cannot restart a pipeline that nobody approved. %s "+
 			"Somebody who may push to the repo has to approve it, or to restart and approve it", view.ApprovalReason(pl.Approval.RequiredFor))
+	}
+	// before the key, which would answer with the one made when it was allowed
+	if err := view.RestartOfDeployment(store.FromContext(c), repo, pl, session.Bot(c)); err != nil {
+		return nil, false, err
 	}
 	key, newID, err := once(pl, repo)
 	if err != nil {

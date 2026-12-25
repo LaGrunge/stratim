@@ -132,6 +132,15 @@ test('what one may not do is not in the menu', async ({ page }) => {
   await more(page).click();
   await expect(item(page, /^Download metadata/)).toBeVisible();
   await expect(item(page, 'Put first')).toHaveCount(0);
+  // it did not pass
+  await expect(item(page, /Deploy/)).toHaveCount(0);
+  await page.goto(REPO + 4505);
+  await more(page).click();
+  await expect(item(page, 'Deploy…')).toBeVisible();
+  await page.request.post('/__fixture/rights?mode=pull');
+  await page.reload();
+  await more(page).click();
+  await expect(item(page, 'Run again…')).toBeVisible();
   await expect(item(page, /Deploy/)).toHaveCount(0);
 });
 
@@ -561,3 +570,74 @@ test('a wait for the config is told', async ({ page }) => {
   await expect(row(page, 1)).toBeVisible();
   await expect(config(page)).not.toContainText('Reading the config…');
 });
+
+/** Has the page of a pipeline tell of a deployment. */
+const deploys = (page: Page, id: number, more: object) =>
+  page.route(`**/api/v2/pipelines/${id}`, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), trigger: 'deployment', ...more } });
+  });
+const deploysTo = (page: Page) => page.getByTestId('deploys-to');
+
+for (const width of [1440, 390, 360])
+  test(`a deployment tells where to, and its task, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await deploys(page, 20_027, { deploy: { to: 'production', task: 'migrate' }, author: 'LaGrunge' });
+    await page.goto(REPO + 4505);
+    await expect(deploysTo(page)).toHaveText('Deployment to production');
+    expect(await cut(deploysTo(page))).toBe(false);
+    // it is the first of the line; a phone has it in a line of its own
+    const [to, state] = [await deploysTo(page).boundingBox(), await page.getByTestId('state').boundingBox()];
+    if (width < 700) expect(state!.y).toBeGreaterThanOrEqual(to!.y + to!.height);
+    else expect(state!.x).toBeGreaterThan(to!.x + to!.width);
+    if (width === 1440) {
+      const trigger = page.locator('.det .row', { hasText: 'Trigger' }).locator('.v');
+      await expect(trigger).toHaveText('Deployment to production by LaGrunge · task migrate');
+      expect(await cut(trigger)).toBe(false);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+
+test('a long target is cut with the whole of it in the title, and whole on a phone', async ({ page }) => {
+  const to = `production-${'eu-central-'.repeat(25)}`.slice(0, 246) + 'blue';
+  await deploys(page, 20_027, { deploy: { to } });
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.goto(REPO + 4505);
+  await expect(deploysTo(page)).toHaveAttribute('title', 'Deployment to ' + to);
+  expect(await cut(deploysTo(page))).toBe(true);
+  await expect(page.getByTestId('state')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 360, height: 860 });
+  await expect.poll(() => cut(deploysTo(page))).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
+
+test('what deploys nothing tells no target', async ({ page }) => {
+  await page.goto(REPO + 4505);
+  await expect(page.getByTestId('state')).toBeVisible();
+  await expect(deploysTo(page)).toHaveCount(0);
+});
+
+for (const [id, number, what] of [
+  [20_027, 4505, 'passed'],
+  [9118, 4518, 'failed'],
+] as const)
+  for (const width of [1440, 360])
+    test(`the restart of a deployment that ${what} is off, with the reason, at ${width} px`, async ({ page }) => {
+      let posts = 0;
+      page.on('request', (r) => void (r.method() === 'POST' && r.url().endsWith('/restart') && posts++));
+      await page.setViewportSize({ width, height: 860 });
+      await deploys(page, id, { deploy: { to: 'production' }, may_restart: false, may_deploy: false });
+      await page.goto(REPO + number);
+      const why = `#${number} is a deployment to production, and the repo does not allow deployments. Who administers the repo can allow them in its settings.`;
+      await expect(page.getByTestId('restart')).toBeDisabled();
+      await expect(page.getByTestId('restart')).toHaveAttribute('title', why);
+      await expect(page.getByTestId('restart-denied')).toHaveText(why);
+      await expect(page.getByTestId('restart-choice')).toHaveCount(0);
+      const [button, menu] = [await page.getByTestId('restart').boundingBox(), await more(page).boundingBox()];
+      expect(Math.abs(button!.y - menu!.y), 'one line of buttons').toBeLessThan(6);
+      await page.keyboard.press('r');
+      await expect(page.getByTestId('action-error')).toContainText(why);
+      expect(posts).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    });

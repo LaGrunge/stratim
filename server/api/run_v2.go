@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -36,6 +37,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/router/middleware/session"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -46,6 +48,13 @@ const (
 	// pages at most.
 	branchesPerPage = 100
 	branchPages     = 20
+	// The target and the task of a deployment have at most deployTextMaxLen bytes: more
+	// is not stored.
+	deployTextMaxLen = 250
+	// So many targets used before are told.
+	deployTargets = 5
+	// So many are read for them: some may be left out.
+	deployTargetsRead = 50
 )
 
 // RunRequest is a pipeline started by hand over /api/v2, or asked for what it
@@ -61,7 +70,21 @@ type RunRequest struct {
 	Variables map[string]string `json:"variables"`
 	// Message is told in the lists.
 	Message string `json:"message"`
+	// Deploy, if given, deploys a pipeline of the repo that passed, in place of a start
+	// by hand: its commit runs with its config, on the event deployment. Branch,
+	// Workflow and Message are not given then.
+	Deploy *DeployRequest `json:"deploy"`
 } //	@name	RunRequest
+
+// DeployRequest is what a deployment is of and where to.
+type DeployRequest struct {
+	// Pipeline is the number of the one that is deployed.
+	Pipeline int64 `json:"pipeline"`
+	// To is the target: CI_PIPELINE_DEPLOY_TARGET of the steps. A preview does without.
+	To string `json:"to"`
+	// Task, if given, is CI_PIPELINE_DEPLOY_TASK of the steps.
+	Task string `json:"task"`
+} //	@name	DeployRequest
 
 // RepoBranchesV2
 //
@@ -100,7 +123,8 @@ func RepoBranchesV2(c *gin.Context) {
 //	@Description	Tells what the same request to /v2/repos/{repo_id}/pipelines would start: the workflows that would run, why
 //	@Description	the others would not, the parameters they take, the pipelines it would cancel, and what is wrong with the
 //	@Description	config. Nothing is started or stored. Needs push access to the repo. 429, 503 and 504 are to be asked again:
-//	@Description	too many configs at once, the forge or a service did not answer, no time was left.
+//	@Description	too many configs at once, the forge or a service did not answer, no time was left. Of a deployment it tells the
+//	@Description	targets used before too; 409 when the repo allows none, or the pipeline is of a fork or did not pass.
 //	@Router			/v2/repos/{repo_id}/pipelines/preview [post]
 //	@Accept			json
 //	@Produce		json
@@ -109,6 +133,7 @@ func RepoBranchesV2(c *gin.Context) {
 //	@Failure		401	{object}	apiv2.Error
 //	@Failure		403	{object}	apiv2.Error
 //	@Failure		404	{object}	apiv2.Error
+//	@Failure		409	{object}	apiv2.Error
 //	@Failure		429	{object}	apiv2.Error
 //	@Failure		503	{object}	apiv2.Error
 //	@Failure		504	{object}	apiv2.Error
@@ -138,11 +163,25 @@ func previewRunV2(c *gin.Context, previews *pipeline.Previewer) (*view.RunPrevie
 	}
 	ctx, cancel := forgeContext(c)
 	defer cancel()
+	_store := store.FromContext(c)
+	if req.Deploy != nil {
+		of, err := run.deployed(_store, session.User(c), req)
+		if err != nil {
+			return nil, err
+		}
+		got, err := previews.PreviewRestart(ctx, configBuildTurn, run.forge, _store, run.owner, run.repo, of)
+		if err != nil {
+			return nil, outageError(err, "the preview")
+		}
+		preview := newRunPreview(of, got)
+		preview.Targets, err = targetsBefore(_store, run.repo.ID)
+		return preview, err
+	}
 	pl, err := run.at(ctx, session.User(c), req)
 	if err != nil {
 		return nil, err
 	}
-	preview, _, err := previewOf(ctx, store.FromContext(c), previews, run.forge, run.owner, run.repo, pl)
+	preview, _, err := previewOf(ctx, _store, previews, run.forge, run.owner, run.repo, pl)
 	return preview, err
 }
 
@@ -153,12 +192,16 @@ func previewOf(ctx context.Context, _store store.Store, previews *pipeline.Previ
 	if err != nil {
 		return nil, nil, outageError(err, "the preview")
 	}
+	return newRunPreview(pl, got), view.CronNames(got.Outlines), nil
+}
+
+func newRunPreview(pl *model.Pipeline, got *pipeline.Preview) *view.RunPreview {
 	preview := view.NewRunPreview(pl.SelectedWorkflow, got.Items, got.Outlines, got.Errors)
 	preview.Branch, preview.Commit, preview.CommitURL, preview.NoConfig = pl.Branch, pl.Commit, pl.ForgeURL, got.NoConfig
 	for _, p := range got.Cancels {
 		preview.Cancels = append(preview.Cancels, p.Number)
 	}
-	return preview, view.CronNames(got.Outlines), nil
+	return preview
 }
 
 // StartRunV2
@@ -167,7 +210,9 @@ func previewOf(ctx context.Context, _store store.Store, previews *pipeline.Previ
 //	@Description	Starts a pipeline of the manual event on the newest commit of a branch, of all workflows that run on it, or
 //	@Description	of one and those it depends on, and answers with it. Needs push access to the repo. A request sent again with
 //	@Description	the same Idempotency-Key within an hour answers with the pipeline the first one made. If nothing would run,
-//	@Description	none is made: 409. One whose config the forge does not give is made, and has the status error.
+//	@Description	none is made: 409. One whose config the forge does not give is made, and has the status error. With deploy it
+//	@Description	is a deployment of a pipeline that passed, by the user of the request: 409 when the repo allows none, or the
+//	@Description	pipeline is of a fork or did not pass.
 //	@Router			/v2/repos/{repo_id}/pipelines [post]
 //	@Accept			json
 //	@Produce		json
@@ -208,7 +253,13 @@ func startRunV2(c *gin.Context, views *view.Service, keys IdempotencyKeys) (*vie
 	if err != nil {
 		return nil, err
 	}
+	if req.Deploy != nil && req.Deploy.To == "" {
+		return nil, badRequest("deploy: want a target in to")
+	}
 	start := func(request *model.RequestKey) (int64, error) {
+		if req.Deploy != nil {
+			return run.deploy(c, req, request)
+		}
 		ctx, cancel := forgeContext(c)
 		tmp, err := run.at(ctx, session.User(c), req)
 		cancel()
@@ -309,6 +360,9 @@ func (r *manualRun) request(c *gin.Context) (*RunRequest, error) {
 	if err := strictBody(c, &req); err != nil {
 		return nil, err
 	}
+	if req.Deploy != nil {
+		return &req, req.checkDeploy()
+	}
 	if req.Branch == "" {
 		req.Branch = r.repo.Branch
 	}
@@ -320,6 +374,92 @@ func (r *manualRun) request(c *gin.Context) (*RunRequest, error) {
 		return nil, badRequest("message: want at most %d bytes", runMessageMaxLen)
 	}
 	return &req, nil
+}
+
+// checkDeploy refuses what does not go with a deployment.
+func (r *RunRequest) checkDeploy() error {
+	if r.Branch != "" || r.Workflow != "" || r.Message != "" {
+		return badRequest("deploy: not with branch, workflow or message: a deployment has those of its pipeline")
+	}
+	return checkDeployTexts(&r.Deploy.To, &r.Deploy.Task)
+}
+
+// checkDeployTexts trims a target and a task, over each API, nil for one not given, and
+// refuses those too long or with what cannot be seen.
+func checkDeployTexts(texts ...*string) error {
+	for _, text := range texts {
+		if text == nil {
+			continue
+		}
+		*text = strings.TrimSpace(*text)
+		if len(*text) > deployTextMaxLen {
+			return badRequest("deploy: want at most %d bytes in the target and in the task", deployTextMaxLen)
+		}
+		if strings.ContainsFunc(*text, func(c rune) bool { return unicode.In(c, unicode.Cc, unicode.Cf) }) {
+			return badRequest("deploy: want no control or format characters in the target and in the task")
+		}
+	}
+	return nil
+}
+
+// targetsBefore are the newest targets of the repo that can be deployed to again: the
+// forge may have made a deployment to one that a request is refused.
+func targetsBefore(_store store.Store, repoID int64) ([]string, error) {
+	all, err := _store.DeployTargets(repoID, deployTargetsRead)
+	if err != nil {
+		return nil, err
+	}
+	var targets []string
+	for _, target := range all {
+		text := target
+		if checkDeployTexts(&text) == nil && text == target && text != "" && len(targets) < deployTargets {
+			targets = append(targets, target)
+		}
+	}
+	return targets, nil
+}
+
+// deployed is the pipeline to deploy, as its restart is to be: a deployment by the
+// user. It is refused if the repo allows none, if it is of a fork, or if it did not pass.
+func (r *manualRun) deployed(_store store.Store, user *model.User, req *RunRequest) (*model.Pipeline, error) {
+	is, err := store.SettingsOf(_store, r.repo)
+	if err != nil {
+		return nil, err
+	}
+	if !model.AcceptDeployments.In(is) {
+		return nil, view.Errorf(view.Conflict, "the repo does not allow deployments")
+	}
+	pl, err := _store.GetPipelineNumber(r.repo, req.Deploy.Pipeline)
+	if errors.Is(err, types.ErrRecordNotExist) {
+		return nil, badRequest("deploy: there is no pipeline #%d", req.Deploy.Pipeline)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := view.Deployable(pl); err != nil {
+		return nil, err
+	}
+	pipeline.AsDeployment(pl, user)
+	pl.DeployTo, pl.DeployTask, pl.AdditionalVariables = req.Deploy.To, req.Deploy.Task, req.Variables
+	return pl, nil
+}
+
+// deploy makes the deployment and tells its id, as createPipelineOnce does.
+func (r *manualRun) deploy(c *gin.Context, req *RunRequest, request *model.RequestKey) (int64, error) {
+	_store := store.FromContext(c)
+	of, err := r.deployed(_store, session.User(c), req)
+	if err != nil {
+		return 0, err
+	}
+	of.Request = request
+	made, err := pipeline.Restart(c, _store, of, r.owner, r.repo, nil)
+	if errors.Is(err, pipeline.ErrFiltered) {
+		return 0, view.Errorf(view.Conflict, "no workflow of #%d would run on a deployment to %s", req.Deploy.Pipeline, req.Deploy.To)
+	}
+	if err != nil {
+		return 0, restartError(err)
+	}
+	return made.ID, nil
 }
 
 // at is the pipeline on the newest commit of the branch, not stored.
@@ -378,6 +518,9 @@ func (r *manualRun) branches(c *gin.Context) (*view.BranchList, error) {
 func (r *manualRun) fingerprint(req *RunRequest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "run/%d/%q/%q/%q", r.repo.ID, req.Branch, req.Workflow, req.Message)
+	if d := req.Deploy; d != nil {
+		fmt.Fprintf(&b, "/deploy/%d/%q/%q", d.Pipeline, d.To, d.Task)
+	}
 	for _, name := range slices.Sorted(maps.Keys(req.Variables)) {
 		fmt.Fprintf(&b, "/%q=%q", name, req.Variables[name])
 	}

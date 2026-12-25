@@ -69,7 +69,9 @@ const (
 )
 
 type previewKey struct {
-	repoID              int64
+	repoID int64
+	// restarted is the pipeline whose stored config it is, 0 for that of the commit.
+	restarted           int64
 	config, ref, commit string
 	// asked is what an extension that gives the config is told of the pipeline.
 	asked string
@@ -93,6 +95,19 @@ func newPreviewer(now func() time.Time) *Previewer {
 // what it needs, an *ErrUnavailable if that may succeed another time; what is
 // wrong with the config is told in the preview.
 func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline) (*Preview, error) {
+	return p.preview(ctx, turn, _forge, _store, owner, repo, pl, 0)
+}
+
+// PreviewRestart is Preview of what Restart makes out of the pipeline, by the config
+// stored with that.
+func (p *Previewer) PreviewRestart(ctx context.Context, turn Turn, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, of *model.Pipeline) (*Preview, error) {
+	if err := LoadOpenPushes(_store, of); err != nil {
+		return nil, err
+	}
+	return p.preview(ctx, turn, _forge, _store, owner, repo, newRestart(of, of.AdditionalVariables), of.ID)
+}
+
+func (p *Previewer) preview(ctx context.Context, turn Turn, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, pl *model.Pipeline, restarted int64) (*Preview, error) {
 	pl.RepoID = repo.ID
 	is, err := store.SettingsOf(_store, repo)
 	if err != nil {
@@ -111,7 +126,8 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 	service := server.Config.Services.Manager.ConfigServiceOf(is)
 	path := model.ConfigFile.In(is)
 	key := keyOf(service, repo.ID, path, pl)
-	config, err := p.config(ctx, key, service, _forge, owner, repo, path, pl)
+	key.restarted = restarted
+	config, err := p.config(ctx, key, service, _forge, _store, owner, repo, path, pl)
 	switch {
 	case errors.Is(err, &forge_types.ErrConfigNotFound{}):
 		return &Preview{NoConfig: true}, nil
@@ -123,7 +139,9 @@ func (p *Previewer) Preview(ctx context.Context, turn Turn, _forge forge.Forge, 
 		return nil, configUnavailable(repo, err)
 	}
 
-	pl.Checkout = config.checkout
+	if restarted == 0 || len(config.checkout) > 0 {
+		pl.Checkout = config.checkout // a restart begins with those of the pipeline
+	}
 	preview := &Preview{}
 	var outlineErr error
 	items, err := parseInTurn(ctx, turn, _forge, _store, pl, owner, repo, is, config.files, nil, func(b *builder.PipelineBuilder) error {
@@ -207,13 +225,21 @@ func keyOf(service config.Service, repoID int64, path string, pl *model.Pipeline
 
 // config reads the config of the pipeline's commit, or gives the one read
 // before.
-func (p *Previewer) config(ctx context.Context, key previewKey, service config.Service, _forge forge.Forge, owner *model.User, repo *model.Repo, path string, pl *model.Pipeline) (previewConfig, error) {
+func (p *Previewer) config(ctx context.Context, key previewKey, service config.Service, _forge forge.Forge, _store store.Store, owner *model.User, repo *model.Repo, path string, pl *model.Pipeline) (previewConfig, error) {
 	if kept, ok := p.kept(key); ok {
 		return kept, nil
 	}
-	files, err := service.Fetch(ctx, _forge, owner, repo, path, pl, nil, false)
+	restarts := key.restarted != 0
+	var stored []*forge_types.FileMeta
+	if restarts {
+		var err error
+		if stored, err = pipelineConfigs(_store, key.restarted); err != nil {
+			return previewConfig{}, err
+		}
+	}
+	files, err := service.Fetch(ctx, _forge, owner, repo, path, pl, stored, restarts)
 	if err != nil {
-		if files == nil || ctx.Err() != nil {
+		if files == nil || restarts || ctx.Err() != nil {
 			return previewConfig{}, err
 		}
 		// as Create goes on with it

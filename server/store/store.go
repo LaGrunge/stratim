@@ -87,6 +87,8 @@ type Store interface {
 	GetPipelineBadge(*model.Repo, string, []model.WebhookEvent) (*model.Pipeline, error)
 	// GetPipelineLastByBranch gets the last pipeline for the branch.
 	GetPipelineLastByBranch(*model.Repo, string) (*model.Pipeline, error)
+	// DeployTargets are where the repo was deployed to, the newest first, limit at most.
+	DeployTargets(repoID int64, limit int) ([]string, error)
 	// GetPipelineLastBefore gets the last pipeline before pipeline number N.
 	GetPipelineLastBefore(*model.Repo, string, int64) (*model.Pipeline, error)
 	// PipelineCheckoutBaseline gets the last pipeline before p of its line

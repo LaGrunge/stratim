@@ -17,9 +17,15 @@
 import { firstOf } from '../search';
 import { listParam, textParam } from './pipelines';
 
-/** The address: a pipeline to repeat, and what differs from it or from the defaults; a variable is v.NAME. */
+/**
+ * The address: a pipeline to repeat, and what differs from it or from the defaults; a variable
+ * is v.NAME. Or a pipeline to deploy, where to, and the task.
+ */
 export type RunSearch = {
   from?: number;
+  deploy?: number;
+  to?: string;
+  task?: string;
   branch?: string;
   workflow?: string;
   /** the variables set to nothing */
@@ -28,13 +34,26 @@ export type RunSearch = {
   without?: string[];
 } & { [name: `v.${string}`]: string | undefined };
 
+/** The longest target or task the server takes. */
+export const MAX_DEPLOY_TEXT = 250;
+
+const numberParam = (raw: unknown): number | undefined => {
+  const n = Number(textParam(raw));
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+};
+
 /** The router's validateSearch of the form. */
 export function validateRunSearch(raw: Record<string, unknown>): RunSearch {
-  const from = Number(textParam(raw.from));
+  const deploy = numberParam(raw.deploy);
+  const of = <T>(does: unknown, v: T) => (does ? v : undefined);
+  // each is told, as undefined where it is not taken: one left out would stay in the address as it was
   const s: RunSearch = {
-    from: Number.isSafeInteger(from) && from > 0 ? from : undefined,
-    branch: textParam(raw.branch),
-    workflow: textParam(raw.workflow),
+    deploy,
+    to: of(deploy, textParam(raw.to, MAX_DEPLOY_TEXT)),
+    task: of(deploy, textParam(raw.task, MAX_DEPLOY_TEXT)),
+    from: of(!deploy, numberParam(raw.from)),
+    branch: of(!deploy, textParam(raw.branch)),
+    workflow: of(!deploy, textParam(raw.workflow)),
     empty: listParam(raw.empty, () => true),
     without: listParam(raw.without, () => true),
   };

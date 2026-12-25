@@ -576,8 +576,14 @@ type PipelineSummary struct {
 	Reused []ReusedView `json:"reused,omitempty"`
 	// Restart tells of a restart of failed workflows what it goes on from.
 	Restart *PipelineRestart `json:"restart,omitempty"`
-	// MayRestart tells whether the reader may restart it, by their rights alone.
+	// Deploy is what a deployment deploys to, absent of the others.
+	Deploy *DeploymentView `json:"deploy,omitempty"`
+	// MayRestart tells whether the reader may restart it, by their rights alone. A restart
+	// of a deployment asks the rights of a deployment, and may be of one that failed.
 	MayRestart bool `json:"may_restart,omitempty"`
+	// MayDeploy tells whether the reader may deploy it: they may push, its repo allows
+	// deployments, and it passed. A bot token may not, and one of a fork cannot be.
+	MayDeploy bool `json:"may_deploy,omitempty"`
 	// WaitedForBy are the restarts that took over a workflow of it that has not
 	// ended: they do not pass if it is canceled.
 	WaitedForBy []WaiterView `json:"waited_for_by,omitempty"`

@@ -27,6 +27,7 @@
   .rnp .free {
     grid-template-columns: 160px minmax(0, 1fr) 44px;
   }
+  .rnp #run-before .lnk,
   .rnp .more .lnk,
   .rnp .par .lnk {
     display: inline-block;
@@ -116,6 +117,9 @@
     }
     .rnp .own-bar .btn.pri {
       padding: 0 18px;
+    }
+    .rnp .own-bar .to {
+      max-width: 42vw;
     }
     .rnp .says {
       min-height: 44px;

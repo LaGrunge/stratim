@@ -26,6 +26,9 @@ import type { BranchList, PipelineSummary, RunPreview, RunRequest } from './type
 /** A branch gets commits meanwhile: what it would run is asked again. */
 const MOVED_MS = 60_000;
 
+/** What a request starts: the pipeline it deploys, or a branch. */
+const of = (req: RunRequest): string | number => req.deploy?.pipeline ?? req.branch ?? '';
+
 export const runQ = {
   branches: (repo: number) =>
     queryOptions({
@@ -37,7 +40,7 @@ export const runQ = {
   /** What a start now would run. Another value of a variable leaves the answer there until the next is in. */
   preview: (qc: QueryClient, repo: number, req: RunRequest) =>
     queryOptions({
-      queryKey: ['run-preview', repo, req.branch ?? '', req],
+      queryKey: ['run-preview', repo, of(req), req],
       // aborted once the form asks for another: the server builds one at a time
       queryFn: ({ signal }) =>
         withCsrf(qc, (csrf) =>
@@ -48,7 +51,7 @@ export const runQ = {
       refetchInterval: MOVED_MS,
       refetchOnWindowFocus: true,
       ...askAgain,
-      placeholderData: (prev, was) => (was?.queryKey[2] === (req.branch ?? '') ? prev : undefined),
+      placeholderData: (prev, was) => (was?.queryKey[2] === of(req) ? prev : undefined),
     }),
 };
 
@@ -103,11 +106,12 @@ export async function startRun(
   slot: string,
   branch = '',
 ): Promise<PipelineSummary> {
+  const { deploy } = req;
   const s = await sendOnce(
     qc,
     slot,
     (csrf, key) => post<PipelineSummary>(`api/v2/repos/${repo}/pipelines`, req, postHeaders(csrf, key)),
-    { note: { branch, message: req.message ?? '' } },
+    { note: deploy ? { deploy: `#${deploy.pipeline} to ${deploy.to}` } : { branch, message: req.message ?? '' } },
   );
   // whoever starts another one knew of those without an answer
   settle(startsOf(repo));

@@ -23,7 +23,7 @@ const RUN = REPO + '/run';
 /** a cron's, with TIER=full, SUITE and a token */
 const CRON = 4516;
 
-type Mode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'refused';
+type Mode = 'whole' | 'slow' | 'down' | 'denied' | 'moved' | 'cancels' | 'refused' | 'broken' | 'empty' | 'no-deploys';
 const mode = (page: Page, m: Mode) => page.request.post('/__fixture/run?mode=' + m);
 
 test.beforeEach(async ({ page }) => {
@@ -40,8 +40,11 @@ const start = (page: Page) => page.getByTestId('run-start');
 const says = (page: Page) => page.getByTestId('run-says');
 const branch = (page: Page) => page.getByTestId('run-branch');
 const tier = (page: Page) => page.locator('#param-TIER');
-const told = (page: Page, workflows: number) =>
-  expect(answer(page).getByRole('heading', { level: 2 })).toHaveText(`It will start ${workflows} workflows`);
+/** on: the target of a deployment */
+const told = (page: Page, workflows: number, on = '') =>
+  expect(answer(page).getByRole('heading', { level: 2 })).toHaveText(
+    `It will start ${workflows} workflows${on && ` on ${on}`}`,
+  );
 const search = (page: Page) => new URL(page.url()).search;
 
 /** What the start sends. */
@@ -1176,6 +1179,268 @@ test('its text can be read in every theme', async ({ page }) => {
   }
 });
 
+/** passed */
+const PASSED = 4505;
+const DEPLOY = `${RUN}?deploy=${PASSED}`;
+const target = (page: Page) => page.getByLabel('Target');
+
+test('one that passed is deployed from its menu, once a target is named', async ({ page }) => {
+  await page.goto(`${REPO}/p/${PASSED}`);
+  await page.getByTestId('more').click();
+  await page.getByTestId('deploy').click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Deploy #${PASSED}`);
+  await expect(page.getByTestId('deploy-of')).toHaveText(/^The commit of #4505, [0-9a-f]{7}\. Passed .* ago\.$/);
+  await expect(target(page)).toBeFocused();
+  await expect(answer(page)).toHaveText('Name a target: what will start is told then.');
+  await expect(page.locator('.f.after')).toContainText('They are told with what will start.');
+  await expect(page.getByTestId('run-branch')).toHaveCount(0);
+  await expect(page.getByLabel('Message')).toHaveCount(0);
+  await expect(start(page)).toHaveText(/^Deploy( |$)/);
+  await page.getByLabel(/^Task/).focus();
+  await start(page).click({ force: true });
+  await expect(target(page), 'without one, Deploy leads to it').toBeFocused();
+  await target(page).fill('prod');
+  await expect(answer(page).getByRole('alert')).toHaveText(
+    'It starts nothingNone of the 9 workflows run on a deployment to prod.',
+  );
+  await expect(answer(page)).toContainText('only if CI_PIPELINE_DEPLOY_TARGET == "production"');
+  await expect(answer(page)).toContainText('only on pushes and pull requests');
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: 'production' }).click();
+  await told(page, 2, 'production');
+  await expect(target(page)).toHaveValue('production');
+  await expect(says(page)).toHaveText(/^2 workflows ?to production/);
+  await expect(start(page)).toHaveText(/^Deploy to production/);
+  await page.locator('#param-CHANNEL').selectOption('stable');
+  await page.getByLabel(/^Task/).fill('canary');
+  await expect(page).toHaveURL(new RegExp(`run\\?deploy=${PASSED}&to=production&task=canary&v\\.CHANNEL=stable$`));
+  await expect(start(page)).not.toHaveAttribute('aria-disabled');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON()).toEqual({
+    deploy: { pipeline: PASSED, to: 'production', task: 'canary' },
+    variables: { CHANNEL: 'stable' },
+  });
+  await expect(page).toHaveURL(new RegExp(`${REPO}/p/(?!${PASSED})\\d+$`));
+});
+
+test('the address opens a deployment, Cancel leads back to its pipeline', async ({ page }) => {
+  await page.goto(DEPLOY + '&to=staging');
+  await expect(says(page)).toHaveText(/^1 workflow ?to staging/);
+  await page.getByRole('link', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(`${REPO}/p/${PASSED}`);
+});
+
+test('what cannot be deployed is told', async ({ page }) => {
+  // it failed: not in its menu, and refused by the server
+  await page.goto(`${RUN}?deploy=4518&to=production`);
+  await expect(answer(page)).toContainText('It cannot be deployed');
+  await expect(answer(page)).toContainText('#4518 did not pass');
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  await page.goto(`${RUN}?deploy=4524&to=production`);
+  await expect(answer(page)).toContainText('a pipeline of a fork cannot be deployed');
+  await page.goto(`${RUN}?deploy=999999&to=production`);
+  await expect(page.locator('.lostrun')).toHaveText('There is no #999999.');
+  await expect(start(page)).toHaveCount(0);
+  await mode(page, 'refused');
+  await page.goto(DEPLOY + '&to=production');
+  await told(page, 2, 'production');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText('It did not start');
+});
+
+/** longer than any button, and told apart by its end */
+const LONG = `production-${'eu-central-'.repeat(21)}blue`;
+
+for (const [width, form] of [
+  [1440, `?deploy=${PASSED}&to=production`],
+  [1024, `?deploy=${PASSED}&to=${LONG}`],
+  [1600, ''],
+] as const)
+  for (const apart of [150, 400])
+    test(`two clicks ${apart} ms apart at one place start it at ${width} px${form ? ', deployed' : ''}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let posts = 0;
+      await page.route(/\/repos\/2\/pipelines$/, async (r) => {
+        posts++;
+        await new Promise((done) => setTimeout(done, 1500));
+        await r.continue();
+      });
+      await page.goto(RUN + form);
+      await expect(answer(page).getByRole('heading', { level: 2 })).toHaveText(/^It will start/);
+      const before = (await start(page).boundingBox())!;
+      const at = [before.x + before.width / 2, before.y + before.height / 2] as const;
+      await page.mouse.click(...at);
+      await expect(start(page)).toHaveText(/^Starting/);
+      expect((await start(page).boundingBox())!).toEqual(before);
+      await page.waitForTimeout(apart);
+      await page.mouse.click(...at);
+      // nor does Cancel lead away while it is made
+      await page.getByRole('link', { name: 'Cancel' }).click({ force: true });
+      await expect(page).toHaveURL(new RegExp(`${REPO}/p/(?!${PASSED})\\d+$`));
+      expect(posts).toBe(1);
+    });
+
+test('a second click at the edge of the button after a lost answer sends it again, until the form changes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let posts = 0;
+  await page.route(/\/repos\/2\/pipelines$/, (r) => (++posts === 1 ? r.abort() : r.continue()));
+  await page.goto(DEPLOY + '&to=production');
+  await told(page, 2, 'production');
+  const width = async () => Math.round((await start(page).boundingBox())!.width);
+  const pressed = await width();
+  await start(page).click({ position: { x: 4, y: 18 } });
+  await expect(start(page)).toHaveText(/^Deploy again/);
+  expect(await width()).toBe(pressed);
+  await target(page).fill('staging');
+  await expect(start(page)).toHaveText(/^Deploy to staging/);
+  expect(await width(), 'of its own label').toBeLessThan(pressed);
+  await target(page).fill('production');
+  await expect(start(page)).toHaveText(/^Deploy again/);
+  await start(page).click({ position: { x: 4, y: 18 } });
+  await expect(page).toHaveURL(new RegExp(`${REPO}/p/(?!${PASSED})\\d+$`));
+  expect(posts).toBe(2);
+});
+
+for (const apart of [150, 400])
+  test(`two clicks ${apart} ms apart at the left edge, the first answer lost, start it once`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const keys = new Set<string | undefined>();
+    await page.route(/\/repos\/2\/pipelines$/, (r) => {
+      keys.add(r.request().headers()['idempotency-key']);
+      return r.abort();
+    });
+    await page.goto(DEPLOY + '&to=production');
+    await told(page, 2, 'production');
+    const b = (await start(page).boundingBox())!;
+    await page.mouse.click(b.x + 4, b.y + b.height / 2);
+    await page.waitForTimeout(apart);
+    await page.mouse.click(b.x + 4, b.y + b.height / 2);
+    await expect(start(page)).toHaveText(/^Deploy again/);
+    await expect(page).toHaveURL(/run\?deploy=4505&to=production$/);
+    expect(keys.size).toBe(1);
+  });
+
+test('a deployment with files that have an error, and with none, is told so', async ({ page }) => {
+  await mode(page, 'broken');
+  await page.goto(DEPLOY + '&to=production');
+  await expect(answer(page).getByRole('alert')).toContainText('did not find expected key');
+  await expect(answer(page)).toContainText(`A deployment runs with the files as #${PASSED} had them.`);
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  await mode(page, 'empty');
+  await page.reload();
+  await expect(answer(page).getByRole('alert')).toContainText(`#${PASSED} has no pipeline files.`);
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a deployment can be started while its files are read, and though they could not be', async ({ page }) => {
+  await mode(page, 'slow');
+  await page.goto(DEPLOY + '&to=production');
+  await expect(answer(page)).toContainText(`Reading the files of #${PASSED}`);
+  await expect(answer(page)).toContainText('You can deploy it all the same');
+  await expect(start(page)).not.toHaveAttribute('aria-disabled');
+  await mode(page, 'down');
+  await page.reload();
+  await expect(answer(page)).toContainText('What would start could not be read', { timeout: 20_000 });
+  await expect(start(page)).not.toHaveAttribute('aria-disabled');
+  await mode(page, 'whole');
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+});
+
+test('who may not deploy is told so, and that a repository allows none', async ({ page }) => {
+  await mode(page, 'no-deploys');
+  await page.goto(DEPLOY + '&to=production');
+  await expect(answer(page)).toContainText('The repo does not allow deployments');
+  await expect(start(page)).toHaveAttribute('aria-disabled', 'true');
+  await mode(page, 'denied');
+  await page.reload();
+  await expect(page.getByTestId('run-no-right')).toContainText(
+    'You can read this repository, not start its pipelines.',
+  );
+  await expect(start(page)).toHaveCount(0);
+});
+
+test('a deployment tells what it cancels', async ({ page }) => {
+  await mode(page, 'cancels');
+  await page.goto(DEPLOY + '&to=production');
+  await expect(page.getByTestId('run-cancels')).toHaveText('It will cancel #4310, started before it.');
+});
+
+/** The variables of the pipeline deployed, as its summary tells them. */
+const given = (page: Page, more: object) =>
+  page.route(/\/api\/v2\/pipelines\/\d+$/, async (r) => {
+    const was = await r.fetch();
+    await r.fulfill({ response: was, json: { ...(await was.json()), ...more } });
+  });
+
+test('the variables of the pipeline are those of its deployment', async ({ page }) => {
+  await given(page, { variables: { CHANNEL: 'stable', FLAVOR: 'mini' }, variable_names: ['CHANNEL', 'FLAVOR'] });
+  await page.goto(DEPLOY);
+  await expect(page.getByLabel('Variable FLAVOR')).toBeVisible();
+  await expect(page.locator('.f.after'), 'what runs is not known yet').not.toContainText('No workflow that runs');
+  await target(page).fill('production');
+  await expect(page.locator('#param-CHANNEL')).toHaveValue('stable');
+  await expect(page.getByLabel('Variable FLAVOR')).toContainText('No workflow that runs declares it');
+  const request = sent(page);
+  await start(page).click();
+  expect((await request).postDataJSON()).toEqual({
+    deploy: { pipeline: PASSED, to: 'production' },
+    variables: { CHANNEL: 'stable', FLAVOR: 'mini' },
+  });
+});
+
+test('variables that are withheld are told of', async ({ page }) => {
+  await given(page, { variables: undefined, variable_names: ['CHANNEL', 'FLAVOR'] });
+  await page.goto(DEPLOY + '&to=production');
+  await expect(page.locator('.lostrun').first()).toContainText('not told to you: CHANNEL, FLAVOR');
+  await told(page, 2, 'production');
+});
+
+test('a pipeline to deploy that is none is not in the address, nor told of', async ({ page }) => {
+  for (const [bad, title, address] of [
+    ['deploy=abc&to=prod', 'Run a pipeline', ''],
+    ['deploy=0&from=4505', 'Run a pipeline as #4505', '?from=4505'],
+  ] as const) {
+    await page.goto(`${RUN}?${bad}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(start(page)).toHaveText(/^Start/);
+    await expect(page.locator('.lostrun')).toHaveCount(0);
+    await expect(page).toHaveURL(RUN + address);
+  }
+});
+
+test('a deployment without an answer is sent again as it was', async ({ page }) => {
+  const keys: (string | undefined)[] = [];
+  let up = false;
+  await page.route(/\/repos\/2\/pipelines$/, (r) => {
+    keys.push(r.request().headers()['idempotency-key']);
+    return up ? r.continue() : r.abort();
+  });
+  await page.goto(DEPLOY + '&to=production');
+  await told(page, 2, 'production');
+  await start(page).click();
+  await expect(page.getByTestId('run-error')).toContainText(
+    'It is not known whether the deployment of #4505 to production started',
+  );
+  await expect(page.getByTestId('run-error')).toContainText('Press Deploy again: it starts once');
+  await expect(start(page)).toHaveText(/^Deploy again/);
+  // with another target it is another one: told of the first all the same
+  await target(page).fill('staging');
+  await expect(page.getByTestId('run-error')).toContainText(/#4505 to production started.*may make a second pipeline/);
+  await expect(start(page)).toHaveText(/^Deploy to staging/);
+  await target(page).fill('production');
+  await expect(start(page)).toHaveText(/^Deploy again/);
+  up = true;
+  await start(page).click();
+  await expect(page).toHaveURL(/\/p\/\d+$/);
+  expect(new Set(keys).size).toBe(1);
+});
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
@@ -1186,10 +1451,13 @@ test.describe('on a phone', () => {
         '',
         '?branch=develop&workflow=packages&v.SANITIZER=ubsan&v.FOO=1&v.MY_TOKEN=x%0Ay',
         '?branch=MCOL-6012-rollup',
+        `?deploy=${PASSED}`,
+        `?deploy=${PASSED}&to=production`,
+        `?deploy=${PASSED}&to=a-target-with-a-name-that-is-longer-than-the-screen`,
       ];
       for (const url of urls) {
         await page.goto(RUN + url);
-        await expect(answer(page).locator('h2, [role="alert"]').first()).toBeVisible();
+        await expect(answer(page).locator('h2, [role="alert"], p').first()).toBeVisible();
         await expect(start(page)).toBeInViewport({ ratio: 1 });
         const seen = await page.evaluate(() => ({
           over: document.documentElement.scrollWidth - innerWidth,
@@ -1201,6 +1469,18 @@ test.describe('on a phone', () => {
         expect(seen, url).toEqual({ over: 0, low: [] });
       }
     });
+
+  test('a long target is told whole before it is deployed to', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto(`${DEPLOY}&to=${LONG}`);
+    await told(page, 2, LONG);
+    const h2 = answer(page).getByRole('heading', { level: 2 });
+    expect(await h2.evaluate((e) => [e.scrollWidth <= e.clientWidth, e.scrollHeight <= e.clientHeight])).toEqual([
+      true,
+      true,
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
 
   test('the branch is chosen in a sheet, the bar leads to the answer', async ({ page }) => {
     await page.goto(RUN);
