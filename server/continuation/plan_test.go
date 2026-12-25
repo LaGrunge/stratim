@@ -1329,3 +1329,24 @@ steps:
 	}
 	assert.Equal(t, []string{"add_inputs test", "judges one", "judges two"}, of)
 }
+
+// What a step has of its workflow tells nothing of what it is for: a finalizer that
+// names no inputs may look at what any step left on the machine.
+func TestJudgesWithInputsOfTheWorkflow(t *testing.T) {
+	const steps = `
+  - { name: a, image: a, commands: [x], outputs: { p: p } }
+  - { name: t, image: a, commands: [x], outputs: {} }
+  - { name: logs, image: a, commands: [x], on_finish: true%s }
+`
+	last := func(config string) Step {
+		of := compile(t, "skip_clone: true\n"+config)
+		return of[len(of)-1]
+	}
+	given := last("inputs: [a/p]\nsteps:" + fmt.Sprintf(steps, ""))
+	assert.True(t, given.JudgesAll)
+	assert.Len(t, given.Judges, 2)
+	assert.Equal(t, []Output{{"a", "p"}}, given.Optional)
+	named := last("steps:" + fmt.Sprintf(steps, ", inputs: [a/p]"))
+	assert.False(t, named.JudgesAll)
+	assert.Empty(t, named.Judges)
+}

@@ -28,8 +28,8 @@ import (
 // lintInputs checks the inputs: of steps. Of those of another workflow it is
 // not known here what steps it has: the build of the pipeline checks that.
 func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
-	if c.Inputs == nil {
-		return nil
+	if c.Inputs == nil || slices.ContainsFunc(c.Inputs, func(in *types.Input) bool { return in.Default }) {
+		return nil // those of the workflow are checked once
 	}
 	field := fmt.Sprintf("%s.%s.inputs", area, c.Name)
 	fail := func(format string, args ...any) error {
@@ -41,12 +41,16 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	if c.Detached {
 		return fail("A detached step cannot have `inputs`")
 	}
-	if err := c.Inputs.CheckAll(); err != nil {
+	return lintEachInput(config, c, c.Inputs, fail)
+}
+
+// lintEachInput checks inputs of a step, or of the workflow for a step without a name.
+func lintEachInput(config *WorkflowConfig, c *types.Container, all types.Inputs, fail func(format string, args ...any) error) (linterErr error) {
+	if err := all.CheckAll(); err != nil {
 		return fail("%s", err)
 	}
 	root, dir := workspaceOf(config.Workflow)
-	var linterErr error
-	for _, in := range c.Inputs {
+	for _, in := range all {
 		_, err := in.Resolve(root, dir)
 		if err == nil {
 			err = lintInputFrom(config, c, in)
@@ -58,13 +62,47 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	return linterErr
 }
 
+// lintWorkflowInputs checks the inputs of the workflow, which steps have that name none.
+func lintWorkflowInputs(config *WorkflowConfig) error {
+	all := config.Workflow.Inputs
+	if all == nil {
+		return nil
+	}
+	fail := func(format string, args ...any) error {
+		return newLinterError(fmt.Sprintf(format, args...), config.File, "inputs", false)
+	}
+	if len(all) == 0 {
+		return fail("the `inputs` of a workflow name at least one: a step that needs only what was cloned has `inputs: []` itself")
+	}
+	return lintEachInput(config, new(types.Container), all, fail)
+}
+
+// withInputs are the steps with an input of each step as one of all it may be of: more
+// than run, so it is for the compiler to tell of too many.
+func withInputs(steps []*types.Container) []*types.Container {
+	ofEach := func(c *types.Container) bool { return slices.ContainsFunc(c.Inputs, (*types.Input).OfEachStep) }
+	if !slices.ContainsFunc(steps, ofEach) {
+		return steps
+	}
+	offers := types.OffersOf(steps)
+	steps = slices.Clone(steps)
+	for i, c := range steps {
+		if ofEach(c) {
+			with := *c
+			with.Inputs = c.Inputs.Expand(c.Name, offers)
+			steps[i] = &with
+		}
+	}
+	return steps
+}
+
 // lintUnseen warns of a step whose files a step after it does not get: one that names
 // inputs works in a folder of its own, and a step without inputs finds only what others of
 // those left in the workspace. It warns if the first has no outputs, unless its config says
 // there are none, and if it has one at the path another step before left its own files at:
 // the step after it takes those.
 func lintUnseen(config *WorkflowConfig) (linterErr error) {
-	steps := config.Workflow.Steps.ContainerList
+	steps := withInputs(config.Workflow.Steps.ContainerList)
 	if !slices.ContainsFunc(steps, func(c *types.Container) bool { return c.Inputs != nil }) {
 		return nil
 	}
@@ -199,11 +237,23 @@ func lintInputFrom(config *WorkflowConfig, c *types.Container, in *types.Input) 
 		}
 		return nil // the builder knows the others
 	}
+	if in.OfEachStep() {
+		if slices.ContainsFunc(config.Workflow.Steps.ContainerList, func(step *types.Container) bool {
+			return step.Name != c.Name && !step.OnFinish && !step.Detached &&
+				slices.ContainsFunc(step.Outputs, func(o *types.Output) bool { return o.Name == in.Output })
+		}) {
+			return nil
+		}
+		return fmt.Errorf("input %q: no other step has such an output", in)
+	}
 	if in.Step == c.Name {
 		return fmt.Errorf("input %q is of the step itself", in)
 	}
 	// several may have the name if one of them runs: the compiler knows which
 	err := fmt.Errorf("input %q: there is no such step", in)
+	if strings.Contains(in.Step, types.EachStep) {
+		err = fmt.Errorf("input %q: there is no such step, and only `*` alone is every step with the output", in)
+	}
 	for _, step := range config.Workflow.Steps.ContainerList {
 		switch {
 		case step.Name != in.Step:

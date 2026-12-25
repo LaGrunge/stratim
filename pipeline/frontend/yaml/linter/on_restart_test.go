@@ -111,3 +111,16 @@ func TestRestartNotes(t *testing.T) {
 		})
 	}
 }
+
+// An input of each step is one of all these: the notes and warnings see that.
+func TestRestartNotesOfEachStep(t *testing.T) {
+	const when = "when: { event: push }\n"
+	judge := func(inputs string) []RestartNote {
+		workflow, err := yaml.ParseString(when + "steps: { a: { image: a, commands: x, inputs: [], outputs: { p: a } }, b: { image: a, commands: x, inputs: [], outputs: { p: b } }, " +
+			"sum: { image: a, commands: x, when: { status: [ success, failure ] }, inputs: [ " + inputs + " ] } }")
+		require.NoError(t, err)
+		return RestartNotes(workflow)
+	}
+	assert.Equal(t, judge("a/p, b/p"), judge("'*/p'"))
+	assert.NotEqual(t, judge("a/p"), judge("'*/p'"))
+}

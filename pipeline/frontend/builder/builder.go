@@ -248,14 +248,17 @@ func (b *PipelineBuilder) genItemForWorkflow(state *buildState, workflow *Workfl
 				return nil, errorsAndWarnings
 			}
 		}
-		ir, steps, left, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
+		var selected *compiler.Selection
+		ir, selected, err = b.toInternalRepresentation(parsed, axis, params, checkoutEnv, workflowMetadata, workflow)
 		if err != nil {
 			return nil, multierr.Append(errorsAndWarnings, err)
 		}
-
+		unfed := warnUnfed(workflow.Name, selected.Unfed)
 		if len(ir.Stages) == 0 {
-			return nil, nil
+			return nil, unfed
 		}
+		errorsAndWarnings = multierr.Append(errorsAndWarnings, unfed)
+		steps, left = selectedSteps(selected.Steps), leftOut(parsed.Steps.ContainerList, selected.Steps)
 	}
 
 	dependsOn := parsed.DependsOn
@@ -353,7 +356,7 @@ func (b *PipelineBuilder) environmentVariables(metadata metadata.Metadata, axis 
 	return environ
 }
 
-func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflow *Workflow) (*backend_types.Config, []SelectedStep, []SelectedStep, error) {
+func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, axis, params, checkout map[string]string, metadata metadata.Metadata, workflow *Workflow) (*backend_types.Config, *compiler.Selection, error) {
 	// a parameter has one value: plugins, which get no parameters, do not
 	// get a global variable of its name either
 	envs := maps.Clone(b.Envs)
@@ -395,8 +398,8 @@ func (b *PipelineBuilder) toInternalRepresentation(parsed *yaml_types.Workflow, 
 	c := compiler.New(options...)
 	config, err := c.Compile(parsed)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	selected, err := c.Selected(parsed)
-	return config, selectedSteps(selected), leftOut(parsed.Steps.ContainerList, selected), err
+	return config, selected, err
 }

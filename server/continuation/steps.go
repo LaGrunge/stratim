@@ -89,6 +89,9 @@ type Step struct {
 	Inputs []Output
 	// Optional are those it can.
 	Optional []Output
+	// Named are the steps of these whose files its own config names: what it has of its
+	// workflow tells nothing of what it is for.
+	Named []string
 	// Outputs are the names of its own; NoOutputs tells that its config says there are none.
 	Outputs   []string
 	NoOutputs bool
@@ -107,10 +110,8 @@ type Step struct {
 	OnRestart yaml_types.OnRestart
 }
 
-// takes tells whether files of the step of the name are brought to it.
-func (s *Step) takes(name string) bool {
-	return slices.ContainsFunc(slices.Concat(s.Inputs, s.Optional), func(o Output) bool { return o.Step == name })
-}
+// takes tells whether its own config names files of the step of the name.
+func (s *Step) takes(name string) bool { return slices.Contains(s.Named, name) }
 
 // Output is an output of a step of the workflow, by the name of the step.
 type Output struct{ Step, Name string }
@@ -153,6 +154,9 @@ func StepsOf(item *builder.Item, clonePlugins ...string) []Step {
 			}
 			for _, in := range s.Inputs {
 				o := Output{Step: in.Step, Name: in.Output}
+				if in.Workflow == "" && !in.Default {
+					step.Named = append(step.Named, in.Step)
+				}
 				switch {
 				case in.Workflow != "":
 				case in.Optional:
@@ -188,7 +192,7 @@ func StepsOf(item *builder.Item, clonePlugins ...string) []Step {
 			}
 			if step.Role == RoleFinalizer {
 				if step.OnRestart != yaml_types.OnRestartAlone {
-					step.JudgesAll = len(s.Finishes)+len(step.Inputs)+len(step.Optional) == 0
+					step.JudgesAll = len(s.Finishes)+len(step.Named) == 0
 					for i := range steps {
 						if step.JudgesAll && steps[i].Role == RoleStep {
 							step.Judges = append(step.Judges, i)

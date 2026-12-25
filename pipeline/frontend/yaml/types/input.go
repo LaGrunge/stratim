@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -41,7 +42,18 @@ type Input struct {
 	Path string `yaml:"path,omitempty"`
 	// Optional: the step starts without the files if there are none.
 	Optional bool `yaml:"optional,omitempty"`
+
+	// Default tells that the step names no inputs, and has this one of its workflow.
+	Default bool `yaml:"-"`
+	// Matched tells that EachStep named the step.
+	Matched bool `yaml:"-"`
 }
+
+// EachStep as the step of an input is every other step with the output.
+const EachStep = "*"
+
+// OfEachStep tells whether the input is of every step with the output.
+func (in *Input) OfEachStep() bool { return in.Step == EachStep }
 
 // Inputs are the inputs of a step, in the order of the config.
 type Inputs []*Input
@@ -97,6 +109,8 @@ func (in *Input) Check() error {
 	switch {
 	case in.Step == "" || in.Output == "":
 		return fmt.Errorf("input %q has to name a step and an output of it", in)
+	case in.OfEachStep() && in.Workflow != "":
+		return fmt.Errorf("input %q: a step of another workflow is given by its name", in)
 	case len(in.Output) > maxOutputName || !outputName.MatchString(in.Output):
 		return fmt.Errorf("input %q: no output has the name %q", in, in.Output)
 	case len(in.Path) > maxPathBytes:
@@ -139,11 +153,69 @@ func (in Inputs) CheckAll() error {
 			return err
 		}
 		is := *input
-		is.Optional = false
+		is.Optional, is.Default, is.Matched = false, false, false
 		if _, twice := seen[is]; twice {
 			return fmt.Errorf("input %q: %w", input, ErrInputTwice)
 		}
 		seen[is] = struct{}{}
 	}
 	return nil
+}
+
+// Offers are the steps an input of each step may be of, by the name of an output they
+// have. Neither finalizers, which run after all others, are among them nor detached steps.
+type Offers map[string][]string
+
+// OffersOf are those of the steps, each name once.
+func OffersOf(steps []*Container) Offers {
+	type offer struct{ output, step string }
+	offers, seen := make(Offers), make(map[offer]bool)
+	for _, step := range steps {
+		if step.OnFinish || step.Detached {
+			continue
+		}
+		for _, o := range step.Outputs {
+			if of := (offer{o.Name, step.Name}); !seen[of] {
+				seen[of] = true
+				offers[o.Name] = append(offers[o.Name], step.Name)
+			}
+		}
+	}
+	return offers
+}
+
+// ToOthers tells whether a step but that with the name has the output.
+func (o Offers) ToOthers(name, output string) bool {
+	of := o[output]
+	return len(of) > 1 || len(of) == 1 && of[0] != name
+}
+
+// Expand gives the inputs of the step with the name: one of each step is one of every
+// other step that offers the output, but those named beside it. It is none if there are
+// none. It gives no more than one over MaxInputs, which are too many.
+func (in Inputs) Expand(name string, offers Offers) Inputs {
+	if !slices.ContainsFunc(in, (*Input).OfEachStep) {
+		return in
+	}
+	all := make(Inputs, 0, len(in))
+	for _, input := range in {
+		if !input.OfEachStep() {
+			all = append(all, input)
+			continue
+		}
+		for _, from := range offers[input.Output] {
+			if len(all) > MaxInputs {
+				return all
+			}
+			if from == name || slices.ContainsFunc(in, func(other *Input) bool {
+				return other.Workflow == "" && other.Step == from && other.Output == input.Output
+			}) {
+				continue
+			}
+			one := *input
+			one.Step, one.Matched = from, true
+			all = append(all, &one)
+		}
+	}
+	return all
 }

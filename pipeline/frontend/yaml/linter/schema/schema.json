@@ -20,6 +20,11 @@
     "skip_clone": {
       "type": "boolean"
     },
+    "inputs": {
+      "description": "The inputs of each step that names none itself, but for its own outputs. Read more: https://woodpecker-ci.org/docs/usage/workflow-syntax#inputs-1",
+      "allOf": [{ "$ref": "#/definitions/step_inputs" }],
+      "minItems": 1
+    },
     "checkout": {
       "description": "Other repositories the workflow builds with. The server resolves the revision of each once, when the pipeline is created: the branch of the pipeline if the repository has it, else fallback, else its default branch; every workflow and restart of the pipeline gets the same. Steps get CI_CHECKOUT_<NAME>_SHA, _REF, _REMOTE and _REPO; one with a path is cloned there.",
       "type": "array",
@@ -715,7 +720,7 @@
       }
     },
     "step_inputs": {
-      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, or a map with more. An empty list tells that it needs only what was cloned. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
+      "description": "Outputs of other steps whose files the step has before it starts: <step>/<output> of the same workflow, */<output> of all its steps with that output, or a map with more. An empty list tells that it needs only what was cloned. Read more: https://woodpecker-ci.org/docs/usage/outputs#inputs",
       "type": "array",
       "maxItems": 50,
       "items": {
@@ -730,7 +735,7 @@
             "required": ["step", "output"],
             "properties": {
               "step": {
-                "description": "The step that has the output.",
+                "description": "The step that has the output, * for every other step of the workflow with one of the name.",
                 "type": "string",
                 "minLength": 1
               },
