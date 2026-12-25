@@ -530,12 +530,7 @@ steps:
 - failure: ignore
   image: docker.io/woodpeckerci/plugin-codecov:2.3.3
   inputs:
-  - mariadb/coverage
-  - test/coverage
-  - test-e2e/coverage
-  - test-e2e-mariadb/coverage
-  - test-e2e-mariadb-waiting/coverage
-  - test-e2e-waiting/coverage
+  - '*/coverage'
   name: codecov
   outputs: {}
   pull: true
