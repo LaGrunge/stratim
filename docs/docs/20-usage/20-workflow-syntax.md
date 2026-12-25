@@ -988,6 +988,7 @@ Here `test` has the files of `prepare`, and `lint`, which has a list of its own,
 
 - A step does not have its own outputs as inputs, so `prepare` has none.
 - A step that runs after a failure, by `when.status` or [`on_finish`](#on_finish), starts without files that are not there, as with `optional`.
+- `'*/modules'` may be among them. A step that makes such an output itself then runs also if no other does.
 - [Detached](#detach) steps and services have none of them.
 - If two steps would wait for each other by it, the pipeline tells so and does not start: give one of them `inputs` of its own.
 - The list has at least one input. A step that needs none says so itself, with `inputs: []`.

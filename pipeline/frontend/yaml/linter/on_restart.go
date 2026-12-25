@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"slices"
 
-	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/inputs"
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline/frontend/yaml/types"
 )
@@ -150,7 +149,7 @@ func inputSteps(steps []*types.Container, before [][]int) []inputs.Step {
 	last := -1 // the finalizer before
 	for i, c := range steps {
 		of[i] = inputs.Step{Name: c.Name, Kind: inputs.KindStep}
-		of[i].OnSuccess, of[i].OnFailure = runsOn(c)
+		of[i].OnSuccess, of[i].OnFailure = c.RunsOn()
 		of[i].NoOutputs = c.Outputs.None()
 		for _, o := range c.Outputs {
 			of[i].Outputs = append(of[i].Outputs, o.Name)
@@ -173,22 +172,9 @@ func inputSteps(steps []*types.Container, before [][]int) []inputs.Step {
 	return of
 }
 
-// runsOn tells whether a step runs after a success, and after a failure, whatever else
-// its when has.
-func runsOn(c *types.Container) (success, failure bool) {
-	if c.When.IsEmpty() {
-		return true, c.OnFinish
-	}
-	for _, when := range c.When.Constraints {
-		success = success || len(when.Status) == 0 || slices.Contains(when.Status, pipeline.StatusSuccess)
-		failure = failure || len(when.Status) == 0 && c.OnFinish || slices.Contains(when.Status, pipeline.StatusFailure)
-	}
-	return success, failure
-}
-
 // runsAfterBoth tells whether a step runs whether those before it passed or not.
 func runsAfterBoth(c *types.Container) bool {
-	success, failure := runsOn(c)
+	success, failure := c.RunsOn()
 	return c.OnFinish || success && failure
 }
 
@@ -199,8 +185,8 @@ func judgedBy(steps []*types.Container, before [][]int, dag bool, i int) (judged
 	if c.Detached || c.OnRestart == types.OnRestartAlone || !runsAfterBoth(c) {
 		return nil, false
 	}
-	takes := func(name string) bool {
-		return slices.ContainsFunc(c.Inputs, func(in *types.Input) bool { return in.Workflow == "" && (name == "" || in.Step == name) })
+	takes := func(name string) bool { // what it has of its workflow tells nothing of what it is for
+		return slices.ContainsFunc(c.Inputs, func(in *types.Input) bool { return in.Workflow == "" && !in.Default && (name == "" || in.Step == name) })
 	}
 	of := before[i]
 	if c.OnFinish {

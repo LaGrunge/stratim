@@ -144,6 +144,8 @@ type Input struct {
 	Dir string `json:"dir,omitempty"`
 	// Optional tells that the step starts all the same if there are no files.
 	Optional bool `json:"optional,omitempty"`
+	// Default tells that the step names no inputs, and has this one of its workflow.
+	Default bool `json:"default,omitempty"`
 }
 
 // InWorkspace tells that the files are in the workspace already: the step that

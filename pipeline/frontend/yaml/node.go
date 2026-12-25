@@ -85,6 +85,7 @@ func (d PlainDoc) Workflow() (*types.Workflow, error) {
 	if err := d.Decode(out); err != nil {
 		return nil, err
 	}
+	out.GiveInputs()
 	return out, nil
 }
 

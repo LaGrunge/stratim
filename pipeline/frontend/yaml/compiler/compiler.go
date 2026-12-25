@@ -268,15 +268,16 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		}
 		placeOf[container] = place.next(kind, container.Name)
 	}
-	selected, unfed, err := c.choose(conf)
+	selected, err := c.Selected(conf)
 	if err != nil {
 		return nil, err
 	}
-	given := make(map[string]yaml_types.Inputs, len(selected))
-	for pos, container := range selected {
+	offers := yaml_types.OffersOf(selected.Steps)
+	given := make(map[string]yaml_types.Inputs, len(selected.Steps))
+	for pos, container := range selected.Steps {
 		n := placeOf[container]
-		if all := container.Inputs.Expand(container.Name, selected); len(all) > yaml_types.MaxInputs {
-			return nil, fmt.Errorf("step '%s' has %d inputs with those of each step, more than %d", container.Name, len(all), yaml_types.MaxInputs)
+		if all := container.Inputs.Expand(container.Name, offers); len(all) > yaml_types.MaxInputs {
+			return nil, fmt.Errorf("step '%s' has more than %d inputs, with all that */<output> is of: have one step put the files of some together", container.Name, yaml_types.MaxInputs)
 		} else if container.Inputs != nil {
 			with := *container
 			with.Inputs = all
@@ -327,22 +328,9 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 		finalizers = append(finalizers, dagStep)
 	}
 
-	// a step runs after those it has the inputs of
-	if err := orderByInputs(steps, nil, stepNames, finalizerNames); err != nil {
-		return nil, explainInputs(err, given, unfed)
-	}
-	if err := orderByInputs(finalizers, steps, stepNames, nil); err != nil {
-		return nil, explainInputs(err, given, unfed)
-	}
-
-	// generate stages out of steps
-	stepStages, err := compileStages(steps, stepNames, c.runsOf(false))
+	stepStages, finalizerStages, err := c.stagesOf(steps, finalizers, stepNames, finalizerNames)
 	if err != nil {
-		return nil, explainInputs(err, given, unfed)
-	}
-	finalizerStages, err := compileStages(finalizers, stepNames, c.runsOf(true))
-	if err != nil {
-		return nil, explainInputs(err, given, unfed)
+		return nil, explainInputs(err, given, selected.Unfed)
 	}
 	for _, stage := range finalizerStages {
 		stage.Finalizer = true
@@ -366,6 +354,22 @@ func (c *Compiler) Compile(conf *yaml_types.Workflow) (*backend_types.Config, er
 	config.Stages = append(config.Stages, stepStages...)
 
 	return config, nil
+}
+
+// stagesOf stages the steps and, apart, the finalizers: each runs after those it has
+// the inputs of.
+func (c *Compiler) stagesOf(steps, finalizers []*dagCompilerStep, stepNames, finalizerNames map[string]struct{}) (stepStages, finalizerStages []*backend_types.Stage, err error) {
+	if err := orderByInputs(steps, nil, stepNames, finalizerNames); err != nil {
+		return nil, nil, err
+	}
+	if err := orderByInputs(finalizers, steps, stepNames, nil); err != nil {
+		return nil, nil, err
+	}
+	if stepStages, err = compileStages(steps, stepNames, c.runsOf(false)); err != nil {
+		return nil, nil, err
+	}
+	finalizerStages, err = compileStages(finalizers, stepNames, c.runsOf(true))
+	return stepStages, finalizerStages, err
 }
 
 const (

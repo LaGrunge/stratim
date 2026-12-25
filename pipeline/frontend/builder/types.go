@@ -39,7 +39,7 @@ type Item struct {
 	// Steps are those the config has run, services and clones not among them. The
 	// Config may lack some that ran before.
 	Steps []SelectedStep
-	// LeftOut are those its conditions leave out.
+	// LeftOut are those that do not run, by their conditions or for want of inputs.
 	LeftOut []SelectedStep
 }
 

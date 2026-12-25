@@ -41,12 +41,16 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 	if c.Detached {
 		return fail("A detached step cannot have `inputs`")
 	}
-	if err := c.Inputs.CheckAll(); err != nil {
+	return lintEachInput(config, c, c.Inputs, fail)
+}
+
+// lintEachInput checks inputs of a step, or of the workflow for a step without a name.
+func lintEachInput(config *WorkflowConfig, c *types.Container, all types.Inputs, fail func(format string, args ...any) error) (linterErr error) {
+	if err := all.CheckAll(); err != nil {
 		return fail("%s", err)
 	}
 	root, dir := workspaceOf(config.Workflow)
-	var linterErr error
-	for _, in := range c.Inputs {
+	for _, in := range all {
 		_, err := in.Resolve(root, dir)
 		if err == nil {
 			err = lintInputFrom(config, c, in)
@@ -59,7 +63,7 @@ func lintInputs(config *WorkflowConfig, c *types.Container, area string) error {
 }
 
 // lintWorkflowInputs checks the inputs of the workflow, which steps have that name none.
-func lintWorkflowInputs(config *WorkflowConfig) (linterErr error) {
+func lintWorkflowInputs(config *WorkflowConfig) error {
 	all := config.Workflow.Inputs
 	if all == nil {
 		return nil
@@ -70,30 +74,22 @@ func lintWorkflowInputs(config *WorkflowConfig) (linterErr error) {
 	if len(all) == 0 {
 		return fail("the `inputs` of a workflow name at least one: a step that needs only what was cloned has `inputs: []` itself")
 	}
-	if err := all.CheckAll(); err != nil {
-		return fail("%s", err)
-	}
-	root, dir := workspaceOf(config.Workflow)
-	for _, in := range all {
-		_, err := in.Resolve(root, dir)
-		if err == nil {
-			err = lintInputFrom(config, new(types.Container), in)
-		}
-		if err != nil {
-			linterErr = multierr.Append(linterErr, fail("%s", err))
-		}
-	}
-	return linterErr
+	return lintEachInput(config, new(types.Container), all, fail)
 }
 
-// withInputs are the steps with an input of each step as one of all it may be of.
+// withInputs are the steps with an input of each step as one of all it may be of: more
+// than run, so it is for the compiler to tell of too many.
 func withInputs(steps []*types.Container) []*types.Container {
+	ofEach := func(c *types.Container) bool { return slices.ContainsFunc(c.Inputs, (*types.Input).OfEachStep) }
+	if !slices.ContainsFunc(steps, ofEach) {
+		return steps
+	}
+	offers := types.OffersOf(steps)
 	steps = slices.Clone(steps)
-	all := slices.Clone(steps)
 	for i, c := range steps {
-		if slices.ContainsFunc(c.Inputs, (*types.Input).OfEachStep) {
+		if ofEach(c) {
 			with := *c
-			with.Inputs = c.Inputs.Expand(c.Name, all)
+			with.Inputs = c.Inputs.Expand(c.Name, offers)
 			steps[i] = &with
 		}
 	}
@@ -242,10 +238,13 @@ func lintInputFrom(config *WorkflowConfig, c *types.Container, in *types.Input) 
 		return nil // the builder knows the others
 	}
 	if in.OfEachStep() {
-		if !in.Matches(c.Name, config.Workflow.Steps.ContainerList) {
-			return fmt.Errorf("input %q: no other step has such an output", in)
+		if slices.ContainsFunc(config.Workflow.Steps.ContainerList, func(step *types.Container) bool {
+			return step.Name != c.Name && !step.OnFinish && !step.Detached &&
+				slices.ContainsFunc(step.Outputs, func(o *types.Output) bool { return o.Name == in.Output })
+		}) {
+			return nil
 		}
-		return nil
+		return fmt.Errorf("input %q: no other step has such an output", in)
 	}
 	if in.Step == c.Name {
 		return fmt.Errorf("input %q is of the step itself", in)

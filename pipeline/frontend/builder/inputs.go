@@ -110,7 +110,7 @@ func resolveInput(items []*Item, variants []*Workflow, item *Item, in *backend_t
 			return errors.New("it has no such step")
 		}
 		if !in.Optional {
-			return errors.New("its conditions leave the step out")
+			return errors.New("the step does not run: its conditions, or its own inputs, leave it out")
 		}
 	}
 	if !slices.ContainsFunc(steps, func(s SelectedStep) bool { return s.Name == in.Step && slices.Contains(s.Outputs, in.Output) }) {
@@ -149,7 +149,7 @@ func warnUnfed(workflow string, unfed []compiler.Unfed) (warnings error) {
 		warnings = multierr.Append(warnings, &pipeline_errors.PipelineError{
 			Type:      pipeline_errors.PipelineErrorTypeCompiler,
 			IsWarning: true,
-			Message: fmt.Sprintf("workflow '%s': step '%s' does not run: it has the input '*/%s', and no step with that output runs; with `optional: true` it runs without",
+			Message: fmt.Sprintf("workflow '%s': step '%s' does not run: it has the input '*/%s', its own or that of the workflow, and no step with that output runs; with `optional: true` it runs without",
 				workflow, u.Step, u.Output),
 		})
 	}

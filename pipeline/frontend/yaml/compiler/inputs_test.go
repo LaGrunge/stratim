@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -182,9 +183,9 @@ steps:
 
 	workflow, err := yaml.ParseString(steps)
 	require.NoError(t, err)
-	unfed, err := New().LeftUnfed(workflow)
+	selected, err := New().Selected(workflow)
 	require.NoError(t, err)
-	assert.Equal(t, []Unfed{{Step: "sum", Output: "p"}, {Step: "sign", Output: "s"}}, unfed)
+	assert.Equal(t, []Unfed{{Step: "sum", Output: "p"}, {Step: "sign", Output: "s"}}, selected.Unfed)
 
 	_, err = compileString(t, steps+"  - { name: after, image: a, commands: [x], depends_on: [sum] }\n")
 	assert.EqualError(t, err, "step 'after' depends on step 'sum', which is left out: it has the input '*/p', and no step with that output runs")
@@ -251,5 +252,51 @@ func TestInputsExplained(t *testing.T) {
 		fmt.Fprintf(&many, "  - { name: s%d, %s }\n", i, out)
 	}
 	_, err := compileString(t, many.String()+"  - { name: sum, image: a, commands: [x], inputs: ['*/p'] }\n")
-	assert.ErrorContains(t, err, "51 inputs")
+	assert.ErrorContains(t, err, "more than 50 inputs")
+}
+
+// Of the workflow: one that makes the output runs without, another does not run.
+func TestInputsOfWorkflowUnfed(t *testing.T) {
+	workflow, err := yaml.ParseString(`
+inputs: ['*/p']
+steps:
+  - { name: a, image: a, commands: [x], outputs: { p: a }, when: { event: tag } }
+  - { name: test, image: a, commands: [x] }
+  - { name: logs, image: a, commands: [x], on_finish: true }
+`)
+	require.NoError(t, err)
+	selected, err := New().Selected(workflow)
+	require.NoError(t, err)
+	assert.Equal(t, []Unfed{{Step: "test", Output: "p"}}, selected.Unfed)
+	require.Len(t, selected.Steps, 1)
+	assert.Equal(t, "logs", selected.Steps[0].Name)
+}
+
+// Steps of one name, of which one runs, are one; those beyond the most are refused.
+func TestInputsOfEachStepNamedTwice(t *testing.T) {
+	config, err := compileString(t, `
+skip_clone: true
+workspace: { base: /w, path: a }
+steps:
+  - { name: b, image: a, commands: [x], outputs: { p: b }, when: { event: tag } }
+  - { name: b, image: b, commands: [x], outputs: { p: b } }
+  - { name: sum, image: a, commands: [x], inputs: ['*/p'] }
+`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b/p"}, inputsOf(stepByName(t, config, "sum")))
+}
+
+// Many steps, each with the output of each: such a config is refused in no time.
+func TestInputsOfEachOfMany(t *testing.T) {
+	var many strings.Builder
+	many.WriteString("skip_clone: true\nworkspace: { base: /w, path: a }\nsteps:\n")
+	for i := range 3000 {
+		fmt.Fprintf(&many, "  - { name: s%d, image: a, commands: [x], outputs: { p: p }, inputs: ['*/p'] }\n", i)
+	}
+	workflow, err := yaml.ParseString(many.String())
+	require.NoError(t, err)
+	began := time.Now()
+	_, err = New(WithPrefix("test")).Compile(workflow)
+	require.ErrorContains(t, err, "more than 50 inputs")
+	assert.Less(t, time.Since(began), 5*time.Second)
 }

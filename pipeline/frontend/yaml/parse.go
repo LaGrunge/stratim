@@ -16,6 +16,8 @@ package yaml
 
 import (
 	"errors"
+	"fmt"
+	"regexp"
 
 	"codeberg.org/6543/xyaml/v2"
 	"go.yaml.in/yaml/v4"
@@ -43,8 +45,16 @@ func ParseBytes(b []byte) (*types.Workflow, error) {
 // Unmarshal resolves YAML sequence merges with Woodpecker's supported maximum
 // nesting depth before unmarshalling into out.
 func Unmarshal(b []byte, out any) error {
-	return xyaml.NewParser(xyaml.WithDepth(maxMergeDepth)).Unmarshal(b, out)
+	err := xyaml.NewParser(xyaml.WithDepth(maxMergeDepth)).Unmarshal(b, out)
+	if err != nil && bareStar.MatchString(err.Error()) {
+		return fmt.Errorf("%w: a text that starts with a * has to be quoted, as '*/name'", err)
+	}
+	return err
 }
+
+// bareStar is how the parser tells of a * without quotes, which it takes for the start
+// of the name of an anchor.
+var bareStar = regexp.MustCompile(`unknown anchor '/|while scanning an alias`)
 
 // CompilerError is err, of a config that cannot be read, with the line it tells.
 func CompilerError(err error) *pipeline_errors.PipelineError {

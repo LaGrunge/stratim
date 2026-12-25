@@ -104,7 +104,7 @@ func TestInputsOptional(t *testing.T) {
 	_, err = buildInputs(t, "pkg", left, "test", test)
 	assert.NoError(t, err)
 	_, err = buildInputs(t, "pkg", left, "test", testWorkflow)
-	assert.ErrorContains(t, err, "its conditions leave the step out")
+	assert.ErrorContains(t, err, "the step does not run: its conditions")
 	_, err = buildInputs(t, "pkg", pkgWorkflow, "test", strings.Replace(test, "step: build", "step: make", 1))
 	assert.ErrorContains(t, err, "it has no such step")
 	_, err = buildInputs(t, "pkg", left, "test", strings.Replace(test, "output: p", "output: q", 1))
@@ -244,4 +244,42 @@ steps:
 	assert.ErrorContains(t, err, "workflow 'pkg': step 'sum' does not run: it has the input '*/p'")
 	assert.Len(t, items[0].Steps, 1)
 	assert.Len(t, items[0].LeftOut, 2)
+
+	items, err = inputsBuilder("pkg", `
+steps:
+  - { name: build, image: a, commands: [x], outputs: { p: a/p }, when: { event: tag } }
+  - { name: sum, image: a, commands: [x], inputs: ['*/p'] }
+`).Build()
+	assert.Empty(t, items)
+	assert.ErrorContains(t, err, "step 'sum' does not run", "nothing else tells why there is no workflow")
+}
+
+// A jsonnet config is read another way than YAML: the steps have the same inputs.
+func TestInputsOfWorkflowJsonnet(t *testing.T) {
+	t.Parallel()
+	b := inputsBuilder()
+	b.Yamls = []*YamlFile{{Name: ".woodpecker/w.jsonnet", Data: []byte(`{
+  skip_clone: true,
+  inputs: ['prepare/d'],
+  steps: [
+    { name: 'prepare', image: 'a', commands: ['x'], outputs: { d: 'd' } },
+    { name: 'test', image: 'a', commands: ['x'] },
+    { name: 'sum', image: 'a', commands: ['x'], inputs: ['*/d'] },
+  ],
+}`)}}
+	items, err := b.Build()
+	require.False(t, pipeline_errors.HasBlockingErrors(err), "%v", err)
+	require.Len(t, items, 1)
+	require.Len(t, items[0].Config.Stages, 3)
+	for _, stage := range items[0].Config.Stages {
+		step := stage.Steps[0]
+		assert.True(t, step.InputsDeclared, step.Name)
+		if step.Name == "prepare" {
+			assert.Empty(t, step.Inputs)
+			continue
+		}
+		require.Len(t, step.Inputs, 1, step.Name)
+		assert.Equal(t, "prepare", step.Inputs[0].Step)
+		assert.Equal(t, step.Name == "test", step.Inputs[0].Default)
+	}
 }
