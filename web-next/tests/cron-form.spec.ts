@@ -17,6 +17,7 @@
 // cspell:ignore requestfailed
 import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { heardAgain } from './heardAgain.ts';
 
 const AT = '/r/mariadb-corporation/mariadb-columnstore-engine/settings/crons';
 const NEW = AT + '/new';
@@ -609,7 +610,7 @@ test('a new one whose run fails is made once: it has its address, and is saved a
   await expect(page).toHaveURL(/settings\/crons\/\d+$/);
   await expect(page.locator('.cnf h1')).toHaveText('just-made');
   // at once it would be taken for the second click of two
-  await page.waitForTimeout(450);
+  await heardAgain(page);
   await saveRun(page).click();
   await expect(failed).toContainText('no workflow runs on this cron');
   await saveRun(page).click();

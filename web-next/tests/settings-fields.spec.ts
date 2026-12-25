@@ -16,6 +16,7 @@
 // where each comes from, and how it is changed.
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { heardAgain } from './heardAgain.ts';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const AT = `/r/${REPO}/settings`;
@@ -82,6 +83,7 @@ test('what is typed waits for one button', async ({ page }) => {
   await expect(bar(page)).toContainText('Holds from the next pipeline.');
   await expect(field(page, 'timeout_minutes')).toContainText('Set here, inherited is 60 minutes');
   expect(sent).toEqual([{ timeout_minutes: 90, config_file: '.ci/' }]);
+  await heardAgain(page);
   await bar(page).getByRole('button', { name: 'Undo' }).click();
   await expect(timeout(page)).toHaveValue('60');
   await expect(page.getByRole('textbox', { name: 'Configuration file' })).toHaveValue('');
@@ -180,6 +182,7 @@ test('whatever leads to public asks: the way back to the forge, a reset, an undo
   await sees.getByRole('radio', { name: /^Private/ }).click();
   await expect(sees).toContainText('Holds now.');
   await sees.getByRole('button', { name: 'Undo' }).click();
+  await heardAgain(page);
   await asks.getByRole('button', { name: 'Cancel' }).click();
   await expect(sees.getByRole('radio', { name: /^Private/ })).toBeFocused();
   await sees.getByRole('radio', { name: /^As on the forge/ }).click();
@@ -189,6 +192,7 @@ test('whatever leads to public asks: the way back to the forge, a reset, an undo
   await sees.getByRole('button', { name: /^Reset to inherited/ }).click();
   await expect(asks).toBeVisible();
   expect(sent).toEqual([{ visibility: 'private' }]);
+  await heardAgain(page);
   await asks.getByRole('button', { name: 'Make it public' }).click();
   await expect(sees.getByRole('radio', { name: /^As on the forge/ })).toBeChecked();
   expect(sent).toEqual([{ visibility: 'private' }, { visibility: null }]);
@@ -469,6 +473,7 @@ test('a reset from the organization asks by what it has now, also when the repos
   await own.getByRole('button', { name: /^Reset to inherited/ }).click();
   await expect(asks).toBeVisible();
   expect(sent).toEqual([{ 'approval.required_for': 'none' }]);
+  await heardAgain(page);
   await asks.getByRole('button', { name: 'Run them at once' }).click();
   await expect(own).toContainText('It follows the organization.');
   expect(sent).toHaveLength(2);

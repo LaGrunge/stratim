@@ -15,6 +15,7 @@
 // The second of two quick clicks at one place does nothing to what the first
 // one brought there; a click elsewhere, a later one and a key are never lost.
 import { test, expect, type Page } from '@playwright/test';
+import { heardAgain } from './heardAgain.ts';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine';
 const AT = `${REPO}/settings/secrets`;
@@ -47,7 +48,7 @@ test('a click at the same place soon after is lost, no other is', async ({ page 
     await button(page, 'Edit ' + ONE).click();
     await expect(form(page)).toBeVisible();
     // the form was opened by a click too
-    await page.waitForTimeout(450);
+    await heardAgain(page);
     const at = await middle(page, 'Cancel');
     await page.mouse.click(...at);
     await expect(form(page)).toHaveCount(0);
@@ -66,7 +67,7 @@ test('a click at the same place soon after is lost, no other is', async ({ page 
   const inert = () => page.addStyleTag({ content: '.held .btn { pointer-events: none }' });
   const style = await inert();
   await style.evaluate((e) => (e as HTMLStyleElement).remove());
-  await page.waitForTimeout(450);
+  await heardAgain(page);
   ({ at, was } = await cancel());
   let off = await inert();
   await page.mouse.click(at[0] - 30, at[1]);
@@ -75,7 +76,7 @@ test('a click at the same place soon after is lost, no other is', async ({ page 
 
   ({ at, was } = await cancel());
   off = await inert();
-  await page.waitForTimeout(450);
+  await heardAgain(page);
   await page.mouse.click(...at);
   expect(await heard(page)).toBe(was + 1);
 });
@@ -89,7 +90,7 @@ test('two quick keys are both heard, and so are clicks without a pointer and aft
   await expect(button(page, 'Edit ' + ONE)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(form(page)).toBeVisible();
-  await page.waitForTimeout(450);
+  await heardAgain(page);
   await page.mouse.click(...(await middle(page, 'Cancel')));
   await expect(form(page)).toHaveCount(0);
   // one elsewhere tells that the next is on purpose
@@ -184,7 +185,7 @@ test.describe('on a phone', () => {
     await page.getByRole('dialog').waitFor();
     await page.touchscreen.tap(...veil);
     await expect(form(page)).toBeVisible();
-    await page.waitForTimeout(450);
+    await heardAgain(page);
     await page.touchscreen.tap(...veil);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
@@ -206,10 +207,10 @@ test.describe('on a phone', () => {
       const sheet = page.getByRole('dialog');
       const edit = async () => {
         await button(page, 'More for ' + ONE).tap();
-        await page.waitForTimeout(450);
+        await heardAgain(page);
         await page.getByRole('menuitem', { name: 'Edit' }).tap();
         await expect(form(page)).toBeVisible();
-        await page.waitForTimeout(450);
+        await heardAgain(page);
       };
       for (const gap of [0, 200]) {
         await edit();
@@ -222,17 +223,17 @@ test.describe('on a phone', () => {
         await expect(sheet).toHaveCount(0);
         expect(page.url()).toContain(AT);
         await button(page, 'More for ' + ONE).tap();
-        await page.waitForTimeout(450);
+        await heardAgain(page);
         const b = (await page.getByRole('menuitem', { name: 'Delete…' }).boundingBox())!;
         await twice(page, [b.x + b.width / 2, b.y + b.height / 2], gap);
         await expect(page.getByRole('group', { name: `Delete ${ONE}?` })).toBeVisible();
         expect(page.url()).toContain(AT);
         await button(page, 'Keep').tap();
-        await page.waitForTimeout(450);
+        await heardAgain(page);
         await twice(page, await middle(page, 'Add a secret'), gap);
         await expect(form(page)).toBeVisible();
         await button(page, 'Cancel').tap();
-        await page.waitForTimeout(450);
+        await heardAgain(page);
       }
     });
 });

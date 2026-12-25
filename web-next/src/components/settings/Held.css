@@ -155,6 +155,9 @@
     border-radius: 0 0 11px 11px;
     background: var(--s1);
   }
+  .stg .h-s {
+    overflow-wrap: anywhere;
+  }
   .stg .h-b.chg {
     background: color-mix(in srgb, var(--accent) 12%, var(--s1));
   }

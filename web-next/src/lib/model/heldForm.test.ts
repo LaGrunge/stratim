@@ -120,7 +120,7 @@ describe('the form', () => {
     expect(secretFaults(d, false)).toEqual({});
     expect(Object.keys(secretFaults({ ...d, name: ' ', events: [] }, true))).toEqual(['name', 'value', 'events']);
     expect(secretFaults({ ...d, images: 'plugins/docker-buildx reg.example.com:5000/a/b:1_2' }, false)).toEqual({});
-    for (const bad of ['.', ' .. ']) expect(secretFaults({ ...d, name: bad }, true).name).toContain('. or ..');
+    for (const bad of ['.', ' .. ']) expect(secretFaults({ ...d, name: bad }, true).name).toContain('“.” or “..”');
     for (const good of ['...', '.a', 'a..b', 'a\\b', 'a/b'])
       expect(secretFaults({ ...d, name: good }, false), good).toEqual({});
     // as the server has it: no dot in a tag

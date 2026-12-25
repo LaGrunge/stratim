@@ -15,6 +15,7 @@
 // The frame in the window of a phone: the bar of screens, the sheets and what
 // closes them, and, in a wide window too, a first answer that is late or fails.
 import { test, expect, type Page } from '@playwright/test';
+import { heardAgain } from './heardAgain.ts';
 
 const PHONE = { width: 390, height: 844 };
 const LISTS = {
@@ -74,7 +75,12 @@ test('Back, Esc and a tap beside it close a sheet, and the focus returns', async
   await open(page, '/main');
   await open(page, '/pulls');
   const menu = sheet(page, 'Menu');
-  const closers = [() => page.goBack(), () => page.keyboard.press('Escape'), () => page.touchscreen.tap(195, 60)];
+  const beside = async () => {
+    // one that comes at once is not for the sheet
+    await heardAgain(page);
+    await page.touchscreen.tap(195, 60);
+  };
+  const closers = [() => page.goBack(), () => page.keyboard.press('Escape'), beside];
   for (const close of closers) {
     await more(page).tap();
     await expect(menu).toBeVisible();

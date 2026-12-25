@@ -14,16 +14,15 @@
 
 // The secrets in the settings of each level: which holds and where it is from,
 // who asks for it, its form, and what goes wrong as it is saved or deleted.
-import { test, expect, type Page, type Request } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Request } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { heardAgain } from './heardAgain.ts';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const ORG = 'mariadb-corporation';
 const AT = `/r/${REPO}/settings/secrets`;
 const DESK = { width: 1440, height: 900 };
 const ONE = 'COVERITY_TOKEN';
-/** Till then a click at the place of the last one is taken for its second. */
-const SOON = 450;
 
 const fixture = (page: Page, given: string) => page.request.post('/__fixture/secrets?' + given);
 const card = (page: Page) => page.getByTestId('held');
@@ -170,6 +169,7 @@ test('an inherited one is replaced here with a value of its own, and holds again
   await button(page, 'Replace DOCKER_PASSWORD').click();
   await expect(form(page)).toContainText('Another DOCKER_PASSWORD here');
   await expect(form(page)).toContainText('The one of the server is not copied.');
+  await heardAgain(page);
   await button(page, 'Save').click();
   await expect(form(page)).toContainText('It needs a value.');
   await expect(page.getByLabel('Value', { exact: true })).toBeFocused();
@@ -184,8 +184,10 @@ test('an inherited one is replaced here with a value of its own, and holds again
     images: ['plugins/docker-buildx'],
     note: '',
   });
+  await heardAgain(page);
   await button(page, 'Delete DOCKER_PASSWORD').click();
   await expect(card(page).getByRole('group')).toContainText('Steps then get the one of the server.');
+  await heardAgain(page);
   await card(page).getByRole('group').getByRole('button', { name: 'Delete' }).click();
   await expect(row(page, 'DOCKER_PASSWORD')).toContainText('From the server');
   await expect(said(page)).toHaveText('DOCKER_PASSWORD is deleted.');
@@ -207,7 +209,7 @@ test('a new one tells what is wrong, and leads to the one that is there', async 
   ])
     await expect(form(page)).toContainText(text);
   await page.getByLabel('Name', { exact: true }).fill('..');
-  await expect(form(page)).toContainText('It cannot be named . or ..');
+  await expect(form(page)).toContainText('It cannot be named “.” or “..”.');
   await page.getByLabel('Name', { exact: true }).fill('codecov_token');
   await expect(form(page)).toContainText(`It takes the place of the one of ${ORG}.`);
   await page.getByLabel('Value', { exact: true }).fill('typed');
@@ -372,7 +374,7 @@ test('leaving asks for what is typed; one on its way is told on the next page if
   await expect(asks).toContainText(`What you typed of ${ONE} is lost.`);
   await asks.getByRole('button', { name: 'Stay' }).click();
   await expect(value(page)).toHaveValue('typed');
-  await page.waitForTimeout(SOON);
+  await heardAgain(page);
   let answer = () => {};
   const held = new Promise<void>((ok) => (answer = ok));
   await page.route(/\/api\/repos\/\d+\/secrets/, async (r) => {
@@ -477,7 +479,7 @@ test('each has its address, and so has each field', async ({ page }) => {
     await expect(form(page)).toHaveCount(0);
   }
   await button(page, 'Delete a/b').click();
-  await page.waitForTimeout(SOON);
+  await heardAgain(page);
   await button(page, 'Delete').click();
   await expect(row(page, 'a/b')).toHaveCount(0);
 });
@@ -584,6 +586,7 @@ test('an inherited one that somebody else has replaced meanwhile is changed inst
   await button(page, 'Replace DOCKER_PASSWORD').click();
   await page.getByLabel('Value', { exact: true }).fill('mine');
   await fixture(page, 'made=DOCKER_PASSWORD');
+  await heardAgain(page);
   await button(page, 'Save').click();
   await expect(form(page).getByRole('alert')).toContainText('somebody else made one of this name meanwhile');
   await button(page, 'Save').click();
@@ -771,6 +774,30 @@ for (const width of [360, 390, 820, 1440])
       .locator('.h-r > div')
       .evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
     expect(cut).toEqual([]);
+  });
+
+for (const width of [360, 390])
+  test(`a name of 60 letters is within the sheets and the line of what was done at ${width}`, async ({ page }) => {
+    const long = 'LONG'.repeat(15);
+    await page.setViewportSize({ width, height: 844 });
+    await fixture(page, 'made=' + long);
+    await page.goto(AT);
+    const sheet = page.getByRole('dialog');
+    const within = async (of: Locator) => {
+      expect(await of.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    };
+    await button(page, 'More for ' + long).click();
+    await within(sheet);
+    await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await expect(form(page)).toBeVisible();
+    await within(sheet);
+    await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+    await page.getByLabel('Note').fill('of a phone');
+    await button(page, 'Save').click();
+    await expect(said(page)).toContainText(long + ' is saved');
+    await within(said(page));
   });
 
 test('the words can be read in each theme', async ({ page }) => {

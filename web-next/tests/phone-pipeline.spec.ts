@@ -16,6 +16,7 @@
 // log under a finger, the steps in a sheet, what can be done at the thumb.
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { heardAgain } from './heardAgain.ts';
 
 const REPO = '/r/mariadb-corporation/mariadb-columnstore-engine/p/';
 const P4518 = REPO + 4518;
@@ -770,6 +771,9 @@ test('Back from a step is the pipeline, however many steps were looked at, and t
 }) => {
   await page.goto('/pipelines');
   await page.locator(`a.prow[href="${P4518}"]`).first().tap();
+  await expect(page.getByRole('button', { name: 'Open log at cause' })).toBeVisible();
+  // it may be where the row was: a tap at once would be the second one on the row
+  await heardAgain(page);
   await page.getByRole('button', { name: 'Open log at cause' }).tap();
   await hit(page).waitFor();
   await page.getByRole('button', { name: 'Steps', exact: true }).tap();

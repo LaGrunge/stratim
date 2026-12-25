@@ -183,6 +183,9 @@ body {
   }
   .sh-h b {
     flex: 1;
+    /* a long name has no place to break at */
+    min-width: 0;
+    overflow-wrap: anywhere;
     font: 650 17px/24px var(--sans);
   }
   /* named in the head already */

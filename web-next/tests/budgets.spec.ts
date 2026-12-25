@@ -314,7 +314,8 @@ for (const log of ['big', 'endless', 'big-flat'])
     const start = await markAt(page, 'open:group-log');
     const end = await markAt(page, 'log:cause-visible');
     report(`open-${log}`, end - start, 300);
-    expect(end - start).toBeLessThanOrEqual(300);
+    // the scroll is measured all the same
+    expect.soft(end - start).toBeLessThanOrEqual(300);
     await page.getByTestId('log').hover();
     const r = await scroll(page, `scroll-${log}`, Array<number>(60).fill(-700));
     expect(r.work).toBeLessThanOrEqual(SCROLL_AT_4X);

@@ -144,7 +144,7 @@ export function secretFaults(d: SecretDraft, fresh: boolean): Partial<Record<key
   const image = listed(d.images).find((i) => !IMAGE.test(i));
   return {
     ...(!d.name.trim() && { name: 'It needs a name: steps ask for it by that.' }),
-    ...(!inPath(d.name.trim()) && { name: 'It cannot be named . or ...' }),
+    ...(!inPath(d.name.trim()) && { name: 'It cannot be named “.” or “..”.' }),
     ...valueFault(d.value, fresh),
     ...(!d.events.length && { events: 'Pick one at least: without any, no pipeline gets it.' }),
     ...(image && { images: `“${image}” is not the name of an image.` }),

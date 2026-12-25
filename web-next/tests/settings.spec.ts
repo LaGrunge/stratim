@@ -16,6 +16,7 @@
 // the rule of the review before a merge, which holds at once.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { contrast } from './contrast.ts';
+import { heardAgain } from './heardAgain.ts';
 
 const REPO = 'mariadb-corporation/mariadb-columnstore-engine';
 const AT = `/r/${REPO}/settings`;
@@ -800,6 +801,7 @@ test('on a phone the sections are a page, and each opens as one', async ({ page 
   await page.getByRole('link', { name: new RegExp(REPO) }).click();
   await expect(sections(page)).toBeVisible();
   await expect(rule(page)).toHaveCount(0);
+  await heardAgain(page);
   await sections(page).getByRole('link', { name: 'Pull requests' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pull requests');
   await expect(sections(page)).toHaveCount(0);
