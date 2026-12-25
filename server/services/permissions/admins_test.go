@@ -73,6 +73,35 @@ func TestAdminsRevokeIsOfOnePerson(t *testing.T) {
 	assert.True(t, a.IsAdmin(added))
 }
 
+// TestAdminsRevokeIsOfTheLoginToo: a new account of the login is granted nothing until
+// an admin gives it back, and who was revoked stays so under any login.
+func TestAdminsRevokeIsOfTheLoginToo(t *testing.T) {
+	a := NewAdmins([]string{"ann", "beth"})
+	first := &model.User{Login: "Ann", ForgeID: 1, ForgeRemoteID: "7"}
+	next := &model.User{Login: "ann", ForgeID: 1, ForgeRemoteID: "8"}
+	far := &model.User{Login: "ann", ForgeID: 2, ForgeRemoteID: "8"}
+	renamed := &model.User{Login: "beth", ForgeID: 1, ForgeRemoteID: "7"}
+
+	a.Revoke(first)
+	assert.False(t, a.IsAdmin(next))
+	assert.True(t, a.IsRevoked(next))
+	assert.False(t, a.IsAdmin(renamed))
+	assert.True(t, a.IsAdmin(&model.User{Login: "beth", ForgeID: 1, ForgeRemoteID: "9"}), "the new login is not revoked")
+	assert.True(t, a.IsAdmin(far))
+
+	a.Revoke(far)
+	a.Restore(next)
+	assert.True(t, a.IsAdmin(next))
+	assert.False(t, a.IsAdmin(first), "by the ID still")
+	assert.False(t, a.IsAdmin(renamed))
+	assert.False(t, a.IsAdmin(far))
+
+	a.Restore(first)
+	assert.True(t, a.IsAdmin(first))
+	assert.True(t, a.IsAdmin(renamed))
+	assert.False(t, a.IsAdmin(far))
+}
+
 // A revoke in the admin settings can run while other users sign in.
 func TestAdminsRevokeConcurrentWithIsAdmin(t *testing.T) {
 	a := NewAdmins([]string{"alice", "bob"})

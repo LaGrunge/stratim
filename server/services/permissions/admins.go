@@ -37,7 +37,7 @@ type Admins struct {
 	revoked map[person]bool
 }
 
-// person is one user of one forge: by the ID there, or by the login until they have one.
+// person is one user of one forge: by the ID there, or by the login.
 type person struct {
 	forge int64
 	id    model.ForgeRemoteID
@@ -59,7 +59,7 @@ func (a *Admins) isListed(user *model.User) bool {
 	return a.admins[strings.ToLower(user.Login)]
 }
 
-// isRevoked also finds who had no ID yet when they were revoked.
+// isRevoked finds who was revoked by the ID under any login, and any other of the login.
 func (a *Admins) isRevoked(user *model.User) bool {
 	return a.revoked[personOf(user)] || a.revoked[byLogin(user)]
 }
@@ -80,17 +80,20 @@ func (a *Admins) IsRevoked(user *model.User) bool {
 }
 
 // Revoke stops granting admin to a listed user until the server restarts, so a
-// revoked admin does not get admin back at their next sign in. Another user of
-// the same login on another forge keeps it.
+// revoked admin does not get admin back at their next sign in. It is of the person,
+// also under another login, and of the login, whoever has it on the forge next. Who
+// has the login on another forge keeps admin.
 func (a *Admins) Revoke(user *model.User) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.isListed(user) {
 		a.revoked[personOf(user)] = true
+		a.revoked[byLogin(user)] = true
 	}
 }
 
 // Restore undoes Revoke: the user is granted admin at sign in again while listed.
+// Who had the login before stays revoked by the ID.
 func (a *Admins) Restore(user *model.User) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
