@@ -17,6 +17,9 @@
 import { repoParams } from './model/pipelines';
 import type { Level } from './model/settings';
 
+/** In the address of the agents of an organization: whether it takes others too. */
+export const ONLY = 'only';
+
 export const repoSettingsLink = (repo: string, section?: string, setting?: string) => ({
   to: '/r/$owner/$repo/settings/{-$section}' as const,
   params: { ...repoParams(repo), section },

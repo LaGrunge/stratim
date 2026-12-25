@@ -34,6 +34,8 @@ interface Changed {
 let asked = 0;
 let mode: SettingsMode = 'admin';
 export const settingsMode = () => mode;
+/** Whether the server lets organizations have their own. */
+export const mayHaveAgents = () => orgAgents;
 export const isServerAdmin = () => !['reader', 'repo-admin'].includes(mode);
 
 const TRACKERS = 'trackers';

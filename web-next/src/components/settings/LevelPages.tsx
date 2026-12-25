@@ -53,7 +53,17 @@ const Tokens = lazyPart<HeldProps>(
   () => import('./Tokens'),
   <div className="card wait" aria-busy="true" />,
 );
-const HELD: Partial<Record<string, typeof Secrets>> = { secrets: Secrets, registries: Registries, tokens: Tokens };
+const Agents = lazyPart<HeldProps>(
+  'The agents could not be shown.',
+  () => import('./Agents'),
+  <div className="card wait" aria-busy="true" />,
+);
+const HELD: Partial<Record<string, typeof Secrets>> = {
+  secrets: Secrets,
+  registries: Registries,
+  tokens: Tokens,
+  agents: Agents,
+};
 
 const repoRoute = getRouteApi('/r/$owner/$repo/settings/{-$section}');
 const orgRoute = getRouteApi('/o/$org/settings/{-$section}');

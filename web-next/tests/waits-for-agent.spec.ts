@@ -43,7 +43,7 @@ for (const width of [1440, 390, 360])
     await expect(groups.nth(0)).toContainText('x86-spot is turned off');
     await expect(groups.nth(0).getByRole('link', { name: 'Only on these agents' })).toHaveAttribute(
       'href',
-      /legacy\/org\/mariadb-corporation\/settings\/agents$/,
+      '/o/mariadb-corporation/settings/agents#only',
     );
     await expect(groups.nth(0)).toContainText('was on when the run was made. A new run or a restart goes by');
     await expect(groups.nth(1)).toContainText('No agent has the label sign=yes.');
@@ -131,7 +131,7 @@ test('an admin of the server is led to its queue, or its agents', async ({ page 
   await waits(page);
   const link = (name: string) => why(page).getByRole('link', { name, exact: true });
   await expect(link('Queue')).toHaveAttribute('href', /legacy\/admin\/queue$/);
-  await expect(link('Agents of the server')).toHaveAttribute('href', /legacy\/admin\/agents$/);
+  await expect(link('Agents of the server')).toHaveAttribute('href', '/settings/server/agents');
 });
 
 test('it is asked for again while the server does not tell why', async ({ page }) => {

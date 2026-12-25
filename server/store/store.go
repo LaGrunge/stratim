@@ -94,6 +94,9 @@ type Store interface {
 	GetPipelineNumber(*model.Repo, int64) (*model.Pipeline, error)
 	// PipelinesKept tells which of the pipelines with the ids are not deleted.
 	PipelinesKept(ids ...int64) (map[int64]bool, error)
+	// PipelineNumbers gives the numbers of the pipelines with the ids, by id; those
+	// deleted are left out.
+	PipelineNumbers(ids ...int64) (map[int64]int64, error)
 	// GetPipelineBadge gets the last relevant pipeline for the badge.
 	GetPipelineBadge(*model.Repo, string, []model.WebhookEvent) (*model.Pipeline, error)
 	// GetPipelineLastByBranch gets the last pipeline for the branch.

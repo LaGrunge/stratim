@@ -48,10 +48,10 @@ export interface Change<T extends Held> {
 }
 
 /** Whether it may have come through though no good answer did. */
-const isLost = (e: unknown) => !(e instanceof HttpError) || [408, 502, 503, 504].includes(e.status);
+export const isLost = (e: unknown) => !(e instanceof HttpError) || [408, 502, 503, 504].includes(e.status);
 const refusedAs = (e: unknown, status: number) => e instanceof HttpError && e.status === status;
 
-const whyOf = (e: unknown, { level }: Place) =>
+export const whyOf = (e: unknown, { level }: Pick<Place, 'level'>) =>
   refusedAs(e, 401)
     ? 'You are signed out: sign in again in another tab, then try again here.'
     : refusedAs(e, 403)

@@ -29,7 +29,7 @@ import {
 } from '../model/held';
 import type { Level } from '../model/settings';
 import { get } from './client';
-import type { RegistryList, SecretList } from './types';
+import type { AgentList, RegistryList, SecretList } from './types';
 import { allV1 } from './v1';
 
 /** The kinds of them, as their addresses have them. */
@@ -166,3 +166,18 @@ const listQ = <T extends Held>(
   });
 export const secretsQ = (place: Place) => listQ('secrets', readSecrets, place);
 export const registriesQ = (place: Place) => listQ('registries', readRegistries, place);
+
+/** An agent tells every 10 s that it is there. */
+const POLL_MS = 10_000;
+
+export const allAgents = ['agents'] as const;
+export const agentsAt = ({ level, id }: Place) => (level === 'server' ? 'agents' : `orgs/${id}/agents`);
+
+export const agentsQ = (place: Place, live = false) =>
+  queryOptions({
+    queryKey: [...allAgents, place.level, place.id],
+    queryFn: ({ signal }) => get<AgentList>(`api/v2/${agentsAt(place)}`, signal),
+    staleTime: 5_000,
+    refetchInterval: live ? POLL_MS : false,
+    retry: false,
+  });

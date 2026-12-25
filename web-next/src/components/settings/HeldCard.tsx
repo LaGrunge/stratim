@@ -24,13 +24,12 @@ import { tellLost } from '../../lib/left';
 import { byName, sameName, type Held, type HeldList } from '../../lib/model/held';
 import { aimOf, changedIn, hidesWord, orgOf, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
-import { useSecondClick } from '../../lib/secondClick';
 import { settingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { Find } from '../filters/Find';
 import { Sheet, SheetHead } from '../Sheet';
-import { Ask, RowMenu } from './Ask';
 import { From } from './From';
+import { Bar, Question, RowMenu } from './HeldParts';
 import './Held.css';
 
 /** What there is to know of a kind; D: one as it is typed, by the names of its fields. */
@@ -524,24 +523,15 @@ export function HeldCard<T extends Held, D extends object>({
         </div>
         <div className="dos">{actions(row)}</div>
         {asking === row.name && (
-          <Ask
-            title={`Delete ${row.name}?`}
-            yes="Delete"
-            doing="Deleting…"
-            bad
+          <Question
+            what={row.name}
             busy={busy}
-            failed={
-              went?.is === 'failed' && (
-                <>
-                  <b>{went.known ? 'It was not deleted.' : 'It is not known whether it was deleted.'}</b> {went.why}
-                </>
-              )
-            }
+            failed={went?.is === 'failed' ? went : undefined}
             onYes={() => void remove(row)}
             onNo={keep}
           >
             {loses(row)}
-          </Ask>
+          </Question>
         )}
       </li>
     );
@@ -673,52 +663,4 @@ function How<T extends Held, D>({ went, kind, fresh }: { went: Went<T>; kind: Ki
     default:
       return null;
   }
-}
-
-/** What is asked at the end of the card, in view wherever the page is. */
-function Bar({
-  title,
-  no,
-  yes,
-  busy,
-  esc,
-  onNo,
-  onYes,
-  children,
-}: {
-  title: string;
-  no: string;
-  yes: string;
-  busy?: boolean;
-  /** Escape is No */
-  esc?: boolean;
-  onNo: () => void;
-  onYes: () => void;
-  children: ReactNode;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  useSecondClick();
-  useEffect(() => button.current?.focus({ preventScroll: true }), [title]);
-  return (
-    <div
-      className="foot chg h-b"
-      role="group"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (!esc || e.key !== 'Escape') return;
-        e.preventDefault();
-        onNo();
-      }}
-    >
-      <span>
-        <b>{title}</b> {children}
-      </span>
-      <button type="button" className="btn quiet" aria-disabled={busy} onClick={() => !busy && onYes()}>
-        {yes}
-      </button>
-      <button type="button" className="btn" ref={button} onClick={onNo}>
-        {no}
-      </button>
-    </div>
-  );
 }

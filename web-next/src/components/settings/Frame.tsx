@@ -24,7 +24,9 @@ import { settingsQ } from '../../lib/api/settings';
 import { APP_BASE } from '../../lib/base';
 import { useLayout, useStyled } from '../../lib/layout';
 import { useLive } from '../../lib/live/useLive';
+import { agentsMark } from '../../lib/model/agentsMark';
 import {
+  AGENTS,
   brokenCrons,
   CRONS,
   oldPath,
@@ -46,7 +48,7 @@ import { NotFound } from '../notfound/NotFound';
 import { RepoTag } from '../RepoTag';
 import { Sign } from '../Sign';
 import { Unread, Unstyled } from '../Unread';
-import { UNREAD, useLevel, useOwnAgents, useRegistries, useSecrets, type LevelRead } from './level';
+import { UNREAD, useAgents, useLevel, useRegistries, useSecrets, type LevelRead } from './level';
 import narrow from './SettingsPhone.css?url';
 import './Settings.css';
 
@@ -129,7 +131,7 @@ function Frame({
   marks?: Record<string, Mark | undefined>;
   children?: ReactNode;
 }) {
-  const agents = useOwnAgents(level === 'you' || (level === 'org' && !!settings?.can_change));
+  const agents = useAgents(level, name);
   const schema = useQuery({ ...settingsQ.schema(), enabled: !!settings }).data;
   const lists = { secrets: useSecrets(level, name), registries: useRegistries(level, name) };
   const styled = useStyled(narrow);
@@ -138,10 +140,12 @@ function Frame({
   const phone = useLayout() === 'phone';
   const title = TITLES[level];
   if (!styled) return <Unstyled title={title} />;
-  const sections = sectionsOf(level, settings).filter((s) => !s.held || !lists[s.held].refused);
+  const sees = (s: Section) =>
+    s === AGENTS ? agents.may && !!agents.place && !agents.refused : !s.held || !lists[s.held].refused;
+  const sections = sectionsOf(level, settings).filter(sees);
   const own = level === 'you' || level === 'server';
   // where the old UI lets nobody else in, they are not led
-  const old = own || settings?.can_change ? oldSections(level, agents) : [];
+  const old = own || settings?.can_change ? oldSections(level) : [];
   const { secrets, registries } = lists;
   // not till all of it is known: it would not be true yet
   if (settings && !summary && [secrets, registries].every(({ place, read }) => !place || read.data || read.error))
@@ -152,7 +156,7 @@ function Frame({
   };
   const mark = ({ key, held }: Section): Mark | undefined =>
     marks[key] ??
-    countOf(held) ??
+    (key === AGENTS.key ? agentsMark(agents.read.data?.items) : countOf(held)) ??
     setHere(
       settings,
       key === sections[0]?.key

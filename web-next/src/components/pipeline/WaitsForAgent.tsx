@@ -14,10 +14,12 @@
 
 // Why the workflows of a pipeline of which none runs wait: for an agent, a place, or
 // their limit. Loaded with the first pipeline that does.
+import { Link } from '@tanstack/react-router';
 import type { PipelineSummary, Waiting } from '../../lib/api/types';
 import { APP_BASE } from '../../lib/base';
 import { waitForOthers, waitGroups, waitsSince } from '../../lib/model/waitReasons';
 import { ago } from '../../lib/model/days';
+import { ONLY, orgSettingsLink, ownSettingsLink } from '../../lib/settingsLinks';
 import { Icon } from '../glyphs';
 import './WhyItWaits.css';
 import './WaitsForAgent.css';
@@ -25,15 +27,24 @@ import './WaitsForAgent.css';
 /** At most so many of its workflows are named. */
 const NAMED = 6;
 
-/** Where the agents, or the queue, are changed, for who may. */
-function place(why: Waiting, owner: string): { href: string; text: string } | undefined {
-  const legacy = `${APP_BASE}legacy/`;
-  if (why.settings_of === 'org')
-    return { href: `${legacy}org/${encodeURIComponent(owner)}/settings/agents`, text: `Agents of ${owner}` };
-  if (why.settings_of !== 'server') return undefined;
-  return why.reason === 'queue_paused'
-    ? { href: `${legacy}admin/queue`, text: 'Queue' }
-    : { href: `${legacy}admin/agents`, text: 'Agents of the server' };
+/** Where the agents, or the queue, are changed, for who may; text: what of them. */
+function Place({ why, owner, text }: { why: Waiting; owner: string; text?: string }) {
+  const org = why.settings_of === 'org';
+  if (!org && why.settings_of !== 'server') return text;
+  if (why.reason === 'queue_paused')
+    return (
+      <a className="lnk" href={`${APP_BASE}legacy/admin/queue`}>
+        Queue
+      </a>
+    );
+  return (
+    <Link
+      className="lnk"
+      {...(org ? orgSettingsLink(owner, 'agents', text && ONLY) : ownSettingsLink('server', 'agents'))}
+    >
+      {text ?? `Agents of ${org ? owner : 'the server'}`}
+    </Link>
+  );
 }
 
 export default function WaitsForAgent({ p, now }: { p: PipelineSummary; now: number }) {
@@ -54,7 +65,6 @@ export default function WaitsForAgent({ p, now }: { p: PipelineSummary; now: num
       </h2>
       <div className="card">
         {groups.map(({ why, none, names }) => {
-          const at = place(why, owner);
           return (
             <div className="wy" key={why.title + why.message}>
               <ul className="wn">
@@ -71,22 +81,14 @@ export default function WaitsForAgent({ p, now }: { p: PipelineSummary; now: num
                 <p className="st">
                   <Icon name="gear" size={14} />
                   <span>
-                    {at ? (
-                      <a className="lnk" href={at.href}>
-                        Only on these agents
-                      </a>
-                    ) : (
-                      'Only on these agents'
-                    )}{' '}
-                    was on when the run was made. A new run or a restart goes by the setting as it is then.
+                    <Place why={why} owner={owner} text="Only on these agents" /> was on when the run was made. A new
+                    run or a restart goes by the setting as it is then.
                   </span>
                 </p>
               ) : (
-                at && (
+                why.settings_of && (
                   <p className="st">
-                    <a className="lnk" href={at.href}>
-                      {at.text}
-                    </a>
+                    <Place why={why} owner={owner} />
                   </p>
                 )
               )}

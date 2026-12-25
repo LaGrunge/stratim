@@ -16,6 +16,7 @@ package view
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -55,6 +56,11 @@ type AgentWaits interface {
 	Waits(pipelineID int64) *queue.Waits
 }
 
+// Running tells which tasks run, and on which agents: the queue.
+type Running interface {
+	Info(c context.Context) queue.InfoT
+}
+
 // Service answers the operations of API v2. Its store and principal are
 // those of the Access of each call.
 type Service struct {
@@ -69,6 +75,8 @@ type Service struct {
 	// AgentWaits tell whether the newest run of a head waits for an agent, and
 	// why a workflow does; without them nothing is told of it.
 	AgentWaits AgentWaits
+	// Running tells what the agents run; nothing without it.
+	Running Running
 	// OrgAgents: the organizations may add agents of their own.
 	OrgAgents bool
 	// ForgeOf is the forge of a repo, which may tell the links of its

@@ -17,7 +17,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HttpError, q } from '../../lib/api/client';
 import { runRepoQ } from '../../lib/api/runRepo';
-import { registriesQ, secretsQ, type Place } from '../../lib/api/held';
+import { agentsQ, registriesQ, secretsQ, type Place } from '../../lib/api/held';
 import { settingsQ, type SetsAt } from '../../lib/api/settings';
 import type { LevelSettings } from '../../lib/api/types';
 import type { Level } from '../../lib/model/settings';
@@ -91,6 +91,14 @@ export function useRegistries(level: Level, name: string) {
   const { place, refused } = useLists(level, name);
   const read = useQuery({ ...registriesQ(place ?? { level, id: 0 }), enabled: !!place });
   return { place, read, refused: refused || (!read.data && isRefused(read.error)) };
+}
+
+/** Its agents, as its secrets; none at a repository, and where nobody may have their own. live: read again and again. */
+export function useAgents(level: Level, name: string, live = false) {
+  const { place, refused } = useLists(level, name);
+  const may = useOwnAgents(level === 'org' || level === 'you') || level === 'server';
+  const read = useQuery({ ...agentsQ(place ?? { level, id: 0 }, live), enabled: !!place && may && level !== 'repo' });
+  return { place, read, may, refused: refused || (!read.data && isRefused(read.error)) };
 }
 
 /** Whether organizations and users may have agents of their own; not told until it is known. */

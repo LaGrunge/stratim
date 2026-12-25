@@ -55,14 +55,15 @@ const EXTENSIONS: Section = { key: 'extensions', title: 'Extensions', needs: 'ex
 const SECRETS: Section = { key: 'secrets', title: 'Secrets', held: 'secrets' };
 const REGISTRIES: Section = { key: 'registries', title: 'Registries', held: 'registries' };
 export const TOKENS: Section = { key: 'tokens', title: 'Tokens' };
+export const AGENTS: Section = { key: 'agents', title: 'Agents' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
 export const SECTIONS: Record<Level, readonly Section[]> = {
   repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS],
-  org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES],
-  you: [TOKENS, SECRETS, REGISTRIES],
-  server: [SECRETS, REGISTRIES],
+  org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, AGENTS],
+  you: [TOKENS, AGENTS, SECRETS, REGISTRIES],
+  server: [SECRETS, REGISTRIES, AGENTS],
 };
 
 /** Those the reader sees. */
@@ -74,14 +75,12 @@ const OLD: Record<Level, readonly OldSection[]> = {
     { title: 'Badge', about: 'The state of a branch, for a README', path: '/badge' },
     { title: 'Repair and delete', about: 'Its webhook made anew; turn off, delete', path: '/actions' },
   ],
-  org: [{ title: 'Agents', about: 'Machines that run the pipelines of its repositories only', path: '/agents' }],
+  org: [],
   you: [
     { title: 'Language and theme', about: 'Of the old UI', path: '' },
-    { title: 'Agents', about: 'Machines that run the pipelines of your own repositories only', path: '/agents' },
   ],
   server: [
     { title: 'Queue', about: 'What runs and what waits, over all repositories', path: '/queue' },
-    { title: 'Agents', about: 'Machines that run the pipelines of every repository', path: '/agents' },
     { title: 'Users', about: 'Who has logged in, and who is an admin of the server', path: '/users' },
     { title: 'Organizations', about: 'Those of the repositories on this server', path: '/orgs' },
     { title: 'Repositories', about: 'All that are turned on, and their repair', path: '/repos' },
@@ -90,9 +89,7 @@ const OLD: Record<Level, readonly OldSection[]> = {
   ],
 };
 
-/** agents: whether the server lets users and organizations have their own. */
-export const oldSections = (level: Level, agents: boolean) =>
-  OLD[level].filter((o) => agents || level === 'server' || o.path !== '/agents');
+export const oldSections = (level: Level) => OLD[level];
 
 /** The settings of a level in the old UI, under its base. */
 export const oldPath = (level: Level, id?: number) =>

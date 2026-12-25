@@ -11941,6 +11941,77 @@ func (_c *MockStore_PipelineGroups_Call) RunAndReturn(run func(repoID int64, q *
 	return _c
 }
 
+// PipelineNumbers provides a mock function for the type MockStore
+func (_mock *MockStore) PipelineNumbers(ids ...int64) (map[int64]int64, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PipelineNumbers")
+	}
+
+	var r0 map[int64]int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]int64, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]int64); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]int64)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PipelineNumbers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PipelineNumbers'
+type MockStore_PipelineNumbers_Call struct {
+	*mock.Call
+}
+
+// PipelineNumbers is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) PipelineNumbers(ids ...any) *MockStore_PipelineNumbers_Call {
+	return &MockStore_PipelineNumbers_Call{Call: _e.mock.On("PipelineNumbers",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_PipelineNumbers_Call) Run(run func(ids ...int64)) *MockStore_PipelineNumbers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PipelineNumbers_Call) Return(int64ToInt64 map[int64]int64, err error) *MockStore_PipelineNumbers_Call {
+	_c.Call.Return(int64ToInt64, err)
+	return _c
+}
+
+func (_c *MockStore_PipelineNumbers_Call) RunAndReturn(run func(ids ...int64) (map[int64]int64, error)) *MockStore_PipelineNumbers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PipelineOrigins provides a mock function for the type MockStore
 func (_mock *MockStore) PipelineOrigins(repoID int64, runs []*model.Pipeline) (map[int64]int64, error) {
 	ret := _mock.Called(repoID, runs)
