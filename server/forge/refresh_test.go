@@ -388,3 +388,19 @@ func TestRefresh_Panic(t *testing.T) {
 	forge.Refresh(t.Context(), f, mockStore, user)
 	assert.Equal(t, "old-access-token", user.AccessToken)
 }
+
+// Who has no token of the forge any more is to sign in: nothing is exchanged.
+func TestRefresh_NoTokens(t *testing.T) {
+	mockRefresher := forge_mocks.NewMockRefresher(t) // expects no call
+	mockStore := store_mocks.NewMockStore(t)
+	f := &refresherForge{MockForge: forge_mocks.NewMockForge(t), MockRefresher: mockRefresher}
+
+	forge.Refresh(t.Context(), f, mockStore, &model.User{ID: 21})
+
+	// read before they were cleared
+	user := expiredUser(21)
+	mockStore.On("GetUser", int64(21)).Return(&model.User{ID: 21}, nil).Once()
+	forge.Refresh(t.Context(), f, mockStore, user)
+	assert.Empty(t, user.AccessToken)
+	assert.Empty(t, user.RefreshToken)
+}

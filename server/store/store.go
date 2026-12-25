@@ -343,6 +343,8 @@ type Store interface {
 	ForgeCreate(*model.Forge) error
 	ForgeGet(int64) (*model.Forge, error)
 	ForgeList(p *model.ListOptionsWithAll) ([]*model.Forge, error)
+	// ForgeUpdate writes all of the forge. When it is not the same target any more, see
+	// model.Forge.SameTarget, the tokens its users have there are cleared with it.
 	ForgeUpdate(*model.Forge) error
 	ForgeDelete(*model.Forge) error
 	// ForgeUses counts the repos and the users of each forge, by its id; a forge

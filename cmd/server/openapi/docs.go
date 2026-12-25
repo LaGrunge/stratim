@@ -669,7 +669,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Creates a new forge",
+                "description": "Creates a new forge. One that cannot be set up so is refused: nobody is asked for that, so its secrets may\nbe wrong still.",
                 "produces": [
                     "application/json"
                 ],
@@ -702,6 +702,9 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Forge"
                         }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity"
                     }
                 }
             }
@@ -741,7 +744,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Its repos and users stay, without a forge to ask. The one set by the environment of the server is not\ndeleted.",
+                "description": "Its repos and users stay, without a forge to ask. Not deleted are the one set by the environment of the\nserver, the one the admin who asks signed in with, and the last one an admin can sign in with.",
                 "produces": [
                     "text/plain"
                 ],
@@ -776,7 +779,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Writes all of its fields. An empty client secret keeps the stored one, and so does an empty git-password of\na Bitbucket Data Center, while type, url and oauth_host stay and skip_verify is not turned on. Else they are\nto be given again: without them nothing is written.",
+                "description": "Writes all of its fields. An empty client secret keeps the stored one, and so does an empty git-password of\na Bitbucket Data Center, while type, url and oauth_host stay and skip_verify is not turned on. Else they are\nto be given again: without them nothing is written, and the users sign in again to have their repos.\nAnother type or url needs moved: that it is the same forge, with the same repos and users. Of the forge set\nby the environment of the server only orgs are changed.",
                 "produces": [
                     "application/json"
                 ],
@@ -806,7 +809,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/ForgeWithOAuthClientSecret"
+                            "$ref": "#/definitions/ForgePatch"
                         }
                     }
                 ],
@@ -816,6 +819,9 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Forge"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict"
                     },
                     "422": {
                         "description": "Unprocessable Entity"
@@ -12494,6 +12500,48 @@ const docTemplate = `{
                 },
                 "redirect_url": {
                     "description": "RedirectURL is where a forge sends back who logs in: its OAuth application is\nto have it.",
+                    "type": "string"
+                }
+            }
+        },
+        "ForgePatch": {
+            "type": "object",
+            "properties": {
+                "additional_options": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "client": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "moved": {
+                    "description": "Moved says that another type or url is of the same forge, which has moved: its repos\nand users have the same ids there.",
+                    "type": "boolean"
+                },
+                "oauth_client_secret": {
+                    "type": "string"
+                },
+                "oauth_host": {
+                    "description": "public url for oauth if different from url",
+                    "type": "string"
+                },
+                "orgs": {
+                    "description": "members of those orgs may log in using this forge, in addition to the globally allowed ones",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skip_verify": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "$ref": "#/definitions/model.ForgeType"
+                },
+                "url": {
                     "type": "string"
                 }
             }

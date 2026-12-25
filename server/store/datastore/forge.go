@@ -15,6 +15,8 @@
 package datastore
 
 import (
+	"xorm.io/xorm/schemas"
+
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
@@ -35,7 +37,33 @@ func (s storage) ForgeCreate(forge *model.Forge) error {
 
 func (s storage) ForgeUpdate(forge *model.Forge) error {
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(forge.ID).AllCols().Update(forge))
+		sess := s.engine.NewSession()
+		defer sess.Close()
+		if err := sess.Begin(); err != nil {
+			return lockErr(err)
+		}
+
+		q := sess.ID(forge.ID)
+		switch s.engine.Dialect().URI().DBType {
+		case schemas.MYSQL, schemas.POSTGRES:
+			q = q.ForUpdate()
+		default: // sqlite: one write at a time
+		}
+		was := new(model.Forge)
+		if err := wrapGet(q.Get(was)); err != nil {
+			return lockErr(err)
+		}
+		if err := wrapUpdate(sess.ID(forge.ID).AllCols().Update(forge)); err != nil {
+			return lockErr(err)
+		}
+		if !was.SameTarget(forge) {
+			_, err := sess.Table(new(model.User)).Where("forge_id = ?", forge.ID).
+				Update(map[string]any{"access_token": "", "refresh_token": "", "expiry": 0})
+			if err != nil {
+				return lockErr(err)
+			}
+		}
+		return lockErr(sess.Commit())
 	})
 }
 

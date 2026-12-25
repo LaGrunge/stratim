@@ -111,14 +111,15 @@ func SetPerm() gin.HandlerFunc {
 		_store := store.FromContext(c)
 		user := User(c)
 		repo := Repo(c)
-		_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-		if err != nil {
+		// the repo of a deleted forge is there still, to be deleted too
+		_forge, noForge := server.Config.Services.Manager.ForgeFromRepo(repo)
+		if err := noForge; err != nil && !errors.Is(err, types.ErrRecordNotExist) {
 			log.Error().Err(err).Msg("Cannot get forge from repo")
 			c.AbortWithStatus(http.StatusInternalServerError)
 			return
 		}
 
-		perm, err := PrincipalOf(c).Perm(c, _store, func() (forge.Forge, error) { return _forge, nil }, repo, time.Now())
+		perm, err := PrincipalOf(c).Perm(c, _store, func() (forge.Forge, error) { return _forge, noForge }, repo, time.Now())
 		if err != nil {
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return

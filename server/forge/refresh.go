@@ -73,6 +73,9 @@ func Refresh(ctx context.Context, forge Forge, _store store.Store, user *model.U
 		if time.Now().UTC().Unix() < (user.Expiry - tokenMinTTL) {
 			return
 		}
+		if user.AccessToken == "" && user.RefreshToken == "" {
+			return // they are to sign in first
+		}
 
 		key := fmt.Sprintf("refresh-%d", user.ID)
 		// The refresh is everybody's who waits for it, of the user as stored: it
@@ -122,7 +125,8 @@ func refresh(ctx context.Context, refresher Refresher, _store store.Store, userI
 	if err != nil {
 		return nil, fmt.Errorf("load the user: %w", err)
 	}
-	if time.Now().UTC().Unix() >= user.Expiry-tokenMinTTL {
+	signedIn := user.AccessToken != "" || user.RefreshToken != ""
+	if signedIn && time.Now().UTC().Unix() >= user.Expiry-tokenMinTTL {
 		userUpdated, err := refresher.Refresh(ctx, user)
 		if err != nil {
 			return nil, err

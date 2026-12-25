@@ -104,3 +104,11 @@ type ForgeWithOAuthClientSecret struct {
 	Forge
 	OAuthClientSecret string `json:"oauth_client_secret"`
 } //	@name	ForgeWithOAuthClientSecret
+
+// ForgePatch is a change of a forge.
+type ForgePatch struct {
+	ForgeWithOAuthClientSecret
+	// Moved says that another type or url is of the same forge, which has moved: its repos
+	// and users have the same ids there.
+	Moved bool `json:"moved"`
+} //	@name	ForgePatch

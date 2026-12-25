@@ -27,7 +27,9 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
 )
 
@@ -83,29 +85,82 @@ func TestForges(t *testing.T) {
 	}, list.Items)
 
 	// what is stored and not given stays
-	send(http.MethodPatch, second, `{"type":"bitbucket-dc","url":"https://git.example.com","client":"id-3","orgs":["acme"],"additional_options":{"git-username":"other"}}`, http.StatusOK)
+	send(http.MethodPatch, second, `{"type":"bitbucket-dc","url":"https://git.example.com","client":"id-3","orgs":["acme"],"additional_options":{"git-username":"other","oauth-enable-project-admin-scope":false}}`, http.StatusOK)
 	stored, err := env.store.ForgeGet(2)
 	require.NoError(t, err)
 	assert.Equal(t, "private-value", stored.OAuthClientSecret)
-	assert.Equal(t, map[string]any{"git-username": "other", "git-password": "private-value"}, stored.AdditionalOptions)
+	assert.Equal(t, map[string]any{"git-username": "other", "git-password": "private-value", "oauth-enable-project-admin-scope": false}, stored.AdditionalOptions)
 	assert.Equal(t, []string{"acme"}, stored.Orgs)
-	send(http.MethodPatch, second, `{"type":"bitbucket-dc","url":"https://git.example.com","additional_options":{"git-password":"next"}}`, http.StatusOK)
+	send(http.MethodPatch, second, `{"type":"bitbucket-dc","url":"https://git.example.com","client":"id-3","additional_options":{"git-username":"other","git-password":"next","oauth-enable-project-admin-scope":false}}`, http.StatusOK)
 	stored, err = env.store.ForgeGet(2)
 	require.NoError(t, err)
 	assert.Equal(t, "next", stored.AdditionalOptions["git-password"])
 	// another kind has secrets of its own
-	send(http.MethodPatch, second, `{"type":"gitea","url":"https://git.example.com"}`, http.StatusUnprocessableEntity)
+	send(http.MethodPatch, second, `{"type":"gitea","url":"https://git.example.com","moved":true}`, http.StatusUnprocessableEntity)
 	kept, err := env.store.ForgeGet(2)
 	require.NoError(t, err)
 	assert.Equal(t, stored, kept)
-	send(http.MethodPatch, second, `{"type":"gitea","url":"https://git.example.com","oauth_client_secret":"private-value-2"}`, http.StatusOK)
+	send(http.MethodPatch, second, `{"type":"gitea","url":"https://git.example.com","oauth_client_secret":"private-value-2","moved":true}`, http.StatusOK)
 	stored, err = env.store.ForgeGet(2)
 	require.NoError(t, err)
 	assert.Equal(t, "private-value-2", stored.OAuthClientSecret)
 	assert.Empty(t, stored.AdditionalOptions)
 
+	// the admin is of none of them yet
+	send(http.MethodDelete, second, "", http.StatusConflict)
+	require.NoError(t, env.store.CreateUser(&model.User{ForgeID: 1, ForgeRemoteID: "9", Login: "first", Hash: "first", Admin: true}))
 	send(http.MethodDelete, second, "", http.StatusNoContent)
 	send(http.MethodDelete, v1+"/1", "", http.StatusConflict)
 	assert.Len(t, tell[view.ForgeList](t, env, all, admin).Items, 1)
 	assert.Equal(t, []int64{2, 2, 2, 2}, changed)
+}
+
+// TestForgeRights: only an admin of the server changes the forges; others are told what
+// the login page needs.
+func TestForgeRights(t *testing.T) {
+	env := newBotRouterEnv(t)
+	forge := &model.Forge{
+		Type: model.ForgeTypeGitea, URL: "https://git.example.com", OAuthClientID: "id-1", OAuthClientSecret: "private-value",
+		OAuthHost: "https://login.example.com", Orgs: []string{"acme"}, AdditionalOptions: map[string]any{"more": true},
+	}
+	require.NoError(t, env.store.ForgeCreate(forge))
+	owner := personalAuth(t, env.owner)
+	one := fmt.Sprintf("/api/forges/%d", forge.ID)
+	const body = `{"type":"gitea","url":"https://git.example.com","client":"mine"}`
+
+	for method, path := range map[string]string{http.MethodPost: "/api/forges", http.MethodPatch: one, http.MethodDelete: one} {
+		assert.Equal(t, http.StatusForbidden, env.doBody(method, path, body, owner).Code, method)
+		assert.Equal(t, http.StatusUnauthorized, env.doBody(method, path, body, nil).Code, method)
+	}
+	all, err := env.store.ForgeList(&model.ListOptionsWithAll{All: true})
+	require.NoError(t, err)
+	assert.Equal(t, []*model.Forge{forge}, all)
+
+	public := fmt.Sprintf(`{"id":%d,"type":"gitea","url":"https://git.example.com"}`, forge.ID)
+	for _, who := range []http.Header{owner, nil} {
+		assert.JSONEq(t, public, env.do(http.MethodGet, one, who).Body.String())
+		assert.JSONEq(t, "["+public+"]", env.do(http.MethodGet, "/api/forges", who).Body.String())
+	}
+}
+
+// TestWithoutTheForge: once a forge is deleted its users can sign out, and an admin can
+// delete its repos.
+func TestWithoutTheForge(t *testing.T) {
+	env := newBotRouterEnv(t)
+	manager := manager_mocks.NewMockManager(t)
+	manager.EXPECT().ForgeFromUser(mock.Anything).Return(nil, types.ErrRecordNotExist)
+	manager.EXPECT().ForgeFromRepo(mock.Anything).Return(nil, types.ErrRecordNotExist)
+	server.Config.Services.Manager = manager
+	logs := log_mocks.NewMockService(t)
+	logs.EXPECT().LogDelete(mock.Anything, mock.Anything).Return(nil)
+	server.Config.Services.LogStore = logs
+
+	owner, admin := personalAuth(t, env.owner), personalAuth(t, env.person(t, "root", true, nil))
+	assert.Equal(t, http.StatusSeeOther, env.do(http.MethodGet, "/logout", owner).Code)
+	path := fmt.Sprintf("/api/repos/%d", env.mine.ID)
+	assert.Equal(t, http.StatusOK, env.do(http.MethodGet, path, owner).Code, "what is stored tells their rights")
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodDelete, path+"?remove=true", owner).Code)
+	assert.Equal(t, http.StatusOK, env.do(http.MethodDelete, path+"?remove=true", admin).Code)
+	_, err := env.store.GetRepo(env.mine.ID)
+	assert.ErrorIs(t, err, types.ErrRecordNotExist)
 }

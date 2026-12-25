@@ -17,6 +17,7 @@ package services
 import (
 	"crypto"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
@@ -60,8 +61,12 @@ type manager struct {
 	config              config.Service
 	environment         environment.Service
 	forgeCache          *ttlcache.Cache[int64, forge.Forge]
-	setupForge          SetupForge
-	client              *utils.Client
+	// forgeMu is held while forgeCache or forgeChanges is written
+	forgeMu sync.Mutex
+	// forgeChanges counts the changes of each forge
+	forgeChanges map[int64]uint64
+	setupForge   SetupForge
+	client       *utils.Client
 }
 
 func NewManager(c *cli.Command, store store.Store, setupForge SetupForge) (Manager, error) {
@@ -94,6 +99,7 @@ func NewManager(c *cli.Command, store store.Store, setupForge SetupForge) (Manag
 		config:              configService,
 		environment:         environment.Parse(c.StringSlice("environment")),
 		forgeCache:          ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, forge.Forge]()),
+		forgeChanges:        make(map[int64]uint64),
 		setupForge:          setupForge,
 		client:              client,
 	}, nil
@@ -155,6 +161,10 @@ func (m *manager) ForgeByID(id int64) (forge.Forge, error) {
 		return item.Value(), nil
 	}
 
+	m.forgeMu.Lock()
+	change := m.forgeChanges[id]
+	m.forgeMu.Unlock()
+
 	forgeModel, err := m.store.ForgeGet(id)
 	if err != nil {
 		return nil, err
@@ -165,11 +175,19 @@ func (m *manager) ForgeByID(id int64) (forge.Forge, error) {
 		return nil, err
 	}
 
-	m.forgeCache.Set(id, forge, forgeCacheTTL)
+	// one that was changed since it was read is for this caller only
+	m.forgeMu.Lock()
+	defer m.forgeMu.Unlock()
+	if m.forgeChanges[id] == change {
+		m.forgeCache.Set(id, forge, forgeCacheTTL)
+	}
 
 	return forge, nil
 }
 
 func (m *manager) ForgeChanged(id int64) {
+	m.forgeMu.Lock()
+	defer m.forgeMu.Unlock()
+	m.forgeChanges[id]++
 	m.forgeCache.Delete(id)
 }

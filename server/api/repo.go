@@ -411,13 +411,17 @@ func DeleteRepo(c *gin.Context) {
 	repo := session.Repo(c)
 	user := session.User(c)
 	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
-	if err != nil {
+	// there is no webhook to delete on a forge that was deleted here
+	noForge := errors.Is(err, types.ErrRecordNotExist)
+	if err != nil && !noForge {
 		log.Error().Err(err).Msg("Cannot get forge from repo")
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}
 
-	forge.Refresh(c, _forge, _store, user)
+	if !noForge {
+		forge.Refresh(c, _forge, _store, user)
+	}
 
 	ctx, unlock, err := lockRepo(c, _store, repo)
 	if err != nil {
@@ -434,7 +438,11 @@ func DeleteRepo(c *gin.Context) {
 		return
 	}
 
-	if err := _forge.Deactivate(ctx, user, repo, server.Config.Server.WebhookHost); err != nil {
+	var left error
+	if !noForge {
+		left = _forge.Deactivate(ctx, user, repo, server.Config.Server.WebhookHost)
+	}
+	if err := left; err != nil {
 		log.Error().Err(err).Msgf("could not deactivate repo [%d] on forge", repo.ID)
 
 		// in case we want to delete the repo on our side we should not worry to much on the forge side

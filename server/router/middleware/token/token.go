@@ -15,9 +15,8 @@
 package token
 
 import (
-	"net/http"
-
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
@@ -27,17 +26,17 @@ import (
 
 // Refresh refreshes the forge token of the user of the request, when it
 // is about to expire. A request made with a bot token has the owner as the
-// token acts, which is not stored: it refreshes nothing.
+// token acts, which is not stored: it refreshes nothing. Without the forge the
+// request goes on: most of them, the logout and another login too, do not need it.
 func Refresh(c *gin.Context) {
 	user := session.User(c)
 	if user != nil && session.Bot(c) == nil {
 		_forge, err := server.Config.Services.Manager.ForgeFromUser(user)
 		if err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
-			return
+			log.Error().Err(err).Msgf("no forge to refresh the token of user '%s'", user.Login)
+		} else {
+			forge.Refresh(c, _forge, store.FromContext(c), user)
 		}
-
-		forge.Refresh(c, _forge, store.FromContext(c), user)
 	}
 
 	c.Next()

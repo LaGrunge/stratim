@@ -156,6 +156,8 @@ func TestForgeByID(t *testing.T) {
 			store:      s,
 			setupForge: setup,
 			forgeCache: ttlcache.New(ttlcache.WithDisableTouchOnHit[int64, forge.Forge]()),
+
+			forgeChanges: make(map[int64]uint64),
 		}
 	}
 
@@ -212,6 +214,38 @@ func TestForgeByID(t *testing.T) {
 		next, err := m.ForgeByID(1)
 		require.NoError(t, err)
 		assert.NotSame(t, first, next)
+	})
+
+	t.Run("a forge that changed while it was set up is not cached", func(t *testing.T) {
+		s := store_mocks.NewMockStore(t)
+		s.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1, URL: "old"}, nil).Once()
+		s.On("ForgeGet", int64(1)).Return(&model.Forge{ID: 1, URL: "new"}, nil).Once()
+		read, changed := make(chan struct{}), make(chan struct{})
+		m := newManager(s, func(f *model.Forge) (forge.Forge, error) {
+			if f.URL == "old" {
+				close(read)
+				<-changed
+			}
+			is := forge_mocks.NewMockForge(t)
+			is.On("URL").Return(f.URL).Maybe()
+			return is, nil
+		})
+
+		done := make(chan error)
+		go func() {
+			_, err := m.ForgeByID(1)
+			done <- err
+		}()
+		<-read
+		m.ForgeChanged(1)
+		close(changed)
+		require.NoError(t, <-done)
+
+		for range 2 { // the second is of the cache
+			next, err := m.ForgeByID(1)
+			require.NoError(t, err)
+			assert.Equal(t, "new", next.URL())
+		}
 	})
 
 	t.Run("store error", func(t *testing.T) {
