@@ -749,7 +749,11 @@ func TestBringWaitsForRoom(t *testing.T) {
 	got, err := f.bring(t.Context(), nil, func(w *Workflow) {
 		other, _, err := w.keeper.disk.Room(1 << 20)
 		require.NoError(t, err)
-		time.AfterFunc(200*time.Millisecond, func() { assert.NoError(t, other.Close()) })
+		go func() {
+			// given back once it is waited for, however long that takes to begin
+			assert.Eventually(t, func() bool { return strings.Contains(f.log(), "waiting for room") }, 20*time.Second, 10*time.Millisecond)
+			assert.NoError(t, other.Close())
+		}()
 	})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"src/a": "a"}, got)
