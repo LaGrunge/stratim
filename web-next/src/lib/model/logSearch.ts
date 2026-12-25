@@ -15,8 +15,9 @@
 // Search in a step's log through the log window API: the server filters a
 // window by grep (plain text) or regex (RE2) and says where it stopped; the
 // client steps from match to match, down or up, never reading the whole log.
-import { WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/logs';
+import { WINDOW_MAX_BYTES, WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/logs';
 import type { LogWindow } from '../api/types';
+import { num } from './words';
 
 export type LogQuery = { kind: 'text'; text: string } | { kind: 'regex'; text: string } | { kind: 'errors' };
 
@@ -128,6 +129,78 @@ export async function findMatch(
     end = start - 1;
   }
   return end >= 1 ? { gaveUp: true, reached: end + 1 } : {};
+}
+
+/** The lines that match, in order, as far as the log was gone through for them. */
+export interface FoundLines {
+  lines: number[];
+  /** the last line gone through; undefined: all of them */
+  to?: number;
+  /** the lines the log had then */
+  of: number;
+}
+
+/** Asks for the lines that folded groups are told to have. */
+const MAX_FOUND_ASKS = 4;
+
+/** All that match in a log of so many lines, going on from what was found when it had fewer: 2,000 at most at a time. */
+export async function foundLines(
+  fetchWindow: FetchWindow,
+  stepId: number,
+  q: LogQuery,
+  of: number,
+  was?: FoundLines,
+  signal?: AbortSignal,
+): Promise<FoundLines> {
+  const goOn = was && !was.to && was.of <= of;
+  const lines = goOn ? was.lines.slice() : [];
+  let from = goOn ? Math.max(was.of, lines.at(-1) ?? 0) + 1 : 1;
+  for (let asks = 0; asks < MAX_FOUND_ASKS; asks++) {
+    const w = await fetchWindow(
+      stepId,
+      { ...windowFilter(q), from, lines: WINDOW_MAX_LINES, max_bytes: WINDOW_MAX_BYTES },
+      signal,
+    );
+    for (const l of w.lines) if (isMatch(l)) lines.push(l.n);
+    if (w.eof || !w.next_from || w.next_from <= from) return { lines, of };
+    from = w.next_from;
+  }
+  return { lines, to: from - 1, of };
+}
+
+/** How many of them are in a range of lines. */
+export function countOf({ lines }: Pick<FoundLines, 'lines'>, from: number, to: number): number {
+  const before = (n: number) => {
+    let [lo, hi] = [0, lines.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid]! < n) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return Math.max(0, before(to + 1) - before(from));
+}
+
+/** What the last search came to. */
+export interface Note {
+  text: string;
+  bad?: boolean;
+  /** the line of the match it leads to */
+  at?: number;
+  /** where there is none */
+  way?: 'above' | 'below';
+}
+
+/** The note with how many match in all, once that is known, and which of them it is at. */
+export function withCount({ text, at, way }: Note, found: FoundLines | undefined): string {
+  const count = found?.lines.length;
+  if (!count) return text;
+  const all = num(count) + (found.to ? '+' : '');
+  if (way) return `${all} ${count === 1 ? 'match' : 'matches'}, none ${way}`;
+  if (!at) return text;
+  // of a log gone through in part the place is known in that part
+  return `${text} · ${found.to && at > found.to ? '' : num(countOf(found, 1, at)) + ' of '}${all}`;
 }
 
 /**

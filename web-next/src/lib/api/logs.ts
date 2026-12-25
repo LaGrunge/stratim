@@ -14,9 +14,10 @@
 
 // The log of a step, read by its lines. Its keys are in client.ts, as those of
 // all that is kept.
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, replaceEqualDeep } from '@tanstack/react-query';
+import { kindOf, TERMINAL } from '../model/kind';
 import { get, keys, qs } from './client';
-import type { LogMeta, LogWindow } from './types';
+import type { LogGroup, LogMeta, LogWindow, Status } from './types';
 
 /** The lines of a log told around its cause. */
 const AROUND_CAUSE = 12;
@@ -79,14 +80,47 @@ export async function fetchLogPage(
   return { ...w, lines };
 }
 
+/** Those of a log, and none before the server has them. */
+export const groupsOf = (meta: LogMeta | undefined): LogGroup[] | undefined =>
+  meta && (meta.groups ?? (meta.groups_pending ? undefined : []));
+
+/** Read once the step had ended: its log does not change any more. */
+export const isFinal = (of: { step_status?: Status } | undefined) =>
+  !!of && (!of.step_status || TERMINAL.has(kindOf(of.step_status)));
+
+/**
+ * The page ended with the log of a step that ran: it may have more lines now.
+ * One with all its lines is final, as is one that has too many bytes to have them all.
+ */
+export const pageGrows = (page: LogWindow) => page.eof && page.lines.length < LOG_PAGE && !isFinal(page);
+
+type Meta = LogMeta & {
+  /** how many answers one after another told that the groups are being found */
+  groups_asks?: number;
+};
+
+/** A server that finds the groups anew tells none meanwhile: those known stay, unless the log is another. */
+export function keepGroups(was: Meta | undefined, now: Meta): Meta {
+  if (!now.groups_pending || now.groups) return now;
+  const groups = was?.groups && was.line_count <= now.line_count ? was.groups : undefined;
+  return { ...now, ...(groups && { groups }), groups_asks: (was?.groups_asks ?? 0) + 1 };
+}
+
 export const logQ = {
-  /** The meta of a running step's log is asked again every few seconds. */
+  /**
+   * The meta of a running step's log is asked again every few seconds. The
+   * groups of one read for the first time take the server some ms: they are
+   * asked for at once, as a log is drawn folded only if they come in time.
+   */
   meta: (stepId: number, running = false) =>
     queryOptions({
       queryKey: keys.logMeta(stepId),
-      queryFn: ({ signal }) => readMeta(stepId, signal),
-      staleTime: running ? 0 : Infinity,
-      refetchInterval: running ? 3000 : false,
+      queryFn: ({ signal }): Promise<Meta> => readMeta(stepId, signal),
+      // what was read while the step ran is read again
+      staleTime: ({ state: { data } }) => (running || (data && !isFinal(data)) ? 0 : Infinity),
+      structuralSharing: (was, now) => replaceEqualDeep(was, keepGroups(was as Meta | undefined, now as Meta)),
+      refetchInterval: ({ state: { data } }) =>
+        data?.groups_asks && data.groups_asks < 4 ? 80 : running || data?.groups_pending ? 3000 : false,
     }),
   /** The lines around the first cause of a step that ended; the end of its log when there is none. */
   around: (stepId: number) =>
@@ -96,12 +130,12 @@ export const logQ = {
       staleTime: Infinity,
       retry: false,
     }),
-  /** A page of the log: final once the step ended; a running step's last page still grows. */
-  page: (stepId: number, page: number, running = false) =>
+  /** A page of the log. */
+  page: (stepId: number, page: number) =>
     queryOptions({
       queryKey: keys.logPage(stepId, page),
       queryFn: ({ signal }) => fetchLogPage(stepId, page, signal),
-      staleTime: running ? 0 : Infinity,
+      staleTime: ({ state: { data } }) => (data && pageGrows(data) ? 0 : Infinity),
       gcTime: 60_000,
     }),
 };

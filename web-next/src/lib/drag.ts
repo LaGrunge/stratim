@@ -90,7 +90,8 @@ export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number,
         frame = requestAnimationFrame(glide(performance.now()));
     };
     const click = (e: MouseEvent) => {
-      if (caught) e.stopPropagation();
+      // one of the keyboard is none of a finger
+      if (caught && e.detail) e.stopPropagation();
       caught = false;
     };
     const stop = new AbortController();

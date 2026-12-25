@@ -15,12 +15,15 @@
 import { describe, expect, it } from 'vitest';
 import type { LogWindow } from '../api/types';
 import {
+  countOf,
   ERROR_REGEX,
   findMatch,
+  foundLines,
   matcher,
   MAX_SEARCH_LINES,
   UP_CHUNK,
   windowFilter,
+  withCount,
   type FetchWindow,
 } from './logSearch';
 import { WINDOW_MAX_BYTES, WINDOW_MAX_LINES, WINDOW_MIN_BYTES } from '../api/logs';
@@ -50,6 +53,63 @@ function fakeLog(count: number, hits: number[], scan = 1_000_000) {
 }
 
 const q = { kind: 'text', text: 'error' } as const;
+
+describe('foundLines', () => {
+  it('counts what matches in a range', async () => {
+    const log = fakeLog(100_000, [10, 11, 70_000], 60_000);
+    const found = await foundLines(log.fetch, 1, q, 100_000);
+    expect(found).toEqual({ lines: [10, 11, 70_000], of: 100_000 });
+    expect([countOf(found, 1, 9), countOf(found, 10, 10), countOf(found, 11, 70_000), countOf(found, 5, 4)]).toEqual([
+      0, 1, 2, 0,
+    ]);
+  });
+
+  it('stops after some asks and tells where', async () => {
+    const many = fakeLog(
+      9000,
+      Array.from({ length: 9000 }, (_, i) => i + 1),
+    );
+    const found = await foundLines(many.fetch, 1, q, 9000);
+    expect(found.lines).toHaveLength(2000);
+    expect(found.to).toBe(2000);
+    expect(many.asks).toHaveLength(4);
+  });
+
+  it('goes on in the lines that came since', async () => {
+    // a line came between the size told and the search
+    const was = await foundLines(fakeLog(101, [10, 101]).fetch, 1, q, 100);
+    const grown = fakeLog(300, [10, 101, 250]);
+    const found = await foundLines(grown.fetch, 1, q, 300, was);
+    expect(found).toEqual({ lines: [10, 101, 250], of: 300 });
+    expect(grown.asks.map((a) => a.from)).toEqual([102]);
+    expect(await foundLines(fakeLog(50, [10]).fetch, 1, q, 50, was), 'another log').toEqual({ lines: [10], of: 50 });
+  });
+});
+
+it.each([
+  [
+    'the place and the count',
+    { text: 'match at line 11', at: 11 },
+    [10, 11, 12],
+    undefined,
+    'match at line 11 · 2 of 3',
+  ],
+  ['one beyond what was counted', { text: 'at 90', at: 90 }, [10, 11], 80, 'at 90 · 2+'],
+  ['one within it', { text: 'at 11', at: 11 }, [10, 11], 80, 'at 11 · 2 of 2+'],
+  [
+    'none that way',
+    { text: 'no match above', way: 'above' as const },
+    [10, 11, 12],
+    undefined,
+    '3 matches, none above',
+  ],
+  ['the only one is not that way', { text: 'x', way: 'below' as const }, [10], undefined, '1 match, none below'],
+  ['none at all', { text: 'no match below', way: 'below' as const }, [], undefined, 'no match below'],
+  ['another thing', { text: 'searching…' }, [10], undefined, 'searching…'],
+])('the note tells %s', (_, note, lines, to, want) => {
+  expect(withCount(note, { lines, to, of: 100 })).toBe(want);
+  expect(withCount(note, undefined)).toBe(note.text);
+});
 
 describe('findMatch', () => {
   it('finds the next match below, going on where the server stopped', async () => {

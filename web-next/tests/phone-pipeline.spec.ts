@@ -370,6 +370,25 @@ test.describe('under a finger', () => {
     await expect(page).toHaveURL(/[?&]L=\d+$/);
   });
 
+  test('a header that folds ends the glide', async ({ page }) => {
+    const step = 9118 * 1000 + 4;
+    await page.request.post(`/__fixture/groups?step=${step}&log=big`);
+    await page.goto(`${P4518}?step=${step}`);
+    await hit(page).locator('.x').waitFor();
+    await page.getByTestId('crash-files').waitFor();
+    await (await finger(page, line([200, 400], [200, 700]))).leave();
+    await page.waitForTimeout(50);
+    // as the keyboard does it
+    const n = await page.locator('.gh.up').evaluate((e: HTMLElement) => {
+      e.querySelector<HTMLElement>('.gt')!.click();
+      return Number(e.dataset.n);
+    });
+    await expect(page.locator(`.ln[data-n="${n}"] .gt`)).toHaveAttribute('aria-expanded', 'false');
+    const at = await topOf(page, n);
+    await page.waitForTimeout(300);
+    expect(await topOf(page, n)).toBe(at);
+  });
+
   test('what leads elsewhere ends the glide: Cause, Follow', async ({ page }) => {
     await openStep(page);
     for (const wait of [60, 300]) {

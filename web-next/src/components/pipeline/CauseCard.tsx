@@ -52,10 +52,13 @@ function useAround(stepId: number | undefined, cause: Cause | undefined): CauseL
     let live = true;
     // read when the page is idle, off the path of its first paint; from the
     // cache when the log view has read those pages, and kept there for it
-    const start = () =>
-      void Promise.all(w.pages.map((pg) => qc.ensureQueryData({ ...logQ.page(stepId!, pg), retry: false })))
+    const start = () => {
+      // with the size of the log and its groups, which the view waits for
+      void qc.prefetchQuery({ ...logQ.meta(stepId!), retry: false });
+      void Promise.all(w.pages.map((pg) => qc.fetchQuery({ ...logQ.page(stepId!, pg), retry: false })))
         .then((pages) => live && setRead({ key, lines: aroundLines(w, line, pages, excerpt ?? []) }))
         .catch(() => undefined);
+    };
     const idle = window.requestIdleCallback?.(start, { timeout: 500 });
     const t = idle === undefined ? setTimeout(start, 50) : undefined;
     return () => {

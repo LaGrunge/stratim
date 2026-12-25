@@ -280,7 +280,13 @@ export type TestRun = Req<Omit<G.TestRunSummary, 'status'>, 'step_id' | 'pipelin
 export type TestHistory = Req<Omit<G.TestHistoryPage, 'runs'>, 'step_id' | 'name'> & { runs: TestRun[] };
 
 /** G.LogMeta: GET /api/v2/steps/{step_id}/log/meta */
-export type LogMeta = Req<G.LogMeta, 'step_id' | 'line_count' | 'bytes' | 'last_line_t_s'> & { step_status: Status };
+export type LogMeta = Req<Omit<G.LogMeta, 'groups'>, 'step_id' | 'line_count' | 'bytes' | 'last_line_t_s'> & {
+  step_status: Status;
+  groups?: LogGroup[];
+};
+
+/** G.LogGroup: lines of a log that belong together, the first with the title. */
+export type LogGroup = Req<G.LogGroup, 'from' | 'to' | 'title' | 'kind' | 't_s'>;
 
 /** G.RepoView: a repository of the user. */
 export type Repo = Req<G.RepoView, 'id' | 'full_name' | 'owner' | 'name' | 'default_branch' | 'private'>;

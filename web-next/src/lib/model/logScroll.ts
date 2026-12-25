@@ -35,18 +35,20 @@ export interface Log {
   height: number;
   /** how high a line is; one not drawn yet is taken for a row */
   high: (line: number) => number;
+  /** what may stay blank under the last line, for a header that keeps its place as its group folds */
+  room?: number;
 }
 
 /** The line at the top of the window, with all the window filled if the log can. */
 export function settle({ line, y }: Place, log: Log): Place {
-  const { lines, height, high } = log;
+  const { lines, height, high, room = 0 } = log;
   if (lines <= 0) return { line: 0, y: PAD };
   line = Math.min(lines - 1, Math.max(0, line));
-  // no blank under the last line
+  // no blank under the last line, but the room
   let bottom = y;
   let i = line;
   while (i < lines && bottom < height) bottom += high(i++);
-  if (i === lines && bottom < height - PAD) y += height - PAD - bottom;
+  if (i === lines && bottom < height - PAD - room) y += height - PAD - room - bottom;
   while (y > 0 && line > 0) y -= high(--line);
   // nor over the first
   if (line === 0 && y > PAD) y = PAD;
@@ -58,7 +60,22 @@ export function settle({ line, y }: Place, log: Log): Place {
 export const moved = (at: Place, by: number, log: Log): Place => settle({ line: at.line, y: at.y - by }, log);
 
 /** With the last line at the bottom. */
-export const atEnd = (log: Log): Place => settle({ line: log.lines - 1, y: -log.high(log.lines - 1) }, log);
+export const atEnd = (log: Log): Place =>
+  settle({ line: log.lines - 1, y: -log.high(log.lines - 1) }, { ...log, room: 0 });
+
+/** The blank under the last line, at a place. */
+export function blank({ line, y }: Place, log: Log): number {
+  let bottom = y;
+  for (let i = line; i < log.lines; i++) if ((bottom += log.high(i)) >= log.height) return 0;
+  return Math.max(0, log.height - PAD - bottom);
+}
+
+/** The most of the window that may be blank. */
+const MOST_BLANK = 0.4;
+
+/** The room that keeps a line where it is: of a log that fits its window none. */
+export const roomFor = (at: Place, log: Log): number =>
+  blank({ line: 0, y: PAD }, log) > 0 ? 0 : Math.min(blank(at, log), Math.round(MOST_BLANK * log.height));
 
 /** With a line that is cut at the foot of the window whole: moved no more than that takes. */
 export function whole(at: Place, line: number, log: Log): Place {

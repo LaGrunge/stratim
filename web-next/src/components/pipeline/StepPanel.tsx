@@ -16,28 +16,37 @@
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
-import { logQ, readLog } from '../../lib/api/logs';
+import { groupsOf, isFinal, logQ, readLog } from '../../lib/api/logs';
 import type { Cause, PipelineSummary, Step } from '../../lib/api/types';
 import { stepKind, stepSeconds, waitsWhy, type AttentionGroup } from '../../lib/model/pipeline';
 import { human, num, spanSeconds, statusWord } from '../../lib/model/words';
 import { afterOf } from '../../lib/model/after';
 import { removedBefore, removedLog } from '../../lib/model/removedLog';
-import { TERMINAL, type Kind } from '../../lib/model/kind';
+import { kindOf, TERMINAL, type Kind } from '../../lib/model/kind';
 import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
-import { findMatch, matcher, type LogQuery } from '../../lib/model/logSearch';
+import {
+  findMatch,
+  foundLines,
+  matcher,
+  withCount,
+  type FoundLines,
+  type Note,
+  type LogQuery,
+} from '../../lib/model/logSearch';
 import { logCurl, logUrl } from '../../lib/model/menu';
 import { useCopy } from '../../lib/clipboard';
 import { useShortcuts } from '../../lib/hooks';
 import { useKeyboard } from '../../lib/keyboard';
 import { useLayout } from '../../lib/layout';
-import { load, save } from '../../lib/prefs';
+import { load, save, useFolding } from '../../lib/prefs';
 import { BackButton } from '../Back';
 import { Glyph, Icon } from '../glyphs';
 import { Tabs } from '../Tabs';
+import { FoldItems } from './FoldItems';
 import { LogView, pageOf, type LogHandle } from './LogView';
 import { TestsLabel, TestsTab, useStepTests } from './TestsTab';
 import { CrashFiles, FilesLabel } from './CrashFiles';
@@ -52,6 +61,8 @@ const TABS = ['Log', 'Tests', 'Files', 'Details'] as const;
 type Tab = (typeof TABS)[number];
 /** Lines "Copy lines" copies at most. */
 export const MAX_COPY_LINES = 5000;
+/** How long a log waits for its groups, which come with its size. */
+const GROUPS_WAIT_MS = 300;
 
 export function StepPanel({
   p,
@@ -110,6 +121,7 @@ export function StepPanel({
   useShortcuts({ z: onWide, ...(wide || onTree ? { Escape: onClose } : {}) });
   const phone = useLayout() === 'phone';
   const [wrap, setWrap] = useWrap(phone);
+  const viewRef = useRef<LogHandle>(null);
   const ref = useRef<HTMLElement>(null);
   useKeyboard(ref, !!onTree);
 
@@ -167,14 +179,15 @@ export function StepPanel({
       <Line className={'s' + (after ? ' parts' : '')}>
         {after ? (
           <>
-            <b className={'st-' + after.kind}>{after.commands}</b> · <code>after:</code> {after.after}
+            <b className={'st-' + after.kind}>{after.commands}</b> · <code>after:</code>
+            {'\u00a0' + after.after}
           </>
         ) : (
           <b className={'st-' + kind}>{statusWord(step.status, kind)}</b>
         )}
         {step.ran_in && ` in #${step.ran_in}`}
-        {!after && step.exit_code !== undefined && ` · exit ${step.exit_code}`}
-        {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs)}`}
+        {!after && step.exit_code !== undefined && ` · exit\u00a0${step.exit_code}`}
+        {secs !== undefined && ` · ${running ? clockOf(secs) : human(secs).replaceAll(' ', '\u00a0')}`}
         {step.attempts && step.attempts > 1 ? ` · ${step.attempts} tries` : ''}
       </Line>
     </>
@@ -221,7 +234,13 @@ export function StepPanel({
             <Icon name="expand" size={15} />
           </button>
         )}
-        <StepMenu p={p} step={step} running={running} wrap={phone && tab === 'Log' ? [wrap, setWrap] : undefined} />
+        <StepMenu
+          p={p}
+          step={step}
+          running={running}
+          wrap={phone && tab === 'Log' ? [wrap, setWrap] : undefined}
+          view={viewRef}
+        />
         {!phone && (
           <button className="btn sm quiet" title="Close" aria-label={onTree && 'Close'} onClick={onClose}>
             <Icon name="x" size={15} />
@@ -271,6 +290,7 @@ export function StepPanel({
         )
       ) : (
         <LogTab
+          viewRef={viewRef}
           p={p}
           step={step}
           kind={kind}
@@ -298,39 +318,41 @@ function StepMenu({
   step,
   running,
   wrap,
+  view,
 }: {
   p: PipelineSummary;
   step: Step;
   running: boolean;
   wrap?: ReturnType<typeof useWrap>;
+  /** the log on screen, if it is */
+  view: RefObject<LogHandle | null>;
 }) {
   const by = useCopy();
   const there = step.there !== false && !!step.started_at;
-  const { data: log, error } = useQuery({ ...logQ.meta(step.id, running), enabled: there });
+  const { data: log, error } = useQuery({ ...logQ.meta(step.id, running), enabled: there, refetchInterval: false });
   const none = removedLog(log) || (log?.line_count === 0 && !running) || (error as HttpError | null)?.status === 404;
   if (!there || none) return null;
   // the file is named after the run the step ran in
   const curl = logCurl({ repo: p.repo, number: step.ran_in ?? p.number }, step, location.origin);
   return (
     <Menu name="Step menu" testid="step-menu" small>
-      {() => (
+      {(close) => (
         <>
           {wrap && (
-            <>
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                className="pop-i"
-                aria-checked={wrap[0]}
-                onClick={() => wrap[1](!wrap[0])}
-                data-testid="wrap"
-              >
-                <span className="pop-t">Wrap long lines</span>
-                {wrap[0] && <Icon name="check" size={14} />}
-              </button>
-              <Between />
-            </>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              className="pop-i"
+              aria-checked={wrap[0]}
+              onClick={() => wrap[1](!wrap[0])}
+              data-testid="wrap"
+            >
+              <span className="pop-t">Wrap long lines</span>
+              {wrap[0] && <Icon name="check" size={14} />}
+            </button>
           )}
+          <FoldItems view={view} close={close} />
+          {(wrap || view.current?.foldAll) && <Between />}
           <a role="menuitem" className="pop-i" href={logUrl(step.id)} data-testid="log-download">
             <span className="pop-t">Download log</span>
             <Icon name="down" size={14} />
@@ -367,6 +389,7 @@ function clockOf(s: number): string {
 }
 
 function LogTab({
+  viewRef,
   p,
   step,
   kind,
@@ -383,6 +406,7 @@ function LogTab({
   narrow,
   onTree,
 }: {
+  viewRef: RefObject<LogHandle | null>;
   p: PipelineSummary;
   step: Step;
   kind: Kind;
@@ -409,7 +433,7 @@ function LogTab({
   // after it: opening at the cause is one round trip
   useState(() => {
     const at = range?.from ?? cause?.line;
-    if (at) void qc.prefetchQuery(logQ.page(step.id, pageOf(at), running));
+    if (at) void qc.prefetchQuery(logQ.page(step.id, pageOf(at)));
   });
   // explain gives the line count and every cause (minimap ticks); a step that
   // did not fail is asked its log meta instead
@@ -420,7 +444,6 @@ function LogTab({
   const lineCount = meta.data?.line_count ?? (explain.data?.line_count || undefined);
   const removed = step.ran_in ? removedBefore(step, meta.data) : removedLog(meta.data);
   const after = afterOf(step);
-  const afterFor = spanSeconds(step.after?.started_at, step.after?.finished_at, now);
   const causeLine = cause?.line ?? explain.data?.causes[0]?.line;
   const ticks = useMemo(
     () => explain.data?.causes.map((c) => c.line).filter((n): n is number => !!n) ?? [],
@@ -428,7 +451,6 @@ function LogTab({
   );
   const others = sameIn.filter((s) => s.id !== step.id);
 
-  const viewRef = useRef<LogHandle>(null);
   const grepRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [regex, setRegex] = useState(false);
@@ -437,7 +459,7 @@ function LogTab({
   const [finding, setFinding] = useState(false);
   /** and the errors have it while they are gone through; the same button ends it */
   const stepping = phone && !finding && active?.kind === 'errors';
-  const [note, setNote] = useState<{ text: string; bad?: boolean } | undefined>();
+  const [note, setNote] = useState<Note | undefined>();
   const [follow, setFollow] = useState(() => running && !range && !causeLine);
   const navigate = useNavigate({ from: '/r/$owner/$repo/p/$number' });
   const setL = (r: LineRange | undefined) =>
@@ -449,6 +471,35 @@ function LogTab({
   const anchor = useRef<number | undefined>(range?.from);
   const { copy, state } = useCopy();
   const match = useMemo(() => matcher(active), [active]);
+
+  // the log is drawn folded if its groups come in time, and else as it is
+  const groupsIn = groupsOf(meta.data);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), GROUPS_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  // what is kept from another visit, while the step ran, may lack the last of them
+  const known = !!groupsIn && !meta.data?.groups_asks && (isFinal(meta.data) || meta.isFetchedAfterMount);
+  const settled = useRef(false);
+  settled.current ||= known || late || meta.isError;
+  const folding = useFolding();
+  const foundKey = [...keys.log(step.id), 'found', active];
+  const found = useQuery({
+    queryKey: foundKey,
+    queryFn: ({ signal }) =>
+      foundLines(readLog, step.id, active!, lineCount ?? 0, qc.getQueryData<FoundLines>(foundKey), signal),
+    enabled: !!active && !!meta.data && !note?.bad,
+    staleTime: Infinity,
+    retry: false,
+  });
+  // the log grew: the search goes on in what is new
+  const { data: foundNow, refetch: findOn } = found;
+  useEffect(() => {
+    if (foundNow && !foundNow.to && foundNow.of < (lineCount ?? 0)) void findOn({ cancelRefetch: false });
+  }, [foundNow, lineCount, findOn]);
+  const exit = step.after?.exit_code;
+  const afterFor = spanSeconds(step.after?.started_at, step.after?.finished_at, now);
 
   useEffect(() => {
     if (!running) setFollow(false);
@@ -467,14 +518,16 @@ function LogTab({
     search.current = ctl;
     setActive(query);
     setNote({ text: 'searching…' });
-    const at = lastHit.current ?? viewRef.current?.centerLine() ?? 0;
+    const at = lastHit.current ?? viewRef.current?.searchFrom(dir) ?? 0;
     try {
       const found = await findMatch(readLog, step.id, query, at, dir, ctl.signal);
       if (ctl.signal.aborted) return;
       const n = found.line;
       if (n === undefined) {
         const way = dir === 1 ? 'below' : 'above';
-        setNote({ text: found.gaveUp ? `no match nearby ${way}: search again to go on` : `no match ${way}` });
+        setNote(
+          found.gaveUp ? { text: `no match nearby ${way}: search again to go on` } : { text: `no match ${way}`, way },
+        );
         // a search again goes on from where this one stopped
         if (found.gaveUp) lastHit.current = found.reached;
         return;
@@ -484,7 +537,7 @@ function LogTab({
       viewRef.current?.goTo(n);
       anchor.current = n;
       setL({ from: n, to: n });
-      setNote({ text: `${query.kind === 'errors' ? 'error-like line' : 'match'} at line ${num(n)}` });
+      setNote({ text: `${query.kind === 'errors' ? 'error-like line' : 'match'} at line ${num(n)}`, at: n });
     } catch (e) {
       if (ctl.signal.aborted) return;
       // a regex the server cannot read: its 400 says why
@@ -518,11 +571,10 @@ function LogTab({
     setExtending(false);
     setPicked(true);
     lastHit.current = undefined;
-    if (extend && anchor.current !== undefined) setL(spanLines(anchor.current, n));
-    else {
-      anchor.current = n;
-      setL(range && range.from === n && range.to === n ? undefined : { from: n, to: n });
-    }
+    const from = (extend && anchor.current) || n;
+    const lines = viewRef.current!.spread(spanLines(from, n));
+    anchor.current = from;
+    setL(!extend && range && formatLines(range) === formatLines(lines) ? undefined : lines);
   };
 
   const copyLines = async (): Promise<string> => {
@@ -530,7 +582,7 @@ function LogTab({
     const to = Math.min(range.to, range.from + MAX_COPY_LINES - 1);
     const out: string[] = [];
     for (let pg = pageOf(range.from); pg <= pageOf(to); pg++) {
-      const w = await qc.fetchQuery(logQ.page(step.id, pg, running));
+      const w = await qc.fetchQuery(logQ.page(step.id, pg));
       for (const l of w.lines) if (l.n >= range.from && l.n <= to) out.push(l.text);
     }
     if (to < range.to)
@@ -734,7 +786,7 @@ function LogTab({
         )}
         <span className={'info' + (note?.bad ? ' bad' : '')} role="status" data-testid="log-note">
           {removed?.short ??
-            note?.text ??
+            (note && withCount(note, found.data)) ??
             (why && !lineCount ? 'not started' : undefined) ??
             (lineCount !== undefined
               ? `${num(lineCount)} lines${mb ? ` · ${mb} MB` : ''}${running ? ' · streaming' : ''}`
@@ -808,26 +860,6 @@ function LogTab({
           </button>
         </div>
       )}
-      {after?.from && !removed && (
-        <div className="aft-bar" data-testid="after-bar">
-          <button
-            type="button"
-            className="btn sm"
-            title={`It begins at line ${num(after.from)}`}
-            onClick={() => {
-              setFollow(false);
-              viewRef.current?.goTo(after.from!);
-            }}
-          >
-            <code>after:</code>
-          </button>
-          <span>
-            commands of this step that run when its own end, whatever the result
-            {afterFor !== undefined && ` · ${human(afterFor)}`}
-            {!after.runs && step.after?.exit_code !== undefined && ` · exit ${step.after.exit_code}`}
-          </span>
-        </div>
-      )}
       {removed ? (
         <div className="logw">
           <p className="log-none">
@@ -836,9 +868,23 @@ function LogTab({
             {removed.why}
           </p>
         </div>
-      ) : lineCount ? (
+      ) : lineCount && settled.current ? (
         <LogView
-          afterLine={after?.from}
+          groups={groupsIn}
+          folding={folding}
+          after={
+            after?.from
+              ? {
+                  from: after.from,
+                  exit: after.runs ? undefined : exit,
+                  seconds: afterFor,
+                  failed: kindOf(step.after!.status as Step['status']) === 'fail' || (!after.runs && !!exit),
+                }
+              : undefined
+          }
+          failed={step.after ? step.after.commands_status === 'failure' : failed}
+          elapsed={running ? spanSeconds(step.started_at, undefined, now) : undefined}
+          found={active && found.data}
           ref={viewRef}
           stepId={step.id}
           lineCount={lineCount}
@@ -851,6 +897,7 @@ function LogTab({
           follow={follow}
           onFollow={setFollow}
           onLine={onLine}
+          extending={extending}
           wrap={wrap}
           compact={phone}
         />

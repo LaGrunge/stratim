@@ -204,6 +204,37 @@
     text-indent: -1.5ch;
     overflow: visible;
   }
+  .ppl .wrap .gh:is(.up, :not(.slim)) {
+    white-space: pre;
+  }
+  .ppl .wrap .gh.up {
+    position: absolute;
+  }
+  .ppl .wrap .under {
+    visibility: hidden;
+  }
+  /* as the line that was in its place: it wraps alike */
+  .ppl .wrap .slim:not(.up) .gt {
+    display: block;
+    grid-column: 3;
+    padding: 0 0 0 1.5ch;
+    text-indent: -1.5ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ppl .wrap .slim:not(.up) :is(i, .gm) {
+    text-indent: 0;
+  }
+  .ppl .wrap .slim:not(.up) i {
+    display: inline-block;
+    font-size: inherit;
+  }
+  .ppl .wrap .slim:not(.up) .gm {
+    position: absolute;
+    top: 0;
+    right: 8px;
+    background: var(--s1);
+  }
 
   /* ---- the tree, in a sheet ---- */
   .ppl .sheet.steps {
@@ -758,8 +789,47 @@
       inset: 0;
       opacity: 0;
     }
-    .ppl .ln :is(.tm, .badge) {
+    .ppl .ln :is(.tm, .badge, .nl, .gc) {
       display: none;
+    }
+    /* two rows high, for a finger; one that came in the place of a line is as high as that, and takes the finger beside it */
+    .ppl .gh:not(.slim),
+    .ppl .gh.up {
+      height: 44px;
+    }
+    .ppl .gh.gh {
+      padding: 0;
+    }
+    .ppl .gh .n {
+      display: none;
+    }
+    .ppl .gh .gt {
+      align-items: center;
+      grid-column: 1;
+      padding: 0 12px 0 calc(10px + var(--d) * 14px);
+    }
+    .ppl .gh.slim:not(.up) {
+      z-index: 1;
+    }
+    .ppl .gh.slim:not(.up) .gt::after {
+      content: '';
+      position: absolute;
+      inset: -11px 0;
+    }
+    .ppl .wrap .slim:not(.up) .gt {
+      grid-column: 1;
+      padding-left: calc(10px + 1.5ch);
+    }
+    .ppl .gh .gn {
+      flex: 1;
+    }
+    .ppl .gh .gm {
+      flex: none;
+      gap: 10px;
+      padding-left: 10px;
+    }
+    .ppl .gh .of {
+      min-width: 0;
     }
     .ppl .logw {
       grid-template-columns: minmax(0, 1fr) 20px;
@@ -774,6 +844,9 @@
       color: var(--ink2);
       font: 500 12.5px/22px var(--mono);
       pointer-events: none;
+    }
+    .ppl .log .at.low {
+      top: 52px;
     }
 
     /* the tools, below */
