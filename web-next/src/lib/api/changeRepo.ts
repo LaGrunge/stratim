@@ -26,7 +26,8 @@ import { askV1, sendV1 } from './v1';
 
 /** How it went. */
 export type Went =
-  | { is: 'done'; now?: RepoView }
+  /** but: what of it did not go, or is left for a person to do */
+  | { is: 'done'; now?: RepoView; but?: string }
   /** known: it was surely not done; what: in place of saying so, where a part of it was */
   | { is: 'failed'; known: boolean; why: string; status?: number; what?: string };
 
@@ -45,12 +46,14 @@ export interface ForgeRepo {
   id?: number;
   forge_remote_id: string;
   full_name: string;
+  /** its name here, where the forge has another one */
+  known_as?: string;
   active?: boolean;
   private?: boolean;
   forge_url?: string;
   /** another one has its name here */
   has_forge_name_conflict?: boolean;
-  /** it is here, but not on the forge */
+  /** it is here, but not among those the forge tells of */
   has_no_forge_repo?: boolean;
 }
 
@@ -140,13 +143,18 @@ export async function takeOver(qc: QueryClient, repo: RepoView, me: string): Pro
   return went.is === 'done' && isBroken(repo.forge) ? { ...went, connected: await connect(qc, repo) } : went;
 }
 
-export const move = (qc: QueryClient, { id, full_name }: RepoView, to: string) =>
-  does(
+/** It may have its new name and yet no webhook. */
+export async function move(qc: QueryClient, { id, full_name }: RepoView, to: string): Promise<Went> {
+  const went = await does(
     qc,
     String(id),
     () => sendV1(qc, 'POST', at(id!, `/move?to=${encodeURIComponent(to)}`)),
     (now) => now.full_name !== full_name,
   );
+  if (went.is !== 'failed' || !went.status) return went;
+  const now = await readRepo(String(id)).catch(() => undefined);
+  return now && now.full_name !== full_name ? { is: 'done', now, but: went.why } : went;
+}
 
 export const turnOff = (qc: QueryClient, { id }: RepoView) =>
   does(
@@ -156,14 +164,18 @@ export const turnOff = (qc: QueryClient, { id }: RepoView) =>
     (now) => !now.active,
   );
 
-/** By what the forge calls it. name: as it is found afterwards. */
-export const turnOn = (qc: QueryClient, forgeId: string, name: string): Promise<Went> =>
-  does(
+/** By what the forge calls it. name: as it is found afterwards. One that somebody else turned on is on. */
+export async function turnOn(qc: QueryClient, forgeId: string, name: string): Promise<Went> {
+  const went = await does(
     qc,
     name,
     () => sendV1(qc, 'POST', apiPath(`api/repos?forge_remote_id=${encodeURIComponent(forgeId)}`)),
     (now) => now.active,
   );
+  if (went.is !== 'failed' || went.status !== 409) return went;
+  const now = await readRepo(name).catch(() => undefined);
+  return now?.active ? { is: 'done', now } : went;
+}
 
 /** One that is turned off. again: it was made anew on the forge, and is connected to that one first. */
 export async function turnOnAgain(qc: QueryClient, repo: RepoView, again: boolean): Promise<Went> {
@@ -182,7 +194,9 @@ export async function turnOnAgain(qc: QueryClient, repo: RepoView, again: boolea
 /** One that is gone already is deleted. */
 export async function remove(qc: QueryClient, { id, active }: RepoView): Promise<Went> {
   try {
-    await sendV1(qc, 'DELETE', at(id!, '?remove=true'));
+    const is = await sendV1<{ webhook_left?: boolean }>(qc, 'DELETE', at(id!, '?remove=true'));
+    if (is?.webhook_left)
+      return { is: 'done', but: 'Its webhook could not be taken off the forge: delete it there, in its settings.' };
   } catch (e) {
     if (is404(e)) return { is: 'done' };
     if (!isLost(e)) {

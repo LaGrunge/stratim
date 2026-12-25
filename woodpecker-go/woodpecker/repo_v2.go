@@ -57,6 +57,9 @@ type RepoForge struct {
 	CheckedAt   string `json:"checked_at,omitempty"`
 	RestoredAt  string `json:"restored_at,omitempty"`
 	LastEventAt string `json:"last_event_at,omitempty"`
+	// ActsAs is the login of the user whose access to the forge the server uses for
+	// the repo; empty when they are gone.
+	ActsAs string `json:"acts_as,omitempty"`
 }
 
 // RepoRights are what the user, or the bot token, of the client may do on a

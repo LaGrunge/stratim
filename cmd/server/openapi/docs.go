@@ -15638,6 +15638,10 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "known_as": {
+                    "description": "KnownAs is the name the repo has here, where the forge tells another one",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -15682,6 +15686,10 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/RepoVisibility"
+                },
+                "webhook_left": {
+                    "description": "WebhookLeft is told of a repo that was just deleted: its webhook could not be taken off the forge",
+                    "type": "boolean"
                 }
             }
         },
@@ -15817,6 +15825,10 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "known_as": {
+                    "description": "KnownAs is the name the repo has here, where the forge tells another one",
+                    "type": "string"
+                },
                 "last_pipeline": {
                     "$ref": "#/definitions/Pipeline"
                 },
@@ -15864,6 +15876,10 @@ const docTemplate = `{
                 },
                 "visibility": {
                     "$ref": "#/definitions/RepoVisibility"
+                },
+                "webhook_left": {
+                    "description": "WebhookLeft is told of a repo that was just deleted: its webhook could not be taken off the forge",
+                    "type": "boolean"
                 }
             }
         },

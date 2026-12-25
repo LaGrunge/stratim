@@ -24,6 +24,7 @@ import (
 	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/store/datastore/migration"
 )
 
 func TestCreateRepo(t *testing.T) {
@@ -490,6 +491,80 @@ func TestRepoDelete(t *testing.T) {
 	pipelineCount, err := store.engine.Count(new(model.Pipeline))
 	assert.NoError(t, err)
 	assert.EqualValues(t, 0, pipelineCount)
+}
+
+// TestRepoDeleteLeavesNothing: of each table that tells the repo of its rows none of the
+// repo is left. A row is made in each, by the schema.
+func TestRepoDeleteLeavesNothing(t *testing.T) {
+	// what is no part of the repo, or goes by its own age
+	kept := map[string]string{
+		"tasks":              "the queue ends what runs",
+		"bot_token_calls":    "the journal of the tokens",
+		"webhook_deliveries": "they go by their age",
+		"blobs":              "swept once nothing is of them",
+		"file_sets":          "swept once nothing is of them",
+		"log_objects":        "still to be deleted from the store of blobs",
+	}
+	store, closer := newTestStore(t, migration.Beans()...)
+	t.Cleanup(closer)
+	repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "1", UserID: 1, FullName: "o/r", Owner: "o", Name: "r"}
+	require.NoError(t, store.CreateRepo(repo))
+	step := &model.Step{Name: "a step"}
+	pipeline := &model.Pipeline{RepoID: repo.ID}
+	require.NoError(t, store.CreatePipeline(pipeline, step))
+
+	left := func(table string) int64 {
+		n, err := store.engine.Table(table).Where("repo_id = ?", repo.ID).Count()
+		require.NoError(t, err, table)
+		return n
+	}
+	var tables []string
+	for _, bean := range migration.Beans() {
+		table, err := store.engine.TableInfo(bean)
+		require.NoError(t, err)
+		if table.GetColumn("repo_id") == nil {
+			continue
+		}
+		tables = append(tables, table.Name)
+		if left(table.Name) > 0 {
+			continue
+		}
+		row := make(map[string]any)
+		for _, column := range table.Columns() {
+			switch {
+			case column.Name == "repo_id":
+				row[column.Name] = repo.ID
+			case column.Name == "pipeline_id":
+				row[column.Name] = pipeline.ID
+			case column.Name == "series_id":
+				row[column.Name] = 1 // the only one
+			case column.Name == "step_id":
+				row[column.Name] = step.ID
+			case column.IsAutoIncrement || column.Nullable && !column.IsPrimaryKey:
+			case column.SQLType.IsText():
+				row[column.Name] = "x"
+			case column.SQLType.IsBool():
+				row[column.Name] = false
+			case column.SQLType.IsBlob():
+				row[column.Name] = []byte("x")
+			default:
+				row[column.Name] = 1
+			}
+		}
+		_, err = store.engine.Table(table.Name).Insert(row)
+		require.NoError(t, err, table.Name)
+		require.Positive(t, left(table.Name), table.Name)
+	}
+	require.Contains(t, tables, "crons")
+
+	require.NoError(t, store.DeleteRepo(repo))
+	for _, table := range tables {
+		if why, ok := kept[table]; ok {
+			assert.Positive(t, left(table), "%s: %s", table, why)
+			continue
+		}
+		assert.Zero(t, left(table), table)
+	}
 }
 
 func TestRepoRedirection(t *testing.T) {

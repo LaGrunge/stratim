@@ -87,6 +87,12 @@ type Repo struct {
 	// HasNoForgeRepo is true if repo only exist in the woodpecker store and not at the forge anymore
 	HasNoForgeRepo bool `json:"has_no_forge_repo,omitempty" xorm:"-"`
 
+	// KnownAs is the name the repo has here, where the forge tells another one
+	KnownAs string `json:"known_as,omitempty" xorm:"-"`
+
+	// WebhookLeft is told of a repo that was just deleted: its webhook could not be taken off the forge
+	WebhookLeft bool `json:"webhook_left,omitempty" xorm:"-"`
+
 	// internal usage
 
 	// OwnerRemoteID is the ID of the owner on the forge, if it told it with the repo:

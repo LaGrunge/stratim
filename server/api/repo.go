@@ -50,23 +50,24 @@ func abortFollow(c *gin.Context, err error) {
 	c.String(http.StatusInternalServerError, "Could not take over the owner and the name of the repository from the forge.")
 }
 
-// abortForge answers why the forge did not do what the user asked for; login is whose
-// access the server used.
-func abortForge(c *gin.Context, err error, login string) {
-	status := http.StatusConflict
-	var reason string
+// forgeRefusal is the answer why the forge did not do what the user asked for; login is
+// whose access the server used.
+func forgeRefusal(err error, login string) (status int, reason string) {
+	log.Error().Err(err).Str("user", login).Msg("the forge did not do what was asked for a repo")
 	switch {
 	case errors.Is(err, forge_types.ErrRateLimited):
-		reason = "The forge takes no more calls of " + login + " for now. Try again later."
+		return http.StatusConflict, "The forge takes no more calls of " + login + " for now. Try again later."
 	case errors.Is(err, forge_types.ErrRepoNotFound):
-		reason = "The forge has no such repository, or does not show it to " + login + "."
+		return http.StatusConflict, "The forge has no such repository, or does not show it to " + login + "."
 	case errors.Is(err, forge_types.ErrRepoDenied), errors.Is(err, forge_types.ErrTokenRefused):
-		reason = "The forge refused the access of " + login + ", who is to sign in here again."
-	default:
-		status = http.StatusInternalServerError
-		reason = "The forge did not answer as it should, or does not let " + login + " change the webhooks of the repository."
+		return http.StatusConflict, "The forge refused the access of " + login + ", who is to sign in here again."
 	}
-	log.Error().Err(err).Str("user", login).Msg("the forge did not do what was asked for a repo")
+	return http.StatusInternalServerError, "The forge did not answer as it should, or does not let " + login + " change the webhooks of the repository."
+}
+
+// abortForge answers with the forgeRefusal.
+func abortForge(c *gin.Context, err error, login string) {
+	status, reason := forgeRefusal(err, login)
 	c.String(status, reason)
 	c.Abort()
 }
@@ -97,6 +98,9 @@ func lockRepo(c *gin.Context, _store store.Store, repo *model.Repo) (ctx context
 	ctx, cancel := context.WithTimeout(c, lockedTimeout)
 	return ctx, func() { cancel(); release() }, nil
 }
+
+// nameTakenMsg is told of a repo that is new while another has its name.
+const nameTakenMsg = "Another repository has this name in Stratim. If that one is gone from the forge, delete it here, then turn this one on."
 
 // PostRepo
 //
@@ -169,6 +173,14 @@ func PostRepo(c *gin.Context) {
 		}
 		repo.Update(from)
 	} else {
+		// before a webhook is made of it on the forge
+		if named, err := _store.RepoFindMany(nil, []string{from.FullName}); err != nil {
+			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			return
+		} else if len(named) > 0 {
+			c.String(http.StatusConflict, nameTakenMsg)
+			return
+		}
 		org, err := webhook.OrgOfNew(ctx, _store, _forge, user, from)
 		if err != nil {
 			abortFollow(c, err)
@@ -212,7 +224,7 @@ func PostRepo(c *gin.Context) {
 	}
 	if err != nil {
 		if errors.Is(err, types.ErrInsertDuplicateDetected) {
-			c.String(http.StatusConflict, "Repository already exists in Woodpecker. Remove the stale repository entry and try again.")
+			c.String(http.StatusConflict, nameTakenMsg)
 			return
 		}
 		msg := "could not create/update repo in store."
@@ -284,23 +296,81 @@ func PatchRepo(c *gin.Context) {
 //	@Param		Authorization	header	string	true	"Insert your personal access token"	default(Bearer <personal access token>)
 //	@Param		repo_id			path	int		true	"the repository id"
 func ChownRepo(c *gin.Context) {
-	_store := store.FromContext(c)
 	repo := session.Repo(c)
 	user := session.User(c)
 
-	_, unlock, err := lockRepo(c, _store, repo)
+	err := handOver(c, repo, user)
+	if refused, ok := errors.AsType[*view.Error](err); ok {
+		status := apiv2.StatusOf(refused.Kind)
+		if refused.Kind == view.Unavailable {
+			// a 503 without the body of API v2 is one of a proxy
+			status = http.StatusInternalServerError
+		}
+		c.String(status, refused.Msg)
+		return
+	}
 	if err != nil {
 		handleDBError(c, err)
 		return
 	}
-	defer unlock()
-	repo.UserID = user.ID
-
-	if err := _store.UpdateRepo(repo); err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
-		return
-	}
 	answerRepo(c, repo)
+}
+
+// handOver has the server use the access of the user to the forge for the repo from now
+// on. They administer the repo there: the forge is asked with their access. What they may
+// do is kept as it told. An error for the user is a *view.Error.
+func handOver(c *gin.Context, repo *model.Repo, user *model.User) error {
+	_store := store.FromContext(c)
+	switch {
+	case user.ForgeID != repo.ForgeID:
+		return view.Errorf(view.Conflict, "%s is of another forge than %s", user.Login, repo.FullName)
+	case user.AccessToken == "":
+		return view.Errorf(view.Conflict, "%s has not signed in here yet: the server has no access of theirs to the forge", user.Login)
+	}
+	_forge, err := server.Config.Services.Manager.ForgeFromRepo(repo)
+	if err != nil {
+		return err
+	}
+	ctx, unlock, err := lockRepo(c, _store, repo)
+	if err != nil {
+		return notFoundOr(err)
+	}
+	defer unlock()
+
+	forge.Refresh(ctx, _forge, _store, user)
+	asked := time.Now()
+	told, err := _forge.Repo(ctx, user, repo.ForgeRemoteID, repo.Owner, repo.Name)
+	if err != nil {
+		log.Warn().Err(err).Str("repo", repo.FullName).Str("user", user.Login).Msg("the forge does not tell what a user may do on a repo to be theirs")
+	}
+	switch {
+	case errors.Is(err, forge_types.ErrRateLimited):
+		return awayError("the forge takes no more calls of %s for now", user.Login)
+	case errors.Is(err, forge_types.ErrTokenRefused):
+		return view.Errorf(view.Conflict, "the forge refuses the access of %s: they are to sign in here again", user.Login)
+	case errors.Is(err, forge_types.ErrRepoNotFound), errors.Is(err, forge_types.ErrRepoDenied):
+		return view.Errorf(view.Conflict, "the forge does not show %s to %s", repo.FullName, user.Login)
+	case err != nil:
+		return awayError("the forge does not tell now what %s may do on %s", user.Login, repo.FullName)
+	case repo.ForgeRemoteID.IsValid() && told.ForgeRemoteID != repo.ForgeRemoteID:
+		return view.Errorf(view.Conflict, "the forge has another repository under the name %s", repo.FullName)
+	case told.Perm == nil || !told.Perm.Admin:
+		return view.Errorf(view.Conflict, "%s does not administer %s on the forge", user.Login, repo.FullName)
+	}
+
+	if repo.UserID != user.ID {
+		if err := _store.RepoActsAs(repo.ID, user.ID, changedBy(c)); err != nil {
+			return err
+		}
+		repo.UserID = user.ID
+	}
+	perm := *told.Perm
+	perm.UserID, perm.RepoID, perm.Synced = user.ID, repo.ID, asked.Unix()
+	if err := _store.PermUpsert(&perm); err != nil {
+		// it is read from the forge again as they come
+		log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot keep what the new user of a repo may do there")
+	}
+	return nil
 }
 
 // LookupRepo
@@ -478,6 +548,7 @@ func DeleteRepo(c *gin.Context) {
 		// also if we get signalized that the repo on the forge is gone we can just ignore that
 		if errors.Is(err, forge_types.ErrRepoNotFound) || remove {
 			log.Debug().Msg("ignore deactivating repo on forge")
+			repo.WebhookLeft = !errors.Is(err, forge_types.ErrRepoNotFound)
 		} else {
 			if err := _store.UpdateRepo(&was); err != nil {
 				log.Error().Err(err).Str("repo", repo.FullName).Msg("cannot turn a repo on again whose webhook is still there")
@@ -489,12 +560,12 @@ func DeleteRepo(c *gin.Context) {
 
 	if remove {
 		if err := deleteStoredRepoLogs(c, _store, repo); err != nil {
-			_ = c.AbortWithError(http.StatusInternalServerError, err)
+			deletedInPart(c, repo, err, "the store of the logs")
 			return
 		}
 
-		if err := _store.DeleteRepo(repo); err != nil {
-			handleDBError(c, err)
+		if err := _store.DeleteRepo(repo); err != nil && !errors.Is(err, types.ErrRecordNotExist) {
+			deletedInPart(c, repo, err, "the database")
 			return
 		}
 	} else if err := _store.CronsOweNone(repo); err != nil {
@@ -502,6 +573,13 @@ func DeleteRepo(c *gin.Context) {
 	}
 
 	answerRepo(c, repo)
+}
+
+// deletedInPart answers that what did not delete all of the repo that it has.
+func deletedInPart(c *gin.Context, repo *model.Repo, err error, what string) {
+	log.Error().Err(err).Str("repo", repo.FullName).Msg("a repo is deleted only in part")
+	c.String(http.StatusInternalServerError, "It is turned off, and deleted only in part: %s failed. Delete it once more.", what)
+	c.Abort()
 }
 
 // deleteStoredRepoLogs deletes the logs of every step of a repo from the log store,
@@ -611,6 +689,11 @@ func MoveRepo(c *gin.Context) {
 		return
 	}
 
+	if repo.ForgeRemoteID.IsValid() && from.ForgeRemoteID != repo.ForgeRemoteID {
+		c.String(http.StatusConflict, "%s is another repository on the forge, not this one under a new name.", from.FullName)
+		return
+	}
+
 	was := repo.ForgeRemoteID
 	if err := webhook.Follow(ctx, _store, _forge, user, repo, from, changedBy(c)); err != nil {
 		abortFollow(c, err)
@@ -645,7 +728,10 @@ func MoveRepo(c *gin.Context) {
 		log.Trace().Err(err).Msgf("deactivate repo '%s' for move to activate later, got an error", strconv.FormatInt(repo.ID, 10))
 	}
 	if err := _forge.Activate(ctx, user, repo, hookURL); err != nil {
-		abortForge(c, err, user.Login)
+		webhook.NotConnected(_store, _forge, repo)
+		status, reason := forgeRefusal(err, user.Login)
+		c.String(status, "The repository is called %s here now, but it is not connected to the forge. %s", repo.FullName, reason)
+		c.Abort()
 		return
 	}
 	webhook.Connected(_store, _forge, repo)
@@ -798,6 +884,7 @@ func repairRepo(c *gin.Context, repo *model.Repo, updatePermissions bool) error 
 	}
 
 	if err := _forge.Activate(ctx, repoUser, repo, hookURL); err != nil {
+		webhook.NotConnected(_store, _forge, repo)
 		return &forgeFailed{err, repoUser.Login}
 	}
 	webhook.Connected(_store, _forge, repo)

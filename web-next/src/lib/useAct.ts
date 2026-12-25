@@ -59,7 +59,12 @@ export function useAct() {
     sending.current = false;
     const here = alive.current && router.latestLocation.pathname === from;
     if (alive.current) setBusy(undefined);
-    if (went.is === 'done') return { went, here };
+    const tell = (what: string, known: boolean, why: string) =>
+      tellLost({ at: 'repo', name: repo, section: 'repository', title: repo, what, known, why });
+    if (went.is === 'done') {
+      if (went.but && !here) tell(`${repo} was ${lost}.`, true, went.but);
+      return { went, here };
+    }
     const { known, why, status, what: part } = went;
     if (here) setFailed({ of, known, why, status, what: part });
     else {
@@ -68,7 +73,7 @@ export function useAct() {
         : known
           ? `${repo} was not ${lost}.`
           : `It is not known whether ${repo} was ${lost}.`;
-      tellLost({ at: 'repo', name: repo, section: 'repository', title: repo, what, known, why });
+      tell(what, known, why);
     }
     return undefined;
   }

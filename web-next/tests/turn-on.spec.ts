@@ -61,7 +61,9 @@ test('one that is off, that has the name of another, or is not on the forge', as
   await expect(row(page, off)).toContainText('Off.');
   await expect(row(page, off).getByRole('link')).toHaveAttribute('href', `/r/${off}/settings/repository`);
   await expect(row(page, 'mariadb-corporation/remade')).toContainText('An older one of this name is here');
-  await expect(row(page, 'mariadb-corporation/left')).toContainText('GitHub does not have it any more');
+  await expect(row(page, 'mariadb-corporation/left')).toContainText(
+    'GitHub has it archived, does not have it any more',
+  );
   for (const name of ['remade', 'left']) {
     await expect(row(page, 'mariadb-corporation/' + name).getByRole('button')).toHaveCount(0);
     await expect(row(page, 'mariadb-corporation/' + name).getByRole('link')).toHaveText('See the one here');
@@ -71,6 +73,7 @@ test('one that is off, that has the name of another, or is not on the forge', as
 });
 
 test('why it was not turned on is told in its row; a lost answer is found out', async ({ page }) => {
+  await page.request.post('/__fixture/repository?off=1');
   await page.goto(AT);
   const refuse = (r: import('@playwright/test').Route) =>
     r.fulfill({ status: 403, contentType: 'text/plain', body: 'Repo owner is not allowed' });
@@ -79,9 +82,64 @@ test('why it was not turned on is told in its row; a lost answer is found out', 
   await expect(row(page, NEW).getByRole('alert')).toHaveText('It was not turned on. Repo owner is not allowed.');
   await expect(button(page, `Turn on ${NEW}`)).toBeVisible();
   await page.unroute(TURN, refuse);
-  await page.route(TURN, (r) => r.abort());
+  const lose = (r: import('@playwright/test').Route) => r.abort();
+  await page.route(TURN, lose);
   await button(page, `Turn on ${NEW}`).click();
   await expect(row(page, NEW).getByRole('alert')).toContainText('It is not known whether it was turned on.');
+  // it comes through, its answer does not
+  await page.unroute(TURN, lose);
+  await page.route(TURN, async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  const off = 'mariadb-corporation/mariadb-columnstore-engine';
+  await button(page, `Turn on ${off}`).click();
+  await expect(row(page, off)).toContainText('On.');
+  await expect(page.getByRole('status').filter({ hasText: `${off} is turned on` })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('one that somebody else turned on is on; a renamed one leads to where it is here', async ({ page }) => {
+  await page.goto(AT);
+  await expect(page.getByRole('listitem')).toHaveCount(7);
+  await page.request.post('/api/repos?forge_remote_id=f2');
+  await button(page, `Turn on ${NEW}`).click();
+  await expect(row(page, NEW)).toContainText('On.');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const now = 'mariadb-corporation/columnstore';
+  await page.request.post(`/__fixture/repository?off=1&renamed=${now}`);
+  await page.goto(AT);
+  await expect(row(page, now).getByRole('link')).toHaveAttribute(
+    'href',
+    '/r/mariadb-corporation/mariadb-columnstore-engine/settings/repository',
+  );
+  await button(page, `Turn on ${now}`).click();
+  await expect(row(page, now).getByRole('link')).toHaveAttribute('href', `/r/${now}/settings`);
+});
+
+test('a long name goes on in the next line after a / or a -', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(AT);
+  const name = row(page, 'mariadb-corporation/mariadb-columnstore-engine').locator('b');
+  await expect(name).toBeVisible();
+  const lines = await name.evaluate((b) => {
+    const lines: string[] = [];
+    let top: number | undefined;
+    const all = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let text = all.nextNode(); text; text = all.nextNode())
+      for (let i = 0; i < text.textContent!.length; i++) {
+        const at = document.createRange();
+        at.setStart(text, i);
+        at.setEnd(text, i + 1);
+        const y = Math.round(at.getBoundingClientRect().top);
+        if (y !== top) lines.push('');
+        top = y;
+        lines.push((lines.pop() ?? '') + text.textContent![i]);
+      }
+    return lines;
+  });
+  expect(lines.length).toBeGreaterThan(1);
+  for (const line of lines.slice(0, -1)) expect(line).toMatch(/[/_-]$/);
 });
 
 test('one that fails after the page was left is told over the next', async ({ page }) => {

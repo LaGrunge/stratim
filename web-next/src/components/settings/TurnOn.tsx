@@ -14,7 +14,7 @@
 
 // The repositories of the user on the forge: those that are not here yet, or
 // are turned off, are turned on.
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { forgeReposQ, turnOn, type ForgeRepo } from '../../lib/api/changeRepo';
@@ -37,6 +37,15 @@ import './Repository.css';
 /** Shown at once: the search finds the others. */
 const SHOWN = 100;
 const TITLE = 'Turn on a repository';
+
+/** It goes on in the next line after a / - or _ of it, within a word only where that is too long. */
+const broken = (name: string) =>
+  name.split(/(?<=[/_-])/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
 
 export function TurnOn() {
   const qc = useQueryClient();
@@ -63,8 +72,9 @@ export function TurnOn() {
     const r = await run(full_name, { repo: full_name, lost: 'turned on' }, () =>
       turnOn(qc, forge_remote_id, full_name),
     );
-    if (!r) return;
+    // also when it was not: somebody else may have changed it
     void qc.invalidateQueries({ queryKey: forgeReposQ().queryKey });
+    if (!r) return;
     qc.removeQueries({ queryKey: ['run-repo', full_name] });
     if (!r.here) return;
     setMade((m) => [...m, full_name]);
@@ -73,24 +83,26 @@ export function TurnOn() {
 
   const row = (r: ForgeRepo) => {
     const { full_name: name } = r;
+    // turned on, it has the name of the forge here too
+    const here = made.includes(name) ? name : (r.known_as ?? name);
     const is = made.includes(name) ? 'on' : turnState(r);
     return (
       <li key={`${r.forge_remote_id} ${name}`} data-name={name} className="to">
         <RepoTag repo={name} />
-        <b>{name}</b>
+        <b>{broken(name)}</b>
         {is === 'on' ? (
           <span className="st">
             On.{' '}
-            <Link className="lnk" {...repoSettingsLink(name)} aria-label={`Settings of ${name}`}>
+            <Link className="lnk" {...repoSettingsLink(here)} aria-label={`Settings of ${name}`}>
               Its settings
             </Link>
           </span>
         ) : is === 'conflict' || is === 'gone' ? (
           <span>
             {is === 'gone'
-              ? `It is here, but ${forge ?? 'the forge'} does not have it any more, or does not show it to you.`
+              ? `It is here, but ${forge ?? 'the forge'} has it archived, does not have it any more, or does not show it to you.`
               : 'An older one of this name is here, and has its place. Go on with that one, or delete it.'}{' '}
-            <Link className="lnk" {...repoSettingsLink(name, 'repository')} aria-label={`The one here: ${name}`}>
+            <Link className="lnk" {...repoSettingsLink(here, 'repository')} aria-label={`The one here: ${name}`}>
               See the one here
             </Link>
           </span>
@@ -99,7 +111,7 @@ export function TurnOn() {
             {is === 'off' && (
               <span className="st">
                 Off.{' '}
-                <Link className="lnk" {...repoSettingsLink(name, 'repository')} aria-label={`Settings of ${name}`}>
+                <Link className="lnk" {...repoSettingsLink(here, 'repository')} aria-label={`Settings of ${name}`}>
                   Its settings
                 </Link>
               </span>
@@ -115,7 +127,8 @@ export function TurnOn() {
             </button>
           </>
         )}
-        {failed?.of === name && (
+        {/* the list may know better by now */}
+        {failed?.of === name && is !== 'on' && (
           <p className="er" role="alert">
             <NotDone went={failed} what="turned on" />
           </p>

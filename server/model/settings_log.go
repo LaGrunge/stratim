@@ -274,6 +274,12 @@ func PlaceEntry(wasName, isName, wasOrg, isOrg string, renamed bool) *SettingsEn
 	return entry
 }
 
+// ActsAsEntry is the entry of a repo for which the server uses the access of another user
+// to the forge than before; nil when it is the same. "" is one that is gone.
+func ActsAsEntry(was, is string) *SettingsEntry {
+	return entryOf(SectionForge, "repo", fields{"acts_as": was}, fields{"acts_as": is})
+}
+
 // CronEntry is the entry of a change of a cron, nil for one that is not there; nil when
 // nothing is another. Of its variables the names are told, of those that are others or
 // were given, though it be the same value: by the journal nobody finds out which it is.

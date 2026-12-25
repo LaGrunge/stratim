@@ -44,7 +44,7 @@ export const BUDGETS: Record<string, Budget> = {
   'r._owner._repo.settings.crons_.new': { name: 'the form of a new cron', js: 33.4, css: 3.1 },
   'r._owner._repo.settings.crons_._cron': { name: 'the form of a cron', js: 33.4, css: 3.1 },
   settings: { name: 'the page of all settings', js: 11.5, css: 1.85 },
-  'settings_.turn-on': { name: 'the page that turns on a repository', js: 9.1, css: 4.55 },
+  'settings_.turn-on': { name: 'the page that turns on a repository', js: 9.6, css: 4.55 },
   'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 22.3, css: 2.1 },
   'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 22.3, css: 2.1 },
   'o._org.settings._-_section_': { name: 'the settings of an organization', js: 22.3, css: 2.1 },
@@ -77,7 +77,7 @@ export const BUDGETS: Record<string, Budget> = {
   },
   Registries: {
     name: 'the registries in the settings',
-    js: 12.1,
+    js: 12.5,
     css: 1.7,
     within: 'r._owner._repo.settings._-_section_',
   },

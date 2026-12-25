@@ -756,7 +756,7 @@ function repos(req: IncomingMessage, res: ServerResponse, u: URL) {
               rights: {
                 pull: true,
                 push,
-                admin: push && mode !== 'asking',
+                admin: push && mode !== 'asking' && mode !== 'writer',
                 state: mode === 'asking' ? 'stale' : 'fresh',
               },
             }

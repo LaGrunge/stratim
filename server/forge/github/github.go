@@ -518,7 +518,7 @@ func (c *client) Deactivate(ctx context.Context, u *model.User, r *model.Repo, l
 		return err
 	}
 
-	hooks, _, err := client.Repositories.ListHooks(ctx, forgeRepo.Owner, forgeRepo.Name, nil)
+	hooks, err := allHooks(ctx, client, forgeRepo)
 	if err != nil {
 		return err
 	}

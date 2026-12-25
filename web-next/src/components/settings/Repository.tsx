@@ -109,7 +109,7 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
     of: string,
     lost: string,
     ask: () => Promise<Went>,
-    then: (w: Went) => string | void,
+    then: (w: Went & { is: 'done' }) => string | void,
     unseen?: () => void,
   ) => {
     setSaid('');
@@ -139,7 +139,9 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
       {busy === of ? doing : word}
     </button>
   );
-  const fail = (of: string, what: string) => failed?.of === of && <Fail failed={failed} what={what} />;
+  /** asked: in a question, which tells it as an alert itself */
+  const fail = (of: string, what: string, asked = false) =>
+    failed?.of === of && <Fail failed={failed} what={what} asked={asked} />;
 
   const again = () =>
     does(
@@ -286,8 +288,8 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
                       `moved to ${to}`,
                       () => move(qc, repo, to),
                       (w) => {
-                        const called = (w.is === 'done' && w.now?.full_name) || to;
-                        const text = `It is ${called} now. All that was here came with it.`;
+                        const called = w.now?.full_name ?? to;
+                        const text = w.but ?? `It is ${called} now. All that was here came with it.`;
                         if (called === name) return text;
                         sayAt(called, text);
                         void navigate({ ...repoSettingsLink(called, 'repository'), replace: true }).then(() =>
@@ -313,7 +315,7 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
                     yes="Turn off"
                     doing="Turning off…"
                     busy={busy === 'off'}
-                    failed={fail('off', 'turned off')}
+                    failed={fail('off', 'turned off', true)}
                     onNo={() => ask(undefined)}
                     onYes={() =>
                       void does(
@@ -341,15 +343,15 @@ function Whole({ repo, name, settings }: { repo: RepoView; name: string; setting
                   forge={forge}
                   settings={settings ? ownOf(settings) : 0}
                   busy={busy === 'delete'}
-                  failed={fail('delete', 'deleted')}
+                  failed={fail('delete', 'deleted', true)}
                   onNo={() => ask(undefined)}
                   onYes={() =>
                     void does(
                       'delete',
                       'deleted',
                       () => remove(qc, repo),
-                      () => {
-                        sayAt('/settings', `${name} is deleted.`);
+                      ({ but }) => {
+                        sayAt('/settings', `${name} is deleted.${but ? ' ' + but : ''}`);
                         void navigate({ to: '/settings', replace: true }).then(() => forgetRepo(qc, name));
                       },
                       () => forgetRepo(qc, name),
@@ -410,14 +412,14 @@ const Open = ({
 );
 
 /** Why it was not done: in view, and with the focus when what had it is gone. */
-function Fail({ failed, what }: { failed: Failed; what: string }) {
+function Fail({ failed, what, asked }: { failed: Failed; what: string; asked: boolean }) {
   const at = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     at.current?.scrollIntoView({ block: 'nearest' });
     if (document.activeElement === document.body) at.current?.focus();
   }, []);
   return (
-    <span className="er" role="alert" tabIndex={-1} ref={at}>
+    <span className={asked ? undefined : 'er'} role={asked ? undefined : 'alert'} tabIndex={-1} ref={at}>
       {failed.what ? (
         <>
           <b>{failed.what}</b> {failed.why}

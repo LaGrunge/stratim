@@ -16906,6 +16906,69 @@ func (_c *MockStore_RegistryUpdate_Call) RunAndReturn(run func(registry *model.R
 	return _c
 }
 
+// RepoActsAs provides a mock function for the type MockStore
+func (_mock *MockStore) RepoActsAs(repoID int64, userID int64, by model.ChangedBy) error {
+	ret := _mock.Called(repoID, userID, by)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoActsAs")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(int64, int64, model.ChangedBy) error); ok {
+		r0 = returnFunc(repoID, userID, by)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_RepoActsAs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoActsAs'
+type MockStore_RepoActsAs_Call struct {
+	*mock.Call
+}
+
+// RepoActsAs is a helper method to define mock.On call
+//   - repoID int64
+//   - userID int64
+//   - by model.ChangedBy
+func (_e *MockStore_Expecter) RepoActsAs(repoID any, userID any, by any) *MockStore_RepoActsAs_Call {
+	return &MockStore_RepoActsAs_Call{Call: _e.mock.On("RepoActsAs", repoID, userID, by)}
+}
+
+func (_c *MockStore_RepoActsAs_Call) Run(run func(repoID int64, userID int64, by model.ChangedBy)) *MockStore_RepoActsAs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 model.ChangedBy
+		if args[2] != nil {
+			arg2 = args[2].(model.ChangedBy)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoActsAs_Call) Return(err error) *MockStore_RepoActsAs_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_RepoActsAs_Call) RunAndReturn(run func(repoID int64, userID int64, by model.ChangedBy) error) *MockStore_RepoActsAs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RepoContents provides a mock function for the type MockStore
 func (_mock *MockStore) RepoContents(repoID int64) (*model.RepoContents, error) {
 	ret := _mock.Called(repoID)

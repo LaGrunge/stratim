@@ -32,6 +32,8 @@ interface Is {
   restored?: number;
   /** when its last webhook came */
   last?: number;
+  /** what the forge calls it now */
+  renamed?: string;
 }
 
 const HOUR = 3600_000;
@@ -51,9 +53,13 @@ let all = new Map<number, Is>();
 /** those of the forge that are not here */
 let others: { forge_remote_id: string; full_name: string; id?: number; kind?: 'conflict' | 'gone' }[] = [];
 
-/** state, as: whose access; off=1, private=1; last=none: of the repository of the pipelines; many=1: on the forge. */
+/** What does not go: hook=stuck the webhook, neither made nor taken off; logs=down the store of the logs. */
+let fails: { hook?: string; logs?: string } = {};
+
+/** state, as: whose access; off=1, private=1; renamed: to what, on the forge; last=none: of the repository of the pipelines; many=1: on the forge. */
 export function setRepository(given: Record<string, string>) {
   const now = Date.now();
+  fails = given;
   all = new Map(
     Object.entries(REPOS).map(([name, id]) => {
       const mine = id === REPO_ID ? given : {};
@@ -69,6 +75,7 @@ export function setRepository(given: Record<string, string>) {
         reason: REASONS[state],
         checked: now - 12 * 60_000,
         restored: state === 'restored' ? now - 2 * HOUR : undefined,
+        renamed: mine.renamed,
         last: mine.last === 'none' ? undefined : now - 5 * 60_000,
       };
       return [id, is];
@@ -117,7 +124,8 @@ export const contentsOf = (id: number) =>
 const v1 = (r: Is) => ({
   id: r.id,
   forge_remote_id: r.forge ?? String(1000 + r.id),
-  full_name: r.name,
+  full_name: r.renamed ?? r.name,
+  known_as: r.renamed && r.name,
   active: !r.off,
   private: r.private,
   forge_url: 'https://github.com/' + r.name,
@@ -138,7 +146,8 @@ export function repositoryApi(method: string, path: string, u: URLSearchParams):
   if (!id) {
     const is = [...all.values()].find((r) => v1(r).forge_remote_id === u.get('forge_remote_id'));
     const other = others.find((o) => o.forge_remote_id === u.get('forge_remote_id'));
-    if (is) Object.assign(is, { off: false, as: ME });
+    if (is && !is.off) return { status: 409, body: 'Repository is already active.' };
+    if (is) Object.assign(is, { off: false, as: ME, name: is.renamed ?? is.name, renamed: undefined });
     if (is) return { status: 200, body: v1(is) };
     if (!other) return { status: 500, body: 'Could not fetch repository from forge.' };
     const made = named(String(500 + others.indexOf(other))) ?? {
@@ -156,8 +165,14 @@ export function repositoryApi(method: string, path: string, u: URLSearchParams):
   if (method === 'GET') return { status: 200, body: v1(is) };
   if (method === 'DELETE') {
     is.off = true;
-    is.gone = u.get('remove') === 'true';
-    return { status: 200, body: v1(is) };
+    if (u.get('remove') !== 'true') return { status: 200, body: v1(is) };
+    if (fails.logs)
+      return {
+        status: 500,
+        body: 'It is turned off, and deleted only in part: the store of the logs failed. Delete it once more.',
+      };
+    is.gone = true;
+    return { status: 200, body: { ...v1(is), webhook_left: !!fails.hook || undefined } };
   }
   if (what === 'chown') {
     is.as = ME;
@@ -167,7 +182,16 @@ export function repositoryApi(method: string, path: string, u: URLSearchParams):
     const to = u.get('to')!;
     if (to.endsWith('/nowhere'))
       return { status: 409, body: `The forge has no such repository, or does not show it to ${ME}.` };
+    if (to.endsWith('/other'))
+      return { status: 409, body: `${to} is another repository on the forge, not this one under a new name.` };
     is.name = to;
+    if (fails.hook) {
+      Object.assign(is, { state: 'not_found', reason: 'The webhook could not be made on the forge.' });
+      return {
+        status: 409,
+        body: `The repository is called ${to} here now, but it is not connected to the forge. The forge refused the access of ${ME}, who is to sign in here again.`,
+      };
+    }
   } else if (is.state === 'no_access' && is.as !== ME)
     return { status: 409, body: `The forge refused the access of ${is.as}, who is to sign in here again.` };
   if (is.state !== 'unchecked')

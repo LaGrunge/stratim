@@ -106,3 +106,28 @@ func renameOrg(sess *xorm.Session, to model.RepoPlace) error {
 	}
 	return orgNameErr(sess.Where(is).Cols("name").Update(org))
 }
+
+func (s storage) RepoActsAs(repoID, userID int64, by model.ChangedBy) error {
+	return s.changeLogged(by, func(sess *xorm.Session) (of model.SettingsOf, log []*model.SettingsEntry, err error) {
+		was := new(model.Repo)
+		if err := wrapGet(s.forUpdate(sess.ID(repoID)).Get(was)); err != nil {
+			return of, nil, err
+		}
+		before, now := new(model.User), new(model.User)
+		if err := wrapGet(sess.ID(userID).Cols("login").Get(now)); err != nil {
+			return of, nil, err
+		}
+		if _, err := sess.ID(was.UserID).Cols("login").Get(before); err != nil {
+			return of, nil, err
+		}
+		is := &model.Repo{UserID: userID, ForgeCheck: was.ForgeCheck}
+		is.ForgeCheck.CheckedAt = 0
+		if is.ForgeCheck.State == model.ForgeNoAccess {
+			is.ForgeCheck.State, is.ForgeCheck.Reason = "", ""
+		}
+		if err := wrapUpdate(sess.ID(repoID).Cols(append([]string{"user_id"}, forgeCheckCols...)...).Update(is)); err != nil {
+			return of, nil, err
+		}
+		return ofLevel(repoID, 0), []*model.SettingsEntry{model.ActsAsEntry(before.Login, now.Login)}, nil
+	})
+}

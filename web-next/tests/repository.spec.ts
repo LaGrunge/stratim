@@ -223,6 +223,45 @@ test('follows a rename, to its own new page', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Repositories' })).toContainText('mariadb-corporation/columnstore');
 });
 
+test('one that has its new name but no webhook is told so on its new page; another one is not followed', async ({
+  page,
+}) => {
+  await fixture(page, 'hook=stuck');
+  await open(page);
+  await button(page, 'Rename…').click();
+  const input = page.getByLabel('Its name on GitHub now');
+  await input.fill('mariadb-corporation/other');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: 'not moved' })).toContainText('is another repository');
+  await expect(page).toHaveURL(AT);
+  await input.fill('mariadb-corporation/columnstore');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/r/mariadb-corporation/columnstore/settings/repository');
+  await expect(said(page)).toContainText('is called mariadb-corporation/columnstore here now, but it is not connected');
+  await expect(row(page, 'Not connected to GitHub')).toBeVisible();
+  await expect(button(page, 'Connect again')).toBeVisible();
+});
+
+test('a deletion that went halfway, or left the webhook, is told', async ({ page }) => {
+  await fixture(page, 'logs=down');
+  await open(page);
+  const remove = async () => {
+    await page.getByLabel('Type its name to delete it').fill(REPO);
+    await button(page, 'Delete for good').click();
+  };
+  await button(page, 'Delete…').click();
+  await heardAgain(page);
+  await remove();
+  await expect(page.getByRole('alert').filter({ hasText: 'not deleted' })).toHaveText(
+    'It was not deleted. It is turned off, and deleted only in part: the store of the logs failed. Delete it once more.',
+  );
+  await expect(row(page, 'Turned off')).toBeVisible();
+  await fixture(page, 'hook=stuck');
+  await remove();
+  await expect(page).toHaveURL('/settings');
+  await expect(page.getByText(`${REPO} is deleted. Its webhook could not be taken off the forge`)).toBeVisible();
+});
+
 test('is deleted by its name, with the numbers of what is lost', async ({ page }) => {
   const sent = changes(page);
   await page.request.post('/__fixture/settings?mode=admin&timeout=90');
@@ -297,6 +336,12 @@ test('who may not do it reads why, and has no buttons', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Dangerous' })).toHaveCount(0);
   await expect(row(page, 'Whose login the server uses')).toHaveCount(0);
   await expect(button(page, 'Copy the badge')).toBeVisible();
+  await as(page, 'writer');
+  await page.reload();
+  await expect(ro).toContainText('Only admins of the repository connect it, move it, turn it off or delete it.');
+  await expect(row(page, 'Whose login the server uses')).toContainText('as alice:');
+  await expect(button(page, 'Use my login')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Dangerous' })).toHaveCount(0);
   await as(page, 'asking');
   await fixture(page, 'state=not_found');
   await page.reload();

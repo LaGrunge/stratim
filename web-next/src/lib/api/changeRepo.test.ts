@@ -14,7 +14,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connect, move, remove, takeOver, turnOff, turnOnAgain, whyNot } from './changeRepo';
+import { connect, move, remove, takeOver, turnOff, turnOn, turnOnAgain, whyNot } from './changeRepo';
 import { HttpError, keys } from './client';
 import type { RepoView } from './repository';
 
@@ -108,6 +108,26 @@ it('turns on by what the forge calls it now', async () => {
     'GET repos/7',
     'POST repos?forge_remote_id=new%20id',
   ]);
+});
+
+it('tells what was done though not all of it', async () => {
+  const to = { 'POST repos/7/move?to=o%2Fm': [409, 'It is called o/m, but not connected'] as [number, string] };
+  expect(await move(server({ ...to, [READ]: { full_name: 'o/m' } }).qc, REPO, 'o/m')).toMatchObject({
+    is: 'done',
+    now: { full_name: 'o/m' },
+    but: 'It is called o/m, but not connected.',
+  });
+  expect(await move(server({ ...to, [READ]: {} }).qc, REPO, 'o/m')).toMatchObject({ is: 'failed', known: true });
+  const left = await remove(server({ 'DELETE repos/7?remove=true': { webhook_left: true } as object }).qc, REPO);
+  expect(left).toMatchObject({ is: 'done', but: expect.stringContaining('webhook') });
+});
+
+it('takes one that somebody else turned on as turned on', async () => {
+  const on = 'POST repos?forge_remote_id=f';
+  const by = 'GET v2/repos?repo=o%2Fn';
+  const already = { [on]: [409, 'Repository is already active.'] as [number, string] };
+  expect(await turnOn(server({ ...already, [by]: {} }).qc, 'f', 'o/n')).toMatchObject({ is: 'done' });
+  expect(await turnOn(server({ ...already, [by]: 404 }).qc, 'f', 'o/n')).toMatchObject({ is: 'failed', status: 409 });
 });
 
 it('tells why in words', () => {

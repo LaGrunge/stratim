@@ -72,3 +72,32 @@ func TestRepoTellsWhoseAccess(t *testing.T) {
 	require.NotNil(t, of(writer))
 	assert.Empty(t, of(writer).ActsAs)
 }
+
+// TestWholeRepoIsForItsAdmins: who only reads or writes a repo neither deletes, connects nor
+// moves it, nor has the server use their access for it.
+func TestWholeRepoIsForItsAdmins(t *testing.T) {
+	env := newBotRouterEnv(t)
+	env.forge(t) // asked for nothing
+	now := time.Now().Unix()
+	root := fmt.Sprintf("/api/repos/%d", env.mine.ID)
+	for name, perm := range map[string]*model.Perm{
+		"reader": {Synced: now, Pull: true},
+		"writer": {Synced: now, Pull: true, Push: true},
+	} {
+		auth := personalAuth(t, env.person(t, name, false, perm))
+		for _, does := range [][2]string{
+			{http.MethodDelete, ""},
+			{http.MethodDelete, "?remove=true"},
+			{http.MethodPost, "/chown"},
+			{http.MethodPost, "/repair"},
+			{http.MethodPost, "/move?to=owner/new"},
+		} {
+			t.Run(name+" "+does[0]+does[1], func(t *testing.T) {
+				assert.Equal(t, http.StatusForbidden, env.do(does[0], root+does[1], auth).Code)
+			})
+		}
+	}
+	is, err := env.store.GetRepo(env.mine.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []any{env.owner.ID, "owner/mine"}, []any{is.UserID, is.FullName})
+}

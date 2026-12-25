@@ -562,6 +562,34 @@ func TestDeactivateWithoutMatchingHook(t *testing.T) {
 	assert.NoError(t, c.Deactivate(ctx, &model.User{AccessToken: "token"}, &model.Repo{Owner: "octocat", Name: "hello-world"}, "https://ci.example.com/api/hook"))
 }
 
+// TestDeactivateFindsHookOfAnyPage: the webhook is taken off wherever it is among those of
+// the repo.
+func TestDeactivateFindsHookOfAnyPage(t *testing.T) {
+	deleted := 0
+	hook := func(id int64, url string) *github.Hook {
+		return &github.Hook{ID: &id, Config: &github.HookConfig{URL: &url}}
+	}
+	ctx := mockedContext(
+		t, t.Context(),
+		github_mock.WithRequestMatch(github_mock.GetReposByOwnerByRepo, github.Repository{
+			ID: new(int64(1)), Name: new("hello-world"), FullName: new("octocat/hello-world"), Owner: &github.User{Login: new("octocat")},
+		}),
+		github_mock.WithRequestMatchPages(
+			github_mock.GetReposHooksByOwnerByRepo,
+			[]*github.Hook{hook(1, "https://other.example.com/hook")},
+			[]*github.Hook{hook(2, "https://ci.example.com/api/hook?access_token=x")},
+		),
+		github_mock.WithRequestMatchHandler(github_mock.DeleteReposHooksByOwnerByRepoByHookId, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.True(t, strings.HasSuffix(r.URL.Path, "/hooks/2"), r.URL.Path)
+			deleted++
+			w.WriteHeader(http.StatusNoContent)
+		})),
+	)
+	c := &client{API: defaultAPI, url: defaultURL}
+	require.NoError(t, c.Deactivate(ctx, &model.User{AccessToken: "token"}, &model.Repo{Owner: "octocat", Name: "hello-world"}, "https://ci.example.com/api/hook"))
+	assert.Equal(t, 1, deleted)
+}
+
 func TestLoadChangedFilesFromCommits(t *testing.T) {
 	const (
 		prev = "1111111111111111111111111111111111111111"

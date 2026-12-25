@@ -69,6 +69,10 @@ type Store interface {
 	RepoFindMany(ids []int64, fullNames []string) ([]*model.Repo, error)
 	// GetRepoCount gets a count of all repositories in the system.
 	GetRepoCount() (int64, error)
+	// RepoActsAs has the server use the access of the user to the forge for the repo from
+	// now on. How the repo stands with its forge is looked at again as soon as can be: what
+	// the access of the one before did not let the server see is forgotten.
+	RepoActsAs(repoID, userID int64, by model.ChangedBy) error
 	// RepoContents counts what a deletion of the repo takes with it: its pipelines, and
 	// the secrets, the registries and the crons made in it, not those of its config.
 	RepoContents(repoID int64) (*model.RepoContents, error)

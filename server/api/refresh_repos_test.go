@@ -67,6 +67,49 @@ func TestRefreshReposTurnedOff(t *testing.T) {
 	assert.NotZero(t, perm.Synced)
 }
 
+// TestForgeReposTellBothNames: a repo the forge calls otherwise than it is called here is
+// told with both names.
+func TestForgeReposTellBothNames(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "me", ForgeID: 1, ForgeRemoteID: "u", Hash: "h"}
+	require.NoError(t, s.CreateUser(user))
+	var told []*model.Repo
+	for _, name := range []string{"same", "old"} {
+		repo := &model.Repo{ForgeID: 1, UserID: user.ID, ForgeRemoteID: model.ForgeRemoteID(name), Owner: "me", Name: name, FullName: "me/" + name}
+		require.NoError(t, s.CreateRepo(repo))
+		admin := model.Perm{UserID: user.ID, RepoID: repo.ID, Pull: true, Push: true, Admin: true}
+		require.NoError(t, s.PermUpsert(&admin))
+		told = append(told, &model.Repo{ForgeRemoteID: repo.ForgeRemoteID, Owner: "me", Name: name, FullName: "me/" + name, Perm: &admin})
+	}
+	told[1].Name, told[1].FullName = "new", "me/new"
+
+	f := forge_mocks.NewMockForge(t)
+	f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(told, nil).Once()
+	f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
+	manager := manager_mocks.NewMockManager(t)
+	manager.EXPECT().ForgeFromUser(mock.Anything).Return(f, nil)
+	orig := server.Config.Services.Manager
+	t.Cleanup(func() { server.Config.Services.Manager = orig })
+	server.Config.Services.Manager = manager
+	server.Config.Permissions.OwnersAllowlist = permissions.NewOwnersAllowlist(nil)
+
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodGet, "/user/repos?all=true", nil)
+	GetRepos(tc.Ctx)
+	require.Equal(t, http.StatusOK, tc.Recorder.Code)
+	var list []struct {
+		FullName string `json:"full_name"`
+		KnownAs  string `json:"known_as"`
+	}
+	require.NoError(t, json.Unmarshal(tc.Recorder.Body.Bytes(), &list))
+	names := make(map[string]string)
+	for _, r := range list {
+		names[r.FullName] = r.KnownAs
+	}
+	assert.Equal(t, map[string]string{"me/same": "", "me/new": "me/old"}, names)
+}
+
 // syncEnv has the user sync their repos, which the forge tells as repos does, a
 // page after the other.
 func syncEnv(t *testing.T, repos func(page int) []*model.Repo) (store.Store, *model.User, func()) {
