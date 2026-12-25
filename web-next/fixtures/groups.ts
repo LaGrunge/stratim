@@ -95,8 +95,8 @@ export function setGroups(
   step: Step,
   mode: GroupsMode,
   pending: number,
-  /** the exit code of the after of `nested`; the cause is not known, or `late`: told by explain alone */
-  { exit = 0, cause }: { exit?: number; cause?: string | null } = {},
+  /** the exit code of the after of `nested`; another line of the cause; the cause is not known, or `late`: told by explain alone */
+  { exit = 0, cause, line }: { exit?: number; cause?: string | null; line?: number } = {},
 ) {
   const spec: LogSpec = { lines: 0, kind: 'plain', suite: step.name, seconds: 2436, pending };
   if (mode === 'big' || mode === 'big-flat' || mode === 'endless') Object.assign(spec, big(mode));
@@ -113,6 +113,7 @@ export function setGroups(
     if (mode === 'failed') Object.assign(spec, causeAt(505, 'PoolAllocatorTest.DeallocateOOBBlock failed'));
     if (mode === 'nested') Object.assign(spec, causeAt(144, 'FAILED: the server did not start'));
   }
+  if (line) Object.assign(spec, causeAt(line, spec.cause!.title));
   if (cause === 'none') spec.cause = spec.causeLine = undefined;
   logs.set(step.id, spec);
 

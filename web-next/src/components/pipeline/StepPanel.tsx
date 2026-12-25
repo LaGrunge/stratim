@@ -16,7 +16,16 @@
 // has the cause banner, the search (text or regex, next and previous match),
 // the Errors filter, line selection with copying, and following the tail of a
 // running step's log.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type RefObject,
+} from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { HttpError, keys, q } from '../../lib/api/client';
@@ -27,7 +36,7 @@ import { human, num, spanSeconds, statusWord } from '../../lib/model/words';
 import { afterOf } from '../../lib/model/after';
 import { removedBefore, removedLog } from '../../lib/model/removedLog';
 import { kindOf, TERMINAL, type Kind } from '../../lib/model/kind';
-import { formatLines, parseLines, spanLines, type LineRange } from '../../lib/model/pipelineSearch';
+import { formatLines, parseLines, type LineRange } from '../../lib/model/pipelineSearch';
 import {
   findMatch,
   foundLines,
@@ -62,8 +71,10 @@ const TABS = ['Log', 'Tests', 'Files', 'Details'] as const;
 type Tab = (typeof TABS)[number];
 /** Lines "Copy lines" copies at most. */
 export const MAX_COPY_LINES = 5000;
-/** How long a log waits for its groups, which come with its size. */
-const GROUPS_WAIT_MS = 300;
+/** How long a log waits for its groups, which come with its size, and for what its card of the cause tells. */
+const LOG_WAIT_MS = 300;
+
+const lineOf = (n: number): LineRange => ({ from: n, to: n });
 
 export function StepPanel({
   p,
@@ -308,6 +319,7 @@ export function StepPanel({
           sameIn={sameIn}
           lines={file ? undefined : lines}
           outputs={files.outputs}
+          outputsIn={!!files.outputs || files.error}
           onFiles={() => setTab('Files')}
           now={now}
           wrap={!!onTree && wrap}
@@ -426,6 +438,7 @@ function LogTab({
   sameIn,
   lines,
   outputs,
+  outputsIn,
   onFiles,
   now,
   wrap,
@@ -443,6 +456,8 @@ function LogTab({
   sameIn: Step[];
   lines?: string;
   outputs?: PipelineOutputs;
+  /** they are read, or cannot be */
+  outputsIn: boolean;
   onFiles: () => void;
   now: number;
   wrap: boolean;
@@ -494,7 +509,8 @@ function LogTab({
       replace: true,
       state: true,
     });
-  const anchor = useRef<number | undefined>(range?.from);
+  /** what a range begins with: a line, or a folded group */
+  const anchor = useRef<LineRange | undefined>(range && lineOf(range.from));
   const { copy, state } = useCopy();
   const match = useMemo(() => matcher(active), [active]);
 
@@ -502,20 +518,43 @@ function LogTab({
   const groupsIn = groupsOf(meta.data);
   const [late, setLate] = useState(false);
   useEffect(() => {
-    const t = setTimeout(() => setLate(true), GROUPS_WAIT_MS);
+    const t = setTimeout(() => setLate(true), LOG_WAIT_MS);
     return () => clearTimeout(t);
   }, []);
   // what is kept from another visit, while the step ran, may lack the last of them
   const known = !!groupsIn && !meta.data?.groups_asks && (isFinal(meta.data) || meta.isFetchedAfterMount);
+  // and under its card of the cause, which grows with the cause and the cores
+  const told = !failed || gone || ((!!cause || !explain.isPending) && outputsIn);
   const settled = useRef(false);
-  settled.current ||= known || late || meta.isError;
+  settled.current ||= (known && told) || late || meta.isError;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const card = useRef({ width: 0, height: 0, view: viewRef.current });
+  useLayoutEffect(() => {
+    const { offsetWidth: width = 0, offsetHeight: height = 0 } = cardRef.current ?? {};
+    const by = height - card.current.height;
+    // not of a log that is drawn with it
+    if (by && width === card.current.width && card.current.view) viewRef.current?.grown(by);
+    card.current = { width, height, view: viewRef.current };
+  });
+  // a window that changes its width draws none of this again
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const { offsetWidth: width, offsetHeight: height } = el;
+      if (width !== card.current.width) card.current = { ...card.current, width, height };
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [failed]);
   const folding = useFolding();
   const foundKey = [...keys.log(step.id), 'found', active];
   const found = useQuery({
     queryKey: foundKey,
     queryFn: ({ signal }) =>
       foundLines(readLog, step.id, active!, lineCount ?? 0, qc.getQueryData<FoundLines>(foundKey), signal),
-    enabled: !!active && !!meta.data && !note?.bad,
+    // after the search, which it would hold up
+    enabled: !!active && !!meta.data && !!(note?.at || note?.way),
     staleTime: Infinity,
     retry: false,
   });
@@ -561,7 +600,7 @@ function LogTab({
       lastHit.current = n;
       setFollow(false);
       viewRef.current?.goTo(n);
-      anchor.current = n;
+      anchor.current = lineOf(n);
       setL({ from: n, to: n });
       setNote({ text: `${query.kind === 'errors' ? 'error-like line' : 'match'} at line ${num(n)}`, at: n });
     } catch (e) {
@@ -597,9 +636,9 @@ function LogTab({
     setExtending(false);
     setPicked(true);
     lastHit.current = undefined;
-    const from = (extend && anchor.current) || n;
-    const lines = viewRef.current!.spread(spanLines(from, n));
-    anchor.current = from;
+    const from = extend ? anchor.current : undefined;
+    const lines = viewRef.current!.spread({ from: Math.min(from?.from ?? n, n), to: Math.max(from?.to ?? n, n) });
+    anchor.current = from ?? lines;
     setL(!extend && range && formatLines(range) === formatLines(lines) ? undefined : lines);
   };
 
@@ -627,7 +666,7 @@ function LogTab({
   return (
     <>
       {failed && (
-        <div className="pc" data-testid="cause-banner">
+        <div className="pc" ref={cardRef} data-testid="cause-banner">
           <Glyph kind="cause" size={16} />
           <div className="x">
             <div className="a">
@@ -771,7 +810,7 @@ function LogTab({
                   resetSearch();
                   setFollow(false);
                   viewRef.current?.goTo(causeLine);
-                  anchor.current = causeLine;
+                  anchor.current = lineOf(causeLine);
                   setL({ from: causeLine, to: causeLine });
                 }}
               >
@@ -848,7 +887,7 @@ function LogTab({
               className={'btn' + (extending ? ' on' : '')}
               aria-pressed={extending}
               onClick={() => {
-                anchor.current ??= range.from;
+                anchor.current ??= lineOf(range.from);
                 setExtending(!extending);
               }}
             >

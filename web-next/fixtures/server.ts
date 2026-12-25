@@ -25,7 +25,7 @@
 // POST /__fixture/reset starts again, with ?live=0 the live pipeline stands; POST /__fixture/create?repo= adds a
 // pipeline (pipeline.created, then pipeline.started a second later);
 // POST /__fixture/after?step= sends the event that the after of a step began;
-// POST /__fixture/groups?step=&log=&pending=&exit=&cause= gives a step a log with groups (GroupsMode in groups.ts);
+// POST /__fixture/groups?step=&log=&pending=&exit=&cause=&line= gives a step a log with groups (GroupsMode in groups.ts);
 // POST /__fixture/delete-log?step=&by= has somebody delete the log of a step, with its event;
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
@@ -1424,6 +1424,7 @@ createServer((req, res) => {
       setGroups(step, u.searchParams.get('log') as GroupsMode, Number(u.searchParams.get('pending')), {
         exit: Number(u.searchParams.get('exit')),
         cause: u.searchParams.get('cause'),
+        line: Number(u.searchParams.get('line')),
       });
     res.writeHead(step ? 204 : 404).end();
     return;
