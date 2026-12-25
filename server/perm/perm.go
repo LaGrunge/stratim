@@ -84,7 +84,7 @@ func StateOf(user *model.User, repo *model.Repo, perm *model.Perm, now time.Time
 // InOrg is what a user may do in an organization: all in their own, and an admin
 // of the server in every one; else what their forge tells, which ofForge gives.
 func InOrg(user *model.User, org *model.Org, ofForge func() (*model.OrgPerm, error)) (*model.OrgPerm, error) {
-	if (org.Name == user.Login && org.ForgeID == user.ForgeID) || user.Admin {
+	if (user.OrgID != 0 && user.OrgID == org.ID) || user.Admin {
 		return &model.OrgPerm{Member: true, Admin: true}, nil
 	}
 

@@ -348,7 +348,7 @@ func giveUserOrg(c *gin.Context, _store store.Store, _forge forge.Forge, user *m
 	case org.Name != user.Login:
 		org.Name = user.Login
 		if err := _store.OrgUpdate(org, "name"); err != nil {
-			log.Error().Err(err).Msgf("cannot update org %d name to user name %s", org.ID, user.Login)
+			return fmt.Errorf("cannot rename org %d: %w", org.ID, err)
 		}
 	}
 	return nil

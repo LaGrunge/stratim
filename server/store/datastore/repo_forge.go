@@ -15,7 +15,6 @@
 package datastore
 
 import (
-	"errors"
 	"fmt"
 
 	"xorm.io/builder"
@@ -90,16 +89,17 @@ func (s storage) RepoMove(repoID int64, to model.RepoPlace, by model.ChangedBy) 
 // the forge told alone.
 func renameOrg(sess *xorm.Session, to model.RepoPlace) error {
 	is := builder.Eq{"id": to.OrgID, "forge_remote_id": to.OrgRenamed}
-	exist, err := sess.Table("orgs").Where(is).Exist()
+	org := new(model.Org)
+	exist, err := sess.Where(is).Get(org)
 	if err != nil {
 		return err
 	}
 	if !exist {
 		return fmt.Errorf("the organization to rename to %s: %w", to.Owner, types.ErrRecordNotExist)
 	}
-	err = wrapInsert(sess.Table("orgs").Where(is).Update(map[string]any{"name": to.Owner}))
-	if errors.Is(err, types.ErrInsertDuplicateDetected) {
-		return types.ErrOrgNameTaken
+	org.Name = to.Owner
+	if err := orgNameFree(sess, org); err != nil {
+		return err
 	}
-	return err
+	return orgNameErr(sess.Where(is).Cols("name").Update(org))
 }

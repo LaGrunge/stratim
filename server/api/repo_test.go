@@ -266,6 +266,31 @@ func TestRepoOfAnotherOwner(t *testing.T) {
 	}
 }
 
+// TestChownRepoAsItIsNow: a copy read before the repo was turned off or connected again
+// takes neither back.
+func TestChownRepoAsItIsNow(t *testing.T) {
+	s := newTestStore(t)
+	user := &model.User{Login: "alice", ForgeID: 1, ForgeRemoteID: "1", Hash: "hash"}
+	require.NoError(t, s.CreateUser(user))
+	repo := &model.Repo{
+		ForgeID: 1, ForgeRemoteID: "10", Owner: "alice", Name: "r", FullName: "alice/r",
+		OrgID: user.OrgID, UserID: 99, WebhookSecret: "old", IsActive: true,
+	}
+	require.NoError(t, s.CreateRepo(repo))
+	stale := *repo
+	repo.IsActive, repo.WebhookSecret = false, "new"
+	require.NoError(t, s.UpdateRepo(repo))
+
+	tc := newTestContext(t, s)
+	withUser(user)(tc)
+	withRepo(&stale, &model.Perm{Admin: true})(tc)
+	tc.Ctx.Request = httptest.NewRequest(http.MethodPost, "/repos/1/chown", nil)
+	ChownRepo(tc.Ctx)
+	is, err := s.GetRepo(repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []any{false, "new", user.ID}, []any{is.IsActive, is.WebhookSecret, is.UserID})
+}
+
 // TestDisableRepoFirstHere: a repo is off here before its webhook is taken away, and on
 // again when that fails.
 func TestDisableRepoFirstHere(t *testing.T) {

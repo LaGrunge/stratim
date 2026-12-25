@@ -17046,6 +17046,57 @@ func (_c *MockStore_RepoSettings_Call) RunAndReturn(run func(repoIDs ...int64) (
 	return _c
 }
 
+// RepoTold provides a mock function for the type MockStore
+func (_mock *MockStore) RepoTold(repo *model.Repo) error {
+	ret := _mock.Called(repo)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RepoTold")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*model.Repo) error); ok {
+		r0 = returnFunc(repo)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_RepoTold_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RepoTold'
+type MockStore_RepoTold_Call struct {
+	*mock.Call
+}
+
+// RepoTold is a helper method to define mock.On call
+//   - repo *model.Repo
+func (_e *MockStore_Expecter) RepoTold(repo any) *MockStore_RepoTold_Call {
+	return &MockStore_RepoTold_Call{Call: _e.mock.On("RepoTold", repo)}
+}
+
+func (_c *MockStore_RepoTold_Call) Run(run func(repo *model.Repo)) *MockStore_RepoTold_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *model.Repo
+		if args[0] != nil {
+			arg0 = args[0].(*model.Repo)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_RepoTold_Call) Return(err error) *MockStore_RepoTold_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_RepoTold_Call) RunAndReturn(run func(repo *model.Repo) error) *MockStore_RepoTold_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReposHeld provides a mock function for the type MockStore
 func (_mock *MockStore) ReposHeld() ([]int64, error) {
 	ret := _mock.Called()

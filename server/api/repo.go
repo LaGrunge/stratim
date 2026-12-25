@@ -249,10 +249,16 @@ func ChownRepo(c *gin.Context) {
 	_store := store.FromContext(c)
 	repo := session.Repo(c)
 	user := session.User(c)
+
+	unlock, err := lockRepo(_store, repo)
+	if err != nil {
+		handleDBError(c, err)
+		return
+	}
+	defer unlock()
 	repo.UserID = user.ID
 
-	err := _store.UpdateRepo(repo)
-	if err != nil {
+	if err := _store.UpdateRepo(repo); err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
 	}

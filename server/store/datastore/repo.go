@@ -191,6 +191,15 @@ func (s storage) UpdateRepo(repo *model.Repo) error {
 	})
 }
 
+// repoToldCols are the columns the forge tells with each webhook.
+var repoToldCols = []string{"avatar", "forge_url", "clone", "clone_ssh", "branch", "pr_enabled", "forge_visibility", "private"}
+
+func (s storage) RepoTold(repo *model.Repo) error {
+	return retryWrite(func() error {
+		return wrapUpdate(s.engine.ID(repo.ID).Cols(repoToldCols...).Update(repo))
+	})
+}
+
 func (s storage) DeleteRepo(repo *model.Repo) error {
 	return retryWrite(func() error {
 		return s.deleteRepo(s.engine.NewSession(), repo)

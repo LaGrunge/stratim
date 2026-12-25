@@ -273,3 +273,36 @@ func TestOrgUpdateOfColumns(t *testing.T) {
 	assert.Equal(t, "renamed", is.Name)
 	assert.True(t, is.RequireOrgAgents)
 }
+
+func TestOrgUpdateNameTaken(t *testing.T) {
+	store, org, _ := newRepoForgeStore(t)
+	require.NoError(t, store.OrgCreate(&model.Org{ForgeID: 1, Name: "other"}))
+	require.NoError(t, store.OrgCreate(&model.Org{ForgeID: 2, Name: "free"}))
+	was := org.Name
+	for _, name := range []string{"other", "Other"} {
+		org.Name = name
+		require.ErrorIs(t, store.OrgUpdate(org, "name"), types.ErrOrgNameTaken)
+		require.ErrorIs(t, store.OrgUpdate(org), types.ErrOrgNameTaken)
+	}
+	is, err := store.OrgGet(org.ID)
+	require.NoError(t, err)
+	assert.Equal(t, was, is.Name)
+	_, err = store.engine.ID(org.ID).Cols("name").Update(&model.Org{Name: "other"})
+	require.ErrorIs(t, orgNameErr(0, err), types.ErrOrgNameTaken, "told by the index alone")
+	org.Name = "Free"
+	require.NoError(t, store.OrgUpdate(org, "name"), "of another forge")
+}
+
+// TestRepoTold: a webhook writes what it tells alone.
+func TestRepoTold(t *testing.T) {
+	store, _, repo := newRepoForgeStore(t)
+	stale := *repo
+	repo.IsActive, repo.UserID, repo.WebhookSecret = !repo.IsActive, 77, "newer"
+	require.NoError(t, store.UpdateRepo(repo))
+	stale.Branch, stale.ForgeURL = "trunk", "https://forge/a"
+	require.NoError(t, store.RepoTold(&stale))
+	is, err := store.GetRepo(repo.ID)
+	require.NoError(t, err)
+	repo.Branch, repo.ForgeURL = "trunk", "https://forge/a"
+	assert.Equal(t, repo, is)
+}

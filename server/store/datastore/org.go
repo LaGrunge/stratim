@@ -17,6 +17,7 @@ package datastore
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"xorm.io/builder"
@@ -58,12 +59,39 @@ func (s storage) OrgUpdate(org *model.Org, cols ...string) error {
 }
 
 func (s storage) orgUpdate(sess *xorm.Session, org *model.Org, cols ...string) error {
-	if len(cols) > 0 {
-		return wrapUpdate(sess.ID(org.ID).Cols(cols...).Update(org))
+	if len(cols) == 0 || slices.Contains(cols, "name") {
+		if err := orgNameFree(sess, org); err != nil {
+			return err
+		}
 	}
-	// the settings are SettingsPatch's alone: an org loaded before one must not
-	// write back those of then; nor the ID on the forge, OrgSetRemoteID's
-	return wrapUpdate(sess.ID(org.ID).AllCols().Omit("settings", "forge_remote_id").Update(org))
+	q := sess.ID(org.ID)
+	if len(cols) > 0 {
+		q = q.Cols(cols...)
+	} else {
+		// the settings are SettingsPatch's alone: an org loaded before one must not
+		// write back those of then; nor the ID on the forge, OrgSetRemoteID's
+		q = q.AllCols().Omit("settings", "forge_remote_id")
+	}
+	return orgNameErr(q.Update(org))
+}
+
+// orgNameFree is ErrOrgNameTaken when another organization of the forge has the name, in
+// any case, which the index of a database may not tell.
+func orgNameFree(sess *xorm.Session, org *model.Org) error {
+	taken, err := sess.Where("LOWER(name) = ? AND forge_id = ? AND id <> ?", strings.ToLower(org.Name), org.ForgeID, org.ID).Exist(new(model.Org))
+	if err == nil && taken {
+		err = types.ErrOrgNameTaken
+	}
+	return err
+}
+
+// orgNameErr is the error of an update of the name of an organization.
+func orgNameErr(n int64, err error) error {
+	err = wrapInsert(n, err)
+	if errors.Is(err, types.ErrInsertDuplicateDetected) {
+		return types.ErrOrgNameTaken
+	}
+	return err
 }
 
 func (s storage) OrgDelete(id int64) error {
@@ -77,6 +105,9 @@ func (s storage) OrgDelete(id int64) error {
 // orgDelete deletes the organization with what is of it, the row and its journal all or
 // none, though sess be in no transaction.
 func (s storage) orgDelete(sess *xorm.Session, id int64) (err error) {
+	if id == 0 {
+		return fmt.Errorf("delete no organization: %w", types.ErrRecordNotExist) // the secrets of the server have it
+	}
 	if _, err := sess.Where("org_id = ?", id).Delete(new(model.Secret)); err != nil {
 		return err
 	}
@@ -189,6 +220,11 @@ func (s storage) OrgOfUser(user *model.User) (org *model.Org, err error) {
 		if org, err = s.orgOfUser(sess, user); err != nil {
 			return lockErr(err)
 		}
+		if user.ID != 0 {
+			if err := wrapUpdate(sess.ID(user.ID).Cols("org_id").Update(&model.User{OrgID: org.ID})); err != nil {
+				return lockErr(err)
+			}
+		}
 		return lockErr(sess.Commit())
 	})
 }
@@ -220,11 +256,7 @@ func (s storage) orgOfUser(sess *xorm.Session, user *model.User) (*model.Org, er
 		return org, err
 	}
 	org.Name, org.IsUser = user.Login, true
-	err = wrapInsert(0, s.orgUpdate(sess, org, "name", "is_user"))
-	if errors.Is(err, types.ErrInsertDuplicateDetected) {
-		err = types.ErrOrgNameTaken
-	}
-	return org, err
+	return org, s.orgUpdate(sess, org, "name", "is_user")
 }
 
 func (s storage) OrgLookup(name string) (*model.Org, error) {

@@ -65,9 +65,12 @@ type Store interface {
 	GetRepoCount() (int64, error)
 	// CreateRepo creates a new repository.
 	CreateRepo(*model.Repo) error
-	// UpdateRepo updates a user repository.
-	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does
+	// UpdateRepo writes the repo but its owner, name and organization: RepoMove does.
+	// Whether it is active, its user and its secret are written with it: the repo is to be
+	// read again under webhook.LockRepo first.
 	UpdateRepo(*model.Repo) error
+	// RepoTold writes what a webhook tells of the repo: its links, branch and visibility.
+	RepoTold(*model.Repo) error
 	// RepoForgeChecked writes how the repo stands with its forge, and the entry into
 	// its journal unless that is nil, both or neither.
 	RepoForgeChecked(repoID int64, is model.ForgeCheck, entry *model.SettingsEntry) error
@@ -597,11 +600,12 @@ type Store interface {
 	OrgIsEmpty(id int64, user model.ForgeRemoteID) (bool, error)
 	OrgLookup(string) (*model.Org, error)
 	// OrgUpdate writes the columns of the organization, by default all but the settings
-	// and the ID on the forge.
+	// and the ID on the forge. ErrOrgNameTaken when another one has the name.
 	OrgUpdate(org *model.Org, cols ...string) error
 	// OrgOfUser is the organization of the user: that with their ID on the forge, which
 	// takes their login; else that with their login, if nothing is of it; else one that
-	// is made. ErrOrgNameTaken when another one has the login.
+	// is made. ErrOrgNameTaken when another one has the login. A user who is stored has it
+	// from then on.
 	OrgOfUser(*model.User) (*model.Org, error)
 	OrgDelete(int64) error
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)

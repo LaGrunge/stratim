@@ -183,12 +183,16 @@ func (s storage) DeleteUser(user *model.User) error {
 // userDelete deletes the user in the transaction of sess. Their row is locked first, as
 // permWrite does: in another order the two would wait for each other.
 func (s storage) userDelete(sess *xorm.Session, user *model.User) error {
-	if _, err := s.lockUser(sess, user.ID); err != nil {
+	now, err := s.lockUser(sess, user.ID)
+	if err != nil {
 		return fmt.Errorf("failed to lock user: %w", err)
 	}
 
-	if err := s.orgDelete(sess, user.OrgID); err != nil {
-		return fmt.Errorf("failed to delete org: %w", err)
+	// one made by an admin may have none until they sign in
+	if now.OrgID != 0 {
+		if err := s.orgDelete(sess, now.OrgID); err != nil {
+			return fmt.Errorf("failed to delete org: %w", err)
+		}
 	}
 
 	if err := wrapDelete(sess.ID(user.ID).Delete(new(model.User))); err != nil {

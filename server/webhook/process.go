@@ -152,8 +152,18 @@ func (in *Inbox) process(ctx context.Context, d *model.WebhookDelivery) result {
 		}
 	}
 	repo.Update(repoFromForge)
-	if err := in.store.UpdateRepo(repo); err != nil {
+	if err := in.store.RepoTold(repo); err != nil {
 		return retry(err)
+	}
+	// it may have been turned off or connected again meanwhile
+	repo, err = in.store.GetRepo(repo.ID)
+	switch {
+	case errors.Is(err, store_types.ErrRecordNotExist):
+		return ignored("the repo was deleted")
+	case err != nil:
+		return retry(err)
+	case !repo.IsActive:
+		return ignored("the repo is not active")
 	}
 
 	is, err := store.SettingsOf(in.store, repo)

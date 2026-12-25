@@ -259,6 +259,7 @@ func TestJudgeLevels(t *testing.T) {
 	add := func(name string, orgID int64, active bool) *model.Repo {
 		repo := fx.addRepo(t, name, fx.repo.UserID)
 		repo.OrgID, repo.IsActive = orgID, active
+		storetest.SetPlace(t, fx.store, repo)
 		require.NoError(t, fx.store.UpdateRepo(repo))
 		require.NoError(t, savePull(fx.store, repo, &model.Pull{
 			Number: 1, State: model.PullOpen, Author: "anna", HeadSHA: "h", LastPushAt: fx.at.Unix(), ReviewOf: 1,
