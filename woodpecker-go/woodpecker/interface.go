@@ -182,6 +182,11 @@ type Client interface {
 	// secret, which the server never tells again.
 	BotTokenCreate(opt BotTokenCreateOptions) (*BotTokenCreated, error)
 
+	// BotTokenRenew makes a bot token in place of another of the user, with
+	// its name, scopes and repos; the old one lives for a day more at most.
+	// It needs the session of a web browser, as BotTokenCreate does.
+	BotTokenRenew(id int64, opt BotTokenRenewOptions) (*BotTokenCreated, error)
+
 	// BotTokenRevoke revokes a bot token.
 	BotTokenRevoke(id int64) error
 

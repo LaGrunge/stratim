@@ -187,7 +187,7 @@ func serveFile(f *prefixFS) func(ctx *gin.Context) {
 // legacyPages are the first segments of the paths of the old UI's pages,
 // which are sent on to it under /legacy. Its other paths (/:owner/:repo/…)
 // are left to the new UI.
-var legacyPages = []string{"/repos", "/orgs", "/org", "/admin", "/user", "/login", "/cli"}
+var legacyPages = []string{"/repos", "/orgs", "/org", "/admin", "/user", "/login"}
 
 // legacyPath is where the old UI is served: under the root path.
 func legacyPath() string { return server.Config.Server.RootPath + links.LegacyPath }

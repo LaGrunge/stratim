@@ -491,7 +491,14 @@ type Store interface {
 	// BotTokenCreate stores a new bot token unless its owner has maxActive
 	// active ones at now (unix seconds), types.ErrBotTokenLimit then, or
 	// their secret is not ownerHash, types.ErrUserSecretChanged then.
+	// One that was renewed does not count, though it still lives.
 	BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error
+	// BotTokenRenew stores token, as BotTokenCreate does, in place of the
+	// one with oldID, which ends at oldEnds (unix seconds) unless it ends
+	// before. It is refused with types.ErrBotTokenRenewed if the old one was
+	// renewed or revoked, and with types.ErrBotTokenLimit too if maxActive
+	// others that were renewed still live.
+	BotTokenRenew(token *model.BotToken, oldID, oldEnds int64, ownerHash string, maxActive int, now int64) error
 	BotTokenGet(int64) (*model.BotToken, error)
 	// BotTokenFindByHash gets the bot token whose secret has the hash.
 	BotTokenFindByHash(hash string) (*model.BotToken, error)

@@ -89,6 +89,8 @@ type BotToken struct {
 	Expires  int64 `json:"expires"   xorm:"'expires'"`
 	LastUsed int64 `json:"last_used" xorm:"'last_used'"`
 	Revoked  int64 `json:"revoked"   xorm:"'revoked'"`
+	// RenewedBy is the token made in its place, 0 if there is none.
+	RenewedBy int64 `json:"renewed_by" xorm:"NOT NULL DEFAULT 0 'renewed_by'"`
 }
 
 // TableName return database table name for xorm.

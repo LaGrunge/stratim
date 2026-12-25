@@ -1,0 +1,213 @@
+/*
+ * Copyright 2026 LaGrunge
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The tokens of the user: besides what a list of what is set by name has. */
+@layer components {
+  .stg .h-r.tk {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 170px 224px;
+  }
+  .stg .tk .mono {
+    font-size: 12.5px;
+  }
+  .stg .tk.gone .nm a {
+    color: var(--ink2);
+    font-weight: 450;
+  }
+  .stg .tk small.soon {
+    color: var(--fail-ink);
+    font-weight: 600;
+  }
+  .stg .held .ovr {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 20px;
+    border-top: 1px solid var(--line);
+    color: var(--ink2);
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .stg .ovr:hover {
+    color: var(--ink);
+  }
+  .stg .ovr:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg .ovr + ul {
+    border-top: 1px solid var(--line);
+  }
+  .stg .h-q.calm {
+    background: var(--s2);
+  }
+  .stg .h-q .cks {
+    margin-top: 10px;
+  }
+  .stg p.card.foot {
+    margin-bottom: 12px;
+    border: 1px solid var(--line);
+  }
+
+  /* its calls */
+  .stg .cl {
+    grid-column: 1 / -1;
+    margin: 6px 8px 8px 0;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--inset);
+  }
+  .stg .cl li {
+    display: grid;
+    grid-template-columns: 96px 32px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px 12px;
+    padding: 6px 0;
+  }
+  .stg .cl .mono {
+    overflow-wrap: anywhere;
+  }
+  .stg .cl b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .cl .bad b {
+    color: var(--fail-ink);
+  }
+  .stg .cl .btn {
+    margin: 4px 0 0 -10px;
+  }
+  .stg .cl .unread {
+    margin: 0;
+  }
+
+  /* a value, and what to do with it */
+  .stg .made {
+    margin-bottom: 24px;
+  }
+  .stg .made .card {
+    border-color: var(--accent);
+  }
+  .stg .own-token {
+    margin-top: 28px;
+  }
+  .stg .pt {
+    padding: 16px 20px;
+  }
+  .stg .pt + .pt {
+    border-top: 1px solid var(--line);
+  }
+  .stg .pt > h3 {
+    display: inline-block;
+    margin-right: 12px;
+  }
+  .stg .pt > .lnk {
+    font-size: 13.5px;
+  }
+  .stg .pt > .lnk .ic {
+    display: inline;
+    vertical-align: -2px;
+  }
+  .stg .pt > p {
+    margin-top: 6px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .pt > p b {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .stg .cd {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .stg .cd pre {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 7px 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--inset);
+    font: 450 13px/20px var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .stg .foot .er {
+    color: var(--fail-ink);
+  }
+
+  /* the form */
+  .stg .tkf > .fd:first-child {
+    margin-top: 0;
+  }
+  .stg .tkf .sc {
+    display: grid;
+    grid-template-columns: 124px minmax(0, 1fr);
+    gap: 4px 12px;
+    align-items: center;
+    margin-bottom: 8px;
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+  .stg .tkf .ck .mono {
+    font-size: 13px;
+  }
+  .stg .rp {
+    margin-top: 8px;
+    padding: 6px;
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+  }
+  .stg .rp .find {
+    display: flex;
+    margin: 0 0 6px;
+  }
+  .stg .rp .find input {
+    width: 100%;
+    min-width: 0;
+  }
+  .stg .rp ul {
+    max-height: 240px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .stg .rp li + li {
+    border: 0;
+  }
+  .stg .rp li button {
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 14px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .stg .rp li button:hover {
+    background: var(--s2);
+  }
+  .stg .rp li button:focus-visible {
+    outline-offset: -2px;
+  }
+  .stg .rp > p {
+    padding: 6px 10px;
+    color: var(--ink2);
+    font-size: 13.5px;
+  }
+}

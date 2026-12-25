@@ -12,16 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
+import { createRootRouteWithContext, Outlet, useRouterState } from '@tanstack/react-router';
+import { ROUTER_BASE } from '../lib/base';
 import type { RouterCtx } from '../lib/context';
 import { Shell } from '../components/shell/Shell';
 import { NotFound } from '../components/notfound/NotFound';
 
 export const Route = createRootRouteWithContext<RouterCtx>()({
-  component: () => (
+  component: Root,
+  notFoundComponent: NotFound,
+});
+
+/** Its page has no menu: nobody may be signed in yet, and what the menu reads would lead away from it. */
+const BARE = '/cli/auth';
+
+function Root() {
+  const bare = useRouterState({
+    select: ({ location: { pathname } }) => [BARE, ROUTER_BASE.replace(/\/+$/, '') + BARE].includes(pathname),
+  });
+  if (bare) return <Outlet />;
+  return (
     <Shell>
       <Outlet />
     </Shell>
-  ),
-  notFoundComponent: NotFound,
-});
+  );
+}

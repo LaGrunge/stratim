@@ -43,6 +43,7 @@
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
+// POST /__fixture/tokens?mode=&out=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
 // changes that of one (restart.ts),
@@ -57,6 +58,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { LogWindow, PipelineEvent, PipelineSummary, SettingsPatch, Step } from '../src/lib/api/types.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
+import { hasDocs, ownNow, resetOwn, setTokens, signedOut, tokensApi, type TokensMode } from './tokens.ts';
 import { secretsApi, secretsDown, secretsV2, setSecrets, type SecretsMode } from './secrets.ts';
 import {
   buildErrored,
@@ -153,6 +155,7 @@ function init() {
   setSettings('admin');
   setSecrets('many');
   setRegistries('few');
+  setTokens('few');
   statsMode = 'whole';
   setHeads('whole');
   setRun('whole');
@@ -1016,6 +1019,22 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
     return send(req, res, 200, (m[2] === 'secrets' ? secretsV2 : registriesV2)(Number(m[1])));
   }
+  if ((m = /^\/api\/v2\/bot-tokens(?:\/(\d+)(?:\/(renew|calls))?)?$/.exec(path))) {
+    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
+    const read = req.method === 'GET';
+    if (!read && refused(req, res)) return;
+    const asked = read ? {} : await body(req);
+    const a = tokensApi(req.method!, m[1] ? Number(m[1]) : undefined, m[2], u.searchParams, asked);
+    return a.status === 204 ? void res.writeHead(204).end() : send(req, res, a.status, a.body ?? {});
+  }
+  if (path === '/api/user/token' && req.method !== 'GET') {
+    if (signedOut() || req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
+    if (req.method === 'DELETE') resetOwn();
+    return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(ownNow());
+  }
+  if (path === '/api/forges')
+    return send(req, res, 200, [{ id: 1, type: 'github', url: 'https://github.com', client: '' }]);
+  if (path === '/api/v2/meta') return send(req, res, 200, { features: { api_docs: hasDocs() } });
   if ((m = /^\/api\/(?:(repo|org)s\/(\d+)\/)?(secrets|registries)(?:\/([^/]+))?$/.exec(path))) {
     const read = req.method === 'GET';
     const level = (m[1] ?? 'server') as 'repo' | 'org' | 'server';
@@ -1194,6 +1213,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
   if (path === '/api/v2/whoami') {
+    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
     const user = { id: 1, login: ME, avatar_url: avatarURL(req, ME), admin: isServerAdmin(), org_id: 2 };
     return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
   }
@@ -1497,6 +1517,12 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/registries' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setRegistries(mode as RegistriesMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/tokens' && req.method === 'POST') {
+    const { mode, ...given } = Object.fromEntries(u.searchParams);
+    setTokens(mode as TokensMode | undefined, given);
     res.writeHead(204).end();
     return;
   }

@@ -2,7 +2,7 @@
 
 A bot token lets a program, a script or an AI agent call `/api/v2` on your behalf with only what it needs: the scopes you give it, on the repositories you name, for a limited time. Unlike your personal access token, which can do everything you can, a bot token never reaches the rest of the API, each one can be revoked on its own, and every call made with it is recorded.
 
-Create one in your user settings, under **Bot tokens**: give it a name, its scopes, optionally the repositories it is restricted to, and how long it lives. The token is shown once, when it is created: copy it then.
+Make one in your settings, under **Tokens**: give it a name, its scopes, optionally the repositories it is restricted to, and how long it lives. The token is shown once, when it is created: copy it then.
 
 ```bash
 curl -H "X-Stratim-Token: $STRATIM_BOT_TOKEN" "$SERVER/api/v2/whoami"
@@ -18,7 +18,7 @@ curl -H "X-Stratim-Token: $STRATIM_BOT_TOKEN" "$SERVER/api/v2/whoami"
 
 `GET /api/v2/whoami` tells who the token belongs to (with `avatar_url`, their picture on the forge); any bot token may call it. `bot` tells which token it is: its `id`, `name`, `prefix` and the `repo_ids` it is restricted to. `token` tells what holds of whatever the request is made with: its `kind`, `bot`, `personal` or `session`, its `scopes` when it is limited to some, and `expires_at` unless it does not end. `user.admin` tells whether the user administers the server, never so with a bot token, and `user.org_id` is their own organization. Of a request made with the session of the web UI, and only of one, it also tells `csrf`: the token the web UI sends in `X-CSRF-TOKEN` with its requests that are not a `GET`. `annotate` is reserved for annotations of pipelines and cannot be granted yet.
 
-Every other route answers a bot token with 403, among them the whole API outside `/api/v2`, user and admin settings, secrets, and the management of bot tokens: a bot token cannot create, list or revoke bot tokens.
+Every other route answers a bot token with 403, among them the whole API outside `/api/v2`, user and admin settings, secrets, and the management of bot tokens: a bot token cannot create, renew, list or revoke bot tokens.
 
 The `settings` scope never covers who sees a project, whose pipelines wait, which configuration runs, what containers may do, the addresses of services, nor anything of an organization or the server: such a change is refused with 403 and whom to ask, and nothing of it is made. Neither does a token of an admin of the server set what only they may. Each change names the token where it is told [who changed what](95-events-api.md#who-changed-what). It needs the scope `read` beside it. The values of the variables of a cron are told only to a token with the `restart` scope, also of one it changed itself, and without that scope the name, branch, workflow and variables of a cron that has variables change only when each of those is given anew or removed; its schedule changes, and it is turned on and off, in any case. A cron starts pipelines: a token with `settings` can have some run on the schedule it sets, though it cannot restart any.
 
@@ -27,6 +27,8 @@ The `settings` scope never covers who sees a project, whose pipelines wait, whic
 A bot token may do what its scope allows, on the repositories it is restricted to, and never more than its owner may: a restart or a cancel needs the owner's push access to the repository, a change of its settings that the owner administers it, the events, waits and steps are those of the repositories the owner may read. A token restricted to some repositories gets the events of those only, and 404 for the others on every route. To approve or decline a pipeline takes a person: no token can, nor restart a pipeline that nobody approved. Reading goes by what the owner may, whatever the scope: the [crons](95-events-api.md#crons), and who [changed](95-events-api.md#who-changed-what) which secret, registry or cron, are told to the token of who may push. A token is never an admin of the server, even when its owner is: it acts with the permissions its owner has on each repository. The token of an admin has to name its repositories; a token that names none is refused once its owner becomes an admin.
 
 A token lives 30 days unless you choose otherwise, at most 365. Once it expired or was revoked, it is refused with 401, and a stream open with it ends within a minute with an `error` event, `unauthorized`. Revoking a token does not touch your other tokens. Resetting your personal access token revokes all your bot tokens. At most 20 tokens of a user may be active at once.
+
+Renew a token before it expires, and what uses it does not stop: a new one is made with the same name, scopes and repositories, and the old one lives for a day more, or until its own end if that comes first. Put the new one in its place within that day. A token that expired can be renewed as well, one that was revoked cannot, and each is renewed once: after that, renew the new one. The old one does not count towards the 20 while it lives on. `token.expires_at` of `whoami` tells a program when its own token ends.
 
 ## Sending the token
 
@@ -56,11 +58,12 @@ The calls are kept 30 days; `STRATIM_BOT_TOKEN_AUDIT_RETENTION` (at least `1h`) 
 
 ## API
 
-| Request                                   | Does                                                                                                                                                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /api/v2/bot-tokens`                 | creates a token: `name`, `scopes`, `repo_ids` (optional), `expires_in_days` (1 to 365, 30 if left out). The answer carries the token in `token`, the only time the server tells it         |
-| `GET /api/v2/bot-tokens`                  | lists your tokens, newest first, a page at a time (`limit` up to 100, `cursor`), with their `status`: `active`, `expired` or `revoked`; `?all=true` lists those of all users, for an admin |
-| `DELETE /api/v2/bot-tokens/{token_id}`    | revokes a token; it stays listed                                                                                                                                                           |
-| `GET /api/v2/bot-tokens/{token_id}/calls` | the latest calls of a token, newest first, a page at a time: `limit` up to 1000, `cursor`; each with the `http_status` it was answered with                                                |
+| Request                                    | Does                                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /api/v2/bot-tokens`                  | creates a token: `name`, `scopes`, `repo_ids` (optional), `expires_in_days` (1 to 365, 30 if left out). The answer carries the token in `token`, the only time the server tells it         |
+| `GET /api/v2/bot-tokens`                   | lists your tokens, newest first, a page at a time (`limit` up to 100, `cursor`), with their `status`: `active`, `expired` or `revoked`; `?all=true` lists those of all users, for an admin |
+| `POST /api/v2/bot-tokens/{token_id}/renew` | makes a token in place of this one: `expires_in_days` (1 to 365, 30 if left out). The answer is that of a creation; the old one names the new in `renewed_by`                              |
+| `DELETE /api/v2/bot-tokens/{token_id}`     | revokes a token; it stays listed                                                                                                                                                           |
+| `GET /api/v2/bot-tokens/{token_id}/calls`  | the latest calls of a token, newest first, a page at a time: `limit` up to 1000, `cursor`; each with the `http_status` it was answered with                                                |
 
-Creating a token needs the session of the web UI: a personal access token, or a bot token, is refused with 403, so a program cannot make itself new tokens. Listing and revoking tokens and reading their calls need your login or personal access token. The server keeps only a hash of each token. Times are RFC 3339 in UTC (`created_at`, `expires_at`, `last_used_at`, `revoked_at`, the last two left out until it is so), and errors are those of [API v2](95-events-api.md#errors).
+Creating and renewing a token needs the session of the web UI: a personal access token, or a bot token, is refused with 403, so a program cannot make itself new tokens. Listing and revoking tokens and reading their calls need your login or personal access token. The server keeps only a hash of each token. Times are RFC 3339 in UTC (`created_at`, `expires_at`, `last_used_at`, `revoked_at`, the last two left out until it is so), and errors are those of [API v2](95-events-api.md#errors).

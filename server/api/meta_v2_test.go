@@ -55,7 +55,7 @@ func getMeta(t *testing.T, e http.Handler, header http.Header) (*httptest.Respon
 func TestMetaV2(t *testing.T) {
 	hub := events.NewHub(events.Options{BufferSize: 500})
 	// one server for both requests: the answer has the second it started in
-	e := metaServer(MetaDeps{Hub: hub, Explain: true, URL: "https://ci.example.test"})
+	e := metaServer(MetaDeps{Hub: hub, Explain: true, APIDocs: true, URL: "https://ci.example.test"})
 	w, m := getMeta(t, e, http.Header{})
 	require.Equal(t, http.StatusOK, w.Code)
 	require.NotNil(t, m)
@@ -65,7 +65,7 @@ func TestMetaV2(t *testing.T) {
 	assert.Equal(t, events.SchemaVersion, m.API.SchemaV)
 	assert.Equal(t, "https://ci.example.test", m.Server.URL)
 	assert.NotEmpty(t, m.Server.StartedAt)
-	assert.Equal(t, MetaFeatures{Events: true, Explain: true}, m.Features)
+	assert.Equal(t, MetaFeatures{Events: true, Explain: true, APIDocs: true}, m.Features)
 
 	assert.Equal(t, hub.Epoch(), m.Events.Epoch)
 	assert.Equal(t, 500, m.Events.Kept)

@@ -54,13 +54,14 @@ const ACCESS: Section = { key: 'access', title: 'Access', needs: 'approval.requi
 const EXTENSIONS: Section = { key: 'extensions', title: 'Extensions', needs: 'extensions.config.url' };
 const SECRETS: Section = { key: 'secrets', title: 'Secrets', held: 'secrets' };
 const REGISTRIES: Section = { key: 'registries', title: 'Registries', held: 'registries' };
+export const TOKENS: Section = { key: 'tokens', title: 'Tokens' };
 export const CRONS: Section = { key: 'crons', title: 'Crons' };
 
 /** The sections that are here; the first is what a wide page opens with. */
 export const SECTIONS: Record<Level, readonly Section[]> = {
   repo: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES, CRONS, EXTENSIONS],
   org: [PULLS, BUILDS, ACCESS, SECRETS, REGISTRIES],
-  you: [SECRETS, REGISTRIES],
+  you: [TOKENS, SECRETS, REGISTRIES],
   server: [SECRETS, REGISTRIES],
 };
 
@@ -76,8 +77,6 @@ const OLD: Record<Level, readonly OldSection[]> = {
   org: [{ title: 'Agents', about: 'Machines that run the pipelines of its repositories only', path: '/agents' }],
   you: [
     { title: 'Language and theme', about: 'Of the old UI', path: '' },
-    { title: 'Tokens for bots', about: 'Each with its own rights, repositories and end', path: '/bot-tokens' },
-    { title: 'Your own token', about: 'For the command line and the API', path: '/cli-and-api' },
     { title: 'Agents', about: 'Machines that run the pipelines of your own repositories only', path: '/agents' },
   ],
   server: [

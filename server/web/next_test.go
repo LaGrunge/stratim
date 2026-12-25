@@ -119,7 +119,7 @@ func TestNextUIServesTheBuild(t *testing.T) {
 			assert.Equal(t, "font/woff2", font.Header().Get("Content-Type"))
 			assert.Equal(t, "no-cache", font.Header().Get("Cache-Control"), "not named by its hash: revalidated")
 
-			for _, route := range []string{"/", "/index.html", "/r/owner/name/p/12", "/r/owner/name.js/p/1", "/fonts/", "/main", "/nextcloud"} {
+			for _, route := range []string{"/", "/index.html", "/r/owner/name/p/12", "/r/owner/name.js/p/1", "/fonts/", "/main", "/nextcloud", "/cli/auth?port=8080"} {
 				w := get(e, root+route)
 				require.Equal(t, http.StatusOK, w.Code, route)
 				assert.Equal(t, `<script type="module" src="`+root+`/assets/index-abc123.js"></script>`+
@@ -256,7 +256,6 @@ func TestOldUIIsAtLegacy(t *testing.T) {
 				root + "/user/bot-tokens":         legacy + "/user/bot-tokens",
 				root + "/org/octo/x":              legacy + "/org/octo/x",
 				root + "/orgs/7/settings":         legacy + "/orgs/7/settings",
-				root + "/cli/auth?port=8080":      legacy + "/cli/auth?port=8080",
 				root + "/repos//evil.example":     legacy + "/repos/evil.example",
 			} {
 				w := get(e, target)
@@ -345,6 +344,11 @@ func TestLegacyPagesMatchTheOldRouter(t *testing.T) {
 	}
 	require.NotEmpty(t, pages, "the routes are found")
 	for _, page := range pages {
+		// the new UI has this one at the same address
+		if page == "/cli" {
+			assert.NotContains(t, legacyPages, page)
+			continue
+		}
 		assert.Contains(t, legacyPages, page, "a top-level page of the old UI that legacyPages does not send on")
 	}
 }

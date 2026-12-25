@@ -15,7 +15,7 @@
 import { defineConfig } from '@playwright/test';
 
 // The budget tests run the production build against the fixture server.
-const PORT = 8788;
+const PORT = Number(process.env.E2E_PORT ?? 8788);
 /** In CI (next-e2e-…) the step has built dist-fixtures/ right before. */
 const CI = !!process.env.CI;
 
@@ -43,7 +43,7 @@ export default defineConfig({
             name: 'webkit',
             use: { browserName: 'webkit' as const },
             testMatch:
-              /(back|cron-form|crons|live|log-groups|menus|phone|phone-lists|phone-map|phone-pipeline|recover|registries|run|second-click|secrets|settings|settings-fields|text-file)\.spec\.ts/,
+              /(back|cli-auth|cron-form|crons|live|log-groups|menus|phone|phone-lists|phone-map|phone-pipeline|recover|registries|run|second-click|secrets|settings|settings-fields|text-file|tokens)\.spec\.ts/,
           },
         ]
       : []),

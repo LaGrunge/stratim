@@ -328,6 +328,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				Windows: server.Config.Services.LogWindows != nil,
 				SLO:     server.Config.Services.SLO != nil,
 				Stalls:  server.Config.Services.Stalls != nil,
+				APIDocs: server.Config.WebUI.EnableSwagger,
 				URL:     server.Config.Server.Host,
 			}))
 			bots.Handle(v2, http.MethodGet, "/health/slo", read(session.BotAuditNone),
@@ -477,6 +478,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 				botTokens.GET("", api.GetBotTokens)
 				// a bot token is made in a web browser only
 				botTokens.POST("", session.MustSession(), api.PostBotToken)
+				botTokens.POST("/:token_id/renew", session.MustSession(), api.RenewBotToken)
 				botTokens.DELETE("/:token_id", api.DeleteBotToken)
 				botTokens.GET("/:token_id/calls", api.GetBotTokenCalls)
 			}

@@ -44,6 +44,10 @@ var (
 	// have.
 	ErrBotTokenLimit = errors.New("too many active bot tokens")
 
+	// ErrBotTokenRenewed is a bot token to renew that was renewed or revoked
+	// already.
+	ErrBotTokenRenewed = errors.New("the bot token was renewed or revoked already")
+
 	// ErrUserSecretChanged is a write made for a secret of a user that is
 	// not theirs anymore.
 	ErrUserSecretChanged = errors.New("the secret of the user changed")

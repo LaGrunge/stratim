@@ -25,6 +25,7 @@ import type { Plugin } from 'vite';
 /** The root class of each screen, by its folder in src/components. It names nothing else. */
 export const SCREENS: Record<string, string> = {
   actions: 'act',
+  cli: 'cli',
   cron: 'cnf',
   crons: 'crons',
   flakes: 'fk',

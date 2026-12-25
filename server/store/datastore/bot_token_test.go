@@ -131,6 +131,87 @@ func TestBotTokenCreateCapped(t *testing.T) {
 	assert.Equal(t, 2, created)
 }
 
+func TestBotTokenRenew(t *testing.T) {
+	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
+	defer closer()
+	owner := botOwner(t, s, "renewing")
+	const lives = botNow + 600
+	renew := func(old *model.BotToken, most int) (*model.BotToken, error) {
+		_, hash, shown := model.NewBotTokenSecret()
+		token := &model.BotToken{
+			OwnerID: owner.ID, Name: old.Name, Hash: hash, Prefix: shown, Scopes: old.Scopes, RepoIDs: old.RepoIDs,
+			Created: botNow, Expires: botNow + 7200,
+		}
+		return token, s.BotTokenRenew(token, old.ID, lives, ownerHash(t, s, owner.ID), most, botNow)
+	}
+	get := func(id int64) *model.BotToken {
+		token, err := s.BotTokenGet(id)
+		require.NoError(t, err)
+		return token
+	}
+
+	old, _ := newBotToken(t, s, owner.ID, "agent")
+	fresh, err := renew(old, 1)
+	require.NoError(t, err, "in place of the only one there may be")
+	assert.Equal(t, fresh, get(fresh.ID))
+	was := get(old.ID)
+	assert.Equal(t, fresh.ID, was.RenewedBy)
+	assert.Equal(t, lives, was.Expires, "it lives on for a while")
+	assert.Zero(t, was.Revoked)
+
+	_, err = renew(old, 10)
+	assert.ErrorIs(t, err, types.ErrBotTokenRenewed, "once")
+	_, err = renew(fresh, 1)
+	assert.ErrorIs(t, err, types.ErrBotTokenLimit, "as many as there may be still live after they were renewed")
+	assert.Zero(t, get(fresh.ID).RenewedBy)
+
+	revoked, _ := newBotToken(t, s, owner.ID, "revoked")
+	_, err = s.BotTokenRevoke(revoked.ID, botNow)
+	require.NoError(t, err)
+	_, err = renew(revoked, 10)
+	assert.ErrorIs(t, err, types.ErrBotTokenRenewed)
+	all, err := s.BotTokenList(owner.ID, 0, 10)
+	require.NoError(t, err)
+	assert.Len(t, all, 3, "nothing is left of what was refused")
+
+	// one that ends sooner is not made longer
+	short, _ := newBotToken(t, s, owner.ID, "short")
+	_, err = s.engine.ID(short.ID).Cols("expires").Update(&model.BotToken{Expires: botNow - 5})
+	require.NoError(t, err)
+	_, err = renew(short, 1)
+	assert.ErrorIs(t, err, types.ErrBotTokenLimit, "one that ended takes no place, a new one does")
+	_, err = renew(short, 10)
+	require.NoError(t, err)
+	assert.Equal(t, botNow-5, get(short.ID).Expires)
+
+	// the token of another
+	other := botOwner(t, s, "other")
+	theirs, _ := newBotToken(t, s, other.ID, "theirs")
+	_, err = renew(theirs, 10)
+	assert.ErrorIs(t, err, types.ErrBotTokenRenewed)
+
+	// a session that ended
+	assert.ErrorIs(t, s.BotTokenRenew(&model.BotToken{OwnerID: owner.ID, Hash: "x"}, fresh.ID, lives, "gone", 10, botNow), types.ErrUserSecretChanged)
+
+	// at once: one of them
+	racing, _ := newBotToken(t, s, owner.ID, "racing")
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	for i := range errs {
+		wg.Go(func() { _, errs[i] = renew(racing, 100) })
+	}
+	wg.Wait()
+	made := 0
+	for _, err := range errs {
+		if err == nil {
+			made++
+		} else {
+			assert.ErrorIs(t, err, types.ErrBotTokenRenewed)
+		}
+	}
+	assert.Equal(t, 1, made)
+}
+
 func TestBotTokenListRevokeTouch(t *testing.T) {
 	s, closer := newTestStore(t, new(model.User), new(model.Org), new(model.BotToken), new(model.PullLimit))
 	defer closer()

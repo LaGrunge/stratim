@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"xorm.io/xorm"
 	"xorm.io/xorm/schemas"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -38,12 +39,61 @@ const (
 )
 
 // BotTokenCreate stores a new bot token unless its owner has maxActive
-// active ones at now (unix seconds) already, types.ErrBotTokenLimit then,
-// or their secret is not ownerHash, types.ErrUserSecretChanged then. The
-// owner's row is locked meanwhile, so that two creations at once do not
-// both pass the count and a creation does not outlive a reset of the
-// secret it was asked with.
+// active ones at now (unix seconds) already, types.ErrBotTokenLimit then, or
+// their secret is not ownerHash, types.ErrUserSecretChanged then. One that
+// was renewed does not count, though it still lives.
 func (s storage) BotTokenCreate(token *model.BotToken, ownerHash string, maxActive int, now int64) error {
+	return s.botTokenInsert(token, ownerHash, func(sess *xorm.Session) error {
+		return underBotLimit(sess, token.OwnerID, now, maxActive, "renewed_by = 0")
+	}, nil)
+}
+
+// BotTokenRenew stores token, as BotTokenCreate does, in place of the one
+// with oldID, which ends at oldEnds (unix seconds) unless it ends before. It
+// is refused with types.ErrBotTokenRenewed if the old one was renewed or
+// revoked, and with types.ErrBotTokenLimit too if maxActive others that were
+// renewed still live.
+func (s storage) BotTokenRenew(token *model.BotToken, oldID, oldEnds int64, ownerHash string, maxActive int, now int64) error {
+	return s.botTokenInsert(token, ownerHash, func(sess *xorm.Session) error {
+		if err := underBotLimit(sess, token.OwnerID, now, maxActive, "renewed_by = 0 AND id <> ?", oldID); err != nil {
+			return err
+		}
+		return underBotLimit(sess, token.OwnerID, now, maxActive, "renewed_by <> 0")
+	}, func(sess *xorm.Session) error {
+		// it may be revoked at once with this, which takes no lock of the owner
+		old := func() *xorm.Session {
+			return sess.Table(new(model.BotToken)).Where("id = ? AND owner_id = ? AND revoked = 0", oldID, token.OwnerID)
+		}
+		n, err := old().And("renewed_by = 0").Update(map[string]any{"renewed_by": token.ID})
+		if err != nil {
+			return lockErr(err)
+		}
+		if n == 0 {
+			return types.ErrBotTokenRenewed
+		}
+		_, err = old().And("expires > ?", oldEnds).Update(map[string]any{"expires": oldEnds})
+		return lockErr(err)
+	})
+}
+
+// underBotLimit refuses with types.ErrBotTokenLimit if maxActive active bot
+// tokens of the owner are such as the condition says.
+func underBotLimit(sess *xorm.Session, ownerID, now int64, maxActive int, such string, args ...any) error {
+	active, err := sess.Where("owner_id = ? AND revoked = 0 AND expires > ?", ownerID, now).And(such, args...).Count(new(model.BotToken))
+	if err != nil {
+		return lockErr(err)
+	}
+	if active >= int64(maxActive) {
+		return types.ErrBotTokenLimit
+	}
+	return nil
+}
+
+// botTokenInsert stores a new bot token once before lets it, and does after,
+// if any, with it, all in one transaction. The owner's row is locked
+// meanwhile, so that two creations at once do not both pass the count and a
+// creation does not outlive a reset of the secret it was asked with.
+func (s storage) botTokenInsert(token *model.BotToken, ownerHash string, before, after func(*xorm.Session) error) error {
 	return retryWrite(func() error {
 		sess := s.engine.NewSession()
 		defer sess.Close()
@@ -57,15 +107,18 @@ func (s storage) BotTokenCreate(token *model.BotToken, ownerHash string, maxActi
 		if ownerHash == "" || owner.Hash != ownerHash {
 			return types.ErrUserSecretChanged
 		}
-		active, err := sess.Where("owner_id = ? AND revoked = 0 AND expires > ?", token.OwnerID, now).Count(new(model.BotToken))
-		if err != nil {
-			return lockErr(err)
+		if err := before(sess); err != nil {
+			return err
 		}
-		if active >= int64(maxActive) {
-			return types.ErrBotTokenLimit
-		}
+		// of a try before that was rolled back
+		token.ID = 0
 		if err := wrapInsert(sess.Insert(token)); err != nil {
 			return err
+		}
+		if after != nil {
+			if err := after(sess); err != nil {
+				return err
+			}
 		}
 		return lockErr(sess.Commit())
 	})

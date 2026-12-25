@@ -657,6 +657,74 @@ func (_c *MockClient_BotTokenList_Call) RunAndReturn(run func(opt woodpecker.Bot
 	return _c
 }
 
+// BotTokenRenew provides a mock function for the type MockClient
+func (_mock *MockClient) BotTokenRenew(id int64, opt woodpecker.BotTokenRenewOptions) (*woodpecker.BotTokenCreated, error) {
+	ret := _mock.Called(id, opt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BotTokenRenew")
+	}
+
+	var r0 *woodpecker.BotTokenCreated
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.BotTokenRenewOptions) (*woodpecker.BotTokenCreated, error)); ok {
+		return returnFunc(id, opt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int64, woodpecker.BotTokenRenewOptions) *woodpecker.BotTokenCreated); ok {
+		r0 = returnFunc(id, opt)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*woodpecker.BotTokenCreated)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int64, woodpecker.BotTokenRenewOptions) error); ok {
+		r1 = returnFunc(id, opt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_BotTokenRenew_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BotTokenRenew'
+type MockClient_BotTokenRenew_Call struct {
+	*mock.Call
+}
+
+// BotTokenRenew is a helper method to define mock.On call
+//   - id int64
+//   - opt woodpecker.BotTokenRenewOptions
+func (_e *MockClient_Expecter) BotTokenRenew(id any, opt any) *MockClient_BotTokenRenew_Call {
+	return &MockClient_BotTokenRenew_Call{Call: _e.mock.On("BotTokenRenew", id, opt)}
+}
+
+func (_c *MockClient_BotTokenRenew_Call) Run(run func(id int64, opt woodpecker.BotTokenRenewOptions)) *MockClient_BotTokenRenew_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int64
+		if args[0] != nil {
+			arg0 = args[0].(int64)
+		}
+		var arg1 woodpecker.BotTokenRenewOptions
+		if args[1] != nil {
+			arg1 = args[1].(woodpecker.BotTokenRenewOptions)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_BotTokenRenew_Call) Return(botTokenCreated *woodpecker.BotTokenCreated, err error) *MockClient_BotTokenRenew_Call {
+	_c.Call.Return(botTokenCreated, err)
+	return _c
+}
+
+func (_c *MockClient_BotTokenRenew_Call) RunAndReturn(run func(id int64, opt woodpecker.BotTokenRenewOptions) (*woodpecker.BotTokenCreated, error)) *MockClient_BotTokenRenew_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // BotTokenRevoke provides a mock function for the type MockClient
 func (_mock *MockClient) BotTokenRevoke(id int64) error {
 	ret := _mock.Called(id)
