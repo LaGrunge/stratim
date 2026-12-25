@@ -81,7 +81,7 @@ func (e ErrConflict) Is(target error) bool {
 	return ok
 }
 
-// Unsettled refuses to make a pipeline of a repo that has a name or an owner on its forge
+// Unsettled refuses to make or approve a pipeline of a repo that has a name or an owner on its forge
 // that could not be taken over: a person is to settle it first. The forge is not asked.
 func Unsettled(repo *model.Repo) error {
 	if repo.ForgeCheck.State != model.ForgeUnsettled {

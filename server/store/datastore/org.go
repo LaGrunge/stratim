@@ -238,6 +238,11 @@ func (s storage) orgIsEmpty(sess *xorm.Session, id int64, user model.ForgeRemote
 	if exist, err := sess.Where("org_id = ?", id).NotIn("forge_remote_id", user, "", "0").Exist(new(model.User)); err != nil || exist {
 		return false, err
 	}
+	return orgHasNothing(sess, id)
+}
+
+// orgHasNothing tells whether no repo, agent, secret or registry is of the organization.
+func orgHasNothing(sess *xorm.Session, id int64) (bool, error) {
 	for _, of := range []any{new(model.Repo), new(model.Agent), new(model.Secret), new(model.Registry)} {
 		if exist, err := sess.Where("org_id = ?", id).Exist(of); err != nil || exist {
 			return false, err
@@ -257,7 +262,7 @@ func (s storage) OrgOfUser(user *model.User) (org *model.Org, err error) {
 			return lockErr(err)
 		}
 		if user.ID != 0 {
-			if err := wrapUpdate(sess.ID(user.ID).Cols("org_id").Update(&model.User{OrgID: org.ID})); err != nil {
+			if err := userColsErr(sess.ID(user.ID).Cols("org_id", "login").Update(&model.User{OrgID: org.ID, Login: user.Login})); err != nil {
 				return lockErr(err)
 			}
 		}

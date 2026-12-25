@@ -211,25 +211,43 @@ func TestGetUserByLoginInAnyCase(t *testing.T) {
 	require.ErrorIs(t, err, types.ErrRecordNotExist)
 }
 
-// TestDeleteUserAndOrg: the organization is deleted with its user when it is theirs alone.
+// TestDeleteUserAndOrg: the organization is deleted with its user when it is theirs alone,
+// and, while its ID is not known, when nothing is of it.
 func TestDeleteUserAndOrg(t *testing.T) {
+	repo := func(t *testing.T, store *storage, org *model.Org) {
+		require.NoError(t, store.CreateRepo(&model.Repo{ForgeID: org.ForgeID, ForgeRemoteID: "20", Owner: "acme", Name: "r", FullName: "acme/r", OrgID: org.ID}))
+	}
 	for name, test := range map[string]struct {
-		id     model.ForgeRemoteID // of the organization
-		shared bool
-		gone   bool
+		id      model.ForgeRemoteID // of the organization
+		forgeID int64
+		holds   func(*testing.T, *storage, *model.Org)
+		shared  bool
+		gone    bool
 	}{
-		"its ID is not known": {gone: true},
-		"it has theirs":       {id: "9", gone: true},
-		"it has another":      {id: "5"},
-		"another user has it": {id: "9", shared: true},
-		"both by the name":    {shared: true},
+		"its ID is not known":   {gone: true},
+		"nor whose the repo is": {holds: repo},
+		"nor the secret": {holds: func(t *testing.T, store *storage, org *model.Org) {
+			require.NoError(t, store.SecretCreate(&model.Secret{OrgID: org.ID, Name: "s", Value: "1", Events: []model.WebhookEvent{model.EventPush}}, model.ChangedBy{}))
+		}},
+		"nor the registry": {holds: func(t *testing.T, store *storage, org *model.Org) {
+			require.NoError(t, store.RegistryCreate(&model.Registry{OrgID: org.ID, Address: "r.example.com", Username: "u", Password: "p"}, model.ChangedBy{}))
+		}},
+		"nor the agent": {holds: func(t *testing.T, store *storage, org *model.Org) {
+			require.NoError(t, store.AgentCreate(&model.Agent{OrgID: org.ID, Name: "a", Token: "t"}))
+		}},
+		"it has theirs":            {id: "9", holds: repo, gone: true},
+		"it has another":           {id: "5"},
+		"it has it on another one": {id: "9", forgeID: 2},
+		"another user has it":      {id: "9", shared: true},
+		"both by the name":         {shared: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			store := NewTestStore(t)
-			org := &model.Org{ForgeID: 1, Name: "acme", ForgeRemoteID: test.id}
+			store, _ := NewTestStoreOfEnv(t).(*storage)
+			org := &model.Org{ForgeID: max(test.forgeID, 1), Name: "acme", ForgeRemoteID: test.id}
 			require.NoError(t, store.OrgCreate(org))
-			repo := &model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: "acme", Name: "r", FullName: "acme/r", OrgID: org.ID}
-			require.NoError(t, store.CreateRepo(repo))
+			if test.holds != nil {
+				test.holds(t, store, org)
+			}
 			made := func(login string, id model.ForgeRemoteID) *model.User {
 				user := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: login, Hash: login}
 				require.NoError(t, store.CreateUser(user))
@@ -244,14 +262,14 @@ func TestDeleteUserAndOrg(t *testing.T) {
 			require.NoError(t, store.DeleteUser(user))
 			_, err := store.GetUser(user.ID)
 			require.ErrorIs(t, err, types.ErrRecordNotExist)
-			_, orgErr := store.OrgGet(org.ID)
-			_, repoErr := store.GetRepo(repo.ID)
+			_, err = store.OrgGet(org.ID)
+			repos, repoErr := store.GetRepoCount()
+			require.NoError(t, repoErr)
 			if test.gone {
-				require.ErrorIs(t, orgErr, types.ErrRecordNotExist)
-				require.ErrorIs(t, repoErr, types.ErrRecordNotExist)
+				require.ErrorIs(t, err, types.ErrRecordNotExist)
+				assert.Zero(t, repos)
 			} else {
-				require.NoError(t, orgErr)
-				require.NoError(t, repoErr)
+				require.NoError(t, err)
 			}
 		})
 	}
@@ -259,7 +277,7 @@ func TestDeleteUserAndOrg(t *testing.T) {
 
 // TestDeleteUserAfterTheOrg: the user goes though the organization is gone already.
 func TestDeleteUserAfterTheOrg(t *testing.T) {
-	store := NewTestStore(t)
+	store := NewTestStoreOfEnv(t)
 	user := &model.User{ForgeID: 1, ForgeRemoteID: "9", Login: "ann", Hash: "a"}
 	require.NoError(t, store.CreateUser(user))
 	require.NoError(t, store.OrgDelete(user.OrgID))

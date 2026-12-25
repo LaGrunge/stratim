@@ -608,7 +608,8 @@ type Store interface {
 	// OrgOfUser is the organization of the user: that of OrgOfOwner, which takes their
 	// login; else that with their login, if nothing is of it; else one that
 	// is made. ErrOrgNameTaken when another one has the login. A user who is stored has it
-	// from then on.
+	// and the login from then on; ErrInsertDuplicateDetected, and nothing is changed, when
+	// another user has the login.
 	OrgOfUser(*model.User) (*model.Org, error)
 	OrgDelete(int64) error
 	OrgList(*model.ListOptionsWithAll) ([]*model.Org, error)

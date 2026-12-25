@@ -36,11 +36,14 @@ import (
 // nothing of it changed, and it can be approved again.
 //
 // The error is an *ErrConflict if the pipeline does not wait for an approval any
-// more, given then as it is stored now, or if a newer one took its place, or a newer
-// commit that of its own; an *ErrUnavailable if what it is built from cannot be read now.
+// more, given then as it is stored now, if a newer one took its place, or a newer
+// commit that of its own, or if the repo is Unsettled; an *ErrUnavailable if what it is built from cannot be read now.
 func Approve(ctx context.Context, store store.Store, blocked *model.Pipeline, reviewer *model.User, repo *model.Repo) (*model.Pipeline, error) {
 	if blocked.Status != model.StatusBlocked {
 		return decided(store, blocked)
+	}
+	if err := Unsettled(repo); err != nil {
+		return nil, err
 	}
 	is, err := settingsOf(store, repo)
 	if err != nil {

@@ -1060,3 +1060,24 @@ func TestApprovalsV2OfTheirReposOnly(t *testing.T) {
 	require.NoError(t, env.store.UpdateRepo(env.mine))
 	only(0)
 }
+
+// TestApproveUnsettledV2: a pipeline of a repo a person is to settle first is not approved,
+// and tells why; it can be declined and canceled.
+func TestApproveUnsettledV2(t *testing.T) {
+	env := newApprovals(t)
+	p, other := env.held(t, 1, heldConfig), env.held(t, 2, heldConfig)
+	unsettled := model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}
+	require.NoError(t, env.store.RepoForgeChecked(env.mine.ID, unsettled, nil))
+	for _, held := range []*model.Pipeline{p, other} {
+		status, body := env.decide(t, held, "approve")
+		assert.Equal(t, http.StatusConflict, status, body)
+		assert.Contains(t, body, "settle it")
+		env.stays(t, held)
+	}
+	env.notStarted(t)
+	assert.Zero(t, env.forge.asked)
+	status, body := env.decide(t, p, "decline")
+	assert.Equal(t, http.StatusOK, status, body)
+	status, body = env.decide(t, other, "cancel")
+	assert.Equal(t, http.StatusOK, status, body)
+}

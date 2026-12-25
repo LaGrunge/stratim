@@ -508,6 +508,39 @@ func TestUnsettledWithoutCheck(t *testing.T) {
 	assert.Equal(t, []any{model.ForgeUnchecked, reasonNoCheck}, []any{is.State, is.Reason})
 }
 
+// TestCheckKeepsUnsettled: what a person is to settle is told, whatever else is found, until
+// the forge tells it settled.
+func TestCheckKeepsUnsettled(t *testing.T) {
+	for name, test := range map[string]struct {
+		change  func(*checkFixture)
+		settles bool
+	}{
+		"gone":                                 {change: func(fx *checkFixture) { fx.forge.repoErr = types.ErrRepoNotFound }},
+		"denied":                               {change: func(fx *checkFixture) { fx.forge.repoErr = types.ErrRepoDenied }},
+		"no user":                              {change: func(fx *checkFixture) { fx.repo.UserID = 0 }},
+		"no answer":                            {change: func(fx *checkFixture) { fx.forge.repoErr = errors.New("bad gateway") }},
+		"settled":                              {change: func(*checkFixture) {}, settles: true},
+		"settled, and its webhook is not told": {change: func(fx *checkFixture) { fx.forge.hooksErr = types.ErrHookForbidden }, settles: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newCheckFixture(t)
+			test.change(fx)
+			require.NoError(t, fx.store.UpdateRepo(fx.repo))
+			was := model.ForgeCheck{State: model.ForgeUnsettled, Reason: "settle it"}
+			require.NoError(t, fx.store.RepoForgeChecked(fx.repo.ID, was, nil))
+			for range 3 {
+				is, _ := fx.look(t)
+				if test.settles {
+					assert.NotEqual(t, model.ForgeUnsettled, is.State)
+				} else {
+					assert.Equal(t, []any{was.State, was.Reason}, []any{is.State, is.Reason})
+				}
+				fx.clock.Add(noAnswerFor)
+			}
+		})
+	}
+}
+
 // TestCheckLimited: when the forge limits the calls of the owner while a webhook is put
 // right, or another repo is asked for, the owner's other repos wait.
 func TestCheckLimited(t *testing.T) {
@@ -993,6 +1026,38 @@ func TestProcessTakesTurns(t *testing.T) {
 	assert.Equal(t, model.DeliveryIgnored, fx.delivery(t, "renamed").State)
 	assert.Equal(t, "owner/engine", fx.stored(t).FullName)
 	LockRepo(fx.repo.ID)() // it is free again
+}
+
+// timedForge tells how long it is waited for.
+type timedForge struct {
+	*checkedForge
+	left time.Duration
+}
+
+func (f *timedForge) Repo(ctx context.Context, u *model.User, id model.ForgeRemoteID, owner, name string) (*model.Repo, error) {
+	if until, ok := ctx.Deadline(); ok {
+		f.left = time.Until(until)
+	}
+	return f.checkedForge.Repo(ctx, u, id, owner, name)
+}
+
+// TestAskForge: the repo is looked at anew once it is locked, and the forge is not asked
+// for what was written meanwhile; else it is not waited for longer than a check may take.
+func TestAskForge(t *testing.T) {
+	fx := newCheckFixture(t)
+	require.NoError(t, fx.store.OrgSetRemoteID(fx.org.ID, "5"))
+	f := &timedForge{checkedForge: fx.forge}
+	was, hooked := *fx.repo, *fx.repo
+	hooked.Branch = "trunk"
+	fx.forge.repo.Branch = "trunk"
+	require.NoError(t, fx.inbox.askForge(t.Context(), f, fx.user, &was, &hooked))
+	assert.Len(t, fx.forge.calls, 1)
+	assert.Equal(t, "trunk", fx.stored(t).Branch)
+	assert.Positive(t, f.left)
+	assert.LessOrEqual(t, f.left, repoTimeout)
+
+	require.NoError(t, fx.inbox.askForge(t.Context(), f, fx.user, &was, &hooked))
+	assert.Len(t, fx.forge.calls, 1, "it is known by now")
 }
 
 // TestProcessAsTheNewUser: the forge is not asked as who the repo was of before.

@@ -885,6 +885,7 @@ func TestSignInFailsWithTheOrg(t *testing.T) {
 	f.EXPECT().Login(mock.Anything, mock.Anything).Return(&model.User{Login: "ann", ForgeRemoteID: "9"}, "", nil)
 	s.EXPECT().ForgeGet(int64(1)).Return(&model.Forge{ID: 1}, nil)
 	s.EXPECT().GetUserByRemoteID(int64(1), model.ForgeRemoteID("9")).Return(&model.User{ID: 2, OrgID: 3, ForgeID: 1, ForgeRemoteID: "9", Login: "was"}, nil)
+	s.EXPECT().GetUserByLogin(int64(1), "ann").Return(nil, types.ErrRecordNotExist)
 	s.EXPECT().OrgOfUser(mock.Anything).Return(nil, errors.New("the database is gone"))
 
 	w := httptest.NewRecorder()
@@ -990,4 +991,51 @@ func TestSignInTwiceAtOnce(t *testing.T) {
 	count, err := s.GetUserCount()
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, count)
+}
+
+// TestSignInRenamedToAUser: who has on the forge now the name of a user here is refused,
+// and nothing is changed, though no organization has the name any more.
+func TestSignInRenamedToAUser(t *testing.T) {
+	s, _ := signInStore(t)
+	made := func(login string, id model.ForgeRemoteID) *model.User {
+		user := &model.User{ForgeID: 1, ForgeRemoteID: id, Login: login, Hash: login}
+		require.NoError(t, s.CreateUser(user))
+		return user
+	}
+	was, holder := made("was", "9"), made("ann", "5")
+	// the other was renamed too, and a webhook told it of the organization alone
+	org, err := s.OrgGet(holder.OrgID)
+	require.NoError(t, err)
+	org.Name = "robert"
+	require.NoError(t, s.OrgUpdate(org, "name"))
+
+	unchanged := func() {
+		for _, user := range []*model.User{was, holder} {
+			is, err := s.GetUser(user.ID)
+			require.NoError(t, err)
+			assert.Equal(t, user, is)
+		}
+		org, err := s.OrgGet(was.OrgID)
+		require.NoError(t, err)
+		assert.Equal(t, "was", org.Name)
+	}
+	to := signInAnn(t, s).Query()
+	assert.Equal(t, "access_denied", to.Get("error"))
+	assert.Contains(t, to.Get("error_description"), "is of another user or organization here")
+	unchanged()
+
+	// or the other got the name since it was looked for
+	told := *was
+	told.Login = "ann"
+	_, err = s.OrgOfUser(&told)
+	require.ErrorIs(t, err, types.ErrInsertDuplicateDetected)
+	require.ErrorIs(t, s.UpdateUserCols(&told, "login"), types.ErrInsertDuplicateDetected)
+	unchanged()
+
+	holder.Login = "robert"
+	require.NoError(t, s.UpdateUserCols(holder, "login"))
+	assert.Equal(t, "/", signInAnn(t, s).String())
+	is, err := s.GetUser(was.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "ann", is.Login)
 }

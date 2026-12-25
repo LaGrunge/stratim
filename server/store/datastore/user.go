@@ -122,8 +122,16 @@ func (s storage) UpdateUserCols(user *model.User, cols ...string) error {
 		return errUserCols
 	}
 	return retryWrite(func() error {
-		return wrapUpdate(s.engine.ID(user.ID).Cols(cols...).Update(user))
+		return userColsErr(s.engine.ID(user.ID).Cols(cols...).Update(user))
 	})
+}
+
+// userColsErr is wrapUpdate that tells when another user has the login or the ID.
+func userColsErr(n int64, err error) error {
+	if errors.Is(wrapInsert(n, err), types.ErrInsertDuplicateDetected) {
+		return types.ErrInsertDuplicateDetected
+	}
+	return wrapUpdate(n, err)
 }
 
 // userSecretBytes is how many random bytes make the secret of a user.
@@ -199,7 +207,7 @@ func (s storage) DeleteUser(user *model.User) error {
 }
 
 // orgOfUserAlone tells whether the organization the user is given is theirs, by its ID on
-// the forge, and of no other user.
+// the forge, and of no other user. One whose ID is not known is when nothing is of it.
 func orgOfUserAlone(sess *xorm.Session, user *model.User) (bool, error) {
 	org := new(model.Org)
 	err := wrapGet(sess.ID(user.OrgID).Get(org))
@@ -213,7 +221,13 @@ func orgOfUserAlone(sess *xorm.Session, user *model.User) (bool, error) {
 		return false, nil
 	}
 	shared, err := sess.Where("org_id = ? AND id <> ?", org.ID, user.ID).Exist(new(model.User))
-	return !shared, err
+	if err != nil || shared {
+		return false, err
+	}
+	if org.ForgeRemoteID.IsValid() {
+		return true, nil
+	}
+	return orgHasNothing(sess, org.ID)
 }
 
 // userDelete deletes the user in the transaction of sess, and the organization that is
