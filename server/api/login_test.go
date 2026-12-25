@@ -839,7 +839,7 @@ func TestSignInTakesTheOwnOrg(t *testing.T) {
 				assert.Equal(t, test.taken, taken.Name)
 			}
 			if test.refused {
-				assert.Equal(t, "access_denied", to.Query().Get("error"))
+				assert.Equal(t, "name_taken", to.Query().Get("error"))
 				assert.Contains(t, to.Query().Get("error_description"), refused)
 				assert.Empty(t, w.Header().Get("Set-Cookie"))
 				if test.user == nil {
@@ -941,7 +941,7 @@ func TestSignInWithoutAnAnswer(t *testing.T) {
 			require.NoError(t, s.CreateRepo(&model.Repo{ForgeID: 1, ForgeRemoteID: "20", Owner: "ann", Name: "r", FullName: "ann/r", OrgID: org.ID}))
 			f.EXPECT().Repo(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil, fails).Once()
 			to := signInAnn(t, s).Query()
-			assert.Equal(t, "access_denied", to.Get("error"))
+			assert.Equal(t, "forge_unanswered", to.Get("error"))
 			assert.Contains(t, to.Get("error_description"), "Try again later")
 			_, err := s.GetUserByRemoteID(1, "9")
 			require.ErrorIs(t, err, types.ErrRecordNotExist)
@@ -1021,7 +1021,7 @@ func TestSignInRenamedToAUser(t *testing.T) {
 		assert.Equal(t, "was", org.Name)
 	}
 	to := signInAnn(t, s).Query()
-	assert.Equal(t, "access_denied", to.Get("error"))
+	assert.Equal(t, "name_taken", to.Get("error"))
 	assert.Contains(t, to.Get("error_description"), "is of another user or organization here")
 	unchanged()
 
@@ -1069,7 +1069,7 @@ func TestSignInWhileTheForgeMoves(t *testing.T) {
 			f.EXPECT().Repos(mock.Anything, mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 
 			to := signInAnn(t, s).Query()
-			assert.Equal(t, "access_denied", to.Get("error"))
+			assert.Equal(t, "forge_changed", to.Get("error"))
 			assert.Contains(t, to.Get("error_description"), "Sign in again")
 			user, err := s.GetUserByRemoteID(1, "9")
 			require.NoError(t, err)
@@ -1124,4 +1124,102 @@ func TestSignInOfAnAdminMadeOneAgain(t *testing.T) {
 	ann, err = s.GetUserByLogin(1, "ann")
 	require.NoError(t, err)
 	assert.True(t, ann.Admin)
+}
+
+// TestFailedSignInKeepsWhereItLeads: the page of the login is told where the one that failed
+// was to lead, if that is an address of this server.
+func TestFailedSignInKeepsWhereItLeads(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	was := server.Config
+	t.Cleanup(func() { server.Config = was })
+	server.Config.Server.JWTSecret = "secret"
+	const page = "/r/a/b/p/1?step=2"
+	signIn := func(t *testing.T, query url.Values) url.Values {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("store", store_mocks.NewMockStore(t))
+		c.Request = httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil)
+		api.HandleAuth(c)
+		to, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, "/login", to.Path)
+		return to.Query()
+	}
+	state := func(next, secret string) string {
+		s := token.New(token.OAuthStateToken)
+		s.Set("forge-id", "1")
+		s.Set("return_to", next)
+		signed, err := s.Sign(secret)
+		require.NoError(t, err)
+		return signed
+	}
+	for name, test := range map[string]struct {
+		query url.Values
+		want  url.Values
+	}{
+		"the forge refuses":          {url.Values{"error": {"access_denied"}, "state": {state(page, "secret")}}, url.Values{"error": {"access_denied"}, "return_to": {page}}},
+		"it was to lead to nowhere":  {url.Values{"error": {"access_denied"}, "state": {state("", "secret")}}, url.Values{"error": {"access_denied"}}},
+		"or out of here":             {url.Values{"error": {"access_denied"}, "state": {state("//evil.example.com", "secret")}}, url.Values{"error": {"access_denied"}}},
+		"the state is not ours":      {url.Values{"error": {"access_denied"}, "state": {state(page, "other")}}, url.Values{"error": {"access_denied"}}},
+		"it is not asked of a forge": {url.Values{"forge_id": {"x"}, "return_to": {page}}, url.Values{"error": {"invalid_state"}, "return_to": {page}}},
+		"nor from here":              {url.Values{"forge_id": {"x"}, "return_to": {"//evil.example.com"}}, url.Values{"error": {"invalid_state"}}},
+	} {
+		t.Run(name, func(t *testing.T) { assert.Equal(t, test.want, signIn(t, test.query)) })
+	}
+	t.Run("the forge does not answer", func(t *testing.T) {
+		manager, f := manager_mocks.NewMockManager(t), forge_mocks.NewMockForge(t)
+		server.Config.Services.Manager = manager
+		manager.EXPECT().ForgeAsSet(int64(1)).Return(f, &model.Forge{ID: 1}, nil)
+		f.EXPECT().Login(mock.Anything, mock.Anything).Return(nil, "", errors.New("502"))
+		want := url.Values{"error": {"oauth_error"}, "return_to": {page}}
+		assert.Equal(t, want, signIn(t, url.Values{"code": {"1"}, "state": {state(page, "secret")}}))
+		assert.Equal(t, want, signIn(t, url.Values{"return_to": {page}}), "nor when it is asked first")
+	})
+}
+
+func TestLogoutLeadsToTheLogin(t *testing.T) {
+	was := server.Config.Server.RootPath
+	t.Cleanup(func() { server.Config.Server.RootPath = was })
+	server.Config.Server.RootPath = "/ci"
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/ci/logout", nil)
+	api.GetLogout(c)
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/ci/login?signed_out=true", w.Header().Get("Location"))
+	assert.Contains(t, w.Header().Get("Set-Cookie"), "user_sess=deleted; Path=/; Max-Age=0")
+}
+
+// TestSignInAfterTheStateEnded: who took longer on the forge signs in there again, and no
+// error is told; only a state of ours begins a sign in.
+func TestSignInAfterTheStateEnded(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	was := server.Config
+	t.Cleanup(func() { server.Config = was })
+	server.Config.Server.JWTSecret = "secret"
+	server.Config.Server.RootPath = "/ci"
+	for name, test := range map[string]struct {
+		kind   token.Type
+		secret string
+		want   string
+	}{
+		"ours":            {token.OAuthStateToken, "secret", "/ci/authorize?forge_id=2"},
+		"of another":      {token.OAuthStateToken, "other", "/ci/login?error=invalid_state"},
+		"of another kind": {token.SessToken, "secret", "/ci/login?error=invalid_state"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := token.New(test.kind)
+			state.Set("forge-id", "2")
+			state.Set("return_to", "/ci/stats")
+			signed, err := state.SignExpires(test.secret, time.Now().Add(-time.Minute).Unix())
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Set("store", store_mocks.NewMockStore(t))
+			c.Request = httptest.NewRequest(http.MethodGet, "/ci/authorize?"+url.Values{"code": {"1"}, "state": {signed}}.Encode(), nil)
+			api.HandleAuth(c)
+			assert.Equal(t, test.want, w.Header().Get("Location"))
+			assert.Empty(t, w.Header().Get("Set-Cookie"))
+		})
+	}
 }

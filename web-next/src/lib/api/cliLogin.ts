@@ -16,11 +16,11 @@
 // and opens /cli/auth?port=, which gives it the user's own token. It is sent
 // to that port of localhost and to nowhere else.
 import type { QueryClient } from '@tanstack/react-query';
-import { APP_BASE, apiPath } from '../base';
+import { APP_BASE } from '../base';
 import { HttpError, keys } from './client';
 import type { Whoami } from './types';
+import { whoIsIn } from './logins';
 import { ownToken } from './tokens';
-import { allV1 } from './v1';
 
 /** The port the CLI listens on; none for what is no port. */
 export function cliPort(asked: unknown): number | undefined {
@@ -29,38 +29,8 @@ export function cliPort(asked: unknown): number | undefined {
   return port >= 1 && port <= 65535 ? port : undefined;
 }
 
-/** Who is signed in; none for nobody. Not as other reads: those lead away to the login, and the port would be lost. */
-export async function whoIsIn(signal?: AbortSignal): Promise<Whoami | null> {
-  const res = await fetch(apiPath('api/v2/whoami'), { signal, credentials: 'same-origin' });
-  if (res.status === 401) return null;
-  if (!res.ok) throw new HttpError(res.status, 'http_' + res.status, '');
-  return (await res.json()) as Whoami;
-}
-
-export interface Login {
-  id: number;
-  name: string;
-  url: string;
-}
-
-interface Forge {
-  id: number;
-  url: string;
-  oauth_host?: string;
-}
-
-/** The logins of the server, each leading back here with the port. */
-export async function logins(port: number, signal?: AbortSignal): Promise<Login[]> {
-  const back = `${APP_BASE}cli/auth?port=${port}`;
-  return (await allV1<Forge>(apiPath('api/forges'), signal)).map(({ id, url, oauth_host }) => {
-    const at = oauth_host || url;
-    return {
-      id,
-      name: URL.canParse(at) ? new URL(at).host : `forge ${id}`,
-      url: apiPath('authorize?' + new URLSearchParams({ forge_id: String(id), return_to: back }).toString()),
-    };
-  });
-}
+/** The address of the page, which a login leads back to. */
+export const cliPage = (port: number) => `${APP_BASE}cli/auth?port=${port}`;
 
 /** Whether the CLI took it. An empty token tells it that the user declined. */
 async function tell(port: number, token: string): Promise<boolean> {

@@ -21,6 +21,7 @@ import {
   type QueryState,
 } from '@tanstack/react-query';
 import { apiPath } from '../base';
+import { loginUrl } from '../login';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -82,15 +83,15 @@ export async function getFile(path: string): Promise<Blob> {
 let leaving = false;
 
 /**
- * The session ended (a read answered 401): to the server's login, which
- * brings the browser back signed in. Once: a page's other reads that fail
+ * The session ended (a read answered 401): to the login, which leads back
+ * here, in the place of this page. Once: a page's other reads that fail
  * meanwhile do not start it again.
  */
 function toLogin() {
   if (leaving || typeof window === 'undefined') return;
   leaving = true;
   clearSnapshots();
-  window.location.assign(apiPath('login'));
+  window.location.replace(loginUrl());
 }
 
 /** The body of an answer, or its API v2 error as an HttpError. */

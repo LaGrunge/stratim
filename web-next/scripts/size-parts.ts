@@ -48,6 +48,7 @@ export const BUDGETS: Record<string, Budget> = {
   'settings_._level._-_section_': { name: 'the settings of the user and of the server', js: 22.3, css: 2.1 },
   'r._owner._repo.settings._-_section_': { name: 'the settings of a repository', js: 22.3, css: 2.1 },
   'o._org.settings._-_section_': { name: 'the settings of an organization', js: 22.3, css: 2.1 },
+  login: { name: 'the page of the login', js: 3.4, css: 0.53 },
   flakes: { name: 'Flakes', js: 27.8, css: 6.1 },
   stats: { name: 'Stats', js: 20.7, css: 4.3 },
   TimeMap: { name: 'the map of time in Stats', js: 7.5, css: 2.3, within: 'stats' },
@@ -82,7 +83,7 @@ export const BUDGETS: Record<string, Budget> = {
     within: 'r._owner._repo.settings._-_section_',
   },
   Tokens: { name: 'the tokens in the settings', js: 12.9, css: 2.7, within: 'settings_._level._-_section_' },
-  'cli.auth': { name: 'the page a login of the CLI opens', js: 4.3, css: 0.5 },
+  'cli.auth': { name: 'the page a login of the CLI opens', js: 4.9, css: 0.53 },
   Agents: {
     name: 'the agents in the settings',
     js: 18.2,

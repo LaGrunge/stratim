@@ -23,12 +23,13 @@ export const Route = createRootRouteWithContext<RouterCtx>()({
   notFoundComponent: NotFound,
 });
 
-/** Its page has no menu: nobody may be signed in yet, and what the menu reads would lead away from it. */
-const BARE = '/cli/auth';
+/** Their pages have no menu: nobody may be signed in yet, and what the menu reads would lead away from them. */
+const BARE = ['/login', '/cli/auth'];
 
 function Root() {
   const bare = useRouterState({
-    select: ({ location: { pathname } }) => [BARE, ROUTER_BASE.replace(/\/+$/, '') + BARE].includes(pathname),
+    select: ({ location: { pathname } }) =>
+      BARE.some((path) => [path, ROUTER_BASE.replace(/\/+$/, '') + path].includes(pathname.replace(/\/+$/, ''))),
   });
   if (bare) return <Outlet />;
   return (

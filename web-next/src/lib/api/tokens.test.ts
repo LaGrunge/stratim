@@ -14,7 +14,8 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AnotherUser, cliPort, decline, logins, signIn, whoIsIn } from './cliLogin';
+import { AnotherUser, cliPage, cliPort, decline, signIn } from './cliLogin';
+import { logins, whoIsIn } from './logins';
 import { keys } from './client';
 import { tokensQ } from './tokenList';
 import { makeToken, ownToken, renewToken, ValueLost } from './tokens';
@@ -187,7 +188,7 @@ describe('the login of the CLI', () => {
         { id: 1, url: 'https://github.com' },
         { id: 2, url: 'x' },
       ]);
-    const [first, second] = await logins(12345);
+    const [first, second] = await logins(cliPage(12345));
     expect(first).toMatchObject({ id: 1, name: 'github.com' });
     expect(second!.name).toBe('forge 2');
     const to = new URL(first!.url, 'http://ci.example');

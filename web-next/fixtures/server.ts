@@ -43,7 +43,8 @@
 // POST /__fixture/run?mode= how a start by hand goes (RunMode in run.ts),
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
-// POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
+// POST /__fixture/tokens?mode=&as=&docs=&calls= the tokens of the user (TokensMode),
+// POST /__fixture/login?out=1&forges=1|2|0|down&who=down nobody signed in, and the logins of the server,
 // POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&far=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
 // POST /__fixture/queue?mode=&paused=&skew= what the queue of the server holds (QueueMode),
@@ -80,7 +81,7 @@ import {
   type PeopleMode,
 } from './people.ts';
 import { registriesApi, registriesDown, registriesV2, setRegistries, type RegistriesMode } from './registries.ts';
-import { hasDocs, ownNow, resetOwn, setTokens, signedAs, signedOut, tokensApi, type TokensMode } from './tokens.ts';
+import { hasDocs, ownNow, resetOwn, setTokens, signedAs, tokensApi, type TokensMode } from './tokens.ts';
 import {
   cancelOf,
   contentsOf,
@@ -165,6 +166,8 @@ const pipelines = new Map<number, PipelineSummary>();
 const LIVE_ID = 9119;
 /** The CSRF token whoami tells, as the server does for a session cookie. */
 const CSRF = 'fixture-csrf-token';
+/** Nobody is signed in (out=1), whoami fails (who=down), how many forges there are: POST /__fixture/login, one user and one forge until then. */
+let login = new URLSearchParams();
 /** How far the statistics are counted: POST /__fixture/stats?mode=month|days|week|none|empty|quiet|error, whole until then. */
 let statsMode: StatsMode = 'whole';
 /** The outputs cannot be read: POST /__fixture/outputs?fail=1. */
@@ -187,6 +190,7 @@ function init() {
   restarts.clear();
   resetPlans();
   setCrowd(0);
+  login = new URLSearchParams();
   reopenPulls();
   setTeam(new URLSearchParams());
   setCrons('few');
@@ -1044,6 +1048,10 @@ async function run(req: IncomingMessage, res: ServerResponse, repoId: string, wh
 async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const path = u.pathname;
   let m: RegExpExecArray | null;
+  if (login.has('out') && path.startsWith('/api/v2/'))
+    return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
+  if (login.get('who') === 'down' && path === '/api/v2/whoami')
+    return void res.writeHead(502, { 'Content-Type': 'text/html' }).end('<h1>Bad Gateway</h1>');
   const canceled =
     (m = /^\/api\/v2\/pipelines\/(\d+)\/cancel$/.exec(path)) && (cancelOf(Number(m[1])) ?? cancelOfOrg(Number(m[1])));
   if (canceled === 200) return send(req, res, 200, {});
@@ -1120,7 +1128,6 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return send(req, res, 200, (m[2] === 'secrets' ? secretsV2 : registriesV2)(Number(m[1])));
   }
   if ((m = /^\/api\/v2\/bot-tokens(?:\/(\d+)(?:\/(renew|calls))?)?$/.exec(path))) {
-    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
     const read = req.method === 'GET';
     if (!read && refused(req, res)) return;
     const asked = read ? {} : await body(req);
@@ -1128,7 +1135,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return a.status === 204 ? void res.writeHead(204).end() : send(req, res, a.status, a.body ?? {});
   }
   if (path === '/api/user/token' && req.method !== 'GET') {
-    if (signedOut() || req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
+    if (login.has('out') || req.headers['x-csrf-token'] !== CSRF) return void res.writeHead(401).end('Unauthorized');
     if (req.method === 'DELETE') resetOwn();
     return void res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(ownNow());
   }
@@ -1164,6 +1171,16 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     if (forgesDown())
       return send(req, res, 503, { error: { code: 'unavailable', message: 'the store does not answer' } });
     return send(req, res, 200, forgesV2());
+  }
+  // those of the page of the login
+  if (path === '/api/forges' && login.size) {
+    const many = login.get('forges') ?? '1';
+    if (many === 'down') return void res.writeHead(500).end('Error getting forge list. the store does not answer');
+    const forges = [
+      { id: 1, type: 'github', url: 'https://github.com', client: '' },
+      { id: 2, type: 'gitea', url: 'http://gitea:3000', oauth_host: 'https://git.example.com', client: '' },
+    ];
+    return send(req, res, 200, forges.slice(0, Number(many)));
   }
   if ((m = /^\/api\/forges(?:\/(\d+))?$/.exec(path))) {
     const read = req.method === 'GET';
@@ -1407,10 +1424,9 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('');
   }
   if (path === '/api/v2/whoami') {
-    if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
-    const login = signedAs() || ME;
+    const name = signedAs() || ME;
     const id = signedAs() ? 9 : 1;
-    const user = { id, login, avatar_url: avatarURL(req, login), admin: isServerAdmin(), org_id: 2 };
+    const user = { id, login: name, avatar_url: avatarURL(req, name), admin: isServerAdmin(), org_id: 2 };
     return send(req, res, 200, { user, csrf: CSRF, token: { kind: 'session' } });
   }
   if ((m = /^\/api\/v2\/pipelines\/(\d+)$/.exec(path))) {
@@ -1743,6 +1759,11 @@ createServer((req, res) => {
   if (u.pathname === '/__fixture/forges' && req.method === 'POST') {
     const { mode, ...given } = Object.fromEntries(u.searchParams);
     setForges(mode as ForgesMode | undefined, given);
+    res.writeHead(204).end();
+    return;
+  }
+  if (u.pathname === '/__fixture/login' && req.method === 'POST') {
+    login = u.searchParams;
     res.writeHead(204).end();
     return;
   }

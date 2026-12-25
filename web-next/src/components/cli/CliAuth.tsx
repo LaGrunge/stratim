@@ -14,61 +14,38 @@
 
 // The page a login of the command line opens: who is signed in here lets the
 // CLI on this computer have their token, or not.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { APP_BASE } from '../../lib/base';
-import { AnotherUser, cliPort, decline, logins, signIn, whoIsIn } from '../../lib/api/cliLogin';
+import { AnotherUser, cliPage, cliPort, decline, signIn } from '../../lib/api/cliLogin';
 import { HttpError } from '../../lib/api/client';
+import { whoQ } from '../../lib/api/logins';
 import { whyNot } from '../../lib/api/tokens';
+import { Door, Logins, Say } from '../Door';
 import { Unread } from '../Unread';
-import './CliAuth.css';
 
 type State = 'asks' | 'sends' | 'done' | 'failed' | 'declined';
 
 export function CliAuth({ asked }: { asked: unknown }) {
   const port = cliPort(asked);
   return (
-    <div className="cli">
-      <main>
-        <div className="cli-b">
-          <img src={APP_BASE + 'logo.svg'} width={32} height={32} alt="" />
-          Stratim
-        </div>
-        {port ? (
-          <Ask port={port} />
-        ) : (
-          <Say title="This link is not whole">
-            <p>
-              It does not tell where the CLI waits. Start <span className="mono">woodpecker-cli setup</span> again: it
-              opens the right page.
-            </p>
-          </Say>
-        )}
-      </main>
-    </div>
-  );
-}
-
-/** A state of the page: who does not see it hears its title. */
-function Say({ title, children }: { title: string; children: ReactNode }) {
-  const head = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    document.title = `${title} · Stratim`;
-    head.current?.focus();
-  }, [title]);
-  return (
-    <>
-      <h1 ref={head} tabIndex={-1}>
-        {title}
-      </h1>
-      {children}
-    </>
+    <Door>
+      {port ? (
+        <Ask port={port} />
+      ) : (
+        <Say title="This link is not whole">
+          <p>
+            It does not tell where the CLI waits. Start <span className="mono">woodpecker-cli setup</span> again: it
+            opens the right page.
+          </p>
+        </Say>
+      )}
+    </Door>
   );
 }
 
 function Ask({ port }: { port: number }) {
   const qc = useQueryClient();
-  const who = useQuery({ queryKey: ['cli-login', 'who'], queryFn: ({ signal }) => whoIsIn(signal), retry: false });
+  const who = useQuery(whoQ());
   const [state, setState] = useState<State>('asks');
   const [why, setWhy] = useState<string>();
 
@@ -90,7 +67,13 @@ function Ask({ port }: { port: number }) {
     ) : (
       <p aria-busy="true">Reading who you are…</p>
     );
-  if (who.data === null) return <Logins port={port} />;
+  if (who.data === null)
+    return (
+      <Say title="Sign in first">
+        <p>You come back here after it, and are asked whether the CLI may be signed in.</p>
+        <Logins back={cliPage(port)} />
+      </Say>
+    );
 
   const busy = state === 'sends';
   const send = async () => {
@@ -127,7 +110,7 @@ function Ask({ port }: { port: number }) {
           <b>It was not signed in.</b> {why}
         </p>
       )}
-      <div className="cli-do">
+      <div className="door-do">
         <button
           type="button"
           className="btn"
@@ -144,28 +127,6 @@ function Ask({ port }: { port: number }) {
         <button type="button" className="btn pri" aria-disabled={busy} onClick={() => void send()}>
           {busy ? 'Signing in…' : failed ? 'Try again' : 'Sign in'}
         </button>
-      </div>
-    </Say>
-  );
-}
-
-function Logins({ port }: { port: number }) {
-  const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['cli-login', 'forges', port],
-    queryFn: ({ signal }) => logins(port, signal),
-    retry: false,
-  });
-  if (error && !data && !isFetching)
-    return <Unread title="The logins could not be read." error={error} onRetry={() => void refetch()} />;
-  return (
-    <Say title="Sign in first">
-      <p>You come back here after it, and are asked whether the CLI may be signed in.</p>
-      <div className="cli-do" aria-busy={!data}>
-        {data?.map(({ id, name, url }) => (
-          <a key={id} className="btn pri" href={url}>
-            Sign in with {name}
-          </a>
-        ))}
       </div>
     </Say>
   );

@@ -42,7 +42,7 @@ import { Avatar } from '../avatar';
 import { PullRow, pullKey, type RowAction } from './PullRow';
 import { actionError } from '../../lib/model/actions';
 import { nextMove } from '../../lib/model/pulls';
-import { apiPath } from '../../lib/base';
+import { loginUrl } from '../../lib/login';
 import { HELD_UNREAD } from '../../lib/model/words';
 import { Unread } from '../Unread';
 import { HeldRow, heldKey } from './HeldRow';
@@ -214,7 +214,7 @@ export function ActionsPage() {
             <Unread title="Your login could not be read." error={who.error} onRetry={() => void who.refetch()} />
           ) : !me ? (
             <div className="act-empty" data-testid="actions-no-login">
-              <b>Your login is not known.</b> <a href={apiPath('login')}>Sign in again</a> to see your pull requests.
+              <b>Your login is not known.</b> <a href={loginUrl()}>Sign in again</a> to see your pull requests.
             </div>
           ) : pullsQ.isError && !hasData ? (
             <Unread

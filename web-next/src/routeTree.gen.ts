@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as FlakesRouteImport } from './routes/flakes'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as MainRouteImport } from './routes/main'
 import { Route as PipelinesRouteImport } from './routes/pipelines'
 import { Route as PullsRouteImport } from './routes/pulls'
@@ -44,6 +45,11 @@ const ActionsRoute = ActionsRouteImport.update({
 const FlakesRoute = FlakesRouteImport.update({
   id: '/flakes',
   path: '/flakes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MainRoute = MainRouteImport.update({
@@ -146,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
+  '/login': typeof LoginRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
@@ -169,6 +176,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
+  '/login': typeof LoginRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/flakes': typeof FlakesRoute
+  '/login': typeof LoginRoute
   '/main': typeof MainRoute
   '/pipelines': typeof PipelinesRoute
   '/pulls': typeof PullsRoute
@@ -218,6 +227,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/flakes'
+    | '/login'
     | '/main'
     | '/pipelines'
     | '/pulls'
@@ -241,6 +251,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/flakes'
+    | '/login'
     | '/main'
     | '/pipelines'
     | '/pulls'
@@ -264,6 +275,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/flakes'
+    | '/login'
     | '/main'
     | '/pipelines'
     | '/pulls'
@@ -288,6 +300,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActionsRoute: typeof ActionsRoute
   FlakesRoute: typeof FlakesRoute
+  LoginRoute: typeof LoginRoute
   MainRoute: typeof MainRoute
   PipelinesRoute: typeof PipelinesRoute
   PullsRoute: typeof PullsRoute
@@ -329,6 +342,13 @@ declare module '@tanstack/react-router' {
       path: '/flakes'
       fullPath: '/flakes'
       preLoaderRoute: typeof FlakesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/main': {
@@ -464,6 +484,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActionsRoute: ActionsRoute,
   FlakesRoute: FlakesRoute,
+  LoginRoute: LoginRoute,
   MainRoute: MainRoute,
   PipelinesRoute: PipelinesRoute,
   PullsRoute: PullsRoute,
