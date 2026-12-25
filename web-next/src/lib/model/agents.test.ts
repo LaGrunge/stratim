@@ -15,6 +15,7 @@
 import { expect, it } from 'vitest';
 import type { Agent } from '../api/types';
 import {
+  addedWord,
   apart,
   draftOf,
   faultsOf,
@@ -55,6 +56,8 @@ it.each<[Partial<Agent>, string, string, string, string]>([
   [{ running: 1, capacity: 1 }, 'ok', 'At work', '', '1 of 1 place taken'],
   [{ state: 'silent', last_contact_at: at(3 * 3600) }, 'bad', 'Silent for 3h', '', ''],
   [{ state: 'silent', last_contact_at: at(120), running: 1 }, 'bad', 'Silent for 2 min', '', '1 workflow not ended'],
+  // the clock of the browser is behind
+  [{ state: 'silent', last_contact_at: at(-90) }, 'bad', 'Silent', '', ''],
   [{ state: 'outdated' }, 'bad', 'Outdated', 'update it to the release of the server', ''],
   [{ state: 'never', capacity: 0 }, 'bad', 'Never connected', 'added 1d ago', ''],
   [{ state: 'new', created_at: at(120) }, 'wait', 'Not connected yet', 'added 2 min ago', ''],
@@ -131,7 +134,7 @@ it('takes what is typed as it is meant, and tells what is wrong with it', () => 
   expect(row(' zone', 'c').filters).toEqual({ at: 1, text: '“zone” is there twice.' });
   expect(row('', 'c').filters?.text).toBe('“c” needs the name of its label.');
   expect(row('!', 'c').filters?.at).toBe(1);
-  expect(row('disk', '').filters?.text).toBe('“disk” needs a value; * is any.');
+  expect(row('disk', '').filters).toEqual({ at: 1, value: true, text: '“disk” needs a value; * is any.' });
   expect(row('org-id', '3').filters?.text).toBe('The server sets “org-id” itself.');
   expect(row(' ', '')).toEqual({});
 });
@@ -141,4 +144,15 @@ it('tells what somebody else made of it', () => {
   expect(nowWord(['name', 'no_schedule', 'filters'], f)).toBe(
     'its name is “b” now; it is turned off now; its labels are none now',
   );
+});
+
+it('tells of one just added whether it is there, and to start it only when that is of use', () => {
+  const start = /^Start an agent/;
+  expect(addedWord(of({ state: 'new' }), false)).toMatch(start);
+  expect(addedWord(of({ state: 'never' }), false)).toMatch(start);
+  expect(addedWord(undefined, true)).toMatch(start);
+  expect(addedWord(undefined, false)).toMatch(/^It was deleted meanwhile/);
+  expect(addedWord(of(), false)).toBe('It has connected.');
+  expect(addedWord(of({ state: 'outdated' }), false)).toMatch(/refuses it: update it/);
+  expect(addedWord(of({ state: 'silent' }), false)).toMatch(/is silent now/);
 });

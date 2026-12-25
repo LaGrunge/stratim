@@ -10287,10 +10287,6 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/AgentRow"
                     }
-                },
-                "silent_after_s": {
-                    "description": "SilentAfterS is how long, in seconds, an agent may tell nothing before it is\nsilent.",
-                    "type": "integer"
                 }
             }
         },
@@ -10393,6 +10389,10 @@ const docTemplate = `{
         "AgentRun": {
             "type": "object",
             "properties": {
+                "id": {
+                    "description": "ID is of the workflow: those of a matrix have one name.",
+                    "type": "string"
+                },
                 "pipeline": {
                     "type": "integer"
                 },

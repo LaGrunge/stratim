@@ -608,7 +608,7 @@ export type RegistryView = Req<G.RegistryView, 'address' | 'source'>;
 export type RegistryList = Omit<G.RegistryList, 'items'> & { items: RegistryView[] };
 
 /** G.AgentRun: a workflow an agent runs. */
-export type AgentRun = Req<G.AgentRun, 'repo' | 'pipeline' | 'workflow'>;
+export type AgentRun = Req<G.AgentRun, 'id' | 'repo' | 'pipeline' | 'workflow'>;
 /** G.AgentRow: an agent, without its token. */
 export type Agent = Omit<
   Req<

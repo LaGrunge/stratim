@@ -15,21 +15,21 @@
 // A list of what is set by name, as the secrets of a level: which holds, where
 // it is from and what it hides. The form of one stands in its place, on a
 // phone in a sheet; what is typed waits for Save, and is lost to nothing else.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useRouterState } from '@tanstack/react-router';
-import { drop, save, type Change, type Went } from '../../lib/api/changeHeld';
+import { Link } from '@tanstack/react-router';
+import { drop, save, type Change } from '../../lib/api/changeHeld';
 import { useLayout } from '../../lib/layout';
-import { tellLost } from '../../lib/left';
 import { byName, sameName, type Held, type HeldList } from '../../lib/model/held';
-import { aimOf, changedIn, hidesWord, orgOf, type Fields } from '../../lib/model/heldForm';
+import { aimOf, hidesWord, orgOf, type Fields } from '../../lib/model/heldForm';
 import type { Level } from '../../lib/model/settings';
 import { settingsLink } from '../../lib/settingsLinks';
 import { Item } from '../crons/CronMenu';
 import { Find } from '../filters/Find';
 import { Sheet, SheetHead } from '../Sheet';
 import { From } from './From';
-import { Bar, Question, RowMenu } from './HeldParts';
+import { CardEnd, How, Question, RowMenu } from './HeldParts';
+import { useAddress, useCard } from './useCard';
 import './Held.css';
 
 /** What there is to know of a kind; D: one as it is typed, by the names of its fields. */
@@ -90,14 +90,6 @@ export interface HeldProps {
   name: string;
 }
 
-interface Open<T> {
-  of?: T;
-  over?: T;
-  first?: string;
-  /** the row it stands in the place of till it is closed, though that one goes; a new one is above them */
-  at?: T;
-}
-
 /** With fewer rows there is nothing to search. */
 const MANY = 8;
 
@@ -148,210 +140,53 @@ export function HeldCard<T extends Held, D extends object>({
   const own = (n: string) =>
     rows.find((r) => r.mine && sameName(r.name, n)) ?? rows.find((r) => r.mine && kind.same(r.name, n));
 
-  const [open, setOpen] = useState<Open<T>>();
-  const [draft, setDraft] = useState(() => kind.draft());
-  /** as the form was opened: what differs is not saved yet */
-  const [start, setStart] = useState(draft);
-  /** closed, with what is typed kept */
-  const [aside, setAside] = useState(false);
-  /** Save was pressed: what is wrong is told from then on */
-  const [asked, setAsked] = useState(0);
-  const [went, setWent] = useState<Went<T>>();
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
-  const [said, setSaid] = useState('');
-  const [asking, setAsking] = useState<string>();
-  const [aimed, setAimed] = useState<string>();
-  const dirty = !!open && !same(draft, start);
-  // one form at a time: what is typed in it is not lost to another
-  const still = dirty || busy;
-
-  const of = open?.of && own(open.of.name);
-  const gone = !!open?.of && !of;
+  const the = useCard<T, D>({
+    ...{ level, name, section: change.kind, attr: 'name', find: own },
+    ...{ draft: kind.draft, fields: kind.fields, typed: kind.typed },
+    keyOf: (r) => r.name,
+    lost: (gone) => `Somebody else has deleted ${gone}.`,
+  });
+  const { open, of, draft, start, still, busy, aside, went, asking, aimed, show, close, setSaid } = the;
   const faults = open ? kind.faults(draft, !of) : {};
   const made = open && !open.of ? own(kind.name(draft)) : undefined;
   const title = open?.of?.name ?? (open?.over ? `Another ${open.over.name} here` : `Add a ${kind.one}`);
 
-  const card = useRef<HTMLDivElement>(null);
-  /** what gets the focus when what had it is gone */
-  const next = useRef<string>(undefined);
-  useEffect(() => {
-    // not of a render before what had it went
-    if (next.current === undefined || (open && !aside) || asking) return;
-    const to = next.current;
-    next.current = undefined;
-    // Safari gives it to the list when a button within is pressed
-    const has = document.activeElement;
-    if (has && has !== document.body && !has.matches('.h-l')) return;
-    const row = [...(card.current?.querySelectorAll<HTMLElement>('[data-name]') ?? [])].find(
-      (e) => e.dataset.name === to,
-    );
-    (row?.querySelector<HTMLElement>('.dos button') ?? card.current?.querySelector<HTMLElement>('.h-l'))?.focus();
-  }, [open, aside, asking, rows]);
-
-  const show = (to: Open<T>, keep?: Partial<D>) => {
-    const from = kind.draft(to.of ?? to.over);
-    next.current = undefined;
-    setStart(from);
-    setDraft({ ...from, ...keep, ...kind.named(from) });
-    setOpen({ ...to, at: to.of ?? to.over });
-    setAside(false);
-    setAsked(0);
-    setWent(undefined);
-    setSaid('');
-    setAsking(undefined);
-  };
-  const close = useCallback(() => {
-    if (sending.current) return;
-    next.current = open?.at?.name ?? '';
-    setOpen(undefined);
-    // a value that was typed is kept nowhere
-    const none = kind.draft();
-    setStart(none);
-    setDraft(none);
-    setAside(false);
-    setWent(undefined);
-  }, [open, kind]);
-  const putAside = () => {
-    if (!dirty && !busy) return close();
-    next.current = '';
-    setAside(true);
-  };
-  const set = (to: Partial<D>) => {
-    // what is typed while it is saved would not be in it
-    if (sending.current) return;
-    setWent(undefined);
-    setDraft((d) => ({ ...d, ...to }));
-  };
-
-  /** Somebody else changed it: what is not touched here is as it is now, and what both changed is told. */
-  const meet = useCallback(
-    (was: T, now: T) => {
-      const before = kind.fields(was);
-      const mine = changedIn(before, kind.typed(draft));
-      const theirs = changedIn(before, kind.fields(now));
-      const keys = theirs.filter((k) => mine.includes(k) && changedIn(kind.fields(now), kind.typed(draft)).includes(k));
-      const from = kind.draft(now) as Record<string, unknown>;
-      const take = Object.fromEntries(theirs.filter((k) => !mine.includes(k)).map((k) => [k, from[k]]));
-      setStart(from as D);
-      setDraft((d) => ({ ...d, ...take }));
-      setOpen((o) => o && { ...o, of: now });
-      if (keys.length) setWent({ is: 'met', now, keys });
-    },
-    [kind, draft],
-  );
-  useEffect(() => {
-    if (busy || !of || !open?.of || same(of, open.of)) return;
-    if (changedIn(kind.fields(open.of), kind.fields(of)).length) meet(open.of, of);
-    else setOpen({ ...open, of });
-  }, [busy, of, open, kind, meet]);
-
-  const alive = useRef(true);
-  /** another page was asked for meanwhile: this one is there till that is loaded, but nobody reads it */
-  const going = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => void (alive.current = false);
-  }, []);
-  /** Told over the page that is open by now. */
-  const left = (called: string, r: Went<T>) => {
-    const why = {
-      gone: 'Somebody else deleted it.',
-      taken: 'Somebody else made one of the name meanwhile.',
-      unsure: 'No answer came. One of the name is there: save it again there to be sure.',
-    };
-    if (r.is !== 'done')
-      tellLost({
-        at: level,
-        name,
-        section: change.kind,
-        title: called,
-        known: r.is === 'failed' ? r.known : r.is !== 'unsure',
-        why: r.is === 'failed' ? r.why : r.is === 'met' ? 'Somebody else changed it too.' : why[r.is],
-      });
-  };
   const c: Change<T> = { ...change, qc, fields: kind.fields };
   const changed = () =>
     Object.fromEntries(
       Object.entries(draft).filter(([key, to]) => !same(to, (start as Record<string, unknown>)[key])),
     ) as Partial<D>;
-  const does = async (called: string, what: () => Promise<Went<T>>) => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    setWent(undefined);
-    const r = await what();
-    sending.current = false;
-    if (!alive.current || going.current) left(called, r);
-    going.current = false;
-    if (!alive.current) return;
-    setBusy(false);
-    return r;
-  };
 
   const send = async () => {
-    if (sending.current || !open) return;
-    if (made || Object.keys(faults).length) return setAsked((n) => n + 1);
+    if (the.sending.current || !open) return;
+    if (made || Object.keys(faults).length) return the.setTried((n) => n + 1);
     const called = kind.name(draft);
-    const r = await does(called, () =>
+    const r = await the.does(called, () =>
       save(c, { was: of, name: kind.named(draft), to: kind.typed(draft), value: kind.value(draft) }),
     );
     if (!r) return;
     if (r.is === 'done') {
       close();
-      setAimed(called);
+      the.setAimed(called);
       setSaid(`${called} is saved. Pipelines get it from their next start on.`);
       return;
     }
-    if (r.is === 'met') meet(of!, r.now);
+    if (r.is === 'met') the.meet(of!, r.now);
     if (r.is === 'unsure') {
       // from here on it is a change of that one
-      setStart(kind.draft(r.now));
-      setOpen({ of: r.now, at: open.at });
+      the.setStart(kind.draft(r.now));
+      the.setOpen({ of: r.now, at: open.at });
     }
-    setWent(r);
+    the.setWent(r);
   };
   const remove = async (row: T) => {
-    const r = await does(row.name, () => drop(c, row.name));
+    const r = await the.does(row.name, () => drop(c, row.name));
     if (!r) return;
-    if (r.is === 'failed') return setWent(r);
-    next.current = '';
-    setAsking(undefined);
+    if (r.is === 'failed') return the.setWent(r);
+    the.answered();
     setSaid(`${row.name} is deleted.`);
   };
-  const ask = (row: T) => {
-    if (still) return;
-    next.current = undefined;
-    setOpen(undefined);
-    setWent(undefined);
-    setSaid('');
-    setAsking(row.name);
-  };
-
-  const keep = () => {
-    if (busy) return;
-    next.current = asking;
-    setAsking(undefined);
-    setWent(undefined);
-  };
-  const lost = !busy && !!asking && !own(asking);
-  useEffect(() => {
-    if (!lost) return;
-    next.current = '';
-    setAsking(undefined);
-    setWent(undefined);
-    setSaid(`Somebody else has deleted ${asking}.`);
-  }, [lost, asking]);
-
-  // the one the address names, or a new one (?new), once for each address
-  const hash = useRouterState({ select: (s) => s.location.hash });
-  const fresh = useRouterState({ select: (s) => 'new' in s.location.search });
-  const led = useRef<string>(undefined);
-  useEffect(() => {
-    const to = `${fresh}#${hash}`;
-    if (led.current === to) return;
-    led.current = to;
-    if (still) return;
+  useAddress(still, (hash, fresh) => {
     const aim = aimOf(
       hash,
       rows.map((r) => r.name),
@@ -359,16 +194,10 @@ export function HeldCard<T extends Held, D extends object>({
     );
     if (!aim) return fresh ? show({}) : undefined;
     if (aim.gone !== undefined) return setSaid(`There is no ${aim.gone} here.`);
-    setAimed(aim.name);
+    the.setAimed(aim.name);
     const row = rows.find((r) => r.name === aim.name)!;
     if (aim.field !== undefined) show({ [row.mine ? 'of' : 'over']: row, first: aim.field });
-  }, [hash, fresh]);
-  useEffect(() => {
-    if (!aimed) return;
-    [...(card.current?.querySelectorAll('[data-name]') ?? [])]
-      .find((e) => (e as HTMLElement).dataset.name === aimed)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [aimed]);
+  });
 
   const [typed, setTyped] = useState('');
   const [onlyOdd, setOnlyOdd] = useState(false);
@@ -390,20 +219,9 @@ export function HeldCard<T extends Held, D extends object>({
     return place && stands && !all.includes(stands) ? byName([...all, stands]) : all;
   }, [rows, typed, onlyOdd, odds, odd, stands, place, aimed, text]);
   const find = (t: string) => {
-    setAimed(undefined);
+    the.setAimed(undefined);
     setTyped(t);
   };
-
-  const live = useRef({ dirty, busy });
-  useEffect(() => void (live.current = { dirty, busy }));
-  const holds = useCallback(() => live.current.dirty, []);
-  // one on its way goes on without the page, and is told elsewhere if it fails
-  const leaves = useCallback(({ current, next: to }: { current: { pathname: string }; next: { pathname: string } }) => {
-    const away = current.pathname !== to.pathname;
-    if (away && live.current.busy) going.current = true;
-    return away && live.current.dirty && !live.current.busy;
-  }, []);
-  const leaving = useBlocker({ shouldBlockFn: leaves, enableBeforeUnload: holds, withResolver: true });
 
   const form = open && !aside && (
     <Form
@@ -411,32 +229,21 @@ export function HeldCard<T extends Held, D extends object>({
       level={level}
       name={name}
       draft={draft}
-      set={set}
+      set={the.set}
       of={of}
       over={open.over ?? rows.find((r) => !r.mine && kind.same(r.name, kind.name(draft)))}
       fixed={!!(open.of ?? open.over)}
-      taken={made && (() => show({ of: made }, changed()))}
-      faults={asked ? faults : {}}
+      taken={made && (() => show({ of: made }, { ...changed(), ...kind.named(kind.draft(made)) }))}
+      faults={the.tried ? faults : {}}
       first={open.first}
-      gone={gone}
+      gone={the.gone}
       busy={busy}
-      told={went && <How went={went} kind={kind} fresh={!of} />}
+      told={went && <How went={went} now={kind.now} fresh={!of} />}
       onSave={() => void send()}
       onCancel={close}
-      onAside={putAside}
+      onAside={the.putAside}
     />
   );
-  useEffect(() => {
-    // on a phone it is in a sheet, beside the card
-    if (asked) document.querySelector<HTMLElement>('.stg .fm :is([aria-invalid="true"], .er button)')?.focus();
-  }, [asked]);
-
-  /** where the focus was last in the form */
-  const typedIn = useRef<HTMLElement>(null);
-  const stay = () => {
-    leaving.reset?.();
-    if (typedIn.current?.isConnected) typedIn.current.focus();
-  };
 
   const waits = {
     'aria-disabled': still,
@@ -460,7 +267,7 @@ export function HeldCard<T extends Held, D extends object>({
       return (
         <>
           {button(word, row, edit)}
-          {row.mine && button('Delete', row, () => ask(row))}
+          {row.mine && button('Delete', row, () => the.ask(row.name))}
         </>
       );
     return (
@@ -471,7 +278,7 @@ export function HeldCard<T extends Held, D extends object>({
             {row.mine && (
               <>
                 <div className="pop-sep" role="separator" />
-                <Item bad onClick={shut(() => ask(row))}>
+                <Item bad onClick={shut(() => the.ask(row.name))}>
                   Delete…
                 </Item>
               </>
@@ -528,7 +335,7 @@ export function HeldCard<T extends Held, D extends object>({
             busy={busy}
             failed={went?.is === 'failed' ? went : undefined}
             onYes={() => void remove(row)}
-            onNo={keep}
+            onNo={the.keep}
           >
             {loses(row)}
           </Question>
@@ -546,14 +353,7 @@ export function HeldCard<T extends Held, D extends object>({
   return (
     <>
       {head(!!rows.length && add())}
-      <div
-        className="card held"
-        ref={card}
-        data-testid="held"
-        onFocus={({ target }) => {
-          if (target.matches('.fm :is(input, textarea)')) typedIn.current = target;
-        }}
-      >
+      <div className="card held" ref={the.card} data-testid="held" onFocus={the.onFocus}>
         {!!rows.length && (
           <div className="h-f">
             {rows.length >= MANY && (
@@ -583,7 +383,7 @@ export function HeldCard<T extends Held, D extends object>({
           className="h-l"
           tabIndex={-1}
           aria-label={kind.title}
-          onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && asking && keep()}
+          onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && asking && the.keep()}
         >
           {shown.map((row) => (place && row === stands ? <li key={place.name.toLowerCase()}>{form}</li> : line(row)))}
         </ul>
@@ -596,71 +396,14 @@ export function HeldCard<T extends Held, D extends object>({
         {!!rows.length && !shown.length && (
           <p className="none">{typed.trim() ? `None has “${typed.trim()}”.` : 'There is none.'}</p>
         )}
-        <p role="status" className={said ? 'foot h-s' : 'vh'}>
-          {said}
-        </p>
-        {leaving.status === 'blocked' ? (
-          <Bar title="Leave without saving?" no="Stay" yes="Leave" esc onNo={stay} onYes={leaving.proceed}>
-            What you typed of {kind.name(draft) || `a new ${kind.one}`} is lost.
-          </Bar>
-        ) : (
-          aside && (
-            <Bar
-              title={`${kind.name(draft) || `A new ${kind.one}`} is not saved.`}
-              no="Go on"
-              yes="Throw it away"
-              busy={busy}
-              onNo={() => setAside(false)}
-              onYes={close}
-            >
-              What you typed is kept while this page is open.
-            </Bar>
-          )
-        )}
+        <CardEnd the={the} called={kind.name(draft)} one={kind.one} />
       </div>
       {phone && form && (
-        <Sheet aria-label={title} onClose={putAside}>
-          <SheetHead title={title} onClose={putAside} />
+        <Sheet aria-label={title} onClose={the.putAside}>
+          <SheetHead title={title} onClose={the.putAside} />
           {form}
         </Sheet>
       )}
     </>
   );
-}
-
-/** How the last try went. */
-function How<T extends Held, D>({ went, kind, fresh }: { went: Went<T>; kind: Kind<T, D>; fresh: boolean }) {
-  switch (went.is) {
-    case 'met':
-      return (
-        <>
-          <b>Somebody else changed it too:</b> {went.keys.map((key) => kind.now(key, went.now)).join('; ')}. Save again
-          to have yours.
-        </>
-      );
-    case 'taken':
-      return <b>Not saved: somebody else made one of this name meanwhile.</b>;
-    case 'unsure':
-      return (
-        <>
-          <b>It is not known whether it was saved.</b> No answer came. One of this name is there now with the same
-          fields, and it may be of somebody else. Save again: then it has what you typed.
-        </>
-      );
-    case 'gone':
-      return <b>Not saved: somebody else deleted it meanwhile.</b>;
-    case 'failed':
-      return went.known ? (
-        <>
-          <b>It was not saved.</b> {went.why}
-        </>
-      ) : (
-        <>
-          <b>It is not known whether it was saved.</b> {went.why}{' '}
-          {fresh ? 'See the list before you save it again.' : 'Save again: it changes nothing twice.'}
-        </>
-      );
-    default:
-      return null;
-  }
 }

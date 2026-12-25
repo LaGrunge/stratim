@@ -14,8 +14,10 @@
 
 // What the lists of the settings ask, and the menu of a row of theirs.
 import { useEffect, useRef, type ReactNode } from 'react';
+import type { Went } from '../../lib/api/changeHeld';
 import { useSecondClick } from '../../lib/secondClick';
 import { Menu } from '../crons/CronMenu';
+import type { useCard } from './useCard';
 
 export function RowMenu({ children, ...rest }: Pick<Parameters<typeof Menu>[0], 'name' | 'busy' | 'children'>) {
   const button = useRef<HTMLButtonElement>(null);
@@ -100,7 +102,7 @@ export function Question({
 }
 
 /** What is asked at the end of the card, in view wherever the page is. */
-export function Bar({
+function Bar({
   title,
   no,
   yes,
@@ -144,5 +146,80 @@ export function Bar({
         {no}
       </button>
     </div>
+  );
+}
+
+/** How the last try went. */
+export function How<T>({ went, now, fresh }: { went: Went<T>; now: (key: string, of: T) => string; fresh: boolean }) {
+  switch (went.is) {
+    case 'met':
+      return (
+        <>
+          <b>Somebody else changed it too:</b> {went.keys.map((key) => now(key, went.now)).join('; ')}. Save again to
+          have yours.
+        </>
+      );
+    case 'taken':
+      return <b>Not saved: somebody else made one of this name meanwhile.</b>;
+    case 'unsure':
+      return (
+        <>
+          <b>It is not known whether it was saved.</b> No answer came. One of this name is there now with the same
+          fields, and it may be of somebody else. Save again: then it has what you typed.
+        </>
+      );
+    case 'gone':
+      return <b>Not saved: somebody else deleted it meanwhile.</b>;
+    case 'failed':
+      return went.known ? (
+        <>
+          <b>It was not saved.</b> {went.why}
+        </>
+      ) : (
+        <>
+          <b>It is not known whether it was saved.</b> {went.why}{' '}
+          {fresh ? 'See the list before you save it again.' : 'Save again: it changes nothing twice.'}
+        </>
+      );
+    default:
+      return null;
+  }
+}
+
+/** The end of a card: what was said last, and what is asked of a form that is not saved. */
+export function CardEnd({
+  the: { said, leaving, stay, aside, busy, setAside, close },
+  called,
+  one,
+}: {
+  the: Pick<ReturnType<typeof useCard>, 'said' | 'leaving' | 'stay' | 'aside' | 'busy' | 'setAside' | 'close'>;
+  called: string;
+  /** a secret */
+  one: string;
+}) {
+  return (
+    <>
+      <p role="status" className={said ? 'foot h-s' : 'vh'}>
+        {said}
+      </p>
+      {leaving.status === 'blocked' ? (
+        <Bar title="Leave without saving?" no="Stay" yes="Leave" esc onNo={stay} onYes={leaving.proceed}>
+          What you typed of {called || `a new ${one}`} is lost.
+        </Bar>
+      ) : (
+        aside && (
+          <Bar
+            title={`${called || `A new ${one}`} is not saved.`}
+            no="Go on"
+            yes="Throw it away"
+            busy={busy}
+            onNo={() => setAside(false)}
+            onYes={close}
+          >
+            What you typed is kept while this page is open.
+          </Bar>
+        )
+      )}
+    </>
   );
 }

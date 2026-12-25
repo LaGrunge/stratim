@@ -131,9 +131,6 @@ test('what becomes of one of the autoscaler is told before it is turned off or d
   await button(page, 'Delete').click();
   await expect(row(page, 24)).toHaveCount(0);
   await expect(said(page)).toContainText('pool-1-agent-q7rs is deleted.');
-  await card(page)
-    .getByRole('button', { name: /^Pool 1/ })
-    .click();
   await button(page, 'Edit pool-1-agent-k3f9').click();
   await expect(field(page, 'Name')).toHaveAttribute('readonly', '');
   await expect(form(page)).toContainText('The autoscaler knows it by this name');
@@ -162,7 +159,7 @@ test('one is added, renamed, given labels, turned off and on, and deleted', asyn
   await field(page, 'Label 1').fill('zone');
   await button(page, 'Save').click();
   await expect(form(page)).toContainText('“zone” needs a value; * is any.');
-  await expect(field(page, 'Label 1')).toBeFocused();
+  await expect(field(page, 'Value 1')).toBeFocused();
   await field(page, 'Value 1').fill('b');
   await field(page, 'Label 2').fill('!sign');
   await field(page, 'Value 2').fill('yes');
@@ -255,6 +252,98 @@ test('what somebody else changed is told, and one that is gone saves nothing', a
   await expect(button(page, 'Save')).toHaveCount(0);
   await button(page, 'Cancel').click();
   await expect(form(page)).toHaveCount(0);
+});
+
+test('of two who change one, each has the fields only they changed', async ({ page }) => {
+  const sent = changes(page);
+  await open(page);
+  await button(page, 'Edit build-02').click();
+  await field(page, 'Name').fill('mine');
+  await fixture(page, 'renamed=2=theirs&labels=2=c&off=2');
+  await button(page, 'Save').click();
+  await expect(form(page).getByRole('alert')).toContainText('its name is “theirs” now');
+  await expect(field(page, 'Name')).toHaveValue('mine');
+  await expect(field(page, 'Value 1')).toHaveValue('c');
+  await expect(page.getByRole('checkbox', { name: /^Turned off/ })).toBeChecked();
+  await heardAgain(page);
+  await button(page, 'Save').click();
+  await expect(row(page, 2)).toContainText('mine');
+  expect(sent).toEqual([
+    { method: 'PATCH', path: '/api/agents/2', body: { name: 'mine', no_schedule: true, filters: { zone: 'c' } } },
+  ]);
+});
+
+test('an admin of the server opens the agents of anybody, others are not led there', async ({ page }) => {
+  await fixture(page, 'other=1');
+  await open(page);
+  await row(page, 30).getByRole('link', { name: 'somebody' }).click();
+  await expect(page).toHaveURL(/\/o\/somebody\/settings\/agents$/);
+  await expect(row(page, 30)).toContainText('laptop');
+  await expect(only(page)).toBeVisible();
+  await page.goto('/o/nobody/settings/agents');
+  await expect(page.getByText('Not found')).toBeVisible();
+  await page.request.post('/__fixture/settings?mode=reader');
+  await page.goto('/o/somebody/settings/agents');
+  await expect(page.getByText('Not found')).toBeVisible();
+});
+
+test('both workflows of a matrix are listed, though they have one name', async ({ page }) => {
+  const wrong: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()));
+  await fixture(page, 'matrix=2');
+  await open(page);
+  await button(page, '2 of 4 places taken').click();
+  await expect(row(page, 2).locator('.a-w code')).toHaveText(['tests', 'tests']);
+  await fixture(page, 'idle=2');
+  await expect(row(page, 2)).toContainText('Free', { timeout: 15_000 });
+  await expect(row(page, 2).locator('.a-w')).toHaveCount(0);
+  expect(wrong).toEqual([]);
+});
+
+test('nothing is refused before it is known what the server lets have', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route('**/api/v2/settings/schema', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(YOU);
+  await expect(page.locator('.stg [aria-busy=true]')).toBeVisible();
+  await expect(page.getByText('On this server only its admins add agents.')).toHaveCount(0);
+  answer();
+  await expect(card(page)).toContainText('No agents yet.');
+});
+
+test('one that is searched and left out by the filter is told of', async ({ page }) => {
+  await open(page);
+  await button(page, '2 not at work').click();
+  await page.getByRole('textbox', { name: 'Find an agent' }).fill('build-02');
+  await expect(card(page)).toContainText('One has “build-02”, but not of the 2 not at work.');
+  await button(page, 'Look in all').click();
+  await expect(row(page, 2)).toBeVisible();
+});
+
+test('a pool that an address opened can be folded', async ({ page }) => {
+  await fixture(page, 'mode=pools');
+  await open(page, SERVER + '#24');
+  await expect(row(page, 24)).toBeInViewport();
+  const pool = card(page).getByRole('button', { name: /^Pool 1/ });
+  await pool.click();
+  await expect(row(page, 24)).toHaveCount(0);
+  await pool.click();
+  await expect(row(page, 24)).toBeVisible();
+});
+
+test('one just added that somebody deletes is not to be started any more', async ({ page }) => {
+  await open(page, SERVER + '?new');
+  await field(page, 'Name').fill('build-03');
+  await button(page, 'Save').click();
+  const added = page.getByRole('group', { name: 'build-03 is added' });
+  await expect(added).toContainText('Start an agent on its machine');
+  await fixture(page, 'gone=101');
+  await expect(added).toContainText('It was deleted meanwhile', { timeout: 15_000 });
+  await expect(added).not.toContainText('Start an agent');
+  await expect(button(page, 'Show the token')).toHaveCount(0);
 });
 
 test('what is typed is kept when the form is put aside, and asked about before it is left', async ({ page }) => {

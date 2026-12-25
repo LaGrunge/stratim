@@ -63,11 +63,13 @@ func TestAgentLists(t *testing.T) {
 	lost := agent("lost", 9999, func(*model.Agent) {})
 
 	q := queue_mocks.NewMockQueue(t)
-	task := func(name string, repo *model.Repo, a *model.Agent) *model.Task {
-		return &model.Task{Name: name, RepoID: repo.ID, PipelineID: env.pipelines[repo.ID].ID, AgentID: a.ID}
+	task := func(id, name string, repo *model.Repo, a *model.Agent) *model.Task {
+		return &model.Task{ID: id, Name: name, RepoID: repo.ID, PipelineID: env.pipelines[repo.ID].ID, AgentID: a.ID}
 	}
 	q.EXPECT().Info(mock.Anything).Return(queue.InfoT{Running: []*model.Task{
-		task("test", env.mine, box), task("build", env.mine, box), task("hidden", env.other, box), task("web", env.other, shared),
+		// two of a matrix have one name
+		task("4", "test", env.mine, box), task("2", "test", env.mine, box), task("3", "build", env.mine, box),
+		task("5", "hidden", env.other, box), task("1", "web", env.other, shared),
 	}}).Maybe()
 	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
@@ -106,7 +108,11 @@ func TestAgentLists(t *testing.T) {
 			ID: box.ID, Name: "box", Org: &view.AgentOrg{ID: acme.ID, Name: "acme"}, State: is.State,
 			Platform: "linux/arm64", Backend: "docker", Version: "next", Capacity: 4,
 			Labels: map[string]string{"gpu": "yes"}, Filters: map[string]string{"disk": "fast"},
-			Running: 3, Runs: []view.AgentRun{{Repo: "owner/mine", PipelineID: of, Pipeline: 1, Workflow: "build"}, {Repo: "owner/mine", PipelineID: of, Pipeline: 1, Workflow: "test"}},
+			Running: 4, Runs: []view.AgentRun{
+				{ID: "3", Repo: "owner/mine", PipelineID: of, Pipeline: 1, Workflow: "build"},
+				{ID: "2", Repo: "owner/mine", PipelineID: of, Pipeline: 1, Workflow: "test"},
+				{ID: "4", Repo: "owner/mine", PipelineID: of, Pipeline: 1, Workflow: "test"},
+			},
 		}, is, "one in a repo they may not read is counted alone")
 
 		// the token is told of the one asked for, and of the organization's own only
@@ -118,8 +124,7 @@ func TestAgentLists(t *testing.T) {
 
 	list := tell[view.AgentList](t, env, all, admin)
 	require.Len(t, list.Items, 4)
-	assert.EqualValues(t, 120, list.SilentAfterS)
-	assert.Len(t, list.Items[0].Runs, 3)
+	assert.Len(t, list.Items[0].Runs, 4)
 	assert.Equal(t, pooled.Name, list.Items[1].Name)
 	assert.Equal(t, "1", list.Items[1].Pool)
 	assert.True(t, list.Items[1].TurnedOff)
@@ -127,7 +132,7 @@ func TestAgentLists(t *testing.T) {
 	assert.Equal(t, "new", list.Items[1].State)
 	assert.True(t, list.Items[2].SharedToken)
 	assert.Zero(t, list.Items[2].Capacity, "not told yet")
-	assert.Equal(t, []view.AgentRun{{Repo: "owner/other", PipelineID: env.pipelines[env.other.ID].ID, Pipeline: 1, Workflow: "web"}}, list.Items[2].Runs)
+	assert.Equal(t, []view.AgentRun{{ID: "1", Repo: "owner/other", PipelineID: env.pipelines[env.other.ID].ID, Pipeline: 1, Workflow: "web"}}, list.Items[2].Runs)
 	assert.Equal(t, &view.AgentOrg{ID: lost.OrgID}, list.Items[3].Org, "its organization is deleted")
 
 	for _, path := range []string{all, ofOrg} {
@@ -137,6 +142,14 @@ func TestAgentLists(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, path, nil).Code)
 		bot := http.Header{bottoken.Header: {env.token(t, allScopes, env.mine.ID)}}
 		assert.NotEqual(t, http.StatusOK, env.do(http.MethodGet, path, bot).Code, "not with a bot token")
+	}
+
+	// an admin of the server opens the own organization of anybody by its name
+	theirs := &model.Org{Name: "somebody", IsUser: true, ForgeID: env.owner.ForgeID}
+	require.NoError(t, env.store.OrgCreate(theirs))
+	assert.Equal(t, theirs.ID, tell[model.Org](t, env, "/api/orgs/lookup/somebody", admin).ID)
+	for _, path := range []string{"settings", "agents"} {
+		assert.Equal(t, http.StatusOK, env.do(http.MethodGet, fmt.Sprintf("/api/v2/orgs/%d/%s", theirs.ID, path), admin).Code, path)
 	}
 
 	orig := server.Config.Agent.DisableUserRegisteredAgentRegistration

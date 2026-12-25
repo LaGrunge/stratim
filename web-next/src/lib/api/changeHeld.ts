@@ -25,7 +25,8 @@ import { sendV1 } from './v1';
 
 /** How it went. */
 export type Went<T> =
-  | { is: 'done' }
+  /** id: of one that was added, where it has one */
+  | { is: 'done'; id?: number }
   /** somebody else made one of the name meanwhile */
   | { is: 'taken' }
   /** no answer came, and one of the name with the same fields is there: it may be of somebody else */

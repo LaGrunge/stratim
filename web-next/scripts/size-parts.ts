@@ -70,7 +70,7 @@ export const BUDGETS: Record<string, Budget> = {
   },
   Secrets: {
     name: 'the secrets in the settings',
-    js: 12.3,
+    js: 12.7,
     css: 1.7,
     within: 'r._owner._repo.settings._-_section_',
   },
@@ -84,7 +84,7 @@ export const BUDGETS: Record<string, Budget> = {
   'cli.auth': { name: 'the page a login of the CLI opens', js: 4.3, css: 0.5 },
   Agents: {
     name: 'the agents in the settings',
-    js: 16.2,
+    js: 17.3,
     css: 2.75,
     within: 'o._org.settings._-_section_',
   },

@@ -4135,9 +4135,6 @@
           "items": {
             "$ref": "#/definitions/AgentRow"
           }
-        },
-        "silent_after_s": {
-          "type": "integer"
         }
       }
     },
@@ -4231,6 +4228,9 @@
     "AgentRun": {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "string"
+        },
         "pipeline": {
           "type": "integer"
         },

@@ -17,23 +17,18 @@ package view
 import (
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"regexp"
 	"slices"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
 )
 
 // AgentList are the agents of the server, or of an organization. No token is told.
 type AgentList struct {
 	// Items are in the order they were added.
 	Items []AgentRow `json:"items"`
-	// SilentAfterS is how long, in seconds, an agent may tell nothing before it is
-	// silent.
-	SilentAfterS int64 `json:"silent_after_s"`
 } //	@name	AgentList
 
 // AgentRow is an agent, whether it is there and what it runs.
@@ -78,6 +73,8 @@ type AgentOrg struct {
 
 // AgentRun is a workflow that an agent runs.
 type AgentRun struct {
+	// ID is of the workflow: those of a matrix have one name.
+	ID         string `json:"id"`
 	Repo       string `json:"repo"`
 	PipelineID int64  `json:"pipeline_id"`
 	Pipeline   int64  `json:"pipeline"`
@@ -117,17 +114,17 @@ func (s *Service) Agents(ctx context.Context, a *Access) (*AgentList, error) {
 	}
 	orgs := make(map[int64]*AgentOrg)
 	for _, agent := range agents {
-		if agent.OrgID == model.IDNotSet || orgs[agent.OrgID] != nil {
-			continue
+		if agent.OrgID != model.IDNotSet {
+			// one that was deleted has no name, and its agent is told still: somebody has to delete it
+			orgs[agent.OrgID] = &AgentOrg{ID: agent.OrgID}
 		}
-		org, err := a.Store().OrgGet(agent.OrgID)
-		if errors.Is(err, types.ErrRecordNotExist) {
-			// it was deleted, and its agent is told still: somebody has to delete it
-			org = &model.Org{ID: agent.OrgID}
-		} else if err != nil {
-			return nil, err
-		}
-		orgs[agent.OrgID] = &AgentOrg{ID: agent.OrgID, Name: org.Name}
+	}
+	names, err := a.Store().OrgNames(slices.Sorted(maps.Keys(orgs))...)
+	if err != nil {
+		return nil, err
+	}
+	for id, name := range names {
+		orgs[id].Name = name
 	}
 	return s.agentList(ctx, a, agents, orgs)
 }
@@ -156,7 +153,7 @@ func (s *Service) agentList(ctx context.Context, a *Access, agents []*model.Agen
 	if s.Now != nil {
 		now = s.Now()
 	}
-	list := &AgentList{Items: make([]AgentRow, 0, len(agents)), SilentAfterS: int64(agentSilentAfter / time.Second)}
+	list := &AgentList{Items: make([]AgentRow, 0, len(agents))}
 	for _, agent := range agents {
 		v := AgentRow{
 			ID: agent.ID, Name: agent.Name, Org: orgs[agent.OrgID],
@@ -211,11 +208,11 @@ func agentRuns(a *Access, agents []*model.Agent, tasks map[int64][]*model.Task) 
 		for _, task := range tasks[agent.ID] {
 			name, number := names[task.RepoID], numbers[task.PipelineID]
 			if name != "" && number != 0 {
-				runs[agent.ID] = append(runs[agent.ID], AgentRun{Repo: name, PipelineID: task.PipelineID, Pipeline: number, Workflow: task.Name})
+				runs[agent.ID] = append(runs[agent.ID], AgentRun{ID: task.ID, Repo: name, PipelineID: task.PipelineID, Pipeline: number, Workflow: task.Name})
 			}
 		}
 		slices.SortFunc(runs[agent.ID], func(x, y AgentRun) int {
-			return cmp.Or(cmp.Compare(x.PipelineID, y.PipelineID), cmp.Compare(x.Workflow, y.Workflow))
+			return cmp.Or(cmp.Compare(x.PipelineID, y.PipelineID), cmp.Compare(x.Workflow, y.Workflow), cmp.Compare(x.ID, y.ID))
 		})
 	}
 	return runs, nil

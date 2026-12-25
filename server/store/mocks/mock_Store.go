@@ -9687,6 +9687,77 @@ func (_c *MockStore_OrgLookup_Call) RunAndReturn(run func(s string) (*model.Org,
 	return _c
 }
 
+// OrgNames provides a mock function for the type MockStore
+func (_mock *MockStore) OrgNames(ids ...int64) (map[int64]string, error) {
+	var tmpRet mock.Arguments
+	if len(ids) > 0 {
+		tmpRet = _mock.Called(ids)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for OrgNames")
+	}
+
+	var r0 map[int64]string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]string, error)); ok {
+		return returnFunc(ids...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]string); ok {
+		r0 = returnFunc(ids...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(ids...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_OrgNames_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OrgNames'
+type MockStore_OrgNames_Call struct {
+	*mock.Call
+}
+
+// OrgNames is a helper method to define mock.On call
+//   - ids ...int64
+func (_e *MockStore_Expecter) OrgNames(ids ...any) *MockStore_OrgNames_Call {
+	return &MockStore_OrgNames_Call{Call: _e.mock.On("OrgNames",
+		append([]any{}, ids...)...)}
+}
+
+func (_c *MockStore_OrgNames_Call) Run(run func(ids ...int64)) *MockStore_OrgNames_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_OrgNames_Call) Return(int64ToString map[int64]string, err error) *MockStore_OrgNames_Call {
+	_c.Call.Return(int64ToString, err)
+	return _c
+}
+
+func (_c *MockStore_OrgNames_Call) RunAndReturn(run func(ids ...int64) (map[int64]string, error)) *MockStore_OrgNames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // OrgOfOwner provides a mock function for the type MockStore
 func (_mock *MockStore) OrgOfOwner(forgeID int64, owner model.ForgeRemoteID) (*model.Org, error) {
 	ret := _mock.Called(forgeID, owner)

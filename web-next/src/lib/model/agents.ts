@@ -22,7 +22,11 @@ import { isAway } from './agentsMark';
 /** Whether an agent does what it is there for: at work, off on purpose, on its way, or not though it should. */
 export type Stand = 'ok' | 'off' | 'wait' | 'bad';
 
-const since = (iso: string | undefined, now: number) => ago(iso, now).replace(/ ago$/, '');
+/** Not known when the clock of the browser is behind. */
+const since = (iso: string | undefined, now: number) => {
+  const word = ago(iso, now);
+  return word.endsWith(' ago') ? ` for ${word.slice(0, -4)}` : '';
+};
 
 export const isAtWork = (a: Agent) => !a.turned_off && a.state === 'here';
 
@@ -36,7 +40,7 @@ export function standOf(a: Agent): Stand {
 export function stateWord(a: Agent, now: number): string {
   const away = {
     here: '',
-    silent: `silent for ${since(a.last_contact_at, now)}`,
+    silent: `silent${since(a.last_contact_at, now)}`,
     outdated: 'outdated',
     new: 'not connected yet',
     never: 'never connected',
@@ -51,6 +55,15 @@ export function stateMore(a: Agent, now: number): string {
   if (a.state === 'new' || a.state === 'never') return `added ${ago(a.created_at, now)}`;
   if (a.state === 'outdated') return 'update it to the release of the server';
   return '';
+}
+
+/** Of one that was just added, whose token is shown; old: the list could not be read since. */
+export function addedWord(a: Agent | undefined, old: boolean): string {
+  if (!a && !old) return 'It was deleted meanwhile, and its token is good for nothing.';
+  if (a?.state === 'here') return 'It has connected.';
+  if (a?.state === 'silent') return 'It has connected, and is silent now.';
+  if (a?.state === 'outdated') return 'It is of another release than the server, which refuses it: update it.';
+  return 'Start an agent on its machine with this token as WOODPECKER_AGENT_SECRET, and the address of the server as WOODPECKER_SERVER.';
 }
 
 /** What it runs, for the button that tells more. */
@@ -132,7 +145,7 @@ export interface FilterRow {
 
 export interface AgentDraft {
   name: string;
-  off: boolean;
+  no_schedule: boolean;
   /** the last is empty, for one more */
   filters: readonly FilterRow[];
 }
@@ -152,7 +165,7 @@ export const withSpare = (rows: readonly FilterRow[]): FilterRow[] =>
 
 export const draftOf = (a?: Agent): AgentDraft => ({
   name: a?.name ?? '',
-  off: a?.turned_off ?? false,
+  no_schedule: a?.turned_off ?? false,
   filters: withSpare(sorted(a?.filters ?? {}).map(([key, value]) => ({ key, value }))),
 });
 
@@ -167,7 +180,7 @@ export const fieldsOf = (a: Agent): AgentFields => ({
 
 export const typedOf = (d: AgentDraft): AgentFields => ({
   name: d.name.trim(),
-  no_schedule: d.off,
+  no_schedule: d.no_schedule,
   filters: ordered(Object.fromEntries(d.filters.filter((r) => !isNone(r)).map((r) => [r.key.trim(), r.value.trim()]))),
 });
 
@@ -176,22 +189,23 @@ const OF_SERVER = 'org-id';
 
 export interface AgentFaults {
   name?: string;
-  /** and of which row, the first that is wrong */
-  filters?: { at: number; text: string };
+  /** and of which row, the first that is wrong; value: of it, not of the name of its label */
+  filters?: { at: number; value?: boolean; text: string };
 }
 
 export function faultsOf(d: AgentDraft): AgentFaults {
   const faults: AgentFaults = {};
   if (!d.name.trim()) faults.name = 'It needs a name.';
   const keys = d.filters.map((r) => r.key.trim());
-  const say = (at: number, text: string) => void (faults.filters ??= { at, text });
+  const say = (at: number, text: string, value?: boolean) =>
+    void (faults.filters ??= { at, text, ...(value && { value }) });
   d.filters.forEach((r, i) => {
     if (isNone(r)) return;
     const key = keys[i]!;
     if (!key || key === '!') say(i, `“${r.value.trim()}” needs the name of its label.`);
     else if (keys.indexOf(key) < i) say(i, `“${key}” is there twice.`);
     else if (key === OF_SERVER) say(i, `The server sets “${OF_SERVER}” itself.`);
-    else if (!r.value.trim()) say(i, `“${key}” needs a value; * is any.`);
+    else if (!r.value.trim()) say(i, `“${key}” needs a value; * is any.`, true);
   });
   return faults;
 }

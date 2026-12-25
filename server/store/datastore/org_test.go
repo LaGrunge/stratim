@@ -22,6 +22,21 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
+func TestOrgNames(t *testing.T) {
+	store, closer := newTestStore(t, new(model.Org))
+	defer closer()
+	acme, own := &model.Org{Name: "acme"}, &model.Org{Name: "somebody", IsUser: true}
+	assert.NoError(t, store.OrgCreate(acme))
+	assert.NoError(t, store.OrgCreate(own))
+
+	names, err := store.OrgNames(acme.ID, own.ID, own.ID+100)
+	assert.NoError(t, err)
+	assert.Equal(t, map[int64]string{acme.ID: "acme", own.ID: "somebody"}, names)
+	names, err = store.OrgNames()
+	assert.NoError(t, err)
+	assert.Empty(t, names)
+}
+
 func TestOrgCRUD(t *testing.T) {
 	store, closer := newTestStore(t, new(model.Org), new(model.Repo), new(model.Secret), new(model.Config), new(model.Perm), new(model.Registry), new(model.Redirection), new(model.UnrunPush), new(model.Pipeline), new(model.Pull), new(model.PullSync), new(model.PullAsk), new(model.PullLimit), new(model.PullThread), new(model.PullReviewSync), new(model.MainBreak), new(model.PullPerson), new(model.PullHistorySync),
 		new(model.StatsPipeline), new(model.StatsDay), new(model.FlakeWorkflow), new(model.FlakeSeries), new(model.FlakeStep), new(model.FlakeFailure),

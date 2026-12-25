@@ -114,3 +114,21 @@ it('reads the level it is asked for', () => {
   expect(agentsQ(ORG).refetchInterval).toBe(false);
   expect(agentsQ(ORG, true).refetchInterval).toBe(10_000);
 });
+
+it('after a lost answer reads anew, not with a read that was on its way before', async () => {
+  let reads = 0;
+  let old = (_: Response) => {};
+  vi.stubGlobal('fetch', async (_: string, { method = 'GET' }: RequestInit = {}) => {
+    if (method !== 'GET') throw lost();
+    if (reads++) return new Response(JSON.stringify({ require_org_agents: true }));
+    return new Promise<Response>((done) => (old = done));
+  });
+  const qc = new QueryClient();
+  qc.setQueryData(keys.whoami, { csrf: 'token' });
+  void qc.fetchQuery(onlyOwnQ(3)).catch(() => {});
+  const went = setOnlyOwn(qc, ORG, true);
+  await vi.waitFor(() => expect(reads).toBe(2));
+  old(new Response(JSON.stringify({ require_org_agents: false })));
+  expect(await went).toEqual({ is: 'done' });
+  expect(qc.getQueryData(onlyOwnQ(3).queryKey)).toBe(true);
+});

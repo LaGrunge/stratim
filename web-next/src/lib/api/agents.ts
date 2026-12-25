@@ -14,11 +14,11 @@
 
 // The agents of a level: read from API v2, which tells no token, and changed with
 // v1. A token is read alone, when somebody asks to see it, and is kept in no cache.
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, type FetchQueryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { fieldsOf, type AgentFields } from '../model/agents';
 import { changedIn } from '../model/heldForm';
-import { isLost, whyOf } from './changeHeld';
+import { isLost, whyOf, type Went } from './changeHeld';
 import { HttpError } from './client';
 import { agentsAt, agentsQ, allAgents, type Place } from './held';
 import type { Agent } from './types';
@@ -36,17 +36,14 @@ export async function tokenOf(place: Place, agent: number): Promise<string> {
   return is.token;
 }
 
-/** How a change went. */
-export type AgentWent =
-  | { is: 'done'; id?: number }
-  /** somebody else deleted it */
-  | { is: 'gone' }
-  /** somebody else changed the same fields */
-  | { is: 'met'; now: Agent; keys: string[] }
-  /** known: it did not come through */
-  | { is: 'failed'; known: boolean; why: string };
+type AgentWent = Went<Agent>;
 
-const read = async (qc: QueryClient, place: Place) => (await qc.fetchQuery({ ...agentsQ(place), staleTime: 0 })).items;
+/** As it is from now on: a read that was on its way before may tell what was. */
+async function fresh<T>(qc: QueryClient, query: FetchQueryOptions<T, Error, T, (string | number)[]>): Promise<T> {
+  await qc.cancelQueries({ queryKey: query.queryKey });
+  return qc.fetchQuery({ ...query, staleTime: 0 });
+}
+const read = async (qc: QueryClient, place: Place) => (await fresh(qc, agentsQ(place))).items;
 
 const failedBy = (e: unknown, place: Place, known = !isLost(e)): AgentWent => ({
   is: 'failed',
@@ -135,7 +132,7 @@ const orgPath = (org: number) => apiPath(`api/orgs/${org}`);
 /** Whether the pipelines of an organization run on its own agents only. */
 export const onlyOwnQ = (org: number) =>
   queryOptions({
-    queryKey: [...allAgents, 'only', org],
+    queryKey: [...allAgents, 'only', org] as (string | number)[],
     queryFn: async ({ signal }) => !!(await askV1<OrgV1>(orgPath(org), { signal }))?.require_org_agents,
     refetchOnWindowFocus: 'always',
     retry: false,
@@ -148,7 +145,7 @@ export async function setOnlyOwn(qc: QueryClient, place: Place, to: boolean): Pr
   } catch (e) {
     if (!isLost(e)) return failedBy(e, place);
     try {
-      if ((await qc.fetchQuery({ ...query, staleTime: 0 })) !== to) return failedBy(e, place, true);
+      if ((await fresh(qc, query)) !== to) return failedBy(e, place, true);
     } catch {
       return failedBy(e, place);
     }

@@ -14,7 +14,7 @@
 
 // The agents of the settings: those of each level as API v2 tells them, without
 // their tokens, and what a change of API v1 does.
-import { ORGS } from './settings.ts';
+import { ORGS, OTHER } from './settings.ts';
 
 export type AgentsMode = 'few' | 'none' | 'down' | 'pools';
 type Level = 'org' | 'server';
@@ -99,7 +99,8 @@ const POOL = (): Stored[] =>
     }),
   );
 
-/** gone: an id; silent, busy, idle: likewise; renamed: id=name; only: id of an organization. */
+/** gone: an id; silent, busy, idle: likewise; renamed: id=name; only: id of an organization;
+ * other: one of an organization the user is not in; matrix, off: an id; labels: id=zone. */
 export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (to) {
     mode = to;
@@ -114,16 +115,20 @@ export function setAgents(to?: AgentsMode, given: Record<string, string> = {}) {
   if (given.busy) one('busy')!.runs = [run('packaging')];
   if (given.idle) Object.assign(one('idle')!, { runs: undefined, hidden: undefined });
   if (given.renamed) one('renamed')!.name = given.renamed.split('=')[1]!;
+  if (given.other) all.push(of(30, 'laptop', { org: OTHER.id }));
+  // two of a matrix, which have one name
+  if (given.matrix) one('matrix')!.runs = [run('tests'), run('tests')];
+  if (given.labels) one('labels')!.filters = { zone: given.labels.split('=')[1]! };
+  if (given.off) one('off')!.no_schedule = true;
   if (given.only) only.set(Number(given.only), true);
 }
 
-const nameOf = (org: number) => ORGS.find((o) => o.id === org)?.name ?? '';
+const nameOf = (org: number) => [...ORGS, OTHER].find((o) => o.id === org)?.name ?? '';
 const ownOf = (level: Level, id: number) => all.filter((a) => level === 'server' || a.org === id);
 
 export function agentsV2(level: Level, id: number) {
   const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
   return {
-    silent_after_s: 60,
     items: ownOf(level, id).map((a) => ({
       id: a.id,
       name: a.name,
@@ -141,7 +146,7 @@ export function agentsV2(level: Level, id: number) {
       labels: a.labels ?? {},
       filters: a.filters,
       running: (a.runs?.length ?? 0) + (a.hidden ?? 0),
-      runs: a.runs ?? [],
+      runs: (a.runs ?? []).map((r, i) => ({ id: `${a.id}-${i}`, ...r })),
     })),
   };
 }

@@ -175,9 +175,10 @@ export const agentsAt = ({ level, id }: Place) => (level === 'server' ? 'agents'
 
 export const agentsQ = (place: Place, live = false) =>
   queryOptions({
-    queryKey: [...allAgents, place.level, place.id],
+    queryKey: [...allAgents, place.level, place.id] as (string | number)[],
     queryFn: ({ signal }) => get<AgentList>(`api/v2/${agentsAt(place)}`, signal),
     staleTime: 5_000,
     refetchInterval: live ? POLL_MS : false,
+    refetchOnWindowFocus: 'always',
     retry: false,
   });

@@ -95,14 +95,14 @@ export default function AgentForm({ title, place, of, gone, draft, set, faults, 
           {draft.filters.map((r, i) => {
             const n = i + 1;
             const last = i === draft.filters.length - 1;
-            const bad = wrong?.at === i;
+            const bad = wrong?.at === i && (wrong.value ? 'value' : 'label');
             return (
               <div key={i}>
                 <input
                   {...input}
-                  className={bad ? 'in bad' : 'in'}
+                  className={bad === 'label' ? 'in bad' : 'in'}
                   aria-label={`Label ${n}`}
-                  aria-invalid={bad}
+                  aria-invalid={bad === 'label'}
                   aria-describedby={id + 'fh'}
                   placeholder="label"
                   value={r.key}
@@ -110,8 +110,9 @@ export default function AgentForm({ title, place, of, gone, draft, set, faults, 
                 />
                 <input
                   {...input}
-                  className={bad ? 'in bad' : 'in'}
+                  className={bad === 'value' ? 'in bad' : 'in'}
                   aria-label={`Value ${n}`}
+                  aria-invalid={bad === 'value'}
                   aria-describedby={id + 'fh'}
                   placeholder="value"
                   value={r.value}
@@ -141,7 +142,12 @@ export default function AgentForm({ title, place, of, gone, draft, set, faults, 
       </div>
       <div className="fd">
         <label className="ck">
-          <input type="checkbox" checked={draft.off} disabled={busy} onChange={(e) => set({ off: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={draft.no_schedule}
+            disabled={busy}
+            onChange={(e) => set({ no_schedule: e.target.checked })}
+          />
           Turned off: it is given no work
         </label>
       </div>

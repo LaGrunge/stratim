@@ -44,7 +44,7 @@
 // POST /__fixture/heads?mode= how the branches and the crons stand (HeadsMode),
 // POST /__fixture/secrets?mode=&external=&unsure=&gone=&made=&events= the secrets (SecretsMode), what others do,
 // POST /__fixture/tokens?mode=&out=&as=&docs=&calls= the tokens of the user (TokensMode), and nobody signed in,
-// POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only= what agents there are (AgentsMode),
+// POST /__fixture/agents?mode=&gone=&silent=&heard=&busy=&idle=&renamed=&only=&other=&matrix=&labels=&off= what agents there are (AgentsMode),
 // and what became of one by its id
 // POST /__fixture/settings?mode=&org=&repo=&timeout=&agents=&trackers=&own= who asks for the settings, and what is set (SettingsMode),
 // POST /__fixture/restarts adds pipelines that failed, for the plans of their restarts, and POST /__fixture/plan?number=
@@ -104,6 +104,8 @@ import {
   PUBLIC_KEY,
   settingsName,
   orgList,
+  ORGS,
+  OTHER,
   orgOf,
   setSettings,
   settingsMode,
@@ -1240,6 +1242,11 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   }
   if (path === '/api/v2/settings/schema') return send(req, res, 200, settingsSchema());
   if (path === '/api/v2/orgs') return send(req, res, 200, orgList());
+  if ((m = /^\/api\/orgs\/lookup\/([^/]+)$/.exec(path))) {
+    const org = [...ORGS, OTHER].find((o) => o.name === decodeURIComponent(m![1]!));
+    if (org && (org !== OTHER || isServerAdmin())) return send(req, res, 200, org);
+    return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('');
+  }
   if (path === '/api/v2/whoami') {
     if (signedOut()) return send(req, res, 401, { error: { code: 'unauthorized', message: 'sign in' } });
     const login = signedAs() || ME;

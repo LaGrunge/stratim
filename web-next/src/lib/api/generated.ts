@@ -17,7 +17,6 @@ export interface AfterView {
 
 export interface AgentList {
   items?: AgentRow[];
-  silent_after_s?: number;
 }
 
 export interface AgentOrg {
@@ -46,6 +45,7 @@ export interface AgentRow {
 }
 
 export interface AgentRun {
+  id?: string;
   pipeline?: number;
   pipeline_id?: number;
   repo?: string;
