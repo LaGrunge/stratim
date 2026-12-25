@@ -590,6 +590,11 @@ export type SecretUnsure = Req<G.SecretAsksUnsureView, 'reason'>;
 /** G.SecretList: GET /api/v2/repos/{id}/secrets */
 export type SecretList = Omit<G.SecretList, 'items' | 'unsure'> & { items: SecretView[]; unsure?: SecretUnsure[] };
 
+/** G.RegistryView: a registry whose login holds in a repository. */
+export type RegistryView = Req<G.RegistryView, 'address' | 'source'>;
+/** G.RegistryList: GET /api/v2/repos/{id}/registries */
+export type RegistryList = Omit<G.RegistryList, 'items'> & { items: RegistryView[] };
+
 /** G.OrgView: an organization of the user. */
 export type Org = Req<G.OrgView, 'id' | 'name'>;
 export interface OrgList {

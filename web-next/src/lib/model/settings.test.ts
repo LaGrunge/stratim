@@ -39,21 +39,21 @@ const of = (own?: string, inherited = 'required'): LevelSettings => ({
 });
 
 describe('summaryOf', () => {
-  const none = { secrets: 0 };
+  const none = { secrets: 0, registries: 0 };
   it('counts what is set here of each kind, without those there are none of', () => {
-    expect(summaryOf(of('required'), { secrets: 33 })).toEqual([
-      '33 secrets and 1 setting are set here.',
+    expect(summaryOf(of('required'), { secrets: 33, registries: 3 })).toEqual([
+      '33 secrets, 3 registries and 1 setting are set here.',
       'The rest is inherited.',
     ]);
     expect(summaryOf(of('required'), none)[0]).toBe('1 setting is set here.');
-    expect(summaryOf(of(), { secrets: 1 })[0]).toBe('1 secret is set here.');
-    expect(summaryOf(of(), { secrets: 21 })[0]).toBe('21 secrets are set here.');
+    expect(summaryOf(of(), { ...none, secrets: 1 })[0]).toBe('1 secret is set here.');
+    expect(summaryOf(of(), { ...none, secrets: 21 })[0]).toBe('21 secrets are set here.');
     expect(setHere(of('required'), PULLS_KEYS)?.text).toBe('1 set here');
   });
   it('tells that nothing is set, but not to who does not see all', () => {
     expect(summaryOf(of(), none)).toEqual(['Nothing is set here.', 'Everything is inherited.']);
-    expect(summaryOf(of(), { secrets: undefined })).toEqual(['No setting is set here.', '']);
-    expect(summaryOf(of('required'), { secrets: undefined })).toEqual(['1 setting is set here.', '']);
+    expect(summaryOf(of(), { ...none, secrets: undefined })).toEqual(['No setting is set here.', '']);
+    expect(summaryOf(of(), { registries: 1, secrets: undefined })).toEqual(['1 registry is set here.', '']);
     expect(setHere(of(), PULLS_KEYS)).toBeUndefined();
     expect(setHere(undefined, PULLS_KEYS)).toBeUndefined();
   });

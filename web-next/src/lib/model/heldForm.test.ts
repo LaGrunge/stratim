@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
-import { joined, nearest, type Secret } from './held';
+import { joined, nearest, sameHost, type Registry, type Secret } from './held';
 import {
   aimOf,
   askedOn,
@@ -23,8 +23,11 @@ import {
   endsLine,
   eventsOf,
   eventsWord,
+  hasImages,
   hidesWord,
   listed,
+  registryDraft,
+  registryFaults,
   secretDraft,
   secretFaults,
   secretFields,
@@ -126,6 +129,56 @@ describe('the form', () => {
     // as the server has it: no dot in a tag
     for (const bad of ['a b:1.2', 'a//b!', 'https://x/y'])
       expect(secretFaults({ ...d, images: bad }, false).images).toBeTruthy();
+  });
+});
+
+describe('the login of a registry', () => {
+  const registry = (name: string, of: Partial<Registry> = {}): Registry => ({
+    name,
+    source: 'repo',
+    mine: true,
+    hides: [],
+    username: 'bot',
+    ...of,
+  });
+  it('is one for both addresses of Docker Hub', () => {
+    const all = nearest(
+      [registry('docker.io', { source: 'org' })],
+      [registry('index.docker.io', { source: 'server', mine: false })],
+      sameHost,
+    );
+    expect(all.map((r) => [r.name, r.hides])).toEqual([['docker.io', ['server']]]);
+    expect(sameHost('ghcr.io', 'docker.io')).toBe(false);
+  });
+  it('is of an address an image can begin with', () => {
+    for (const good of [
+      'docker.io',
+      'ghcr.io',
+      'localhost',
+      'localhost:5000',
+      'registry:5000',
+      '10.0.1.32:5000',
+      '[::1]:80',
+    ])
+      expect(hasImages(good), good).toBe(true);
+    for (const bad of ['https://index.docker.io/v1/', 'ghcr.io/acme', 'registry', 'a b.c', '', '.', '..'])
+      expect(hasImages(bad), bad).toBe(false);
+  });
+  it('begins without that of another level, and tells what is wrong', () => {
+    expect(registryDraft(registry('a.b', { mine: false }))).toEqual({ address: 'a.b', username: '', password: '' });
+    const d = registryDraft(registry('a.b'));
+    expect(registryFaults(d, false)).toEqual({});
+    expect(Object.keys(registryFaults({ address: ' ', username: ' ', password: '' }, true))).toEqual([
+      'address',
+      'username',
+      'password',
+    ]);
+    for (const bad of ['.', '..', 'https://a.b'])
+      expect(registryFaults({ ...d, address: bad, password: 'x' }, true).address, bad).toBeTruthy();
+    for (const fresh of [true, false])
+      expect(registryFaults({ ...d, password: ' ' }, fresh).password).toContain('white space');
+    // one that is there keeps the address it has
+    expect(registryFaults({ ...d, address: 'registry' }, false)).toEqual({});
   });
 });
 

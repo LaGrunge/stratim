@@ -15,7 +15,7 @@
 // What is set by name in words, and as it is typed. Apart from held.ts, which
 // every page of the settings reads for the count.
 import type { SecretUnsure } from '../api/types';
-import { inPath, joined, sameName, type Held, type Secret, type Source } from './held';
+import { inPath, joined, sameName, type Held, type Registry, type Secret, type Source } from './held';
 import { repoParams } from './pipelines';
 import type { Level } from './settings';
 
@@ -148,6 +148,42 @@ export function secretFaults(d: SecretDraft, fresh: boolean): Partial<Record<key
     ...valueFault(d.value, fresh),
     ...(!d.events.length && { events: 'Pick one at least: without any, no pipeline gets it.' }),
     ...(image && { images: `“${image}” is not the name of an image.` }),
+  };
+}
+
+/** The login of a registry as it is typed. */
+export interface RegistryDraft {
+  address: string;
+  username: string;
+  password: string;
+}
+
+export const registryFields = ({ username }: Pick<Registry, 'username'>): Fields => ({ username });
+export const registryDraft = (of?: Registry): RegistryDraft => ({
+  address: of?.name ?? '',
+  username: of?.mine ? of.username : '',
+  password: '',
+});
+
+/** What the name of an image may begin with, but for one of Docker Hub: a host with a dot or a port. */
+const HOST = /^(localhost|\[[a-f\d:]+\]|[a-z\d-]+(\.[a-z\d-]+)+|[a-z\d-]+(?=:))(:\d+)?$/i;
+/** Whether an image can be of the address: none is of one with a scheme or a path. */
+export const hasImages = (address: string) => HOST.test(address);
+
+export function registryFaults(d: RegistryDraft, fresh: boolean): Partial<Record<keyof RegistryDraft, string>> {
+  const address = d.address.trim();
+  return {
+    // one that is there may have an address of old
+    ...(fresh &&
+      !hasImages(address) && {
+        address: address
+          ? 'No image is of this address. Write the host as it stands before the name of an image, without https:// and a path.'
+          : 'It needs an address: the host before the name of an image.',
+      }),
+    ...(!d.username.trim() && { username: 'It needs a login.' }),
+    ...(d.password
+      ? !d.password.trim() && { password: 'It is nothing but white space.' }
+      : fresh && { password: 'It needs a password.' }),
   };
 }
 

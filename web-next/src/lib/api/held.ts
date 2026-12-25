@@ -12,19 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The secrets that hold at a level, without a value: those of a repository
+// The secrets and registries that hold at a level, without a value: those of a repository
 // from API v2, which knows who asks for them; those of the other levels from
 // v1, with those further away.
 import { queryOptions } from '@tanstack/react-query';
 import { apiPath } from '../base';
-import { inPath, nearest, type Held, type HeldList, type Secret } from '../model/held';
+import {
+  inPath,
+  nearest,
+  sameHost,
+  sameName,
+  type Held,
+  type HeldList,
+  type Registry,
+  type Secret,
+} from '../model/held';
 import type { Level } from '../model/settings';
 import { get } from './client';
-import type { SecretList } from './types';
+import type { RegistryList, SecretList } from './types';
 import { allV1 } from './v1';
 
 /** The kinds of them, as their addresses have them. */
-export type HeldKind = 'secrets';
+export type HeldKind = 'secrets' | 'registries';
 
 /** Whose they are; id: of the repository or of the organization, of the server 0. */
 export interface Place {
@@ -48,12 +57,20 @@ interface SecretV1 {
   note: string;
 }
 
+interface RegistryV1 {
+  address: string;
+  username: string;
+  /** of a file of the server */
+  readonly?: boolean;
+}
+
 /** Of the level itself, and of the server above it. */
 async function readLevels<T extends Held, V>(
   kind: HeldKind,
   place: Place,
   row: (v: V, mine: boolean) => T,
   signal?: AbortSignal,
+  same = sameName,
 ): Promise<HeldList<T>> {
   const all = (of: Place) => allV1<V>(heldPath(kind, of), signal);
   const own = place.level !== 'server';
@@ -62,6 +79,7 @@ async function readLevels<T extends Held, V>(
     items: nearest(
       mine.map((v) => row(v, true)),
       above.map((v) => row(v, false)),
+      same,
     ),
   };
 }
@@ -102,15 +120,49 @@ async function readSecrets(place: Place, signal?: AbortSignal): Promise<HeldList
   };
 }
 
+async function readRegistries(place: Place, signal?: AbortSignal): Promise<HeldList<Registry>> {
+  if (place.level !== 'repo')
+    return readLevels<Registry, RegistryV1>(
+      'registries',
+      place,
+      ({ address, username, readonly }, mine) => ({
+        name: address,
+        source: readonly ? 'server_file' : mine && place.level !== 'server' ? 'org' : 'server',
+        mine: mine && !readonly,
+        hides: [],
+        username: mine && !readonly ? username : '',
+      }),
+      signal,
+      sameHost,
+    );
+  const { items, external } = await get<RegistryList>(`api/v2/repos/${place.id}/registries`, signal);
+  return {
+    items: items.map(({ address, source, username = '', overrides }) => ({
+      name: address,
+      source,
+      mine: source === 'repo',
+      hides: overrides ?? [],
+      username,
+    })),
+    external,
+  };
+}
+
 /** The key of all of them: what changes at one level may hold at others. */
 export const allHeld = ['held'] as const;
 
-export const secretsQ = (place: Place) =>
+const listQ = <T extends Held>(
+  kind: HeldKind,
+  read: (place: Place, signal?: AbortSignal) => Promise<HeldList<T>>,
+  place: Place,
+) =>
   queryOptions({
-    queryKey: [...allHeld, 'secrets', place.level, place.id],
-    queryFn: ({ signal }) => readSecrets(place, signal),
+    queryKey: [...allHeld, kind, place.level, place.id] as (string | number)[],
+    queryFn: ({ signal }) => read(place, signal),
     staleTime: 10_000,
     retry: false,
     // somebody may have changed one meanwhile
     refetchOnWindowFocus: 'always',
   });
+export const secretsQ = (place: Place) => listQ('secrets', readSecrets, place);
+export const registriesQ = (place: Place) => listQ('registries', readRegistries, place);

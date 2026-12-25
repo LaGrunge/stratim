@@ -38,6 +38,12 @@ export interface Secret extends Held {
   by: readonly SecretAskedBy[];
 }
 
+/** The login of a registry; its name is the address. */
+export interface Registry extends Held {
+  /** told of one's own only */
+  username: string;
+}
+
 /** Those that hold, and what else is known of them. */
 export interface HeldList<T extends Held> {
   items: T[];
@@ -58,11 +64,15 @@ export const inPath = (name: string) => name !== '.' && name !== '..';
 export const byName = <T extends Held>(all: readonly T[]): T[] =>
   [...all].sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
 
+/** Docker Hub has two addresses. */
+const hostOf = (address: string) => (address === 'index.docker.io' ? 'docker.io' : address);
+export const sameHost = (a: string, b: string) => sameName(hostOf(a), hostOf(b));
+
 /** The own of a level and those further away, by name: an own one hides the other. */
-export const nearest = <T extends Held>(own: readonly T[], above: readonly T[]): T[] =>
+export const nearest = <T extends Held>(own: readonly T[], above: readonly T[], same = sameName): T[] =>
   byName([
-    ...own.map((o) => ({ ...o, hides: above.filter((a) => sameName(a.name, o.name)).map((a) => a.source) })),
-    ...above.filter((a) => !own.some((o) => sameName(o.name, a.name))),
+    ...own.map((o) => ({ ...o, hides: above.filter((a) => same(a.name, o.name)).map((a) => a.source) })),
+    ...above.filter((a) => !own.some((o) => same(o.name, a.name))),
   ]);
 
 /** a, b and c; past most, the others are counted. */
