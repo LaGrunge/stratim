@@ -159,6 +159,30 @@ func startedWith(t *testing.T, env *botRouterEnv, kind, url string) services.Man
 	return manager
 }
 
+// TestForgeOfAnotherType: the forge of the environment has nothing of the type it was of,
+// and its orgs are set.
+func TestForgeOfAnotherType(t *testing.T) {
+	env := newBotRouterEnv(t)
+	admin := env.person(t, "root", true, nil)
+	admin.ForgeID = model.ForgeOfEnv
+	require.NoError(t, env.store.UpdateUserCols(admin, "forge_id"))
+	startedWith(t, env, "github", "https://github.com")
+	is, err := env.store.ForgeGet(model.ForgeOfEnv)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"merge-ref": false, "public-only": false}, is.AdditionalOptions)
+
+	for range 2 {
+		startedWith(t, env, "gitea", "https://git.example.com")
+		w := env.doBody(http.MethodPatch, "/api/forges/1",
+			`{"type":"gitea","url":"https://git.example.com","client":"id","orgs":["acme"],"additional_options":{}}`, personalAuth(t, admin))
+		require.Equal(t, http.StatusOK, w.Code, w.Body)
+		is, err = env.store.ForgeGet(model.ForgeOfEnv)
+		require.NoError(t, err)
+		assert.Empty(t, is.AdditionalOptions)
+		assert.Equal(t, []string{"acme"}, is.Orgs)
+	}
+}
+
 // TestWithoutTheForge: once a forge is deleted its users can only log in anew and out,
 // however they are authenticated; an admin of another forge deletes its repos.
 func TestWithoutTheForge(t *testing.T) {

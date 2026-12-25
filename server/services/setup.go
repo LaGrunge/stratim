@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"strings"
 
@@ -164,9 +165,7 @@ func setupForgeService(c *cli.Command, _store store.Store) error {
 		}
 	}
 	was := *_forge
-	if _forge.AdditionalOptions == nil {
-		_forge.AdditionalOptions = make(map[string]any)
-	}
+	options := make(map[string]any)
 
 	_forge.OAuthClientID = strings.TrimSpace(c.String("forge-oauth-client"))
 	_forge.OAuthClientSecret = strings.TrimSpace(c.String("forge-oauth-secret"))
@@ -177,11 +176,11 @@ func setupForgeService(c *cli.Command, _store store.Store) error {
 	switch {
 	case c.String("addon-forge") != "":
 		_forge.Type = model.ForgeTypeAddon
-		_forge.AdditionalOptions["executable"] = c.String("addon-forge")
+		options["executable"] = c.String("addon-forge")
 	case c.Bool("github"):
 		_forge.Type = model.ForgeTypeGithub
-		_forge.AdditionalOptions["merge-ref"] = c.Bool("github-merge-ref")
-		_forge.AdditionalOptions["public-only"] = c.Bool("github-public-only")
+		options["merge-ref"] = c.Bool("github-merge-ref")
+		options["public-only"] = c.Bool("github-public-only")
 		if _forge.URL == "" {
 			_forge.URL = "https://github.com"
 		}
@@ -205,11 +204,18 @@ func setupForgeService(c *cli.Command, _store store.Store) error {
 		_forge.Type = model.ForgeTypeBitbucket
 	case c.Bool("bitbucket-dc"):
 		_forge.Type = model.ForgeTypeBitbucketDatacenter
-		_forge.AdditionalOptions["git-username"] = c.String("bitbucket-dc-git-username")
-		_forge.AdditionalOptions["git-password"] = c.String("bitbucket-dc-git-password")
-		_forge.AdditionalOptions["oauth-enable-project-admin-scope"] = c.Bool("bitbucket-dc-oauth-enable-oauth2-scope-project-admin")
+		options["git-username"] = c.String("bitbucket-dc-git-username")
+		options["git-password"] = c.String("bitbucket-dc-git-password")
+		options["oauth-enable-project-admin-scope"] = c.Bool("bitbucket-dc-oauth-enable-oauth2-scope-project-admin")
 	default:
 		return errors.New("forge not configured")
+	}
+
+	// one of another type has none of those of before
+	if _forge.AdditionalOptions == nil || _forge.Type != was.Type {
+		_forge.AdditionalOptions = options
+	} else {
+		maps.Copy(_forge.AdditionalOptions, options)
 	}
 
 	if forgeExists {
