@@ -64,15 +64,15 @@ func ciSteps(t *testing.T) map[string][]ciStep {
 	return steps
 }
 
-// vendorStep is the step of the test workflow that downloads the modules.
-func vendorStep(t *testing.T) ciStep {
+// prepareStep is the step of the test workflow that downloads the modules.
+func prepareStep(t *testing.T) ciStep {
 	t.Helper()
 	for _, step := range ciSteps(t)["test"] {
-		if step.Name == "vendor" {
+		if step.Name == "prepare" {
 			return step
 		}
 	}
-	require.Fail(t, "no step vendor")
+	require.Fail(t, "no step prepare")
 	return ciStep{}
 }
 
@@ -171,10 +171,10 @@ func runVendor(t *testing.T, goproxy string, commands []string) (vendored bool, 
 	return statErr == nil, string(data), err
 }
 
-// TestVendorRetries runs the commands of the step vendor against a proxy that
+// TestVendorRetries runs the commands of the step prepare against a proxy that
 // cuts the connection.
 func TestVendorRetries(t *testing.T) {
-	commands := vendorStep(t).Commands
+	commands := prepareStep(t).Commands
 
 	t.Run("without a retry", func(t *testing.T) {
 		url, _ := moduleProxy(t, 1)
@@ -204,7 +204,7 @@ func TestVendorRetries(t *testing.T) {
 func TestVendorFallsBack(t *testing.T) {
 	broken, _ := moduleProxy(t, 100)
 	next, downloads := moduleProxy(t, 0)
-	goproxy, ok := vendorStep(t).Environment["GOPROXY"].(string)
+	goproxy, ok := prepareStep(t).Environment["GOPROXY"].(string)
 	require.True(t, ok)
 	goproxy = strings.NewReplacer("https://proxy.golang.org", broken, "direct", next).Replace(goproxy)
 

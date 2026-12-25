@@ -199,23 +199,29 @@ lint: ## Lint code
 lint-ui: ui-dependencies ## Lint UI code
 	(cd web/; pnpm lint --quiet)
 
-test-agent: ## Test agent code
-	go test -race -cover -coverpkg=./... -coverprofile agent-coverage.out -timeout 60s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/agent go.woodpecker-ci.org/woodpecker/v3/agent/...
+# What the tests cover, a file of each target. CI reports all of the directory.
+COVERAGE_DIR ?= coverage
 
-test-server: ## Test server code
-	go test -race -cover -coverpkg=./... -coverprofile server-coverage.out -timeout 180s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/server $(shell go list go.woodpecker-ci.org/woodpecker/v3/server/... | grep -v '/store')
+$(COVERAGE_DIR):
+	mkdir -p $@
 
-test-cli: ## Test cli code
-	go test -race -cover -coverpkg=./... -coverprofile cli-coverage.out -timeout 60s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/cli go.woodpecker-ci.org/woodpecker/v3/cli/...
+test-agent: | $(COVERAGE_DIR) ## Test agent code
+	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/agent.out -timeout 60s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/agent go.woodpecker-ci.org/woodpecker/v3/agent/...
+
+test-server: | $(COVERAGE_DIR) ## Test server code
+	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/server.out -timeout 180s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/server $(shell go list go.woodpecker-ci.org/woodpecker/v3/server/... | grep -v '/store')
+
+test-cli: | $(COVERAGE_DIR) ## Test cli code
+	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/cli.out -timeout 60s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/cmd/cli go.woodpecker-ci.org/woodpecker/v3/cli/...
 
 # Migration tests reset the shared database, so datastore packages must run serially.
 test-server-datastore: ## Test server datastore
 	go test -p 1 -timeout 300s -tags 'test $(TAGS)' -run TestMigrate go.woodpecker-ci.org/woodpecker/v3/server/store/...
 	go test -p 1 -race -timeout 300s -tags 'test $(TAGS)' -skip TestMigrate go.woodpecker-ci.org/woodpecker/v3/server/store/...
 
-test-server-datastore-coverage: ## Test server datastore with coverage report
+test-server-datastore-coverage: | $(COVERAGE_DIR) ## Test server datastore with coverage report
 	# -p 1: the packages share one database, and the migration tests recreate it
-	go test -p 1 -race -cover -coverpkg=./... -coverprofile datastore-coverage.out -timeout 300s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/server/store/...
+	go test -p 1 -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/datastore.out -timeout 300s -tags 'test $(TAGS)' go.woodpecker-ci.org/woodpecker/v3/server/store/...
 
 test-ui: ui-dependencies ## Test UI code
 	(cd web/; pnpm run lint)
@@ -223,30 +229,29 @@ test-ui: ui-dependencies ## Test UI code
 	(cd web/; pnpm run typecheck)
 	(cd web/; pnpm run test)
 
-test-lib: ## Test lib code
-	go test -race -cover -coverpkg=./... -coverprofile coverage.out -timeout 60s -tags 'test $(TAGS)' $(shell go list ./... | grep -v '/cmd\|/agent\|/cli\|/server\|/autoscaler\|/plugins\|/e2e')
+test-lib: | $(COVERAGE_DIR) ## Test lib code
+	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/lib.out -timeout 60s -tags 'test $(TAGS)' $(shell go list ./... | grep -v '/cmd\|/agent\|/cli\|/server\|/autoscaler\|/plugins\|/e2e')
 
 # With STRATIM_E2E_DATASOURCE set the e2e tests run on MariaDB, which needs a
-# longer timeout; run in parallel with the sqlite job, they need their own
-# coverage file.
+# longer timeout; a job that runs a part of them names its coverage.
 E2E_TIMEOUT ?= 300s
-E2E_COVERAGE_FILE ?= e2e-coverage.out
+E2E_COVERAGE ?= e2e
 # More flags of go test, as -run or -skip. The shell takes them from the
 # environment: make would expand the $ of a regular expression.
 E2E_FLAGS ?=
 
-test-e2e: ## Test by running yaml config and compare expected result
-	go test -race -cover -coverpkg=./... -coverprofile $(E2E_COVERAGE_FILE) -timeout $(E2E_TIMEOUT) -tags 'test $(TAGS)' $$E2E_FLAGS ./e2e/...
+test-e2e: | $(COVERAGE_DIR) ## Test by running yaml config and compare expected result
+	go test -race -cover -coverpkg=./... -coverprofile $(COVERAGE_DIR)/$(E2E_COVERAGE).out -timeout $(E2E_TIMEOUT) -tags 'test $(TAGS)' $$E2E_FLAGS ./e2e/...
 
-test-extensions: ## Test the server extensions
-	go test -race -cover -coverprofile extensions-coverage.out -timeout 60s -tags 'test $(TAGS)' ./cmd/secrets-aws/...
+test-extensions: | $(COVERAGE_DIR) ## Test the server extensions
+	go test -race -cover -coverprofile $(COVERAGE_DIR)/extensions.out -timeout 60s -tags 'test $(TAGS)' ./cmd/secrets-aws/...
 
-test-autoscaler: ## Test autoscaler code
-	go test -race -cover -coverpkg=./autoscaler/... -coverprofile autoscaler-coverage.out -timeout 60s -tags 'test $(TAGS)' ./autoscaler/...
+test-autoscaler: | $(COVERAGE_DIR) ## Test autoscaler code
+	go test -race -cover -coverpkg=./autoscaler/... -coverprofile $(COVERAGE_DIR)/autoscaler.out -timeout 60s -tags 'test $(TAGS)' ./autoscaler/...
 
 # The clone plugin tests clone public repositories and need git-lfs.
-test-plugins: ## Test plugin code
-	go test -race -cover -coverprofile plugins-coverage.out -timeout 300s -tags 'test $(TAGS)' ./plugins/...
+test-plugins: | $(COVERAGE_DIR) ## Test plugin code
+	go test -race -cover -coverprofile $(COVERAGE_DIR)/plugins.out -timeout 300s -tags 'test $(TAGS)' ./plugins/...
 
 .PHONY: test
 test: test-agent test-server test-server-datastore test-cli test-lib test-e2e test-extensions test-autoscaler test-plugins ## Run all tests

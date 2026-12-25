@@ -53,11 +53,17 @@ const (
 var (
 	codeChange = []string{"server/server.go", "go.mod"}
 	docsChange = []string{"docs/README.md"}
+	// A file that is no Go code, and only some steps read.
+	fixtureChange = []string{"e2e/scenarios/fixtures/01_simple_success.yaml"}
 
 	// Steps of the test workflow that test on MariaDB, including the
 	// service they share.
 	mariadbSteps = []string{"mariadb", "test-e2e-mariadb", "test-e2e-mariadb-waiting", "codecov"}
 )
+
+// workspace is where the agent clones the repository to, as the server tells
+// the compiler: the paths of outputs are checked against it.
+var workspace = compiler.WithWorkspaceFromURL("/woodpecker", "https://github.com/"+repoOwner+"/"+repoName)
 
 var update = flag.Bool("update", false, "rewrite the golden files of the CI")
 
@@ -99,6 +105,7 @@ func TestWorkflowsBuild(t *testing.T) {
 		{name: "push to another branch", event: metadata.EventPush, branch: "feature", changed: codeChange},
 		{name: "pull request", event: metadata.EventPull, changed: codeChange, wantRuns: true, wantTest: mariadbSteps},
 		{name: "pull request, docs only", event: metadata.EventPull, changed: docsChange, wantRuns: true},
+		{name: "pull request, a fixture only", event: metadata.EventPull, changed: fixtureChange, wantRuns: true, wantTest: []string{"test-blob-s3"}},
 		{name: "pull request, no file list", event: metadata.EventPull, wantRuns: true, wantReports: true},
 		{name: "tag", event: metadata.EventTag, changed: codeChange},
 		{name: "cron", event: metadata.EventCron},
@@ -127,7 +134,7 @@ func TestWorkflowsBuild(t *testing.T) {
 			b := builder.PipelineBuilder{
 				Yamls:               yamls,
 				RepoTrusted:         &metadata.TrustedConfiguration{},
-				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...)},
+				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...), workspace},
 				GetWorkflowMetadata: func(*builder.Workflow) metadata.Metadata { return m },
 				SelectedWorkflow:    tt.selected,
 				RunSelected:         tt.selected != "",
@@ -263,7 +270,7 @@ func TestDeclaredCronsBuild(t *testing.T) {
 			b := builder.PipelineBuilder{
 				Yamls:               yamls,
 				RepoTrusted:         &metadata.TrustedConfiguration{},
-				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...)},
+				CompilerOptions:     []compiler.Option{compiler.WithSecret(secrets...), workspace},
 				GetWorkflowMetadata: func(*builder.Workflow) metadata.Metadata { return m },
 				AdditionalEnvs:      c.Variables,
 				SelectedWorkflow:    c.Workflow,

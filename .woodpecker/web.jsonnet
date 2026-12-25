@@ -8,12 +8,11 @@ local onChange = { path: ci.config(std.thisFile) + ci.paths.web };
 // Each step installs the packages itself and needs nothing of another: they run
 // side by side, each in a folder of its own, and a restart runs only those that
 // failed. An install takes seconds, less than to bring one's node_modules.
-local alone = { depends_on: [], inputs: [], outputs: {} };
 local install = 'pnpm install --frozen-lockfile';
-local step(name, command) = ci.pnpmStep(name, 'web/', [install, command], alone { when: onChange });
+local step(name, command) = ci.pnpmStep(name, 'web/', [install, command], ci.alone { when: onChange });
 
 local onChangeNext = { path: ci.config(std.thisFile) + ['web-next/**', 'cmd/server/testdata/api-v2.contract.json'] };
-local next(name, command) = ci.pnpmStep(name, 'web-next/', [install, command], alone { when: onChangeNext });
+local next(name, command) = ci.pnpmStep(name, 'web-next/', [install, command], ci.alone { when: onChangeNext });
 // Every file of tests/ but these, so that a new one runs without a word here:
 // budgets are timed, by perf-ui (perf.jsonnet), which fails by their measures
 // only: a test without one belongs in another file.
@@ -45,7 +44,7 @@ local e2eParts = 5;
       install,
       'pnpm build:fixtures',
       "scripts/e2e-part.sh %d %d '%s'" % [part, e2eParts, e2eFiles],
-    ]), alone { directory: 'web-next/', when: onChangeNext })
+    ]), ci.alone { directory: 'web-next/', when: onChangeNext })
     for part in std.range(1, e2eParts)
   ],
 }

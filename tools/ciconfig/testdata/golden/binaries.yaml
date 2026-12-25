@@ -5,100 +5,162 @@ steps:
   - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm install --frozen-lockfile
   - pnpm build
+  depends_on: []
   directory: web/
   image: docker.io/node:26-alpine
+  inputs: []
   name: build-web
+  outputs:
+    dist:
+      keep: 3d
+      path: web/dist
+      when: success
 - commands:
   - npx get-pnpm
   - export PNPM_HOME='/root/.local/share/pnpm'
   - export PATH="$PNPM_HOME/bin:$PATH"
   - pnpm install --frozen-lockfile
   - pnpm build
+  depends_on: []
   directory: web-next/
   image: docker.io/node:26-alpine
+  inputs: []
   name: build-web-next
+  outputs:
+    dist:
+      keep: 3d
+      path: web-next/dist
+      when: success
 - commands:
   - ./.woodpecker/retry.sh go mod vendor
+  - tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --use-compress-program='gzip
+    -1n' -cf deps.tgz vendor
+  depends_on: []
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
-  name: vendor
+  inputs: []
+  name: prepare
+  outputs:
+    deps:
+      keep: 3d
+      path: deps.tgz
+      when: success
 - commands:
+  - tar -xzf deps.tgz && rm deps.tgz
   - apt update
   - apt install -y tree
   - make cross-compile-server
-  depends_on:
-  - vendor
-  - build-web
-  - build-web-next
   environment:
     ARCHIVE_IT: "1"
     PLATFORMS: linux|arm64/v8;linux|amd64;linux|riscv64;windows|amd64;freebsd|amd64
     TAGS: bindata sqlite sqlite_unlock_notify netgo
   image: docker.io/techknowlogick/xgo:go-1.27.x
+  inputs:
+  - prepare/deps
+  - build-web/dist
+  - build-web-next/dist
   name: cross-compile-server
+  outputs:
+    binary:
+      keep: 3d
+      path: dist/server/linux_amd64
+      when: success
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
   pull: true
 - commands:
+  - tar -xzf deps.tgz && rm deps.tgz
   - make build-tarball
-  depends_on:
-  - vendor
-  - build-web
-  - build-web-next
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
+  inputs:
+  - prepare/deps
+  - build-web/dist
+  - build-web-next/dist
   name: build-tarball
+  outputs:
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
 - commands:
+  - tar -xzf deps.tgz && rm deps.tgz
   - apt update
   - apt install -y zip
   - make release-agent
-  depends_on:
-  - vendor
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
+  inputs:
+  - prepare/deps
   name: build-agent
+  outputs:
+    binary:
+      keep: 3d
+      path: dist/agent/linux_amd64
+      when: success
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
 - commands:
+  - tar -xzf deps.tgz && rm deps.tgz
   - apt update
   - apt install -y zip
   - make release-cli
-  depends_on:
-  - vendor
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
+  inputs:
+  - prepare/deps
   name: build-cli
+  outputs:
+    binary:
+      keep: 3d
+      path: dist/cli/linux_amd64
+      when: success
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
 - commands:
   - make bundle
-  depends_on:
-  - cross-compile-server
-  - build-agent
-  - build-cli
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
+  inputs:
+  - cross-compile-server/binary
+  - build-agent/binary
+  - build-cli/binary
   name: build-deb-rpm
+  outputs:
+    packages:
+      keep: 3d
+      path: dist/*.{tar.gz,zip,deb,rpm}
+      when: success
 - commands:
   - make release-checksums
-  depends_on:
-  - cross-compile-server
-  - build-agent
-  - build-cli
-  - build-deb-rpm
-  - build-tarball
-  environment:
-    GOPROXY: https://proxy.golang.org|direct
-  image: docker.io/golang:1.27
-  name: checksums
-- commands:
   - ls -la dist/*.*
   - cat dist/checksums.txt
-  depends_on:
-  - checksums
   environment:
     GOPROXY: https://proxy.golang.org|direct
   image: docker.io/golang:1.27
-  name: release-dryrun
+  inputs:
+  - cross-compile-server/packages
+  - build-agent/packages
+  - build-cli/packages
+  - build-tarball/packages
+  - build-deb-rpm/packages
+  name: checksums
+  outputs:
+    checksums:
+      keep: 3d
+      path: dist/checksums.txt
+      when: success
 when:
 - event: tag
 - branch: ${CI_REPO_DEFAULT_BRANCH}

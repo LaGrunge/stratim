@@ -51,6 +51,33 @@ local images = {
   // repository: go.sum tells the two are the same.
   withGo(step):: step { environment: { GOPROXY: 'https://proxy.golang.org|direct' } + std.get(step, 'environment', {}) },
 
+  // alone is a step that needs only the checkout: it runs beside all others.
+  alone:: { depends_on: [], inputs: [], outputs: {} },
+
+  // kept(path) is an output for the steps of the same workflow, kept as long
+  // as somebody may restart it.
+  kept(path):: { path: path, when: 'success', keep: '3d' },
+
+  // prepare(commands, dirs) is the step that has the modules, and dirs that
+  // commands made, for every step that runs go: prepared(step). In one
+  // archive, for they are 13 000 files; of the same bytes whenever they are the
+  // same files, so that it is not sent and stored again.
+  prepare(commands=[], dirs=[]):: self.withGo(self.alone {
+    name: 'prepare',
+    image: images.golang,
+    commands: [$.retry('go mod vendor')] + commands + [$.pack($.prepareArchive, ['vendor'] + dirs)],
+    outputs: { deps: $.kept($.prepareArchive) },
+  }),
+  prepareArchive:: 'deps.tgz',
+  pack(archive, dirs):: "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --use-compress-program='gzip -1n' -cf %s %s" % [archive, std.join(' ', dirs)],
+
+  // prepared(step) is step after prepare, with what that made in place; its
+  // inputs are those it names, and that.
+  prepared(step):: { outputs: {} } + step + {
+    commands: ['tar -xzf %s && rm %s' % [$.prepareArchive, $.prepareArchive]] + step.commands,
+    inputs: ['prepare/deps'] + std.get(step, 'inputs', []),
+  },
+
   // goStep and pnpmStep are steps in this project's Go and node images;
   // extra adds any other step keys.
   goStep(name, commands, extra={}):: self.withGo(s.step(name, images.golang, commands, extra)),
