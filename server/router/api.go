@@ -36,7 +36,7 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/version"
 )
 
-func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes) {
+func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnTokenRoutes, login *session.LoginRoutes) {
 	// one for all: a key is of one request, whatever its route
 	keys := api.NewIdempotencyKeys()
 	apiBase := e.Group("/api")
@@ -261,7 +261,7 @@ func apiRoutes(e *gin.RouterGroup, bots *session.BotRoutes, own *session.OwnToke
 			agentBase.DELETE("/:agent_id", api.DeleteAgent)
 		}
 
-		apiBase.GET("/forges", api.GetForges)
+		login.Handle(apiBase, http.MethodGet, "/forges", api.GetForges)
 		apiBase.GET("/forges/:forge_id", api.GetForge)
 		forgeBase := apiBase.Group("/forges")
 		{

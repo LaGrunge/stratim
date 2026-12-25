@@ -15,6 +15,7 @@
 package router
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -22,11 +23,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
+	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
+	"go.woodpecker-ci.org/woodpecker/v3/server/services"
 	log_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/log/mocks"
 	manager_mocks "go.woodpecker-ci.org/woodpecker/v3/server/services/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store/types"
@@ -143,24 +147,87 @@ func TestForgeRights(t *testing.T) {
 	}
 }
 
-// TestWithoutTheForge: once a forge is deleted its users can sign out, and an admin can
-// delete its repos.
+// startedWith is the manager of a server whose environment sets the forge.
+func startedWith(t *testing.T, env *botRouterEnv, kind, url string) services.Manager {
+	t.Helper()
+	manager, err := services.NewManager(&cli.Command{Flags: []cli.Flag{
+		&cli.BoolFlag{Name: kind, Value: true}, &cli.StringFlag{Name: "forge-url", Value: url},
+		&cli.StringFlag{Name: "forge-oauth-client", Value: "id"}, &cli.UintFlag{Name: "forge-retry", Value: 1},
+	}}, env.store, func(*model.Forge) (forge.Forge, error) { return forge_mocks.NewMockForge(t), nil })
+	require.NoError(t, err)
+	server.Config.Services.Manager = manager
+	return manager
+}
+
+// TestWithoutTheForge: once a forge is deleted its users can only log in anew and out,
+// however they are authenticated; an admin of another forge deletes its repos.
 func TestWithoutTheForge(t *testing.T) {
 	env := newBotRouterEnv(t)
-	manager := manager_mocks.NewMockManager(t)
-	manager.EXPECT().ForgeFromUser(mock.Anything).Return(nil, types.ErrRecordNotExist)
-	manager.EXPECT().ForgeFromRepo(mock.Anything).Return(nil, types.ErrRecordNotExist)
-	server.Config.Services.Manager = manager
+	manager := startedWith(t, env, "gitea", "https://git.example.com")
 	logs := log_mocks.NewMockService(t)
 	logs.EXPECT().LogDelete(mock.Anything, mock.Anything).Return(nil)
 	server.Config.Services.LogStore = logs
 
-	owner, admin := personalAuth(t, env.owner), personalAuth(t, env.person(t, "root", true, nil))
-	assert.Equal(t, http.StatusSeeOther, env.do(http.MethodGet, "/logout", owner).Code)
-	path := fmt.Sprintf("/api/repos/%d", env.mine.ID)
-	assert.Equal(t, http.StatusOK, env.do(http.MethodGet, path, owner).Code, "what is stored tells their rights")
-	assert.Equal(t, http.StatusForbidden, env.do(http.MethodDelete, path+"?remove=true", owner).Code)
-	assert.Equal(t, http.StatusOK, env.do(http.MethodDelete, path+"?remove=true", admin).Code)
+	gone := &model.Forge{Type: model.ForgeTypeGitea, URL: "https://gone.example.com"}
+	require.NoError(t, env.store.ForgeCreate(gone))
+	of := func(user *model.User, forgeID int64) *model.User {
+		user.ForgeID = forgeID
+		require.NoError(t, env.store.UpdateUserCols(user, "forge_id"))
+		return user
+	}
+	owner := of(env.owner, gone.ID)
+	goneAdmin, admin := of(env.person(t, "was", true, nil), gone.ID), of(env.person(t, "root", true, nil), model.ForgeOfEnv)
+	env.mine.ForgeID = gone.ID
+	require.NoError(t, env.store.UpdateRepo(env.mine))
+	bot := http.Header{bottoken.Header: {env.token(t, allScopes)}}
+	repo := fmt.Sprintf("/api/repos/%d", env.mine.ID)
+	const whoami = "/api/v2/whoami"
+
+	for _, who := range []http.Header{personalAuth(t, owner), sessionAuth(t, owner), personalAuth(t, goneAdmin), bot} {
+		require.Equal(t, http.StatusOK, env.do(http.MethodGet, whoami, who).Code)
+	}
+	// a hook has a token of its own, which is of no user
+	hook := env.doBody(http.MethodPost, "/api/hook", "{}", personalAuth(t, owner)).Code
+	assert.NotEqual(t, http.StatusUnauthorized, hook)
+	require.NoError(t, env.store.ForgeDelete(gone))
+	manager.ForgeChanged(gone.ID)
+	assert.Equal(t, hook, env.doBody(http.MethodPost, "/api/hook", "{}", personalAuth(t, owner)).Code)
+
+	for name, who := range map[string]http.Header{
+		"token": personalAuth(t, owner), "session": sessionAuth(t, owner),
+		"token of an admin": personalAuth(t, goneAdmin), "session of an admin": sessionAuth(t, goneAdmin),
+	} {
+		for _, path := range []string{whoami, "/api/user", repo, "/api/v2/forges", "/api/repos", "/version"} {
+			assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, path, who).Code, "%s %s", name, path)
+		}
+		assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodDelete, repo+"?remove=true", who).Code, name)
+
+		out := env.do(http.MethodGet, "/logout", who)
+		assert.Equal(t, http.StatusSeeOther, out.Code, name)
+		assert.Contains(t, out.Header().Get("Set-Cookie"), "user_sess=deleted;", name)
+		// it goes on to where a wrong forge is told
+		assert.Equal(t, http.StatusSeeOther, env.do(http.MethodGet, "/authorize?forge_id=x", who).Code, name)
+		config := env.do(http.MethodGet, "/web-config.js", who)
+		assert.Equal(t, http.StatusOK, config.Code, name)
+		assert.Contains(t, config.Body.String(), "WOODPECKER_USER = null", name)
+		assert.JSONEq(t, fmt.Sprintf(`[{"id":%d,"type":"gitea","url":"https://git.example.com"}]`, model.ForgeOfEnv),
+			env.do(http.MethodGet, "/api/forges", who).Body.String(), name)
+		assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, "/login", who).Code, "%s: the page is no route", name)
+	}
+	assert.Equal(t, http.StatusUnauthorized, env.do(http.MethodGet, whoami, bot).Code)
+
+	assert.Equal(t, http.StatusOK, env.do(http.MethodDelete, repo+"?remove=true", personalAuth(t, admin)).Code)
 	_, err := env.store.GetRepo(env.mine.ID)
 	assert.ErrorIs(t, err, types.ErrRecordNotExist)
+}
+
+// TestForgeFails: a forge that cannot be had now takes nobody's access away.
+func TestForgeFails(t *testing.T) {
+	env := newBotRouterEnv(t)
+	manager := manager_mocks.NewMockManager(t)
+	manager.EXPECT().ForgeFromUser(mock.Anything).Return(nil, errors.New("not now"))
+	server.Config.Services.Manager = manager
+	for _, who := range []http.Header{personalAuth(t, env.owner), sessionAuth(t, env.owner), {bottoken.Header: {env.token(t, allScopes)}}} {
+		assert.Equal(t, http.StatusOK, env.do(http.MethodGet, "/api/v2/whoami", who).Code)
+	}
 }

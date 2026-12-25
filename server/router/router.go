@@ -74,20 +74,19 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 	bots := session.NewBotRoutes(server.Config.Server.RootPath)
 	e.Use(session.AuditBot(bots))
 	e.Use(session.GuardBot(bots))
-	e.Use(token.Refresh)
+	// the routes open to who is of a forge that is deleted
+	login := session.NewLoginRoutes(own)
+	e.Use(token.Refresh(login))
 
 	e.NoRoute(gin.WrapF(noRouteHandler))
 
 	base := e.Group(server.Config.Server.RootPath)
 	{
-		base.GET("/web-config.js", web.Config)
+		login.Handle(base, http.MethodGet, "/web-config.js", web.Config)
 
-		base.GET("/logout", api.GetLogout)
-		auth := base.Group("/authorize")
-		{
-			auth.GET("", api.HandleAuth)
-			auth.POST("", api.HandleAuth)
-		}
+		login.Handle(base, http.MethodGet, "/logout", api.GetLogout)
+		login.Handle(base, http.MethodGet, "/authorize", api.HandleAuth)
+		login.Handle(base, http.MethodPost, "/authorize", api.HandleAuth)
 
 		own.Handle(base, http.MethodGet, "/metrics", metrics.PromHandler())
 		// TODO: remove in v4.0.0, use the ones in apiRoutes
@@ -95,7 +94,7 @@ func load(noRouteHandler http.HandlerFunc, middlewares ...gin.HandlerFunc) (*gin
 		base.GET("/healthz", api.Health)
 	}
 
-	apiRoutes(base, bots, own)
+	apiRoutes(base, bots, own, login)
 	if server.Config.WebUI.EnableSwagger {
 		setupSwaggerConfigAndRoutes(e)
 	}

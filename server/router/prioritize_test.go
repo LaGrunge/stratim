@@ -78,7 +78,7 @@ func TestPrioritizeRouteAdminOnly(t *testing.T) {
 				c.Set("user", tt.user)
 				c.Next()
 			})
-			apiRoutes(e.Group(""), session.NewBotRoutes(""), session.NewOwnTokenRoutes())
+			apiRoutes(e.Group(""), session.NewBotRoutes(""), session.NewOwnTokenRoutes(), session.NewLoginRoutes(nil))
 
 			w := httptest.NewRecorder()
 			e.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/repos/1/pipelines/2/prioritize", nil))

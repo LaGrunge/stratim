@@ -48,6 +48,7 @@ const (
 	msgBotRefused  = "bot tokens are not accepted here"
 	reasonNotOpen  = "route not open to bot tokens"
 	reasonNoScope  = "missing scope "
+	reasonNoForge  = "forge of the owner deleted"
 	botReasonLimit = 200
 )
 
