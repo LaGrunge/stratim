@@ -30,6 +30,8 @@
 // POST /__fixture/cut breaks the event streams off;
 // POST /__fixture/canceled?by=user|token|step|newer has #4502 canceled so, and POST /__fixture/config-error warns #4509 of
 // a key of its config that is none, or has the one of ?number= fail by a config that is no YAML, with its event;
+// POST /__fixture/workflow-errors gives errors to the workflows of #4509, or with ?steps=0 of #4502, none of whose steps failed;
+// POST /__fixture/finishing has #4519 canceled while its agents still run its finishing steps;
 // POST /__fixture/waits has #4524 wait for agents, with ?now=taken one takes its first workflow, with ?now=lost
 // that one ended and nothing runs;
 // POST /__fixture/pulls?crowd=190 opens as many more
@@ -983,6 +985,19 @@ function file(res: ServerResponse, name: string, data: string) {
 /** Cancel: the running steps are killed, the waiting ones skipped, the pipeline killed. */
 function cancel(req: IncomingMessage, res: ServerResponse, p: PipelineSummary) {
   if (refused(req, res)) return;
+  // its agent ends the finishing steps, and tells so a moment later
+  if (p.status === 'killed' && p.workflows.some((w) => w.stopping)) {
+    setTimeout(() => {
+      for (const w of p.workflows.filter((w) => w.stopping)) {
+        w.status = 'killed';
+        w.finished_at = iso(Date.now());
+        delete w.stopping;
+        for (const s of w.steps) if (s.status === 'running') s.status = 'killed';
+        emit(p, 'workflow.finished', 'info', { workflow_id: w.id, status: 'killed' }, `${w.name} killed`);
+      }
+    }, 500);
+    return send(req, res, 200, summary(p));
+  }
   if (!['pending', 'running', 'blocked'].includes(p.status))
     return send(req, res, 409, { error: { code: 'conflict', message: 'the pipeline has already finished' } });
   if (p.id === LIVE_ID) clearInterval(liveTimer);
@@ -1647,6 +1662,32 @@ createServer((req, res) => {
     const p = pipelines.get(WARNED_ID)!;
     p.status = 'killed';
     p.canceled = canceledBy(u.searchParams.get('by'));
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/finishing' && req.method === 'POST') {
+    const p = pipelines.get(LIVE_ID)!;
+    clearInterval(liveTimer);
+    p.status = 'killed';
+    p.finished_at = iso(Date.now());
+    p.canceled = canceledBy('user');
+    for (const w of p.workflows)
+      if (w.status === 'running') w.stopping = true;
+      else if (w.status === 'pending') w.status = 'skipped';
+    return void res.writeHead(204).end();
+  }
+  if (u.pathname === '/__fixture/workflow-errors' && req.method === 'POST') {
+    // steps=0: of a pipeline without a failed step
+    const p = pipelines.get(u.searchParams.get('steps') === '0' ? WARNED_ID : STEPS_AND_ERROR_ID)!;
+    p.status = 'failure';
+    const texts = [
+      'the agent was lost 3 times',
+      'the agent was lost 3 times',
+      'no space left on device',
+      'the workspace could not be made: permission denied',
+      'the network of the workflow is gone',
+      'the runtime does not answer',
+    ];
+    p.workflows.forEach((w, i) => (w.error = texts[i]));
     return void res.writeHead(204).end();
   }
   if (u.pathname === '/__fixture/config-error' && req.method === 'POST') {

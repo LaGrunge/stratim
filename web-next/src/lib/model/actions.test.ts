@@ -15,7 +15,15 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../api/client';
 import type { PipelineSummary } from '../api/types';
-import { actionError, canCancel, cancelNote, noRestart, restartableWorkflows, restartOffer } from './actions';
+import {
+  actionError,
+  canCancel,
+  cancelNote,
+  noRestart,
+  restartableWorkflows,
+  restartOffer,
+  stillFinishing,
+} from './actions';
 import { approvalSetting, mayDecide } from './approval';
 
 describe('header actions', () => {
@@ -35,6 +43,22 @@ describe('header actions', () => {
     expect(restartOffer('failure', 0, 0)).toBe('all');
     expect(restartOffer('success', 0)).toBe('all');
     expect(restartOffer('canceled', 0)).toBe('all');
+  });
+
+  it('offers a second cancel only while a canceled pipeline still runs', () => {
+    const p = (status: string, wf: string, stopping?: boolean, canceled = true) => ({
+      status,
+      canceled: canceled ? { by: 'user' } : undefined,
+      workflows: [
+        { id: 1, pid: 1, name: 'a', status: 'success', steps: [] },
+        { id: 2, pid: 2, name: 'b', status: wf, steps: [], stopping },
+      ],
+    });
+    expect(stillFinishing(p('killed', 'running', true))).toBe(true);
+    expect(stillFinishing(p('killed', 'killed'))).toBe(false);
+    expect(stillFinishing(p('running', 'running'))).toBe(false);
+    // killed by a workflow, not by a cancel: the server refuses
+    expect(stillFinishing(p('killed', 'running', true, false))).toBe(false);
   });
 
   it('offers the restart of the failed workflows while the others run', () => {
