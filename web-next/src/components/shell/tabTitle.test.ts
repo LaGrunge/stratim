@@ -52,15 +52,17 @@ describe('the title of the tab', () => {
     ['/r/$owner/$repo/run', repo, { deploy: 4 }, 'Deploy · engine'],
     ['/r/$owner/$repo/settings/crons_/$cron', { ...repo, cron: '3' }, {}, 'Cron · engine'],
     ['/r/$owner/$repo/settings/crons_/new', repo, {}, 'New cron · engine'],
-    ['/r/$owner/$repo/settings/crons', repo, {}, 'Crons · engine'],
+    ['/_settings/r/$owner/$repo/settings/crons', repo, {}, 'Crons · engine'],
     [
-      '/r/$owner/$repo/settings/{-$section}',
+      '/_settings/r/$owner/$repo/settings/{-$section}',
       { ...repo, section: 'pull-requests' },
       {},
       'Pull requests · Settings · engine',
     ],
-    ['/o/$org/settings/{-$section}', { org: 'acme' }, {}, 'Settings · acme'],
-    ['/settings_/$level/{-$section}', { level: 'server', section: 'queue' }, {}, 'Queue · Settings · Server'],
+    ['/_settings/o/$org/settings/{-$section}', { org: 'acme' }, {}, 'Settings · acme'],
+    ['/_settings/settings_/$level/{-$section}', { level: 'server', section: 'queue' }, {}, 'Queue · Settings · Server'],
+    ['/_settings/settings', {}, {}, 'Settings'],
+    ['/settings_/turn-on', {}, {}, 'Turn on a repository'],
     ['/login', {}, {}, undefined],
   ])('%s %o %o', (routeId, params, search, want) => {
     expect(at(routeId, params, search)).toBe(want);

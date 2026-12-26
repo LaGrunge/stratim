@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Which of its two views the screen shows: the address tells it; without one,
-// that chosen last on this device, else the people.
+// that chosen last on this device (keptView.ts), else the people.
 export const VIEWS = [
   ['people', 'People'],
   ['waits', 'Waits'],
@@ -21,25 +21,3 @@ export const VIEWS = [
 export type View = (typeof VIEWS)[number][0];
 
 export const viewOf = (v: unknown): View | undefined => VIEWS.find(([name]) => name === v)?.[0];
-
-const KEY = 'stratim.team.view';
-let tab: View | undefined; // no storage: the choice lasts for the tab
-
-export function loadView(): View {
-  try {
-    const v = viewOf(localStorage.getItem(KEY));
-    if (v) return v;
-  } catch {
-    // no storage
-  }
-  return tab ?? 'people';
-}
-
-export function saveView(v: View): void {
-  tab = v;
-  try {
-    localStorage.setItem(KEY, v);
-  } catch {
-    // no storage
-  }
-}

@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createFileRoute } from '@tanstack/react-router';
-import { loadScreen } from '../lib/routeData';
-import { SettingsPage } from '../components/settings/SettingsPage';
-import narrow from '../components/settings/SettingsPhone.css?url';
+// Where the time goes as a map; the list unless the viewer chose it. Apart from
+// prefs.ts, which every page loads.
+import { useSyncExternalStore } from 'react';
+import { load, save, store } from '../../lib/prefs';
 
-export const Route = createFileRoute('/settings')({
-  loader: () => loadScreen(narrow),
-  component: SettingsPage,
-});
+const statsMap = store(load('stratim.stats') === 'map');
+export function setStatsMap(on: boolean) {
+  save('stratim.stats', on ? 'map' : 'list');
+  statsMap.set(on);
+}
+export const getStatsMap = statsMap.get;
+export const useStatsMap = () => useSyncExternalStore(statsMap.subscribe, statsMap.get, statsMap.get);
