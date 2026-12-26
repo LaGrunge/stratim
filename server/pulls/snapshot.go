@@ -256,7 +256,7 @@ func mergeable(row *model.Pull, told *forge_types.PullMerge, began, now time.Tim
 func FactsOf(row *model.Pull, reviews bool) Facts {
 	f := Facts{
 		Author: row.Author, AuthorBot: row.ByBot(), Draft: row.Draft, DNM: DoNotMerge(row.Title),
-		CI: CINone, HeadFinished: row.HeadFinishedAt, HeadCreated: row.HeadCreatedAt, Stale: row.HeadStale, NoRun: row.HeadPipelineID == 0,
+		CI: CINone, HeadFinished: row.HeadFinishedAt, HeadCreated: row.HeadCreatedAt, FailingAt: row.HeadFailingAt, Stale: row.HeadStale, NoRun: row.HeadPipelineID == 0,
 		MainRed: row.MainOwner != "", MainOwner: row.MainOwner, MainOwnerAt: row.MainOwnerAt,
 		BaseGone: row.BaseGoneSince != 0, BaseGoneSince: row.BaseGoneSince,
 		Mergeable: row.Mergeable, MergeState: row.MergeState, ConflictSince: row.ConflictSince,

@@ -60,7 +60,7 @@ func anyFacts(r *rand.Rand) Facts {
 	f := Facts{
 		Author: pick(r, "author", "author", "author", ""), AuthorBot: r.IntN(5) == 0, Draft: r.IntN(4) == 0, DNM: r.IntN(4) == 0,
 		CI:    pick(r, CIGreen, CIGreen, CIGreen, CIRed, CIRunning, CIBlocked, CINone, "", "other"),
-		Stale: r.IntN(5) == 0, HeadFinished: at(), HeadCreated: at(), MainRed: flip(), MainOwner: pick(r, "merger", ""), MainOwnerAt: at() * int64(r.IntN(2)),
+		Stale: r.IntN(5) == 0, HeadFinished: at(), HeadCreated: at(), FailingAt: at() * int64(r.IntN(2)), MainRed: flip(), MainOwner: pick(r, "merger", ""), MainOwnerAt: at() * int64(r.IntN(2)),
 		Opened: at(), Reopened: at() * int64(r.IntN(2)), TeamAsked: flip(), NoRun: r.IntN(4) == 0,
 		BaseGone: r.IntN(5) == 0, Mergeable: pick(r, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableYes, model.PullMergeableNo, model.PullMergeableUnknown, ""),
 		MergeState: pick(r, "", model.PullMergeStateReady, model.PullMergeStateReady, model.PullMergeStateBehind, model.PullMergeStateBlocked, model.PullMergeStateConflicts), Reviews: pick(r, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsRead, ReviewsUnread, ReviewsUnsupported), Updated: at(),
@@ -85,7 +85,7 @@ func anyFacts(r *rand.Rand) Facts {
 // looked at any fact, and some between.
 func timesAround(r *rand.Rand, f *Facts) []int64 {
 	facts := []int64{
-		now, f.HeadFinished, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.WithdrawnAt, f.Updated, f.Opened, f.Reopened, f.MainOwnerAt,
+		now, f.HeadFinished, f.FailingAt, f.LastPush, f.LastAuthor, f.ReadySince, f.BaseGoneSince, f.ConflictSince, f.WithdrawnAt, f.Updated, f.Opened, f.Reopened, f.MainOwnerAt,
 	}
 	for _, reviewer := range f.Reviewers {
 		facts = append(facts, reviewer.RequestedAt, reviewer.ReviewedAt, reviewer.StateAt, reviewer.AnsweredAt, reviewer.UnansweredSince)

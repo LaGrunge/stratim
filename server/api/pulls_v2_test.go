@@ -129,6 +129,7 @@ func (env *eventsV2Env) makePipeline(t *testing.T, repo *model.Repo, p model.Pip
 	if len(ws) > 0 {
 		require.NoError(t, env.store.WorkflowsCreate(ws))
 	}
+	p.Workflows = ws
 	return &p
 }
 
@@ -569,6 +570,50 @@ func TestPullsV2ReviewsStale(t *testing.T) {
 		assert.Equal(c, []view.RepoError{{Repo: "me/mine", Code: "reviews_stale"}}, list.Errors)
 		assert.Len(c, list.Items, 1)
 	}, 5*time.Second, 10*time.Millisecond)
+}
+
+// TestPullsV2Failing: a pull request whose head fails while it runs is to be fixed since
+// it was seen to, in the list, its counts, on its page and in the counts of its repo; the
+// end of the run moves none of it.
+func TestPullsV2Failing(t *testing.T) {
+	env := newEventsV2Env(t)
+	ps := env.seedPulls(t)
+	env.pulls(t, "/api/v2/pulls?repo=me/mine") // read from the forge
+	was := fetchJSON[view.RepoStateList](t, env, "/api/v2/repos/state?repo=me/mine").Items[0]
+	require.Equal(t, []int{3, 1}, []int{*was.PullsOpen, *was.PullsRed})
+
+	step := ps["d1"].Workflows[0].Children[0]
+	step.State = model.StatusFailure
+	require.NoError(t, env.store.StepUpdate(step))
+	env.observeHead(env.mine, ps["d1"])
+	row, err := env.store.PullFind(env.mine.ID, 12)
+	require.NoError(t, err)
+	require.NotZero(t, row.HeadFailingAt)
+	_, _, err = env.store.PullApply(env.mine, 12, 0, func(row *model.Pull) bool {
+		row.HeadFailingAt = 5000 // no other time of it
+		return true
+	}, nil)
+	require.NoError(t, err)
+
+	told := func(also []string) {
+		t.Helper()
+		list := env.pulls(t, "/api/v2/pulls?repo=me/mine")
+		assert.Equal(t, view.PullCounts{FixCI: 2, RerunCI: 1, Total: 3}, list.Counts)
+		i := slices.IndexFunc(list.Items, func(p view.PullView) bool { return p.Number == 12 })
+		page := fetchJSON[view.PullDetail](t, env, "/api/v2/pulls/me/mine/12").Pull
+		for of, p := range map[string]view.PullView{"the list": list.Items[i], "its page": page} {
+			assert.Equal(t, []any{view.BucketFixCI, view.TimeAt(5000), "ready_red"}, []any{p.Bucket, p.Since, p.Group}, of)
+			assert.Equal(t, also, p.Also, of)
+		}
+		state := fetchJSON[view.RepoStateList](t, env, "/api/v2/repos/state?repo=me/mine").Items[0]
+		assert.Equal(t, []int{3, 2}, []int{*state.PullsOpen, *state.PullsRed})
+	}
+	told([]string{"ci_running"})
+
+	ps["d1"].Status, ps["d1"].Finished = model.StatusFailure, 9000
+	require.NoError(t, env.store.UpdatePipeline(ps["d1"]))
+	env.observeHead(env.mine, ps["d1"])
+	told(nil)
 }
 
 func TestPullsV2OfTheUsersRepos(t *testing.T) {

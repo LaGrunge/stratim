@@ -87,6 +87,45 @@ func TestTimeoutIsRed(t *testing.T) {
 	assert.Equal(t, model.PullGroupReadyRed, classifyAt(f, now).Group)
 }
 
+// A pipeline that failed something is red since then, though it runs; its end changes
+// only that it does not any more.
+func TestFailingIsRed(t *testing.T) {
+	t.Parallel()
+	approved := func(f *Facts) {
+		f.Reviewers = []Reviewer{{Login: "r1", State: model.PullReviewApproved, ReviewedAt: now - hour, StateAt: now - hour}}
+	}
+	for name, tt := range map[string]struct {
+		change func(*Facts)
+		want   model.PullGroup
+	}{
+		"asked":         {func(*Facts) {}, model.PullGroupReadyRed},
+		"approved":      {approved, model.PullGroupReadyRed},
+		"draft":         {func(f *Facts) { f.Draft = true }, model.PullGroupDraftRed},
+		"parked":        {func(f *Facts) { f.DNM = true }, model.PullGroupReadyRed},
+		"of a bot":      {func(f *Facts) { f.AuthorBot = true }, model.PullGroupReadyRed},
+		"review unread": {func(f *Facts) { f.Reviews = ReviewsUnread }, model.PullGroupReadyRed},
+	} {
+		f := inReview()
+		tt.change(&f)
+		f.CI, f.HeadCreated, f.HeadFinished = CIRunning, now-hour, now-hour
+		assert.NotEqual(t, tt.want, classifyAt(f, now).Group, name)
+		f.FailingAt = now - 60
+		v := classifyAt(f, now)
+		assert.Equal(t, []any{tt.want, model.PullRoleAuthor, now - 60}, []any{v.Group, v.Role, v.Since}, name)
+		assert.Contains(t, v.Also, model.PullTagCIRunning, name)
+		assert.Empty(t, v.Tasks, name)
+
+		f.CI, f.HeadFinished = CIRed, now-10
+		ended := classifyAt(f, now)
+		assert.NotContains(t, ended.Also, model.PullTagCIRunning, name)
+		ended.Also, v.Also = nil, nil
+		assert.Equal(t, v, ended, name)
+
+		f.CI, f.Stale = CIRunning, true
+		assert.NotEqual(t, tt.want, classifyAt(f, now).Group, "%s, of an older head", name)
+	}
+}
+
 // A pipeline just made is under way, not missing.
 func TestCreatedIsUnderWay(t *testing.T) {
 	t.Parallel()

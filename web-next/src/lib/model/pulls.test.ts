@@ -83,6 +83,25 @@ describe('nextMove', () => {
     });
   });
 
+  it('of a run that fails and goes on: the log until a check of it ended, there is nothing to restart yet', () => {
+    const at = (status: string, cause = false) =>
+      nextMove(
+        pull(1, 'fix_ci', {
+          head: pipe(1, 'running', { failed_steps: [step(cause)] }),
+          workflows: [
+            { name: 'w', status },
+            { name: 'v', status: 'running' },
+          ],
+        }),
+      );
+    expect(at('running')).toEqual({ t: 'cause', label: 'Open cause' });
+    expect(at('failure')).toEqual({ t: 'restart', label: 'Restart from failed', failedOnly: true });
+    expect(at('failure', true)).toEqual({ t: 'cause', label: 'Open cause' });
+    // a check that failed without a step
+    const lost = pull(1, 'fix_ci', { head: pipe(1, 'running'), workflows: [{ name: 'w', status: 'failure' }] });
+    expect(nextMove(lost).label).toBe('Restart from failed');
+  });
+
   it('restarts a stopped run and asks for a run without one', () => {
     expect(nextMove(pull(1, 'rerun_ci', { head: pipe(1, 'killed') }))).toEqual({
       t: 'restart',
@@ -115,6 +134,25 @@ describe('headLine', () => {
     expect(line('fix_ci', 'failure')).toEqual({ t: 'red' });
     expect(stopError(pipe(1, 'error', { error, failed_steps: [failed(1)] }))).toBeUndefined();
     expect(stopError(null)).toBeUndefined();
+  });
+
+  it('tells what failed of a run that goes on, also before its cause is found', () => {
+    const steps = [failed(1), failed(2, 'x'), failed(3, 'y')];
+    expect(line('fix_ci', 'running', { steps_failed: 3, failed_steps: steps })).toEqual({
+      t: 'failing',
+      step: steps[1],
+      cause: steps[1]!.cause,
+      more: '+2 more',
+    });
+    expect(line('fix_ci', 'running', { steps_failed: 1, failed_steps: [failed(1)] })).toEqual({
+      t: 'failing',
+      step: failed(1),
+      cause: undefined,
+      more: '',
+    });
+    expect(line('fix_ci', 'pending')).toEqual({ t: 'failing', step: undefined, cause: undefined, more: '' });
+    // what only the default branch fails too: nobody has to fix it yet
+    expect(line('running', 'running', { steps_failed: 1, failed_steps: [failed(1)] })).toEqual({ t: 'running' });
   });
 
   it('counts the other causes exactly only when every failed step is named', () => {

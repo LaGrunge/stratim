@@ -15,7 +15,7 @@
 // The checks of a pull request × its commits, with a verdict per check, and
 // what they come to in one line.
 import type { PullCommit, PullDetail, PullView, WorkflowCell } from '../api/types';
-import { kindOf, type Kind } from './kind';
+import { kindOf, runsStill, type Kind } from './kind';
 
 export interface MatrixColumn {
   commit: PullCommit;
@@ -172,6 +172,11 @@ export function blockerLine(p: PullView, m: Matrix): { title: string; detail: st
   const tries = m.columns.filter((c) => c.head && !c.superseded).length;
   switch (p.bucket) {
     case 'fix_ci':
+      if (p.head && runsStill(p.head.status))
+        return {
+          title: `${failing || 'Some'} check${failing === 1 ? ' fails' : 's fail'} already on the head ${head}, CI still runs`,
+          detail: `${p.head.steps_ok} of ${p.head.steps_total} steps passed so far · restart what failed now, or wait for the rest`,
+        };
       return {
         title: `${failing || 'Some'} check${failing === 1 ? '' : 's'} fail${failing === 1 ? 's' : ''} on the head ${head}${tries > 1 ? `, ${tries} attempts` : ''}`,
         detail: [`${passing} of ${total} checks pass`, flaky ? `${flaky} passed only on retry (a flake)` : '']

@@ -172,6 +172,18 @@ describe('what a row says', () => {
     expect(text(h)).toContain('exit 137 arm › mtr cause not found yet');
   });
 
+  it('what failed of a run that goes on, and how far it is', () => {
+    const failed_steps = [step(1, 'arm'), step(2, 'amd', 'mismatch')];
+    const head = run(7, 'running', { eta_s: 48, steps_total: 68, steps_ok: 57, steps_failed: 2, failed_steps });
+    const h = html(pull('fix_ci', head));
+    expect(text(h)).toContain('Failing · amd › mtr : mismatch +1 more · still running, 57 of 68 ok · ETA 48s');
+    expect(text(h)).not.toContain('failed already');
+    expect(h).toContain('title="amd › mtr: mismatch"');
+    const none = text(html(pull('fix_ci', run(7, 'running', { steps_failed: 1, failed_steps: [step(1, 'arm')] }))));
+    expect(none).toContain('Failing · arm › mtr : cause not found yet still running, 5 of 10 ok');
+    expect(none).not.toContain('ETA');
+  });
+
   it('the error of a run, whether a step of it ran or not', () => {
     const error = 'steps[3]: no such step';
     expect(text(html(pull('fix_ci', run(7, 'error', { error, steps_ok: 0 }))))).toContain('Did not run ' + error);

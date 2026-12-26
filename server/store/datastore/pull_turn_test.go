@@ -57,8 +57,6 @@ func failingRun(t *testing.T, store *storage, p model.Pipeline, status model.Sta
 // too waits for who pushed there last, while that is broken.
 func TestPullMainOwner(t *testing.T) {
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	repo.Branch = "main"
 	require.NoError(t, store.UpdateRepo(repo))
 	same := func(*model.Pull) bool { return false }
@@ -144,8 +142,6 @@ func TestPullMainOwner(t *testing.T) {
 // failed too, but for one that awaits its rerun.
 func TestPullFailedStepsOfRestart(t *testing.T) {
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	pipeline := func(reused ...*model.ReusedWorkflow) *model.Pipeline {
 		p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Status: model.StatusFailure, PartialRestart: len(reused) > 0, ReusedWorkflows: reused}
 		require.NoError(t, store.CreatePipeline(p))
@@ -179,13 +175,172 @@ func TestPullFailedStepsOfRestart(t *testing.T) {
 	}, failed)
 }
 
+// TestPullHeadFailing: the head of a pull request fails while it runs by what will
+// end it red: of its workflows and of those it took over that do not await their
+// rerun, in the attempt they are at. Since when is kept through the restart of a part.
+func TestPullHeadFailing(t *testing.T) {
+	store, repo := newPullStore(t)
+	attempt := []any{ // what the end of an attempt writes
+		new(model.WorkflowAttempt), new(model.Task), new(model.LogEntry), new(model.LogEntryRetried), new(model.StepCause),
+		new(model.StepGroups), new(model.StepTests), new(model.TestResult), new(model.ForgeStatus), new(model.FileSet),
+		new(model.FileEntry), new(model.StepOutput), new(model.LogObject), new(model.StepInput),
+	}
+	require.NoError(t, store.engine.Sync(attempt...))
+	t.Cleanup(func() { _ = store.engine.DropTables(attempt...) })
+	_, err := savePull(store, repo, &model.Pull{Number: 7, State: model.PullOpen, HeadSHA: "a", BaseRef: "main"}, 0)
+	require.NoError(t, err)
+	at := int64(100)
+	// apply tells whether it fails, and since when the row has it to; the store alone
+	// tells the same of the pipeline
+	apply := func() (failing bool, since int64) {
+		t.Helper()
+		_, _, err := store.PullApply(repo, 7, 0, func(*model.Pull) bool { return false }, func(row *model.Pull, around model.PullAround) bool {
+			failing = around.Failing
+			was := row.HeadFailingAt
+			switch {
+			case failing && was == 0:
+				row.HeadFailingAt = at
+			case !failing:
+				row.HeadFailingAt = 0
+			}
+			since = row.HeadFailingAt
+			return since != was
+		})
+		require.NoError(t, err)
+		row, err := store.PullFind(repo.ID, 7)
+		require.NoError(t, err)
+		assert.Equal(t, since, row.HeadFailingAt)
+		all, err := store.PullsFailing(row.HeadPipelineID, 9999)
+		require.NoError(t, err)
+		assert.Equal(t, failing, all[row.HeadPipelineID])
+		return failing, since
+	}
+	pipeline := func(reused ...*model.ReusedWorkflow) *model.Pipeline {
+		p := &model.Pipeline{
+			RepoID: repo.ID, Event: model.EventPull, PullRequest: "7", Commit: "a", Status: model.StatusRunning,
+			PartialRestart: len(reused) > 0, ReusedWorkflows: reused,
+		}
+		require.NoError(t, store.CreatePipeline(p))
+		return p
+	}
+	runs := func(p *model.Pipeline, pid int, name string) *model.Workflow {
+		w := &model.Workflow{PipelineID: p.ID, PID: pid, Name: name, State: model.StatusRunning}
+		for i, step := range []string{"one", "two"} {
+			w.Children = append(w.Children, &model.Step{
+				UUID: fmt.Sprintf("%d-%d-%d", p.ID, pid, i), PipelineID: p.ID, PID: pid + i + 1, PPID: pid, Name: step,
+				State: model.StatusRunning, Started: 5, Failure: model.FailureFail,
+			})
+		}
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+		return w
+	}
+	step := func(w *model.Workflow, i int, state model.StatusValue, failure string) {
+		t.Helper()
+		w.Children[i].State, w.Children[i].Failure = state, failure
+		require.NoError(t, store.StepUpdate(w.Children[i]))
+	}
+	is := func(failing bool, since int64, why string) {
+		t.Helper()
+		gotFailing, gotSince := apply()
+		assert.Equal(t, []any{failing, since}, []any{gotFailing, gotSince}, why)
+	}
+
+	first := pipeline()
+	web, test := runs(first, 1, "web"), runs(first, 11, "test")
+	is(false, 0, "it runs")
+	step(web, 0, model.StatusFailure, model.FailureIgnore)
+	is(false, 0, "ignored")
+	step(web, 0, model.StatusFailure, model.FailureCancel)
+	is(false, 0, "it cancels the pipeline")
+	step(web, 0, model.StatusKilled, model.FailureFail)
+	is(false, 0, "killed")
+	step(web, 0, model.StatusTimeout, model.FailureFail)
+	is(true, 100, "a step timed out")
+	at = 200
+	step(test, 0, model.StatusFailure, model.FailureFail)
+	is(true, 100, "another failed")
+
+	// each runs again: nothing failed of the attempt it is at
+	web, err = store.WorkflowAttemptEnd(web.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	is(true, 100, "the other did")
+	test, err = store.WorkflowAttemptEnd(test.ID, 1, model.AttemptAgentLost)
+	require.NoError(t, err)
+	is(false, 0, "all run again")
+
+	// it lost its agent too often: no step failed
+	web.State = model.StatusFailure
+	require.NoError(t, store.WorkflowUpdate(web))
+	is(true, 200, "the workflow failed")
+
+	at = 300
+	taken := func(w *model.Workflow, awaits bool) *model.ReusedWorkflow {
+		return &model.ReusedWorkflow{Name: w.Name, WorkflowID: w.ID, State: w.State, AwaitsRerun: awaits}
+	}
+	step(test, 0, model.StatusFailure, model.FailureFail)
+	again := pipeline(taken(test, false))
+	runs(again, 1, "web")
+	is(true, 200, "a part runs again, what is left fails since it did")
+	last := pipeline(taken(test, true))
+	is(false, 0, "all run again")
+	own := runs(last, 1, "web")
+	step(own, 1, model.StatusError, model.FailureFail)
+	is(true, 300, "it failed again")
+
+	at = 400
+	whole := pipeline()
+	step(runs(whole, 1, "web"), 0, model.StatusFailure, model.FailureFail)
+	is(true, 400, "another run, that failed before it was looked at")
+
+	whole.Status = model.StatusFailure
+	require.NoError(t, store.UpdatePipeline(whole))
+	failing := false
+	_, _, err = store.PullApply(repo, 7, 0, func(*model.Pull) bool { return false }, func(_ *model.Pull, around model.PullAround) bool {
+		failing = around.Failing
+		return false
+	})
+	require.NoError(t, err)
+	assert.False(t, failing, "it ended")
+}
+
+// TestPullFailed: a workflow that failed without a step of it is told as a step without
+// a name, of a restart that took it over too.
+func TestPullFailed(t *testing.T) {
+	store, repo := newPullStore(t)
+	p := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, Status: model.StatusFailure}
+	require.NoError(t, store.CreatePipeline(p))
+	workflow := func(pid int, name string, state, step model.StatusValue) *model.Workflow {
+		w := &model.Workflow{PipelineID: p.ID, PID: pid, Name: name, State: state, Children: []*model.Step{{
+			UUID: name, PipelineID: p.ID, PID: pid + 1, PPID: pid, Name: "unit", State: step, Failure: model.FailureFail,
+		}}}
+		require.NoError(t, store.WorkflowsCreate([]*model.Workflow{w}))
+		return w
+	}
+	test := workflow(1, "test", model.StatusFailure, model.StatusFailure)
+	lost := workflow(3, "lost", model.StatusFailure, model.StatusKilled)
+	workflow(5, "web", model.StatusSuccess, model.StatusSuccess)
+	restart := &model.Pipeline{RepoID: repo.ID, Event: model.EventPull, PartialRestart: true, ReusedWorkflows: []*model.ReusedWorkflow{
+		{Name: "lost", WorkflowID: lost.ID}, {Name: "test", WorkflowID: test.ID, AwaitsRerun: true},
+	}}
+	require.NoError(t, store.CreatePipeline(restart))
+
+	unit, whole := model.FailedStep{Workflow: "test", Step: "unit"}, model.FailedStep{Workflow: "lost"}
+	failed, err := store.PullFailed(p.ID, restart.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.FailedSteps{
+		p.ID:       {unit.Key(): test.ID, whole.Key(): lost.ID},
+		restart.ID: {whole.Key(): lost.ID},
+	}, failed)
+	steps, err := store.PullFailedSteps(p.ID)
+	require.NoError(t, err)
+	assert.Equal(t, model.FailedSteps{p.ID: {unit.Key(): test.ID}}, steps)
+}
+
 // TestPullMainGreenAt: the last green run is looked for in the last
 // MainGreenRuns pipelines: with none there, the branch is broken since the oldest of them,
 // at least.
 func TestPullMainGreenAt(t *testing.T) {
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	repo.Branch = "main"
 	number := int64(0)
 	main := func(n int, status model.StatusValue) {
@@ -238,8 +393,6 @@ func TestPullMainPlan(t *testing.T) {
 		t.Skip("of MariaDB")
 	}
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	repo.Branch = "main"
 	const n = 6000
 	var (
@@ -311,8 +464,6 @@ func TestPullMainPlan(t *testing.T) {
 // very name tell whether it is broken.
 func TestPullMainJudgeOf(t *testing.T) {
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	other := newPullRepo(t, store, "b", true)
 	for i, p := range []model.Pipeline{
 		{RepoID: repo.ID, Event: model.EventPush, Branch: "Main"},

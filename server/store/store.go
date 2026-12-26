@@ -748,9 +748,9 @@ type PullStore interface {
 	//
 	// Then settle, unless nil, is called on the whole row, its CI too, and
 	// with who is to repair the default branch for it to pass, as PullMainJudge
-	// last had it, and the settings of its repo as they are then, for what
-	// follows from it, also when nothing else changed: it tells whether it
-	// changed the row, and is held to the same.
+	// last had it, whether its head fails while it runs, and the settings of
+	// its repo as they are then, for what follows from it, also when nothing
+	// else changed: it tells whether it changed the row, and is held to the same.
 	PullApply(repo *model.Repo, number, read int64, change func(*model.Pull) bool, settle func(*model.Pull, model.PullAround) bool) (was, is *model.Pull, err error)
 	// PullApplyReview is PullApply of a read of the review of a pull request,
 	// which stores its threads too: those change gives in place of those kept,
@@ -789,6 +789,12 @@ type PullStore interface {
 	// PullFailedSteps are the steps the pipelines failed, but for those whose
 	// failure is ignored.
 	PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error)
+	// PullFailed are the PullFailedSteps and, as a step without a name, each workflow
+	// that failed though no step of it did, as one that lost its agents.
+	PullFailed(pipelineIDs ...int64) (model.FailedSteps, error)
+	// PullsFailing are those of the pipelines, which run, that will end red by what
+	// failed of them already: not by what is ignored, cancels them or runs again.
+	PullsFailing(pipelineIDs ...int64) (map[int64]bool, error)
 	// PullDelete deletes the row, unless its forge told of it anew since it was
 	// read: false then. Its CI may have changed. The read is as of PullApply.
 	PullDelete(repo *model.Repo, pull *model.Pull, read int64) (bool, error)

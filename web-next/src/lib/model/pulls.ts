@@ -18,7 +18,7 @@
 import { type Bucket, type Cause, type Pipeline, type PullView, type Step } from '../api/types';
 import { BUCKETS } from './pullsSearch';
 import { KIND_WORD } from './words';
-import { kindOf } from './kind';
+import { kindOf, runsStill } from './kind';
 import { BUCKET_META, type BucketMeta } from './moves';
 import { firstCause } from './firstCause';
 import { isReady, READY } from './ready';
@@ -66,6 +66,14 @@ export function nextMove(p: PullView): NextMove {
       if (stopError(p.head)) return { t: 'error', label: 'Open error' };
       // no workflow ran: nothing failed to restart, all of it runs again
       if (!p.workflows?.length) return { t: 'restart', label: 'Restart', failedOnly: false };
+      // it runs on and no check of it ended yet: nothing to restart, the log tells why
+      if (
+        p.head &&
+        runsStill(p.head.status) &&
+        p.head.failed_steps?.length &&
+        !p.workflows.some((w) => kindOf(w.status) === 'fail')
+      )
+        return { t: 'cause', label: 'Open cause' };
       // no cause: the run may be infra, restart what failed
       return { t: 'restart', label: 'Restart from failed', failedOnly: true };
     case 'rerun_ci':
@@ -100,6 +108,8 @@ export type HeadLine =
   /** it stopped with an error; word: whether any step of it ran */
   | { t: 'error'; error: string; word: 'did not run' | 'failed' }
   | { t: 'failed'; step: Step; cause: Cause | undefined; more: string }
+  /** it runs on and failed something; no step: a check failed without one */
+  | { t: 'failing'; step?: Step; cause?: Cause; more: string }
   /** it failed, no failed step is known */
   | { t: 'red' }
   | { t: 'stopped'; text: string }
@@ -114,12 +124,12 @@ export function headLine(p: PullView): HeadLine {
   if (!head) return { t: p.bucket === 'rerun_ci' ? 'norun' : 'unknown' };
   switch (p.bucket) {
     case 'fix_ci': {
+      const first = firstCause(head);
+      const more = first ? moreCauses(head, first.more) : '';
+      if (runsStill(head.status)) return { t: 'failing', step: first?.step, cause: first?.cause, more };
       const error = stopError(head);
       if (error) return { t: 'error', error, word: head.steps_ok || head.steps_failed ? 'failed' : 'did not run' };
-      const first = firstCause(head);
-      return first
-        ? { t: 'failed', step: first.step, cause: first.cause, more: moreCauses(head, first.more) }
-        : { t: 'red' };
+      return first ? { t: 'failed', step: first.step, cause: first.cause, more } : { t: 'red' };
     }
     case 'rerun_ci':
       return { t: 'stopped', text: stoppedText(head) };

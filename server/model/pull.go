@@ -86,6 +86,10 @@ type Pull struct {
 	HeadFinishedAt int64       `xorm:"NOT NULL DEFAULT 0 'head_finished_at'"`
 	HeadCreatedAt  int64       `xorm:"NOT NULL DEFAULT 0 'head_created_at'"`
 	Attempts       int         `xorm:"NOT NULL DEFAULT 0 'attempts'"`
+	// HeadFailingAt is since when, by the server's clock, that pipeline fails: seen
+	// to while it ran, and kept once it ended red; 0 when it does not, or ended
+	// before that was seen. See PullAround.Failing.
+	HeadFailingAt int64 `xorm:"NOT NULL DEFAULT 0 'head_failing_at'"`
 	// HeadStale: no pipeline ran on its head, one did on an older one.
 	HeadStale bool `xorm:"NOT NULL DEFAULT false 'head_stale'"`
 	// MainOwner is who is to repair the default branch, when CI is red only on
@@ -156,7 +160,8 @@ func (p *Pull) HistoryUnread() bool {
 }
 
 // FoldHead takes the newest pipeline on its head, nil for none, and how many
-// ran there. It tells whether that is new.
+// ran there. It tells whether that is new. That the head fails holds for a restart
+// of a part of it only: that may have taken over what fails.
 func (p *Pull) FoldHead(head *Pipeline, attempts int) bool {
 	was := *p
 	p.HeadPipelineID, p.HeadStatus, p.HeadFinishedAt, p.HeadCreatedAt, p.Attempts = 0, "", 0, 0, 0
@@ -164,8 +169,17 @@ func (p *Pull) FoldHead(head *Pipeline, attempts int) bool {
 		p.HeadPipelineID, p.HeadStatus, p.HeadCreatedAt, p.Attempts = head.ID, head.Status, head.Created, attempts
 		p.HeadFinishedAt = cmp.Or(head.Finished, head.Started, head.Created)
 	}
+	if head == nil || head.ID != was.HeadPipelineID && !head.PartialRestart {
+		p.HeadFailingAt = 0
+	}
 	return p.HeadPipelineID != was.HeadPipelineID || p.HeadStatus != was.HeadStatus ||
-		p.HeadFinishedAt != was.HeadFinishedAt || p.HeadCreatedAt != was.HeadCreatedAt || p.Attempts != was.Attempts
+		p.HeadFinishedAt != was.HeadFinishedAt || p.HeadCreatedAt != was.HeadCreatedAt || p.Attempts != was.Attempts ||
+		p.HeadFailingAt != was.HeadFailingAt
+}
+
+// HeadRuns tells whether it is open and its head pipeline runs, or waits to.
+func (p *Pull) HeadRuns() bool {
+	return p.State == PullOpen && (p.HeadStatus == StatusCreated || p.HeadStatus == StatusPending || p.HeadStatus == StatusRunning)
 }
 
 // PullSync tells how far the pull requests of a repo follow its forge. Times

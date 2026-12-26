@@ -184,13 +184,13 @@ func (s *Service) Pull(_ context.Context, a *Access, repoRef, number string) (*P
 
 	v.Workflows = []WorkflowChip{}
 	head, attempts := headAttempt(pr, pipelines, headSHA)
-	v.Bucket = bucketOf(head)
+	v.Bucket = bucketOf(pr, head)
 	v.Since = v.UpdatedAt
 	if head != nil {
 		hv := newPipelineView(repo, head, in)
 		v.Head = &hv
 		v.adoptHead(&hv)
-		v.Since = sinceOf(head)
+		v.Since = sinceOf(pr, head)
 		v.Workflows = chipsOf(head.Workflows)
 		v.Attempt = attempts
 	}

@@ -114,7 +114,11 @@ func (s storage) pullApply(repo *model.Repo, number, read int64, change func(*mo
 				if err != nil {
 					return lockErr(err)
 				}
-				settled = settle(&row, model.PullAround{MainOwner: owner, Settings: is})
+				failing, err := headFails(sess, repo, &row, before)
+				if err != nil {
+					return lockErr(err)
+				}
+				settled = settle(&row, model.PullAround{MainOwner: owner, Failing: failing, Settings: is})
 			}
 			if !changed && !folded && !settled {
 				return nil
@@ -152,7 +156,7 @@ func (s storage) foldHead(sess *xorm.Session, row *model.Pull) (bool, error) {
 		q.Commits = []string{row.HeadSHA}
 	}
 	head := new(model.Pipeline)
-	exist, err := sess.Cols("id", "status", "created", "started", "finished", "commit").
+	exist, err := sess.Cols("id", "status", "created", "started", "finished", "commit", "partial_restart").
 		Where(s.pipelineCond(row.RepoID, q)).Desc("id").Limit(1).Get(head)
 	if err != nil {
 		return false, lockErr(err)

@@ -25,7 +25,7 @@ import (
 )
 
 func TestBucketOf(t *testing.T) {
-	assert.Equal(t, BucketRerunCI, bucketOf(nil), "no pipeline on the head")
+	assert.Equal(t, BucketRerunCI, bucketOf(nil, nil), "no pipeline on the head")
 	for status, want := range map[model.StatusValue]Bucket{
 		model.StatusFailure:  BucketFixCI,
 		model.StatusTimeout:  BucketFixCI,
@@ -40,8 +40,34 @@ func TestBucketOf(t *testing.T) {
 		model.StatusDeclined: BucketRerunCI,
 		model.StatusSkipped:  BucketRerunCI,
 	} {
-		assert.Equal(t, want, bucketOf(&model.Pipeline{Status: status}), status)
+		assert.Equal(t, want, bucketOf(nil, &model.Pipeline{ID: 7, Status: status}), status)
+		assert.Equal(t, want, bucketOf(&model.Pull{HeadPipelineID: 7}, &model.Pipeline{ID: 7, Status: status}), status)
 	}
+}
+
+// TestBucketOfFailing: a head that fails while it runs is to be fixed since then,
+// and its end moves neither.
+func TestBucketOfFailing(t *testing.T) {
+	row := &model.Pull{HeadPipelineID: 7, HeadFailingAt: 50}
+	for status, want := range map[model.StatusValue]Bucket{
+		model.StatusPending: BucketFixCI,
+		model.StatusRunning: BucketFixCI,
+		model.StatusFailure: BucketFixCI,
+		model.StatusKilled:  BucketRerunCI,
+		model.StatusSuccess: BucketGreen,
+	} {
+		p := &model.Pipeline{ID: 7, Status: status, Created: 10}
+		if status.IsDone() {
+			p.Finished = 90
+		}
+		assert.Equal(t, want, bucketOf(row, p), status)
+		if want == BucketFixCI {
+			assert.Equal(t, TimeAt(50), sinceOf(row, p), status)
+		} else {
+			assert.Equal(t, TimeAt(90), sinceOf(row, p), status)
+		}
+	}
+	assert.Equal(t, BucketRunning, bucketOf(row, &model.Pipeline{ID: 8, Status: model.StatusRunning}), "of an older one")
 }
 
 func TestChipsOf(t *testing.T) {

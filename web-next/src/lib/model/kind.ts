@@ -47,6 +47,9 @@ export function kindOf(status: Status, attempts?: number): Kind {
   }
 }
 
+/** Whether a run is still under way, or waits to be. */
+export const runsStill = (status: Status): boolean => ['run', 'pend'].includes(kindOf(status));
+
 /** The short tag of a repository: col for ColumnStore, str for Stratim. */
 export function repoTag(repo: string): string {
   const name = repo.slice(repo.lastIndexOf('/') + 1).toLowerCase();

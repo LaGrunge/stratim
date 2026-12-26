@@ -36,8 +36,6 @@ type breakFixture struct {
 
 func newBreakFixture(t *testing.T) *breakFixture {
 	store, repo := newPullStore(t)
-	require.NoError(t, store.engine.Sync(new(model.Workflow), new(model.Step)))
-	t.Cleanup(func() { _ = store.engine.DropTables(new(model.Workflow), new(model.Step)) })
 	repo.Branch = "main"
 	require.NoError(t, store.UpdateRepo(repo))
 	return &breakFixture{storage: store, t: t, repo: repo}

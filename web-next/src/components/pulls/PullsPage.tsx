@@ -503,7 +503,7 @@ function Table({
                     names={names}
                     now={now}
                     // only a running one counts down: the others are not drawn again for it
-                    readAt={it.line.t === 'running' ? readAt : 0}
+                    readAt={it.line.t === 'running' || it.line.t === 'failing' ? readAt : 0}
                     sort={sort}
                     selected={vi.index === at}
                     open={it.key === open}

@@ -13651,6 +13651,77 @@ func (_c *MockStore_PullDownSave_Call) RunAndReturn(run func(userID int64, now i
 	return _c
 }
 
+// PullFailed provides a mock function for the type MockStore
+func (_mock *MockStore) PullFailed(pipelineIDs ...int64) (model.FailedSteps, error) {
+	var tmpRet mock.Arguments
+	if len(pipelineIDs) > 0 {
+		tmpRet = _mock.Called(pipelineIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullFailed")
+	}
+
+	var r0 model.FailedSteps
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (model.FailedSteps, error)); ok {
+		return returnFunc(pipelineIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) model.FailedSteps); ok {
+		r0 = returnFunc(pipelineIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(model.FailedSteps)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(pipelineIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PullFailed_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullFailed'
+type MockStore_PullFailed_Call struct {
+	*mock.Call
+}
+
+// PullFailed is a helper method to define mock.On call
+//   - pipelineIDs ...int64
+func (_e *MockStore_Expecter) PullFailed(pipelineIDs ...any) *MockStore_PullFailed_Call {
+	return &MockStore_PullFailed_Call{Call: _e.mock.On("PullFailed",
+		append([]any{}, pipelineIDs...)...)}
+}
+
+func (_c *MockStore_PullFailed_Call) Run(run func(pipelineIDs ...int64)) *MockStore_PullFailed_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullFailed_Call) Return(failedSteps model.FailedSteps, err error) *MockStore_PullFailed_Call {
+	_c.Call.Return(failedSteps, err)
+	return _c
+}
+
+func (_c *MockStore_PullFailed_Call) RunAndReturn(run func(pipelineIDs ...int64) (model.FailedSteps, error)) *MockStore_PullFailed_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PullFailedSteps provides a mock function for the type MockStore
 func (_mock *MockStore) PullFailedSteps(pipelineIDs ...int64) (model.FailedSteps, error) {
 	var tmpRet mock.Arguments
@@ -16237,6 +16308,77 @@ func (_c *MockStore_PullsEndedUnread_Call) Return(pulls []*model.Pull, err error
 }
 
 func (_c *MockStore_PullsEndedUnread_Call) RunAndReturn(run func(repoID int64, since int64) ([]*model.Pull, error)) *MockStore_PullsEndedUnread_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PullsFailing provides a mock function for the type MockStore
+func (_mock *MockStore) PullsFailing(pipelineIDs ...int64) (map[int64]bool, error) {
+	var tmpRet mock.Arguments
+	if len(pipelineIDs) > 0 {
+		tmpRet = _mock.Called(pipelineIDs)
+	} else {
+		tmpRet = _mock.Called()
+	}
+	ret := tmpRet
+
+	if len(ret) == 0 {
+		panic("no return value specified for PullsFailing")
+	}
+
+	var r0 map[int64]bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(...int64) (map[int64]bool, error)); ok {
+		return returnFunc(pipelineIDs...)
+	}
+	if returnFunc, ok := ret.Get(0).(func(...int64) map[int64]bool); ok {
+		r0 = returnFunc(pipelineIDs...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]bool)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(...int64) error); ok {
+		r1 = returnFunc(pipelineIDs...)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_PullsFailing_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PullsFailing'
+type MockStore_PullsFailing_Call struct {
+	*mock.Call
+}
+
+// PullsFailing is a helper method to define mock.On call
+//   - pipelineIDs ...int64
+func (_e *MockStore_Expecter) PullsFailing(pipelineIDs ...any) *MockStore_PullsFailing_Call {
+	return &MockStore_PullsFailing_Call{Call: _e.mock.On("PullsFailing",
+		append([]any{}, pipelineIDs...)...)}
+}
+
+func (_c *MockStore_PullsFailing_Call) Run(run func(pipelineIDs ...int64)) *MockStore_PullsFailing_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []int64
+		var variadicArgs []int64
+		if len(args) > 0 {
+			variadicArgs = args[0].([]int64)
+		}
+		arg0 = variadicArgs
+		run(
+			arg0...,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PullsFailing_Call) Return(int64ToBool map[int64]bool, err error) *MockStore_PullsFailing_Call {
+	_c.Call.Return(int64ToBool, err)
+	return _c
+}
+
+func (_c *MockStore_PullsFailing_Call) RunAndReturn(run func(pipelineIDs ...int64) (map[int64]bool, error)) *MockStore_PullsFailing_Call {
 	_c.Call.Return(run)
 	return _c
 }

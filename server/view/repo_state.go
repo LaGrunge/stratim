@@ -97,7 +97,7 @@ func (s *Service) RepoStates(a *Access, repoRefs []string) (*RepoStateList, erro
 		if trouble != troubleInactive && rp.sync != nil && rp.sync.SeededAt != 0 {
 			open, red := len(rp.rows), 0
 			for _, r := range rp.rows {
-				if bucketOf(r.head) == BucketFixCI {
+				if bucketOf(r.pull, r.head) == BucketFixCI {
 					red++
 				}
 			}

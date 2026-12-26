@@ -88,7 +88,8 @@ type PullView struct {
 	Unreviewed bool `json:"unreviewed,omitempty"`
 	// Unanswered are those whose word the author has yet to answer.
 	Unanswered []PullUnanswered `json:"unanswered,omitempty"`
-	// Bucket is fix_ci, rerun_ci, approve, running or green.
+	// Bucket is fix_ci (its head failed, or runs and will), rerun_ci, approve,
+	// running or green.
 	Bucket    string         `json:"bucket"`
 	Since     string         `json:"since,omitempty"`
 	Attempt   int            `json:"attempt"`

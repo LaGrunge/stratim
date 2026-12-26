@@ -15498,7 +15498,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "also": {
-                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_ci (none ran, and\nnone is waited for any more), no_reviewer, base_gone, dormant.",
+                    "description": "Also are the other obstacles: open_threads, conflicts, behind,\nci_outdated (the last pipeline ran on an older head), no_ci (none ran, and\nnone is waited for any more), no_reviewer, base_gone, dormant, ci_running\n(the head pipeline still runs: more may fail, and what failed can be\nrestarted now).",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -15608,7 +15608,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "since": {
-                    "description": "Since is when it came to its bucket: when its head pipeline finished,\nor was made; when it was updated if no pipeline ran on its head.",
+                    "description": "Since is when it came to its bucket: when its head pipeline was seen to\nfail while it ran, else finished, or was made; when it was updated if no\npipeline ran on its head.",
                     "type": "string"
                 },
                 "source_branch": {
