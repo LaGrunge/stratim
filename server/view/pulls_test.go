@@ -96,6 +96,56 @@ func TestCellsOfFailedSteps(t *testing.T) {
 	assert.Equal(t, &FailedStepRef{ID: 2, Name: "e2e-2"}, cells[0].FailedStep)
 }
 
+func TestSuperseded(t *testing.T) {
+	killed := &model.Pipeline{ID: 2, Commit: "b", Status: model.StatusKilled}
+	restart := &model.Pipeline{ID: 3, Commit: "b", Status: model.StatusSuccess}
+	pushed := &model.Pipeline{ID: 4, Commit: "c", Status: model.StatusSuccess}
+	before := &model.Pipeline{ID: 1, Commit: "a", Status: model.StatusSuccess}
+	assert.False(t, superseded(killed, []*model.Pipeline{killed, before}))
+	assert.False(t, superseded(killed, []*model.Pipeline{restart, killed, before}), "a restart runs only a part of it")
+	assert.True(t, superseded(killed, []*model.Pipeline{pushed, restart, killed, before}))
+	assert.False(t, superseded(restart, []*model.Pipeline{pushed, restart}), "it ended")
+	byPush := &model.Pipeline{ID: 2, Commit: "b", Status: model.StatusCanceled, CancelInfo: &model.CancelInfo{SupersededBy: 9}}
+	assert.True(t, superseded(byPush, []*model.Pipeline{byPush}))
+
+	// stopped after one of its checks passed, then restarted from what failed
+	commits := groupByCommit([]*model.Pipeline{
+		{ID: 3, Commit: "b", Status: model.StatusSuccess, Workflows: []*model.Workflow{{Name: "binaries", State: model.StatusSuccess}}},
+		{ID: 2, Commit: "b", Status: model.StatusKilled, Workflows: []*model.Workflow{
+			{Name: "docs", State: model.StatusFailure}, {Name: "binaries", State: model.StatusKilled},
+		}},
+	}, "b", func(p *model.Pipeline) PipelineView { return PipelineView{ID: p.ID} }, nil)
+	assert.False(t, commits[0].Attempts[0].Superseded)
+	assert.Equal(t, []string{"docs", "binaries"}, rowsOf(commits))
+}
+
+func TestRunningCellWithFailedStep(t *testing.T) {
+	red := &FailedStepRef{ID: 7, Name: "build-tarball"}
+	commits := []PullCommit{{IsHead: true, Attempts: []PullAttempt{{Workflows: []WorkflowCell{
+		{Name: "docs", Status: "success"},
+		{Name: "test", Status: "running"},
+		{Name: "binaries", Status: "running", FailedStep: red},
+		{Name: "web", Status: "killed", FailedStep: red},
+	}}}}}
+	assert.Equal(t, []string{"binaries", "docs", "test", "web"}, rowsOf(commits), "a failure goes first before its workflow ends")
+
+	// a restart runs only some of them: the others count by the attempt before
+	commits[0].Attempts = append(commits[0].Attempts,
+		PullAttempt{Workflows: []WorkflowCell{{Name: "binaries", Status: "success"}, {Name: "test", Status: "failure"}}},
+		PullAttempt{Workflows: []WorkflowCell{{Name: "test", Status: "killed"}}, Superseded: true})
+	assert.Equal(t, []string{"test", "docs", "binaries", "web"}, rowsOf(commits))
+	commits[0].Attempts = append(commits[0].Attempts, PullAttempt{Workflows: []WorkflowCell{{Name: "docs", Status: "success"}}})
+	assert.Equal(t, []string{"test", "docs", "binaries", "web"}, rowsOf(commits))
+
+	attempts := []PullAttempt{
+		{Workflows: []WorkflowCell{{Name: "binaries", Status: "running", FailedStep: red}, {Name: "test", Status: "running"}}},
+		{Workflows: []WorkflowCell{{Name: "binaries", Status: "success"}, {Name: "test", Status: "success"}}},
+	}
+	markFlaky(attempts)
+	assert.True(t, attempts[1].Workflows[0].Flaky)
+	assert.False(t, attempts[1].Workflows[1].Flaky)
+}
+
 func TestSortPulls(t *testing.T) {
 	items := []PullView{
 		{Repo: "a", Number: 1, Bucket: BucketGreen, Since: "2026-12-01T10:00:00Z"},

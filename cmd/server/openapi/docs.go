@@ -14589,7 +14589,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/PipelineView"
                 },
                 "superseded": {
-                    "description": "Superseded marks one that was stopped while a newer pipeline of the\npull request was made: not red.",
+                    "description": "Superseded marks one that was stopped and replaced by a newer push to\nthe pull request: not red.",
                     "type": "boolean"
                 },
                 "workflows": {

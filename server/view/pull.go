@@ -19,6 +19,7 @@ package view
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -64,8 +65,8 @@ type PullAttempt struct {
 	Pipeline PipelineView `json:"pipeline"`
 	// Attempt is its number among the pipelines of the commit, from 1.
 	Attempt int `json:"attempt"`
-	// Superseded marks one that was stopped while a newer pipeline of the
-	// pull request was made: not red.
+	// Superseded marks one that was stopped and replaced by a newer push to
+	// the pull request: not red.
 	Superseded bool           `json:"superseded"`
 	Workflows  []WorkflowCell `json:"workflows"`
 } //	@name	PullAttempt
@@ -238,10 +239,6 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 	slices.Reverse(oldestFirst)
 	var commits []PullCommit
 	index := make(map[string]int)
-	var newestID int64
-	for _, p := range pipelines {
-		newestID = max(newestID, p.ID)
-	}
 	for _, p := range oldestFirst {
 		i, ok := index[p.Commit]
 		if !ok {
@@ -257,7 +254,7 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 		c.Attempts = append(c.Attempts, PullAttempt{
 			Pipeline:   viewOf(p),
 			Attempt:    len(c.Attempts) + 1,
-			Superseded: superseded(p, newestID),
+			Superseded: superseded(p, pipelines),
 			Workflows:  cellsOf(p.Workflows, causes),
 		})
 	}
@@ -281,11 +278,16 @@ func groupByCommit(pipelines []*model.Pipeline, headSHA string, viewOf func(*mod
 	return commits
 }
 
-// superseded tells whether a pipeline was stopped while a newer one of its
-// pull request was made: a push replaced it, it did not fail.
-func superseded(p *model.Pipeline, newestID int64) bool {
-	stopped := p.Status == model.StatusKilled || p.Status == model.StatusCanceled
-	return stopped && (p.ID < newestID || p.CancelInfo != nil && p.CancelInfo.SupersededBy != 0)
+// superseded tells whether a pipeline was stopped and one of the pull request
+// was made after it on another commit: a push replaced it, it did not fail. A
+// restart of what somebody stopped replaces nothing: it runs only a part, and
+// the rest keeps its result.
+func superseded(p *model.Pipeline, pipelines []*model.Pipeline) bool {
+	if p.Status != model.StatusKilled && p.Status != model.StatusCanceled {
+		return false
+	}
+	return p.CancelInfo != nil && p.CancelInfo.SupersededBy != 0 ||
+		slices.ContainsFunc(pipelines, func(o *model.Pipeline) bool { return o.ID > p.ID && o.Commit != p.Commit })
 }
 
 // cellsOf are the workflows of an attempt.
@@ -314,6 +316,13 @@ func cellsOf(workflows []*model.Workflow, causes Causes) []WorkflowCell {
 	return cells
 }
 
+// failed tells whether a workflow failed: at once with its first failed step,
+// though the others still run.
+func (c WorkflowCell) failed() bool {
+	status := model.StatusValue(c.Status)
+	return summary.Failed(status) || status == model.StatusRunning && c.FailedStep != nil
+}
+
 // markFlaky marks the workflows of the attempts of one commit, the oldest
 // first, that succeeded after the same workflow failed in an earlier one.
 func markFlaky(attempts []PullAttempt) {
@@ -327,7 +336,7 @@ func markFlaky(attempts []PullAttempt) {
 			}
 		}
 		for _, cell := range cells {
-			if summary.Failed(model.StatusValue(cell.Status)) {
+			if cell.failed() {
 				failed[cell.Name] = true
 			}
 		}
@@ -335,15 +344,27 @@ func markFlaky(attempts []PullAttempt) {
 }
 
 // rowsOf are the names of the workflows of the commits' attempts: those that
-// failed in the newest attempt on the head first, then the others in the
-// order they first ran.
+// failed on the head first, each by the newest attempt that ran it, as a
+// restart runs only some of them; then the others in the order they first ran.
 func rowsOf(commits []PullCommit) []string {
 	var first, rest []string
 	seen := make(map[string]bool)
 	if n := len(commits); n > 0 && commits[n-1].IsHead {
-		if attempts := commits[n-1].Attempts; len(attempts) > 0 {
-			for _, cell := range attempts[len(attempts)-1].Workflows {
-				if summary.Failed(model.StatusValue(cell.Status)) && !seen[cell.Name] {
+		failed := make(map[string]bool)
+		for _, a := range commits[n-1].Attempts {
+			if a.Superseded {
+				continue
+			}
+			again := make(map[string]bool)
+			for _, cell := range a.Workflows {
+				// the workflows of a matrix share a name: one that failed is enough
+				again[cell.Name] = again[cell.Name] || cell.failed()
+			}
+			maps.Copy(failed, again)
+		}
+		for _, a := range commits[n-1].Attempts {
+			for _, cell := range a.Workflows {
+				if failed[cell.Name] && !seen[cell.Name] {
 					seen[cell.Name] = true
 					first = append(first, cell.Name)
 				}

@@ -18,8 +18,8 @@
 import { Link } from '@tanstack/react-router';
 import type { WorkflowCell } from '../../lib/api/types';
 import { clock, STATUS_WORD } from '../../lib/model/words';
-import { kindOf, type Kind } from '../../lib/model/kind';
-import { type Matrix as M, type MatrixColumn } from '../../lib/model/matrix';
+import type { Kind } from '../../lib/model/kind';
+import { kindOfCell, type Matrix as M, type MatrixColumn } from '../../lib/model/matrix';
 import { shortAge } from '../../lib/time';
 import { Glyph } from '../glyphs';
 import { MoreFailed } from '../MoreFailed';
@@ -127,7 +127,7 @@ function Cell({
 }) {
   const cls = (col.superseded ? 'sup' : '') + (col.brokeIt ? ' broke' : '') + (col.head ? ' onhead' : '');
   if (!cell) return <td className={cls + ' none'}>–</td>;
-  const kind: Kind = cell.flaky ? 'flaky' : kindOf(cell.status);
+  const kind: Kind = cell.flaky ? 'flaky' : kindOfCell(cell);
   if (col.superseded)
     return (
       <td className={cls} title={`${cell.name}: ${cell.status}`}>

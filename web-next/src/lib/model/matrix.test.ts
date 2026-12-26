@@ -160,6 +160,62 @@ describe('buildMatrix', () => {
     expect(at('a').detail).toBe('57 of 68 steps passed so far · restart what failed now, or wait for the rest');
   });
 
+  it('keeps the verdict of what a restart did not run again', () => {
+    const first = attempt(1, 'failure', [
+      cell('binaries', 'failure'),
+      cell('docs', 'success'),
+      cell('test', 'running'),
+      cell('web', 'failure'),
+      cell('auto', 'success', { flaky: true }),
+    ]);
+    const again = attempt(2, 'success', [cell('binaries', 'success', { flaky: true })]);
+    const pushed = attempt(3, 'killed', [cell('docs', 'killed')], { superseded: true });
+    const m = buildMatrix({
+      pull: pull(1, 'running', { head_sha: 'head' }),
+      event_id: 1,
+      commits: [
+        commit('first00', [attempt(9, 'success', [cell('web', 'success'), cell('old', 'success')])]),
+        commit('head', [first, again, pushed], true),
+      ],
+      rows: ['binaries', 'docs', 'test', 'web', 'auto', 'old'],
+    });
+    expect(m.rows.map((r) => r.verdict.text)).toEqual([
+      'flake: passed on retry',
+      'green',
+      'running',
+      'red since head',
+      'flake: passed on retry',
+      'not run on the head',
+    ]);
+    expect(m.columns.filter((c) => c.brokeIt).map((c) => c.pipelineId)).toEqual([1]);
+  });
+
+  it('tells a check as failed as soon as a step of it did, while the others run', () => {
+    const failed_step = { id: 7, name: 'build-tarball' };
+    const cells = [cell('binaries', 'running', { failed_step }), cell('test', 'running'), cell('docs', 'success')];
+    const of = (...before: PullCommit[]) => {
+      const head = pipe(9, 'running', { steps_ok: 41, steps_total: 71 });
+      const p = pull(1, 'fix_ci', { head_sha: 'd19463e0', head });
+      const commits = [...before, commit('d19463e0', [attempt(9, 'running', cells)], true)];
+      const m = buildMatrix({
+        pull: { ...p, state: 'open' },
+        event_id: 1,
+        commits,
+        rows: ['binaries', 'test', 'docs'],
+      });
+      return { m, line: blockerLine(p, m).title };
+    };
+    const { m, line } = of();
+    expect(m.rows.map((r) => [r.verdict.text, r.verdict.tone])).toEqual([
+      ['failed, still runs', 'fail'],
+      ['running', 'run'],
+      ['green', 'ok'],
+    ]);
+    expect(line).toBe('1 check fails already on the head d19463e, CI still runs');
+    const green = commit('first000', [attempt(8, 'success', [cell('binaries', 'success')])]);
+    expect(of(green).m.rows[0]!.verdict.text).toBe('red since d19463e, still runs');
+  });
+
   it.each([
     ['one run', [red], 'failed', []],
     ['red from the start', [red, ['failure', 'failure']], 'failed on all 3 runs', []],
