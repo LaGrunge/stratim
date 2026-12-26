@@ -24,34 +24,36 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 )
 
-// BenchmarkHubFanOut: an event appended to 200 subscribers of every event,
-// each reading its own, as 200 streams of the UI and agents do.
-func BenchmarkHubFanOut(b *testing.B) {
+// BenchmarkHubDeliver: an event appended to 200 subscribers of every event and
+// read by each of them, as 200 streams of the UI and agents do. The next one
+// waits until all have it: whether they sleep by then is not left to chance.
+func BenchmarkHubDeliver(b *testing.B) {
 	const subscribers = 200
 	h := NewHub(Options{})
 	ctx, cancel := context.WithCancelCause(b.Context())
-	var wg sync.WaitGroup
-	got := make([]int, subscribers)
-	for i := range subscribers {
+	var readers, reading sync.WaitGroup
+	for range subscribers {
 		sub, _ := h.Subscribe(Filter{MinSeverity: Debug}, Cursor{})
-		wg.Go(func() {
+		readers.Go(func() {
 			defer sub.Close()
 			for {
 				if _, err := sub.Next(ctx); err != nil {
 					return
 				}
-				got[i]++
+				reading.Done()
 			}
 		})
 	}
 	e := Event{Type: StepStarted, Severity: Debug, RepoID: 1, PipelineID: 2}
 	b.ReportAllocs()
 	for b.Loop() {
+		reading.Add(subscribers)
 		h.Append(e)
+		reading.Wait()
 	}
 	b.StopTimer()
 	cancel(nil)
-	wg.Wait()
+	readers.Wait()
 }
 
 // BenchmarkEncode: a failed step with its cause, as a stream writes it.
