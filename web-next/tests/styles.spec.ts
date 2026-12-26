@@ -55,6 +55,8 @@ async function still(page: Page) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const ask = { all: 0, open: 0 };
   asks.set(page, ask);
+  // a picture that comes, or fails, in its own time makes other elements
+  await page.route('**/*', (route) => (route.request().resourceType() === 'image' ? route.abort() : route.fallback()));
   await page.route('**/api/v2/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/events')) return route.abort();
@@ -91,6 +93,11 @@ async function open(page: Page, s: (typeof SCREENS)[number], inApp: boolean) {
     const { all, open } = ask;
     await settle(page);
     rest = !open && all === ask.all;
+  }
+  // a log is drawn without its last answers when they are slow, and then stays at another line
+  if (s.tab === 'Log') {
+    await page.locator('.logw .log').press('Home');
+    await settle(page);
   }
 }
 
