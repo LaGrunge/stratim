@@ -197,7 +197,7 @@ test('Settings leads nowhere else while a place is open: nothing typed is lost, 
   const was = await entries();
   await rail(page).click();
   await page.keyboard.press('Control+k');
-  await page.getByRole('textbox', { name: 'Jump to' }).fill('Settings');
+  await page.getByRole('combobox', { name: 'Jump to' }).fill('Settings');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Leave without saving?' })).toHaveCount(0);

@@ -15,6 +15,11 @@
  */
 
 /* Jump to: a calm card over a dimmed page. */
+/* the card tells the focus, and the rule of the page is of no layer */
+.jump-in input:focus-visible {
+  outline: 0;
+}
+
 @layer components {
   .jump-veil {
     position: fixed;
@@ -55,12 +60,24 @@
     color: var(--ink3);
   }
   .jump-l {
-    list-style: none;
     padding: 6px;
     max-height: 50vh;
     overflow: auto;
+    /* the row that is chosen is not in what fades */
+    scroll-padding: 34px 0 44px;
   }
-  .jump-l li {
+  .jump-l.long {
+    mask-image: linear-gradient(#000 calc(100% - 40px), transparent);
+  }
+  .jump-l .hd {
+    padding: 12px 12px 4px;
+    color: var(--ink3);
+    font: 500 13px/20px var(--sans);
+  }
+  .jump-l :first-child > .hd {
+    padding-top: 6px;
+  }
+  .jump-r {
     min-height: 40px;
     padding: 0 12px;
     border-radius: 10px;
@@ -71,29 +88,242 @@
     color: var(--ink2);
     cursor: pointer;
   }
-  .jump-l li.on {
+  .jump-r.on {
     background: var(--sel-bg);
     border-color: var(--sel-line);
     color: var(--ink);
   }
-  .jump-l li.on .ic {
+  .jump-r .ic {
+    flex: none;
+  }
+  .jump-r.on .ic {
     color: var(--accent);
   }
-  .jump-l .jl {
-    font-weight: 500;
-    flex: 1;
+  .jump-r .jl {
     min-width: 0;
     overflow: hidden;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .jump-l .jh {
-    font-size: 13px;
+  .jump-r :is(.jw, .jh, small) {
     color: var(--ink3);
+    font-size: 13px;
     white-space: nowrap;
   }
-  .jump-l li.none {
+  .jump-r small {
+    font-weight: 400;
+  }
+  /* the first to be cut short */
+  .jump-r .jw {
+    flex: 0 99 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .jump-r .jh {
+    flex: none;
+    margin-left: auto;
+  }
+  .jump-r b {
+    color: var(--ink2);
+    font-weight: 500;
+  }
+  .jump-r .vh + .ic {
+    margin: 0 -4px 0 -8px;
+  }
+  .jump-r.on :is(.jw, .jh, small) {
+    color: var(--ink2);
+  }
+  .jump-r.on b {
+    color: var(--ink);
+  }
+  .jump mark {
+    background: none;
+    color: var(--run-ink);
+    font-weight: 650;
+  }
+  .jump-r.mo:not(.on) {
     color: var(--ink3);
-    cursor: default;
+  }
+  /* of the organization above */
+  .jump-r.in {
+    min-height: 36px;
+    padding-left: 40px;
+  }
+  .jump-l .none {
+    padding: 10px 12px;
+    color: var(--ink3);
+    line-height: 20px;
+  }
+  .jump-l .none b {
+    display: block;
+    color: var(--ink2);
+    font-weight: 400;
+  }
+  .jump-l .none small {
+    font-size: 13px;
+  }
+
+  /* the second step: what was chosen stands before what is typed */
+  .jump-in.asks {
+    padding-left: 8px;
+  }
+  .jump-b {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    margin-right: -6px;
+    border-radius: 8px;
+    color: var(--ink2);
+    cursor: pointer;
+  }
+  .jump-b:hover {
+    background: var(--s2);
+    color: var(--ink);
+  }
+  .jump-b:focus-visible {
+    outline-offset: -2px;
+  }
+  .jump-b .ic {
+    transform: rotate(180deg);
+  }
+  .jump-c {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 58%;
+    height: 32px;
+    padding: 0 12px 0 10px;
+    border-radius: 8px;
+    background: var(--s3);
+    color: var(--ink);
+  }
+  .jump-c .ic {
+    flex: none;
+    color: var(--accent);
+  }
+  .jump-c b {
+    overflow: hidden;
+    font: 600 14px/20px var(--sans);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .jump-e {
+    margin-left: -6px;
+    font-size: 13px;
+  }
+}
+
+@layer phone {
+  @media (width < 1180px) {
+    .jump-r {
+      min-height: 48px;
+      font-size: 15px;
+    }
+  }
+  /* the whole window, the field over the keyboard */
+  @media (width < 700px) {
+    .jump-veil {
+      padding: 0;
+      background: var(--bg);
+    }
+    .jump {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+      padding-top: var(--sat);
+      border: 0;
+      border-radius: 0;
+      background: var(--bg);
+    }
+    .jump-in {
+      flex: none;
+      height: 60px;
+      padding: 0 4px 0 16px;
+    }
+    .jump-l {
+      flex: 1;
+      max-height: none;
+      padding: 8px;
+    }
+    .jump-r {
+      padding-block: 7px;
+    }
+    .jump-r.in {
+      min-height: 48px;
+    }
+    /* the end of a name is what tells it apart */
+    .jump-r .jl {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .jump-r small {
+      display: block;
+      line-height: 20px;
+      white-space: normal;
+    }
+    /* what comes first in it is at the right, and what has no room goes to a line below, which is cut */
+    .jump-r .jb {
+      display: flex;
+      flex-flow: row-reverse wrap;
+      justify-content: flex-end;
+      height: 20px;
+      overflow: hidden;
+    }
+    .jump-r .jb span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: pre;
+    }
+    .jump-r .vh + .ic {
+      margin: 0 0 0 auto;
+    }
+    .jump-in.top {
+      gap: 4px;
+      height: auto;
+      min-height: 64px;
+      padding: 8px 4px;
+      border-bottom: 0;
+    }
+    .jump-in.asks {
+      height: 48px;
+      margin: 0 16px 8px;
+      padding: 0 14px;
+      border: 1px solid var(--line2);
+      border-radius: 10px;
+      background: var(--inset);
+    }
+    .jump-b {
+      width: 44px;
+      height: 44px;
+      margin: 0;
+    }
+    .jump-c {
+      display: block;
+      flex: 1;
+      max-width: none;
+      height: auto;
+      padding: 0;
+      background: none;
+    }
+    .jump-c .ic {
+      display: none;
+    }
+    .jump-c b {
+      font-size: 16px;
+      white-space: normal;
+    }
+    .jump-c small {
+      display: block;
+      color: var(--ink3);
+      font-size: 14px;
+      line-height: 20px;
+    }
   }
 }
