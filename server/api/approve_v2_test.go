@@ -131,7 +131,7 @@ func newApprovals(t *testing.T) *approvals {
 	server.Config.Services.Manager = manager // newEventsV2Env puts back the one before
 
 	scheduler := scheduler_mocks.NewMockScheduler(t)
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	scheduler.EXPECT().StartPipeline(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
 	env.scheduler = scheduler
@@ -685,7 +685,7 @@ func TestApproveV2CannotStart(t *testing.T) {
 	env := newApprovals(t)
 	p := env.held(t, 1, heldConfig)
 	scheduler := scheduler_mocks.NewMockScheduler(t)
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	scheduler.EXPECT().StartPipeline(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("the queue is full")).Once()
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
 	server.Config.Services.Scheduler = scheduler // newApprovals puts back the one before
@@ -748,10 +748,10 @@ func TestApproveV2AsTheOwner(t *testing.T) {
 	of := func(p *model.Pipeline, status model.StatusValue) any {
 		return mock.MatchedBy(func(told *model.Pipeline) bool { return told.ID == p.ID && told.Status == status })
 	}
-	env.scheduler.AssertCalled(t, "PublishPipelineEvent", mock.Anything, mock.Anything, of(p, model.StatusPending))
+	env.scheduler.AssertCalled(t, "PublishPipelineEvent", mock.Anything, of(p, model.StatusPending))
 	status, body = env.call(t, http.MethodPost, fmt.Sprintf("/api/v2/pipelines/%d/decline", q.ID), userAuth(t, bert), nil)
 	require.Equal(t, http.StatusOK, status, string(body))
-	env.scheduler.AssertCalled(t, "PublishPipelineEvent", mock.Anything, mock.Anything, of(q, model.StatusDeclined))
+	env.scheduler.AssertCalled(t, "PublishPipelineEvent", mock.Anything, of(q, model.StatusDeclined))
 }
 
 // Approved by another than the owner, it ends the older one that runs, as any newer one

@@ -28,7 +28,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/view"
@@ -45,7 +44,7 @@ func TestHeadsAskTheQueue(t *testing.T) {
 	since := time.Unix(1_800_000_000, 0)
 	q := queue_mocks.NewMockQueue(t)
 	q.EXPECT().WaitingForAgent([]int64{p.ID}).Return(map[int64]time.Time{p.ID: since})
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 
 	w := env.do(http.MethodGet, "/api/v2/heads?repo=owner/mine", personalAuth(t, env.owner))

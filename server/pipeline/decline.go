@@ -45,6 +45,6 @@ func Decline(ctx context.Context, store store.Store, blocked *model.Pipeline, us
 	if declined.Workflows, err = store.WorkflowGetTree(&declined); err != nil {
 		log.Error().Err(err).Msg("cannot build tree from step list")
 	}
-	publishPipeline(ctx, &declined, repo)
+	publishPipeline(&declined, repo)
 	return &declined, nil
 }

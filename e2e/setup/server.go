@@ -43,13 +43,10 @@ import (
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	server_rpc "go.woodpecker-ci.org/woodpecker/v3/server/rpc"
@@ -95,9 +92,6 @@ type ServerEnv struct {
 	// Statuses are the commit statuses the forge took.
 	Statuses *Statuses
 	Manager  services.Manager
-	// PubSub carries the pipeline events the server publishes; see
-	// RecordEvents.
-	PubSub pubsub.PubSub
 	// Events are the typed events of /api/v2/events; see StreamEventsV2.
 	Events *events.Hub
 	// Durations are the typical runs of the summaries of /api/v2.
@@ -179,7 +173,7 @@ func (env *ServerEnv) DummyPipeline(event model.WebhookEvent) *model.Pipeline {
 
 // StartServer wires up the full in-process server stack:
 //   - in-memory sqlite store (fully migrated) with seeded fixtures
-//   - in-memory queue, pubsub, and logging
+//   - in-memory queue
 //   - MockForge that serves the provided workflow files
 //   - gRPC server on a random TCP port
 //
@@ -247,8 +241,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		server.Config = orig
 	})
 
-	server.Config.Services.Logs = logging.New()
-	ps := memory.New()
 	blobs := newBlobs(ctx, t)
 	kept := newLogStore(t, memStore, sealing)
 	logs := chunked.New(kept, memStore, blobs)
@@ -261,7 +253,7 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	durations := summary.NewDurations(0)
 	server.Config.Services.Durations = durations
 	var env *ServerEnv
-	server.Config.Services.Scheduler = newScheduler(t.Context(), memStore, memQueue, ps, envPulls{&env}, hub, durations, stalls) //nolint:contextcheck
+	server.Config.Services.Scheduler = newScheduler(memQueue, envPulls{&env}, hub, durations, stalls)
 	server.Config.Services.Explain = explainer
 	server.Config.Services.Membership = cache.NewMembershipService()
 	server.Config.Services.Manager = mgr
@@ -297,7 +289,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 	end := pipeline.WorkflowEnd{
 		Store:     memStore,
 		Publisher: server.Config.Services.Scheduler,
-		Logs:      server.Config.Services.Logs,
 		Statuses:  server.Config.Services.Statuses,
 	}
 	go pipeline.RunCanceledWorkflowsSweep(t.Context(), end, SweepInterval) //nolint:contextcheck
@@ -316,7 +307,6 @@ func startServer(ctx context.Context, t *testing.T, files []*forge_types.FileMet
 		Files:      served,
 		Statuses:   statuses,
 		Manager:    mgr,
-		PubSub:     ps,
 		Events:     hub,
 		Durations:  durations,
 		Explain:    explainer,
@@ -431,9 +421,9 @@ func (env *ServerEnv) startInbox(ctx context.Context, t *testing.T) {
 // steps.
 const StallTick = 100 * time.Millisecond
 
-func newScheduler(ctx context.Context, s store.Store, q queue.Queue, ps pubsub.PubSub, heads scheduler.PipelineObserver, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
+func newScheduler(q queue.Queue, heads scheduler.PipelineObserver, hub *events.Hub, durations *summary.Durations, stalls *stall.Watchdog) scheduler.Scheduler {
 	// as the server does (cmd/server): the CI of a pull request before the hub
-	return scheduler.NewScheduler(ctx, s, q, ps, scheduler.WithPipelineObserver(heads), scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
+	return scheduler.NewScheduler(q, scheduler.WithPipelineObserver(heads), scheduler.WithPipelineObserver(hub), scheduler.WithPipelineObserver(durations),
 		scheduler.WithPipelineObserver(stalls))
 }
 
@@ -484,7 +474,7 @@ func (env *ServerEnv) StartServerAgain(t *testing.T) {
 	restarted, err := queue.New(queueCtx, queue.Config{Backend: queue.TypeMemory, Store: env.Store})
 	require.NoError(t, err, "create queue")
 	env.Events, env.Stalls = newHub(t.Context(), t, env.Store, env.ends, env.Explain)
-	sched := newScheduler(t.Context(), env.Store, restarted, env.PubSub, envPulls{&env}, env.Events, env.Durations, env.Stalls)
+	sched := newScheduler(restarted, envPulls{&env}, env.Events, env.Durations, env.Stalls)
 	server.Config.Services.Scheduler = sched
 	server.Config.Services.Outputs = newOutputs(t, env.Store, env.Blobs, env.outputsExpired)
 	env.WorkflowEnd.Publisher = sched
@@ -665,7 +655,6 @@ func startGRPCServer(ctx context.Context, t *testing.T, s store.Store, end pipel
 			Listener:         lis,
 			Store:            s,
 			Scheduler:        server.Config.Services.Scheduler,
-			Logger:           server.Config.Services.Logs,
 			JWTSecret:        TestJWTSecret,
 			AgentToken:       TestAgentToken,
 			KeepaliveMinTime: shortTimeout,

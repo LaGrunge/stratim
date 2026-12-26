@@ -113,7 +113,7 @@ func TestCancelKillsAtOnceButCanceling(t *testing.T) {
 
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2", "5", "12", "9"}, false).Return([]string{"2", "12"}, nil).Once().NotBefore(claimed)
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, user, running, cancelInfo))
@@ -156,7 +156,7 @@ func TestCancelPendingPipeline(t *testing.T) {
 
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2"}, false).Return(nil, nil).Once()
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).Return(nil).Once()
+	scheduler.EXPECT().PublishPipelineEvent(repo, mock.Anything).Return().Once()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, pending, nil))
@@ -177,7 +177,7 @@ func TestCancelBetweenAttempts(t *testing.T) {
 
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2"}, false).Return(nil, nil).Once()
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).Return(nil).Once()
+	scheduler.EXPECT().PublishPipelineEvent(repo, mock.Anything).Return().Once()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, running, nil))
@@ -208,10 +208,9 @@ func TestCancelEndedAtTheClaim(t *testing.T) {
 		return nil, nil
 	}).Once()
 	var published *model.Pipeline
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ *model.Repo, p *model.Pipeline) error {
+	scheduler.EXPECT().PublishPipelineEvent(repo, mock.Anything).Run(func(_ *model.Repo, p *model.Pipeline) {
 		published = p
-		return nil
-	}).Once()
+	}).Return().Once()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, pending, nil))
@@ -243,10 +242,9 @@ func TestCancelPendingPipelinePolled(t *testing.T) {
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2"}, false).Return([]string{"2"}, nil).Once()
 	var published *model.Pipeline
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, repo, mock.Anything).RunAndReturn(func(_ context.Context, _ *model.Repo, p *model.Pipeline) error {
+	scheduler.EXPECT().PublishPipelineEvent(repo, mock.Anything).Run(func(_ *model.Repo, p *model.Pipeline) {
 		published = p
-		return nil
-	}).Once()
+	}).Return().Once()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, pending, nil))
@@ -277,7 +275,7 @@ func TestCancelStopsFinalizers(t *testing.T) {
 
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2", "3"}, true).Return([]string{"2"}, nil).Once()
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return()
 	withScheduler(t, scheduler)
 
 	assert.NoError(t, Cancel(t.Context(), forge_mocks.NewMockForge(t), s, testEnd(s), repo, &model.User{ID: 1}, killed, &model.CancelInfo{CanceledByUser: "octocat"}))

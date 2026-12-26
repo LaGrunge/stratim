@@ -30,7 +30,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/cache"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -74,7 +73,7 @@ func TestAgentLists(t *testing.T) {
 		task("4", "test", env.mine, box), task("2", "test", env.mine, box), task("3", "build", env.mine, box),
 		task("5", "hidden", env.other, box), task("1", "web", env.other, shared),
 	}}).Maybe()
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 
 	server.Config.Services.Membership = cache.NewMembershipService()

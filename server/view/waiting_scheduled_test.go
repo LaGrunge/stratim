@@ -29,7 +29,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 )
@@ -146,7 +145,7 @@ func takenAlone(ctx context.Context, task *model.Task, agents []*model.Agent) bo
 // pollAll has the agents ask for work as they do: whole for as many as each has places,
 // else for one.
 func pollAll(ctx context.Context, q queue.Queue, agents []*model.Agent, whole bool) {
-	s := scheduler.NewScheduler(ctx, nil, q, memory.New())
+	s := scheduler.NewScheduler(q)
 	for _, a := range agents {
 		if a.NoSchedule {
 			continue

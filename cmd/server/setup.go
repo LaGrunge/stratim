@@ -45,12 +45,10 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forge/setup"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pulls"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -172,7 +170,6 @@ func setupWorkflowEnd(s store.Store, registerer prometheus.Registerer) pipeline.
 	return pipeline.WorkflowEnd{
 		Store:     s,
 		Publisher: server.Config.Services.Scheduler,
-		Logs:      server.Config.Services.Logs,
 		Statuses:  server.Config.Services.Statuses,
 		Metrics:   newWorkflowEndMetrics(registerer),
 		Jobs:      newPipelineJobs(server.Config.Services.Jobs),
@@ -254,9 +251,7 @@ func setupJWTSecret(_store store.Store) (string, error) {
 
 func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s store.Store) (err error) {
 	// services
-	server.Config.Services.Logs = logging.New()
 	server.Config.Services.Membership = setupMembershipService(ctx, s)
-	pubsub := memory.New()
 	taskQueue, err := setupQueue(ctx, s)
 	if err != nil {
 		return fmt.Errorf("could not setup queue: %w", err)
@@ -340,7 +335,7 @@ func setupEvilGlobals(ctx context.Context, bg *background, c *cli.Command, s sto
 		pulls.NewWriter(s, forgeOf, server.Config.Services.Events, server.Config.Services.Board.Changed))
 	// the watchdog after the hub: a step.started comes before its step.stalled;
 	// the CI of a pull request before it: the event is told of a row that has it
-	server.Config.Services.Scheduler = scheduler.NewScheduler(ctx, s, taskQueue, pubsub,
+	server.Config.Services.Scheduler = scheduler.NewScheduler(taskQueue,
 		scheduler.WithPipelineObserver(pulls.NewHeadObserver(server.Config.Services.Pulls)),
 		scheduler.WithPipelineObserver(server.Config.Services.Events),
 		scheduler.WithPipelineObserver(server.Config.Services.Durations),

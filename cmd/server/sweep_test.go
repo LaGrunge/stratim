@@ -23,10 +23,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	"go.woodpecker-ci.org/woodpecker/v3/server/store"
@@ -81,8 +79,7 @@ func TestStartCanceledWorkflowsSweep(t *testing.T) {
 	t.Cleanup(func() { server.Config = orig })
 	q, err := queue.New(t.Context(), queue.Config{Backend: queue.TypeMemory})
 	require.NoError(t, err)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), s, q, memory.New())
-	server.Config.Services.Logs = logging.New()
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	server.Config.Services.Statuses = nil
 
 	startCanceledWorkflowsSweep(t.Context(), new(background), setupWorkflowEnd(s, prometheus.NewRegistry()))

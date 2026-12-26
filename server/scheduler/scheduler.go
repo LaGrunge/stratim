@@ -20,20 +20,16 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
-	"go.woodpecker-ci.org/woodpecker/v3/server/store"
 )
 
 // FilterFn filters tasks when polling the queue. If it returns false the task
 // is skipped; the int is a match score (higher is better).
 type FilterFn func(*model.Task) (bool, int)
 
-// Scheduler coordinates the queue and pubsub providers behind a single
-// surface. The low-level enqueue (queue.PushAtOnce) and publish
-// (pubsub.Publish) calls are intentionally not exposed: callers use the
-// consolidated StartPipeline and PublishPipelineEvent methods instead, which
-// pair the related queue and pubsub calls of a single logical action.
+// Scheduler coordinates the queue and the observers of pipelines behind a single
+// surface. The low-level enqueue (queue.PushAtOnce) is intentionally not exposed:
+// callers use StartPipeline, which tells the observers too.
 type Scheduler interface {
 	// Queue operations.
 	//
@@ -70,16 +66,11 @@ type Scheduler interface {
 	Resume()
 	KickAgentWorkers(agentID int64)
 
-	// PubSub operations.
-	Subscribe(c context.Context, t pubsub.Topics, r pubsub.Receiver) error
-
 	// Consolidated operations.
-	PublishPipelineEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline) error
-	// PublishWorkflowEvent publishes a change of the workflows the pipeline
-	// carries, the others left out: the observers take it so, the WebUI's
-	// subscribers, if there are any, get the whole pipeline, with the
-	// workflows tree reads.
-	PublishWorkflowEvent(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tree func() ([]*model.Workflow, error)) error
+	//
+	// PublishPipelineEvent hands a change of the pipeline to the observers: with all
+	// its workflows, or with those that changed alone.
+	PublishPipelineEvent(repo *model.Repo, pipeline *model.Pipeline)
 	StartPipeline(c context.Context, repo *model.Repo, pipeline *model.Pipeline, tasks []*model.Task) error
 
 	// CancelWorkflows cancels the given workflows: it evicts them from the
@@ -122,13 +113,8 @@ func WithPipelineObserver(o PipelineObserver) Option {
 	return func(p *impl) { p.observers = append(p.observers, o) }
 }
 
-func NewScheduler(ctx context.Context, store store.Store, q queue.Queue, ps pubsub.PubSub, opts ...Option) Scheduler {
-	p := &impl{
-		ctx:   ctx,
-		store: store,
-		q:     q,
-		ps:    ps,
-	}
+func NewScheduler(q queue.Queue, opts ...Option) Scheduler {
+	p := &impl{q: q}
 	for _, opt := range opts {
 		opt(p)
 	}

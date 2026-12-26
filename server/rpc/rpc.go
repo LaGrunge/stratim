@@ -32,7 +32,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/rpc"
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
 	"go.woodpecker-ci.org/woodpecker/v3/server"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/metric"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
@@ -53,7 +52,6 @@ const updateAgentLastWorkDelay = time.Minute
 
 type RPC struct {
 	scheduler scheduler.Scheduler
-	logger    logging.Log
 	store     store.Store
 	// end follows a workflow's end, its Done's or its settle's.
 	end pipeline.WorkflowEnd
@@ -393,7 +391,7 @@ func (s *RPC) Update(c context.Context, strWorkflowID string, attempt int, state
 		log.Error().Err(updateErr).Msg("rpc.update: cannot update step")
 	}
 
-	err = s.publishStep(c, repo, currentPipeline, workflow)
+	err = s.publishStep(repo, currentPipeline, workflow)
 	if state.Exited && !transient.Is(err) { // else the agent reports again
 		s.stepFinished(c, step)
 	}
@@ -408,7 +406,7 @@ func (s *RPC) stepFinished(c context.Context, step *model.Step) {
 }
 
 // publishStep tells that a step of the workflow changed.
-func (s *RPC) publishStep(c context.Context, repo *model.Repo, currentPipeline *model.Pipeline, workflow *model.Workflow) error {
+func (s *RPC) publishStep(repo *model.Repo, currentPipeline *model.Pipeline, workflow *model.Workflow) error {
 	// a step changes its workflow alone: the pipeline is published with it,
 	// as reading the whole tree on each step's change of a pipeline of
 	// thousands of steps costs the server more than the steps do
@@ -419,9 +417,8 @@ func (s *RPC) publishStep(c context.Context, repo *model.Repo, currentPipeline *
 	}
 	changed := *currentPipeline
 	changed.Workflows = []*model.Workflow{workflow}
-	return s.scheduler.PublishWorkflowEvent(c, repo, &changed, func() ([]*model.Workflow, error) {
-		return s.store.WorkflowGetTree(currentPipeline)
-	})
+	s.scheduler.PublishPipelineEvent(repo, &changed)
+	return nil
 }
 
 // storeBuiltCommit stores the commit a clone step that passed reported, see
@@ -485,9 +482,7 @@ func (s *RPC) Init(c context.Context, strWorkflowID string, attempt int, state r
 		s.end.MarkStatuses(event, workflow.PipelineID, workflow.ID)
 		currentPipeline.Workflows, _ = s.store.WorkflowGetTree(currentPipeline)
 
-		if err := s.scheduler.PublishPipelineEvent(c, repo, currentPipeline); err != nil {
-			log.Error().Err(err).Msg("could not publish pipeline state change to pubsub")
-		}
+		s.scheduler.PublishPipelineEvent(repo, currentPipeline)
 	}()
 
 	// only a pending one: an Init retried, or a cancel that skipped it
@@ -620,7 +615,7 @@ func (s *RPC) done(c context.Context, held *leased, holder queue.Holder, state r
 	return stepsErr
 }
 
-// Log writes a log entry to the database and publishes it to the pubsub.
+// Log writes a log entry to the database.
 // An explicit stepUUID makes it obvious that all entries must come from the same step.
 // They are kept in the log of the attempt of the step they are of.
 func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries []*rpc.LogEntry) error {
@@ -697,15 +692,6 @@ func (s *RPC) Log(c context.Context, stepUUID string, attempt int, rpcLogEntries
 		// the agent sends the lines again, which drops the ones written already
 		return logNotStoredError{fmt.Errorf("store log entries: %w", err)}
 	}
-
-	// once they are stored, or never will be: those sent again are not shown twice.
-	// make sure writes to pubsub are non blocking (https://github.com/woodpecker-ci/woodpecker/blob/c919f32e0b6432a95e1a6d3d0ad662f591adf73f/server/logging/log.go#L9)
-	go func() {
-		// write line to listening web clients
-		if err := s.logger.Write(c, step.ID, logEntries); err != nil {
-			log.Error().Err(err).Msgf("rpc server could not write to logger")
-		}
-	}()
 
 	if err != nil {
 		// the agent says in the log that they are missing
@@ -863,7 +849,7 @@ func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipelin
 	}
 	s.end.MarkStatuses(currentPipeline.Event, currentPipeline.ID, workflow.ID)
 	if currentPipeline.Status.IsDone() {
-		return s.publishEnd(c, repo, currentPipeline.ID)
+		return s.publishEnd(repo, currentPipeline.ID)
 	}
 	logger := log.With().
 		Str("repo_id", fmt.Sprint(repo.ID)).
@@ -872,13 +858,13 @@ func (s *RPC) endRestOfEnded(c context.Context, repo *model.Repo, currentPipelin
 	if err := s.end.EndPipeline(c, logger, repo, currentPipeline); err != nil {
 		return err
 	}
-	return s.publishEnd(c, repo, currentPipeline.ID)
+	return s.publishEnd(repo, currentPipeline.ID)
 }
 
 // publishEnd tells of a pipeline as it is stored: the end of it, or of its
 // workflow, was written, the event of it may not have been told. One told
 // already changes nothing.
-func (s *RPC) publishEnd(c context.Context, repo *model.Repo, pipelineID int64) error {
+func (s *RPC) publishEnd(repo *model.Repo, pipelineID int64) error {
 	stored, err := s.store.GetPipeline(pipelineID)
 	if err != nil {
 		return err
@@ -886,7 +872,8 @@ func (s *RPC) publishEnd(c context.Context, repo *model.Repo, pipelineID int64) 
 	if stored.Workflows, err = s.store.WorkflowGetTree(stored); err != nil {
 		return err
 	}
-	return s.scheduler.PublishPipelineEvent(c, repo, stored)
+	s.scheduler.PublishPipelineEvent(repo, stored)
+	return nil
 }
 
 // storeSteps writes the ends of steps not ended meanwhile, logging what it

@@ -28,7 +28,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"go.woodpecker-ci.org/woodpecker/v3/rpc/proto"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/outputs"
 	"go.woodpecker-ci.org/woodpecker/v3/server/pipeline"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -41,7 +40,6 @@ type ServeConfig struct {
 	Listener         net.Listener
 	Store            store.Store
 	Scheduler        scheduler.Scheduler
-	Logger           logging.Log
 	JWTSecret        string
 	AgentToken       string
 	KeepaliveMinTime time.Duration
@@ -79,7 +77,7 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	)...)
 
 	proto.RegisterWoodpeckerServer(grpcServer, NewWoodpeckerServer(
-		cfg.Scheduler, cfg.Logger, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs, cfg.Outputs,
+		cfg.Scheduler, cfg.Store, cfg.WorkflowEnd, cfg.StepJobs, cfg.Outputs,
 	))
 	if cfg.Outputs != nil {
 		proto.RegisterStratimOutputsServer(grpcServer, &OutputsServer{

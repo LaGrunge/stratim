@@ -94,7 +94,7 @@ func TestEndedWholeCancel(t *testing.T) {
 	var stops []string
 	scheduler := scheduler_mocks.NewMockScheduler(t)
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).RunAndReturn(func(context.Context, []string, bool) ([]string, error) { return stops, nil })
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return()
 	withScheduler(t, scheduler)
 	cancel := func(state model.StatusValue) *model.Pipeline {
 		pending := &model.Pipeline{RepoID: p.repo.ID, Status: model.StatusRunning, Created: time.Now().Unix()}
@@ -121,7 +121,7 @@ func TestEndedWholeWithError(t *testing.T) {
 	told := &recordedJobs{}
 	ctx := InjectWorkflowEnd(t.Context(), WorkflowEnd{Store: p.store, Publisher: &recordedEvents{}, Jobs: told})
 	scheduler := scheduler_mocks.NewMockScheduler(t)
-	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return()
 	scheduler.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
 	withScheduler(t, scheduler)
 	for name, end := range map[string]func(ctx context.Context, pl *model.Pipeline) error{

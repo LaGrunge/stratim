@@ -24,7 +24,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server/explain"
 	"go.woodpecker-ci.org/woodpecker/v3/server/forgestatus"
 	"go.woodpecker-ci.org/woodpecker/v3/server/jobs"
-	"go.woodpecker-ci.org/woodpecker/v3/server/logging"
 	"go.woodpecker-ci.org/woodpecker/v3/server/logseal"
 	"go.woodpecker-ci.org/woodpecker/v3/server/mcp"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -43,7 +42,6 @@ import (
 var Config = struct {
 	Services struct {
 		Scheduler  scheduler.Scheduler
-		Logs       logging.Log
 		Membership cache.MembershipService
 		Manager    services.Manager
 		LogStore   log.Service

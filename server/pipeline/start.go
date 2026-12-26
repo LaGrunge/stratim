@@ -51,7 +51,7 @@ func startWithDepStatus(ctx context.Context, forge forge.Forge, store store.Stor
 		return nil, err
 	}
 
-	// announce the new pipeline to UI subscribers and enqueue its tasks in one go
+	// announce the new pipeline to the observers and enqueue its tasks in one go
 	if err := server.Config.Services.Scheduler.StartPipeline(ctx, repo, activePipeline, tasks); err != nil {
 		log.Error().Err(err).Msg("startPipeline")
 		return nil, err
@@ -62,9 +62,7 @@ func startWithDepStatus(ctx context.Context, forge forge.Forge, store store.Stor
 	return activePipeline, nil
 }
 
-func publishPipeline(ctx context.Context, pipeline *model.Pipeline, repo *model.Repo) {
-	if err := server.Config.Services.Scheduler.PublishPipelineEvent(ctx, repo, pipeline); err != nil {
-		log.Error().Err(err).Msg("could not push pipeline status change to pubsub provider")
-	}
+func publishPipeline(pipeline *model.Pipeline, repo *model.Repo) {
+	server.Config.Services.Scheduler.PublishPipelineEvent(repo, pipeline)
 	updatePipelineStatus(pipeline)
 }

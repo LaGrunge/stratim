@@ -26,7 +26,6 @@ import (
 
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	store_mocks "go.woodpecker-ci.org/woodpecker/v3/server/store/mocks"
@@ -128,7 +127,7 @@ func TestPrioritizePipeline(t *testing.T) {
 			if tt.queue != nil {
 				mockQueue.EXPECT().PrioritizeAtOnce(mock.Anything, []string{"6", "7"}, mock.AnythingOfType("int64")).Return(tt.queue, tt.queueErr).Once()
 			}
-			server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), mockStore, mockQueue, memory.New())
+			server.Config.Services.Scheduler = scheduler.NewScheduler(mockQueue)
 
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)

@@ -34,7 +34,6 @@ import (
 	forge_mocks "go.woodpecker-ci.org/woodpecker/v3/server/forge/mocks"
 	forge_types "go.woodpecker-ci.org/woodpecker/v3/server/forge/types"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
 	scheduler_mocks "go.woodpecker-ci.org/woodpecker/v3/server/scheduler/mocks"
@@ -62,7 +61,7 @@ func newUnstarted(t *testing.T) *unstarted {
 	require.NoError(t, u.store.CreateRepo(u.repo))
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil).Maybe()
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Maybe()
 	withScheduler(t, sched)
 	u.told, u.statuses, u.jobs = &recordedEvents{}, &recordedStatuses{}, &recordedJobs{}
 	u.end = WorkflowEnd{Store: u.store, Publisher: u.told, Statuses: u.statuses, Jobs: u.jobs}
@@ -227,7 +226,7 @@ func TestSweepUnstartedTellsDependents(t *testing.T) {
 	require.NoError(t, u.store.TaskInsert(&model.Task{ID: deploy, PipelineID: p.ID, Dependencies: []string{test}, DepStatus: make(map[string]model.StatusValue)}))
 	q, err := queue.New(t.Context(), queue.Config{Backend: queue.TypeMemory, Store: u.store})
 	require.NoError(t, err)
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), u.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	poll := func(wait time.Duration) *model.Task {
 		ctx, cancel := context.WithTimeout(t.Context(), wait)
 		defer cancel()

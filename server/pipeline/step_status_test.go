@@ -386,7 +386,7 @@ func TestUpdateStepStatus(t *testing.T) {
 		s.EXPECT().WorkflowSkip(mock.MatchedBy(func(w *model.Workflow) bool { return w.ID == 5 })).Return(true, nil).Once()
 		scheduler := scheduler_mocks.NewMockScheduler(t)
 		scheduler.EXPECT().CancelWorkflows(mock.Anything, []string{"2", "5"}, false).Return([]string{"2"}, nil).Twice()
-		scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Twice()
+		scheduler.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Twice()
 		withScheduler(t, scheduler)
 
 		assert.ErrorIs(t, UpdateStepStatus(t.Context(), s, testEnd(s), step, state), away, "told again until all is stopped")

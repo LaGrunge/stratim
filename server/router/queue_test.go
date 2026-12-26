@@ -27,7 +27,6 @@ import (
 	"go.woodpecker-ci.org/woodpecker/v3/server"
 	"go.woodpecker-ci.org/woodpecker/v3/server/bottoken"
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
-	"go.woodpecker-ci.org/woodpecker/v3/server/pubsub/memory"
 	"go.woodpecker-ci.org/woodpecker/v3/server/queue"
 	queue_mocks "go.woodpecker-ci.org/woodpecker/v3/server/queue/mocks"
 	"go.woodpecker-ci.org/woodpecker/v3/server/scheduler"
@@ -51,7 +50,7 @@ func TestQueueV2(t *testing.T) {
 		Running: map[int64]int{box.ID: 1},
 		Runs:    []*model.Task{runs},
 	}).Maybe()
-	server.Config.Services.Scheduler = scheduler.NewScheduler(t.Context(), env.store, q, memory.New())
+	server.Config.Services.Scheduler = scheduler.NewScheduler(q)
 	env.engine, env.bots = load(http.NotFound, func(c *gin.Context) { c.Set("store", env.store) })
 
 	const path = "/api/v2/queue"

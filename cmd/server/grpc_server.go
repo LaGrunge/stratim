@@ -59,7 +59,6 @@ func runGrpcServer(ctx context.Context, c *cli.Command, _store store.Store, end 
 		Listener:         lis,
 		Store:            _store,
 		Scheduler:        server.Config.Services.Scheduler,
-		Logger:           server.Config.Services.Logs,
 		JWTSecret:        jwtSecret,
 		AgentToken:       server.Config.Server.AgentToken,
 		KeepaliveMinTime: c.Duration("keepalive-min-time"),

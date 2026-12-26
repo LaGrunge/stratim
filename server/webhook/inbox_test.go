@@ -471,7 +471,7 @@ func TestProcessAfterAStop(t *testing.T) {
 	require.NoError(t, fx.store.WorkflowsCreate([]*model.Workflow{{PipelineID: half.ID, PID: 1, Name: "build", State: model.StatusPending}}))
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil)
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return().Once()
 	orig := server.Config.Services.Scheduler
 	server.Config.Services.Scheduler, fx.inbox.end.Publisher = sched, sched
 	defer func() { server.Config.Services.Scheduler = orig }()
@@ -530,7 +530,7 @@ func TestProcessCreateFails(t *testing.T) {
 	manager.EXPECT().ConfigServiceOf(mock.Anything).Return(configs)
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().CancelWorkflows(mock.Anything, mock.Anything, false).Return(nil, nil)
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything).Return()
 	orig := server.Config.Services.Scheduler
 	server.Config.Services.Scheduler, fx.inbox.end.Publisher = sched, sched
 	defer func() { server.Config.Services.Scheduler = orig }()

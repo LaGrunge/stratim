@@ -184,9 +184,9 @@ func TestDoneAgainTellsTheEnd(t *testing.T) {
 	s.EXPECT().WorkflowGetTree(mock.Anything).Return([]*model.Workflow{workflow}, nil)
 	sched := scheduler_mocks.NewMockScheduler(t)
 	sched.EXPECT().Done(mock.Anything, "30", model.StatusSuccess).Return(queue.ErrNotFound)
-	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.Anything, mock.MatchedBy(func(p *model.Pipeline) bool {
+	sched.EXPECT().PublishPipelineEvent(mock.Anything, mock.MatchedBy(func(p *model.Pipeline) bool {
 		return p.Status == model.StatusSuccess && len(p.Workflows) == 1
-	})).Return(nil).Once()
+	})).Return().Once()
 	r := newTestRPC(t, s, nil)
 	r.scheduler = sched
 	ctx := context.WithValue(t.Context(), agentIDKey, int64(1))
