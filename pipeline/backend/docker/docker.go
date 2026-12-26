@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/cenkalti/backoff/v7"
@@ -58,6 +59,9 @@ type docker struct {
 	attached  attachments   // see logs.go
 	folders   folders       // see folder.go
 	exitGrace time.Duration // zero: defaultExitGrace
+	waitPause time.Duration // waitFirstPause if zero
+
+	containers sync.Map // step UUID -> ID of its container
 }
 
 const (
@@ -245,7 +249,7 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 		return err
 	}
 
-	err = e.createContainer(ctx, client.ContainerCreateOptions{
+	id, err := e.createContainer(ctx, client.ContainerCreateOptions{
 		Config:     config,
 		HostConfig: hostConfig,
 		Name:       containerName,
@@ -264,7 +268,7 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 		}
 		responseBody.Close()
 
-		err = e.createContainer(ctx, client.ContainerCreateOptions{
+		id, err = e.createContainer(ctx, client.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
 			Name:       containerName,
@@ -273,6 +277,8 @@ func (e *docker) startStep(ctx context.Context, step *backend_types.Step, taskUU
 	if err != nil {
 		return err
 	}
+
+	e.containers.Store(step.UUID, id)
 
 	if len(step.NetworkMode) == 0 {
 		for _, net := range step.Networks {
@@ -326,28 +332,18 @@ func (e *docker) WaitStep(ctx context.Context, step *backend_types.Step, taskUUI
 	log := log.Logger.With().Str("taskUUID", taskUUID).Str("stepUUID", step.UUID).Logger()
 	log.Trace().Msgf("wait for step %s", step.Name)
 
-	containerName := toContainerName(step)
-
-	wait := e.client.ContainerWait(ctx, containerName, client.ContainerWaitOptions{})
-	select {
-	case resp := <-wait.Result:
-		log.Trace().Msgf("ContainerWait returned with resp: %v", resp)
-		if resp.Error != nil {
-			return nil, fmt.Errorf("ContainerWait error: %s", resp.Error.Message)
-		}
-	case err := <-wait.Error:
-		log.Trace().Msgf("ContainerWait returned with err: %v", err)
-		return nil, err
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	// by its ID: after a while without the daemon another may have the name
+	id, ok := e.containers.Load(step.UUID)
+	if !ok {
+		id = toContainerName(step)
 	}
-
-	info, err := e.client.ContainerInspect(ctx, containerName, client.ContainerInspectOptions{})
+	ended, err := e.waitEnd(ctx, log, fmt.Sprint(id))
+	log.Trace().Err(err).Msgf("the wait for the container returned with: %v", ended)
 	if err != nil {
 		return nil, err
 	}
 
-	exitCode := info.Container.State.ExitCode
+	exitCode := ended.ExitCode
 	// Windows Docker may return 4294967295 (uint32 max, i.e. int32(-1)) for abnormal exits.
 	if int64(exitCode) == int64(4294967295) { //nolint:mnd // because it is int(^uint32(0))
 		exitCode = -1
@@ -356,7 +352,7 @@ func (e *docker) WaitStep(ctx context.Context, step *backend_types.Step, taskUUI
 	state := &backend_types.State{
 		Exited:    true,
 		ExitCode:  exitCode,
-		OOMKilled: info.Container.State.OOMKilled,
+		OOMKilled: ended.OOMKilled,
 	}
 	if step.Type == backend_types.StepTypeClone && exitCode == 0 {
 		state.BuiltCommit = e.builtCommit(ctx, step)
@@ -414,15 +410,17 @@ func (e *docker) stillRunning(ctx context.Context, containerName string) bool {
 	case <-wait.Result:
 		return false
 	case err := <-wait.Error:
-		// the wait gave up: on its deadline, still running; on any other
-		// error, unknown, so no note
-		return ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
+		// the wait gave up: on its deadline, still running; without the daemon,
+		// the output was lost with it, and what the step wrote since is not in
+		// it; on any other error, unknown, so no note
+		return ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || connectionLost(err))
 	case <-waitCtx.Done():
 		return ctx.Err() == nil
 	}
 }
 
 func (e *docker) DestroyStep(ctx context.Context, step *backend_types.Step, taskUUID string) error {
+	e.containers.Delete(step.UUID)
 	if err := e.StopStep(ctx, step, taskUUID); err != nil {
 		return err
 	}

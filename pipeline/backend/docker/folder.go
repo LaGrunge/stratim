@@ -258,7 +258,7 @@ func (e *docker) createEmpty(ctx context.Context, name string, labels map[string
 		HostConfig: &container.HostConfig{Binds: volumes, NetworkMode: network.NetworkNone},
 	}
 	create := func() error {
-		err := e.createContainer(ctx, opts)
+		_, err := e.createContainer(ctx, opts)
 		if errdefs.IsConflict(err) {
 			return nil // it is there
 		}
