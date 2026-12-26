@@ -91,10 +91,11 @@ let leaving = false;
  * The session ended (a read answered 401): to the login, which leads back
  * here, in the place of this page. Once: a page's other reads that fail
  * meanwhile do not start it again. Not while a change waits for it, or
- * something is typed.
+ * something is typed; left: the page that held it was left, whose requests may
+ * be on their way yet.
  */
-export function toLogin() {
-  if (leaving || stays() || typeof window === 'undefined') return;
+export function toLogin(left = false) {
+  if (leaving || (!left && stays()) || typeof window === 'undefined') return;
   leaving = true;
   clearSnapshots();
   window.location.replace(loginUrl());
