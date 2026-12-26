@@ -137,6 +137,8 @@ type SettingSpec struct {
 
 // SettingsSchema are the settings there are, in the order they are shown.
 type SettingsSchema struct {
+	// Sections are in the order of the pages of each level, but for agents: of the
+	// user they come second.
 	Sections []SettingsSection `json:"sections"`
 	Settings []SettingSpec     `json:"settings"`
 } //	@name	SettingsSchema
@@ -147,7 +149,38 @@ const (
 	sectionBuilds     = "builds"
 	sectionAccess     = "access"
 	sectionExtensions = "extensions"
+	sectionRepository = "repository"
 )
+
+// JournalKey is a key the journal of settings has entries of, with who sees them.
+type JournalKey struct {
+	Key    string
+	Levels []SettingsAt
+}
+
+// InJournal are the keys of the journal that are asked for by a key of theirs or by a
+// section, whose settings they are; "" asks for all. None: the journal has nothing of it.
+func (s *SettingsSchema) InJournal(asked string) []JournalKey {
+	var found []JournalKey
+	add := func(key, section string, levels []SettingsAt) {
+		if asked == "" || asked == key || asked == section {
+			found = append(found, JournalKey{Key: key, Levels: levels})
+		}
+	}
+	for i := range s.Settings {
+		add(s.Settings[i].Key, s.Settings[i].Section, s.Settings[i].Levels)
+	}
+	for i := range s.Sections {
+		switch of := &s.Sections[i]; of.Key {
+		case SectionSecrets, SectionRegistries, SectionCrons:
+			add(of.Key, of.Key, of.Levels)
+		}
+	}
+	admins := []SettingsAt{{Level: SettingsRepo, See: SettingForAdmins}}
+	add(SectionLogs, SectionLogs, admins)
+	add(SectionForge, sectionRepository, admins)
+	return found
+}
 
 // Sees and Changes tell whether somebody with the right may see the setting, and
 // change it, at the level.
@@ -195,77 +228,77 @@ func NewSettingsSchema(server *ServerSettings, orgAgents bool) *SettingsSchema {
 		{
 			Key: sectionPulls, Title: "Pull requests", Levels: ofPulls,
 			About: "What a pull request waits for before it is merged, and where its tickets are.",
-			Words: []string{"pr", "mr", "merge", "review", "tickets"},
+			Words: []string{"prs", "mrs", "merge", "reviews", "tickets"},
 		},
 		{
 			Key: sectionBuilds, Title: "Builds", Levels: ofBuilds,
 			About: "What starts a pipeline, where its configuration is and when it is ended.",
-			Words: []string{"pipeline", "timeout", "config", "cancel", "general", "trigger"},
+			Words: []string{"pipelines", "timeout", "config", "cancel", "general", "triggers"},
 		},
 		{
 			Key: sectionAccess, Title: "Access", Levels: ofAccess,
 			About: "Who sees the pipelines, whose wait for an approval and what containers may do.",
-			Words: []string{"visibility", "approval", "trusted", "permissions", "security", "protected"},
+			Words: []string{"visibility", "approvals", "trusted", "permissions", "security", "protected", "collaborators"},
 		},
 		{
 			Key: "queue", Title: "Queue", Levels: onServer,
 			About: "What runs on the server and what waits for an agent.",
-			Words: []string{"waiting", "running", "pending", "pause", "resume", "stuck", "priority", "jobs", "tasks"},
+			Words: []string{"build", "waiting", "running", "pending", "pause", "resume", "maintenance", "stuck", "priority", "jobs", "tasks"},
 		},
 		{
 			Key: "tokens", Title: "Tokens", Levels: []SettingsAt{ofYou},
 			About: "Tokens for bots and agents, each with its own rights, repositories and end.",
-			Words: []string{"bot", "api", "mcp", "ai", "pat", "personal access", "credentials", "scopes", "cli"},
+			Words: []string{"bots", "api", "mcp", "ai", "pat", "personal access", "credentials", "scopes", "cli"},
 		},
 		{
 			Key: SectionSecrets, Title: "Secrets", Levels: everywhere,
 			About: "Values that steps get by name.",
-			Words: []string{"password", "token", "key", "variable", "environment", "parameters", "credentials"},
+			Words: []string{"passwords", "tokens", "keys", "variables", "environment", "parameters", "credentials"},
 		},
 		{
 			Key: SectionRegistries, Title: "Registries", Levels: everywhere,
 			About: "Logins that steps pull their images with.",
-			Words: []string{"registry", "docker", "container", "image", "login", "password", "pull", "credentials"},
+			Words: []string{"registry", "docker", "containers", "images", "logins", "passwords", "pull", "credentials"},
 		},
 		{
 			Key: SectionCrons, Title: "Crons", Levels: []SettingsAt{ofPushers},
 			About: "Pipelines that start by the clock.",
-			Words: []string{"schedule", "nightly", "timer", "periodic", "trigger", "time zone"},
+			Words: []string{"schedules", "scheduled", "nightly", "timers", "periodic", "triggers", "time zone"},
 		},
 		{
 			Key: sectionExtensions, Title: "Extensions", Levels: ofExtensions,
 			About: "Services of your own that are asked when a pipeline starts.",
-			Words: []string{"http", "service", "webhook", "endpoint", "plugin", "public key", "signature"},
+			Words: []string{"http", "services", "webhooks", "endpoints", "plugins", "public key", "signature"},
 		},
 		{
-			Key: "repository", Title: "Repository", Levels: ofRepoBuilds,
+			Key: sectionRepository, Title: "Repository", Levels: ofRepoBuilds,
 			About: "How the repository is connected to its forge, its badge, and turning it off or deleting it.",
-			Words: []string{"project", "badge", "webhook", "hook", "repair", "rename", "move", "transfer", "owner", "disable", "enable", "turn off", "delete", "remove", "danger"},
+			Words: []string{"projects", "status badge", "webhooks", "hooks", "repair", "rename", "move", "transfer", "owners", "disable", "enable", "turn off", "delete", "remove", "danger"},
 		},
 		{
 			Key: "agents", Title: "Agents", Levels: agents,
 			About: "Machines that run the pipelines.",
-			Words: []string{"runner", "worker", "machine", "node", "executor", "pool", "autoscaler", "labels", "platform", "capacity"},
+			Words: []string{"runners", "workers", "machines", "nodes", "executors", "pools", "autoscaler", "labels", "platform", "capacity", "parallel", "tokens", "only on these", "own", "restrict"},
 		},
 		{
 			Key: "users", Title: "Users", Levels: onServer,
 			About: "Who has signed in to the server, and who administers it.",
-			Words: []string{"people", "members", "accounts", "logins", "admin", "permissions"},
+			Words: []string{"people", "members", "accounts", "logins", "admins", "permissions"},
 		},
 		{
 			Key: "organizations", Title: "Organizations", Levels: onServer,
 			About: "The owners of the repositories on the server.",
-			Words: []string{"groups", "teams", "owners", "namespace"},
+			Words: []string{"orgs", "groups", "teams", "owners", "namespace"},
 		},
 		{
 			Key: "repositories", Title: "Repositories", Levels: onServer,
 			About: "All on the server, and whose access to the forge each uses.",
-			Words: []string{"repository", "projects", "webhook", "owner", "hand over", "chown"},
+			Words: []string{"repository", "projects", "webhooks", "owners", "hand over", "chown"},
 		},
 		{
 			Key: "forges", Title: "Forges", Levels: onServer,
 			About: "Where the code is: the systems that users sign in with and repositories come from.",
-			Words: []string{"github", "gitlab", "gitea", "forgejo", "bitbucket", "git", "vcs", "scm", "oauth", "login", "connections", "integrations"},
+			Words: []string{"github", "gitlab", "gitea", "forgejo", "bitbucket", "vcs", "scm", "oauth", "sso", "sign in", "logins", "connections", "integrations"},
 		},
 		{
 			Key: "about", Title: "About", Levels: []SettingsAt{{Level: SettingsServer, See: SettingForReaders}},

@@ -641,7 +641,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
       "key": "pull-requests",
       "title": "Pull requests",
       "about": "What a pull request waits for before it is merged, and where its tickets are.",
-      "words": ["pr", "mr", "merge", "review", "tickets"],
+      "words": ["prs", "mrs", "merge", "reviews", "tickets"],
       "levels": [
         { "level": "repo", "see": "read", "change": "admin" },
         { "level": "org", "see": "read", "change": "admin" }
@@ -654,7 +654,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
       "section": "pull-requests",
       "title": "Review before merge",
       "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
-      "words": ["approve", "approvals", "reviewer", "mandatory"],
+      "words": ["approve", "approvals", "reviewers", "mandatory"],
       "type": "one_of",
       "options": [
         { "value": "required", "title": "Required", "about": "somebody is asked, and approves" },
@@ -720,7 +720,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 }
 ```
 
-- `key` is a setting, or `secrets`, `registries`, `crons` or `logs`, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
+- `key` is a setting, or `secrets`, `registries`, `crons`, `logs` or `forge`, a repository that was renamed, repaired or handed over, and `entry` the name of the one there, or of the entry of a `map`. A cron that was renamed, or a registry that got another address, is named as before the change, and `was` and `is` have both. What one save changed has the same `change`.
 - `action` is `made`, `changed` or `deleted`; a setting is always `changed`.
 - `was` and `is` are what held and what held then, of a setting; of the others, the fields that are others. A secret value is never told: `value` of a secret and `password` of a registry are `new` whenever one was given, `variables` of a cron are the names of those that changed, and of the address of a service only the host is told, with a `note` when the rest of it changed.
 - The changes of the settings of the organization are told too, with `level` as `org`. `overridden` is `true` for one that does not hold here, as the repository sets its own now. The secrets and registries of the organization are not.
@@ -728,7 +728,7 @@ The answer is as that of the `GET`, with `changed`: the `key` of each setting th
 - A cron of the [configuration](./45-cron.md) is changed there: only that it was turned on or off is told.
 - `logs` are those of steps that somebody [deleted](#delete-a-log), told to the admins of the repository: `entry` is as `#4518 unit-tests`, and `was` has the `pipeline`, the `workflow`, the `step`, the `lines` of the log and its `attempts` if there were several.
 
-`key` and `by`, a login, select; `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
+`key` and `by`, a login, select: a `key` is one of those, or a section of the schema for all that is of it, as `builds` for its settings, or `repository` for what is told as `forge`; one that no changes are kept of, as `queue`, is refused with 400. `limit` is 50 unless given, 100 at most, and `cursor` takes the `next_cursor` of the page before. `GET /api/v2/orgs/{org_id}/settings/history` tells those of an organization, for its members. They are kept as long as the repository or the organization is.
 
 ### Which repositories set their own
 

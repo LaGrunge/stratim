@@ -227,10 +227,8 @@ func (env *Env) settingsHistory(repo, key, cursor string) (string, error) {
 			return "", view.InvalidError("cursor: want the one a call told")
 		}
 	}
-	schema := env.Backend.SettingsSchema()
-	if key != "" && key != model.SectionLogs && key != model.SectionForge && !slices.ContainsFunc(schema.Settings, func(s model.SettingSpec) bool { return s.Key == key }) &&
-		!slices.ContainsFunc(schema.Sections, func(s model.SettingsSection) bool { return s.Key == key }) {
-		return "", view.InvalidError("key: there is no setting %s, nor is it secrets, registries, crons, logs or forge: ci_settings with show=schema lists the settings", oneLine(key))
+	if len(env.Backend.SettingsSchema().InJournal(key)) == 0 {
+		return "", view.InvalidError("key: no changes are kept of %s: want a setting, as ci_settings with show=schema lists them, a section, as builds, secrets, registries, crons or repository, or logs or forge", oneLine(key))
 	}
 	history, err := env.Backend.SettingsHistory(repo, q)
 	if err != nil {

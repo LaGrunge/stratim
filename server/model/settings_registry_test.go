@@ -91,7 +91,7 @@ func TestSettingsSchema(t *testing.T) {
 			assert.True(t, at.See.Within(at.Change), "who changes %s of %s sees it", key, at.Level)
 		}
 	}
-	// a word is told once: not again when the key, the title or an option has it, or one it begins
+	// a word is told once: not again when the key, the title, an option or another word has it, or one it begins
 	checkWords := func(key, title string, words []string, options []SettingOption) {
 		assert.NotEmpty(t, words, key)
 		text := key + " " + title
@@ -104,6 +104,9 @@ func TestSettingsSchema(t *testing.T) {
 			assert.Regexp(t, `^[a-z]+( [a-z]+)*$`, word, key)
 			assert.False(t, told[word], "%s has the word %q twice", key, word)
 			told[word] = true
+			assert.False(t, slices.ContainsFunc(words, func(other string) bool {
+				return other != word && slices.ContainsFunc(strings.Fields(other), func(is string) bool { return strings.HasPrefix(is, word) })
+			}), "%s has another word that begins with %q", key, word)
 			assert.False(t, slices.ContainsFunc(has, func(is string) bool { return strings.HasPrefix(is, word) }), "%s is found by %q without it", key, word)
 		}
 	}

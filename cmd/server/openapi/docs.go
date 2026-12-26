@@ -5840,7 +5840,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "a setting, or secrets or registries",
+                        "description": "a setting, or a section for all that is of it, as builds or secrets",
                         "name": "key",
                         "in": "query"
                     },
@@ -8417,7 +8417,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "a setting, or secrets, registries, crons, logs or forge",
+                        "description": "a setting, a section for all that is of it, as builds, secrets or repository, or logs or forge",
                         "name": "key",
                         "in": "query"
                     },
@@ -17114,6 +17114,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "sections": {
+                    "description": "Sections are in the order of the pages of each level, but for agents: of the\nuser they come second.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/SettingsSection"

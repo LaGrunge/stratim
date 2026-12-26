@@ -4,7 +4,7 @@
       "key": "pull-requests",
       "title": "Pull requests",
       "about": "What a pull request waits for before it is merged, and where its tickets are.",
-      "words": ["pr", "mr", "merge", "review", "tickets"],
+      "words": ["prs", "mrs", "merge", "reviews", "tickets"],
       "levels": [
         {
           "level": "repo",
@@ -22,7 +22,7 @@
       "key": "builds",
       "title": "Builds",
       "about": "What starts a pipeline, where its configuration is and when it is ended.",
-      "words": ["pipeline", "timeout", "config", "cancel", "general", "trigger"],
+      "words": ["pipelines", "timeout", "config", "cancel", "general", "triggers"],
       "levels": [
         {
           "level": "repo",
@@ -40,7 +40,7 @@
       "key": "access",
       "title": "Access",
       "about": "Who sees the pipelines, whose wait for an approval and what containers may do.",
-      "words": ["visibility", "approval", "trusted", "permissions", "security", "protected"],
+      "words": ["visibility", "approvals", "trusted", "permissions", "security", "protected", "collaborators"],
       "levels": [
         {
           "level": "repo",
@@ -58,7 +58,19 @@
       "key": "queue",
       "title": "Queue",
       "about": "What runs on the server and what waits for an agent.",
-      "words": ["waiting", "running", "pending", "pause", "resume", "stuck", "priority", "jobs", "tasks"],
+      "words": [
+        "build",
+        "waiting",
+        "running",
+        "pending",
+        "pause",
+        "resume",
+        "maintenance",
+        "stuck",
+        "priority",
+        "jobs",
+        "tasks"
+      ],
       "levels": [
         {
           "level": "server",
@@ -71,7 +83,7 @@
       "key": "tokens",
       "title": "Tokens",
       "about": "Tokens for bots and agents, each with its own rights, repositories and end.",
-      "words": ["bot", "api", "mcp", "ai", "pat", "personal access", "credentials", "scopes", "cli"],
+      "words": ["bots", "api", "mcp", "ai", "pat", "personal access", "credentials", "scopes", "cli"],
       "levels": [
         {
           "level": "you",
@@ -84,7 +96,7 @@
       "key": "secrets",
       "title": "Secrets",
       "about": "Values that steps get by name.",
-      "words": ["password", "token", "key", "variable", "environment", "parameters", "credentials"],
+      "words": ["passwords", "tokens", "keys", "variables", "environment", "parameters", "credentials"],
       "levels": [
         {
           "level": "repo",
@@ -112,7 +124,7 @@
       "key": "registries",
       "title": "Registries",
       "about": "Logins that steps pull their images with.",
-      "words": ["registry", "docker", "container", "image", "login", "password", "pull", "credentials"],
+      "words": ["registry", "docker", "containers", "images", "logins", "passwords", "pull", "credentials"],
       "levels": [
         {
           "level": "repo",
@@ -140,7 +152,7 @@
       "key": "crons",
       "title": "Crons",
       "about": "Pipelines that start by the clock.",
-      "words": ["schedule", "nightly", "timer", "periodic", "trigger", "time zone"],
+      "words": ["schedules", "scheduled", "nightly", "timers", "periodic", "triggers", "time zone"],
       "levels": [
         {
           "level": "repo",
@@ -153,7 +165,7 @@
       "key": "extensions",
       "title": "Extensions",
       "about": "Services of your own that are asked when a pipeline starts.",
-      "words": ["http", "service", "webhook", "endpoint", "plugin", "public key", "signature"],
+      "words": ["http", "services", "webhooks", "endpoints", "plugins", "public key", "signature"],
       "levels": [
         {
           "level": "repo",
@@ -167,15 +179,15 @@
       "title": "Repository",
       "about": "How the repository is connected to its forge, its badge, and turning it off or deleting it.",
       "words": [
-        "project",
-        "badge",
-        "webhook",
-        "hook",
+        "projects",
+        "status badge",
+        "webhooks",
+        "hooks",
         "repair",
         "rename",
         "move",
         "transfer",
-        "owner",
+        "owners",
         "disable",
         "enable",
         "turn off",
@@ -196,16 +208,21 @@
       "title": "Agents",
       "about": "Machines that run the pipelines.",
       "words": [
-        "runner",
-        "worker",
-        "machine",
-        "node",
-        "executor",
-        "pool",
+        "runners",
+        "workers",
+        "machines",
+        "nodes",
+        "executors",
+        "pools",
         "autoscaler",
         "labels",
         "platform",
-        "capacity"
+        "capacity",
+        "parallel",
+        "tokens",
+        "only on these",
+        "own",
+        "restrict"
       ],
       "levels": [
         {
@@ -229,7 +246,7 @@
       "key": "users",
       "title": "Users",
       "about": "Who has signed in to the server, and who administers it.",
-      "words": ["people", "members", "accounts", "logins", "admin", "permissions"],
+      "words": ["people", "members", "accounts", "logins", "admins", "permissions"],
       "levels": [
         {
           "level": "server",
@@ -242,7 +259,7 @@
       "key": "organizations",
       "title": "Organizations",
       "about": "The owners of the repositories on the server.",
-      "words": ["groups", "teams", "owners", "namespace"],
+      "words": ["orgs", "groups", "teams", "owners", "namespace"],
       "levels": [
         {
           "level": "server",
@@ -255,7 +272,7 @@
       "key": "repositories",
       "title": "Repositories",
       "about": "All on the server, and whose access to the forge each uses.",
-      "words": ["repository", "projects", "webhook", "owner", "hand over", "chown"],
+      "words": ["repository", "projects", "webhooks", "owners", "hand over", "chown"],
       "levels": [
         {
           "level": "server",
@@ -274,11 +291,12 @@
         "gitea",
         "forgejo",
         "bitbucket",
-        "git",
         "vcs",
         "scm",
         "oauth",
-        "login",
+        "sso",
+        "sign in",
+        "logins",
         "connections",
         "integrations"
       ],
@@ -309,7 +327,7 @@
       "section": "pull-requests",
       "title": "Review before merge",
       "about": "Whether a pull request nobody was asked to review waits for a reviewer.",
-      "words": ["approve", "approvals", "reviewer", "mandatory"],
+      "words": ["approve", "approvals", "reviewers", "mandatory"],
       "type": "one_of",
       "options": [
         {
@@ -344,7 +362,7 @@
       "section": "pull-requests",
       "title": "Task links",
       "about": "A ticket named in the title or the branch of a pull request becomes a link: the address of the tracker by the prefix of its keys.",
-      "words": ["jira", "ticket", "issue", "bug"],
+      "words": ["jira", "tickets", "issues", "bugs"],
       "type": "map",
       "levels": [
         {
@@ -366,7 +384,7 @@
       "section": "builds",
       "title": "Timeout",
       "about": "How many minutes a workflow may run before it is ended. A workflow may set a shorter time itself.",
-      "words": ["limit", "max", "duration", "hang", "stuck"],
+      "words": ["limits", "max", "duration", "hang", "stuck"],
       "type": "minutes",
       "levels": [
         {
@@ -409,7 +427,7 @@
       "section": "builds",
       "title": "Run pull requests",
       "about": "Whether pull requests start pipelines.",
-      "words": ["pr", "mr", "allow", "webhook", "trigger", "event"],
+      "words": ["prs", "mrs", "allow", "webhooks", "triggers", "events"],
       "type": "bool",
       "levels": [
         {
@@ -432,7 +450,7 @@
       "section": "builds",
       "title": "Allow deployments",
       "about": "Whether who may push may start a deployment from a pipeline that passed, or restart a deployment, one that the forge made too. A deployment gets the secrets of deployments.",
-      "words": ["release", "promote", "event", "production", "environment"],
+      "words": ["releases", "promote", "events", "production", "environment"],
       "type": "bool",
       "levels": [
         {
@@ -450,7 +468,7 @@
       "section": "builds",
       "title": "Cancel previous pipelines",
       "about": "The events whose new pipeline cancels the older ones of the same branch or pull request. A push to the default branch cancels none, unless that is set too.",
-      "words": ["supersede", "abort", "stop", "duplicate", "concurrency", "outdated", "redundant"],
+      "words": ["supersede", "abort", "stop", "duplicates", "concurrency", "outdated", "redundant"],
       "type": "some_of",
       "options": [
         {
@@ -534,7 +552,7 @@
       "section": "access",
       "title": "Who sees the pipelines",
       "about": "Who sees the pipelines, their logs and artifacts. When not set, as on the forge.",
-      "words": ["hidden", "guest", "read", "anonymous"],
+      "words": ["hidden", "guests", "read", "anonymous"],
       "type": "one_of",
       "options": [
         {
@@ -568,7 +586,7 @@
       "section": "access",
       "title": "Wait for approval",
       "about": "Whose pipelines wait until somebody who may push approves them.",
-      "words": ["approve", "gated", "protected", "blocked", "manual", "outside"],
+      "words": ["approve", "approvals", "gated", "protected", "blocked", "manual", "outside"],
       "type": "one_of",
       "options": [
         {
@@ -611,7 +629,7 @@
       "section": "access",
       "title": "Never wait for approval",
       "about": "The logins on the forge whose pipelines never wait for an approval.",
-      "words": ["approve", "users", "allowlist", "whitelist", "trusted", "bot", "skip"],
+      "words": ["approve", "approvals", "users", "allowlist", "whitelist", "trusted", "bots", "skip"],
       "type": "list",
       "levels": [
         {
@@ -688,7 +706,7 @@
       "section": "access",
       "title": "Images that get the Git login",
       "about": "The images of clone steps that get the login the repository is cloned with, beside those of the server.",
-      "words": ["netrc", "clone", "plugin", "trusted", "checkout", "token"],
+      "words": ["netrc", "clone", "plugins", "trusted", "checkout", "tokens"],
       "type": "list",
       "levels": [
         {
@@ -711,7 +729,7 @@
       "section": "extensions",
       "title": "Configuration service",
       "about": "The address of a service of yours that gives the configuration of a pipeline.",
-      "words": ["endpoint", "http", "dynamic", "external"],
+      "words": ["endpoints", "http", "dynamic", "external"],
       "type": "text",
       "levels": [
         {
@@ -747,7 +765,7 @@
       "section": "extensions",
       "title": "Git login for the configuration service",
       "about": "Whether the service is sent the login the repository is cloned with.",
-      "words": ["credentials", "token"],
+      "words": ["credentials", "tokens"],
       "type": "bool",
       "levels": [
         {
@@ -765,7 +783,7 @@
       "section": "extensions",
       "title": "Registry service",
       "about": "The address of a service of yours that gives logins of image registries.",
-      "words": ["docker", "endpoint", "http", "external"],
+      "words": ["docker", "endpoints", "http", "external"],
       "type": "text",
       "levels": [
         {
@@ -783,7 +801,7 @@
       "section": "extensions",
       "title": "Git login for the registry service",
       "about": "Whether the service is sent the login the repository is cloned with.",
-      "words": ["credentials", "token"],
+      "words": ["credentials", "tokens"],
       "type": "bool",
       "levels": [
         {
@@ -801,7 +819,7 @@
       "section": "extensions",
       "title": "Secret service",
       "about": "The address of a service of yours that gives secrets.",
-      "words": ["vault", "endpoint", "http", "external"],
+      "words": ["vault", "endpoints", "http", "external"],
       "type": "text",
       "levels": [
         {
@@ -819,7 +837,7 @@
       "section": "extensions",
       "title": "Git login for the secret service",
       "about": "Whether the service is sent the login the repository is cloned with.",
-      "words": ["credentials", "token"],
+      "words": ["credentials", "tokens"],
       "type": "bool",
       "levels": [
         {

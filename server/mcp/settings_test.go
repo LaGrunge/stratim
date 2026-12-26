@@ -89,8 +89,8 @@ func TestSettingsWhole(t *testing.T) {
 	assert.NotContains(t, h.ok("ci_settings", nil), "ci_settings_set", "it is not offered there")
 	h.readOnly = false
 	for says, args := range map[string]map[string]any{
-		"key: there is no setting": {"show": "history", "key": "typo"},
-		"show: want":               {"show": "all"}, "cursor: is of": {"cursor": "3"}, "cursor: want": {"show": "history", "cursor": "x"},
+		"no changes are kept of typo": {"show": "history", "key": "typo"}, "no changes are kept of queue": {"show": "history", "key": "queue"},
+		"show: want": {"show": "all"}, "cursor: is of": {"cursor": "3"}, "cursor: want": {"show": "history", "cursor": "x"},
 		"has no setting visibility": {"key": "visibility"}, "no setting reviews": {"show": "schema", "key": "reviews"},
 	} {
 		text, isError := h.call("ci_settings", args)

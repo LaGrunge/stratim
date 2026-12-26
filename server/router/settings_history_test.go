@@ -174,6 +174,43 @@ func TestSettingsHistory(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, env.do(http.MethodGet, "/api/v2/orgs/999/settings/history", env.root).Code)
 }
 
+// TestSettingsHistoryOfSections: a section gives what the journal has of it, and one it has
+// nothing of is refused, not told to have no changes.
+func TestSettingsHistoryOfSections(t *testing.T) {
+	env := newHistoryEnv(t)
+	to := model.RepoPlace{Owner: "owner", Name: "new", FullName: "owner/new", OrgID: env.mine.OrgID}
+	require.NoError(t, env.store.RepoMove(env.mine.ID, to, model.ByServer))
+	env.call(http.MethodPatch, env.repo, `{"settings":{"timeout_minutes":7,"visibility":"private"}}`, env.root)
+	env.call(http.MethodPost, env.repoV1+"/secrets", `{"name":"key","value":"v","events":["push"]}`, env.root)
+
+	renamed := env.history(env.repo+"/history?key=repository", env.root)
+	require.NotEmpty(t, renamed.Items)
+	assert.Contains(t, lines(t, renamed)[0], `forge/repo changed {"name":"owner/mine"} -> {"name":"owner/new"}`)
+	assert.Equal(t, env.history(env.repo+"/history?key=forge", env.root), renamed)
+	keys := func(section string) (keys []string) {
+		for _, e := range env.history(env.repo+"/history?key="+section, env.root).Items {
+			keys = append(keys, e.Key)
+		}
+		return keys
+	}
+	assert.Equal(t, []string{"timeout_minutes"}, keys("builds"))
+	assert.Equal(t, []string{"visibility"}, keys("access"))
+	assert.Equal(t, []string{"secrets"}, keys("secrets"))
+
+	reader := personalAuth(t, env.person(t, "reader", false, &model.Perm{Synced: time.Now().Unix(), Pull: true}))
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, env.repo+"/history?key=repository", reader).Code)
+	assert.Equal(t, http.StatusForbidden, env.do(http.MethodGet, env.org+"/history?key=repository", env.root).Code)
+
+	kept := []string{"pull-requests", "builds", "access", "secrets", "registries", "crons", "extensions", "repository"}
+	for _, section := range model.NewSettingsSchema(new(model.ServerSettings), true).Sections {
+		want := http.StatusBadRequest
+		if slices.Contains(kept, section.Key) {
+			want = http.StatusOK
+		}
+		assert.Equal(t, want, env.do(http.MethodGet, env.repo+"/history?key="+section.Key, env.root).Code, section.Key)
+	}
+}
+
 // TestSettingsHistoryRights: who sees a section sees its entries, and nobody else learns
 // that there are any.
 func TestSettingsHistoryRights(t *testing.T) {
