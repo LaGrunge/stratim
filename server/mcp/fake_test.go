@@ -180,13 +180,13 @@ func newFake() *fakeBackend {
 			Status: "failure", CreatedAt: rfc(11 * time.Minute), StartedAt: rfc(10*time.Minute + 12*time.Second),
 			FinishedAt: rfc(4 * time.Minute), StepsTotal: 14, StepsOK: 11, StepsFailed: 2,
 			FailedSteps: []view.StepView{failedStep, lintStep},
-			URL:         "https://ci.example/repos/3/pipeline/1207",
+			URL:         "https://ci.example/r/lagrunge/stratim/p/1207",
 		}, {
 			ID: 48190, RepoID: 3, Repo: "lagrunge/stratim", Number: 1203, Trigger: "push", Branch: "main",
 			Commit: "1a2b3c4d00000000000000000000000000000000", Status: "success",
 			CreatedAt: rfc(2*time.Hour + 10*time.Minute), StartedAt: rfc(2*time.Hour + 9*time.Minute),
 			FinishedAt: rfc(2 * time.Hour), StepsTotal: 14, StepsOK: 14,
-			URL: "https://ci.example/repos/3/pipeline/1203",
+			URL: "https://ci.example/r/lagrunge/stratim/p/1203",
 		}},
 		causes: map[int64]*explain.Result{9912: {
 			StepID: 9912, StepStatus: "failure", ExitCode: new(1), LineCount: 1630, Whole: true, Untrusted: true,
@@ -572,7 +572,7 @@ func (b *fakeBackend) Restart(_ context.Context, id int64, how RestartHow, _ tim
 	}
 	sum := &view.PipelineSummary{}
 	sum.ID, sum.Number, sum.Status = newID, 1300+newID-48300, "pending"
-	sum.URL = "https://ci.example/repos/3/pipeline/" + strconv.FormatInt(sum.Number, 10)
+	sum.URL = "https://ci.example/r/lagrunge/stratim/p/" + strconv.FormatInt(sum.Number, 10)
 	return sum, replayed, nil
 }
 

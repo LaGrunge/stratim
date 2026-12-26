@@ -133,3 +133,14 @@ func TestEnvironFirstNumber(t *testing.T) {
 	assert.Equal(t, "12", m.Environ()["CI_PIPELINE_FIRST_NUMBER"])
 	assert.Equal(t, "14", m.Environ()["CI_PIPELINE_NUMBER"])
 }
+
+func TestEnvironLinks(t *testing.T) {
+	m := Metadata{
+		Sys: System{URL: "https://ci.example.com/ci"}, Repo: Repo{ID: 7, Owner: "group/sub", Name: "repo"},
+		Curr: Pipeline{Number: 8}, Prev: Pipeline{Number: 7}, Workflow: Workflow{Number: 2}, Step: Step{Number: 5},
+	}
+	env := m.Environ()
+	assert.Equal(t, "https://ci.example.com/ci/r/group%2Fsub/repo/p/8", env["CI_PIPELINE_URL"])
+	assert.Equal(t, "https://ci.example.com/ci/r/group%2Fsub/repo/p/7", env["CI_PREV_PIPELINE_URL"])
+	assert.Equal(t, "https://ci.example.com/ci/r/group%2Fsub/repo/p/8?workflow=2", env["CI_STEP_URL"], "on its workflow")
+}

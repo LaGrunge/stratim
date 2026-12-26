@@ -203,7 +203,7 @@ func TestStatusRunning(t *testing.T) {
 	running.Branch, running.SourceBranch, running.TargetBranch = "main", "feat/mcp", "main"
 	running.PullRequest, running.Trigger = "77", "pull_request"
 	running.StartedAt, running.StepsOK, running.ETAS = rfc(2*time.Minute), 5, new(int64(185))
-	running.URL = "https://ci.example/repos/3/pipeline/1209"
+	running.URL = "https://ci.example/r/lagrunge/stratim/p/1209"
 	h.backend.pipelines = append([]view.PipelineView{running}, h.backend.pipelines...)
 	text := h.ok("ci_status", map[string]any{"repo": "lagrunge/stratim", "pr": "#77"})
 	golden(t, "status-running", text, 200)
