@@ -14,7 +14,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { AnotherUser, get, HttpError, keys, withCsrf } from './api/client';
+import { AnotherUser, get, HttpError, keys, q, withCsrf } from './api/client';
 import { sendOnce } from './api/kept';
 import { forChange, onSignedOut, setOwner, SIGNED_OUT, signedIn, signedOut, stays } from './signedOut';
 
@@ -87,6 +87,19 @@ it('a request with a key does not lead away either', async () => {
   const send = () => Promise.reject(new HttpError(401, 'unauthorized', ''));
   await expect(sendOnce(new QueryClient(), 'x/', send)).rejects.toMatchObject({ status: 401 });
   expect(signedOut()).toBe(SIGNED_OUT);
+});
+
+it('nothing is sent at once for who signed in after whoami had not told whose the page is', async () => {
+  let who = () => new Response('', { status: 502 });
+  vi.stubGlobal('fetch', async () => who());
+  const qc = new QueryClient();
+  await expect(qc.fetchQuery(q.whoami())).rejects.toThrow();
+  who = () => new Response(JSON.stringify({ user: { id: 2, login: 'bob' }, csrf: 'b' }));
+  await qc.fetchQuery(q.whoami());
+  const send = vi.fn(async (csrf?: string) => csrf);
+  await expect(withCsrf(qc, send)).rejects.toThrow('Now bob is signed in. If that is you, try again here.');
+  expect(send).not.toHaveBeenCalled();
+  expect(await withCsrf(qc, send)).toBe('b');
 });
 
 describe('a page with something typed', () => {

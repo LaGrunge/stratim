@@ -675,7 +675,7 @@ test('a change of the form aborts the preview asked for before', async ({ page }
   await expect.poll(() => asked).toEqual(['docs']);
   await page.getByLabel('What to run').selectOption('mtr');
   await expect.poll(() => aborted).toEqual(['docs']);
-  expect(asked).toEqual(['docs', 'mtr']);
+  await expect.poll(() => asked).toEqual(['docs', 'mtr']);
 });
 
 test('a run whose answer is lost is not known, and asked for again it starts once', async ({ page }) => {
@@ -969,4 +969,18 @@ test.describe('a session that ends while a cron is typed', () => {
       await expect(page).toHaveURL(NEW);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${width}-cron-signed-out.png` });
     });
+
+  test('who leaves without saving is led to the login, and by it to where they went', async ({ page }) => {
+    await page.goto(NEW);
+    await name(page).fill('typed');
+    await endsWhileAway(page);
+    await page.getByRole('link', { name: 'Stats' }).first().click();
+    await page.getByRole('group', { name: 'Leave without saving?' }).getByRole('button', { name: 'Leave' }).click();
+    await expect(page).toHaveURL('/login?return_to=' + encodeURIComponent('/stats'));
+    await expect(page.getByRole('link', { name: /^Sign in with/ }).first()).toBeVisible();
+    await session(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(page).toHaveURL(/\/stats/);
+    await expect(page.locator('.over-out')).toHaveCount(0);
+  });
 });

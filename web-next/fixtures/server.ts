@@ -1116,7 +1116,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     path === '/api/user/repos/refresh' ||
     /^\/api\/repos(\/\d+(\/(repair|chown|move))?)?$/.test(path)
   ) {
-    if (req.method !== 'GET' && req.headers['x-csrf-token'] !== CSRF)
+    if (req.method !== 'GET' && req.headers['x-csrf-token'] !== csrf())
       return void res.writeHead(401).end('Unauthorized');
     if (path === '/api/user/repos') return send(req, res, 200, forgeRepos());
     if (path === '/api/user/repos/refresh') return send(req, res, 200, 'Ok');
@@ -1192,7 +1192,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     const read = req.method === 'GET';
     const say = (status: number, text: string) =>
       void res.writeHead(status, { 'Content-Type': 'text/plain' }).end(text);
-    if (!read && req.headers['x-csrf-token'] !== CSRF) return say(401, 'Unauthorized');
+    if (!read && req.headers['x-csrf-token'] !== csrf()) return say(401, 'Unauthorized');
     if (settingsMode() === 'refused' && !read) return say(403, 'User not authorized');
     const a = forgesApi(req.method!, m[1] ? Number(m[1]) : undefined, read ? {} : await body(req));
     return typeof a.body === 'object' ? send(req, res, a.status, a.body) : say(a.status, String(a.body ?? ''));

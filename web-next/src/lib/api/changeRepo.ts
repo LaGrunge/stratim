@@ -18,6 +18,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { isBroken } from '../model/repositoryMark';
 import { reasonOf } from '../reason';
+import { forChange, SIGNED_OUT } from '../signedOut';
 import { get, HttpError, keys } from './client';
 import type { RepoContents } from './generated';
 import { readRepo, type RepoView } from './repository';
@@ -73,7 +74,7 @@ const is404 = (e: unknown) => e instanceof HttpError && e.status === 404;
 
 export function whyNot(e: unknown): string {
   const { status, message } = e instanceof HttpError ? e : { status: 0, message: '' };
-  if (status === 401) return 'You are signed out: sign in again in another tab, then try again here.';
+  if (status === 401) return SIGNED_OUT;
   // what API v1 says to who is not an admin
   if (status === 403 && (!message || message === 'User not authorized'))
     return 'Only an admin of the repository may do that.';
@@ -178,7 +179,10 @@ export async function turnOn(qc: QueryClient, forgeId: string, name: string): Pr
 }
 
 /** One that is turned off. again: it was made anew on the forge, and is connected to that one first. */
-export async function turnOnAgain(qc: QueryClient, repo: RepoView, again: boolean): Promise<Went> {
+export const turnOnAgain = (qc: QueryClient, repo: RepoView, again: boolean): Promise<Went> =>
+  forChange(() => turnsOnAgain(qc, repo, again));
+
+async function turnsOnAgain(qc: QueryClient, repo: RepoView, again: boolean): Promise<Went> {
   if (again) {
     const went = await connect(qc, repo);
     if (went.is !== 'done') return went;

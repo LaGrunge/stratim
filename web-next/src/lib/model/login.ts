@@ -77,7 +77,7 @@ export function failureOf(error: string, login = ''): Failure {
     case 'forge_changed':
       return {
         title: 'The forge was changed while you signed in',
-        text: 'An administrator has changed its settings meanwhile. Sign in again.',
+        text: 'An administrator has changed its settings or deleted it. Sign in again.',
       };
     case 'forge_unanswered':
       return {

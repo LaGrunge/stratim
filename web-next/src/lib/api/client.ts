@@ -22,7 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { apiPath } from '../base';
 import { loginUrl } from '../login';
-import { forChange, otherThan, ownedFirst, rests, signedIn, signedOut, stays } from '../signedOut';
+import { forChange, notTold, otherThan, ownedFirst, rests, signedIn, signedOut, stays } from '../signedOut';
 import { clearSnapshots } from '../snapshot';
 import type {
   ApiError,
@@ -426,7 +426,10 @@ export const q = {
     queryOptions({
       queryKey: keys.whoami,
       queryFn: async ({ signal }) => {
-        const who = await api.whoami(signal);
+        const who = await api.whoami(signal).catch((e: unknown) => {
+          if (!signal.aborted) notTold();
+          throw e;
+        });
         ownedFirst(who.user);
         return who;
       },

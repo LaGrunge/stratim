@@ -46,6 +46,7 @@ import { shortAgo } from '../../lib/time';
 import { useAct, type Failed } from '../../lib/useAct';
 import { Icon } from '../glyphs';
 import { Unread } from '../Unread';
+import { Why } from '../SignedOut';
 import { Ask } from './Ask';
 import { Badge } from './Badge';
 import { SectionHead } from './Frame';
@@ -421,7 +422,7 @@ function Fail({ failed, what, asked }: { failed: Failed; what: string; asked: bo
     <span className={asked ? undefined : 'er'} role={asked ? undefined : 'alert'} tabIndex={-1} ref={at}>
       {failed.what ? (
         <>
-          <b>{failed.what}</b> {failed.why}
+          <b>{failed.what}</b> <Why text={failed.why} />
         </>
       ) : (
         <NotDone went={failed} what={what} />

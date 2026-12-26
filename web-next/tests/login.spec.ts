@@ -155,6 +155,13 @@ test('a session that ended leads to the login, and back to the same place', asyn
   await expect(page.getByRole('navigation').first()).toBeVisible();
 });
 
+test('a forge that was changed meanwhile is told, with the way to sign in again', async ({ page }) => {
+  await fixture(page, 'out=1');
+  await page.goto('/login?error=forge_changed&return_to=/stats');
+  await expect(title(page)).toHaveText('The forge was changed while you signed in');
+  expect(await startOf(page)).toEqual(['/authorize', { forge_id: '1', return_to: '/stats' }]);
+});
+
 test('to log out leads here', async ({ page }) => {
   await page.goto('/login?signed_out=true');
   await expect(title(page)).toHaveText('You are signed out');

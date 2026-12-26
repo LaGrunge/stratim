@@ -25,6 +25,7 @@ describe('failureOf', () => {
       [...go.matchAll(/(?:failSignIn\(c, next|refuseSignIn\(c, next), "(\w+)"/g)].map((m) => m[1]!),
     );
     expect([...codes].sort()).toEqual([
+      'forge_changed',
       'forge_unanswered',
       'internal_error',
       'invalid_state',

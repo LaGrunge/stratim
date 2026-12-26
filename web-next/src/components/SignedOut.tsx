@@ -52,7 +52,8 @@ export const Why = ({ text }: { text: string }) =>
 export function SignedOut() {
   const qc = useQueryClient();
   const met = useSyncExternalStore(onSignedOut, signedOut, signedOut);
-  const path = useRouterState({ select: (s) => s.location.pathname });
+  // once the page that was left is gone, with its form
+  const path = useRouterState({ select: (s) => s.resolvedLocation?.pathname });
   const was = useRef(path);
   useEffect(() => {
     if (was.current === path) return;
@@ -90,8 +91,11 @@ export function Notice() {
     if (!met) return;
     const clear = () => {
       const [note, field] = [ref.current, document.activeElement];
-      if (!note || !field?.matches('input, textarea, select')) return;
-      note.style.top = '';
+      if (!note) return;
+      // of a sheet its head stays free: it has the button to close it
+      const head = note.closest('dialog')?.querySelector('.sh-h')?.getBoundingClientRect().bottom;
+      note.style.top = head === undefined ? '' : `${Math.max(head, 0) + 8}px`;
+      if (!field?.matches('input, textarea, select')) return;
       const [n, f] = [note.getBoundingClientRect(), field.getBoundingClientRect()];
       if (n.bottom > f.top && n.top < f.bottom) note.style.top = `${f.bottom + 8}px`;
     };

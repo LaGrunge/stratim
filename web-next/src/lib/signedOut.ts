@@ -37,14 +37,26 @@ export const signedIn = () => set(undefined);
 type User = { id?: number; login?: string };
 /** Who the page is of: the first user whoami told since it was loaded. */
 let owner: User | undefined;
-export const setOwner = (to: User | undefined) => void (owner = to);
+/** whoami did not tell who it is: somebody else may have signed in before it does */
+let unsure = false;
+export function setOwner(to: User | undefined) {
+  owner = to;
+  unsure = false;
+}
+export const notTold = () => void (unsure ||= !owner);
 
 /** A user whoami told. */
-export const ownedFirst = (user: User | undefined) => void (owner ??= user);
+export const ownedFirst = (user: User | undefined) => void (unsure || (owner ??= user));
 
 /** Why nothing is sent for the user who is signed in; none for the one the page is of. */
 export function otherThan(now: User | undefined): string | undefined {
   if (!now?.id) return undefined;
+  if (unsure) {
+    setOwner(now);
+    const why = `Now ${now.login} is signed in. If that is you, try again here.`;
+    set(why);
+    return why;
+  }
   ownedFirst(now);
   if (!owner || owner.id === now.id) return undefined;
   const why = otherIn(now.login ?? '', owner.login ?? '');

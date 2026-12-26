@@ -141,7 +141,11 @@ func HandleAuth(c *gin.Context) {
 	_forge, forgeAsSet, err := server.Config.Services.Manager.ForgeAsSet(forgeID)
 	if err != nil {
 		log.Error().Err(err).Msgf("cannot get forge by id %d", forgeID)
-		failSignIn(c, next, "internal_error")
+		code := "internal_error"
+		if errors.Is(err, types.ErrRecordNotExist) {
+			code = "forge_changed"
+		}
+		failSignIn(c, next, code)
 		return
 	}
 

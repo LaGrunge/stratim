@@ -509,6 +509,8 @@ test.describe('a session that ends while something is typed', () => {
       // of a phone it is in the sheet, which takes no click beside it
       await link.click({ trial: true });
 
+      if (width === 360) await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click({ trial: true });
+
       const asked: string[] = [];
       page.on('request', (r) => void (r.url().includes('/api/') && asked.push(new URL(r.url()).pathname)));
       await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
