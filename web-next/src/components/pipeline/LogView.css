@@ -76,6 +76,18 @@
     color: var(--c2);
     font-weight: 700;
   }
+  .ppl :is(.ln, .ex, .tt-line) a {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 3px;
+  }
+  /* over the number of its line, which on a phone takes the taps of the whole row */
+  .ppl .logw .ln a {
+    position: relative;
+  }
+  .ppl :is(.ln, .ex, .tt-line) a:hover {
+    text-decoration-color: currentColor;
+  }
   .ppl .ln mark {
     background: var(--gold-t);
     color: var(--gold-ink);

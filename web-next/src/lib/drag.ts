@@ -91,7 +91,11 @@ export function useDrag(ref: RefObject<HTMLElement | null>, onMove: (dx: number,
     };
     const click = (e: MouseEvent) => {
       // one of the keyboard is none of a finger
-      if (caught && e.detail) e.stopPropagation();
+      if (caught && e.detail) {
+        e.stopPropagation();
+        // nor is a link followed
+        e.preventDefault();
+      }
       caught = false;
     };
     const stop = new AbortController();
