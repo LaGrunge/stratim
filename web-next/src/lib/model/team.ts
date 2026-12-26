@@ -16,6 +16,7 @@
 // server judged them (group, movers, the tasks of the reviewers). A move of
 // one person is the wait of another, and both are told from the same pull
 // request. People are by name, never by how much they have to do.
+import { count } from '../format';
 import type { PeopleList, PullView } from '../api/types';
 import type { MoveTone } from './moves';
 
@@ -79,9 +80,6 @@ export interface Team {
   /** of how many the forge does not tell the reviews */
   unsupported: number;
 }
-
-/** How long a reviewer may be silent when the server does not tell. */
-export const SILENT_AFTER_S = 2 * 86_400;
 
 /**
  * Who a login is of. A forge keeps the case of one, and takes any. The same
@@ -177,7 +175,9 @@ export function moveOf(p: PullView): Move {
     case 'admin':
       return move('acc', 'Approve the run');
     default:
-      return p.group === 'in_progress' ? move('run', 'CI') : move('idle', p.group === 'dnm' ? 'Parked' : 'Nothing');
+      return p.group === 'in_progress'
+        ? move('run', 'CI')
+        : move('idle', p.group === 'dnm' ? 'Do not merge' : 'Nothing');
   }
 }
 
@@ -191,21 +191,40 @@ export const whyOf = (p: PullView): string =>
  */
 export const asleep = (p: PullView) => p.group === 'dormant' || !!p.also?.includes('dormant');
 
-/**
- * Whether it waits too long: longer than the silence the server allows. This
- * alone tells so, wherever a wait is shown. Nobody waits for a draft, nor for
- * what is not to be merged. A review that is owed is late whoever has the
- * move; the move is not while it is nobody's or its author is asleep, nor is a
- * reminder, but the review it is for; an answer is while it is the move.
- */
-export function isLate({ p, of, since }: Stand, now: number, after = SILENT_AFTER_S): boolean {
-  // the time is read last: it is asked of every pull request, many times
-  const recent = () => now - Date.parse(since!) <= after * 1000;
-  if (p.draft || p.group === 'dnm' || !since) return false;
-  if (of === 'review') return !recent();
-  if (of === 'answer' && p.group !== 'awaiting_author') return false;
-  return !!p.mover_role && p.mover_role !== 'none' && p.group !== 'reviewers_silent' && !asleep(p) && !recent();
+/** Its title says not to merge it: told as its group, or beside it where something else has the first word. */
+export const notToMerge = (p: PullView) => p.group === 'dnm' || !!p.also?.includes('do_not_merge');
+
+/** How a wait stands out, on every screen: long from 3 days, framed; over from 7, filled. Red is what failed. */
+export type Mark = '' | 'long' | 'over';
+const DAY = 86_400_000;
+
+export function markOfAge(since: string | undefined, now: number): Mark {
+  const days = since ? (now - Date.parse(since)) / DAY : 0;
+  return days >= 7 ? 'over' : days >= 3 ? 'long' : '';
 }
+
+/** 6 days, 1 minute: how long it waits, in words. */
+export function ageWords(since: string | undefined, now: number): string {
+  const m = Math.max(1, Math.floor((now - Date.parse(since ?? '')) / 60_000)) || 1;
+  if (m < 60) return count(m, 'minute');
+  return m < 1440 ? count(Math.floor(m / 60), 'hour') : count(Math.floor(m / 1440), 'day');
+}
+
+/**
+ * The mark of a wait. Nobody waits for a draft, nor for what is not to be
+ * merged. A review that is owed is marked whoever has the move; the move is not
+ * while it is nobody's or its author is asleep; an answer is while it is the
+ * move.
+ */
+export function markOf({ p, of, since }: Stand, now: number): Mark {
+  if (!since || p.draft || notToMerge(p) || (of === 'answer' && p.group !== 'awaiting_author')) return '';
+  if (of !== 'review' && (!p.mover_role || p.mover_role === 'none' || asleep(p))) return '';
+  // the time is read last: it is asked of every pull request, many times
+  return markOfAge(since, now);
+}
+
+/** Whether it waits too long. */
+export const isLate = (x: Stand, now: number): boolean => markOf(x, now) !== '';
 
 const byTime = (a: { since: string | undefined }, b: { since: string | undefined }) =>
   (a.since ?? '~') < (b.since ?? '~') ? -1 : (a.since ?? '~') > (b.since ?? '~') ? 1 : 0;
@@ -303,7 +322,7 @@ export interface LongWait extends Move {
 }
 
 /** What of a pull request waits too long, the longest: a review of it that is owed, or its move. */
-export function longWait(p: PullView, now: number, after?: number): LongWait | undefined {
+export function longWait(p: PullView, now: number): LongWait | undefined {
   const owed = (p.reviewers ?? []).filter((r) => r.task && !r.team);
   const move = moveOf(p);
   const all: Move[] = owed.map((r) => ({
@@ -314,8 +333,9 @@ export function longWait(p: PullView, now: number, after?: number): LongWait | u
     verb: 'Review',
     since: r.task_since,
   }));
-  if (move.of !== 'review' || !owed.length) all.push(move);
-  const m = all.filter((x) => isLate(x, now, after)).sort(byTime)[0];
+  // a reminder is for the review, which waits as long
+  if (!owed.length || (move.of !== 'review' && p.group !== 'reviewers_silent')) all.push(move);
+  const m = all.filter((x) => isLate(x, now)).sort(byTime)[0];
   if (!m) return undefined;
   if (m.of === 'review' && owed.length) return { ...m, who: owed.map((r) => r.login) };
   if (p.mover_role === 'admin') return { ...m, who: 'admin' };
@@ -323,8 +343,8 @@ export function longWait(p: PullView, now: number, after?: number): LongWait | u
 }
 
 /** The pull requests that wait too long, the longest first; each once. */
-export const longWaits = (pulls: readonly PullView[], now: number, after?: number): LongWait[] =>
-  pulls.flatMap((p) => longWait(p, now, after) ?? []).sort(byTime);
+export const longWaits = (pulls: readonly PullView[], now: number): LongWait[] =>
+  pulls.flatMap((p) => longWait(p, now) ?? []).sort(byTime);
 
 /** The one to tell the age of: the oldest of those that are late, else the oldest. */
 export function oldest<T extends { since: string | undefined }>(all: readonly T[], late: (x: T) => boolean): T {
@@ -338,6 +358,11 @@ export function oldest<T extends { since: string | undefined }>(all: readonly T[
 
 /** Whether it is to repair the base branch, which is of everybody and no one's pull request. */
 export const isBase = (m: Move) => m.slot === 'fix' && m.p.mover_role === 'main_owner';
+
+/** The pull requests in which they have something to do but the base branch, as the server counts them (moves). */
+export const myPulls = (moves: readonly Move[]): PullView[] => [
+  ...new Set(moves.filter((m) => !isBase(m)).map((m) => m.p)),
+];
 
 /** How many things there are to do: a red base branch is one, however many pull requests wait for it. */
 export const countOf = (moves: readonly Move[]): number =>

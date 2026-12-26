@@ -13,12 +13,17 @@
 // limitations under the License.
 
 import { describe, expect, it } from 'vitest';
+import judged from '../../../fixtures/moves.json';
 import type { PullView } from '../api/types';
 import {
+  ageWords,
   groupWaits,
   isLate,
   longWaits,
+  markOf,
+  markOfAge,
   moveOf,
+  myPulls,
   nobodyWhy,
   oldest,
   personKey,
@@ -206,9 +211,9 @@ describe('who has the move and who waits for whom', () => {
 describe('who waits for an answer', () => {
   const asked = (group: string, extra: Partial<PullView> = {}) =>
     pull('dagny', group, 'author', {
-      waiting_since: ago(60),
+      waiting_since: ago(90),
       unanswered: [
-        { login: 'oskar', since: ago(60) },
+        { login: 'oskar', since: ago(90) },
         { login: 'ines', since: ago(3) },
       ],
       ...extra,
@@ -217,7 +222,7 @@ describe('who waits for an answer', () => {
   it('each who asked waits for the author, since they did', () => {
     const t = team([asked('awaiting_author')]);
     const [oskar, ines] = [of(t, 'oskar').waits, of(t, 'ines').waits];
-    expect(oskar.map((w) => [w.kind, w.on?.login, w.what, w.since])).toEqual([['person', 'dagny', 'answer', ago(60)]]);
+    expect(oskar.map((w) => [w.kind, w.on?.login, w.what, w.since])).toEqual([['person', 'dagny', 'answer', ago(90)]]);
     expect(phrase(of(t, 'dagny').moves)).toBe('1 to answer');
     expect([isLate(oskar[0]!, NOW), isLate(ines[0]!, NOW)]).toEqual([true, false]);
     // who only asked is not free
@@ -237,24 +242,49 @@ describe('who waits for an answer', () => {
 });
 
 describe('what waits too long', () => {
-  const long = (p: PullView, after?: number) => longWaits([p], NOW, after).map((w) => [w.verb, w.who, w.since]);
+  const long = (p: PullView) => longWaits([p], NOW).map((w) => [w.verb, w.who, w.since]);
 
-  it('over two plain days, or what the server allows', () => {
-    expect(long(review('dagny', ['oskar', 47]))).toEqual([]);
-    expect(long(review('dagny', ['oskar', 49], ['tomasz', 2]))).toEqual([['Review', ['oskar', 'tomasz'], ago(49)]]);
-    expect(long(review('dagny', ['oskar', 2]), 3600)).toHaveLength(1);
+  it('from three plain days, and more from seven', () => {
+    expect(long(review('dagny', ['oskar', 71]))).toEqual([]);
+    expect(long(review('dagny', ['oskar', 73], ['tomasz', 2]))).toEqual([['Review', ['oskar', 'tomasz'], ago(73)]]);
+    const mark = (h: number) => {
+      const [m] = of(team([review('dagny', ['oskar', h])]), 'oskar').moves;
+      return [markOf(m!, NOW), markOfAge(m!.since, NOW)];
+    };
+    expect([1, 71.9, 72, 167.9, 168, 900].map((h) => mark(h))).toEqual(
+      ['', '', 'long', 'long', 'over', 'over'].map((m) => [m, m]),
+    );
+    expect(markOfAge(undefined, NOW)).toBe('');
   });
 
-  it('is told by who can move it: the silent reviewers, not who is to remind them', () => {
-    const p = pull('dagny', 'reviewers_silent', 'author', { waiting_since: ago(60), reviewers: [owes('oskar', 60)] });
-    expect(long(p)).toEqual([['Review', ['oskar'], ago(60)]]);
+  it('is told in words: one of a kind, whole ones only, and never less than a minute', () => {
+    const told = [0, 1 / 60, 1.9 / 60, 2 / 60, 59 / 60, 1, 1.9, 2, 23.9, 24, 47.9, 48].map((h) =>
+      ageWords(ago(h), NOW),
+    );
+    const words = '1 minute,1 minute,1 minute,2 minutes,59 minutes,1 hour,1 hour,2 hours,23 hours,1 day,1 day,2 days';
+    expect(told).toEqual(words.split(','));
+    expect(ageWords(ago(-1), NOW), 'the clock of the server is ahead').toBe('1 minute');
+    expect(ageWords(undefined, NOW)).toBe('1 minute');
+  });
+
+  it('nobody waits for what is not to be merged, whatever its CI', () => {
+    const old = { waiting_since: ago(900), reviewers: [owes('b', 900)] };
+    for (const group of ['ready_red', 'ci_blocked', 'no_ci', 'dormant']) {
+      expect(long(pull('a', group, 'author', old)), group).toHaveLength(1);
+      expect(long(pull('a', group, 'author', { ...old, also: ['do_not_merge'] })), group).toEqual([]);
+    }
+  });
+
+  it('is told by who can move it, the silent reviewers; the reminder is as old', () => {
+    const p = pull('dagny', 'reviewers_silent', 'author', { waiting_since: ago(90), reviewers: [owes('oskar', 90)] });
+    expect(long(p)).toEqual([['Review', ['oskar'], ago(90)]]);
     const t = team([p]);
-    expect(isLate(of(t, 'dagny').moves[0]!, NOW)).toBe(false);
+    expect(isLate(of(t, 'dagny').moves[0]!, NOW)).toBe(true);
     expect(isLate(of(t, 'oskar').moves[0]!, NOW)).toBe(true);
   });
 
   it('an admin, a bot and nobody stand for who has no name', () => {
-    const since = { waiting_since: ago(60), movers: [] };
+    const since = { waiting_since: ago(90), movers: [] };
     expect(long(pull('a', 'ci_blocked', 'admin', since))[0]![1]).toBe('admin');
     expect(long(pull('b[bot]', 'ready_red', 'author', { ...since, author_bot: true }))[0]![1]).toBe('bot');
     expect(long(pull('', 'ready_red', 'author', { ...since, orphan: 'no_author' }))[0]![1]).toBe('nobody');
@@ -293,8 +323,8 @@ describe('what waits too long', () => {
 
   it('of a review and a move that are both late the one that waits longer', () => {
     const merge = (review: number) =>
-      pull('dagny', 'approved_merge', 'author', { reviewers: [owes('oskar', review)], waiting_since: ago(100) });
-    expect(long(merge(60))).toEqual([['Merge', ['dagny'], ago(100)]]);
+      pull('dagny', 'approved_merge', 'author', { reviewers: [owes('oskar', review)], waiting_since: ago(120) });
+    expect(long(merge(100))).toEqual([['Merge', ['dagny'], ago(120)]]);
     expect(long(merge(144))).toEqual([['Review', ['oskar'], ago(144)]]);
   });
 
@@ -333,4 +363,12 @@ it('a login is one person in any case; on another forge it may be another', () =
   // the pull requests do not tell the forge: the two of the list are one
   const items = [1, 2].map((forge_id) => ({ login: 'dagny', forge_id }));
   expect(teamOf([], { items }, undefined).free).toHaveLength(1);
+});
+
+it('the moves the server counts are those that are told here', () => {
+  const pulls = judged.pulls as unknown as PullView[];
+  for (const [login, n] of Object.entries(judged.moves)) {
+    const p = teamOf(pulls, undefined, 'nobody').people.find((x) => x.key === personKey(login));
+    expect(myPulls(p?.moves ?? []), login).toHaveLength(n);
+  }
 });

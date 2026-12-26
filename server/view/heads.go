@@ -23,6 +23,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.woodpecker-ci.org/woodpecker/v3/server/model"
@@ -177,8 +178,10 @@ type RunCell struct {
 // start, then the running, those that are off last; else by repo, its branch
 // before its crons.
 type HeadList struct {
-	Items   []HeadView `json:"items"`
-	EventID int64      `json:"event_id"`
+	Items []HeadView `json:"items"`
+	// Moves are the rows that the user who asks is to repair.
+	Moves   int   `json:"moves"`
+	EventID int64 `json:"event_id"`
 } //	@name	HeadList
 
 // ETag tells whether the list changed, not with its event.
@@ -208,6 +211,7 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 	}
 	a.primePerms(repos)
 	list := &HeadList{Items: []HeadView{}, EventID: eventID}
+	me := a.login()
 	read, upTo, err := s.readBoard(a, repos, false)
 	if err != nil {
 		return nil, err
@@ -235,6 +239,9 @@ func (s *Service) Heads(a *Access, repoRefs []string) (*HeadList, error) {
 						v.NextAt = TimeAt(r.cron.NextExec)
 					}
 				}
+			}
+			if v.Break != nil && me != "" && strings.EqualFold(v.Break.Owner, me) {
+				list.Moves++
 			}
 			list.Items = append(list.Items, v)
 		}

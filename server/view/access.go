@@ -91,6 +91,14 @@ func (a *Access) Principal() Principal {
 	return Principal{User: a.user, Bot: a.bot}
 }
 
+// login is the login of the user, "" of nobody.
+func (a *Access) login() string {
+	if a.user == nil {
+		return ""
+	}
+	return a.user.Login
+}
+
 // Refresh looks the user, and the bot token, up again once AccessTTL
 // passed, and forgets the repos looked up. It returns ErrUserGone once the
 // user is gone or has another hash, or the bot token is not active any

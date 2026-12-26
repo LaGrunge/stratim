@@ -231,7 +231,7 @@ function headOf(c: Made, at: number, now: number): HeadView {
 }
 
 /** The rows with the crons of the mode in place of those of the big repository. */
-export function cronHeads(list: HeadList, scope: ReadonlySet<string>, now: number): HeadList {
+export function cronHeads<T extends Pick<HeadList, 'items'>>(list: T, scope: ReadonlySet<string>, now: number): T {
   if (mode === 'few' || !scope.has(REPO)) return list;
   const items = list.items.filter((h) => h.kind === 'branch' || h.repo !== REPO);
   if (mode !== 'none') items.push(...made.map((c, i) => headOf(c, i, now)));

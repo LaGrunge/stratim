@@ -37,13 +37,13 @@ const pull = (number: number, author: string, h: number, ...to: string[]): PullV
 });
 
 it('a thread is of two people, with all that waits between them', () => {
-  const pulls = [pull(1, 'a', 3, 'c'), pull(2, 'a', 60, 'c', 'b'), { ...pull(3, 'b', 1), mover_role: 'admin' }];
+  const pulls = [pull(1, 'a', 3, 'c'), pull(2, 'a', 90, 'c', 'b'), { ...pull(3, 'b', 1), mover_role: 'admin' }];
   const t = teamOf(pulls, undefined, undefined);
   const threads = threadsOf(t.people, NOW);
-  expect(threads.map((x) => [x.from.key, x.to, x.waits.length, x.since, x.long])).toEqual([
-    ['a', 'c', 2, ago(60), true],
-    ['a', 'b', 1, ago(60), true],
-    ['b', ADMIN, 1, ago(1), false],
+  expect(threads.map((x) => [x.from.key, x.to, x.waits.length, x.since, x.mark])).toEqual([
+    ['a', 'c', 2, ago(90), 'long'],
+    ['a', 'b', 1, ago(90), 'long'],
+    ['b', ADMIN, 1, ago(1), ''],
   ]);
   expect(waiting(t.people, threads)).toEqual(['a', 'b']);
 });
@@ -55,18 +55,18 @@ it('who waits for what is not read yet is on the map without a thread', () => {
 
 it('who asked the author has a thread to them, and what an admin is to do is late as in a row', () => {
   const asks = {
-    ...pull(1, 'a', 60),
+    ...pull(1, 'a', 200),
     group: 'awaiting_author',
     mover_role: 'author',
     movers: ['a'],
-    unanswered: [{ login: 'b', since: ago(60) }],
+    unanswered: [{ login: 'b', since: ago(200) }],
   };
-  const run = { ...pull(2, 'c', 60), group: 'ci_blocked', mover_role: 'admin' };
+  const run = { ...pull(2, 'c', 90), group: 'ci_blocked', mover_role: 'admin' };
   const t = teamOf([asks, run], undefined, undefined);
   const threads = threadsOf(t.people, NOW);
-  expect(threads.map((x) => [x.from.key, x.to, x.waits[0]!.what, x.long])).toEqual([
-    ['b', 'a', 'answer', true],
-    ['c', ADMIN, 'to approve', true],
+  expect(threads.map((x) => [x.from.key, x.to, x.waits[0]!.what, x.mark])).toEqual([
+    ['b', 'a', 'answer', 'over'],
+    ['c', ADMIN, 'to approve', 'long'],
   ]);
   expect(unasked(t.people, threads)).toEqual([]);
 });

@@ -95,14 +95,6 @@
     color: var(--ink3);
     white-space: nowrap;
   }
-  .team .age.long {
-    padding: 0 6px;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--gold) 17%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 40%, transparent);
-    color: var(--gold-ink);
-    font-weight: 700;
-  }
   .team .id {
     display: inline-flex;
     align-items: center;

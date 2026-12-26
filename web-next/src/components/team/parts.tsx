@@ -21,10 +21,12 @@ import { kindOf, type Kind } from '../../lib/model/kind';
 import {
   isLate,
   longWait,
+  markOf,
   moveOf,
   oldest,
   personKey,
   phrase,
+  type Mark,
   type Move,
   type Person,
   type Stand,
@@ -33,9 +35,9 @@ import {
 } from '../../lib/model/team';
 import { keepLast } from '../../lib/model/places';
 import { mixed, moveLines, pullsOf, whatOf } from '../../lib/model/teamRows';
-import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
 import { Glyph, Icon, type IconName } from '../glyphs';
+import { Waited } from '../Waited';
 
 /** The rows that are of no person. */
 export const BOTS = '*bots';
@@ -45,12 +47,10 @@ export const NOBODY = '*nobody';
 export interface Told {
   me: string | undefined;
   now: number;
-  /** how many seconds is not too long yet */
-  after: number | undefined;
   /** the pictures by login: who is asked for a review is told with less than a person is */
   person: (login: string) => Person | undefined;
 }
-export const TeamContext = createContext<Told>({ me: undefined, now: 0, after: undefined, person: () => undefined });
+export const TeamContext = createContext<Told>({ me: undefined, now: 0, person: () => undefined });
 export const useTold = () => useContext(TeamContext);
 
 /** The picture of somebody whose name stands beside it. */
@@ -101,14 +101,9 @@ export function Name({ login }: { login: string }) {
   );
 }
 
-/** How long it waits; one that waits too long is marked. */
-export function Age({ since, long, id }: { since: string | undefined; long: boolean; id?: string }) {
-  const { now } = useTold();
-  return (
-    <span id={id} className={'age' + (long ? ' long' : '')} title={long ? 'waits too long' : undefined}>
-      {shortAge(since, now)}
-    </span>
-  );
+/** How long it waits, as on every screen. */
+export function Age(x: { since: string | undefined; mark: Mark; id?: string }) {
+  return <Waited {...x} now={useTold().now} />;
 }
 
 const ORDER: Kind[] = ['fail', 'killed', 'run', 'pend', 'skip', 'unknown', 'flaky', 'ok'];
@@ -133,14 +128,15 @@ export function Dots({ pulls, max = 8 }: { pulls: readonly PullView[]; max?: num
 const uniq = (all: readonly string[]) => [...new Set(all)];
 
 export const useLate = () => {
-  const { now, after } = useTold();
+  const { now } = useTold();
   return {
     /** a move or a wait */
-    is: (x: Stand) => isLate(x, now, after),
+    is: (x: Stand) => isLate(x, now),
+    of: (x: Stand) => markOf(x, now),
     /** of a pull request what waits too long, else its move */
-    pull: (p: PullView): { m: Move; long: boolean } => {
-      const m = longWait(p, now, after);
-      return { m: m ?? moveOf(p), long: !!m };
+    pull: (p: PullView): { m: Move; mark: Mark } => {
+      const m = longWait(p, now) ?? moveOf(p);
+      return { m, mark: markOf(m, now) };
     },
   };
 };
@@ -168,7 +164,7 @@ export function Token({ moves, own }: { moves: readonly Move[]; own?: string }) 
             ))}
           </span>
         )}
-        <Age since={o.since} long={late.is(o)} />
+        <Age since={o.since} mark={late.of(o)} />
       </span>
     </span>
   );
@@ -206,7 +202,7 @@ export function WaitToken({ g, n }: { g: WaitGroup; n: number }) {
         </span>
         <span className="u">
           {hole ? hole.what(pullsOf(g.waits)) : whatOf(g.waits)}
-          {g.kind !== 'unread' && <Age since={o.since} long={late.is(o)} />}
+          {g.kind !== 'unread' && <Age since={o.since} mark={late.of(o)} />}
         </span>
       </span>
     </span>
@@ -238,7 +234,7 @@ export function Moves({ p }: { p: Person }) {
           <span key={i} className={'mv mv-' + moves[0]!.tone}>
             <i className="sq" />
             {words}
-            <Age since={o.since} long={late.is(o)} />
+            <Age since={o.since} mark={late.of(o)} />
           </span>
         );
       })}

@@ -206,7 +206,7 @@ test('on Team the link of a row tells what to do, of which and since when', asyn
     const said = [
       await line.locator('.vb').innerText(),
       await line.locator('.id').innerText(),
-      await line.locator('.age').innerText(),
+      (await line.locator('.age').getAttribute('aria-label'))!,
     ];
     for (const words of said)
       await expect(line.locator('.tt')).toHaveAccessibleDescription(new RegExp(words.trim().replace(/\s+/g, '\\s*')));

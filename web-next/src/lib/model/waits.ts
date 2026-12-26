@@ -15,7 +15,7 @@
 // The map of who waits for whom: a thread from each person who waits to each
 // who can move it, and the places of both so that few threads cross. A place
 // tells who waits next to it and nothing else: it is no order of merit.
-import { groupWaits, isLate, oldest, type Person, type Wait } from './team';
+import { groupWaits, isLate, markOf, oldest, type Mark, type Person, type Wait } from './team';
 
 /** The place of the admins of the repositories, who have no name. */
 export const ADMIN = '*admin';
@@ -26,17 +26,17 @@ export interface Thread {
   to: string;
   waits: Wait[];
   since: string | undefined;
-  long: boolean;
+  /** of the one it tells the age of */
+  mark: Mark;
 }
 
-export function threadsOf(people: readonly Person[], now: number, after?: number): Thread[] {
+export function threadsOf(people: readonly Person[], now: number): Thread[] {
   return people.flatMap((from) =>
     groupWaits(from.waits).flatMap((g) => {
       if (g.kind !== 'person' && g.kind !== 'admin') return [];
-      const late = (w: Wait) => isLate(w, now, after);
-      const o = oldest(g.waits, late);
+      const o = oldest(g.waits, (w: Wait) => isLate(w, now));
       const to = g.on?.key ?? ADMIN;
-      return [{ from, to, waits: g.waits, since: o.since, long: late(o) }];
+      return [{ from, to, waits: g.waits, since: o.since, mark: markOf(o, now) }];
     }),
   );
 }

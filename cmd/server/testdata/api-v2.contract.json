@@ -6357,6 +6357,9 @@
           "items": {
             "$ref": "#/definitions/HeadView"
           }
+        },
+        "moves": {
+          "type": "integer"
         }
       }
     },
@@ -7994,6 +7997,9 @@
           "items": {
             "$ref": "#/definitions/PullView"
           }
+        },
+        "moves": {
+          "type": "integer"
         },
         "reviewers_silent_after_s": {
           "type": "integer"

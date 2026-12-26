@@ -88,7 +88,13 @@ it('minds the events that came while it waited', () => {
 
 it('the list is read again each minute, sooner while it is not whole', () => {
   const every = (...codes: string[]) =>
-    pullsEvery({ items: [], counts: {} as never, event_id: 1, errors: codes.map((code) => ({ repo: 'o/r', code })) });
+    pullsEvery({
+      items: [],
+      counts: {} as never,
+      moves: 0,
+      event_id: 1,
+      errors: codes.map((code) => ({ repo: 'o/r', code })),
+    });
   expect([pullsEvery(undefined), every()]).toEqual([60_000, 60_000]);
   expect([every('stale'), every('forge_unavailable'), every('stale', 'warming')]).toEqual([10_000, 10_000, 1000]);
 });
@@ -100,7 +106,7 @@ it('that minute is from the last whole read, however many rows were put in since
   try {
     const qc = new QueryClient();
     const queryKey = keys.pulls({ repo: ['o/r'] });
-    const list = { items: [], counts: {} as never, event_id: 1 };
+    const list = { items: [], counts: {} as never, moves: 0, event_id: 1 };
     const queryFn = vi.fn(() => Promise.resolve(list));
     const off = new QueryObserver(qc, { queryKey, queryFn, staleTime: Infinity, refetchInterval: pullsLeft }).subscribe(
       () => {},

@@ -19,7 +19,16 @@ import { useId, type ReactNode } from 'react';
 import type { PullView } from '../../lib/api/types';
 import { count } from '../../lib/format';
 import { firstCause } from '../../lib/model/firstCause';
-import { nobodyWhy, oldest, personKey, whyOf, type Move, type Person, type Wait } from '../../lib/model/team';
+import {
+  nobodyWhy,
+  oldest,
+  personKey,
+  whyOf,
+  type Mark,
+  type Move,
+  type Person,
+  type Wait,
+} from '../../lib/model/team';
 import { linesOf, MANY, tasksOf } from '../../lib/model/teamRows';
 import { Glyph, Icon } from '../glyphs';
 import { pullLink } from '../../lib/links';
@@ -41,7 +50,7 @@ function Line({
   p: PullView;
   verb?: Pick<Move, 'verb' | 'tone'>;
   /** since when it is so, if that is known */
-  age?: { since: string | undefined; long: boolean };
+  age?: { since: string | undefined; mark: Mark };
   children: ReactNode;
 }) {
   const at = useId();
@@ -183,7 +192,7 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
         <h3>{mine ? 'Your move' : 'Their move'}</h3>
         <div role="list">
           {moves!.slice(0, most).map(({ key, m }) => (
-            <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={{ since: m!.since, long: late.is(m!) }}>
+            <Line key={key} id={key} sel={sel} p={m!.p} verb={m} age={{ since: m!.since, mark: late.of(m!) }}>
               <OfMove m={m!} who={p} />
             </Line>
           ))}
@@ -200,7 +209,7 @@ export function Details({ p, sel, whole, onWhole, unread }: { p: Person; unread:
             const w = oldest(ws!, late.is);
             const known = w.kind !== 'unread' && w.kind !== 'rest';
             return (
-              <Line key={key} id={key} sel={sel} p={w.p} age={known ? { since: w.since, long: late.is(w) } : undefined}>
+              <Line key={key} id={key} sel={sel} p={w.p} age={known ? { since: w.since, mark: late.of(w) } : undefined}>
                 <OfWaits waits={ws!} />
               </Line>
             );
@@ -231,10 +240,10 @@ export function PullsDetails({ of, pulls, sel, whole, onWhole }: { of: string; p
           {linesOf(of, pulls)[0]!
             .slice(0, whole ? undefined : MANY)
             .map(({ key, p }) => {
-              const { m, long } = late.pull(p);
+              const { m, mark } = late.pull(p);
               const owed = owing(p);
               return (
-                <Line key={key} id={key} sel={sel} p={p} verb={m} age={{ since: m.since, long: long }}>
+                <Line key={key} id={key} sel={sel} p={p} verb={m} age={{ since: m.since, mark }}>
                   {of !== BOTS ? (
                     <>
                       {p.author && <Names logins={[p.author]} />}

@@ -522,6 +522,24 @@ func TestPullsV2Turn(t *testing.T) {
 	assert.Equal(t, []int64{3}, numbers("author=@ANNA"))
 	assert.Empty(t, numbers("person=dora"))
 	assert.Empty(t, numbers("person=eve&author=dep[bot]"))
+
+	// of who asks, whatever they ask for
+	moves := func(query string) int { return fetchJSON[view.PullList](t, env, "/api/v2/pulls?"+query).Moves }
+	assert.Zero(t, moves(""))
+	owed := turn
+	owed.Tasks = []model.PullTask{{Login: "ME", Kind: model.PullTaskReview}}
+	env.keepPull(t, model.Pull{Number: 6, State: model.PullOpen, Title: "Asked", Author: "anna", PullTurn: owed}, now)
+	env.keepPull(t, model.Pull{
+		Number: 7, State: model.PullOpen, Title: "Mine", Author: "me", Group: model.PullGroupConflicts, MoverRole: model.PullRoleAuthor, Movers: []string{"me"},
+	}, now)
+	env.keepPull(t, model.Pull{
+		Number: 8, State: model.PullOpen, Title: "Waits", Author: "anna", Group: model.PullGroupMainRed, MoverRole: model.PullRoleMainOwner, Movers: []string{"me"},
+	}, now)
+	env.views.Board.Changed(env.mine.ID)
+	require.Eventually(t, func() bool { return moves("") == 2 }, 5*time.Second, 5*time.Millisecond)
+	for _, query := range []string{"author=anna", "person=dora", "number=3"} {
+		assert.Equal(t, 2, moves(query), query)
+	}
 }
 
 // TestPullsV2ReviewStale: that one pull request is told as it was a while ago,
@@ -915,11 +933,13 @@ func TestHeadsV2Break(t *testing.T) {
 	green := run(model.EventCron, "a1", "", ok)
 	run(model.EventPush, "a2", "bert", ok)
 	red := run(model.EventCron, "a2", "", fail)
+	moves := 0
 	heads := func() (nightly, main view.HeadView) {
 		_, err := env.store.PullMainJudge(env.mine)
 		require.NoError(t, err)
 		list := fetchJSON[view.HeadList](t, env, "/api/v2/heads?repo=me/mine")
 		require.Len(t, list.Items, 2)
+		moves = list.Moves
 		if list.Items[0].Kind == view.HeadBranch {
 			return list.Items[1], list.Items[0]
 		}
@@ -939,9 +959,16 @@ func TestHeadsV2Break(t *testing.T) {
 	assert.Equal(t, "dora", nightly.Break.Owner)
 	assert.Equal(t, []any{"dora", true}, []any{main.Break.Owner, main.Break.Confirmed})
 
-	run(model.EventCron, "a4", "", ok)
+	assert.Zero(t, moves, "of others")
+	run(model.EventPush, "a5", "Me", fail)
+	nightly, main = heads()
+	assert.Equal(t, []string{"Me", "Me"}, []string{nightly.Break.Owner, main.Break.Owner})
+	assert.Equal(t, 2, moves, "of who asks")
+
+	run(model.EventCron, "a5", "", ok)
 	nightly, _ = heads()
 	assert.Nil(t, nightly.Break)
+	assert.Equal(t, 1, moves)
 }
 
 // TestHeadsV2OldRestart: a restart of an old push is as old as that: it neither

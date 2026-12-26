@@ -83,7 +83,7 @@ const (
 
 // PullTag is an obstacle the group of a pull request does not tell of. The
 // tags no_ci, no_reviewer, conflicts and dormant say what the groups of that name
-// do; a pull request has never both.
+// do, do_not_merge what dnm does; a pull request has never both.
 type PullTag string
 
 const (
@@ -97,6 +97,9 @@ const (
 	PullTagNoReviewer PullTag = "no_reviewer"
 	PullTagBaseGone   PullTag = "base_gone"
 	PullTagDormant    PullTag = "dormant"
+	// PullTagDoNotMerge: its title says not to merge it, though something else has
+	// the first word, as a red CI.
+	PullTagDoNotMerge PullTag = "do_not_merge"
 	// PullTagCIRunning: CI is red already while the head pipeline still runs. More
 	// may fail; what failed can be restarted now.
 	PullTagCIRunning PullTag = "ci_running"

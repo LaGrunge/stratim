@@ -629,6 +629,7 @@ export interface HeadCommit {
 export interface HeadList {
   event_id?: number;
   items?: HeadView[];
+  moves?: number;
 }
 
 export interface HeadMissed {
@@ -1166,6 +1167,7 @@ export interface PullList {
   errors?: RepoError[];
   event_id?: number;
   items?: PullView[];
+  moves?: number;
   reviewers_silent_after_s?: number;
 }
 

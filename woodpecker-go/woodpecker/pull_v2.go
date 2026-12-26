@@ -142,8 +142,10 @@ type RepoError struct {
 
 // PullList are the open pull requests of repos.
 type PullList struct {
-	Items  []PullView  `json:"items"`
-	Counts PullCounts  `json:"counts"`
+	Items  []PullView `json:"items"`
+	Counts PullCounts `json:"counts"`
+	// Moves are the pull requests in which the user has something to do.
+	Moves  int         `json:"moves"`
 	Errors []RepoError `json:"errors,omitempty"`
 	// ReviewersSilentAfterS is how long, in seconds, reviewers may be silent
 	// before the group is reviewers_silent.
@@ -297,8 +299,10 @@ type RunCell struct {
 
 // HeadList are the default branches and crons of repos.
 type HeadList struct {
-	Items   []HeadView `json:"items"`
-	EventID int64      `json:"event_id"`
+	Items []HeadView `json:"items"`
+	// Moves are those the user is to repair.
+	Moves   int   `json:"moves"`
+	EventID int64 `json:"event_id"`
 }
 
 // RepoState is how a repo is: State is red when its default branch or an enabled

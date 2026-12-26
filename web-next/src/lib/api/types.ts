@@ -434,7 +434,7 @@ export type PullView = Req<
 };
 
 /** G.PullList: GET /api/v2/pulls */
-export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'event_id'> & {
+export type PullList = Req<Omit<G.PullList, 'items' | 'counts' | 'errors'>, 'event_id' | 'moves'> & {
   items: PullView[];
   counts: Record<Bucket, number> & { total: number };
   errors?: Req<G.RepoError, 'repo' | 'code'>[];
@@ -562,7 +562,7 @@ export type RepoStateList = Omit<G.RepoStateList, 'items'> & { items: RepoState[
 export type ApprovalList = Req<Omit<G.ApprovalList, 'items'>, 'event_id' | 'total' | 'asking'> & { items: Pipeline[] };
 
 /** G.HeadList: GET /api/v2/heads */
-export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id'> & { items: HeadView[] };
+export type HeadList = Req<Omit<G.HeadList, 'items'>, 'event_id' | 'moves'> & { items: HeadView[] };
 
 /**
  * G.SettingValue: what holds, and who sets it; own: what the level asked of
