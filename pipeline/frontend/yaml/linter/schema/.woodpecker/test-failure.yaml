@@ -1,0 +1,18 @@
+steps:
+  test:
+    image: golang
+    commands:
+      - go test ./...
+    failure: cancel
+
+  publish:
+    image: plugins/docker
+    settings:
+      repo: foo/bar
+    failure: cancel
+
+  notify:
+    image: plugins/slack
+    settings:
+      channel: dev
+    failure: ignore

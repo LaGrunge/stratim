@@ -252,6 +252,15 @@ func TestSchema(t *testing.T) {
 			fail:     true,
 		},
 		{
+			name:     "Failure of steps with commands and of plugins",
+			testFile: ".woodpecker/test-failure.yaml",
+		},
+		{
+			name:     "Unknown failure of a plugin",
+			testFile: ".woodpecker/test-failure-invalid.yaml",
+			fail:     true,
+		},
+		{
 			name:     "Service without name in array syntax",
 			testFile: ".woodpecker/test-broken-service-without-name.yaml",
 			fail:     true,
