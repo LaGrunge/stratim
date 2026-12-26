@@ -365,7 +365,7 @@ test('a row opens into its causes, checks and runs, read once and only then', as
   await expect(page.getByTestId('pull-details')).toHaveCount(1);
   await expect(row.getByTestId('pull-details')).toHaveCount(0);
   // the row itself opens the page of the pull request
-  await row.locator('.br').click();
+  await row.locator('.tn').click();
   await expect(page).toHaveURL(new RegExp(`${REPO}/pull/3312$`));
 });
 
@@ -594,7 +594,7 @@ test('the marks of the forge: a conflict, the open threads and the reviewers, in
     await page.setViewportSize({ width, height: 900 });
     await open(page);
     const row = rows(page).first();
-    await expect(row.locator('.bm')).toHaveText('conflict');
+    await expect(row.locator('.also')).toHaveText('also conflict');
     await expect(row.locator('.th')).toHaveText('128');
     await expect(row.locator('.r1.fail')).toHaveAttribute('title', 'anna: requests changes');
     await expect(row.locator('.r1.ok')).toHaveAttribute('title', 'denis: approved');
@@ -603,7 +603,7 @@ test('the marks of the forge: a conflict, the open threads and the reviewers, in
       all.flatMap((rw) =>
         [...rw.children].flatMap((cell) => {
           const edge = cell.getBoundingClientRect().right + 0.5;
-          return [...cell.querySelectorAll('.bm, .th, .r1, .rr, .opt')]
+          return [...cell.querySelectorAll('.vb, .wh, .th, .r1, .rr, .opt')]
             .filter((mark) => mark.getBoundingClientRect().right > edge)
             .map((mark) => mark.className);
         }),

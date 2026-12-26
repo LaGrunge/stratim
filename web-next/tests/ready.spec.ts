@@ -60,7 +60,7 @@ for (const size of SIZES)
       await expect(ready).toHaveText(at === '/' ? /^Merge/ : 'Ready to merge');
       await expect(ready).toHaveAttribute('title', /No review is required/);
       const row = page.getByTestId('pull-' + judged[0]);
-      await expect(row.locator('.mv-good, [data-testid=ready]')).toBeVisible();
+      await expect(row.locator(at === '/' ? '.mv-good' : '[data-testid=ready]')).toBeVisible();
       // whole, on one line and in its row
       await ready.scrollIntoViewIfNeeded();
       const fits = await ready.evaluate((e) => {

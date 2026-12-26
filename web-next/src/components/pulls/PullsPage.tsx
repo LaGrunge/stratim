@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Pull requests v0: the open pull requests of everybody in one table, the
-// states of their CI as its tabs, a row opening into why it is red. CI only.
+// Pull requests: the open pull requests of everybody in one table, the states
+// of their CI as its tabs, what each waits for, a row opening into why it is red.
 // One answer of the server feeds it; the search, the menus, the counts and the order are
 // told here. Virtualised; j/k move, Enter opens, e unfolds, f searches.
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -27,11 +27,9 @@ import { useLayout, useStyled } from '../../lib/layout';
 import { causeLink } from '../../lib/causeLink';
 import { pullLink } from '../../lib/links';
 import { useLive } from '../../lib/live/useLive';
+import { isWhole, listNames, listTroubles } from '../../lib/model/listTroubles';
 import {
   isFiltered,
-  isWhole,
-  listNames,
-  listTroubles,
   matchPulls,
   orderPulls,
   pullItems,
@@ -41,6 +39,7 @@ import {
   type PullItem,
 } from '../../lib/model/pullList';
 import { isOutside, PULL_STATES, type PullSort, type PullsSearch, type PullState } from '../../lib/model/pullsSearch';
+import { personKey } from '../../lib/model/team';
 import { mark, markPainted } from '../../lib/perf';
 import { useChosenScope } from '../../lib/prefs';
 import { askedRepos, useKeep } from '../../lib/routeData';
@@ -49,6 +48,7 @@ import { useScope } from '../../lib/scope';
 import { reasonOf } from '../../lib/reason';
 import { useUrlText } from '../filters/Find';
 import { Glyph, Icon } from '../glyphs';
+import { TeamContext, type Told } from '../Names';
 import { ListNotes } from '../ListNotes';
 import { useSameTagged } from '../RepoTag';
 import { ScreenTitle } from '../Sign';
@@ -137,107 +137,128 @@ export function PullsPage() {
   const matched = useMemo(() => matchPulls(items, { ...search, repo: only, q: typed }), [items, search, only, typed]);
   const counts = useMemo(() => stateCounts(matched), [matched]);
   const shown = useMemo(() => orderPulls(matched, search.state, sort), [matched, search.state, sort]);
+  // the menu at the side reads both for its counts: nothing more is asked for here
+  const held = useQuery({ ...q.approvals(repo), enabled: false }).data;
+  const heads = useQuery({ ...q.heads(repo), enabled: false }).data;
+  const mine = useMemo(() => new Set(held?.items.map((p) => p.id)), [held]);
+  const bases = useMemo(
+    () => new Map(heads?.items.filter((h) => h.kind === 'branch').map((h) => [h.repo, h.name])),
+    [heads],
+  );
+  const person = useMemo(() => {
+    const by = new Map<string, { avatar: string | undefined }>();
+    for (const { author, avatar, p } of items) {
+      if (author && avatar) by.set(personKey(author), { avatar });
+      for (const r of p.reviewers ?? []) if (r.avatar) by.set(personKey(r.login), r as { avatar: string });
+    }
+    return (login: string) => by.get(personKey(login));
+  }, [items]);
+  const people = useMemo<Told>(() => ({ me, now, person }), [me, now, person]);
   const named = (outside && (list?.items[0] ?? list?.errors?.[0])?.repo) || search.repo;
 
   return (
-    <div className="pulls">
-      <div className="phd">
-        <ScreenTitle icon="pr">Pull requests</ScreenTitle>
-        {inScope && (
-          <p aria-live="polite">
-            <Total items={scopeItems} list={inScope} />
-          </p>
-        )}
-        <div className="keys" aria-hidden="true">
-          <kbd>j</kbd>
-          <kbd>k</kbd>
-          <span>move</span>
-          <kbd>↵</kbd>
-          <span>open</span>
-          <kbd>e</kbd>
-          <span>details</span>
-          <kbd>f</kbd>
-          <span>filter</span>
-        </div>
-      </div>
-      <PullsFilters
-        items={outside ? [...scopeItems.filter((it) => it.p.repo !== named), ...items] : items}
-        search={{ ...search, repo: named }}
-        text={text}
-        me={me}
-        inputRef={input}
-        onText={onText}
-        onChange={set}
-        onEscape={clear}
-      />
-      <Table
-        // other repositories, another tab, filter or order start at the top
-        view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
-        rows={styled ? shown : NO_ROWS}
-        readAt={pullsQ.dataUpdatedAt}
-        me={me}
-        names={names}
-        now={now}
-        sort={sort}
-        notes={list && <ListNotes list={list} auto={!repo.length && !outside} />}
-        head={
-          <div className="tabs">
-            <div className="tabs-l ph-side" ref={tabs} role="radiogroup" aria-label="State of CI">
-              <Tab
-                label="All"
-                n={told ? counts.all : undefined}
-                on={!search.state}
-                onPick={() => set({ state: undefined })}
-              />
-              {PULL_STATES.map((s) => (
-                <Tab
-                  key={s}
-                  state={s}
-                  label={STATE_META[s].label}
-                  n={told ? counts[s] : undefined}
-                  on={search.state === s}
-                  onPick={() => set({ state: s })}
-                />
-              ))}
-            </div>
-            <SortMenu sort={sort} onSort={(s) => set({ sort: s === 'ci' ? undefined : s })} />
+    <TeamContext value={people}>
+      <div className="pulls">
+        <div className="phd">
+          <ScreenTitle icon="pr">Pull requests</ScreenTitle>
+          {inScope && (
+            <p aria-live="polite">
+              <Total items={scopeItems} list={inScope} />
+            </p>
+          )}
+          <div className="keys" aria-hidden="true">
+            <kbd>j</kbd>
+            <kbd>k</kbd>
+            <span>move</span>
+            <kbd>↵</kbd>
+            <span>open</span>
+            <kbd>e</kbd>
+            <span>details</span>
+            <kbd>f</kbd>
+            <span>filter</span>
           </div>
-        }
-        onFilter={() => input.current?.select()}
-        onEscape={clear}
-      >
-        {!list || !styled ? (
-          pullsQ.isError && !list ? (
-            <None icon="pr" title="The pull requests could not be read" text={reasonOf(pullsQ.error)} alert>
-              <button type="button" className="btn sm" onClick={() => void pullsQ.refetch()}>
-                Try again
+        </div>
+        <PullsFilters
+          items={outside ? [...scopeItems.filter((it) => it.p.repo !== named), ...items] : items}
+          search={{ ...search, repo: named }}
+          text={text}
+          me={me}
+          inputRef={input}
+          onText={onText}
+          onChange={set}
+          onEscape={clear}
+        />
+        <Table
+          // other repositories, another tab, filter or order start at the top
+          view={[repo, search.state, typed, search.repo, search.author, search.into, sort].join('\n')}
+          rows={styled ? shown : NO_ROWS}
+          readAt={pullsQ.dataUpdatedAt}
+          me={me}
+          names={names}
+          mine={mine}
+          bases={bases}
+          now={now}
+          sort={sort}
+          notes={list && <ListNotes list={list} auto={!repo.length && !outside} />}
+          head={
+            <div className="tabs">
+              <div className="tabs-l ph-side" ref={tabs} role="radiogroup" aria-label="State of CI">
+                <Tab
+                  label="All"
+                  n={told ? counts.all : undefined}
+                  on={!search.state}
+                  onPick={() => set({ state: undefined })}
+                />
+                {PULL_STATES.map((s) => (
+                  <Tab
+                    key={s}
+                    state={s}
+                    label={STATE_META[s].label}
+                    n={told ? counts[s] : undefined}
+                    on={search.state === s}
+                    onPick={() => set({ state: s })}
+                  />
+                ))}
+              </div>
+              <SortMenu sort={sort} onSort={(s) => set({ sort: s === 'ci' ? undefined : s })} />
+            </div>
+          }
+          onFilter={() => input.current?.select()}
+          onEscape={clear}
+        >
+          {!list || !styled ? (
+            pullsQ.isError && !list ? (
+              <None icon="pr" title="The pull requests could not be read" text={reasonOf(pullsQ.error)} alert>
+                <button type="button" className="btn sm" onClick={() => void pullsQ.refetch()}>
+                  Try again
+                </button>
+              </None>
+            ) : (
+              <Skeleton />
+            )
+          ) : !told ? (
+            <Unknown list={list} repo={only} />
+          ) : items.length || outside ? (
+            <None
+              icon="search"
+              title="No open pull request matches"
+              text={
+                (search.state && matched.length
+                  ? `${matched.length} outside the ${STATE_META[search.state].label} tab ${matched.length > 1 ? 'do' : 'does'}. `
+                  : '') + 'Closed and merged ones are not in this list.'
+              }
+            >
+              <button type="button" className="btn sm" onClick={clear}>
+                Clear filters <kbd>esc</kbd>
               </button>
+              <ShowScope repos={search.repo ? [search.repo] : undefined} onChange={() => set({ repo: undefined })} />
             </None>
           ) : (
-            <Skeleton />
-          )
-        ) : !told ? (
-          <Unknown list={list} repo={only} />
-        ) : items.length || outside ? (
-          <None
-            icon="search"
-            title="No open pull request matches"
-            text={
-              (search.state && matched.length
-                ? `${matched.length} outside the ${STATE_META[search.state].label} tab ${matched.length > 1 ? 'do' : 'does'}. `
-                : '') + 'Closed and merged ones are not in this list.'
-            }
-          >
-            <button type="button" className="btn sm" onClick={clear}>
-              Clear filters <kbd>esc</kbd>
-            </button>
-            <ShowScope repos={search.repo ? [search.repo] : undefined} onChange={() => set({ repo: undefined })} />
-          </None>
-        ) : (
-          <NoneOpen />
-        )}
-      </Table>
-    </div>
+            <NoneOpen />
+          )}
+        </Table>
+      </div>
+    </TeamContext>
   );
 }
 
@@ -360,6 +381,8 @@ function Table({
   rows,
   me,
   names,
+  mine,
+  bases,
   now,
   readAt,
   sort,
@@ -373,6 +396,10 @@ function Table({
   rows: readonly PullItem[];
   me: string | undefined;
   names: ReadonlyMap<string, string>;
+  /** the runs that wait for the user to approve them */
+  mine: ReadonlySet<number>;
+  /** the default branches by repository */
+  bases: ReadonlyMap<string, string>;
   now: number;
   readAt: number;
   sort: PullSort;
@@ -452,7 +479,7 @@ function Table({
   return (
     <div className="sc ph-full" ref={scroller} data-testid="pulls-scroll">
       {notes}
-      <div className="tbl">
+      <div className={'tbl' + (sort === 'ci' ? '' : ' by-time')}>
         <div className="thd">
           <div>
             {head}
@@ -464,9 +491,10 @@ function Table({
                 <span />
                 <span>Number</span>
                 <span>Pull request</span>
-                <span>Branch</span>
+                <span>Waits for</span>
+                <span className="br">Branch</span>
                 <span>Checks</span>
-                <span className="r">{SORT_META[sort].column}</span>
+                {sort !== 'ci' && <span className="r">{SORT_META[sort].column}</span>}
                 <span />
               </div>
             )}
@@ -503,6 +531,8 @@ function Table({
                     // only a running one counts down: the others are not drawn again for it
                     readAt={it.line.t === 'running' || it.line.t === 'failing' ? readAt : 0}
                     sort={sort}
+                    mayApprove={!!it.p.head && mine.has(it.p.head.id)}
+                    base={bases.get(it.p.repo)}
                     selected={vi.index === at}
                     open={it.key === open}
                     onToggle={toggle}

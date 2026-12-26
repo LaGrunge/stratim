@@ -15,20 +15,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Pipeline, PullView, Step } from '../api/types';
 import { parseSearch, stringifySearch } from '../search';
-import {
-  etaLeft,
-  forgeOf,
-  isFiltered,
-  isWhole,
-  listNames,
-  listTroubles,
-  matchPulls,
-  optionsOf,
-  orderPulls,
-  pullItems,
-  stateCounts,
-  stateOf,
-} from './pullList';
+import { forgeOf, isWhole, listNames, listTroubles } from './listTroubles';
+import { etaLeft, isFiltered, matchPulls, optionsOf, orderPulls, pullItems, stateCounts, stateOf } from './pullList';
 import { isOutside, validatePullsSearch } from './pullsSearch';
 
 function head(status: string, extra: Partial<Pipeline> = {}): Pipeline {
@@ -202,6 +190,16 @@ describe('the order', () => {
     expect(numbers(orderPulls(items, 'running', 'ci'))).toEqual([6, 7]);
   });
 
+  it('has what is not to be merged at the end of its state, a failed one still before the others', () => {
+    const l = pullItems([
+      pull(1, 'fix_ci', { also: ['do_not_merge'] }),
+      pull(2, 'fix_ci'),
+      pull(3, 'green', { group: 'dnm' }),
+      pull(4, 'green'),
+    ]);
+    expect(numbers(orderPulls(l, undefined, 'ci'))).toEqual([2, 1, 4, 3]);
+  });
+
   it('by a time puts the newest first, those without one last in the server’s order', () => {
     expect(numbers(orderPulls(items, undefined, 'updated'))).toEqual([2, 3, 4, 1, 5, 6, 7, 8]);
     expect(numbers(orderPulls(items, 'failing', 'opened'))).toEqual([2, 1]);
@@ -221,7 +219,14 @@ it('a pull request that did not change keeps its item', () => {
 
 describe('the URL', () => {
   it('reads what it writes', () => {
-    const s = { state: 'norun', q: 'a b#1', repo: 'o/engine', author: 'anna', into: 'main', sort: 'updated' } as const;
+    const s = {
+      state: 'norun',
+      q: 'a b#1',
+      repo: 'o/engine',
+      author: 'anna',
+      into: 'main',
+      sort: 'updated',
+    } as const;
     expect(validatePullsSearch(parseSearch(stringifySearch(s)))).toEqual(s);
   });
 

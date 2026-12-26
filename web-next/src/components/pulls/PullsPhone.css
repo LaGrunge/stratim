@@ -57,17 +57,42 @@
     line-height: 32px;
   }
   .pulls .rw {
-    grid-template-columns: 64px 18px 84px minmax(0, 1fr) 136px 114px 46px 44px;
+    grid-template-columns: 64px 18px 84px minmax(0, 1fr) 160px 114px 44px;
+  }
+  .pulls .by-time .rw {
+    grid-template-columns: 64px 18px 84px minmax(0, 1fr) 160px 114px 46px 44px;
   }
 
   @media (700px <= width < 1000px) {
-    .pulls .rw {
-      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 46px 44px;
+    .pulls .rw,
+    .pulls .by-time .rw {
+      grid-template-columns: 64px 18px 84px minmax(0, 1fr) 146px 44px;
+      column-gap: 8px;
+      padding: 0 4px 0 14px;
     }
-    /* the branch and the checks, which the details have, give their room to the title */
-    .pulls .it :is(.br, .br + div),
-    .pulls .cols > :is(:nth-child(5), :nth-child(6)) {
+    /* the time it is ordered by is under the number */
+    .pulls .by-time .it :is(.id, .r) {
+      grid-area: 1 / 3;
+    }
+    .pulls .by-time .it .r {
+      margin-top: 42px;
+      text-align: left;
+    }
+    .pulls .by-time .cols .r {
       display: none;
+    }
+    /* the checks, which the details have, give their room to the title */
+    .pulls .rw .br + * {
+      display: none;
+    }
+    .pulls .it .m {
+      padding-block: 6px;
+    }
+    .pulls .it .tt {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
     }
     .pulls .it .s > span:not([class]) {
       min-width: 0;
@@ -187,25 +212,37 @@
       grid-area: 2 / 2 / auto / -1;
       padding-right: 10px;
     }
-    .pulls .it .br {
-      grid-area: 3 / 2 / auto / 6;
+    .pulls .it .tn {
+      grid-area: 3 / 2 / auto / -1;
       display: flex;
-      gap: 6px;
-      min-width: 0;
+      flex-wrap: wrap;
+      gap: 0 10px;
       margin-top: 4px;
-      font-size: 13px;
-      color: var(--ink3);
+      padding-right: 14px;
     }
-    .pulls .it .br .to {
-      flex: 0 1 auto;
-      min-width: 40%;
+    /* up to the reviewers, who are at the end of the same line */
+    .pulls .it:has(.rv) .tn {
+      padding-right: 44px;
+    }
+    .pulls .it:has(.rv > :nth-child(2)) .tn {
+      padding-right: 70px;
+    }
+    .pulls .it:has(.rv > :nth-child(3)) .tn {
+      padding-right: 96px;
+    }
+    .pulls .vb {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .pulls .wh {
       margin: 0;
+      min-width: 0;
     }
-    /* as wide as they are many, up to the edge of the arrow */
     .pulls .it .rv {
-      grid-area: 4 / 2 / auto / -1;
+      grid-area: 3 / 5 / auto / -1;
+      place-self: center end;
       gap: 8px;
-      margin-top: 6px;
+      margin: 4px 14px 0 0;
     }
     /* the checks and the commit are in the details */
     .pulls .it .rw > :is(.r, .br + div) {
@@ -232,8 +269,17 @@
     .pulls .it .s .repo-n {
       max-width: 100%;
     }
+    /* one line of why, the details have all of it */
     .pulls .it .s .why {
+      flex: 1 1 50%;
+      --lines: 1;
+    }
+    .pulls .it .s .also {
       flex: 1 0 100%;
+      max-width: 100%;
+    }
+    .pulls .it .s .also::before {
+      display: none;
     }
     .pulls .it .s .path {
       max-width: 100%;
@@ -243,20 +289,23 @@
       display: block;
     }
 
+    .pulls .xb {
+      padding-inline: 14px;
+    }
     .pulls .xd,
     .pulls .xd.two,
     .pulls .xd:not(.two) {
       grid-template-columns: minmax(0, 1fr);
     }
     .pulls .xd > section,
-    .pulls .xd > section:first-child,
-    .pulls .xd:not(.two) > section:is(:first-child, :nth-child(2)) {
+    .pulls .xd > section:nth-of-type(1),
+    .pulls .xd:not(.two) > section:is(:nth-of-type(1), :nth-of-type(2)) {
       padding: 14px;
       border: 0;
       border-top: 1px solid var(--line);
     }
-    .pulls .xd > section:first-child,
-    .pulls .xd:not(.two) > section:first-child {
+    .pulls .xd > section:nth-of-type(1),
+    .pulls .xd:not(.two) > section:nth-of-type(1) {
       border-top: 0;
     }
     .pulls .ln.rn {

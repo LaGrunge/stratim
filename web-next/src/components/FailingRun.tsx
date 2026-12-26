@@ -25,12 +25,15 @@ export function FailingRun({
   line: { step, cause, more },
   head,
   eta = 0,
+  also,
   children,
 }: {
   line: Extract<HeadLine, { t: 'failing' }>;
   head: Pipeline;
   /** the seconds left; 0: not told */
   eta?: number;
+  /** what else stands in the way, after it */
+  also?: ReactNode;
   /** what the row tells before it: its repository and author */
   children?: ReactNode;
 }) {
@@ -51,6 +54,7 @@ export function FailingRun({
       <div className="s on-run">
         {more && `${more} · `}still running, {head.steps_ok} of {head.steps_total} ok
         {eta > 0 && ` · ETA ${human(eta).replace(/ \d+s$/, '')}`}
+        {also && <> · {also}</>}
       </div>
     </>
   );

@@ -16,10 +16,10 @@
 // search params, what the search looks through, the counts and the order.
 // Everything is told from one answer of the server, in the browser. Pure, so
 // it is tested without one.
-import type { PullList, PullView } from '../api/types';
-import { forgeName } from '../forge';
+import type { PullView } from '../api/types';
 import { kindOf, type Kind } from './kind';
 import { headLine, type HeadLine } from './pulls';
+import { notToMerge } from './team';
 import { type PullSort, type PullsSearch, type PullState } from './pullsSearch';
 
 export const STATE_META: Record<PullState, { label: string; kind: Kind }> = {
@@ -150,10 +150,19 @@ export function stateCounts(items: readonly PullItem[]): Record<PullState | 'all
   return c;
 }
 
-/** The items of a tab in their order: the server's (the CI state, the longest waiting first), or by a time, the newest first. */
+/**
+ * The items of a tab in their order: the server's (the CI state, the longest waiting first; what is not to be
+ * merged at the end of its state), or by a time, the newest first.
+ */
 export function orderPulls(items: readonly PullItem[], state: PullState | undefined, sort: PullSort): PullItem[] {
   const out = state ? items.filter((it) => it.state === state) : items.slice();
-  if (sort === 'ci') return out;
+  if (sort === 'ci') {
+    // the states as the server has them: the two of rerun_ci are among each other there
+    const at = new Map<string, number>();
+    for (const { p } of out) if (!at.has(p.bucket)) at.set(p.bucket, at.size);
+    const place = ({ p }: PullItem) => at.get(p.bucket)! * 2 + Number(notToMerge(p));
+    return out.sort((a, b) => place(a) - place(b));
+  }
   const at = (it: PullItem) => Date.parse(it.p[SORT_META[sort].time] ?? '') || 0;
   return out.sort((a, b) => at(b) - at(a));
 }
@@ -178,50 +187,8 @@ export function optionsOf(
   return [...n].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value));
 }
 
-/** The repositories whose list is not whole, by why; with only, of that repository. */
-export function listTroubles(
-  list: Pick<PullList, 'errors'> | undefined,
-  only?: string,
-): {
-  warming: string[];
-  stale: string[];
-  reviews_stale: string[];
-  inactive: string[];
-  down: string[];
-} {
-  const out = {
-    warming: [] as string[],
-    stale: [] as string[],
-    reviews_stale: [] as string[],
-    inactive: [] as string[],
-    down: [] as string[],
-  };
-  // a code this client does not know: not listed, as the forge not answering
-  for (const e of list?.errors ?? [])
-    if (only === undefined || e.repo === only)
-      (Object.hasOwn(out, e.code) ? out[e.code as keyof typeof out] : out.down).push(e.repo);
-  return out;
-}
-
-/** Whether every repository (or only that one) was read, if a while ago: an empty list then tells that none is open. */
-export function isWhole(list: Pick<PullList, 'errors'>, only?: string): boolean {
-  const { warming, inactive, down } = listTroubles(list, only);
-  return !warming.length && !inactive.length && !down.length;
-}
-
-/** The forge of repositories by the pages of their own pull requests; undefined unless it is one, and known for each. */
-export function forgeOf(items: readonly PullView[], repos: readonly string[]): string | undefined {
-  const names = new Set(repos.map((r) => forgeName(items.find((p) => p.repo === r && p.url)?.url)));
-  return names.size === 1 ? [...names][0] : undefined;
-}
-
 /** How many checks the server tells of a row at most: with that many there may be more (MaxChipWorkflows). */
 export const MAX_LISTED_CHECKS = 12;
-
-/** a, b and c */
-export function listNames(names: readonly string[]): string {
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
 
 /** The seconds a run is expected to take still: as told at readAt, less what went by since. 0: none told, or over. */
 export function etaLeft(eta: number | undefined, readAt: number, now: number): number {

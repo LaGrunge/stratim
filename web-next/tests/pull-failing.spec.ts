@@ -86,7 +86,8 @@ for (const width of [1440, 1100, 820, 390, 360])
       const run = row.locator('.on-run');
       await expect(why).toContainText('Failing · web › next-e2e-2: ' + CAUSE);
       await expect(why).toHaveAttribute('title', 'web › next-e2e-2: ' + CAUSE);
-      await expect(run).toHaveText(/^\+3 more · still running, 57 of 68 ok · ETA \d+m$/);
+      const also = at === '/' ? '' : ' · also behind';
+      await expect(run).toHaveText(new RegExp(`^\\+3 more · still running, 57 of 68 ok · ETA \\d+m${also}$`));
       await expect(row).not.toContainText('failed already');
       if (at === '/') await expect(row.getByTestId('open-cause')).toBeVisible();
       expect(await cut(run)).toBe(false);

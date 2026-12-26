@@ -13,10 +13,9 @@
 // limitations under the License.
 
 // A pull request in the list of them all: whose it is and for how long it is
-// so, its state, what it is, what CI says of it in one line, its branches and
-// checks. Opened,
-// its details follow under it. No moves here: those are on Actions and on the
-// page of the pull request.
+// so, its state, what it is, what CI says of it in one line, what it waits for,
+// its branches where there is room, and its checks. Opened, its details follow
+// under it. The moves are told here and made on Actions.
 import { memo } from 'react';
 import type { Pipeline, PullCheck } from '../../lib/api/types';
 import { human, KIND_WORD } from '../../lib/model/words';
@@ -24,6 +23,7 @@ import { kindOf } from '../../lib/model/kind';
 import { etaLeft, MAX_LISTED_CHECKS, SORT_META, STATE_META, type PullItem } from '../../lib/model/pullList';
 import { type PullSort } from '../../lib/model/pullsSearch';
 import type { HeadLine } from '../../lib/model/pulls';
+import { elseOf, reminderOf, waitOf, type PullWait } from '../../lib/model/pullWaits';
 import { isReady, READY, readyWhy } from '../../lib/model/ready';
 import { shortAge } from '../../lib/time';
 import { Avatar } from '../avatar';
@@ -33,7 +33,8 @@ import { RepoName, RepoTag } from '../RepoTag';
 import { pullLink } from '../../lib/links';
 import { openRow, PullTitle } from '../PullTitle';
 import { PullDetails } from './PullDetails';
-import { BaseMark, Reviewers, ThreadsMark } from './ReviewMarks';
+import { Reviewers, ThreadsMark } from './ReviewMarks';
+import { WaitsFor } from './WaitsFor';
 
 /** Checks that fit in their column; the worst are first, the title tells the others. */
 const CHECKS_SHOWN = 7;
@@ -45,6 +46,8 @@ export const PullsRow = memo(function PullsRow({
   now,
   readAt,
   sort,
+  mayApprove,
+  base,
   selected,
   open,
   onToggle,
@@ -57,12 +60,20 @@ export const PullsRow = memo(function PullsRow({
   /** when the list was read, for what counts down from then: a running one's only */
   readAt: number;
   sort: PullSort;
+  /** its run waits for the user to approve it */
+  mayApprove: boolean;
+  /** the default branch of its repository, once it is known */
+  base: string | undefined;
   selected: boolean;
   open: boolean;
   onToggle: (key: string) => void;
 }) {
   const { p } = it;
-  const age = shortAge(p[SORT_META[sort].time], now);
+  // by the state of CI it is told how long each waits: another age beside that would confuse
+  const { time, column } = SORT_META[sort];
+  const age = sort === 'ci' ? '' : shortAge(p[time], now);
+  const waits = waitOf(p, me, mayApprove);
+  const also = <Also w={waits} me={me} />;
   return (
     <div
       className={'it' + (selected ? ' sel' : '') + (open ? ' open' : '')}
@@ -78,9 +89,11 @@ export const PullsRow = memo(function PullsRow({
               {it.author}
             </div>
             <div className="un">
-              <span className="ag" title={SORT_META[sort].column}>
-                {age}
-              </span>
+              {age && (
+                <span className="ag" title={column}>
+                  {age}
+                </span>
+              )}
               {!!p.reviewers?.length && <Reviewers of={p.reviewers} me={me} />}
             </div>
           </div>
@@ -94,9 +107,14 @@ export const PullsRow = memo(function PullsRow({
             <PullTitle p={p} to={pullLink(p.repo, p.number)} />
             {p.draft && <span className="df">draft</span>}
             <ThreadsMark n={p.threads_open} />
+            {base && it.target && it.target !== base && (
+              <span className="df into" title={'into ' + it.target}>
+                → {it.target}
+              </span>
+            )}
           </div>
           {it.line.t === 'failing' && p.head ? (
-            <FailingRun line={it.line} head={p.head} eta={etaLeft(p.head.eta_s, readAt, now)}>
+            <FailingRun line={it.line} head={p.head} eta={etaLeft(p.head.eta_s, readAt, now)} also={also}>
               <RepoName repo={p.repo} names={names} />
             </FailingRun>
           ) : (
@@ -108,15 +126,16 @@ export const PullsRow = memo(function PullsRow({
                 </span>
               )}
               <Says it={it} readAt={readAt} now={now} />
+              {also}
             </div>
           )}
         </div>
+        <WaitsFor w={waits} now={now} />
         <div className="br">
           <div title={it.source}>{it.source}</div>
           {it.target && (
             <div className="to">
               <span title={'into ' + it.target}>→ {it.target}</span>
-              <BaseMark p={p} />
             </div>
           )}
         </div>
@@ -127,7 +146,7 @@ export const PullsRow = memo(function PullsRow({
             {p.attempt > 1 && ` · try ${p.attempt}`}
           </div>
         </div>
-        <span className="ag r">{age}</span>
+        {age && <span className="ag r">{age}</span>}
         <button
           type="button"
           className="xp"
@@ -142,6 +161,19 @@ export const PullsRow = memo(function PullsRow({
     </div>
   );
 });
+
+/** What else stands in its way, and whose the reminder is. */
+function Also({ w, me }: { w: PullWait; me: string | undefined }) {
+  const words = elseOf(w, me);
+  const says = [words.length ? 'also ' + words.join(', ') : '', reminderOf(w.p, me)].filter(Boolean).join(' · ');
+  return (
+    says && (
+      <span className="also" title={says}>
+        {says}
+      </span>
+    )
+  );
+}
 
 function Checks({ checks }: { checks: readonly PullCheck[] }) {
   const word = (w: PullCheck) => {
@@ -178,6 +210,12 @@ function Checks({ checks }: { checks: readonly PullCheck[] }) {
 function Says({ it, readAt, now }: { it: PullItem; readAt: number; now: number }) {
   const { line } = it;
   const head = it.p.head;
+  if (!head && it.p.also?.includes('ci_outdated'))
+    return (
+      <span className="cl" title="The last run was on an older commit">
+        no build of this commit
+      </span>
+    );
   if (!head) return <span>{line.t === 'norun' ? 'No run on the head commit yet' : it.p.bucket}</span>;
   switch (line.t) {
     case 'error':

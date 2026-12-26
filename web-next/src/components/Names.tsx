@@ -24,7 +24,7 @@ export interface Told {
   me: string | undefined;
   now: number;
   /** the pictures by login: who is asked for a review is told with less than a person is */
-  person: (login: string) => Person | undefined;
+  person: (login: string) => Pick<Person, 'avatar'> | undefined;
 }
 export const TeamContext = createContext<Told>({ me: undefined, now: 0, person: () => undefined });
 export const useTold = () => useContext(TeamContext);

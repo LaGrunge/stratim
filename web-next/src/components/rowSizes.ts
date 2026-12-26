@@ -30,7 +30,7 @@ export const PIPELINE_ROW: Record<Layout, { row: number; more: number }> = {
 /** details: what an open row adds; head: the tabs and the names of the columns, which stay over the rows. */
 export const PULL_ROW: Record<Layout, { row: number; details: number; head: number }> = {
   wide: { row: 61, details: 290, head: 82 },
-  tablet: { row: 61, details: 520, head: 90 },
+  tablet: { row: 76, details: 520, head: 90 },
   phone: { row: 178, details: 900, head: 58 },
 };
 

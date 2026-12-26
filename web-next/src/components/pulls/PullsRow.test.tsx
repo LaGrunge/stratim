@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { keys } from '../../lib/api/client';
 import type { Pipeline, PullDetail, PullView, Step, WorkflowCell } from '../../lib/api/types';
 import { pullItems } from '../../lib/model/pullList';
+import { TeamContext } from '../Names';
 import { PullsRow } from './PullsRow';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -88,17 +89,21 @@ function html(
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <RouterContextProvider router={router as never}>
-        <PullsRow
-          it={pullItems([p])[0]!}
-          me="me"
-          names={new Map()}
-          now={NOW}
-          readAt={readAt}
-          sort="ci"
-          selected={false}
-          open={open}
-          onToggle={() => undefined}
-        />
+        <TeamContext value={{ me: 'me', now: NOW, person: () => undefined }}>
+          <PullsRow
+            it={pullItems([p])[0]!}
+            me="me"
+            names={new Map()}
+            now={NOW}
+            readAt={readAt}
+            sort="ci"
+            mayApprove={false}
+            base="main"
+            selected={false}
+            open={open}
+            onToggle={() => undefined}
+          />
+        </TeamContext>
       </RouterContextProvider>
     </QueryClientProvider>,
   );
@@ -108,7 +113,7 @@ const text = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 describe('the marks of a row', () => {
   it('nothing where the forge tells nothing', () => {
     const h = html(pull('green', run(7, 'success')));
-    expect(h).not.toMatch(/class="(bm|th|rv)/);
+    expect(h).not.toMatch(/class="(also|th|rv)/);
   });
 
   it('a conflict before being behind, both also while it is computed anew', () => {
@@ -119,11 +124,11 @@ describe('the marks of a row', () => {
         behind_since: '2026-12-01T09:00:00Z',
       }),
     );
-    expect(text(conflict)).toContain('→ main conflict');
+    expect(text(conflict)).toContain('also conflict');
     expect(text(conflict)).not.toContain('behind');
     const behind = pull('green', null, { behind_since: '2026-12-01T09:00:00Z', merge_state: 'unknown' });
-    expect(text(html(behind))).toContain('→ main behind');
-    expect(html(pull('green', null, { merge_state: 'blocked' }))).not.toContain('class="bm');
+    expect(text(html(behind))).toContain('also behind');
+    expect(html(pull('green', null, { merge_state: 'blocked' }))).not.toContain('class="also');
   });
 
   it('the open threads', () => {
@@ -157,13 +162,44 @@ describe('the marks of a row', () => {
   });
 });
 
+describe('what it waits for', () => {
+  const waits = (extra: Partial<PullView>) =>
+    html(pull('green', run(7, 'success'), { waiting_since: '2026-11-23T10:00:00Z', ...extra }));
+
+  it('the move, whose it is and for how long, also to who does not see it', () => {
+    const h = waits({ group: 'conflicts', mover_role: 'author', movers: ['anna'], also: ['behind'] });
+    expect(text(h)).toContain('Rebase 8d its author');
+    expect(h).toContain('role="group" aria-label="Waits for"');
+    expect(h).toMatch(/class="age over" role="img" aria-label="waits 8 days, since 23 Nov"/);
+    expect(text(h)).toContain('also behind');
+    expect(text(waits({ group: 'conflicts', mover_role: 'author', movers: ['me'] }))).toContain('Rebase 8d ME you');
+  });
+
+  it('the first reviewer, and in a word how many more', () => {
+    const asked = (login: string, task_since: string) =>
+      ({ login, team: false, requested: true, task: 'review', task_since }) as const;
+    const h = waits({
+      group: 'awaiting_review',
+      mover_role: 'reviewer',
+      reviewers: [asked('carl', '2026-11-30T12:00:00Z'), asked('dora', '2026-11-27T12:00:00Z')],
+    });
+    expect(text(h)).toContain('Review 4d DO dora +1');
+    expect(h).toContain('aria-label="and carl 1d"');
+  });
+
+  it('that no run is of its commit, and a base that is not the default one', () => {
+    const h = html(pull('rerun_ci', null, { also: ['ci_outdated'], target_branch: 'stable' }));
+    expect(text(h)).toContain('no build of this commit also Run CI');
+    expect(text(h)).toContain('→ stable');
+  });
+});
+
 describe('what a row says', () => {
   it('the first cause of a red one, and how many more', () => {
     const failed_steps = [step(1, 'arm'), step(2, 'amd', 'mismatch'), step(3, 'deb', 'mismatch')];
     const h = html(pull('fix_ci', run(7, 'failure', { steps_failed: 3, failed_steps })));
     expect(text(h)).toContain('mtr amd › mtr mismatch +1 more');
     expect(text(h)).toContain('abcdef0');
-    expect(text(h)).toContain(' 2h ');
     expect(h).toContain('href="/r/o/r/pull/12"');
   });
 

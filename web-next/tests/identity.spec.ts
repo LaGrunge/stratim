@@ -101,33 +101,43 @@ test.describe('a row begins with what the screen is about', () => {
     await expect(page).toHaveURL(new RegExp(REPO + '/pull/3312$'));
   });
 
-  test('Pull requests: the person, for how long it is so, then the state', async ({ page }) => {
+  test('Pull requests: the person, then the state; the time it is ordered by is under the name', async ({ page }) => {
     await open(page, SCREENS[1]);
     const row = page.getByTestId('pull-3312').locator('.rw');
-    const [face, name, age, state] = [
+    const [face, name, state] = [
       await box(row.locator('.au > .av')),
       await box(row.getByText('LaGrunge', { exact: true })),
-      await box(row.locator('.wo .ag')),
       await box(row.locator('> .g')),
     ];
     expect(face.width).toBe(28);
     expect(face.x - (await box(row)).x).toBeLessThan(20);
     expect(name.x).toBeGreaterThan(face.x + face.width);
-    expect(age.x).toBe(name.x);
-    expect(age.y).toBeGreaterThan(name.y);
     expect(state.x).toBeGreaterThan(name.x);
     // the names of the columns are over them
     const cols = page.locator('.pulls .cols');
-    const over = { 'Author · reviewers': '.av', Number: '.id', 'Pull request': '.m .a', Branch: '.br', Checks: '.ck' };
-    for (const [head, cell] of Object.entries(over))
-      expect((await box(cols.getByText(head, { exact: true }))).x, head).toBeCloseTo(
-        (await box(row.locator(cell).first())).x,
-        0,
-      );
-    await expect(cols.getByText('In state')).toBeHidden();
-    // no room for the name: since when is a column again
+    const over = { Number: '.id', 'Pull request': '.m .a', 'Waits for': '.tn', Checks: '.ck' };
+    const isOver = async (of: Record<string, string>) => {
+      for (const [head, cell] of Object.entries(of))
+        expect((await box(cols.getByText(head, { exact: true }))).x, head).toBeCloseTo(
+          (await box(row.locator(cell).first())).x,
+          0,
+        );
+    };
+    await isOver({ 'Author · reviewers': '.av', ...over });
+    // what it waits for has taken the place of the branch, which comes back where there is room for both
+    await expect(cols.getByText('Branch')).toBeHidden();
+    await page.setViewportSize({ width: 1700, height: 900 });
+    await isOver({ 'Author · reviewers': '.av', ...over, Branch: '.br' });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/pulls?sort=updated');
+    const [under, at] = [await box(row.getByText('LaGrunge', { exact: true })), await box(row.locator('.wo .ag'))];
+    expect(at.x).toBe(under.x);
+    expect(at.y).toBeGreaterThan(under.y);
+    await expect(cols.getByText('Updated')).toBeHidden();
+    // no room for the name: the time is a column
     await page.setViewportSize({ width: 1180, height: 900 });
-    await expect(cols.getByText('In state')).toBeVisible();
+    await expect(cols.getByText('Updated')).toBeVisible();
     await expect(row.locator('> .ag')).toBeVisible();
     await expect(row.locator('.wo .nm')).toBeHidden();
     await expect(row.locator('.wo .ag')).toBeHidden();

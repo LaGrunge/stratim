@@ -46,12 +46,24 @@ export function PullDetails({ it, now }: { it: PullItem; now: number }) {
   const cause = causeLink(p);
   const red = line.t === 'error' || !!p.head?.failed_steps?.length;
   const times = [
+    p.since && `In this state for ${shortAge(p.since, now)}`,
     p.created_at && `Opened ${shortAgo(p.created_at, now)}`,
     p.updated_at && `updated ${shortAgo(p.updated_at, now)}`,
     p.head?.warnings && `${p.head.warnings} config warning${s(p.head.warnings)}`,
   ];
   return (
     <div className={'xd' + (red ? '' : ' two')} data-testid="pull-details">
+      {it.source && (
+        <div className="xb" data-testid="pull-branch">
+          Branch <span className="mono">{it.source}</span>
+          {it.target && (
+            <>
+              {' '}
+              into <span className="mono">{it.target}</span>
+            </>
+          )}
+        </div>
+      )}
       {line.t === 'error' ? <Stopped line={line} /> : red && <Causes it={it} />}
       <Checks it={it} {...checksOf(it, detail.data, detail.isError)} />
       <Runs
