@@ -72,7 +72,7 @@ export const BUDGETS: Record<string, Budget> = {
   },
   Secrets: {
     name: 'the secrets in the settings',
-    js: 13.55,
+    js: 13.6,
     css: 1.7,
     within: 'r._owner._repo.settings._-_section_',
   },

@@ -128,7 +128,7 @@ describe('header actions', () => {
       'To restart it you need push access to o/r.',
     );
     expect(actionError('cancel', 'o/r', new HttpError(409, 'conflict', 'x'))).toBe(
-      'It has already finished: nothing to cancel.',
+      'It has already ended: nothing to cancel.',
     );
     expect(actionError('restart', 'o/r', new HttpError(409, 'conflict', 'no workflows'))).toBe(
       'It cannot be restarted: no workflows.',

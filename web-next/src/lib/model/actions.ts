@@ -122,7 +122,7 @@ export function actionError(action: Action, repo: string, e: unknown): string {
         // the server tells what became of it: "the pipeline does not wait for an approval: anna declined it already"
         if (deciding) return sentence(e.message || 'It does not wait for an approval any more');
         return action === 'cancel'
-          ? 'It has already finished: nothing to cancel.'
+          ? 'It has already ended: nothing to cancel.'
           : `It cannot be restarted: ${e.message || 'conflict'}.`;
       case 429:
         return 'Too many requests: try again in a moment.';

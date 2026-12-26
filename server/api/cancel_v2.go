@@ -104,7 +104,7 @@ func cancelPipelineV2Core(c *gin.Context, views *view.Service, id int64, reason 
 		return nil, err
 	}
 	if pl.Status == model.StatusKilled && !again {
-		return nil, notCancelable(pl.Status)
+		return nil, view.Errorf(view.Conflict, "the pipeline was canceled already: a cancel with again stops the finishing steps that still run")
 	}
 	// who waits for what the cancel stops is told as of before it
 	before, err := views.Pipeline(v2Access(c), pl.ID)
